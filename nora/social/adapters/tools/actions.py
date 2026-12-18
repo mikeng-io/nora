@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from nora.agent.egress import scan_outside
 from nora.agent.toolkit.results import _record
+from nora.domain.models import PersonRef
 from nora.domain.social_actions import ActionOccasion, WriteCap
 from nora.memory import active_act_authority
 from nora.social.app.actions import SocialActionResult, TurnActionContext
@@ -41,6 +42,7 @@ def _build_turn_context(deps: Any) -> TurnActionContext:
     room, message = deps.room, deps.message
     tagger = room.tagger if room is not None else None
     mentions = message.mentions if message is not None else frozenset()
+    own = room.self_ids if room is not None else frozenset()
     return TurnActionContext(
         caller_id=tagger.person_id if tagger is not None else "",
         unit_id=deps._unit(),
@@ -48,7 +50,7 @@ def _build_turn_context(deps: Any) -> TurnActionContext:
         occasion=_turn_occasion(deps),
         pass_id=_turn_identity(deps),
         user_message_text=deps.question or "",
-        mentions_others=bool(mentions - (room.self_ids if room is not None else frozenset())),
+        mentions_others=bool(mentions - own), mentions_nora=bool(mentions & own),
     )
 
 
@@ -113,7 +115,7 @@ def _not_done(out: SocialActionResult) -> dict[str, Any]:
 
 async def _resolve_room_person(
     room: Any, person: str | None
-) -> tuple[str | None, frozenset[str], tuple[str, list[str]] | None]:
+) -> tuple[PersonRef | None, frozenset[str], tuple[str, list[str]] | None]:
     nobody: frozenset[str] = frozenset()
     if not isinstance(person, str) or not person.strip():
         return None, nobody, None
@@ -130,7 +132,7 @@ async def _resolve_room_person(
     # Each of these names this one person alone in this room, so a command may use either.
     names = {name.casefold() for name in (person.strip(), matches[0].name)
              if len(view.find(name)) == 1}
-    return matches[0].person_id, frozenset(names), None
+    return matches[0], frozenset(names), None
 
 
 def _make_social_engage(deps: Any):
@@ -254,7 +256,7 @@ def _make_social_relation(deps: Any):
         if verb is WriteCap.LIST_REQUESTS:
             out = await executor.list_requests(network=network, ctx=ctx, limit=limit)
         else:
-            person_id, person_names, err = await _resolve_room_person(room, person)
+            found, person_names, err = await _resolve_room_person(room, person)
             if err is not None:
                 err_status, candidates = err
                 _record(metrics, "social_relation", err_status, reason="person")
@@ -270,7 +272,9 @@ def _make_social_relation(deps: Any):
                     }
                 return {"status": "unavailable", "note": "I cannot verify the room roster now."}
             out = await executor.relation(
-                network=network, verb=verb, ctx=ctx, person_id=person_id,
+                network=network, verb=verb, ctx=ctx,
+                person_id=found.person_id if found else None,
+                person_label=found.name if found else "",
                 person_names=person_names, handle=handle, confirmation_id=confirmation_id,
             )
         _record(metrics, "social_relation", out.status, verb=action, reason=out.reason)

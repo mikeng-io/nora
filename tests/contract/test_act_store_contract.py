@@ -66,6 +66,9 @@ async def test_an_identity_is_reserved_once(store: ActStore) -> None:
     assert await store.reserve(_act()) is True
     assert await store.reserve(_act()) is False
     assert await store.reserve(_act(1)) is True
+    # An ordinal taken from the act's own key uses the column's whole range.
+    assert await store.reserve(_act(2**31 - 1)) is True
+    assert await store.reserve(_act(2**31 - 1)) is False
 
 
 async def test_an_act_without_an_outcome_is_uncertain_and_an_unknown_one_is_none(

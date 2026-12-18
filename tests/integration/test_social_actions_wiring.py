@@ -2,28 +2,41 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
+from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.config_social_actions import SocialActionsConfig
 from nora.domain.models import NormalizedMessage, PersonRef
+from nora.domain.social_actions import ActionOutcome, RateLimit, WriteCap
+from nora.infra.social.action_client import InstagramSocialActionAdapter
 from nora.infra.social.write_bridge import (
+    ActionRateLimiter,
     DurableHaltStore,
     NonceLedger,
     SocialWriteBridge,
+    UpstreamStateRead,
     UpstreamWriteResult,
 )
 from nora.memory import ActEnvelope
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Policy
+from nora.social.app.actions import SocialActionExecutor, TurnActionContext
 from nora.social.wire import clients
-from nora.testing import InMemoryActStore
+from nora.testing import (
+    FakeInstagramAccountLookup,
+    FakeSocialSubjectIndex,
+    InMemoryActStore,
+)
 
 _AUTH, _SECRET = "generated-write-token", "generated-signing-secret"
 _LINK = "https://www.instagram.com/p/ABC123/"
@@ -45,8 +58,8 @@ class _Platform:
         self.liked.add(canonical_target_id)
         return UpstreamWriteResult(ok=True)
 
-    async def verify_state(self, **_: Any) -> bool | None:
-        return None
+    async def verify_state(self, **_: Any) -> UpstreamStateRead:
+        return UpstreamStateRead("unavailable", "unsupported")
 
     async def list_requests(self, **_: Any) -> tuple[bool, list[dict[str, Any]], str]:
         return False, [], "unsupported"
@@ -113,3 +126,98 @@ def test_an_empty_configured_list_offers_neither_tool(
     example_config: Any, grants: dict[str, tuple[str, ...]],
 ) -> None:
     assert _surface(example_config, "http://127.0.0.1:9", **grants) == {}
+
+
+@asynccontextmanager
+async def _served(bridge: SocialWriteBridge) -> AsyncIterator[str]:
+    """Serve as `web.run_app` does: unlike `TestServer`, a caller that hangs up cancels nothing."""
+    runner = web.AppRunner(bridge.app())
+    await runner.setup()
+    try:
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        host, port = runner.addresses[0][:2]
+        yield f"http://{host}:{port}"
+    finally:
+        await runner.cleanup()
+
+
+class _Impatient(InstagramSocialActionAdapter):
+    """Waits 50 ms for an act and as long as it needs for anything else."""
+
+    async def execute(self, **kwargs: Any) -> ActionOutcome:
+        self._timeout_seconds = 0.05
+        try:
+            return await super().execute(**kwargs)
+        finally:
+            self._timeout_seconds = 10.0
+
+
+async def test_an_act_still_waiting_on_the_bridge_is_uncertain_until_it_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The caller gives up at 50 ms while the bridge spaces the act by 200 ms, on a gate the
+    test opens, so a slow machine cannot end the wait early."""
+    gate, ended, waits, following = asyncio.Event(), asyncio.Event(), [], False
+
+    class _Follows(_Platform):
+        async def perform(self, **kwargs: Any) -> UpstreamWriteResult:
+            nonlocal following
+            following = True
+            return UpstreamWriteResult(ok=True)
+
+        async def verify_state(self, **_: Any) -> UpstreamStateRead:
+            return UpstreamStateRead("present" if following else "absent")
+
+    async def spacing(seconds: float) -> None:
+        waits.append(seconds)
+        await gate.wait()
+
+    bridge = SocialWriteBridge(
+        auth_token=_AUTH, signing_secret=_SECRET.encode(), backend=_Follows(),
+        halt_store=DurableHaltStore(tmp_path / "halts.json"),
+        nonces=NonceLedger(tmp_path / "nonces.sqlite3"),
+        limiter=ActionRateLimiter(
+            {"follow": RateLimit(5, 3600.0, jitter_seconds=0.2)}, sleep=spacing,
+            jitter_fn=lambda bound: bound),
+    )
+    acts = InMemoryActStore()
+    ctx = TurnActionContext(
+        caller_id="casey", unit_id="unit-1", room_id="room-1", occasion="called",
+        pass_id="signal:room-1:1", user_message_text="follow @alice.ig",  # noqa: S106
+    )
+    async with _served(bridge) as url:
+        adapter = _Impatient(base_url=url, auth_token=_AUTH)
+        executor = SocialActionExecutor(
+            adapters={"instagram": adapter}, envelope=ActEnvelope(acts),
+            subjects=FakeSocialSubjectIndex(
+                {"alice": "1001"}, units={"unit-1": frozenset({"alice", "casey"})}),
+            accounts=FakeInstagramAccountLookup({"alice.ig": "1001"}),
+            signing_secret=_SECRET.encode(), enabled_tiers={"instagram": frozenset({2})},
+            permitted_rooms=frozenset({"room-1"}), permitted_callers=frozenset({"casey"}),
+        )
+
+        async def follow() -> Any:
+            return await executor.relation(
+                network="instagram", verb=WriteCap.FOLLOW, ctx=ctx, handle="alice.ig")
+
+        lost = await follow()
+        assert (lost.reason, lost.verdict, waits) == ("uncertain_timeout", "uncertain", [0.2])
+        (act_id,) = acts.acts
+        assert await adapter.act_progress(act_id=act_id) == "in_flight"
+        assert (await follow()).reason == "duplicate_act"
+        assert [o.verdict for o in acts.outcomes[act_id]] == ["uncertain"]
+
+        note = bridge._note
+
+        def noted(act: str, progress: Any) -> None:
+            note(act, progress)
+            ended.set()
+
+        monkeypatch.setattr(bridge, "_note", noted)
+        gate.set()
+        await asyncio.wait_for(ended.wait(), timeout=10)
+        settled = await follow()
+        assert (settled.status, settled.reason, settled.verdict) == (
+            "ok", "reconciled_done", "done")
+        assert len(waits) == 1
+        assert [o.verdict for o in acts.outcomes[act_id]] == ["uncertain", "done"]

@@ -7,7 +7,7 @@ import hmac
 import json
 import secrets
 from collections.abc import Mapping, MutableMapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -17,6 +17,10 @@ ActGuarantee = Literal["idempotent_effect", "read_back", "unknown"]
 
 #: Code-verified classification of a mutative social target.
 TargetProvenance = Literal["unit_member", "user_explicit", "untrusted_external"]
+
+#: What the write bridge knows of one act by its id. `uncertain` ended without the platform's
+#: answer; `unknown` may still be on its way to the bridge.
+ActProgress = Literal["in_flight", "done", "not_done", "uncertain", "unknown"]
 
 #: Occasions recognised by social action permit checks.
 ActionOccasion = Literal["called", "proactive", "reflection", "subagent", "public_summons"]
@@ -82,6 +86,7 @@ REFUSAL_CODES: frozenset[str] = frozenset({
 ACTION_CODES: frozenset[str] = HALT_CODES | REFUSAL_CODES | frozenset({
     "account_halted", "halt_store_unreadable", "rate_limited", "not_found", "unsupported",
     "unavailable", "unreachable", "nonce_store_unavailable", "timeout", "uncertain",
+    "auth_failed",
 })
 
 
@@ -142,6 +147,8 @@ class ActionAuthority:
     canonical_target_id: str
     occasion: ActionOccasion = "called"
     confirmation_id: str | None = None
+    #: What her own records call the target; the canonical id is never shown to a model.
+    target_label: str = field(default="", compare=False)
 
     def __post_init__(self) -> None:
         if (
@@ -441,6 +448,10 @@ class SocialActionAdapter(Protocol):
         self, *, verb: WriteCap, canonical_target_id: str
     ) -> bool | None: ...
 
+    async def act_progress(self, *, act_id: str) -> ActProgress:
+        """What became of an act whose answer was lost; `unknown` when that cannot be read."""
+        ...
+
     async def list_requests(self, *, limit: int = 20) -> RequestsReadResult: ...
 
     async def is_halted(self) -> bool: ...
@@ -458,6 +469,7 @@ __all__ = [
     "TIER2_CAPS",
     "TIER2_MUTATIVE_CAPS",
     "ActGuarantee",
+    "ActProgress",
     "ActionAuthority",
     "ActionFailureKind",
     "ActionOccasion",

@@ -17,7 +17,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import Any, NamedTuple, Protocol
+from typing import Any, Literal, NamedTuple, Protocol, TypeVar
 
 from aiohttp import web
 
@@ -26,6 +26,7 @@ from nora.domain.social_actions import (
     HALT_CODES,
     INSTAGRAM_RATE_LIMITS,
     ActionToken,
+    ActProgress,
     RateLimit,
     WriteCap,
     closed_code,
@@ -35,6 +36,7 @@ from nora.infra.social.write_state import (
     ActionRateLimiter,
     DurableHaltStore,
     HaltRecord,
+    HaltStoreError,
     NonceLedger,
 )
 
@@ -72,6 +74,10 @@ DEFAULT_INSTAGRAM_RATE_LIMITS: MappingProxyType[str, RateLimit] = MappingProxyTy
 )
 #: How a backend result reads to the caller; any other failure is 502.
 _RESULT_STATUS = MappingProxyType({"not_found": 404, "unsupported": 501, "unavailable": 503})
+#: Acts whose progress is remembered. A forgotten one reads `unknown`, which settles nothing.
+_MAX_ACTS = 10_000
+
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +87,21 @@ class UpstreamWriteResult:
     ok: bool
     code: str = "ok"
     http_status: int = 200
+
+
+@dataclass(frozen=True, slots=True)
+class UpstreamStateRead:
+    """Whether the state a verb asks for holds now, or why that could not be read."""
+
+    state: Literal["present", "absent", "unavailable", "pushback"]
+    code: str = "ok"
+
+
+def pushback(code: str, http_status: int = 0) -> str | None:
+    """The halt reason when the platform is pushing back, else None."""
+    if code in HALT_CODES:
+        return code
+    return "http_429" if http_status == 429 or code == "rate_limited" else None
 
 
 class WriteBackend(Protocol):
@@ -93,9 +114,7 @@ class WriteBackend(Protocol):
 
     async def verify_state(
         self, *, network: str, account: str, verb: str, canonical_target_id: str,
-    ) -> bool | None:
-        """Whether the state this verb asks for holds now; None when that is unknown."""
-        ...
+    ) -> UpstreamStateRead: ...
 
     async def list_requests(
         self, *, network: str, account: str, limit: int
@@ -170,11 +189,15 @@ class SocialWriteBridge:
         self._clock = clock
         self._nonces = nonces
         self._limiter = limiter or ActionRateLimiter(rate_limits, clock=clock, sleep=sleep)
+        # ponytail: process memory; a restart forgets every act, and a forgotten act stays
+        # uncertain rather than failed. Keep it in the nonce ledger if that ever matters.
+        self._progress: dict[str, ActProgress] = {}
 
     def app(self) -> web.Application:
         app = web.Application()
         app.router.add_get("/v1/health", self.health)
         app.router.add_post("/v1/actions", self.execute_action)
+        app.router.add_get("/v1/actions/{act_id}", self.act_progress)
         app.router.add_get("/v1/requests", self.list_requests)
         app.router.add_get("/v1/state", self.verify_state)
         app.router.add_get("/v1/halt/{account}", self.halt_status)
@@ -189,7 +212,34 @@ class SocialWriteBridge:
         return _same(provided, self._auth_token)
 
     async def health(self, request: web.Request) -> web.Response:
+        if self._halt_store.latched:
+            return self._error(503, "halt_store_unreadable")
         return web.json_response({"ok": True})
+
+    async def act_progress(self, request: web.Request) -> web.Response:
+        if not self._authorized_caller(request):
+            return self._error(401, "unauthorized")
+        progress = self._progress.get(request.match_info["act_id"], "unknown")
+        return web.json_response({"status": "ok", "progress": progress})
+
+    async def _ask(
+        self, account: str, call: Callable[[], Awaitable[_T]], *, lost: _T,
+        halts: Callable[[_T], str | None],
+    ) -> _T | None:
+        """Ask the platform, halting the account on pushback. None means nothing was asked."""
+        try:
+            with self._halt_store.outstanding():
+                try:
+                    answer = await call()
+                except Exception:
+                    log.exception("write backend raised; its answer is unknown")
+                    answer = lost
+                if (reason := halts(answer)) is not None:
+                    self._activate_halt(account, reason)
+                return answer
+        except OSError:
+            log.exception("halt marker could not be written; the platform was not asked")
+            return None
 
     async def halt_status(self, request: web.Request) -> web.Response:
         if not self._authorized_caller(request):
@@ -244,16 +294,14 @@ class SocialWriteBridge:
             limit = max(1, min(int(request.query.get("limit", "20")), 50))
         except ValueError:
             limit = 20
-        try:
-            ok, rows, code = await self._backend.list_requests(
-                network=network, account=account, limit=limit
-            )
-        except Exception:
-            log.exception("write backend raised while listing requests")
-            ok, rows, code = False, [], "unavailable"
+        lost: tuple[bool, list[dict[str, Any]], str] = (False, [], "unavailable")
+        ok, rows, code = await self._ask(
+            account,
+            lambda: self._backend.list_requests(network=network, account=account, limit=limit),
+            lost=lost, halts=lambda answer: None if answer[0] else pushback(answer[2]),
+        ) or lost
         if not ok:
-            if self._halts(code):
-                self._activate_halt(account, code)
+            if self._halt_store.is_halted(account):
                 return self._error(503, "account_halted")
             return self._error(502, closed_code(code))
         handles = _handles(rows)
@@ -279,14 +327,21 @@ class SocialWriteBridge:
             return self._error(400, "invalid_params")
         if self._halt_store.is_halted(account):
             return self._error(503, "account_halted")
-        try:
-            state = await self._backend.verify_state(
-                network=network, account=account, verb=verb, canonical_target_id=target
-            )
-        except Exception:
-            log.exception("write backend raised while reading state back")
-            state = None
-        return web.json_response({"status": "ok", "present": state})
+        lost = UpstreamStateRead("unavailable", "unavailable")
+        read = await self._ask(
+            account,
+            lambda: self._backend.verify_state(
+                network=network, account=account, verb=verb, canonical_target_id=target),
+            lost=lost,
+            halts=lambda answer: (pushback(answer.code) or "http_429")
+            if answer.state == "pushback" else None,
+        ) or lost
+        if read.state == "pushback":
+            return self._error(503, "account_halted")
+        if read.state == "unavailable":
+            code = closed_code(read.code)
+            return self._error(_RESULT_STATUS.get(code, 502), code)
+        return web.json_response({"status": "ok", "present": read.state == "present"})
 
     async def execute_action(self, request: web.Request) -> web.Response:
         if not self._authorized_caller(request):
@@ -309,12 +364,27 @@ class SocialWriteBridge:
             return self._error(403, "replayed_nonce")
         if claim != "claimed":
             return self._error(503, "nonce_store_unavailable")
-        if not await self._limiter.acquire(parsed.account, parsed.verb):
-            return self._error(429, "rate_limited")
+        # From here the act may run however long the caller waits, so its progress is kept.
+        self._note(parsed.act_id, "in_flight")
+        progress: ActProgress = "uncertain"
+        try:
+            response, progress = await self._dispatch(parsed)
+            return response
+        finally:
+            self._note(parsed.act_id, progress)
+
+    def _note(self, act_id: str, progress: ActProgress) -> None:
+        self._progress[act_id] = progress
+        while len(self._progress) > _MAX_ACTS:
+            del self._progress[next(iter(self._progress))]
+
+    async def _dispatch(self, action: _Action) -> tuple[web.Response, ActProgress]:
+        if not await self._limiter.acquire(action.account, action.verb):
+            return self._error(429, "rate_limited"), "not_done"
         # The wait can outlast the token, or another verb can halt the account meanwhile.
-        if refusal := self._admit(parsed):
-            return refusal
-        return await self._perform(parsed)
+        if refusal := self._admit(action):
+            return refusal, "not_done"
+        return await self._perform(action)
 
     def _admit(self, action: _Action) -> web.Response | None:
         """Check the token and the halt as they stand now."""
@@ -336,30 +406,33 @@ class SocialWriteBridge:
             return self._error(503, "account_halted")
         return None
 
-    async def _perform(self, action: _Action) -> web.Response:
-        try:
-            result = await self._backend.perform(
+    async def _perform(self, action: _Action) -> tuple[web.Response, ActProgress]:
+        def halts(answer: UpstreamWriteResult) -> str | None:
+            return None if answer.ok else pushback(answer.code, answer.http_status)
+
+        result = await self._ask(
+            action.account,
+            lambda: self._backend.perform(
                 network=action.network,
                 account=action.account,
                 operation=action.operation,
                 canonical_target_id=action.target,
                 idempotency_key=action.idempotency_key,
-            )
-        except Exception:
+            ),
             # It may have reached the platform first, so nothing here may say it failed.
-            log.exception("write backend raised; the act's effect is unknown")
-            result = UpstreamWriteResult(ok=False, code="uncertain", http_status=502)
+            lost=UpstreamWriteResult(ok=False, code="uncertain", http_status=502), halts=halts,
+        )
+        if result is None:
+            return self._error(503, "unavailable"), "not_done"
         if result.ok:
-            return web.json_response({"status": "ok", "act_id": action.act_id})
-        if result.http_status == 429 or self._halts(result.code):
-            self._activate_halt(action.account, result.code)
-            return self._error(503, "account_halted")
+            return web.json_response({"status": "ok", "act_id": action.act_id}), "done"
+        if halts(result) is not None:
+            return self._error(503, "account_halted"), "not_done"
         code = closed_code(result.code, "uncertain")
-        return self._error(_RESULT_STATUS.get(code, 502), code)
-
-    @staticmethod
-    def _halts(code: str) -> bool:
-        return code in HALT_CODES or code == "rate_limited"
+        return (
+            self._error(_RESULT_STATUS.get(code, 502), code),
+            "uncertain" if code in ("timeout", "uncertain") else "not_done",
+        )
 
     def _parse_action_body(
         self, body: dict[str, Any]
@@ -396,10 +469,12 @@ class SocialWriteBridge:
         )
 
     def _activate_halt(self, account: str, reason: str) -> None:
-        reason = reason if reason in HALT_CODES else "http_429"
-        self._halt_store.halt(
-            account, reason=reason, at=datetime.fromtimestamp(self._clock(), tz=UTC)
-        )
+        try:
+            self._halt_store.halt(
+                account, reason=reason, at=datetime.fromtimestamp(self._clock(), tz=UTC)
+            )
+        except HaltStoreError:
+            log.exception("a halt could not be stored; every account is denied until recovery")
         log.error("social write bridge activated durable account-wide halt reason=%s", reason)
 
     @staticmethod
@@ -415,7 +490,9 @@ __all__ = [
     "HaltRecord",
     "NonceLedger",
     "SocialWriteBridge",
+    "UpstreamStateRead",
     "UpstreamWriteResult",
     "WriteBackend",
+    "pushback",
     "validate_canonical_target",
 ]

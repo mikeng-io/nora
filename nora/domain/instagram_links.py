@@ -179,6 +179,8 @@ _SHORTENER_AND_REDIRECT_HOSTS: frozenset[str] = frozenset(
     }
 )
 _REDIRECT_KEYS = frozenset({"u", "url", "redirect", "next", "target"})
+#: One link and nothing after it. `urlsplit` would take a following sentence as the query.
+_ONE_URL_RE = re.compile(r"https?://[A-Za-z0-9._~:/?#@!$&*+=%\[\]-]+", re.IGNORECASE)
 
 
 def is_shortened_or_redirect(url: str) -> bool:
@@ -194,7 +196,7 @@ def is_shortened_or_redirect(url: str) -> bool:
 
 def instagram_post_code(text: str) -> str | None:
     """The shortcode when the text is one canonical post or reel link and nothing else."""
-    if is_shortened_or_redirect(text):
+    if not _ONE_URL_RE.fullmatch(text) or is_shortened_or_redirect(text):
         return None
     parsed = parse_link(text)
     return parsed.key if parsed is not None and parsed.kind in ("post", "reel") else None
@@ -204,7 +206,7 @@ def instagram_handle_in(text: str) -> str | None:
     """The casefolded handle when the text is one @handle or profile link and nothing else."""
     if text.startswith("@"):
         return text[1:].casefold() if is_handle(text[1:]) else None
-    if not text.lower().startswith(("http://", "https://")) or is_shortened_or_redirect(text):
+    if not _ONE_URL_RE.fullmatch(text) or is_shortened_or_redirect(text):
         return None
     parsed = parse_link(text)
     return parsed.key.casefold() if parsed is not None and parsed.kind == "profile" else None

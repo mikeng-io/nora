@@ -16,6 +16,7 @@ from nora.domain.social_actions import (
     ActionFailureKind,
     ActionOutcome,
     ActionToken,
+    ActProgress,
     PendingFollowRequest,
     RateLimit,
     RequestsReadResult,
@@ -57,6 +58,8 @@ class FakeSocialActionAdapter:
         self.state_map: dict[tuple[WriteCap, str], bool | None] = {}
         self.scripted_outcomes: dict[tuple[WriteCap, str], ActionOutcome] = {}
         self.default_outcome: ActionOutcome = ActionOutcome(ok=True)
+        #: What became of each act sent; a test may put one back in flight.
+        self.progress: dict[str, ActProgress] = {}
 
     async def execute(
         self,
@@ -96,7 +99,13 @@ class FakeSocialActionAdapter:
         if outcome.failure is ActionFailureKind.HALT:
             self.halted = True
             self.halt_reason = outcome.detail or "checkpoint"
+        self.progress[token.act_id] = (
+            "done" if outcome.ok
+            else "uncertain" if outcome.failure is ActionFailureKind.TIMEOUT else "not_done")
         return outcome
+
+    async def act_progress(self, *, act_id: str) -> ActProgress:
+        return self.progress.get(act_id, "unknown")
 
     async def verify_state(
         self, *, verb: WriteCap, canonical_target_id: str

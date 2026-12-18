@@ -33,6 +33,8 @@ class TurnActionContext:
     user_message_text: str = ""
     #: The message mentions somebody besides Nora, so it may be addressed to them.
     mentions_others: bool = False
+    #: The platform says the message mentions Nora's own account.
+    mentions_nora: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +60,8 @@ class ResolvedTarget:
     canonical_target_id: str
     provenance: TargetProvenance
     author_person_id: str | None = None
+    #: What her own records may call the target. Never a platform account id.
+    label: str = ""
     is_recorded_item: bool = False
     #: The casefolded handle or room names by which a command may name this target.
     handle: str | None = None

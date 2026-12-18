@@ -10,7 +10,7 @@ import json
 import logging
 import urllib.parse
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast, get_args
 
 import aiohttp
 
@@ -24,6 +24,7 @@ from nora.domain.social_actions import (
     ActionFailureKind,
     ActionOutcome,
     ActionToken,
+    ActProgress,
     PendingFollowRequest,
     RateLimit,
     RequestsReadResult,
@@ -42,6 +43,7 @@ _BY_CODE: Mapping[str, ActionFailureKind] = {
     "unavailable": ActionFailureKind.UNAVAILABLE,
     "nonce_store_unavailable": ActionFailureKind.UNAVAILABLE,
     "unreachable": ActionFailureKind.UNAVAILABLE,
+    "auth_failed": ActionFailureKind.UNAVAILABLE,
     **dict.fromkeys(REFUSAL_CODES, ActionFailureKind.REFUSED),
 }
 #: An answer without the bridge's own code, from something in front of it or another server.
@@ -128,6 +130,15 @@ class InstagramSocialActionAdapter:
         if status == 200 and isinstance(body, dict) and body.get("status") == "ok":
             return ActionOutcome(ok=True)
         return _failed(status, body)
+
+    async def act_progress(self, *, act_id: str) -> ActProgress:
+        """Ask the bridge what became of an act whose answer was lost."""
+        encoded = urllib.parse.quote(act_id, safe="")
+        status, body, transport_err = await self._get(f"/v1/actions/{encoded}")
+        if transport_err is not None or status != 200 or not isinstance(body, dict):
+            return "unknown"
+        progress = body.get("progress")
+        return cast(ActProgress, progress) if progress in get_args(ActProgress) else "unknown"
 
     async def verify_state(
         self,

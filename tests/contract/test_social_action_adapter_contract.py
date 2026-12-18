@@ -28,6 +28,7 @@ from nora.infra.social.write_bridge import (
     DurableHaltStore,
     NonceLedger,
     SocialWriteBridge,
+    UpstreamStateRead,
     UpstreamWriteResult,
 )
 from nora.memory.domain.acts import Guarantee
@@ -67,8 +68,10 @@ class _PlatformBackend:
 
     async def verify_state(
         self, *, network: str, account: str, verb: str, canonical_target_id: str
-    ) -> bool | None:
-        return self.state_map.get((verb, canonical_target_id))
+    ) -> UpstreamStateRead:
+        held = self.state_map.get((verb, canonical_target_id))
+        return UpstreamStateRead(
+            "unavailable" if held is None else "present" if held else "absent")
 
     async def list_requests(
         self, *, network: str, account: str, limit: int
@@ -259,9 +262,37 @@ async def test_verify_state_honors_read_back_declaration(harness: _Harness) -> N
     assert await harness.adapter.verify_state(
         verb=WriteCap.FOLLOW, canonical_target_id="account:1001"
     ) is True
+    harness.set_state(WriteCap.FOLLOW, "account:1002", False)
+    assert await harness.adapter.verify_state(
+        verb=WriteCap.FOLLOW, canonical_target_id="account:1002"
+    ) is False
+    assert await harness.adapter.verify_state(
+        verb=WriteCap.FOLLOW, canonical_target_id="account:1003"
+    ) is None
     assert await harness.adapter.verify_state(
         verb=WriteCap.LIKE, canonical_target_id="post:ABC123"
     ) is None
+
+
+@pytest.mark.asyncio
+async def test_progress_names_only_an_act_the_bridge_took(harness: _Harness) -> None:
+    def token(act_id: str, target: str) -> Any:
+        return sign_action_token(
+            secret=_SECRET, account="primary", network="instagram", verb="like",
+            canonical_target_id=target, occasion="called", act_id=act_id, expires_at=_NOW + 60)
+
+    assert await harness.adapter.act_progress(act_id="act:1") == "unknown"
+    await harness.adapter.execute(
+        verb=WriteCap.LIKE, canonical_target_id="post:ABC123", token=token("act:1", "post:ABC123"))
+    assert await harness.adapter.act_progress(act_id="act:1") == "done"
+    # Refused before it was taken: nothing is known about this one.
+    await harness.adapter.execute(
+        verb=WriteCap.LIKE, canonical_target_id="post:OTHER", token=token("act:2", "post:ABC123"))
+    assert await harness.adapter.act_progress(act_id="act:2") == "unknown"
+    harness.trigger_halt()
+    await harness.adapter.execute(
+        verb=WriteCap.LIKE, canonical_target_id="post:HALT1", token=token("act:3", "post:HALT1"))
+    assert await harness.adapter.act_progress(act_id="act:3") == "not_done"
 
 
 @pytest.mark.asyncio

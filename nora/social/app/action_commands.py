@@ -13,9 +13,10 @@ from nora.domain.instagram_links import instagram_handle_in, instagram_post_code
 from nora.domain.social_actions import TIER1_CAPS, WriteCap
 from nora.social.app.action_policy import ResolvedTarget
 
-#: One leading address to Nora: a platform mention or her name.
+#: One leading address to Nora: a platform mention, or her whole name and no longer word.
 _ADDRESS = re.compile(
-    r"\s*(?:\ufffc|<@!?\d+>|@\d+|@?nora[\w.]*)\s*[,:\uff0c\uff1a]?\s*", re.IGNORECASE)
+    r"(?:(?P<mention>\ufffc|<@!?\d+>|@\d+(?!\w))|@?nora(?=[\s,:\uff0c\uff1a]|$))"
+    r"\s*[,:\uff0c\uff1a]?\s*", re.IGNORECASE)
 _ASK = re.compile(r"(?:can|could)\s+you\s+please\s+", re.IGNORECASE)
 _POLITE = re.compile(
     r"(?:(?:please|pls)\s+|(?:唔該|麻煩你?|麻烦你?|請|请|幫我|帮我|幫手)\s*)+", re.IGNORECASE)
@@ -51,17 +52,21 @@ _CONFIRM = re.compile(
     r"(?P<verb>[a-z]+)\s+(?P<code>[A-Z0-9]+)", re.IGNORECASE)
 
 
-def _bare(text: str) -> str:
+def _bare(text: str, mentions_nora: bool) -> str:
     """The message without one address to Nora and its closing full stop."""
     text = " ".join(text.split())
-    if address := _ADDRESS.match(text):
+    # A mention in the text names nobody, so it counts only when the platform says it is hers.
+    address = _ADDRESS.match(text)
+    if address and (mentions_nora or address["mention"] is None):
         text = text[address.end():]
     return text.rstrip(" .!\u3002\uff01")
 
 
-def commands(text: str, verb: WriteCap, target: ResolvedTarget) -> bool:
+def commands(
+    text: str, verb: WriteCap, target: ResolvedTarget, *, mentions_nora: bool = False,
+) -> bool:
     """Whether the whole message is one direct command of this verb on this exact target."""
-    body = _bare(text)
+    body = _bare(text, mentions_nora)
     if ask := _ASK.match(body):
         body = body[ask.end():].rstrip(" ?\uff1f")
     elif polite := _POLITE.match(body):
@@ -84,9 +89,9 @@ def commands(text: str, verb: WriteCap, target: ResolvedTarget) -> bool:
     return named.casefold() in target.names
 
 
-def confirms(text: str, verb: WriteCap, code: str) -> bool:
+def confirms(text: str, verb: WriteCap, code: str, *, mentions_nora: bool = False) -> bool:
     """Whether the whole message is «confirm <verb> <code>» for this verb and code."""
-    said = _CONFIRM.fullmatch(_bare(text))
+    said = _CONFIRM.fullmatch(_bare(text, mentions_nora))
     return (
         said is not None
         and said["verb"].casefold() == CONFIRM_WORDS[verb]

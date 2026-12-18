@@ -60,7 +60,9 @@ class PendingConfirmations:
             return None
         target = canonical_target_id or held.authority.canonical_target_id
         if (held.room_id != ctx.room_id or not ctx.pass_id or held.issued_pass == ctx.pass_id
-                or not confirms(ctx.user_message_text, verb, code)
+                or ctx.mentions_others
+                or not confirms(
+                    ctx.user_message_text, verb, code, mentions_nora=ctx.mentions_nora)
                 or not held.authority.matches(
                     caller=ctx.caller_id, account=account, network=network, verb=verb,
                     canonical_target_id=target)):

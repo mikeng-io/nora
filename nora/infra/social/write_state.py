@@ -10,8 +10,8 @@ import secrets
 import sqlite3
 import time
 from collections import defaultdict, deque
-from collections.abc import Awaitable, Callable, Mapping
-from contextlib import closing
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -50,71 +50,133 @@ def _records(raw: object) -> dict[str, HaltRecord]:
     return records
 
 
+class HaltStoreError(RuntimeError):
+    """A halt could not be written down. Every account is denied until an operator recovers."""
+
+
+def _fsync_directory(path: Path) -> None:
+    directory = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def _write_durably(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    with tmp.open("w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, path)
+    _fsync_directory(path.parent)
+
+
 class DurableHaltStore:
-    """Account-wide halts in one atomic JSON file. A file that cannot be read or understood
-    halts every account until an operator recovers one."""
+    """Account-wide halts in one JSON file, and a marker written before the platform is asked.
+    A marker left by a failed halt or a crash, like a file that cannot be understood, halts
+    every account until an operator recovers one."""
 
     def __init__(self, path: Path) -> None:
         self._path = path
+        self._marker = path.with_name(f"{path.name}.outstanding")
         self._halted: dict[str, HaltRecord] = {}
-        self._unreadable_since: str | None = None
+        self._outstanding = 0
+        self._bad_file = False
+        self._latched_since: str | None = None
         try:
             self._halted = _records(json.loads(path.read_text(encoding="utf-8")))
         except FileNotFoundError:
             pass
         except (OSError, ValueError):
             log.exception("halt state is unreadable; every account is halted until recovery")
-            self._unreadable_since = datetime.now(UTC).isoformat()
+            self._bad_file = True
+            self._latch()
+        try:
+            self._marker.lstat()
+        except FileNotFoundError:
+            return
+        except OSError:
+            log.exception("halt marker is unreadable; every account is halted until recovery")
+        else:
+            log.error("a platform answer was never recorded; every account is halted")
+        self._latch()
+
+    @property
+    def latched(self) -> bool:
+        """Whether every account is denied because the stored halts cannot be trusted."""
+        return self._latched_since is not None
+
+    def _latch(self) -> None:
+        self._latched_since = self._latched_since or datetime.now(UTC).isoformat()
+
+    @contextmanager
+    def outstanding(self) -> Iterator[None]:
+        """Hold the marker while the platform may push back. Raises OSError, before anything is
+        asked, when the marker cannot be written."""
+        if self._outstanding == 0 and not self.latched:
+            _write_durably(self._marker, "outstanding\n")
+        self._outstanding += 1
+        try:
+            yield
+        except BaseException:
+            self._latch()
+            raise
+        finally:
+            self._outstanding -= 1
+        if self._outstanding == 0 and not self.latched:
+            try:
+                self._clear_marker()
+            except OSError:
+                log.exception("halt marker could not be removed; a restart will halt")
+
+    def _clear_marker(self) -> None:
+        self._marker.unlink(missing_ok=True)
+        _fsync_directory(self._marker.parent)
 
     def _persist(self, halted: Mapping[str, HaltRecord]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             account: {"reason": record.reason, "halted_at": record.halted_at}
             for account, record in sorted(halted.items())
         }
-        tmp = self._path.with_name(f".{self._path.name}.{secrets.token_hex(6)}.tmp")
-        with tmp.open("w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2, sort_keys=True)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp, self._path)
-        directory = os.open(self._path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        _write_durably(self._path, json.dumps(payload, indent=2, sort_keys=True))
 
     def get(self, account: str) -> HaltRecord | None:
-        if self._unreadable_since is not None:
-            return HaltRecord(account, UNREADABLE, self._unreadable_since)
+        if self._latched_since is not None:
+            return HaltRecord(account, UNREADABLE, self._latched_since)
         return self._halted.get(account)
 
     def is_halted(self, account: str) -> bool:
         return self.get(account) is not None
 
     def halt(self, account: str, *, reason: str, at: datetime) -> None:
-        """Halt in memory first, so a failed write still stops this process."""
+        """Halt in memory first, then on disk. A failed write denies every account, keeps the
+        marker for the next start and raises."""
         self._halted[account] = HaltRecord(
             account, closed_code(reason, "checkpoint"), at.astimezone(UTC).isoformat())
-        if self._unreadable_since is not None:
+        if self.latched:
             return
         try:
             self._persist(self._halted)
-        except OSError:
-            log.exception("halt state could not be written; the halt holds until a restart")
+        except OSError as exc:
+            self._latch()
+            raise HaltStoreError("halt state could not be written") from exc
 
     def recover(self, account: str) -> bool:
         """Operator recovery. Raises OSError, and stays halted, when it cannot be written."""
         if not self.is_halted(account):
             return False
         kept = {name: record for name, record in self._halted.items() if name != account}
-        if self._unreadable_since is not None:
+        if self._bad_file:
             # ponytail: one session per bridge, so recovering it retires the whole bad file.
             # The file is kept beside the new one for the operator to read.
             stamp = f"{int(time.time())}-{secrets.token_hex(3)}"
             os.link(self._path, self._path.with_name(f"{self._path.name}.unreadable-{stamp}"))
         self._persist(kept)
-        self._halted, self._unreadable_since = kept, None
+        if self._outstanding == 0:
+            self._clear_marker()
+        self._halted, self._latched_since, self._bad_file = kept, None, False
         return True
 
 
@@ -207,4 +269,11 @@ class ActionRateLimiter:
             return True
 
 
-__all__ = ["UNREADABLE", "ActionRateLimiter", "DurableHaltStore", "HaltRecord", "NonceLedger"]
+__all__ = [
+    "UNREADABLE",
+    "ActionRateLimiter",
+    "DurableHaltStore",
+    "HaltRecord",
+    "HaltStoreError",
+    "NonceLedger",
+]

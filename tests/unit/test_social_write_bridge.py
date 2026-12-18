@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
+import os
 import sqlite3
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -24,16 +26,18 @@ from nora.domain.social_actions import (
     WriteCap,
     sign_action_token,
 )
+from nora.infra.social import write_state
 from nora.infra.social.action_client import InstagramSocialActionAdapter
 from nora.infra.social.bridge_server import SocialBridge
 from nora.infra.social.write_backend import InstagramSessionWriteBackend
 from nora.infra.social.write_bridge import (
     WRITE_ALLOWLIST,
     SocialWriteBridge,
+    UpstreamStateRead,
     UpstreamWriteResult,
     WriteBackend,
 )
-from nora.infra.social.write_bridge_server import REQUIRED_ENV, build_bridge
+from nora.infra.social.write_bridge_server import REQUIRED_ENV, ROUTES_ENV, build_bridge
 from nora.infra.social.write_state import (
     ActionRateLimiter,
     DurableHaltStore,
@@ -79,6 +83,7 @@ class _Backend:
         self.at: list[float] = []
         self.result = UpstreamWriteResult(ok=True)
         self.rows: Any = [{"username": "alice.ig", "full_name": "Generated", "igid": "1001"}]
+        self.state = UpstreamStateRead("unavailable", "unavailable")
         self.clock: Callable[[], float] = lambda: 0.0
 
     async def perform(
@@ -95,8 +100,8 @@ class _Backend:
 
     async def verify_state(
         self, *, network: str, account: str, verb: str, canonical_target_id: str
-    ) -> bool | None:
-        return None
+    ) -> UpstreamStateRead:
+        return self.state
 
     async def list_requests(
         self, *, network: str, account: str, limit: int
@@ -171,10 +176,11 @@ async def test_every_route_but_health_refuses_an_unauthenticated_caller(
             await client.post("/v1/actions", json=_body(), headers=headers),
             await client.get("/v1/requests", headers=headers),
             await client.get("/v1/state", headers=headers),
+            await client.get("/v1/actions/act:1", headers=headers),
             await client.get("/v1/halt/primary", headers=headers),
             await client.post("/v1/halt/primary/recover", json={}, headers=headers),
         ]
-        assert [answer.status for answer in answers] == [401] * 5
+        assert [answer.status for answer in answers] == [401] * 6
     assert backend.calls == []
 
 
@@ -353,6 +359,124 @@ async def test_an_unreadable_halt_file_denies_every_write_until_recovery(
     assert kept.read_text() == content
 
 
+_STATE = "/v1/state?network=instagram&account=primary&verb=follow" \
+    "&canonical_target_id=account:1001"
+
+
+@pytest.mark.parametrize("answer", [
+    (429, None), (400, {"error": {"code": "checkpoint"}}), (403, {"error": {"code": "challenge"}}),
+])
+async def test_pushback_on_a_state_read_halts_the_account_across_restarts(
+    tmp_path: Path, answer: tuple[int, Any],
+) -> None:
+    async with _session() as (upstream, backend):
+        upstream.answer = answer
+        async with _client(_bridge(tmp_path, backend)) as client:
+            response = await client.get(_STATE)
+            assert response.status == 503
+            assert (await response.json())["error"]["code"] == "account_halted"
+    writes = _Backend()
+    async with _client(_bridge(tmp_path, writes)) as client:
+        assert await _halted(client)
+        assert await _act(client, _body()) == (503, "account_halted")
+    assert writes.calls == []
+
+
+async def test_a_state_that_cannot_be_read_is_an_error_and_not_a_halt(tmp_path: Path) -> None:
+    backend = _Backend()
+    async with _client(_bridge(tmp_path, backend)) as client:
+        assert (await client.get(_STATE)).status == 503
+        assert not await _halted(client)
+        for state, present in (("present", True), ("absent", False)):
+            backend.state = UpstreamStateRead(state)
+            assert (await (await client.get(_STATE)).json())["present"] is present
+
+
+async def test_a_halt_that_cannot_be_stored_denies_every_write_after_a_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The whole disk fails between the request to the platform and its 429."""
+    class _DiskFails(_Backend):
+        async def perform(self, **kwargs: Any) -> UpstreamWriteResult:
+            for name in ("replace", "unlink", "fsync"):
+                monkeypatch.setattr(os, name, _no_space)
+            return UpstreamWriteResult(ok=False, code="http_429", http_status=429)
+
+    def _no_space(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError(errno.ENOSPC, "generated")
+
+    async with _client(_bridge(tmp_path, _DiskFails())) as client:
+        assert (await client.get("/v1/health")).status == 200
+        assert await _act(client, _body()) == (503, "account_halted")
+        other = await client.get("/v1/halt/another")
+        assert (await other.json())["halted"] is True
+        assert (await client.get("/v1/health")).status == 503
+    monkeypatch.undo()
+    assert not (tmp_path / "halts.json").exists()
+
+    backend = _Backend()
+    async with _client(_bridge(tmp_path, backend)) as client:
+        assert await _halted(client)
+        assert await _act(client, _body(act_id="act:2")) == (503, "account_halted")
+        assert backend.calls == []
+        recovered = await client.post(
+            "/v1/halt/primary/recover", json={"recovery_token": _RECOVERY})
+        assert recovered.status == 200
+        assert await _act(client, _body(act_id="act:3")) == (200, "ok")
+    assert not DurableHaltStore(tmp_path / "halts.json").latched
+
+
+async def test_nothing_is_sent_when_a_halt_could_not_be_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _read_only(*_args: Any) -> None:
+        raise OSError(errno.EROFS, "generated")
+
+    backend = _Backend()
+    async with _client(_bridge(tmp_path, backend)) as client:
+        monkeypatch.setattr(write_state, "_write_durably", _read_only)
+        assert await _act(client, _body()) == (503, "unavailable")
+        assert backend.calls == []
+        monkeypatch.undo()
+        assert await _act(client, _body(act_id="act:2")) == (200, "ok")
+
+
+def test_the_marker_outlives_a_call_that_never_ended(tmp_path: Path) -> None:
+    path = tmp_path / "halts.json"
+    store = DurableHaltStore(path)
+    with store.outstanding():
+        with store.outstanding():
+            pass
+        # One call has ended; the other still has no answer, as after a crash here.
+        assert DurableHaltStore(path).is_halted("primary")
+    assert not DurableHaltStore(path).is_halted("primary")
+
+
+# ---- What became of an act ----
+
+
+async def _progress(client: TestClient, act_id: str) -> str:
+    return (await (await client.get(f"/v1/actions/{act_id}")).json())["progress"]
+
+
+@pytest.mark.parametrize(("result", "progress"), [
+    (UpstreamWriteResult(ok=True), "done"),
+    (UpstreamWriteResult(ok=False, code="timeout", http_status=504), "uncertain"),
+    (UpstreamWriteResult(ok=False, code="strange text", http_status=500), "uncertain"),
+    (UpstreamWriteResult(ok=False, code="not_found", http_status=404), "not_done"),
+    (UpstreamWriteResult(ok=False, code="checkpoint", http_status=400), "not_done"),
+])
+async def test_the_bridge_tells_what_became_of_an_act(
+    tmp_path: Path, result: UpstreamWriteResult, progress: str,
+) -> None:
+    backend = _Backend()
+    backend.result = result
+    async with _client(_bridge(tmp_path, backend)) as client:
+        assert await _progress(client, "act:1") == "unknown"
+        await _act(client, _body())
+        assert await _progress(client, "act:1") == progress
+
+
 # ---- Codes ----
 
 
@@ -427,23 +551,32 @@ async def test_listed_requests_carry_handles_only(tmp_path: Path) -> None:
 
 
 class _SessionBridge:
-    """The instagram-bridge's `/social` routes: checks the token, operation and target."""
+    """The instagram-bridge: one shared bearer checked before any route, as its Go
+    `RequireToken` does, then the `/social` routes it would serve. Today it serves none."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, serves_social: bool = True) -> None:
+        self.serves_social = serves_social
+        self.seen: list[str] = []
         self.liked: list[str] = []
         self.answer: tuple[int, Any] | None = None
         self.state = {"following": False, "requested": False}
 
     def app(self) -> web.Application:
-        app = web.Application()
-        app.router.add_post("/social/actions", self.act)
-        app.router.add_get("/social/state", self.read_state)
-        app.router.add_get("/social/requests", self.requests)
+        @web.middleware
+        async def require_token(request: web.Request, handler: Any) -> web.StreamResponse:
+            self.seen.append(request.path)
+            if request.headers.get("Authorization") != "Bearer session-token":
+                return web.Response(status=401, text="unauthorized\n")
+            return await handler(request)
+
+        app = web.Application(middlewares=[require_token])
+        if self.serves_social:
+            app.router.add_post("/social/actions", self.act)
+            app.router.add_get("/social/state", self.read_state)
+            app.router.add_get("/social/requests", self.requests)
         return app
 
-    def _refusal(self, request: web.Request) -> web.Response | None:
-        if request.headers.get("Authorization") != "Bearer session-token":
-            return web.json_response({"error": {"code": "unauthorized"}}, status=401)
+    def _refusal(self, _request: web.Request) -> web.Response | None:
         if self.answer is not None:
             status, body = self.answer
             return web.Response(status=status, text=json.dumps(body) if body else "gone")
@@ -476,11 +609,13 @@ class _SessionBridge:
 @asynccontextmanager
 async def _session(
     token: str = "session-token",  # noqa: S107 - generated
+    *, serves_social: bool = True, **options: Any,
 ) -> AsyncIterator[tuple[_SessionBridge, InstagramSessionWriteBackend]]:
-    upstream = _SessionBridge()
+    upstream = _SessionBridge(serves_social=serves_social)
     async with TestServer(upstream.app()) as server:
         yield upstream, InstagramSessionWriteBackend(
-            base_url=str(server.make_url("")), auth_token=token, timeout_seconds=5)
+            base_url=str(server.make_url("")), auth_token=token, timeout_seconds=5,
+            **{"routes_enabled": True, **options})
 
 
 async def _perform(
@@ -497,13 +632,50 @@ async def test_the_session_backend_sends_the_operation_and_target() -> None:
         assert (await _perform(backend, target="post:OTHER1")).code == "not_found"
         assert (await _perform(backend, operation="media_save")).code == "unsupported"
     assert upstream.liked == ["post:ABC123"]
-    async with _session("wrong") as (upstream, backend):
-        assert (await _perform(backend)).code == "unauthorized"
-    assert upstream.liked == []
+
+
+async def _every_call(backend: InstagramSessionWriteBackend) -> set[str]:
+    """The code each of the three routes answers with."""
+    where = {"network": "instagram", "account": "primary"}
+    return {
+        (await _perform(backend)).code,
+        (await backend.verify_state(
+            **where, verb="follow", canonical_target_id="account:1001")).code,
+        (await backend.list_requests(**where, limit=5))[2],
+    }
+
+
+async def test_todays_bridge_is_never_asked_for_routes_it_does_not_serve() -> None:
+    """Disabled is the default, so neither the bearer nor an act reaches it."""
+    for token in ("session-token", "wrong"):
+        async with _session(token, serves_social=False, routes_enabled=False) as (
+            upstream, backend,
+        ):
+            assert await _every_call(backend) == {"unsupported"}
+            assert upstream.seen == []
+    assert InstagramSessionWriteBackend(
+        base_url="http://127.0.0.1:9", auth_token=_AUTH)._routes_enabled is False
+
+
+@pytest.mark.parametrize("serves_social", [True, False])
+async def test_a_refused_bearer_is_not_a_missing_route(serves_social: bool) -> None:
+    """The bridge authenticates first, so a wrong bearer says nothing about the route."""
+    async with _session("wrong", serves_social=serves_social) as (upstream, backend):
+        assert await _every_call(backend) == {"auth_failed"}
+        assert len(upstream.seen) == 3 and upstream.liked == []
+    async with _session(serves_social=False) as (_, backend):
+        assert await _every_call(backend) == {"unsupported"}
+
+
+async def test_a_refused_bearer_reaches_nora_as_its_own_code(tmp_path: Path) -> None:
+    async with _session("wrong") as (_, backend):
+        outcome = await _through_the_adapter(_bridge(tmp_path, backend))
+    assert (outcome.failure, outcome.detail) == (ActionFailureKind.UNAVAILABLE, "auth_failed")
 
 
 @pytest.mark.parametrize(("answer", "code"), [
-    ((404, None), "unsupported"),            # today's bridge: no such route
+    ((404, None), "unsupported"),
+    ((403, {"error": {"code": "forbidden"}}), "auth_failed"),
     ((200, {"ok": "yes"}), "uncertain"),
     ((500, {"error": "boom"}), "uncertain"),
     ((502, {"error": {"code": "timeout"}}), "timeout"),
@@ -534,28 +706,29 @@ async def test_a_refused_connection_is_the_only_lost_call_known_not_to_have_run(
     app.router.add_post("/social/actions", hang)
     async with TestServer(app) as server:
         slow = InstagramSessionWriteBackend(
-            base_url=str(server.make_url("")), auth_token=_AUTH, timeout_seconds=0.2)
+            base_url=str(server.make_url("")), auth_token=_AUTH, timeout_seconds=0.2,
+            routes_enabled=True)
         assert (await _perform(slow)).code == "timeout"
 
 
-@pytest.mark.parametrize(("state", "follow"), [
-    ({"following": True, "requested": False}, True),
-    ({"following": False, "requested": True}, True),
-    ({"following": False, "requested": False}, False),
-    ({"following": "no", "requested": False}, None),
+@pytest.mark.parametrize(("state", "follow", "unfollow"), [
+    ({"following": True, "requested": False}, "present", "absent"),
+    ({"following": False, "requested": True}, "present", "absent"),
+    ({"following": False, "requested": False}, "absent", "present"),
+    ({"following": "no", "requested": False}, "unavailable", "unavailable"),
 ])
 async def test_read_back_answers_whether_the_verbs_own_state_holds(
-    state: dict[str, Any], follow: bool | None,
+    state: dict[str, Any], follow: str, unfollow: str,
 ) -> None:
     async with _session() as (upstream, backend):
         upstream.state = state
         answers = [
-            await backend.verify_state(
+            (await backend.verify_state(
                 network="instagram", account="primary", verb=verb,
-                canonical_target_id="account:1001")
+                canonical_target_id="account:1001")).state
             for verb in ("follow", "unfollow", "like")
         ]
-    assert answers == [follow, None if follow is None else not follow, None]
+    assert answers == [follow, unfollow, "unavailable"]
 
 
 # ---- The server ----
@@ -573,10 +746,14 @@ def test_the_server_refuses_to_start_without_every_value(tmp_path: Path) -> None
         build_bridge(shared)
 
 
-async def test_the_server_acts_through_the_instagram_session(tmp_path: Path) -> None:
+@pytest.mark.parametrize("routes", ["", "1"])
+async def test_the_server_acts_through_the_instagram_session_once_its_routes_exist(
+    tmp_path: Path, routes: str,
+) -> None:
     upstream = _SessionBridge()
     async with TestServer(upstream.app()) as session:
         bridge = build_bridge({
+            ROUTES_ENV: routes,
             "NORA_SOCIAL_WRITE_TOKEN": _AUTH, "NORA_SOCIAL_ACTION_SECRET": _SECRET.decode(),
             "NORA_SOCIAL_RECOVERY_TOKEN": _RECOVERY,
             "NORA_SOCIAL_WRITE_STATE_DIR": str(tmp_path / "state"),
@@ -586,8 +763,10 @@ async def test_the_server_acts_through_the_instagram_session(tmp_path: Path) -> 
         bridge._limiter = ActionRateLimiter(_FAST)
         far = 4_000_000_000
         async with _client(bridge) as client:
-            assert await _act(client, _body(expires_at=far)) == (200, "ok")
+            liked = await _act(client, _body(expires_at=far))
+            assert liked == ((200, "ok") if routes else (501, "unsupported"))
             assert await _act(client, _body("save", act_id="act:2", expires_at=far)) == (
                 501, "unsupported")
-    assert upstream.liked == ["post:ABC123"]
+    assert upstream.liked == (["post:ABC123"] if routes else [])
+    assert bool(upstream.seen) is bool(routes)
     assert (tmp_path / "state" / "nonces.sqlite3").exists()

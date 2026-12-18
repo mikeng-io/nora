@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from nora.agent.toolkit.clock import utc_now
 from nora.domain.instagram_links import instagram_post_code, is_handle, is_shortened_or_redirect
+from nora.domain.observations import object_handle
 from nora.domain.ports import InstagramAccountLookup, SocialSubjectIndex
 from nora.domain.social_actions import (
     TIER1_CAPS,
@@ -217,6 +218,7 @@ class SocialActionExecutor:
         ctx: TurnActionContext,
         person_id: str | None = None,
         person_names: frozenset[str] = frozenset(),
+        person_label: str = "",
         handle: str | None = None,
         confirmation_id: str | None = None,
     ) -> SocialActionResult:
@@ -232,7 +234,7 @@ class SocialActionExecutor:
         if person_id or handle or not confirmation_id:
             resolved = await self._resolve_relation_target(
                 network=network, person_id=person_id, person_names=person_names,
-                handle=handle, ctx=ctx,
+                person_label=person_label, handle=handle, ctx=ctx,
             )
         if isinstance(resolved, SocialActionResult):
             return self._finish(resolved, ctx)
@@ -321,6 +323,7 @@ class SocialActionExecutor:
         network: str,
         person_id: str,
         person_names: frozenset[str],
+        person_label: str,
         handle: str,
         ctx: TurnActionContext,
     ) -> ResolvedTarget | SocialActionResult:
@@ -344,6 +347,7 @@ class SocialActionExecutor:
                 canonical_target_id=f"account:{igid}",
                 provenance="unit_member" if is_member else "untrusted_external",
                 author_person_id=person_id if is_member else None, names=person_names,
+                label=person_label,
             )
         raw_handle = handle.removeprefix("@")
         if not is_handle(raw_handle):
@@ -426,6 +430,7 @@ class SocialActionExecutor:
             return ActionAuthority(
                 caller="proactive", account=adapter.account, network=network,
                 verb=verb, canonical_target_id=target.canonical_target_id, occasion="proactive",
+                target_label=target.label,
             )
         if confirmation_id:
             return self._confirmations.confirmed(
@@ -437,11 +442,12 @@ class SocialActionExecutor:
             return refused("untrusted_target")
         authority = ActionAuthority(
             caller=ctx.caller_id, account=adapter.account, network=network, verb=verb,
-            canonical_target_id=target.canonical_target_id,
+            canonical_target_id=target.canonical_target_id, target_label=target.label,
         )
         stranger_relation = verb not in TIER1_CAPS and target.provenance != "unit_member"
         if (not stranger_relation and not ctx.mentions_others
-                and commands(ctx.user_message_text, verb, target)):
+                and commands(
+                    ctx.user_message_text, verb, target, mentions_nora=ctx.mentions_nora)):
             return authority
         code = self._confirmations.ask(authority, ctx)
         return SocialActionResult(
@@ -456,12 +462,12 @@ class SocialActionExecutor:
         verb = authority.verb
         guarantee = adapter.guarantees.get(verb, "unknown")
         event_id = authority.deterministic_event_id(pass_id=ctx.pass_id)
-        # The request id gives a repeated call in this pass the ordinal, and so the act
-        # identity, of the first one; reserving it twice is refused.
+        # The identity follows the pass, verb, target and authority, never the call order, so a
+        # rebuilt pass cannot send an act twice or mistake a new one for a repeat.
         act = declare_act(
             _EXECUTOR,
             f"{authority.network}:{authority.account}:{verb.value}:{authority.canonical_target_id}",
-            event=event_id, request_id=event_id,
+            event=event_id, identity_key=event_id,
             authority=ActAuthority(unit=ctx.unit_id, identity=authority.caller, room=ctx.room_id),
             guarantee=guarantee,
             key=event_id if guarantee == "idempotent_effect" else None,
@@ -496,7 +502,9 @@ class SocialActionExecutor:
             else:
                 invocation = await envelope.invoke(act, _run)
             if invocation is None:
-                return ended("refused", "duplicate_act", None)
+                # Never sent again, but an answer lost earlier may be readable by now.
+                return await self._reconciled(envelope, adapter, authority, act) or ended(
+                    "refused", "duplicate_act", None)
             return await self._settle_result(envelope, adapter, authority, act, invocation.value)
         except _BudgetSpent:
             return ended("refused", "proactive_budget_spent", None)
@@ -547,20 +555,31 @@ class SocialActionExecutor:
         elif outcome.failure is not ActionFailureKind.TIMEOUT:
             (status, reason), verdict = _FAILURES[outcome.failure], "failed"
         else:
+            if settled := await self._reconciled(envelope, adapter, authority, act):
+                return settled
             status, reason, verdict = "unavailable", "uncertain_timeout", "uncertain"
-            settled = await envelope.settle(
-                act,
-                read_back=lambda _id: _reconcile_read_back(
-                    adapter, verb, authority.canonical_target_id
-                ),
-            ) if act.guarantee == "read_back" else None
-            if settled is not None and settled.verdict == "done":
-                status, reason, verdict = "ok", "reconciled_done", "done"
-            elif settled is not None and settled.verdict == "failed":
-                reason, verdict = "reconciled_absent", "failed"
         return SocialActionResult(
             status, reason, authority.network, verb.value,
             act_id=act.identity.id, verdict=verdict,
+        )
+
+    async def _reconciled(
+        self, envelope: ActEnvelope, adapter: SocialActionAdapter, authority: ActionAuthority,
+        act: Act,
+    ) -> SocialActionResult | None:
+        """Settle an act whose answer was lost, or None while its effect stays unknown."""
+        if act.guarantee != "read_back":
+            return None
+        settled = await envelope.settle(
+            act, read_back=lambda act_id: _reconcile_read_back(adapter, authority, act_id))
+        facts = settled.result if settled is not None else None
+        if settled is None or not isinstance(facts, dict) or not facts.get("reconciled"):
+            return None
+        status: ActionStatus = "ok" if settled.verdict == "done" else "unavailable"
+        reason = "reconciled_done" if settled.verdict == "done" else "reconciled_absent"
+        return SocialActionResult(
+            status, reason, authority.network, authority.verb.value,
+            act_id=act.identity.id, verdict=settled.verdict,
         )
 
     def _finish(self, result: SocialActionResult, ctx: TurnActionContext) -> SocialActionResult:
@@ -575,16 +594,19 @@ class SocialActionExecutor:
         return result
 
 
+def _shown_facts(authority: ActionAuthority) -> dict[str, object]:
+    """What an outcome may say. Her graph shows it to models, so no account id enters."""
+    kind, _, value = authority.canonical_target_id.partition(":")
+    target = f"post:{value}" if kind == "post" else (
+        authority.target_label or object_handle(
+            "profile", authority.canonical_target_id,
+            account_key=f"{authority.network}:{authority.account}"))
+    return {"network": authority.network, "verb": authority.verb.value, "target": target}
+
+
 def _to_act_outcome(authority: ActionAuthority, outcome: ActionOutcome) -> Outcome:
     if outcome.ok:
-        return Outcome(
-            "done",
-            {
-                "network": authority.network,
-                "verb": authority.verb.value,
-                "target": authority.canonical_target_id,
-            },
-        )
+        return Outcome("done", _shown_facts(authority))
     if outcome.failure is ActionFailureKind.TIMEOUT:
         return Outcome("uncertain", {"detail": closed_code(outcome.detail, "uncertain")})
     return Outcome(
@@ -597,13 +619,16 @@ def _to_act_outcome(authority: ActionAuthority, outcome: ActionOutcome) -> Outco
 
 
 async def _reconcile_read_back(
-    adapter: SocialActionAdapter, verb: WriteCap, canonical_target_id: str
+    adapter: SocialActionAdapter, authority: ActionAuthority, act_id: str,
 ) -> Outcome:
-    present = await adapter.verify_state(verb=verb, canonical_target_id=canonical_target_id)
-    if present is True:
-        return Outcome("done", {"reconciled": True})
-    if present is False:
+    """Absence proves nothing while the act may still run, so only the bridge may say it failed."""
+    progress = await adapter.act_progress(act_id=act_id)
+    if progress == "not_done":
         return Outcome("failed", {"reconciled": True, "absent": True})
+    if progress == "done" or (progress == "uncertain" and await adapter.verify_state(
+        verb=authority.verb, canonical_target_id=authority.canonical_target_id,
+    )):
+        return Outcome("done", {**_shown_facts(authority), "reconciled": True})
     return Outcome("uncertain", {"reconciled": False})
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -13,6 +14,7 @@ from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.app.proactive_fire import PROACTIVE_TOOLS
 from nora.config_social_actions import SocialActionsConfig
+from nora.domain.lineage import RoomFacts
 from nora.domain.models import MENTION_PLACEHOLDER, NormalizedMessage, PersonRef
 from nora.domain.social_actions import (
     ActionFailureKind,
@@ -22,6 +24,9 @@ from nora.domain.social_actions import (
     WriteCap,
 )
 from nora.memory import ActAuthority, ActEnvelope, PassContext, act_pass
+from nora.memory.adapters.graph_row_render import render_graph_rows
+from nora.memory.adapters.retrieval_load import _content
+from nora.memory.domain.retrieval import RetrievedRow
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.social.app.action_commands import commands
@@ -209,6 +214,35 @@ async def test_a_direct_relation_command_on_a_member_runs(
     assert [call[1] for call in world.adapter.calls] == ["account:1001"]
 
 
+@pytest.mark.parametrize("text", [
+    f"Nora唔好 like {_LINK}", f"Nora唔好like {_LINK}", f"@norah, like {_LINK}",
+    f"Norah like {_LINK}", f"@nora.b like {_LINK}", f"<@123> like {_LINK}",
+    f"@123 like {_LINK}", f"{MENTION_PLACEHOLDER} like {_LINK}",
+    f"like {_LINK}?igsh=xyz actually do not like it",
+    f"like {_LINK}?igsh=xyz唔好", f"like {_LINK}?igsh=xyz, or not",
+    f"like {_LINK}#a b",
+])
+async def test_a_name_or_link_with_words_attached_authorises_nothing(text: str) -> None:
+    world = _World()
+    for link in (_LINK, text[text.index("https"):]):
+        answer = await world.turn(text).engage("like", link=link)
+        assert answer["status"] == "refused"
+    assert _untouched(world)
+
+
+async def test_a_name_with_a_negation_attached_follows_nobody() -> None:
+    world = _World()
+    answer = await world.turn("Nora唔好 follow Alice").relation("follow", person="Alice")
+    assert (answer["status"], answer["reason"]) == ("refused", "confirmation_required")
+    assert _untouched(world)
+
+
+async def test_a_shared_links_own_query_is_still_one_link() -> None:
+    world = _World()
+    link = f"{_LINK}?igsh=MzRlODBiNWFlZA=="
+    assert (await world.turn(f"Nora like {link}").engage("like", link=link))["status"] == "ok"
+
+
 async def test_a_command_addressed_to_somebody_else_is_not_hers() -> None:
     world = _World()
     turn = world.turn(f"{MENTION_PLACEHOLDER} like {_LINK}",
@@ -277,6 +311,29 @@ async def test_a_confirmation_runs_the_confirmed_act_once() -> None:
     again = await world.turn(words).relation("follow", confirmation_id=code)
     assert (again["status"], again["reason"]) == ("refused", "confirmation_invalid")
     assert len(world.adapter.calls) == 1
+
+
+@pytest.mark.parametrize(("prefix", "mentions"), [
+    ("@bob yes ", frozenset({"account-bob"})),
+    (f"{MENTION_PLACEHOLDER} yes ", frozenset({"account-bob"})),
+    (f"{MENTION_PLACEHOLDER} ", frozenset({_SELF, "account-bob"})),
+    ("", frozenset({"account-bob"})),
+    ("@bob yes ", frozenset()),
+    ("@norah ", frozenset()),
+])
+async def test_a_confirmation_addressed_to_somebody_else_is_refused(
+    prefix: str, mentions: frozenset[str],
+) -> None:
+    world = _World()
+    asked = await _asked(world)
+    code, words = asked["confirmation_id"], asked["ask_them_to_send"]
+    answer = await world.turn(prefix + words, mentions=mentions).relation(
+        "follow", confirmation_id=code)
+    assert (answer["status"], answer["reason"]) == ("refused", "confirmation_invalid")
+    assert _untouched(world)
+    # The code is still good when it is said to her.
+    said = world.turn(f"{MENTION_PLACEHOLDER} yes {words}", mentions=frozenset({_SELF}))
+    assert (await said.relation("follow", confirmation_id=code))["status"] == "ok"
 
 
 async def test_two_concurrent_uses_of_one_confirmation_run_it_once() -> None:
@@ -501,6 +558,27 @@ async def test_one_pass_reserves_and_sends_an_act_once_even_when_it_times_out() 
     assert world.acts.acts[act_id].authority.pass_context == turn.authority.pass_context
 
 
+async def test_a_rebuilt_pass_tells_its_acts_apart_in_any_order() -> None:
+    world = _World(proactive_like_enabled=True)
+    world.adapter.scripted_outcomes[(WriteCap.LIKE, "post:ALICE1")] = ActionOutcome(
+        ok=False, failure=ActionFailureKind.TIMEOUT, detail="timeout")
+
+    async def like(name: str, of: _World, pass_number: int = 1) -> Any:
+        turn = _Turn(of, "", f"pass-{pass_number}", proactive=True)
+        return await turn("social_engage", action="like", item_handle=name, shown=_SHOWN)
+
+    assert (await like("graph-alice", world))["reason"] == "uncertain_timeout"
+    rebuilt = _World(proactive_like_enabled=True, envelope=world.envelope,
+                     adapters={"instagram": world.adapter})
+    assert (await like("graph-bob", rebuilt))["status"] == "ok"
+    assert (await like("graph-alice", rebuilt))["reason"] == "duplicate_act"
+    assert [call[1] for call in world.adapter.calls] == ["post:ALICE1", "post:BOB2"]
+    for act in world.acts.acts.values():
+        assert act.identity.trigger_id == act.authority.pass_context.pass_id == "pass-1"
+    # Another pass is another act.
+    assert (await like("graph-bob", rebuilt, 2))["status"] == "ok"
+
+
 async def test_without_a_pass_the_triggering_message_is_the_identity() -> None:
     world = _World()
     turn = world.turn(f"like {_LINK}")
@@ -532,6 +610,78 @@ async def test_a_follow_timeout_is_settled_by_reading_back_not_by_retrying() -> 
     assert len(world.adapter.calls) == 1
     (act_id,) = world.acts.acts
     assert [o.verdict for o in world.acts.outcomes[act_id]] == ["uncertain", "done"]
+
+
+@pytest.mark.parametrize(("progress", "present", "reason", "verdicts"), [
+    ("in_flight", False, "uncertain_timeout", ["uncertain"]),
+    ("in_flight", True, "uncertain_timeout", ["uncertain"]),
+    ("unknown", False, "uncertain_timeout", ["uncertain"]),
+    ("uncertain", False, "uncertain_timeout", ["uncertain"]),
+    ("uncertain", None, "uncertain_timeout", ["uncertain"]),
+    ("not_done", None, "reconciled_absent", ["uncertain", "failed"]),
+])
+async def test_a_lost_follow_fails_only_when_the_bridge_says_it_never_ran(
+    progress: Any, present: bool | None, reason: str, verdicts: list[str],
+) -> None:
+    class _Scripted(FakeSocialActionAdapter):
+        async def act_progress(self, *, act_id: str) -> Any:
+            return progress if act_id in self.progress else "unknown"
+
+    adapter = _Scripted()
+    world = _World(adapters={"instagram": adapter})
+    adapter.default_outcome = ActionOutcome(
+        ok=False, failure=ActionFailureKind.TIMEOUT, detail="timeout")
+    adapter.state_map[(WriteCap.FOLLOW, "account:1001")] = present
+    answer = await world.turn("follow @alice.ig").relation("follow", handle="alice.ig")
+    assert (answer["status"], answer["reason"]) == ("unavailable", reason)
+    (act_id,) = world.acts.acts
+    assert [o.verdict for o in world.acts.outcomes[act_id]] == verdicts
+
+
+_RAW = re.compile(r"account:|\b(?:1001|9009)\b")
+
+
+@pytest.mark.parametrize(("text", "target", "shown"), [
+    ("follow Alice", {"person": "Alice"}, "target Alice"),
+    ("follow @alice.ig", {"handle": "alice.ig"}, "target profile:"),
+    (None, {"handle": "stranger.ig"}, "target profile:"),
+])
+@pytest.mark.parametrize("lost", [False, True])
+async def test_a_follow_outcome_rendered_from_the_graph_names_no_account_id(
+    text: str | None, target: dict[str, str], shown: str, lost: bool,
+) -> None:
+    world = _World()
+    if lost:
+        world.adapter.default_outcome = ActionOutcome(
+            ok=False, failure=ActionFailureKind.TIMEOUT, detail="timeout")
+        world.adapter.state_map = dict.fromkeys(
+            [(WriteCap.FOLLOW, f"account:{igid}") for igid in ("1001", "9009")], True)
+    if text is None:
+        asked = await _asked(world)
+        text, target = asked["ask_them_to_send"], {"confirmation_id": asked["confirmation_id"]}
+    done = await world.turn(text).relation("follow", **target)
+    assert done["status"] == "ok" and not _RAW.search(str(done))
+
+    (act_id,), (act,) = world.acts.acts, world.acts.acts.values()
+    assert "account:" in act.destination  # the private record keeps the exact target
+    outcome = world.acts.outcomes[act_id][-1]
+    images = {
+        "nora_act": {"act_kind": act.kind, "executor": act.identity.executor,
+                     "destination": act.destination, "fulfils": act.fulfils},
+        "nora_act_outcome": {"verdict": outcome.verdict, "result": outcome.result},
+    }
+    rendered = render_graph_rows([
+        RetrievedRow(
+            graph_id=source, kind="item", source=source, basis="observed", reasoning=None,
+            confidence=None, occurred_at=_NOW, asserted_at=_NOW, valid_from=None, valid_to=None,
+            state="live", origin_room=_ROOM, room_id=f"signal:{_ROOM}", exposure="internal",
+            identities=(), content=_content(source, image, None), edges=(), evidence=(),
+            close_when={}, distance=None, already_shown=False,
+        ) for source, image in images.items()
+    ], now=_NOW, reading_room=RoomFacts("signal", frozenset({_ROOM}), _UNIT, None),
+        dm_rooms=frozenset())
+    assert "Verdict done" in rendered and shown in rendered
+    assert not _RAW.search(rendered)
 
 
 async def test_platform_text_never_reaches_the_answer_or_the_act_record() -> None:
