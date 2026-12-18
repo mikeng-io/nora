@@ -16,7 +16,8 @@ from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import lock_claim_unit
-from nora.infra.sql.schema import MESSAGES, METADATA
+from nora.infra.sql.schema import MESSAGES, METADATA, SOURCE_HEALTH
+from nora.infra.sql.source_coverage import epoch_millis
 from nora.memory import ITEM_SOURCES, PROTECTED_ITEM_SOURCES
 
 log = logging.getLogger(__name__)
@@ -223,6 +224,20 @@ async def tombstone_items(
     return removed
 
 
+async def _expire_readings(conn: AsyncConnection, now: datetime, days: int) -> int:
+    """Delete expired readings, and record for each admitted unit what coverage was lost."""
+    h = SOURCE_HEALTH.c
+    expired = h.at_ms < epoch_millis(now - timedelta(days=days))
+    unit = sa.func.unnest(h.units).table_valued("unit").render_derived()
+    at = sa.func.to_timestamp(sa.cast(h.at_ms, sa.Numeric) / 1000)
+    lost = sa.select(
+        unit.c.unit, sa.literal(SOURCE_HEALTH.name), sa.func.min(at), sa.func.max(at),
+    ).select_from(SOURCE_HEALTH.join(unit, sa.true())).where(expired).group_by(unit.c.unit)
+    await conn.execute(sa.insert(EXPIRED_COVERAGE).from_select(
+        ["unit", "source", "from", "to"], lost))
+    return (await conn.execute(sa.delete(SOURCE_HEALTH).where(expired))).rowcount
+
+
 async def prune_sources(
     engine: AsyncEngine, horizons: Mapping[str, int], keep_messages: int | None, *,
     now: datetime, metrics: Any = None,
@@ -231,6 +246,9 @@ async def prune_sources(
     for source, days in horizons.items():
         table = METADATA.tables[source]
         async with engine.begin() as conn:
+            if table is SOURCE_HEALTH:
+                pruned += await _expire_readings(conn, now, days)
+                continue
             rows = await tombstone_items(
                 conn, table, older_than(table, now, days), metrics=metrics, skip_blocked=True,
             )

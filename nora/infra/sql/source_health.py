@@ -6,14 +6,14 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.ports import HealthTransition, SourceHealthEvent
-from nora.infra.sql.item_registration import SqlItemRegistration, epoch_ms
+from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.schema import SOURCE_HEALTH
 
 log = logging.getLogger("nora.infra.sql.source_health")
@@ -38,11 +38,10 @@ class SqlSourceHealthLog:
             registration = self._registration
             units = await registration.scope.health_units(source, scope) if registration else ()
             async with self._engine.begin() as conn:
-                for unit in units or (None,):
-                    await self.record_in(
-                        conn, source=source, scope=scope, event=event, outcome=outcome,
-                        at_ms=at_ms, detail=detail, unit=unit,
-                    )
+                await self.record_in(
+                    conn, source=source, scope=scope, event=event, outcome=outcome,
+                    at_ms=at_ms, detail=detail, units=units,
+                )
         except Exception:
             log.exception("source health row not written (%s %s %s)", source, event, outcome)
             return False
@@ -50,21 +49,14 @@ class SqlSourceHealthLog:
 
     async def record_in(
         self, conn: AsyncConnection, *, source: str, scope: str, event: SourceHealthEvent,
-        outcome: str, at_ms: int, unit: str | None, detail: str = "",
-        silent_scope: Mapping[str, object] | None = None,
+        outcome: str, at_ms: int, units: Collection[str] = (), detail: str = "",
     ) -> None:
-        registration = self._registration
-        values = await registration.planes(
-            conn, SOURCE_HEALTH, unit=unit, occurred_at=epoch_ms(at_ms),
-            own=silent_scope is not None,
-        ) if registration else {}
-        if silent_scope is not None:
-            values.update(silent_scope)
-        at = registration.semantic_now() if registration else None
+        """Write one reading, whatever the number of units admitted to its source."""
+        at = self._registration.semantic_now() if self._registration else None
         await conn.execute(sa.insert(SOURCE_HEALTH).values(
             source=source, scope=scope, event=event, outcome=outcome,
-            detail=detail, at_ms=at_ms,
-            recorded_at=at or datetime.fromtimestamp(self._clock(), tz=UTC), **values,
+            detail=detail, at_ms=at_ms, units=sorted(set(units)) or None,
+            recorded_at=at or datetime.fromtimestamp(self._clock(), tz=UTC),
         ))
 
     async def transitions(

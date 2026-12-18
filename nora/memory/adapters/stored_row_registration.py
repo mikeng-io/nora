@@ -26,6 +26,7 @@ from nora.infra.sql.schema import (
     PRESENCE_STAYS,
     PRESENCE_TRIPS,
     ROW_HISTORY,
+    SOURCE_HEALTH,
 )
 from nora.memory.adapters.stored_aggregate_inputs import AggregateInputs
 from nora.memory.adapters.stored_aggregate_planes import AggregatePlanes
@@ -253,9 +254,7 @@ class SqlStoredRows:
         async with self._engine.begin() as conn:
             await self._scope.register_pointers_in(conn)
 
-    async def register_table(
-        self, name: str, *, batch_size: int, skip_locked: bool = False,
-    ) -> TableRegistration:
+    async def register_table(self, name: str, *, batch_size: int) -> TableRegistration:
         if name not in BACKFILL_ITEM_SOURCES and name not in BACKFILL_AGGREGATE_FAMILIES:
             raise ValueError(f"not a stored-row registration source: {name}")
         table = METADATA.tables[name]
@@ -266,8 +265,6 @@ class SqlStoredRows:
             .order_by(*(table.c[name] for name in keys)).limit(batch_size)
             .with_for_update()
         )
-        if skip_locked:  # parallel workers: a page another worker holds is left to the sweep
-            stmt = stmt.with_for_update(skip_locked=True)
         if "id" in table.c:
             stmt = stmt.where(visible_unregistered_row(table))
         if name in {"message_edit", "message_reaction", "message_delete"}:
@@ -348,6 +345,35 @@ class SqlStoredRows:
             await _insert_copies(conn, table, copies)
             await _relink_children(conn, table, sources, copies)
         return len(rows), unscoped
+
+    async def place_source_readings(self, *, batch_size: int) -> TableRegistration:
+        """Record the units admitted to each reading that has none. A reading stays one row."""
+        h = SOURCE_HEALTH.c
+        stmt = sa.select(h.id, h.source, h.scope).where(h.units.is_(None)).order_by(
+            h.id).limit(batch_size).with_for_update()
+        admitted: dict[tuple[str, str], tuple[str, ...]] = {}
+        cursor = placed = unscoped = seen = 0
+        self._progress("source_health", seen)
+        while True:
+            if self._before_batch is not None:
+                await self._before_batch()
+            async with self._engine.begin() as conn:
+                rows = (await conn.execute(stmt.where(h.id > cursor))).all()
+                if not rows:
+                    return TableRegistration(placed, unscoped)
+                seen = self._advance("source_health", seen, len(rows))
+                cursor = rows[-1].id
+                page: dict[tuple[str, ...], list[int]] = defaultdict(list)
+                for row in rows:
+                    key = row.source, row.scope
+                    if key not in admitted:
+                        admitted[key] = tuple(sorted(set(await self._scope.health_units(*key))))
+                    page[admitted[key]].append(row.id)
+                unscoped += len(page.pop((), []))
+                for units, ids in page.items():
+                    await conn.execute(sa.update(SOURCE_HEALTH).where(
+                        h.id.in_(ids)).values(units=list(units)))
+                    placed += len(ids)
 
     async def backfill_presence_fix_units(self, *, batch_size: int) -> TableRegistration:
         """Assign raw fixes to their observing units in the source transaction."""

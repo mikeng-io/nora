@@ -84,16 +84,16 @@ async def test_backfill_routes_a_tombstone_from_its_pruned_source_history(clean_
                 INSERT INTO registry (id, unit, kind, state, content_hash, tombstoned_at)
                 VALUES ('pruned', 'u', 'item', 'tombstoned', 'generated-digest', now())
             """))
-            await conn.execute(sa.text("""
-                INSERT INTO source_health (source, scope, event, outcome, at_ms, graph_id, unit)
-                VALUES ('presence', 'generated', 'poll', 'ok', 1, 'pruned', 'u')
-            """))
-            await conn.execute(sa.text("DELETE FROM source_health WHERE graph_id = 'pruned'"))
+            poll = METADATA.tables["social_poll"]
+            await conn.execute(sa.insert(poll).values(
+                {**ROWS["social_poll"](0), "unit": "u", "graph_id": "pruned"},
+            ))
+            await conn.execute(sa.delete(poll).where(poll.c.graph_id == "pruned"))
         assert await backfill_routes(engine) == 1
         async with engine.connect() as conn:
             assert await conn.scalar(sa.text(
                 "SELECT table_name FROM registry WHERE id = 'pruned'"
-            )) == "source_health"
+            )) == "social_poll"
     finally:
         await engine.dispose()
 

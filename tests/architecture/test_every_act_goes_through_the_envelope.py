@@ -309,7 +309,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                             'SqlDocumentStore.create sa.insert DOCUMENTS': 1,
                             'SqlDocumentStore.create sa.insert DOCUMENT_REVISION': 1,
                             'SqlDocumentStore.set_state sa.insert DOCUMENT_STATE': 1},
- 'infra/sql/item_retention.py': {'tombstone_items sa.delete table': 1},
+ 'infra/sql/item_retention.py': {'_expire_readings sa.delete SOURCE_HEALTH': 1,
+                                 'tombstone_items sa.delete table': 1},
  'infra/sql/graph_entry_about.py': {'_about_relation sa.delete LEGACY_RELATION_EVIDENCE': 1},
  # Derived state is replaced by the declared replay bootstrap and private restore jobs.
  'infra/sql/graph_replay_prepare.py': {'_ready_unit sa.delete GRAPH_REPLAY_READY_INPUT': 1,

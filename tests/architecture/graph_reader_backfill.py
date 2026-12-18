@@ -101,6 +101,9 @@ SERIES_SITES: dict[Site, tuple[str, str]] = {
 REVIEWED_OWNER_CHANGES: dict[Site, str] = {
     Site("evals.journey_graph", "JourneyGraph._act",
          "c88d066ee3f1f6cb7ef1"): "cf98ccd6b18467a2d719",
+    # The expiry read is the same; the absence written after it also stores its coverage.
+    Site("nora.infra.sql.rollups", "SqlRollupStore.append_absence",
+         "16ca47c22fabf9080526"): "727127a14e7f142e7a05",
 }
 REVIEWED_SITES = BACKFILL_SITES | AS_OF_SITES | SERIES_SITES
 

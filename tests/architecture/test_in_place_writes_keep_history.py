@@ -32,7 +32,13 @@ import re
 from pathlib import Path
 
 from nora.infra.sql import schema
-from nora.infra.sql.history import CAPTURE_SETTING, DEFERRED, HISTORY_TABLES, NOT_RESTORED
+from nora.infra.sql.history import (
+    APPEND_ONLY,
+    CAPTURE_SETTING,
+    DEFERRED,
+    HISTORY_TABLES,
+    NOT_RESTORED,
+)
 from nora.memory.domain.registration import (
     AGGREGATE_FAMILIES,
     BACKFILL_ITEM_SOURCES,
@@ -68,7 +74,7 @@ _VARIABLE_TARGETS: dict[str, frozenset[str]] = {
         "registry", "entity", "claim", "intention", "edge",
         "messages", "message_edit", "message_reaction", "message_delete",
         "presence_fixes", "fetched_pages", "social_item", "social_item_count",
-        "social_item_state", "social_poll", "platform_observation", "source_health",
+        "social_item_state", "social_poll", "platform_observation",
         "presence_stays", "presence_trips", "presence_derived_places", "presence_corridors",
         "presence_occupancy", "presence_place_rhythm",
         "rollup_colocation", "rollup_outing", "rollup_daybook", "rollup_tie",
@@ -81,7 +87,7 @@ _VARIABLE_TARGETS: dict[str, frozenset[str]] = {
     "nora/memory/adapters/stored_row_registration.py": frozenset({
         "messages", "message_edit", "message_reaction", "message_delete",
         "presence_fixes", "fetched_pages", "social_item", "social_item_count",
-        "social_item_state", "social_poll", "platform_observation", "source_health",
+        "social_item_state", "social_poll", "platform_observation",
         "presence_stays", "presence_trips", "presence_derived_places", "presence_corridors",
         "presence_occupancy", "presence_place_rhythm",
         "rollup_colocation", "rollup_outing", "rollup_daybook", "rollup_tie",
@@ -159,13 +165,29 @@ def test_the_scan_sees_the_known_in_place_writers() -> None:
 _CLONE_ONLY = frozenset({"nora/subject/saved_state.py"})
 
 
+#: Append-only tables with the only two writes a later cut may miss: a page that fills an
+#: empty column once, and retention. Either leaves a restore with less evidence, never more.
+_FILLED_OR_EXPIRED = {
+    "source_health": frozenset({
+        "nora/memory/adapters/stored_row_registration.py", "nora/infra/sql/item_retention.py",
+    }),
+}
+
+
+def test_a_reading_is_changed_only_by_placement_and_retention() -> None:
+    for table, paths in _FILLED_OR_EXPIRED.items():
+        assert table in APPEND_ONLY
+        assert _in_place_targets()[table] == paths
+
+
 def test_every_in_place_table_keeps_history_or_names_its_step() -> None:
     # A NOT_RESTORED table serves no as-of read, so its in-place changes need
     # no history: the memory index (0105) is rebuilt from the restored stores.
     uncovered = {
         table: sorted(paths - _CLONE_ONLY) for table, paths in _in_place_targets().items()
         if table not in HISTORY_TABLES and table not in DEFERRED
-        and table not in NOT_RESTORED and paths - _CLONE_ONLY
+        and table not in NOT_RESTORED and paths - _CLONE_ONLY - _FILLED_OR_EXPIRED.get(
+            table, frozenset())
     }
     assert not uncovered, (
         "these tables are changed in place and keep no row_history: add them "

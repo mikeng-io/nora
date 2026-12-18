@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, get_args
 
+from nora.domain.source_coverage import CoverageReference
+
 StimulusKind = Literal[
     "new_item", "strong_cue", "failed_act", "dependency", "aggregate_crossing",
     "intention_due", "review_time", "valid_to", "deadline",
@@ -35,6 +37,7 @@ class GraphStimulus:
     revision_id: str | None = None
     dependents: tuple[str, ...] = ()
     occurrence: str = ""
+    coverage: CoverageReference | None = None
 
     @property
     def item_refs(self) -> tuple[str, ...]:

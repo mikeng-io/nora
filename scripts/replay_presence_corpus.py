@@ -47,6 +47,7 @@ from nora.config import AnalyticsConfig
 from nora.domain.mobility import DWELL_CAP_MS
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import PRESENCE_FIXES, SOURCE_HEALTH
+from nora.infra.sql.source_coverage import collector_readings
 from nora.testing.mobility import FakeMobilityStore, _SeededFix, _SeededPoll
 
 
@@ -138,7 +139,7 @@ async def main() -> None:
         SOURCE_HEALTH.c.id, SOURCE_HEALTH.c.at_ms, SOURCE_HEALTH.c.recorded_at,
     ).where(
         SOURCE_HEALTH.c.source == "presence", SOURCE_HEALTH.c.event == "poll",
-        SOURCE_HEALTH.c.outcome == "ok", SOURCE_HEALTH.c.at_ms >= since,
+        SOURCE_HEALTH.c.outcome == "ok", SOURCE_HEALTH.c.at_ms >= since, collector_readings(),
     )
     try:
         async with engine.connect() as conn:

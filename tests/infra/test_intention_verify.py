@@ -203,11 +203,11 @@ class _ReviseDuringHealth(SqlRollupStore):
         self.graph = graph
         self.first = first
 
-    async def health_rows(self, **kwargs):
+    async def coverage_rows(self, reference, *, unit):
         await self.graph.revise(INTENTION, dict(
             self.first, id="revised", replaces=self.first["id"], asserted_at=_INSIDE,
         ))
-        return await super().health_rows(**kwargs)
+        return await super().coverage_rows(reference, unit=unit)
 
 
 async def test_a_head_revised_during_health_read_is_left_for_the_next_tick(engine):

@@ -40,16 +40,13 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _OWN_ITEMS = frozenset({
     "nora_act", "nora_act_outcome", "nora_pass_output", "computer_events", "tool_call_log",
 })
-# Source health is context for a wake started for any reason, never a reason for one.
-_CONTEXT_ITEMS = frozenset({"source_health"})
 _PER_UNIT_SOURCES = frozenset({
-    "social_item", "social_item_count", "social_item_state", "social_poll", "source_health",
-    "presence_event",
+    "social_item", "social_item_count", "social_item_state", "social_poll", "presence_event",
 })
 
 
 def stimulates_graph_item(source: str, *, own: bool = False, failed: bool = False) -> bool:
-    return failed or (not own and source not in _OWN_ITEMS | _CONTEXT_ITEMS)
+    return failed or (not own and source not in _OWN_ITEMS)
 
 
 def item_stimulus(
@@ -381,6 +378,7 @@ class RegistrationScope:
             return None
 
     async def health_units(self, source: str, scope: str) -> tuple[str, ...]:
+        """The units admitted to a source now, or none when membership cannot say."""
         if source == "presence":
             placements = await self.circle_placements(scope)
             return tuple(unit for unit in placements or {} if unit is not None)

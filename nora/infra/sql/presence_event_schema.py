@@ -1,6 +1,7 @@
 """Presence events (graph items) and the collector's per-member coverage beside them."""
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
 
 from nora.infra.sql.metadata import METADATA
 
@@ -38,6 +39,8 @@ def presence_event_table(metadata: sa.MetaData) -> sa.Table:
         # The interval the health proof covered: before an arrival, after a departure.
         sa.Column("proof_from_ts", sa.BigInteger, nullable=False),
         sa.Column("proof_to_ts", sa.BigInteger, nullable=False),
+        # What the proof tested (`CoverageReference`); NULL was recorded without one.
+        sa.Column("coverage", JSONB(none_as_null=True)),
         sa.CheckConstraint(
             "event IN ('stay_began', 'stay_ended', 'trip_began', 'trip_ended')",
             name="ck_presence_event_kind",

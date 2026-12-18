@@ -1,13 +1,15 @@
 """Compute one scoped verdict and publish its stimulus in the caller's transaction."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
+from types import MappingProxyType
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.source_coverage import CoverageReference
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION, INTENTION_VERDICT
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
@@ -17,6 +19,7 @@ from nora.memory.adapters.lesson_tally import rebuild_lessons_for_verdict
 async def record_intention_verdicts(
     conn: AsyncConnection, graph: SqlCognitiveGraph, clock: Callable[[], datetime],
     *, unit: str | None = None,
+    coverage: Mapping[tuple[str, str], CoverageReference] = MappingProxyType({}),
 ) -> None:
     i, v = INTENTION.c, INTENTION_VERDICT.c
     stmt = sa.select(INTENTION).where(
@@ -25,12 +28,12 @@ async def record_intention_verdicts(
         ~sa.exists().where(v.unit == i.unit, v.intention_id == i.id),
     ).order_by(i.unit, i.id).with_for_update(skip_locked=True)
     for row in (await conn.execute(stmt)).mappings():
-        await _record(conn, graph, row, clock)
+        await _record(conn, graph, row, clock, coverage.get((row["unit"], row["id"])))
 
 
 async def _record(
     conn: AsyncConnection, graph: SqlCognitiveGraph, intention: RowData,
-    clock: Callable[[], datetime],
+    clock: Callable[[], datetime], coverage: CoverageReference | None,
 ) -> None:
     e = EDGE.c
     unit, id_ = intention["unit"], intention["id"]
@@ -51,6 +54,7 @@ async def _record(
         **planes, intention_id=id_, ending=intention["ending"], ended_at=ended_at,
         witness_id=witness["dst_id"] if witness is not None else None,
         form=intention["form"], owed_to=intention["owed_to"], condition_form=intention[role],
+        coverage=None if coverage is None else coverage.to_json(),
     ).on_conflict_do_nothing(constraint="pk_intention_verdict").returning(
         INTENTION_VERDICT.c.graph_id,
     )

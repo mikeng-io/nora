@@ -100,7 +100,6 @@ _IN_PLACE_CONTENT: dict[str, tuple[str, ...]] = {
     "fetched_pages": ("blob_key", "provenance"),
     "presence_fixes": ("lat", "lng", "address", "speed_kmh", "accuracy_m", "battery"),
     "platform_observation": ("payload", "coverage"),
-    "source_health": ("detail",),
     "presence_stays": ("lat", "lng", "radius_m", "fix_count", "place_id", "address"),
     "presence_trips": ("distance_m", "avg_speed_kmh", "fix_count", "sequence", "corridor_id"),
     "presence_derived_places": ("lat", "lng", "radius_m", "place_confidence", "label"),

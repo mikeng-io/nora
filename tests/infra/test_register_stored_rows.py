@@ -1,6 +1,5 @@
 """Stored Record and Rollup registration on generated Postgres data."""
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 
@@ -12,7 +11,6 @@ from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,
     GRAPH_EXCHANGE,
-    GRAPH_RESTORE_REVOCATION,
     GRAPH_STIMULUS,
     PRESENCE_EVENT,
     REGISTRY,
@@ -165,7 +163,7 @@ async def test_stored_rows_match_live_planes_leave_unscoped_out_and_validate(eng
                 ), name
     assert {name: stats.registered for name, stats in report.items()} == {
         **{name: len(rows) for name, rows in expected.items()},
-        "presence_fixes": 0,
+        "presence_fixes": 0, "source_health": 0,
     }
     assert report["messages"].unscoped == 1
     assert sum(stats.unscoped for stats in report.values()) == 1
@@ -188,95 +186,28 @@ async def test_progress_reports_each_step_and_every_n_rows(engine):
                           progress=lambda step, rows: steps.append((step, rows)), progress_every=2)
     await RegisterStoredRows(store, batch_size=2).run()
     starts = [step for step, rows in steps if rows == 0]
-    assert sorted(starts[:-2]) == sorted(TABLES)
-    assert starts[-2:] == ["presence_fixes", "validate_pairs"]
+    assert sorted(starts[:-3]) == sorted(TABLES)
+    assert starts[-3:] == ["source_health", "presence_fixes", "validate_pairs"]
     assert [rows for step, rows in steps if step == "source_health"] == [0, 2, 4]
 
 
-async def test_registration_skips_revoked_unregistered_probe(engine):
-    await _probes(engine, 2)
-    row = SOURCE_HEALTH.c
-    async with engine.begin() as conn:
-        revoked_id = await conn.scalar(sa.select(row.id).where(row.at_ms == 1))
-        await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
-            unit=_UNIT, key_kind=SOURCE_HEALTH.name, key_value=str(revoked_id),
-        ))
-    command = RegisterStoredRows(SqlStoredRows(engine, _rollup_registration().scope))
-    report = await command.run()
-    assert report[SOURCE_HEALTH.name].registered == 1
-    async with engine.connect() as conn:
-        registered = await conn.scalars(sa.select(row.at_ms).where(row.graph_id.is_not(None)))
-        assert registered.all() == [2]
-
-
-async def test_parallel_workers_register_every_probe_once_and_count_unscoped_once(engine):
+async def test_a_reading_is_placed_once_and_never_becomes_a_graph_item(engine):
     await _probes(engine, 25)
+    h = SOURCE_HEALTH.c
     async with engine.begin() as conn:
         await conn.execute(sa.insert(SOURCE_HEALTH).values(
             source="presence", scope="generated-unplaced-circle", event="poll", outcome="ok",
             at_ms=99, recorded_at=AT,
         ))
-    store = SqlStoredRows(engine, _rollup_registration().scope)
-    report = await RegisterStoredRows(store, batch_size=2, workers=3).run()
-    assert (report["source_health"].registered, report["source_health"].unscoped) == (25, 1)
+        # A revocation denied this one to every unit; placement must not grant it again.
+        await conn.execute(sa.update(SOURCE_HEALTH).where(h.at_ms == 1).values(units=[]))
+    scope = _store(engine, _UNITS)._registration.scope
+    report = await RegisterStoredRows(SqlStoredRows(engine, scope), batch_size=2).run()
+    assert (report["source_health"].registered, report["source_health"].unscoped) == (24, 1)
     async with engine.connect() as conn:
-        rows = (await conn.execute(sa.select(
-            SOURCE_HEALTH.c.at_ms, SOURCE_HEALTH.c.graph_id,
-        ).where(SOURCE_HEALTH.c.scope == _CIRCLE))).all()
-        registry = await conn.scalar(sa.select(sa.func.count()).select_from(REGISTRY).where(
-            REGISTRY.c.table_name == "source_health",
-        ))
-    assert sorted(at for at, _ in rows) == list(range(1, 26))
-    assert all(graph_id is not None for _, graph_id in rows)
-    assert registry == 25
-
-
-async def test_a_failed_worker_still_gets_the_sweep_before_its_error_is_raised(engine):
-    await _probes(engine, 10)
-    scope = _rollup_registration().scope
-    placed = scope.health_units
-    calls = 0
-
-    class WorkerFailed(Exception):
-        pass
-
-    async def first_page_fails(source, circle):
-        nonlocal calls
-        calls += 1
-        if calls == 1:
-            # The other workers take their pages while this one is still locked.
-            await asyncio.sleep(0.5)
-            raise WorkerFailed
-        return await placed(source, circle)
-
-    scope.health_units = first_page_fails
-    with pytest.raises(WorkerFailed):
-        await RegisterStoredRows(SqlStoredRows(engine, scope), batch_size=2, workers=3).run()
-    await asyncio.sleep(1)
-    async with engine.connect() as conn:
-        left = await conn.scalar(sa.select(sa.func.count()).select_from(SOURCE_HEALTH).where(
-            SOURCE_HEALTH.c.graph_id.is_(None),
-        ))
-    assert left == 0
-
-
-async def test_a_page_held_elsewhere_is_left_to_the_plain_pass(engine):
-    await _probes(engine, 3)
-    store = SqlStoredRows(engine, _rollup_registration().scope)
-    async with engine.connect() as holder:
-        await holder.begin()
-        await holder.execute(sa.select(SOURCE_HEALTH.c.id).where(
-            SOURCE_HEALTH.c.at_ms == 2,
-        ).with_for_update())
-        skipping = await store.register_table("source_health", batch_size=2, skip_locked=True)
-        await holder.rollback()
-    assert skipping.registered == 2
-    plain = await store.register_table("source_health", batch_size=2)
-    assert plain.registered == 1
-    async with engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.func.count()).select_from(SOURCE_HEALTH).where(
-            SOURCE_HEALTH.c.graph_id.is_(None),
-        )) == 0
+        units = dict((await conn.execute(sa.select(h.at_ms, h.units))).all())
+        assert await conn.scalar(sa.select(sa.func.count()).where(REGISTRY.c.kind == "item")) == 0
+    assert units == {1: [], **dict.fromkeys(range(2, 26), sorted(_UNITS)), 99: None}
 
 
 async def test_interrupted_batch_rolls_back_and_rerun_finishes(engine):
@@ -298,20 +229,14 @@ async def test_interrupted_batch_rolls_back_and_rerun_finishes(engine):
     with pytest.raises(sa.exc.DBAPIError, match="generated interruption"):
         await command.run()
     async with engine.begin() as conn:
-        original = dict((await conn.execute(
-            sa.select(SOURCE_HEALTH.c.at_ms, SOURCE_HEALTH.c.graph_id)
-        )).all())
-        entries = await conn.scalar(sa.select(sa.func.count()).where(REGISTRY.c.kind == "item"))
-        assert entries == 2
-        assert [at for at, graph_id in sorted(original.items()) if graph_id is not None] == [1, 2]
+        placed = sa.select(SOURCE_HEALTH.c.at_ms).where(
+            SOURCE_HEALTH.c.units.is_not(None)).order_by(SOURCE_HEALTH.c.at_ms)
+        assert (await conn.scalars(placed)).all() == [1, 2]
         await conn.execute(sa.text("DROP TRIGGER generated_stop ON source_health"))
     report = await command.run()
     assert report["source_health"].registered == 3
     async with engine.connect() as conn:
-        rows = await conn.execute(sa.select(SOURCE_HEALTH.c.at_ms, SOURCE_HEALTH.c.graph_id))
-        final = dict(rows.all())
-    assert all(final.values()) and len(set(final.values())) == 5
-    assert all(final[at] == original[at] for at in (1, 2))
+        assert (await conn.scalars(placed)).all() == [1, 2, 3, 4, 5]
     again = await command.run()
     assert again["source_health"].registered == 0
 
@@ -404,16 +329,16 @@ async def test_registration_paces_between_committed_batches(engine):
     async def before_batch():
         async with engine.connect() as conn:
             committed.append(await conn.scalar(sa.select(sa.func.count()).where(
-                SOURCE_HEALTH.c.graph_id.is_not(None),
+                SOURCE_HEALTH.c.units.is_not(None),
             )))
 
     store = SqlStoredRows(engine, _rollup_registration().scope, before_batch=before_batch)
-    report = await store.register_table("source_health", batch_size=2)
+    report = await store.place_source_readings(batch_size=2)
     assert report.registered == 5
     assert committed == [0, 2, 4, 5]
 
 
-async def test_registers_200000_generated_probes_within_120_seconds(engine, record_property):
+async def test_places_200000_generated_readings_within_120_seconds(engine, record_property):
     await _probes(engine, 200_000)
     start = monotonic()
     report = await RegisterStoredRows(SqlStoredRows(engine, _rollup_registration().scope)).run()
@@ -422,7 +347,7 @@ async def test_registers_200000_generated_probes_within_120_seconds(engine, reco
     assert report["source_health"].registered == 200_000
     async with engine.connect() as conn:
         count = await conn.scalar(sa.select(sa.func.count()).select_from(SOURCE_HEALTH).where(
-            SOURCE_HEALTH.c.graph_id.is_not(None), SOURCE_HEALTH.c.asserted_at == AT,
+            SOURCE_HEALTH.c.units.is_not(None), SOURCE_HEALTH.c.recorded_at == AT,
         ))
     assert count == 200_000
     assert elapsed < 120, f"registration took {elapsed:.1f}s"
@@ -430,7 +355,6 @@ async def test_registers_200000_generated_probes_within_120_seconds(engine, reco
 
 async def test_unregistered_source_is_backfilled_once_per_observing_unit(engine):
     from nora.domain.presence import PresenceFix, WireState
-    from nora.infra.sql.item_registration import item_graph_id
     from nora.infra.sql.presence import PresenceStore
     from nora.infra.sql.schema import PRESENCE_FIXES, PRESENCE_PLACES
     from tests.infra.test_aggregate_registration import _PERSON, _UPDATED
@@ -459,21 +383,18 @@ async def test_unregistered_source_is_backfilled_once_per_observing_unit(engine)
         )
         assert report[PRESENCE_FIXES.name].registered == 2
 
-        for table in (PRESENCE_PLACES, SOURCE_HEALTH):
-            rows = (await conn.execute(sa.select(table))).mappings().all()
-            assert {row["unit"] for row in rows} == {_UNIT, _SECOND}
-            assert len({row["graph_id"] for row in rows}) == len(rows) == 2
-            assert report[table.name].registered == 2
-            if table is not PRESENCE_PLACES:
-                assert all(
-                    row["graph_id"] == item_graph_id(table.name, (row["id"],), row["unit"])
-                    for row in rows
-                )
+        rows = (await conn.execute(sa.select(PRESENCE_PLACES))).mappings().all()
+        assert {row["unit"] for row in rows} == {_UNIT, _SECOND}
+        assert len({row["graph_id"] for row in rows}) == len(rows) == 2
+        assert report[PRESENCE_PLACES.name].registered == 2
+        reading = (await conn.execute(sa.select(SOURCE_HEALTH.c.units))).scalars().all()
+        assert reading == [sorted((_UNIT, _SECOND))]
+        assert report[SOURCE_HEALTH.name].registered == 1
         registered = await conn.scalar(sa.select(sa.func.count()).where(
             REGISTRY.c.kind.in_(("item", "aggregate")),
         ))
         stimuli = await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_STIMULUS))
-        assert registered == 4
+        assert registered == 2
         assert stimuli == 0
         before = sorted((dict(row) for row in fixes), key=lambda row: row["id"])
 
@@ -575,7 +496,7 @@ async def test_discord_backfill_uses_the_offline_directory_and_refuses_missing_g
         assert all((await _validated(conn)).values())
 
 
-async def test_backfill_registers_probes_and_keeps_unscoped_acts(engine):
+async def test_backfill_places_readings_and_keeps_unscoped_acts(engine):
     from nora.infra.sql.cognitive_graph_schema import NORA_ACT, NORA_ACT_OUTCOME
     from nora.memory.adapters.act_store import SqlActStore
     from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
@@ -596,7 +517,7 @@ async def test_backfill_registers_probes_and_keeps_unscoped_acts(engine):
             row = (await conn.execute(sa.select(table.c.unit, table.c.graph_id))).one()
             assert row == (None, None)
         registered = await conn.scalar(sa.select(sa.func.count()).where(REGISTRY.c.kind == "item"))
-    assert registered == 1
+    assert registered == 0
 
 
 @pytest.fixture

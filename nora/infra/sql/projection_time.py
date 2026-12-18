@@ -16,6 +16,7 @@ from nora.infra.sql.schema import (
     PRESENCE_FIXES,
     SOURCE_HEALTH,
 )
+from nora.infra.sql.source_coverage import admitted_to
 
 
 @dataclass(frozen=True)
@@ -32,8 +33,7 @@ def _recorded_ms(at: Any) -> Any:
 def _healthy(unit: str, source: str, scope: str, outcome: str) -> Any:
     h = SOURCE_HEALTH.c
     return sa.select(sa.func.max(sa.func.greatest(h.at_ms, _recorded_ms(h.recorded_at)))).where(
-        h.unit == unit, h.state == "live", h.graph_id.is_not(None),
-        h.source == source, h.scope == scope, h.outcome == outcome,
+        admitted_to(unit), h.source == source, h.scope == scope, h.outcome == outcome,
     ).scalar_subquery()
 
 

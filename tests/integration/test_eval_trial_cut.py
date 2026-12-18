@@ -33,7 +33,7 @@ from nora.infra.sql.schema import (
     ROLLUP_BUILD,
     ROLLUP_COLOCATION,
     ROW_HISTORY,
-    SOURCE_HEALTH,
+    SOCIAL_POLL,
 )
 from nora.infra.sql.snapshot_at import seed
 from nora.memory import wire
@@ -319,23 +319,22 @@ async def test_chained_rewind_prunes_a_registered_birth_without_history(register
     later_graph = "generated-later-probe"
     async with root_engine.begin() as conn:
         await conn.execute(sa.insert(REGISTRY), [
-            {"id": key, "unit": UNIT, "kind": "item", "table_name": "source_health"}
+            {"id": key, "unit": UNIT, "kind": "item", "table_name": "social_poll"}
             for key in (early_graph, later_graph)
         ])
         ids = []
         for at, key in ((T1, early_graph), (LATER, later_graph)):
-            ids.append(await conn.scalar(sa.insert(SOURCE_HEALTH).values(
-                source="presence", scope="generated", event="poll", outcome="ok",
-                recorded_at=at, at_ms=round(at.timestamp() * 1000),
-                asserted_at=at, occurred_at=at, graph_id=key, unit=UNIT,
-            ).returning(SOURCE_HEALTH.c.id)))
+            ids.append(await conn.scalar(sa.insert(SOCIAL_POLL).values(
+                network="instagram", person="generated", stage="probe", outcome="unchanged",
+                recorded_at=at, asserted_at=at, occurred_at=at, graph_id=key, unit=UNIT,
+            ).returning(SOCIAL_POLL.c.id)))
         early_id, later_id = ids
         history = ROW_HISTORY.c
         await conn.execute(sa.update(ROW_HISTORY).where(
-            history.table_name == "source_health", history.row_key["id"].as_integer() == early_id,
+            history.table_name == "social_poll", history.row_key["id"].as_string() == early_id,
         ).values(recorded_at=T1))
-        await conn.execute(sa.update(SOURCE_HEALTH).where(SOURCE_HEALTH.c.id == early_id).values(
-            recorded_at=LATER, detail="later write",
+        await conn.execute(sa.update(SOCIAL_POLL).where(SOCIAL_POLL.c.id == early_id).values(
+            recorded_at=LATER, end_reason="later write",
         ))
         projected_id = await _message(conn, T1, "generated projection source")
     policy, persons = _registration_inputs(default_policy(ROOM, unit=UNIT), "", None)
@@ -360,12 +359,12 @@ async def test_chained_rewind_prunes_a_registered_birth_without_history(register
         engine = create_sql_engine(first_url)
         stack.push_async_callback(engine.dispose)
         async with engine.connect() as conn:
-            assert await conn.scalar(sa.select(SOURCE_HEALTH.c.graph_id).where(
-                SOURCE_HEALTH.c.id == later_id,
+            assert await conn.scalar(sa.select(SOCIAL_POLL.c.graph_id).where(
+                SOCIAL_POLL.c.id == later_id,
             )) == later_graph
             assert not await conn.scalar(sa.select(sa.exists().where(
-                history.table_name == "source_health",
-                history.row_key["id"].as_integer() == later_id,
+                history.table_name == "social_poll",
+                history.row_key["id"].as_string() == later_id,
             )))
             assert await conn.scalar(sa.select(GRAPH_SEARCH.c.asserted_at).where(
                 GRAPH_SEARCH.c.graph_id == projected,
@@ -380,8 +379,8 @@ async def test_chained_rewind_prunes_a_registered_birth_without_history(register
         stack.push_async_callback(engine.dispose)
         async with engine.connect() as conn:
             assert (await conn.execute(sa.select(
-                SOURCE_HEALTH.c.graph_id, SOURCE_HEALTH.c.recorded_at, SOURCE_HEALTH.c.detail,
-            ))).one() == (early_graph, T1, "")
+                SOCIAL_POLL.c.graph_id, SOCIAL_POLL.c.recorded_at, SOCIAL_POLL.c.end_reason,
+            ))).one() == (early_graph, T1, None)
             assert not await conn.scalar(sa.select(sa.exists().where(REGISTRY.c.id == later_graph)))
             assert await conn.scalar(sa.select(GRAPH_SEARCH.c.asserted_at).where(
                 GRAPH_SEARCH.c.graph_id == projected,

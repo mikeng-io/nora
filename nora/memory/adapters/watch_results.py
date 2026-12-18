@@ -107,11 +107,6 @@ class _Attempt:
     async def record(self, digest: str | None, at: datetime) -> None:
         unit, edge = self.key
         row = self._row
-        scope = {
-            name: row[name]
-            for name in ("origin_room", "identities", "lineage")
-        }
-        scope["exposure"] = "operator" if row["exposure"] == "operator" else "internal"
         if digest is None:
             await self._health.record_in(
                 self._conn,
@@ -120,8 +115,7 @@ class _Attempt:
                 event="poll",
                 outcome="error",
                 at_ms=int(at.timestamp() * 1000),
-                unit=unit,
-                silent_scope=scope,
+                units=(unit,),
             )
             return
         result = WATCH_RESULT.c
@@ -143,7 +137,8 @@ class _Attempt:
             occurred_at=at,
             own=True,
         )
-        planes.update(scope)
+        planes.update({name: row[name] for name in ("origin_room", "identities", "lineage")})
+        planes["exposure"] = "operator" if row["exposure"] == "operator" else "internal"
         await self._conn.execute(
             sa.insert(WATCH_RESULT).values(
                 **planes,
