@@ -241,10 +241,10 @@ shape() { work pg_dump -d "$1" --schema-only --no-owner --no-privileges | grep -
 diff <(shape fresh) <(shape rebuilt)
 shape rebuilt | { ! grep -q nora_eval_clock; }
 
-valid() { work psql -d "$1" -XAt -v ON_ERROR_STOP=1 -c "SELECT conrelid::regclass, conname
+valid() { work psql -d "$1" -XAt -v ON_ERROR_STOP=1 -c "SELECT conrelid::regclass::text, conname
   FROM pg_constraint WHERE contype IN ('c', 'f') AND convalidated
    AND connamespace = 'public'::regnamespace ORDER BY 1, 2"; }
-comm -23 <(valid finished | LC_ALL=C sort) <(valid rebuilt | LC_ALL=C sort) |
+LC_ALL=C comm -23 <(valid finished | LC_ALL=C sort) <(valid rebuilt | LC_ALL=C sort) |
   while IFS='|' read -r table name; do
     echo "ALTER TABLE $table VALIDATE CONSTRAINT $name;"
   done > validate.sql
@@ -286,10 +286,10 @@ step 8, which takes it again. Record the time and the exit code of each step.
    ```bash
    docker ps --no-trunc --filter label=com.docker.compose.project=nora \
      --format '{{.ID}} {{.Names}}' > running.txt
-   systemctl --user list-units --state=active --plain --no-legend 'nora-computer*' |
+   systemctl --user list-units --state=active,activating,reloading --plain --no-legend 'nora-computer*' |
      awk '{print $1}' > units.txt
    xargs -r systemctl --user stop < units.txt
-   awk '{print $1}' running.txt | xargs docker stop
+   awk '{print $1}' running.txt | xargs -r docker stop
    ```
 
 3. **Back up, with only storage running**: `docker start nora-db-1 nora-redis rustfs`. Confirm that
@@ -356,7 +356,8 @@ Work under the lock until a step says to release it. **Start what was running** 
 containers and units, then releasing the lock:
 
 ```bash
-awk '{print $1}' running.txt | xargs docker start
+docker start nora-db-1 nora-redis rustfs
+awk '{print $1}' running.txt | xargs -r docker start
 xargs -r systemctl --user start < units.txt
 ```
 
@@ -389,13 +390,21 @@ Start nothing until the last command prints `0164_resource_registry`.
 
 **From step 8 on**, with the poller still off:
 
-1. Take the lock. Stop every running container of project `nora` by id, as in step 2 of the window;
-   the deployment made new ones, so `running.txt` no longer names them. Then
-   `docker start nora-db-1 nora-redis rustfs`, and confirm that `nora` has no session.
+1. Take the lock and stop every writer again. Keep `units.txt` as it is: listing the units now would
+   empty it. `running.txt` no longer names the containers, because the deployment made new ones.
+
+   ```bash
+   xargs -r systemctl --user stop < units.txt
+   docker ps -q --filter label=com.docker.compose.project=nora | xargs -r docker stop
+   docker start nora-db-1 nora-redis rustfs
+   ```
+
+   Confirm that `nora` has no session.
 2. Put back the database.
-3. When Ory is deployed, restore `kratos`, `keto` and their roles from the window's backup, as
-   [managed identity recovery](runbook.md#managed-identity-activation-and-recovery) describes. The
-   deployment migrates them before it starts any service.
+3. When Ory is deployed, put back `kratos` and `keto`, which the deployment migrates before it starts
+   any service. On this server their roles still exist, so leave the globals dump alone. Rename each
+   database aside, create it again with its own role as owner, and restore its dump into the empty
+   one with the owners it names. Never use `pg_restore --clean`. The deployment sets the roles again.
 4. Put back the settings, with a `config-reload.json` request for them. The old version refuses the
    new keys. Select the previous bundle on `deployments`, and follow
    [native recovery](../../deploy/komodo/README.md#failure-and-recovery) for an outstanding attempt.
