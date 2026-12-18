@@ -50,6 +50,7 @@ class SqlGraphStimuli:
                 row["unit"], cast(StimulusKind, row["kind"]), row["graph_id"],
                 row["eligible_at"], row["source"], row["room"], row["identity"],
                 tuple(row["cues"]), row["revision_id"], tuple(row["dependents"]), row["occurrence"],
+                row["platform"], row["event_kind"],
             )
             for row in rows
         )

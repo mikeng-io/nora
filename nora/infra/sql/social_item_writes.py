@@ -125,6 +125,7 @@ class SocialItemWrites:
                     inserted = await reg.insert_once(
                         conn, SOCIAL_ITEM, stmt, unit=unit, identities=(person,),
                         occurred_at=item.taken_at, cues=graph_item_cues(item.caption),
+                        platform=item.network,
                     )
                     wrote |= inserted is not None
         return wrote
@@ -173,6 +174,7 @@ class SocialItemWrites:
                 **await reg.planes(
                     conn, table, unit=unit, occurred_at=now, identities=(person,),
                     key=(values["id"],) if "id" in values else None,
+                    platform=values["network"],
                 ),
             }
         await conn.execute(sa.insert(table).values(values))
@@ -259,7 +261,7 @@ class SocialItemWrites:
         for unit, graph_id, person in await conn.execute(placements):
             await SqlGraphStimuli.append_in(conn, GraphStimulus(
                 unit, "new_item", graph_id, landed, SOCIAL_ITEM.name, identity=person,
-                occurrence="media_reading",
+                occurrence="media_reading", platform=network,
             ))
 
     async def record_counts(

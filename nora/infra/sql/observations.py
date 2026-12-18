@@ -370,7 +370,7 @@ class SqlObservationStore:
                 row_id = (await conn.execute(stmt.returning(OBS.c.id))).scalar()
             else:
                 row_id = await registration.insert_once(
-                    conn, OBS, stmt,
+                    conn, OBS, stmt, platform=scope.platform, event_kind=obs.object_kind,
                     unit=unit,
                     room=scope.conversation_id,
                     occurred_at=epoch_ms(obs.received_ms if obs.occurred_ms is None

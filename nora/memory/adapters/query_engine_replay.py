@@ -49,6 +49,7 @@ def ready_page_statement(
     recorded = sa.select(
         stimuli.kind, stimuli.room, stimuli.identity, stimuli.cues,
         stimuli.revision_id, stimuli.dependents, stimuli.occurrence,
+        stimuli.platform, stimuli.event_kind,
     ).where(
         stimuli.unit == unit, stimuli.kind.in_(REPLAY_ITEM_STIMULI),
         stimuli.graph_id == seek.c.graph_id, stimuli.source == seek.c.source,
@@ -79,6 +80,7 @@ async def ready_page(
             GraphStimulus(
                 unit, row.kind, row.graph_id, row.event_time, row.source, row.room, row.identity,
                 tuple(row.cues), row.revision_id, tuple(row.dependents), row.occurrence,
+                row.platform, row.event_kind,
             ) if row.kind is not None else None,
         )
         for row in examined[:limit]

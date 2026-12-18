@@ -1,4 +1,4 @@
-"""Reads admitted site by site: backfill bookkeeping, replay as-of and series completion.
+"""Reads admitted site by site: backfill and wake bookkeeping, replay as-of, series completion.
 
 Each admitted site names its statement and the fingerprint of the function that owns it, so
 any edit to that function fails the gate until the site is reviewed and pinned again.
@@ -12,6 +12,8 @@ from tests.architecture.graph_reader_scan import Site
 
 #: The excuse a backfill bookkeeping read carries when the scanner sees no guard.
 BACKFILL_EXCUSE = "backfill-bookkeeping"
+#: The excuse of a wake claim read that returns lifecycle keys and times only.
+WAKE_EXCUSE = "wake-bookkeeping"
 BACKFILL_MODULES = frozenset({"nora.subject.backfill", "nora.subject.backfill_state"})
 _DRIVER, _STATE = sorted(BACKFILL_MODULES)
 
@@ -96,13 +98,27 @@ SERIES_SITES: dict[Site, tuple[str, str]] = {
          "the series count."),
     )
 }
+_WAKE = "nora.memory.adapters.wake_claims"
+WAKE_SITES: dict[Site, tuple[str, str]] = {
+    Site(_WAKE, "_rule_triggers", "85085e1de7faf6746c82"): (
+        "923d08a1e91654e86e17",
+        "Reads pass, rule, room and settlement time of the named unit's closed wake claims "
+        "inside the longest source brake window, to count what each rule spent; keys and times "
+        "only.",
+    ),
+}
 #: The act check records the verdict
-#: and authority state already used by the act check.
+#: and authority state already used by the act check. The wake and edit owners changed around
+#: their pinned reads, which keep their statements.
 REVIEWED_OWNER_CHANGES: dict[Site, str] = {
     Site("evals.journey_graph", "JourneyGraph._act",
          "c88d066ee3f1f6cb7ef1"): "cf98ccd6b18467a2d719",
+    Site(_WAKE, "wake_history", "08be5c9fd2cb6563929c"): "99f9a54467a168d88c25",
+    Site(_WAKE, "wake_history", "65a87d5bb5dfb3c0713d"): "99f9a54467a168d88c25",
+    Site("nora.infra.sql.audit", "SqlRecordStore.append_edit",
+         "5dfd277b4e165e297d59"): "556865b432ee8264e7d7",
 }
-REVIEWED_SITES = BACKFILL_SITES | AS_OF_SITES | SERIES_SITES
+REVIEWED_SITES = BACKFILL_SITES | AS_OF_SITES | SERIES_SITES | WAKE_SITES
 
 
 def require_reviewed_read(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
@@ -113,7 +129,8 @@ def require_reviewed_read(site: Site, entry: dict, load: Callable[[str], str | N
     if site in AS_OF_SITES | SERIES_SITES:
         assert entry["guard"] == "guarded", site
     elif entry["guard"] != "guarded":
-        assert entry["guard"] == "excused" and entry["excuse"] == BACKFILL_EXCUSE, site
+        excuse = WAKE_EXCUSE if site in WAKE_SITES else BACKFILL_EXCUSE
+        assert entry["guard"] == "excused" and entry["excuse"] == excuse, site
 
 
 def require_reviewed_owner(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
@@ -128,7 +145,7 @@ def require_entry(site: Site, entry: dict, load: Callable[[str], str | None]) ->
     if site in REVIEWED_SITES:
         require_reviewed_read(site, entry, load)
     else:
-        assert entry.get("excuse") != BACKFILL_EXCUSE, site
+        assert entry.get("excuse") not in (BACKFILL_EXCUSE, WAKE_EXCUSE), site
     if site in REVIEWED_OWNER_CHANGES:
         require_reviewed_owner(site, entry, load)
 

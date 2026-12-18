@@ -3,7 +3,6 @@
 import asyncio
 import importlib
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
@@ -11,7 +10,8 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.app.proactive_poller import ProactivePoller
-from nora.app.wake_poller import WakePoller
+from nora.app.wake_poller import WakePoller, wake_policy
+from nora.config import CognitionConfig
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
@@ -85,7 +85,7 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
                 return WakeClosed()
 
         runner = Pass()
-        config = SimpleNamespace(tick_seconds=.1, session_timeout_seconds=100,
+        config = CognitionConfig(tick_seconds=.1, session_timeout_seconds=100,
             quiet_seconds=0, cue_quiet_seconds=0, batch_max=10,
             max_age_seconds=3600, cooldown_seconds=100,
             max_concurrent_sessions=2, backoff_max_seconds=1000,
@@ -95,7 +95,7 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
         await poller.poll()
         assert runner.claims == []
         clock.advance(3601)
-        assert (await store.groups(clock.now))[0]
+        assert (await store.groups(clock.now, wake_policy(config)))[0]
         await poller.poll()
         await poller.drain()
         assert len(runner.claims) == 1

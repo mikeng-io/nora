@@ -20,7 +20,7 @@ from sqlalchemy.sql import FromClause
 from sqlalchemy.sql.dml import Insert
 
 from nora.domain.cues import graph_item_cues
-from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.managed import MembershipState, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
@@ -37,32 +37,34 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-_OWN_ITEMS = frozenset({
-    "nora_act", "nora_act_outcome", "nora_pass_output", "computer_events", "tool_call_log",
-})
-# Source health is context for a wake started for any reason, never a reason for one.
-_CONTEXT_ITEMS = frozenset({"source_health"})
+DEFAULT_EMISSION_POLICY = EmissionPolicy()
 _PER_UNIT_SOURCES = frozenset({
     "social_item", "social_item_count", "social_item_state", "social_poll", "source_health",
     "presence_event",
 })
 
 
-def stimulates_graph_item(source: str, *, own: bool = False, failed: bool = False) -> bool:
-    return failed or (not own and source not in _OWN_ITEMS | _CONTEXT_ITEMS)
+def stimulates_graph_item(
+    source: str, *, own: bool = False, failed: bool = False, platform: str | None = None,
+    event_kind: str | None = None, emission: EmissionPolicy = DEFAULT_EMISSION_POLICY,
+) -> bool:
+    return failed or (not own and emission.stimulates(source, platform, event_kind))
 
 
 def item_stimulus(
     source: str, *, unit: str, graph_id: str, at: datetime,
     room: str | None = None, identity: str | None = None,
     cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
+    platform: str | None = None, event_kind: str | None = None,
+    emission: EmissionPolicy = DEFAULT_EMISSION_POLICY,
 ) -> GraphStimulus | None:
     """Build the arrival stimulus for one registered item when it stimulates."""
-    if not stimulates_graph_item(source, own=own, failed=failed):
+    if not stimulates_graph_item(source, own=own, failed=failed, platform=platform,
+                                 event_kind=event_kind, emission=emission):
         return None
     return GraphStimulus(
         unit, "failed_act" if failed else "strong_cue" if cues else "new_item",
-        graph_id, at, source, room, identity, cues,
+        graph_id, at, source, room, identity, cues, platform=platform, event_kind=event_kind,
     )
 
 
@@ -70,10 +72,13 @@ async def raise_item_stimulus(
     conn: AsyncConnection, source: str, *, unit: str, graph_id: str, at: datetime,
     room: str | None = None, identity: str | None = None,
     cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
+    platform: str | None = None, event_kind: str | None = None,
+    emission: EmissionPolicy = DEFAULT_EMISSION_POLICY,
 ) -> bool:
     """Raise the arrival stimulus for one registered item when it stimulates."""
     stimulus = item_stimulus(source, unit=unit, graph_id=graph_id, at=at, room=room,
-                             identity=identity, cues=cues, own=own, failed=failed)
+                             identity=identity, cues=cues, own=own, failed=failed,
+                             platform=platform, event_kind=event_kind, emission=emission)
     if stimulus is None:
         return False
     await SqlGraphStimuli.append_in(conn, stimulus)
@@ -481,8 +486,10 @@ class SqlItemRegistration:
     def __init__(
         self, scope: RegistrationScope, revisions: Revisions,
         *, clock: Callable[[], datetime] | None = None,
+        emission: EmissionPolicy = DEFAULT_EMISSION_POLICY,
     ) -> None:
         self.scope = scope
+        self.emission = emission
         self._revisions = revisions
         self._clock = clock
 
@@ -496,12 +503,13 @@ class SqlItemRegistration:
         self, conn: AsyncConnection, table: sa.Table, stmt: Insert, *,
         unit: str | None, occurred_at: datetime | None,
         identities: Iterable[str | None] = (), room: str | None = None,
-        cues: tuple[str, ...] = (),
+        cues: tuple[str, ...] = (), platform: str | None = None, event_kind: str | None = None,
     ) -> Any:
         async with conn.begin_nested() as attempt:
             planes = await self.planes(
                 conn, table, unit=unit, occurred_at=occurred_at,
                 identities=identities, room=room, cues=cues,
+                platform=platform, event_kind=event_kind,
             )
             inserted = (await conn.execute(stmt.values(**planes).returning(table.c.id))).scalar()
             if inserted is None:
@@ -516,6 +524,7 @@ class SqlItemRegistration:
         cues: tuple[str, ...] = (), own: bool = False, failed: bool = False,
         mentioned_people: tuple[str, ...] = (),
         source_key: tuple[str, str] | None = None, stimulate: bool = True,
+        platform: str | None = None, event_kind: str | None = None,
     ) -> dict[str, Any]:
         if asserted_at is None:
             asserted_at = self.semantic_now()
@@ -545,7 +554,10 @@ class SqlItemRegistration:
             own and table is MESSAGES,
             json.dumps(source_key, ensure_ascii=False) if source_key else None,
         ),))
-        if stimulate and stimulates_graph_item(table.name, own=own, failed=failed):
+        if stimulate and stimulates_graph_item(
+            table.name, own=own, failed=failed, platform=platform, event_kind=event_kind,
+            emission=self.emission,
+        ):
             at = occurred_at or asserted_at
             if at is None:
                 at = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
@@ -553,7 +565,8 @@ class SqlItemRegistration:
             await raise_item_stimulus(
                 conn, table.name, unit=unit, graph_id=graph_id, at=at,
                 room=room, identity=next(iter(people), None), cues=cues,
-                own=own, failed=failed,
+                own=own, failed=failed, platform=platform, event_kind=event_kind,
+                emission=self.emission,
             )
         return values
 
@@ -587,7 +600,7 @@ async def touch_planes(
         MESSAGES.c.conversation_id,
     ).where(MESSAGES.c.id == message_id))).scalar_one()
     return await registration.planes(
-        conn, table, unit=registration.scope.message_unit(message),
+        conn, table, unit=registration.scope.message_unit(message), platform=message.platform,
         room=origin_room, occurred_at=epoch_ms(message.timestamp), identities=(person_id,),
         cues=graph_item_cues(None, addressed=message.conversation_type == "dm"), own=own,
     )

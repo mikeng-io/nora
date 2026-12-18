@@ -232,7 +232,7 @@ async def first_chat_wake(
             if len(units) != 1:
                 raise EvidenceError("reflection anchor must resolve to one saved unit")
             unit = units[0]
-            history = await memory.wire.wake_history(conn, unit)
+            history = await memory.wire.wake_history(conn, unit, since, policy)
             stimuli = await chat_stimuli(
                 conn, unit=unit, since=since, self_ids=self_ids,
                 until=max(until, since + timedelta(seconds=policy.sweep_seconds)),

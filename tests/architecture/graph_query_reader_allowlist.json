@@ -631,7 +631,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "a6df15037a1e1aedaa9f"
+      "owner": "556865b432ee8264e7d7"
     },
     "excuse": "operational-metadata"
   },
@@ -6077,7 +6077,7 @@
       "to": "excused",
       "reason": "The exact unit and target project only original room and owner state for wake arbitration.",
       "proof_kind": "structural-statement",
-      "owner": "eea3c10bff36817678d8"
+      "owner": "8e78e8eefbc1778c9083"
     }
   },
   {
@@ -6100,7 +6100,7 @@
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "SqlWakeClaims.claim",
-    "fingerprint": "aede899b8cfe50db7d99",
+    "fingerprint": "4e64b2aa746a2c96905f",
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
@@ -6113,13 +6113,13 @@
       "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
       "proof_kind": "shared-visibility"
     },
-    "replacement_reason": "Admission evaluates the same pending stimulus read under the unit or its sealed direct room.",
-    "replaces": "2e36d921fe9d1d2d50c8"
+    "replacement_reason": "Admission reads the same pending scope once, in arrival order, with the ride-alongs the policy classifies.",
+    "replaces": "aede899b8cfe50db7d99"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "SqlWakeClaims.claim",
-    "fingerprint": "d4ce7f9a2d327caf0e21",
+    "fingerprint": "45efb8ad2a8be0364126",
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
@@ -6132,8 +6132,8 @@
       "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
       "proof_kind": "shared-visibility"
     },
-    "replacement_reason": "The locked read keeps the same oldest-first selection and applies the claimed scope.",
-    "replaces": "99a9cafb29f1184ad0b9"
+    "replacement_reason": "The locked read takes only the keys admission chose from the same claimed scope.",
+    "replaces": "d4ce7f9a2d327caf0e21"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -6168,6 +6168,19 @@
   },
   {
     "module": "nora.memory.adapters.wake_claims",
+    "symbol": "_rule_triggers",
+    "fingerprint": "85085e1de7faf6746c82",
+    "count": 1,
+    "tables": "graph_stimulus_claim",
+    "purpose": "Closed wakes each source rule triggered, read back only as far as its cooldown or daily cap can brake.",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Reads pass, rule, room and settlement time of the named unit's closed wake claims inside the longest source brake window, to count what each rule spent; keys and times only.",
+    "excuse": "wake-bookkeeping",
+    "owner": "923d08a1e91654e86e17"
+  },
+  {
+    "module": "nora.memory.adapters.wake_claims",
     "symbol": "wake_history",
     "fingerprint": "08be5c9fd2cb6563929c",
     "count": 1,
@@ -6182,7 +6195,7 @@
       "to": "excused",
       "reason": "The scheduler counts claimed passes for the global lifecycle brake.",
       "proof_kind": "structural-statement",
-      "owner": "b5429b3dd7486b61a118"
+      "owner": "99f9a54467a168d88c25"
     }
   },
   {
@@ -6201,7 +6214,7 @@
       "to": "excused",
       "reason": "The named unit contributes wake lifecycle flags and claim or settlement clocks.",
       "proof_kind": "structural-statement",
-      "owner": "b5429b3dd7486b61a118"
+      "owner": "99f9a54467a168d88c25"
     },
     "replaces": "1ffec6753bfb75645ab4",
     "replacement_reason": "Wake history uses the same lifecycle columns and counts only real pass IDs."

@@ -16,6 +16,7 @@ from nora.config_reload import ReloadFiles
 from nora.doctrine.loader import DoctrineError, DoctrineStore
 from nora.domain.compute import ComputeJobStore
 from nora.domain.decision_log import DecisionLogRecorder
+from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.tool_call_log import ToolCallLogStore
 from nora.infra.sql import SqlRecordStore, create_sql_engine, run_migrations
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
@@ -103,6 +104,7 @@ def database(
         item_registration=SqlItemRegistration(
             RegistrationScope(allowlist, persons),
             RuntimeRevisions(cfg.model_dump(), allowlist, persons),
+            emission=EmissionPolicy(cfg.cognition.wake.emission),
             clock=semantic_clock,
         ),
     )
@@ -336,6 +338,7 @@ async def identity_backend(
         stores_database.engine.update_execution_options(item_registration=SqlItemRegistration(
             RegistrationScope(allowlist, None, access=access),
             RuntimeRevisions(cfg.model_dump(), allowlist, None),
+            emission=EmissionPolicy(cfg.cognition.wake.emission),
             clock=semantic_clock,
         ))
     return IdentityBackendWiring(
