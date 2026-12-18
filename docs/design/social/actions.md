@@ -60,12 +60,13 @@ networks are added:
   checks or the act envelope, and reports pending requester handles under
   ordinary three-state availability rules.
 - **No blanket idempotency.** [Acts](../cognition/acts.md) remains the sole
-  owner of act-guarantee semantics. Each adapter and verb declares its actual
-  destination guarantee: `idempotent effect` only when the destination natively
-  supports an idempotency key or provably idempotent state transition;
-  `read-back reconciliation` when destination state can be settled by reading
-  the target back; otherwise `at-most-once invocation`, where a timeout leaves
-  the outcome `uncertain` and never retries blindly.
+  owner of act-guarantee semantics. Every mutation preserves at-most-once
+  invocation, and each adapter and verb declares its actual destination
+  guarantee: `idempotent effect` only when the destination accepts an
+  idempotency key; `read-back reconciliation` when destination state can be
+  settled by reading the target back by identity; otherwise `unknown`, where a
+  timeout leaves the outcome `uncertain` and never retries blindly. Outer
+  mutation retries stay disabled.
 - A tool whose tier is not permitted for the current occasion or room is removed
   from the [tool pool](../agent/tools.md) before the model sees it, so an
   unauthorised tier is never advertised.
@@ -124,13 +125,19 @@ mutation on its own** (a request to summarise a member's post, or a stranger's
 link pasted for analysis, grants read authority only). Every called mutation
 requires **both** independent conditions:
 
-1. **Action authority.** The authorised caller in the current turn explicitly
-   requested a mutation matching that network and verb class, or granted an
-   explicit confirmation bound to the exact `(caller, account, network, verb,
-   canonical_target)` tuple.
-2. **Target provenance.** The executor classifies the resolved canonical target
-   in code — rejecting ambiguous, shortened, redirected or altered targets
-   before execution:
+1. **Exact action authority.** Every called mutation must match the
+   caller-authorised exact `(caller, account, network, exact verb, exact
+   canonical target)` tuple — either unambiguously established from the
+   authorised caller's request in the current turn or granted through an
+   explicit confirmation bound to that exact tuple. A read request never grants
+   mutation authority; substituting another verb within the same tier (such as
+   `reject_request` when `approve_request` was requested) or substituting
+   another listed member's account or post is rejected, and any request that
+   cannot establish the exact tuple requires bound confirmation before
+   execution.
+2. **Target provenance.** Alongside exact action authority, the executor
+   classifies the resolved canonical target in code — rejecting ambiguous,
+   shortened, redirected or altered targets before execution:
    - **`unit_member`**: the target account or post author resolves to a listed
      member of the invoking unit through the identity index;
    - **`user_explicit`**: the exact target link or handle appeared directly in
@@ -141,15 +148,19 @@ requires **both** independent conditions:
 
 Enforcement matrix for called turns:
 
-- **Tier 1 (`social_engage`)** requires action authority plus `unit_member` or
-  `user_explicit` provenance; `untrusted_external` targets are always refused.
+- **Tier 1 (`social_engage`)** requires exact action authority plus
+  `unit_member` or `user_explicit` provenance; `untrusted_external` targets are
+  always refused.
 - **Tier 2 (`social_relation`)** executes directly in an asked turn only with
-  action authority and resolved `unit_member` provenance (for example, a member
-  asking Nora to approve their linked account's follow request). Any non-member
-  or stranger target requires an explicit confirmation bound to the exact
-  account, target and operation before the write crosses the bridge.
-- **Tier 3 (`social_publish`)** requires action authority, target provenance,
-  bound confirmation where configured, and full egress protection below.
+  exact action authority and resolved `unit_member` provenance (for example, a
+  member explicitly asking Nora to approve their linked account's follow
+  request). Any non-member or stranger target, or any request whose exact tuple
+  is not unambiguously established, requires an explicit confirmation bound to
+  the exact account, network, verb and canonical target before the write
+  crosses the bridge.
+- **Tier 3 (`social_publish`)** requires exact action authority, target
+  provenance, bound confirmation where configured, and full egress protection
+  below.
 
 ### 4. Egress and public-surface guards
 
