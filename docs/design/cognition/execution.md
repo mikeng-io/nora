@@ -91,13 +91,17 @@ These are reasons to consider a pass, never reasons to speak.
 backoff, spend limits, per-source cooldown and daily cap, and an empty
 wake-capable agenda — decided without a model.
 
-A wake claims the unit's waiting stimuli together across sources — including
-ride-along stimuli — oldest first up to a bound; what is over the bound waits
-for the next wake. A stimulus's room never decides which wake takes it, except
-a [direct room](../identity/direct-messages.md), whose stimuli are claimed
-apart. Only a closed outcome consumes its claims; a failed, cancelled, expired
-or bounded pass leaves them pending. Durable rows, never process memory,
-reconstruct pending and in-flight work after a restart.
+A wake claims the qualifying primary trigger group's stimuli first (oldest
+first), then fills any remaining capacity up to the batch bound oldest-first
+across other pending and ride-along stimuli; what is over the bound waits for
+the next wake. A stimulus's room never decides which wake takes it, except a
+[direct room](../identity/direct-messages.md), whose stimuli and source-rule
+accounting are claimed and tracked apart. Only a closed outcome consumes its
+claims and charges the primary triggering rule's source cooldown and daily cap;
+a failed, cancelled, expired or bounded pass leaves its claims pending. Durable
+rows bounded by the replay clock — never process memory — reconstruct pending
+work, in-flight state and per-source trigger history after a restart or in
+replay.
 
 **A later look is an intention's review time.** When a pass wants to return to
 a matter, it commits or revises an intention with a review time; when due, the

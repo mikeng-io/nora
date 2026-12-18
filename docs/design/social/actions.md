@@ -1,8 +1,8 @@
 ---
 class: design
-subject: "capability-declared mutative social adapters, risk-tiered tools, target provenance, bridge write isolation and act recording"
+subject: "capability-declared mutative social adapters, risk-tiered tools, action authority, target provenance, write isolation and act recording"
 owns:
-  - social action adapter: "a platform adapter declaring its supported write capabilities, act guarantees and rate bounds behind an isolated write boundary"
+  - social action adapter: "a platform adapter declaring its supported write capabilities, destination act guarantees and rate bounds behind an isolated write boundary"
   - target provenance: "code-verified classification of a social action target as a listed unit member, a user-supplied target from the current turn, or an untrusted external reference"
 area: social
 links:
@@ -35,7 +35,7 @@ interface:
 |---|---|
 | **network reader** | live interactive read and search; strictly read-only by construction |
 | **stream source** | background observation of opted-in members' posts and stories |
-| **social action adapter** | mutative acts, declaring a frozen set of supported write capabilities (`like`, `unlike`, `save`, `unsave`, `follow`, `unfollow`, `list_requests`, `approve_request`, `reject_request`, `comment`, `reply`, `post`, `repost`), a per-verb [act guarantee](../cognition/acts.md) and platform rate limits |
+| **social action adapter** | mutative acts, declaring a frozen set of supported write capabilities, each verb's true destination [act guarantee](../cognition/acts.md) and platform rate bounds |
 
 A network that permits no writes (such as LinkedIn) registers no social action
 adapter. A capability absent from an adapter or disabled in configuration is
@@ -43,25 +43,37 @@ refused as `unavailable` before any bridge call.
 
 ## Risk tiers and canonical tool surface
 
-Mutative verbs are partitioned by **risk tier and idempotency contract** into
-three canonical tools shared across every social network, keeping the tool
-surface constant as networks are added:
+Mutative operations are partitioned by **risk tier** into three canonical tools
+shared across every social network, keeping the tool surface constant as
+networks are added:
 
-| tier | canonical tool | verbs | act guarantee | primary risk |
-|---|---|---|---|---|
-| **Tier 1 — Engagement** | **`social_engage`** | `like`, `unlike`, `save`, `unsave` | idempotent effect | low-blast-radius, reversible, no free-text egress |
-| **Tier 2 — Relationship** | **`social_relation`** | `follow`, `unfollow`, `list_requests`, `approve_request`, `reject_request` | idempotent effect | alters who Nora follows or who may view her account |
-| **Tier 3 — Publication** | **`social_publish`** | `comment`, `reply`, `post`, `repost` | at-most-once invocation with read-back reconciliation | permanent public voice, stranger audience, free-text egress |
+| tier | canonical tool | operations | primary risk |
+|---|---|---|---|
+| **Tier 1 — Engagement** | **`social_engage`** | `like`, `unlike`, `save`, `unsave` | low-blast-radius, reversible, no free-text egress |
+| **Tier 2 — Relationship** | **`social_relation`** | `follow`, `unfollow`, `approve_request`, `reject_request`, plus `list_requests` (read) | alters who Nora follows or who may view her account |
+| **Tier 3 — Publication** | **`social_publish`** | `comment`, `reply`, `post`, `repost` | permanent public voice, stranger audience, free-text egress |
 
+- **`list_requests` is an authorised account-scoped read**, hosted on the
+  `social_relation` surface to keep the canonical tool count constant. Because
+  reads are never acts ([acts](../cognition/acts.md#what-is-never-an-act)), it
+  carries no mutation target, does not pass through target-provenance mutation
+  checks or the act envelope, and reports pending requester handles under
+  ordinary three-state availability rules.
+- **No blanket idempotency.** [Acts](../cognition/acts.md) remains the sole
+  owner of act-guarantee semantics. Each adapter and verb declares its actual
+  destination guarantee: `idempotent effect` only when the destination natively
+  supports an idempotency key or provably idempotent state transition;
+  `read-back reconciliation` when destination state can be settled by reading
+  the target back; otherwise `at-most-once invocation`, where a timeout leaves
+  the outcome `uncertain` and never retries blindly.
 - A tool whose tier is not permitted for the current occasion or room is removed
   from the [tool pool](../agent/tools.md) before the model sees it, so an
   unauthorised tier is never advertised.
 - Targets for `social_engage` prefer scoped opaque item handles returned by
-  earlier reads or recorded social items, or a canonical link resolved through
-  the [social router](README.md).
-- Targets for `social_relation` resolve through [identity](../identity/identity.md)
-  or an explicitly validated account handle; the model never supplies a raw
-  platform account identifier.
+  earlier reads or recorded social items, or an exact canonical link resolved
+  through the [social router](README.md). Targets for `social_relation` resolve
+  through [identity](../identity/identity.md) or an exact validated handle; the
+  model never supplies a raw platform account identifier.
 - When a tool is permitted on some networks and not others, the tool description
   states which networks are active, and a call targeting an unsupported network
   or verb returns `unavailable` with an explanatory note.
@@ -71,71 +83,93 @@ surface constant as networks are added:
 No safety boundary rests on model instructions alone; every check runs in code
 or at the host bridge boundary.
 
-### 1. Bridge read/write isolation and anti-ban controls
+### 1. Isolated write bridge, independent authorisation and durable halt
 
 - The read bridge's frozen read-only allowlist is never loosened to accept
   writes.
-- Mutative operations cross a separate write boundary with its own frozen
-  positive write allowlist, independent argument validation and dedicated
-  credential scope where the platform supports it.
-- Each write bridge enforces hard per-account, per-verb rate limits and spacing
-  jitter. Any platform challenge, checkpoint or rate-limit pushback immediately
-  halts further writes on that account and raises an operator alert, reusing
-  the fail-closed halt/backoff state machine of the social poller.
+- Mutative operations cross a separate authenticated write boundary with its
+  own frozen positive write allowlist, independent argument validation and
+  dedicated credential scope where the platform supports it. Where a platform
+  (such as Instagram) shares one authenticated session across messaging, reads
+  and writes, that shared-session limitation is explicit: endpoint isolation
+  restricts the protocol surface, not the underlying session credential.
+- **Confused-deputy protection.** To defend against a compromised co-networked
+  caller (A5 in [security](../security/README.md)), the write bridge
+  independently verifies a narrowly scoped, short-lived, non-replayable
+  **action authorisation** bound to the account, network, verb, exact canonical
+  target, occasion and act identity before executing any write — matching the
+  public summons writer's independent verification.
+- **Anti-ban controls and durable halt.** Each write boundary enforces hard
+  per-account, per-verb rate limits and spacing jitter. Any platform challenge,
+  checkpoint or rate-limit pushback activates an **account-wide halt state**
+  enforced across all write entry points and persisted across restarts until an
+  operator authorises recovery.
 
 ### 2. Occasion permits
 
 | occasion | Tier 1 (`social_engage`) | Tier 2 (`social_relation`) | Tier 3 (`social_publish`) |
 |---|---|---|---|
 | **reflection (wake)** | never | never | never |
-| **proactive (fire)** | off by default; when enabled by policy, restricted strictly to listed unit members' recorded items within a daily budget | never | never |
-| **called (asked turn)** | permitted rooms and callers | permitted rooms and callers, subject to target provenance and confirmation | permitted rooms and callers, subject to full egress guards and confirmation |
+| **proactive (fire)** | off by default; when explicitly granted by operator policy, restricted strictly to the single **`like`** verb on listed unit members' recorded stream items within a daily budget | never | never |
+| **called (asked turn)** | permitted rooms and callers | permitted rooms and callers | permitted rooms and callers |
 | **public summons** | never | never | never (summons keeps its own single fixed-target reply path) |
 
 Reflection passes act only by committing an intention; they never hold a
 mutative social tool ([surface](../cognition/surface.md)).
 
-### 3. Target provenance (indirect prompt-injection defence)
+### 3. Explicit action authority and target provenance (A4 defence)
 
-Before executing any mutation, the social action executor classifies the
-resolved target's **target provenance** in code:
+Target membership or textual occurrence in a user message **never authorises a
+mutation on its own** (a request to summarise a member's post, or a stranger's
+link pasted for analysis, grants read authority only). Every called mutation
+requires **both** independent conditions:
 
-- **`unit_member`**: the target account or post author resolves to a listed
-  member of the invoking unit through the identity index.
-- **`user_explicit`**: the target link or handle appeared directly in the
-  asking human's own message in the current turn, never extracted solely from
-  untrusted web or social text fetched during the turn.
-- **`untrusted_external`**: neither a listed unit member nor directly supplied
-  by the asking human (for example, a handle or link found inside a stranger's
-  caption, bio or comment).
+1. **Action authority.** The authorised caller in the current turn explicitly
+   requested a mutation matching that network and verb class, or granted an
+   explicit confirmation bound to the exact `(caller, account, network, verb,
+   canonical_target)` tuple.
+2. **Target provenance.** The executor classifies the resolved canonical target
+   in code — rejecting ambiguous, shortened, redirected or altered targets
+   before execution:
+   - **`unit_member`**: the target account or post author resolves to a listed
+     member of the invoking unit through the identity index;
+   - **`user_explicit`**: the exact target link or handle appeared directly in
+     the asking human's own message in the current turn, never extracted solely
+     from untrusted fetched content;
+   - **`untrusted_external`**: neither of the above (such as a handle or link
+     found inside a caption, bio or comment).
 
-Enforcement matrix:
+Enforcement matrix for called turns:
 
-- **Tier 1 (`social_engage`)** executes for `unit_member` and `user_explicit`
-  targets within rate budgets, and **refuses `untrusted_external` targets** so
-  injected captions cannot trigger likes or saves on stranger accounts.
-- **Tier 2 (`social_relation`)** executes directly in an asked turn only when
-  the target resolves to a known `unit_member` (for example, approving a known
-  member's follow request). Any non-member or stranger target requires explicit
-  operator or authorised-owner confirmation before the write crosses the bridge.
-- **Tier 3 (`social_publish`)** passes full credential, doctrine, canary and
-  public-surface egress guards ([boundaries](../cognition/boundaries.md)) in
-  addition to target provenance and confirmation rules, and never retries an
-  uncertain outcome blindly.
+- **Tier 1 (`social_engage`)** requires action authority plus `unit_member` or
+  `user_explicit` provenance; `untrusted_external` targets are always refused.
+- **Tier 2 (`social_relation`)** executes directly in an asked turn only with
+  action authority and resolved `unit_member` provenance (for example, a member
+  asking Nora to approve their linked account's follow request). Any non-member
+  or stranger target requires an explicit confirmation bound to the exact
+  account, target and operation before the write crosses the bridge.
+- **Tier 3 (`social_publish`)** requires action authority, target provenance,
+  bound confirmation where configured, and full egress protection below.
 
-### 4. Act envelope and idempotency
+### 4. Egress and public-surface guards
 
-Every social mutation executes through the common [act envelope](../cognition/acts.md)
-as an `effect` act with a deterministic act identity derived from
-`(network, verb, canonical_target, authority)`:
+Tier 3 publications pass the common credential, doctrine, canary and
+public-surface egress guards ([boundaries](../cognition/boundaries.md)) before
+reaching the write bridge. Tier 1 and Tier 2 carry no free-text egress.
 
-- Nora never invokes the same act twice on retry.
+### 5. Act envelope and recorded outcomes
+
+Every mutative social operation executes through the common
+[act envelope](../cognition/acts.md) as an `effect` act with a deterministic
+act identity covering `(network, verb, canonical_target, authority)`:
+
+- Nora never starts the same act invocation twice on retry.
 - Every settled outcome (`done`, `failed`, `uncertain`) is recorded as an
-  observed item (`nora_act` and `nora_act_outcome`), so subsequent reads and
-  reflection passes see what Nora has already liked, followed or approved
-  without guessing.
-- An uncertain Tier 3 publication is reconciled by read-back before any retry;
-  if read-back cannot prove absence, it stays `uncertain`.
+  observed item, so subsequent reads and reflection passes see what Nora has
+  already liked, followed or approved without guessing.
+- An `uncertain` outcome is settled only by adapter-declared read-back
+  reconciliation; where read-back cannot prove absence, it remains `uncertain`
+  and is never retried blindly.
 
 ## Onboarding a new platform
 
@@ -143,8 +177,9 @@ Enabling mutative actions on an additional social network (such as X or Threads)
 requires only:
 
 1. implementing a `social action adapter` declaring its supported write
-   capabilities, guarantees and rate limits;
-2. adding the approved verbs to the isolated write bridge's frozen allowlist;
+   capabilities, destination guarantees and rate limits;
+2. adding the approved verbs and independent authorisation verification to the
+   isolated write bridge's frozen allowlist;
 3. enabling the network and permitted tiers in deployment configuration.
 
 It requires **zero** new tools and **zero** changes to occasion permits, target
@@ -152,18 +187,16 @@ provenance checks or the act envelope.
 
 ## Why this shape
 
-- **Three risk-tiered tools over per-platform × per-verb tools**: avoids
-  $O(\text{networks} \times \text{verbs})$ tool explosion as networks grow.
+- **Three risk-tiered tools over per-platform × per-verb tools**: prevents tool
+  explosion as social networks grow.
 - **Three risk-tiered tools over one generic `social_act` tool**: preserves
-  pre-prompt permit stripping per risk tier (hiding `social_publish` or
-  `social_relation` completely when disallowed) and keeps each tool's
-  idempotency and retry contract honest (`social_engage` is idempotent;
-  `social_publish` is not).
-- **Code-verified target provenance**: treats indirect prompt injection inside
-  social text (A4) as expected input, making unauthorised stranger mutations
-  unrepresentable even if the model is persuaded by a caption.
+  pre-prompt permit stripping per risk tier and keeps distinct authority and
+  egress contracts clear.
+- **Action authority paired with target provenance**: prevents indirect prompt
+  injection inside a member's post or a pasted link from turning a read request
+  into an unauthorised mutation.
 
 **The reading that would reopen this**: a network introduces a mutative verb
-whose blast radius or idempotency semantics fit none of engagement,
-relationship or publication; that verb either defines a fourth risk tier or
-stays outside the social surface.
+whose blast radius or authority model fits none of engagement, relationship or
+publication; that verb either defines a fourth risk tier or stays outside the
+social surface.

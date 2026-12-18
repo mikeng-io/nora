@@ -252,7 +252,7 @@
 | simple access control | the file backend's whole access model: two roles, user and admin, whose listings are fixed sets of statements |  | [design/identity/access.md](design/identity/access.md) |
 | situation | a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | skill | a bundle of instructions for one domain, loaded on need and never from a message |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
-| social action adapter | a platform adapter declaring its supported write capabilities, act guarantees and rate bounds behind an isolated write boundary |  | [design/social/actions.md](design/social/actions.md) |
+| social action adapter | a platform adapter declaring its supported write capabilities, destination act guarantees and rate bounds behind an isolated write boundary |  | [design/social/actions.md](design/social/actions.md) |
 | social agent | Nora as a participant in ongoing relationships and shared situations, with messaging, voice, cognition and her computer as connected parts whose availability is configuration |  | [design/cognition/README.md](design/cognition/README.md) |
 | social router | the single choke point that resolves a named person, handle or link to one network subject before any read or action |  | [design/social/README.md](design/social/README.md) |
 | song position tag | the position in the backing track stamped on each frame of a singer's voice, by which listeners place it instead of by arrival time |  | [design/web/venue.md](design/web/venue.md) |

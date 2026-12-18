@@ -16,18 +16,19 @@ links:
 # Digital activity
 
 Online status, play, listening, voice participation and platform milestones are
-the digital half of presence, folded into the same per-person presence head and
-governed by the same evidence rules, never confused with physical location.
+the digital half of presence, composed into the shared per-person presence head
+alongside spatial presence and governed by the same evidence rules, never
+confused with physical location.
 
 Digital platforms produce **two fundamentally different shapes of signal**:
 
 | shape | examples | dynamics | treatment |
 |---|---|---|---|
-| **continuous state and sessions** | online/away/idle/offline, playing a game, listening to music, being in a voice channel | high-frequency, noisy, prone to flapping and short disconnects | operational live head and coverage outside the graph; folded through hysteresis into bounded session boundary items and session aggregates |
-| **discrete milestones** | unlocking an achievement, first play of a title, acquiring or reviewing a game, an explicit custom status | low-frequency, self-contained, semantically meaningful | direct `activity_event` items admitted through the canonical emission policy |
+| **continuous state and sessions** | online/away/idle/offline, custom status text, playing a game, listening to music, being in a voice channel | high-frequency, mutable, prone to flapping and short disconnects | operational live head and coverage outside the graph; folded through hysteresis into bounded session boundary items and session aggregates |
+| **discrete milestones** | unlocking an achievement, first play of a title, acquiring or reviewing a game | low-frequency, platform-identified, immutable events | deduplicated, bounded activity items admitted through the canonical emission policy |
 
-Treating continuous state as discrete items — or registering repeated poll
-receipts in the Cognitive Graph — floods the registry, embedding index and
+Treating continuous mutable state as discrete items — or registering repeated
+poll receipts in the Cognitive Graph — floods the registry, embedding index and
 reflection loop without adding understanding.
 
 ## Three-layer adaptive architecture
@@ -39,57 +40,67 @@ through one **activity source** contract supporting both pull pollers and push
 event streams.
 
 - **Normalized observation.** Each adapter translates platform payloads into a
-  single typed observation: source name, resolved person identity through the
-  shared identity index (`identity`), explicit visibility/coverage state
-  (`observed`, `private_hidden`, `unavailable`, `not_linked`), unflattened
-  availability (`online`, `away`, `dnd`, `offline`, `unknown`), a closed
-  activity vocabulary (`playing`, `listening`, `streaming`, `voice`,
-  `custom_status`) carrying title and optional external identifier, and optional
-  discrete milestones.
+  single typed observation: source identity, resolved person identity through
+  the shared identity index ([identity](../identity/identity.md)), explicit
+  visibility/coverage state (`observed`, `private_hidden`, `unavailable`,
+  `not_linked`), unflattened availability (`online`, `away`, `dnd`, `offline`,
+  `unknown`), a closed continuous-activity vocabulary (playing, listening,
+  streaming, voice, custom status) and optional discrete milestones.
 - **Honest states.** **Away is never flattened to online.** A profile that
   withholds what someone is playing is `private_hidden`, never offline and never
   "not playing". Voice-channel membership is a narrow fact, never the meaning of
   online. An unreadable source is `unavailable`, never `nothing_found`; a person
   with no linked account on that source is `not_linked`, never guessed.
 - **Operational storage only.** Raw poll receipts, connection transitions and
-  short-lived debounce buffers stay in operational tables outside the graph —
+  short-lived debounce buffers stay in operational storage outside the graph —
   one canonical record per reading, never multiplied per unit, never given a
   graph identity, never embedded and never sent directly to a model. Each poll
-  or stream transition feeds operational source coverage so a quiet source and a
-  disconnected source remain distinguishable.
-- **Live activity head.** An operational per-`(person, source)` current head
-  holds the latest observation, its observation time and its source health. It
-  serves live reads and pass-floor presence context without writing graph items
-  for repeated polls or status flaps.
+  or stream transition feeds operational source coverage (distinct from legacy
+  graph-registered health rows) so a quiet source and a disconnected source
+  remain distinguishable.
+- **Operational live head.** An operational per-person, per-source current head
+  holds the latest observation, observation time and source health. The shared
+  [presence head](../cognition/observation.md#aggregates) composes this
+  operational digital state with spatial state, serving live reads and
+  pass-floor context without writing graph items for repeated polls or status
+  flaps.
 
 ### 2. Generic graph projection (one item family, one aggregate family)
 
 Only settled, semantically meaningful changes cross from operational intake into
-the Cognitive Graph — through **one generic `activity_event` item table** and
-**one generic `activity_session` aggregate family**, never per-platform tables:
+the Cognitive Graph — through one generic activity-event item family and one
+generic activity-session aggregate family, never per-platform tables:
 
 - **Repeat and heartbeat suppression.** Polling "still playing" or "still
   online" updates operational coverage and live-head freshness only; it never
   appends a graph item.
-- **Availability never enters the graph as items.** `online`, `away`, `dnd` and
-  `offline` transitions update the operational live head (and optional periodic
-  rollups), never individual graph rows or stimuli.
+- **Availability never enters the graph as items.** Availability transitions
+  update the operational live head (and optional periodic rollups), never
+  individual graph rows or stimuli. Mutable custom-status text is likewise
+  treated as continuous state and never emits unbounded graph rows on rapid
+  edits; only a settled change admitted by policy may project.
 - **Hysteresis, minimum duration and coalescing.** A continuous activity must
-  hold past its minimum settle/duration threshold to emit a bounded
-  `session_began` / `session_ended` event, and brief drops inside the coalescing
-  gap merge into one continuous session. Rapid track changes in a listening
-  stream fold into a listening session rather than one item per track.
-- **Computed episodes and co-activity.** An `activity_session` aggregate cites
-  its bounding `activity_event` items and carries a source-coverage reference
+  hold past its minimum settle and duration floor to emit bounded session-start
+  and session-end items, and brief drops inside the coalescing gap merge into
+  one continuous session. Rapid track changes in a listening stream fold into a
+  listening session rather than one item per track.
+- **Trusted milestone identity and bounded admission.** Every discrete
+  milestone requires a platform-authoritative immutable event identity,
+  idempotent deduplication at intake (tolerating duplicate delivery and
+  out-of-order observations) and bounded per-person, per-window admission so
+  noisy or user-manipulated milestone bursts cannot bloat storage or pending
+  stimuli.
+- **Computed episodes and co-activity.** An activity-session aggregate cites
+  its bounding event items and carries an operational source-coverage reference
   for its proof interval, so an outage during a session never reads as an early
   end or absence. A generic co-activity rollup derives overlapping play or voice
   sessions across unit members (parallel to spatial co-location).
 - **Cross-source reconciliation.** When two sources observe the same person
   playing the same title (for example, a game platform and chat rich presence),
-  each item retains its own source provenance while the live head and
-  `activity_session` aggregate reconcile them onto the same activity and link
-  the shared entity via `about` edges.
-- **Bounded indexing.** Activity events are answered primarily by keyed
+  each item retains its own source provenance while the live head and session
+  aggregate reconcile them onto the same activity and link the shared entity via
+  `about` edges.
+- **Bounded indexing.** Activity history is answered primarily by keyed
   person-and-time lookups and entity `about` edges; only settled sessions and
   milestones enter retrieval surfaces, never raw samples or heartbeats.
 
@@ -99,35 +110,44 @@ Digital activity enters the reflection loop exclusively through the canonical
 [wake policy](../cognition/wake-policy.md):
 
 - Availability flips carry the `ignore` disposition.
-- Routine solo `session_began` defaults to `record_only`, promoting to
-  `ordinary` only on closed structural predicates (novel title over a lookback
-  window, multi-person co-activity in the unit, or binding to an open intention
-  or watch).
-- Settled `session_ended` (meeting minimum duration) and discrete milestones
-  default to `ordinary` non-urgent stimuli, bounded by per-source quiet window,
-  source cooldown and daily wake cap so active periods batch cleanly into
-  single reflection passes without wake storms.
+- Routine solo session starts default to `record-only`, promoting to `ordinary`
+  only on closed structural predicates (novel title over a lookback window,
+  multi-person co-activity in the unit, or binding to an open intention or
+  watch) — never to `urgent`.
+- Settled session endings (meeting minimum duration) and bounded discrete
+  milestones default to `ordinary` non-urgent stimuli, bounded by per-source
+  quiet window, source cooldown and daily wake cap.
 - High-chatter streams (such as background music listening) may be configured as
   `ride_along` so they enrich the next wake without triggering one alone.
 
-## Read and query surface
+## Read, query and confidentiality contract
 
 Digital activity exposes a fixed canonical tool surface regardless of how many
 platforms are connected, paired cleanly with Cognitive Graph retrieval:
 
 | tool | answers | time semantics | backing |
 |---|---|---|---|
-| **`activity_read`** | what room members are doing **right now** across all wired sources | live (`time_shiftable=false`) | operational live head (with optional paced refresh), per-source health and visibility preserved |
-| **`activity_query`** | what a person or room was doing at a **timestamp or time range** — complete chronological timeline | historical (`time_shiftable=true`) | `activity_session` aggregates, `activity_event` milestones and operational source coverage over the requested window |
-| **`graph_search` / `graph_read`** | broader memory, patterns, claims, intentions and entity neighbourhoods (for example, all play sessions and conversations about a game) | historical (`time_shiftable=true`) | Cognitive Graph retrieval ([retrieval](../cognition/retrieval.md)) |
+| **`activity_read`** | what room members are doing **right now** across all wired sources | live | operational live head (with optional paced refresh), per-source health and visibility preserved |
+| **`activity_query`** | what a person or room was doing at a **timestamp or time range** — complete chronological timeline | historical | activity-session aggregates, discrete milestone items and operational source coverage over the requested window |
+| **`graph_search` / `graph_read`** | broader memory, patterns, claims, intentions and entity neighbourhoods (for example, play sessions and conversations about a game) | historical | Cognitive Graph retrieval ([retrieval](../cognition/retrieval.md)) |
 
-**Audience and coverage rules**
+**Scoped resolution and disclosure rules**
 
-- **The audience is the room.** `activity_read` and `activity_query` answer only
-  about the invoking room's resolved members; outsiders are filtered and asking
-  about an outsider reads as `nothing_found`. That audience already shares
-  presence context, so digital activity carries no location-circle guard. In a
-  direct room it answers only about the asker.
+- **Resolve within scope on every surface.** `activity_read`, `activity_query`,
+  pass-floor presence assembly, co-activity rollups, graph retrieval and
+  operational source-coverage reads all resolve identities **within the invoking
+  room, unit or direct room first** ([boundaries](../cognition/boundaries.md#scope)),
+  never globally before filtering.
+- **No identity-linkage oracle.** Asking about an outsider or nonexistent
+  person returns identical `nothing_found` before any source-specific status is
+  inspected or disclosed. Source states (`not_linked`, `private_hidden`,
+  `unavailable`) appear only for resolved, authorised subjects within the
+  caller's scope.
+- **Room and DM boundaries.** Digital activity carries no location-circle
+  guard, because the invoking room's roster already defines the presence
+  audience. Co-activity rollups and pass-floor context expose only participants
+  all visible in the reading room and unit; a sealed direct room exposes only
+  the asker and never leaks co-participants, other units' heads or coverage.
 - **Explicit coverage on timeline queries.** `activity_query` reports per-source
   coverage across the queried interval so an uncollected window or collector
   outage reads as `partial` or `unavailable`, never as "did nothing".
@@ -151,12 +171,12 @@ changes to the reflection loop and **zero** new tools.
 ## Why this shape
 
 - **Operational head + bounded graph sessions**: mirrors the spatial collector's
-  proven separation between high-frequency raw fixes and bounded episode items,
+  separation between high-frequency raw fixes and bounded episode items,
   eliminating telemetry bloat and per-unit row multiplication by construction.
 - **Separate `activity_query` beside `graph_search`**: mirrors `location_query`
   beside `graph_search` — semantic retrieval is ranked and bounded, whereas
-  "what were they doing at 22:00?" needs an unranked, complete chronological
-  slice with explicit per-source coverage.
+  point-in-time questions need an unranked, complete chronological slice with
+  explicit per-source coverage.
 - **Closed observation vocabulary over platform-specific schemas**: lets
   reconciliation, co-activity rollups, wake policy and tools operate uniformly
   across every current and future platform.

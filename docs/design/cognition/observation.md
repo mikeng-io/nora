@@ -93,12 +93,15 @@ stay or trip cites them.
   aggregate folded from its items, carrying its source position, coverage and
   any target it cannot resolve. A partial snapshot replaces only what it
   covers.
-- **Presence** is a current head per person, folded from every source's
-  latest items: where they are or that they are travelling, and since when;
-  whether they are online, playing or listening, and to what. Each part
-  carries the source and time it was observed and that source's health, so a
-  stale or unhealthy part reads as such, never as current. Where a person is
-  going is not presence: it is a guess, written in orient from their routines.
+- **Presence** is a current head per person composed from spatial state (derived
+  from spatial collector episodes) and operational digital activity state
+  ([digital activity](../presence/digital-activity.md)): where they are or that
+  they are travelling, and since when; whether they are online, playing,
+  listening or in voice, and to what. Each part carries the source and time it
+  was observed and that source's health, so a stale or unhealthy part reads as
+  such, never as current. Availability transitions update operational state
+  without writing graph items. Where a person is going is not presence: it is a
+  guess, written in orient from their routines.
 - Verdicts, track records and support tallies also read the conditions and
   rests-on edges of the intentions they evaluate. No computed row reads a
   claim's content: belief never feeds what code derives.
@@ -151,8 +154,10 @@ it from structure, which holds in every language:
 - a pass's [leftovers](loop.md#what-a-pass-leaves), only when the pass was
   not called and ended in a veto, a timeout or a refused commit; a called
   pass's leftovers stay ordinary;
-- a new item that bears on an open intention. How code decides that an item
-  bears on one without reading its meaning is an open design point.
+- a non-passive item that bears on an open intention; passive feeds and digital
+  activity events bound to an open intention promote only to ordinary per
+  [wake policy](wake-policy.md). How code decides that an item bears on one
+  without reading its meaning is an open design point.
 
 Structure is primary. The one exception kept is a word cue, the first-person
 pattern: in the languages it covers it may also mark a stimulus urgent. A

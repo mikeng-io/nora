@@ -68,7 +68,7 @@
 | design | [design/presence/digital-activity.md](design/presence/digital-activity.md) | adaptive digital activity sources, operational head and coverage, bounded sessions, timeline queries and reflection admission |
 | design | [design/security/README.md](design/security/README.md) | the threat model, who attacks Nora, what they want and which risks the operator accepts |
 | design | [design/social/README.md](design/social/README.md) | how Nora reads social networks, acts on them and answers public summons: the router, link owners, read planes and shared rules |
-| design | [design/social/actions.md](design/social/actions.md) | capability-declared mutative social adapters, risk-tiered tools, target provenance, bridge write isolation and act recording |
+| design | [design/social/actions.md](design/social/actions.md) | capability-declared mutative social adapters, risk-tiered tools, action authority, target provenance, write isolation and act recording |
 | design | [design/social/instagram.md](design/social/instagram.md) | how Nora reads Instagram profiles, stories and posts, records opted-in members and answers comment mentions |
 | design | [design/social/linkedin.md](design/social/linkedin.md) | how Nora reads and searches LinkedIn through a dedicated account |
 | design | [design/social/public-web.md](design/social/public-web.md) | how Nora searches the public web and fetches a known page as untrusted evidence |

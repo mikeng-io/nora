@@ -50,12 +50,18 @@ trust and time boundaries and are never merged into one tool:
 | **recorded stream timeline** | `social_read` | complete chronological slice of listed members' recorded posts and stories over an interval | internal (`outside=false`), `time_shiftable=true`, lineage-scoped; never calls an external network |
 | **live external social** | `social_fetch`, `social_search` | live posts, profiles, stories and searches across wired social networks | external (`outside=true`), egress-guarded, untrusted-content wrapped, subject to per-network budgets and asked-turn authority |
 
-Data flows **one way**: background streams and admitted external fetches record
-items into the graph, which later graph reads and `social_read` can answer from.
-Per-network call caps, cacheability and asked-turn rules stay enforced inside
-the social router per resolved network — unifying the live surface from
-per-network tool pairs into `social_fetch` and `social_search` never flattens
-one network's limits onto another.
+Data flows **one way** and stays governed by each network's custody contract:
+- **`social_read` reads exclusively from the separately authorised, opted-in
+  recorded stream**, never from interactive `social_fetch` results.
+- **Recording a tool outcome is distinct from retaining fetched content.**
+  Whether an interactive `social_fetch` persists content into the graph is
+  decided strictly by the owning network's custody rules: interactive Instagram
+  stories are read and dropped, never persisted for later graph or `social_read`
+  lookup ([instagram](instagram.md#results-media-and-custody)).
+- Per-network call caps, cacheability and asked-turn rules stay enforced inside
+  the social router per resolved network — unifying the live surface from
+  per-network tool pairs into `social_fetch` and `social_search` never flattens
+  one network's limits onto another.
 
 ## Rules every network shares
 
