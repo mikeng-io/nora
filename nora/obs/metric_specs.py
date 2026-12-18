@@ -1430,9 +1430,7 @@ _SEEDED_UNAVAILABLE_SERIES: tuple[tuple[str, dict[str, str]], ...] = (
     ("nora_cognition_query_total", {"status": "unavailable"}),
     ("nora_memory_embed_total", {"outcome": "unavailable"}),
     ("nora_otp_checks_total", {"outcome": "unavailable"}),
-    ("nora_subagent_jobs_total", {"outcome": "unavailable"}),
     ("nora_video_jobs_total", {"outcome": "unavailable"}),
-    ("nora_outbound_mentions_total", {"outcome": "unavailable"}),
     ("nora_link_previews_total", {"outcome": "unavailable"}),
     *(("nora_cognition_assembly_total", {"pass_name": p, "status": "unavailable"})
       for p in _PASS_NAMES),
