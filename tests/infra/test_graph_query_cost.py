@@ -112,11 +112,17 @@ def _sql(statement):
     )
 
 
-def _require_bounded_growth(baseline, bigger, index, record_property, *, alternate_index=None):
+def _require_bounded_growth(
+    baseline, bigger, index, record_property, *, alternate_index=None, matching_rows=None,
+):
     page_comparison = _portable_page_comparison(baseline, bigger)
     record_property(index, json.dumps({"1x": baseline, "10x": bigger,
                                       "page_comparison": page_comparison}))
-    assert baseline["rows"] > 0 and bigger["rows"] <= baseline["rows"] * 1.25, (baseline, bigger)
+    # Two indexes read the same matching rows at different costs, so their ratio proves nothing:
+    # each plan may then visit a matching row once to find it and once to score it.
+    limit = baseline["rows"] * 1.25 if matching_rows is None else matching_rows * 2
+    assert baseline["rows"] > 0, baseline
+    assert max(baseline["rows"], bigger["rows"]) <= limit, (baseline, bigger)
     assert baseline["buffers"] > 0, baseline
     _assert_portable_plan(bigger)
     allowed = {index, alternate_index} if alternate_index else {index}
@@ -587,7 +593,7 @@ async def test_small_vector_scope_returns_exact_neighbour_with_bounded_work(
             work.append(_plan_receipt(plan))
     # With only twenty matching unit rows, either index can serve a bounded exact read.
     _require_bounded_growth(*work, "idx_graph_search_vector_room_time", record_property,
-                            alternate_index="idx_graph_search_scope")
+                            alternate_index="idx_graph_search_scope", matching_rows=20)
 
 
 async def test_vector_search_excludes_more_neighbours_than_initial_breadth(scenario):

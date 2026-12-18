@@ -276,6 +276,19 @@ class RunEvidence(SpanProcessor, logging.Handler):
     def result(self, result: Any) -> None:
         self.record("case_result", result=result)
 
+    def _check_prefix(self) -> None:
+        # The root is still live, so only its own terminal is not yet due;
+        # all model/case/session guards hold.
+        events = read_events(self.path)
+        receipt = validate_events(events, require_terminal=False)
+        if receipt["status"] == "ERROR":
+            logging.getLogger(__name__).warning(
+                "evaluation record incomplete: %s", receipt["causes"])
+            raise EvidenceError("incomplete_record")
+        if any(e["kind"] == "call_finished" and e.get("error_type")
+               and not e.get("retry") for e in events):
+            raise EvidenceError("model_error")
+
     @contextlib.contextmanager
     def capture(self, provider: Any, *, export: Any = None) -> Iterator[RunEvidence]:
         export = _DeferredExport(export) if export is not None else None
@@ -344,17 +357,7 @@ class RunEvidence(SpanProcessor, logging.Handler):
                     if export is not None:
                         export.force_flush()
                         export.span_exporter.check()
-                    # Validate the prefix while the root is live. Only its own
-                    # terminal is not yet due; all model/case/session guards hold.
-                    events = read_events(self.path)
-                    receipt = validate_events(events, require_terminal=False)
-                    if receipt["status"] == "ERROR":
-                        logging.getLogger(__name__).warning(
-                            "evaluation record incomplete: %s", receipt["causes"])
-                        raise EvidenceError("incomplete_record")
-                    if any(e["kind"] == "call_finished" and e.get("error_type")
-                           and not e.get("retry") for e in events):
-                        raise EvidenceError("model_error")
+                    self._check_prefix()
                     self.record("run_finished", exit_code=self.exit_code,
                                 active_cases=sorted(self._active))
                     root.set_attribute("nora.eval.capture.status", "complete")
