@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Set
-from typing import Protocol
+from typing import Any, Protocol
 
 from nora.domain.lineage import room_key
 from nora.domain.ports import AdapterHealth, Roster, RosterSource
@@ -53,6 +53,7 @@ class PresenceReader:
         timeout_seconds: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
         self._policy = policy
+        self.activity: Any = None
         # For `rooms()` only (the room tools): the SAME per-platform roster
         # map `Room` reads, and her own ids so she is not counted as one of a
         # room's members. `<presence>` never reads either.

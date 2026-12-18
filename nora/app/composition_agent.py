@@ -170,7 +170,21 @@ def _build_tool_registry(
 ) -> Any:
     """The native tool surface's collaborator registry."""
     import nora.memory as memory_area
+    from nora.app.activity import DigitalActivity
+    from nora.infra.sql.activity import SqlActivityStore
+    from nora.platform.discord.discord_presence import DiscordActivity
 
+    sources = []
+    if steam_client is not None:
+        sources.append(steam_client)
+    if discord_presence is not None or voice_presence is not None:
+        sources.append(DiscordActivity(discord_presence, voice_presence))
+    if sources:
+        presence_reader.activity = DigitalActivity(
+            SqlActivityStore(engine, engine.get_execution_options()["item_registration"]),
+            lineage._access, memory_area.wire.graph_query_engine(engine, lineage._access, lineage),
+            tuple(sources),
+        )
     return ToolRegistry(
         room_management=room_management,
         engagement_graph_retrieval=engagement_graph_retrieval,
@@ -218,10 +232,9 @@ def _build_tool_registry(
             computer_settings=computer_settings,
         ),
         **_room_tool_args(
-            discord_presence=discord_presence, geocoder=geocoder,
+            geocoder=geocoder,
             mobility=mobility, presence_circles=presence_circles,
             presence_reader=presence_reader, presence_store=presence_store,
-            steam_client=steam_client, voice_presence=voice_presence,
             weather_client=weather_client,
         ),
         clock=clock, unit_for=_note_unit_of(allowlist),
@@ -344,8 +357,8 @@ def _computer_tool_args(
 
 
 def _room_tool_args(
-    discord_presence: Any, geocoder: Any, mobility: Any, presence_circles: Any,
-    presence_reader: Any, presence_store: Any, steam_client: Any, voice_presence: Any,
+    geocoder: Any, mobility: Any, presence_circles: Any,
+    presence_reader: Any, presence_store: Any,
     weather_client: Any,
 ) -> Any:
     """The room-aware tools: presence, where-been, weather, online state."""
@@ -360,10 +373,6 @@ def _room_tool_args(
         # rooms exist, not a second one for the tools.
         "rooms": presence_reader,
         "geocoder": geocoder,
-        # Missing live readers mean unavailable activity, never evidence of inactivity.
-        "online": steam_client,
-        "voice": voice_presence,
-        "discord_presence": discord_presence,
     }
 
 

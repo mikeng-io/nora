@@ -19,6 +19,7 @@ REPLAY_ITEM_STIMULI = (
 ITEM_STIMULUS: dict[str, StimulusKind] = {"presence_event": "presence_change"}
 # The sources a history replay takes as inputs; a stimulus from any other source is unknown.
 REPLAY_INPUT_SOURCES = frozenset({
+    "activity_event",
     "messages", "message_edit", "message_reaction", "message_delete", "media_item",
     "social_item", "nora_act_outcome", "presence_event",
 })

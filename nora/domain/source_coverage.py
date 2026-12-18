@@ -14,7 +14,7 @@ from nora.domain.rollup import HealthRow, adapter_up, polls_healthy
 CoverageState = Literal["covered", "outage", "unknown"]
 #: `presence_event`: the circle polled around a boundary. `silence`: every source over a
 #: person's silent days. `deadline`: `silence`, with a reading inside the window as well.
-CoverageRule = Literal["presence_event", "silence", "deadline"]
+CoverageRule = Literal["presence_event", "silence", "deadline", "activity"]
 Source = tuple[str, str]
 
 HEALTHY_OUTCOMES = ("up", "ok")
@@ -80,6 +80,19 @@ def _source_covered(
         (row.source, row.scope) == source and start <= row.at_ms <= end for row in rows
     ):
         return False
+    if reference.rule == "activity":
+        mine = [r for r in rows if (r.source, r.scope) == source and r.at_ms <= end]
+        entering = [r for r in mine if r.at_ms <= start]
+        if not entering or entering[-1].outcome not in HEALTHY_OUTCOMES:
+            return False
+        last = entering[-1].at_ms
+        for row in mine:
+            if row.at_ms < start:
+                continue
+            if row.outcome not in HEALTHY_OUTCOMES or row.at_ms - last > reference.max_gap_ms:
+                return False
+            last = row.at_ms
+        return end - last <= reference.max_gap_ms
     if name == "presence":
         return polls_healthy(
             rows, scope=scope, start_ms=start, end_ms=end,

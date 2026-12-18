@@ -80,6 +80,10 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
         return {field: image[field] for field in (
             "ending", "ended_at", "form", "condition_form",
         )}
+    if source in ("activity_event", "activity_session", "rollup_coplay"):
+        return {name: image[name] for name in (
+            "source", "event", "activity", "title", "valid_from", "valid_to",
+        ) if name in image}
     if source == "presence_event":
         # Who and when ride on the row's planes; a place is never on the event.
         return {"event": image.get("event")}

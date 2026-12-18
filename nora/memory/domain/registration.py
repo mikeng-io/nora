@@ -30,6 +30,7 @@ BACKFILL_ITEM_SOURCES = MappingProxyType({
 
 ITEM_SOURCES = MappingProxyType({
     **BACKFILL_ITEM_SOURCES,
+    "activity_event": ItemSource(("person_id",), "external", "SqlActivityStore"),
     # Derived from its registered message (nora.infra.sql.media_items), never registered alone.
     "media_item": ItemSource(("messages.person_id",), "external", "SqlRecordStore"),
     "nora_act": ItemSource(("authority_identity",), "internal", "SqlActStore"),
@@ -67,6 +68,8 @@ BACKFILL_AGGREGATE_FAMILIES: MappingProxyType[str, AggregateFamily] = MappingPro
 
 AGGREGATE_FAMILIES: MappingProxyType[str, AggregateFamily] = MappingProxyType({
     **BACKFILL_AGGREGATE_FAMILIES,
+    "activity_session": "interval",
+    "rollup_coplay": "interval",
     "graph_exchange": "interval",
     "claim_support": "head",
     "intention_verdict": "head",
@@ -100,6 +103,8 @@ EPISODE_SOURCES = frozenset({
 })
 
 SEARCHABLE_SOURCES = MappingProxyType({
+    "activity_session": ("activity", "title"),
+    "activity_event": ("activity", "title"),
     "graph_exchange": ("text",),
     "media_item": ("title", "description"),
     "presence_stays": ("subject_id", "place_label", "valid_from", "valid_to"),
@@ -116,6 +121,8 @@ SEARCHABLE_SOURCES = MappingProxyType({
 })
 
 NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
+    "activity_head": "operational",
+    "activity_admission": "operational",
     "analytics_watermark": "operational",
     "artifacts": "blob storage",
     "assess_report": "operational",

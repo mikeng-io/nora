@@ -90,7 +90,7 @@
  },
  "nora/__main__.py": {
   "functions": {
-   "App.run": 149
+   "App.run": 148
   }
  },
  "nora/agent/guards.py": {
@@ -100,9 +100,8 @@
   }
  },
  "nora/agent/registry.py": {
-  "file_lines": 801,
   "functions": {
-   "ToolRegistry.__init__": 237
+   "ToolRegistry.__init__": 230
   },
   "internal_docstrings": 1
  },
@@ -118,7 +117,7 @@
  },
  "nora/agent/tools.py": {
   "functions": {
-   "build_tool_specs": 271
+   "build_tool_specs": 265
   }
  },
  "nora/agent/whereis.py": {
@@ -1010,8 +1009,7 @@
   "internal_docstrings": 14
  },
  "tests/test_tools.py": {
-  "comment_blocks": 7,
-  "file_lines": 1723,
+  "comment_blocks": 3,
   "internal_docstrings": 1
  },
  "tests/test_tracing.py": {
@@ -1043,9 +1041,6 @@
  },
  "tests/unit/nora_computer_harness.py": {
   "comment_blocks": 2
- },
- "tests/unit/test_activity_read.py": {
-  "internal_docstrings": 1
  },
  "tests/unit/test_adoption.py": {
   "internal_docstrings": 1
@@ -1363,11 +1358,7 @@
   "comment_blocks": 1
  },
  "tests/unit/test_tool_registry.py": {
-  "comment_blocks": 5,
-  "file_lines": 969,
-  "functions": {
-   "test_budgets_match_todays_table": 143
-  }
+  "comment_blocks": 2
  },
  "tests/unit/test_tool_surface.py": {
   "comment_blocks": 1

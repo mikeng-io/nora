@@ -389,7 +389,7 @@ class _AnchorQueries:
             (person, int(row.event_time.timestamp() * 1000))
             for key, row in visible.items()
             if key in claimed_head_set and row.event_time is not None
-            and row.source in ("social_item", "presence_event", "media_item")
+            and row.source in ("social_item", "presence_event", "activity_event", "media_item")
             for person in _identities(row.image or {}, row.source)
         ))
         return _Seeds(

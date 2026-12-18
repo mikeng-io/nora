@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.access import IdentityAccess
 from nora.domain.lineage import RenderRoom
+from nora.infra.sql.activity_schema import EVENT, SESSION
 from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.query_engine_clock import _instant, at_clock, shown_assertion
@@ -117,6 +118,31 @@ class SqlGraphRead:
     def close(self) -> None:
         self._closed = True
         self._reuse = None
+
+    async def activity_rows(
+        self, people: frozenset[str], start: datetime, end: datetime,
+    ) -> AsyncIterator[GraphRow]:
+        """Seek keys by interval, then use normal audience and revocation admission."""
+        if self._closed or self._audience is None or not people <= self._audience.scope.audience:
+            raise GraphReadError("activity_scope_unavailable")
+        s, e = SESSION.c, EVENT.c
+        keys = sa.union_all(
+            sa.select(s.graph_id, s.valid_from.label("at")).where(
+                s.unit == self.unit, s.person_id.in_(people), s.valid_from <= end,
+                sa.or_(s.valid_to.is_(None), s.valid_to > start)),
+            sa.select(e.graph_id, e.occurred_at).where(
+                e.unit == self.unit, e.person_id.in_(people), e.event == "milestone",
+                e.occurred_at.between(start, end)),
+        ).order_by("at", "graph_id")
+        async with asyncio.timeout_at(self._deadline):
+            ids = await self._conn.stream_scalars(keys)
+            async for batch in ids.partitions(min(self._budget.rows, self._budget.anchors)):
+                page = await self.open_rows(tuple(batch))
+                if page.status != "ok":
+                    raise GraphReadError("activity_page_unavailable")
+                for row in page.values:
+                    if row.state == "live":
+                        yield row
 
     async def review_targets(self) -> AsyncIterator[tuple[ReviewTarget, ...]]:
         if self._closed or self._authority != "mechanical":

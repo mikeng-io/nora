@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import datetime
+from html import escape
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -11,7 +12,7 @@ import nora.memory as memory
 from nora.access import IdentityAccess
 from nora.agent.egress import mask_coordinates
 from nora.agent.lineage import LineagePolicy
-from nora.agent.room import Room
+from nora.agent.room import Room, RoomView
 from nora.domain.blocks import ContextBlock, render_elements, render_group
 from nora.domain.composed import compose_body
 from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
@@ -167,13 +168,38 @@ class WakeRoomFloor:
             (
                 _unavailable("presence", cause=self._presence_unavailable_cause)
                 if presence is None
-                else render_presence(presence.result())
+                else await self._digital(
+                    render_presence(presence.result()), scope.unit, (view,), now,
+                    await self._access.direct_holder(platform, id_) or "",
+                )
             ),
             transcript,
             render_rooms(rooms, now=now) if room_index.rooms is not None else _unavailable("rooms"),
             render_reads((key,)),
             documents.result(),
         ), shown
+
+    async def _digital(
+        self, block: ContextBlock, unit: str, views: Iterable[RoomView], now: datetime,
+        holder: str | None = None,
+    ) -> ContextBlock:
+        activity = getattr(self._presence, "activity", None)
+        if not activity or self._room_at is not None:
+            return block
+        people = {p.person_id: p.name for view in views if view.available and not view.degraded
+                  for p in view.people if holder is None or p.person_id == holder}
+        if not people:
+            return block
+        try:
+            rows = await activity.live(unit, people, now)
+        except Exception:  # noqa: BLE001 - retain the rest of the floor on a failed read
+            return block
+        lines = [escape(mask_coordinates(
+            f"{r['person']} on {r['source']} at {r['observed_at']}: {r['availability']} "
+            + ", ".join(f"{a['kind']} {a['title']}" for a in r["activities"]
+                        if a["kind"] != "custom")
+        )) for r in rows if r["visibility"] == "observed"]
+        return replace(block, body=compose_body("\n".join([str(block.body), *lines])))
 
     async def _direct_transcript(
         self, room: Conversation, id_: str, unit: str, since_ms: int, now_ms: int,
@@ -280,7 +306,11 @@ class WakeRoomFloor:
             members,
             ContextBlock("documents", compose_body("\n".join(documents)),
                          attrs=(("legend", DOCUMENT_LEGEND),), when_empty="self_close"),
-            presence,
+            await self._digital(presence, scope.unit, [
+                replace(task.result(), people=tuple(
+                    p for p in task.result().people if p.person_id in (rooms[key].persons or ())
+                )) for key, task in seen.items()
+            ], now),
             transcript,
             directory,
             render_reads(tuple(rooms), whole_unit=True),
