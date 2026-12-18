@@ -390,10 +390,6 @@ def _lookup_tool_args(
         "search": search_client,
         "fetch": fetch_client,
         "social": social_client,
-        # The same router, for the two LinkedIn tools, only when LinkedIn is
-        # switched on. The config
-        # refuses `[social.linkedin]` without `[social]`, so a router exists.
-        "linkedin": social_client if cfg.social.linkedin.enabled else None,
         "relay": relay,
         "refresher": refresher,
         "versions": version_manifest,

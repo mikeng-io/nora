@@ -97,7 +97,7 @@ def test_every_native_tool_is_named_domain_then_verb() -> None:
     new = _misnamed(NATIVE_TOOLS)
     assert not new, (
         f"{new}: a Nora tool is named <domain>_<verb> with a "
-        f"verb from {VERBS} (e.g. instagram_read, room_list). Read "
+        f"verb from {VERBS} (e.g. social_fetch, room_list). Read "
         "docs/adr/0015-tool-surface-policy-v2.md before naming a tool."
     )
 
@@ -106,7 +106,7 @@ def test_a_misnamed_new_tool_is_actually_caught(monkeypatch: pytest.MonkeyPatch)
     """An invalid native name must fail; an SDK-owned name is exempt."""
     fake = dict(NATIVE_TOOLS)
     fake["read_instagram"] = NATIVE_TOOLS["web_fetch"]
-    fake["instagram_read"] = NATIVE_TOOLS["web_fetch"]
+    fake["social_fetch"] = NATIVE_TOOLS["web_fetch"]
     fake["plugin"] = NATIVE_TOOLS["skills"]
     monkeypatch.setattr(_catalog_entries, "NATIVE_TOOLS", fake)
     assert _misnamed(_catalog_entries.NATIVE_TOOLS) == ["read_instagram"]
@@ -115,7 +115,7 @@ def test_a_misnamed_new_tool_is_actually_caught(monkeypatch: pytest.MonkeyPatch)
 def test_the_shape_accepts_the_pattern_and_refuses_the_rest() -> None:
     """Positive control, so a broken regex cannot pass every name vacuously."""
     shape = _shape()
-    for good in ("instagram_read", "instagram_search", "x_fetch", "room_list", "transcript_read"):
+    for good in ("social_fetch", "social_search", "x_fetch", "room_list", "transcript_read"):
         assert shape.match(good), good
     for bad in ("read_instagram", "instagram", "instagramread", "instagram_get",
                 "my_rooms", "read_room"):

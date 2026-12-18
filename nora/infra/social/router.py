@@ -28,10 +28,10 @@ EXCEPTION_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("instagram", "story"),
     ("instagram", "profile"),
     ("instagram", "posts"),
-    # `instagram_search`: `GET /accounts?query=`. No Instagram read has two
+    # Account search: `GET /accounts?query=`. No Instagram read has two
     # backends.
     ("instagram", "search"),
-    # `instagram_read` with a post or reel link: `GET /posts/{code}`.
+    # Post or reel read: `GET /posts/{code}`.
     ("instagram", "post"),
 })
 
@@ -103,6 +103,7 @@ class SocialRouter(SocialProvider):
         exceptions: Mapping[tuple[str, str], SocialProvider] | None = None,
         subjects: SocialSubjectIndex | None = None,
         accounts: InstagramAccountLookup | None = None,
+        linkedin_enabled: bool = True,
     ) -> None:
         unknown = sorted(set(exceptions or {}) - EXCEPTION_ROUTES)
         if unknown:
@@ -115,6 +116,7 @@ class SocialRouter(SocialProvider):
                 "(docs/design/platform/instagram.md)"
             )
         self._default = default
+        self._linkedin_enabled = linkedin_enabled
         self._exceptions: Mapping[tuple[str, str], SocialProvider] = (
             MappingProxyType(dict(exceptions or {}))
         )
@@ -153,6 +155,8 @@ class SocialRouter(SocialProvider):
 
     def _provider_for(self, row: tuple[str, str]) -> SocialProvider | None:
         """Share backend selection between construction and reads to prevent inconsistent checks."""
+        if row[0] == "linkedin" and not self._linkedin_enabled:
+            return None
         if row in EXCEPTION_ROUTES:
             return self._exceptions.get(row)
         return self._default

@@ -65,10 +65,7 @@ async def test_the_router_forwards_media_fetch_for_a_post_and_never_for_a_search
 
 
 async def test_two_batched_calls_share_one_turns_four_slots(world):
-    """Two `instagram_read` calls in ONE turn (the model batches them) share
-    the turn's four slots: six looks, never more than four at once. (A
-    look that waits for a slot may then be a cache hit, so fewer than six
-    reach the vision client; four at once is the positive control.)"""
+    """Test two batched calls share one turns four slots."""
     world.vision.delay = 0.3
     read = world.make()
     await asyncio.gather(
@@ -85,16 +82,18 @@ async def test_a_story_frame_the_model_opens_itself_is_not_persisted_either(worl
     writing. The positive control is the same turn's `media_fetch` on a link
     that is not a story frame, which does write."""
     tools = world.tools()
-    story = await tools["instagram_read"](person="Quinn", what="story")
+    story = await tools["social_fetch"](platform="instagram", person="Quinn", what="story")
     frame = story["items"][0]["url"]
     assert world.descriptions.remembered == []
 
     out = await tools["media_fetch"](url=frame)
     assert out["status"] == "ok"
+    assert out.get("source_kind") == "instagram_story"
     assert world.descriptions.remembered == []
     assert world.metrics.get("nora_media_fetch_total", caller="model") == 1
 
-    await tools["media_fetch"](url="https://scontent.cdninstagram.com/v/t51/elsewhere.jpg")
+    other = await tools["media_fetch"](url="https://scontent.cdninstagram.com/v/t51/elsewhere.jpg")
+    assert "source_kind" not in other
     assert len(world.descriptions.remembered) == 1
 
 
@@ -171,13 +170,7 @@ def _video_ref(out: dict) -> dict:
 async def test_a_timed_out_opening_window_gets_its_recovery_on_the_real_path(
     world, monkeypatch,
 ):
-    """The reel incident, through the REAL `instagram_read` → item envelope →
-    `media_fetch` → render path: the opening window times out once, is owed
-    its ONE recovery attempt inside the item's own allowance, and answers;
-    the tail — which answered — is never re-asked. The item's shows line
-    covers both windows and its reference carries the kept media's `code`,
-    which a follow-up `media_fetch(code=...)` resolves from the HELD bytes:
-    no second download, no expiring url to re-type."""
+    """Test a timed out opening window gets its recovery on the real path."""
     monkeypatch.setattr(_preprocess, "_run_video", _two_window_clip)
     index = FakeMediaObjectStore()
     vision = ScriptedVision(first_timeout={b"window@0"})

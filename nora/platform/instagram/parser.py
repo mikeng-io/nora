@@ -45,7 +45,7 @@ def _media_ref(media: dict) -> MediaRef | None:
     )
 
 
-# Use the same link parser as instagram_read so tool and transcript agree.
+# Use the same link parser as social_fetch so tool and transcript agree.
 _is_handle = is_handle
 
 

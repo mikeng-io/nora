@@ -110,6 +110,13 @@ def _document_reference(value: object) -> dict[str, str | int]:
     return ref
 
 
+def _is_interactive_story(text: str) -> bool:
+    with suppress(ValueError):
+        payload = json.loads(text)
+        return isinstance(payload, dict) and payload.get("source_kind") == "instagram_story"
+    return False
+
+
 class ActEnvelope:
     def __init__(self, store: ActStore) -> None:
         self._store = store
@@ -145,6 +152,13 @@ class ActEnvelope:
                     continue
                 if ref:
                     receipts.append(json.dumps(ref))
+        elif name in {"social_fetch", "media_fetch"} and any(
+            _is_interactive_story(text) for text in texts
+        ):
+            # Live story reads and follow-up frame looks keep only a receipt in the
+            # pass, dropping the subject, frame URL and all story content before indexing.
+            arguments = {}
+            receipts = [json.dumps({"source_kind": "instagram_story"})]
         else:
             receipts = [self._tool_text(text) for text in texts]
         content = {

@@ -458,7 +458,7 @@ const TOOLS = [
   {
     name: "web_search",
     description:
-      "Look something up on the web. Call this when the answer is not in the conversation and no other tool covers it. Returns ranked links with a snippet each.\n\nOther tools come first: `transit_read`, `route_search`, `weather_read`, `place_read` for a shop's hours or rating, and `parking_read` or `parking_search` for car park vacancy.\n\nNever search a post's ID (a tweet or video id, a status number): the engine cannot resolve one. Read the post with `x_read`, or ask for the link.\n\nReturns `status`: ok, nothing_found or unavailable, with a `note` on how to report it.",
+      "Look something up on the web. Call this when the answer is not in the conversation and no other tool covers it. Returns ranked links with a snippet each.\n\nOther tools come first: `transit_read`, `route_search`, `weather_read`, `place_read` for a shop's hours or rating, and `parking_read` or `parking_search` for car park vacancy.\n\nNever search a post's ID (a tweet or video id, a status number): the engine cannot resolve one. Read the post with `social_fetch`, or ask for the link.\n\nReturns `status`: ok, nothing_found or unavailable, with a `note` on how to report it.",
     budget: 4, terminal: false, time_shiftable: null, source_tier: "web",
     cacheable: true, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",

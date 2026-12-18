@@ -1,23 +1,8 @@
-"""Every built tool whose signature has a parameter named `url` OR `link` is
-EITHER an owner (`nora.agent.link_owners.LINK_OWNERS` names it as
-`owner.tool`) OR declares that parameter in `NativeTool.link_inputs`
-(the link-owner registry's rule).
-
-The gate covers both `url` and `link`. `instagram_read`, `x_read` and
-`linkedin_read` consult the registry themselves for a link belonging to a
-DIFFERENT network (`owner_of`, called directly from `nora.agent.tools`, never
-through `_apply_link_owners`'s fetcher post-pass — an owner's OWN readable link
-must never be redirected away from itself, which that wrapper cannot tell apart
-from a claim by someone else). All three are exempted here as owners: none
-declares `link_inputs`, and none needs to, because none is a generic fetcher a
-claimed link should bypass entirely before the tool runs. `url` is the
-generic-fetcher spelling (`web_fetch`, `media_fetch`) the registry routes
-through that post-pass, so this is the gate that catches a new one of THOSE that
-forgets to declare itself — "a new fetcher that forgets the call is silently
-unrouted." The `link` half is about the day a `link`-taking tool beyond the
-three owners is added without registering as an owner or declaring
-`link_inputs`.
-"""
+"""Every built tool whose signature has a parameter named `url` OR `link` is EITHER an owner
+(`nora.agent.link_owners.LINK_OWNERS` names it as `owner.tool`) OR declares that parameter
+in `NativeTool.link_inputs` (the link-owner registry's rule).
+The registry resolves social_fetch links directly.
+Generic fetchers declare which arguments the link-owner wrapper should inspect."""
 
 from __future__ import annotations
 
@@ -85,11 +70,7 @@ def test_at_least_one_tool_actually_exercises_this_gate():
 
 
 def test_every_link_parameter_tool_is_a_registered_owner():
-    """The `link` half's own positive control. Every built tool with a `link`
-    parameter today (`instagram_read`, `x_read`, `linkedin_read`) is exempted
-    from the sweep above only because `_OWNER_TOOLS` names it — an empty
-    `link_tools` set would mean this module's own widening from `url` to
-    `link` (this file's docstring) exercises nothing."""
+    """The `link` half's own positive control."""
     link_tools = {
         spec.name for spec in _built_specs()
         if "link" in inspect.signature(spec.call).parameters

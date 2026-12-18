@@ -63,7 +63,7 @@ ItemReadState = Literal[
 ITEM_READ_STATES: tuple[str, ...] = get_args(ItemReadState)
 
 #: A reading's own ceiling in the render (`render._READING_MAX_CHARS`, the
-#: same number `instagram_read` keeps): one reel's reading fits, and the
+#: same number `social_fetch` keeps): one reel's reading fits, and the
 #: coverage sentence is never the part that is cut.
 READING_MAX_CHARS = 1500
 

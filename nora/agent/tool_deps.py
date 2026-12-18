@@ -87,6 +87,7 @@ from nora.domain.ports import (
     SteamPresenceProvider,
     VoicePresenceSource,
 )
+from nora.infra.social.policy import LiveReadBudget
 from nora.infra.social.readings import READ_CONCURRENCY as _INSTAGRAM_READ_CONCURRENCY
 from nora.infra.vision.preprocess import (
     VIDEO_CHUNK_SECONDS,
@@ -122,7 +123,6 @@ class ToolDeps:
     fetch_source: Any = None
     fetched_pages: Any = None
     social_source: Any = None
-    linkedin_source: Any = None
     weather_source: Any = None
     parking_source: Any = None
     street_parking_source: Any = None
@@ -140,6 +140,7 @@ class ToolDeps:
     display_name: str = ""
     fire_turn: bool = False
     relay_turn: bool = False
+    social_budget: LiveReadBudget | None = None
     dream_adaptor: str = ""
     grant: frozenset[str] | None = None
     subagent_job: str = ""

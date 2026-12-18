@@ -15,6 +15,7 @@ from ..domain.ports import (
 )
 from ..domain.reasoning_strip import dreamer_path
 from ..domain.turn_deadline import turn_deadline
+from ..infra.social.policy import LiveReadBudget
 from ..obs.metrics import Metrics
 from . import factory
 from .dream_guard import DreamGuard
@@ -74,6 +75,7 @@ class AdaptorGrant:
 
     home_room: bool = False
     acts: frozenset[str] = frozenset()
+    social_budget: LiveReadBudget | None = None
 
 
 class DreamToolSource(Protocol):
@@ -179,7 +181,7 @@ class RegistryToolSource:
             metrics=self._metrics,
             room=room,
             location_trusted=home.location_trusted if home is not None else False,
-            dream_adaptor=adaptor,
+            dream_adaptor=adaptor, social_budget=allowance.social_budget,
             on_rows=on_rows,
         ).tools
 

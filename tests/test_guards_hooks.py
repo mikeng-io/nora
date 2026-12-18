@@ -1,8 +1,11 @@
 import types
 
+import pytest
+
 from nora.agent.guards import ReplyGuard
 from nora.agent.registry import ToolRegistry
 from nora.obs.metrics import Metrics
+from tests.unit.test_x_tools import _tools
 
 BUDGETS = ToolRegistry().budgets()
 TERMINAL = ToolRegistry().terminal_tools()
@@ -104,6 +107,27 @@ def test_the_budget_a_vetoed_call_leaves_is_the_one_the_correction_uses():
     assert g.evaluate("message_send", {"text": ""}) is not None          # R-4
     g._after_tool(FakeAfterEvent("message_send", cancel_message="Your reply text is empty."))
     assert g.evaluate("message_send", {"text": "今晚七點"}) is None
+
+
+@pytest.mark.parametrize(("tool", "arguments"), [
+    ("social_fetch", {"link": "https://t.co/example"}),
+    ("social_search", {"platform": "linkedin", "kind": "posts", "query": "Example"}),
+])
+async def test_rejected_social_calls_spend_the_turn_budget(tool, arguments):
+    guard = _guard()
+    call = _tools()[tool]
+    for _ in range(BUDGETS[tool]):
+        before = FakeBeforeEvent(tool, arguments)
+        guard._before_tool(before)
+        assert before.cancel_tool is None
+        result = await call(**arguments)
+        assert result["status"] == "unavailable" and "limit" not in result["note"]
+        guard._after_tool(FakeAfterEvent(tool))
+
+    before = FakeBeforeEvent(tool, arguments)
+    guard._before_tool(before)
+    assert before.cancel_tool is not None and "limit" in before.cancel_tool
+    assert guard.counts[tool] == BUDGETS[tool]
 
 
 def test_register_hooks_subscribes_to_both_events():

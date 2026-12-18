@@ -61,7 +61,7 @@ def _make_media_fetch(deps):
 
         Args:
             code: The short code from a media marker, from a shared
-                picture's or video's link handle, or from an `instagram_read`
+                picture's or video's link handle, or from a `social_fetch`
                 item that carries one.
             url: An http(s) link to a picture or video.
             question: What you want to know about it, when the stored
@@ -97,32 +97,37 @@ def _make_media_fetch(deps):
             _shared_file_bytes=deps._shared_file_bytes,
             bound_conversation_id=deps.bound_conversation_id,
         )
+        def _finish(result: dict) -> dict:
+            if c.url and c.url.strip() in c._instagram_story_urls and isinstance(result, dict):
+                return {**result, "source_kind": "instagram_story"}
+            return result
+
         k_, _, v_ = await _media_fetch__scan_question(c)
         if k_:
-            return v_
+            return _finish(v_)
         if c.url:
             k_, _, v_ = await _media_fetch__scan_url(c)
             if k_:
-                return v_
+                return _finish(v_)
         elif c.shared is None:
             k_, _, v_ = await _media_fetch__resolve_handle(c)
             if k_:
-                return v_
+                return _finish(v_)
             k_, _, v_ = await _media_fetch__match_media(c)
             if k_:
-                return v_
+                return _finish(v_)
         k_, _, v_ = await _media_fetch__shared_bytes(c)
         if k_:
-            return v_
+            return _finish(v_)
         k_, _, v_ = await _media_fetch__gather_data(c)
         if k_:
-            return v_
+            return _finish(v_)
         k_, _, v_ = await _media_fetch__cut_video(c)
         if k_:
-            return v_
+            return _finish(v_)
         k_, _, v_ = await _media_fetch__answer(c)
         if k_:
-            return v_
+            return _finish(v_)
         return None  # type: ignore[return-value]
 
     return media_fetch
@@ -432,7 +437,7 @@ async def _media_fetch__match_media(c):
                     "note": (
                         f"That code is only the cover picture of the item at {c.stale_link}. If "
                         f"that is "
-                        f"the item being asked about, open it with instagram_read."
+                        f"the item being asked about, open it with social_fetch."
                     ),
                 },
             )

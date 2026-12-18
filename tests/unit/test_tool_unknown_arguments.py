@@ -1,22 +1,8 @@
-"""R-99 — a call carrying an argument the tool does not declare must not run
-silently.
-
-THE DEFECT. `strands.tools.decorator.FunctionToolMetadata._create_input_model`
-builds a pydantic model from exactly a tool's own signature, with no
-`model_config` set anywhere in that class — so pydantic v2's own default
-(`extra="ignore"`) makes `validate_input` SILENTLY DROP any key a call carries
-that the tool never declared. E.g. `media_fetch` called with `file=`, which it
-does not accept, arrives empty. `instagram_read` carries a deliberate `url`
-alias for one such case; this rule is the GENERIC guard, so the next tool does
-not need one.
-
-THE GUARD. `ReplyGuard.evaluate` (`nora/agent/guards.py`) vetoes such a call
-BEFORE Strands' own validation drops anything, from `ToolRegistry.
-tool_param_names()` — each tool's accepted argument names, read off its own
-signature, never hand-copied. `conversation_id` is exempted: R-3, right below
-R-99 in `evaluate`, is the deliberate DEC-24 decision that an invented one is
-counted and never vetoed, and this file proves the two rules do not collide.
-"""
+"""THE DEFECT.
+`strands.tools.decorator.FunctionToolMetadata._create_input_model` builds a pydantic model
+from exactly a tool's own signature, with no `model_config` set anywhere in that class —
+so pydantic v2's own default (`extra="ignore"`) makes `validate_input` SILENTLY DROP any
+key a call carries that the tool never declared."""
 
 from __future__ import annotations
 
@@ -79,13 +65,10 @@ def test_a_well_formed_media_fetch_call_is_not_vetoed():
 
 
 def test_instagram_reads_deliberate_url_alias_still_works():
-    """The `url` alias this rule must not break: `instagram_read` declares
-    `url` as a REAL second parameter (`nora.agent.tools`), so it is in
-    `PARAM_NAMES` like any other declared name and a call naming it is not
-    an R-99 violation."""
-    assert "url" in PARAM_NAMES["instagram_read"]
+    """Test instagram reads deliberate url alias still works."""
+    assert "url" in PARAM_NAMES["social_fetch"]
     assert _guard().evaluate(
-        "instagram_read", {"url": "https://instagram.com/p/abc/"},
+        "social_fetch", {"url": "https://instagram.com/p/abc/"},
     ) is None
 
 

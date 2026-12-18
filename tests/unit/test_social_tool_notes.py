@@ -1,24 +1,4 @@
-"""No em or en dash in any `note` the three social tools can return (ADR 0015
-§3).
-
-A `note` is text the model reads at the moment it is choosing how to phrase
-its answer, so every dash in one is a demonstration of the style her doctrine
-asks her not to use. ADR 0015 already bans dashes from descriptions
-(`test_the_description_meets_adr_0015`); this extends the ban to the result
-text of `x_read`, `x_search`, `instagram_read` and `instagram_search`, including
-the notes for a handle, a link and a post.
-
-Two halves, because a note reaches the model from two kinds of place:
-
-* every string literal in the three closures' own source (the inline
-  `{"status": ..., "note": ...}` dicts), found by parsing the source rather
-  than by exercising each branch, so a new branch is covered without a new
-  test;
-* every shared payload those closures or their backends return (the
-  module-level constants in `nora.agent.tools`, `nora.infra.social.results`
-  and the Instagram client), listed by name, so a constant that one of them
-  starts returning has to be added here.
-"""
+"""Check that live social result notes contain no em or en dash."""
 
 from __future__ import annotations
 
@@ -55,10 +35,7 @@ from nora.social.adapters.tools.shared import (
 from tests.fakes import SinkSender
 
 _DASH = re.compile("[–—]")
-_TOOLS = (
-    "x_read", "x_search", "linkedin_read", "linkedin_search",
-    "instagram_read", "instagram_search",
-)
+_TOOLS = ("social_fetch", "social_search")
 
 
 class _NoStore:
@@ -136,7 +113,7 @@ def _shared_payloads() -> dict[str, object]:
         "instagram_client.POST_NOTHING_FOUND": instagram_client.POST_NOTHING_FOUND,
         "instagram_client.POST_UNSUPPORTED": instagram_client.POST_UNSUPPORTED,
         # `media_fetch`'s answer to an Instagram page link: it routes the
-        # model to `instagram_read`, so it is a social note in all but tool.
+        # model to `social_fetch`, so it is a social note in all but tool.
         "tools._INSTAGRAM_PAGE_LINK": {"note": _INSTAGRAM_PAGE_LINK},
         "tools._INSTAGRAM_MOBILE_PAGE_LINK": {"note": _INSTAGRAM_MOBILE_PAGE_LINK},
         # `web_fetch`'s answer to the same links.
@@ -158,47 +135,19 @@ async def test_the_notes_actually_returned_on_the_refusal_paths_carry_no_dash():
     source scan above says what COULD be returned, this reads what IS."""
     calls = _calls()
     outs = [
-        await calls["x_read"](),
-        await calls["x_read"](handle="nasa", link="https://x.com/nasa"),
-        await calls["x_read"](handle="nasa"),
-        await calls["x_read"](handle="not a name!", what="profile"),
-        await calls["x_read"](link="https://www.instagram.com/p/SynthPost01/"),
-        await calls["x_read"](link="https://evil.example/nasa"),
-        await calls["x_read"](link="https://x.com/nasa/status/1", what="posts"),
-        await calls["x_read"](handle="+85212345678", what="profile"),
-        await calls["x_read"](handle="nasa", what="profile"),
-        await calls["x_search"](query=""),
-        await calls["x_search"](query="+85212345678"),
-        await calls["x_search"](query="nasa launch"),
-        await calls["linkedin_read"](),
-        await calls["linkedin_read"](handle="williamhgates"),
-        await calls["linkedin_read"](link="https://www.linkedin.com/posts/x_y-activity-1-a/"),
-        await calls["linkedin_read"](link="https://x.com/nasa"),
-        await calls["linkedin_read"](handle="williamhgates", what="profile"),
-        await calls["linkedin_search"](query=""),
-        await calls["linkedin_search"](query="+85212345678"),
-        await calls["linkedin_search"](query="someone"),
-        await calls["instagram_read"](what="posts", person="Quinn"),
-        # The paths a handle or a link takes before any backend.
-        await calls["instagram_read"](),
-        await calls["instagram_read"](person="Quinn", handle="example_friend"),
-        await calls["instagram_read"](handle="example_friend"),
-        await calls["instagram_read"](handle="bad-handle", what="profile"),
-        await calls["instagram_read"](handle="sk_live_abcdefghijklmnopqrstu", what="profile"),
-        await calls["instagram_read"](handle="example_friend", what="profile"),
-        await calls["instagram_read"](link="https://evil.example/p/SynthPost01/"),
-        await calls["instagram_read"](
-            link="https://www.instagram.com/p/SynthPost01/", what="profile",
-        ),
-        await calls["instagram_read"](link="https://www.instagram.com/p/SynthPost01/"),
-        # The `url` alias: two different links.
-        await calls["instagram_read"](
+        await calls["social_fetch"](platform="x", handle="not a name!", what="profile"),
+        await calls["social_fetch"](link="https://x.com/synth_example/status/1", what="posts"),
+        await calls["social_fetch"](link="https://www.instagram.com/p/SynthPost01/"),
+        await calls["social_fetch"](link="https://evil.example/p/SynthPost01/"),
+        await calls["social_fetch"](link="https://linkedin.com/in/synth-example/"),
+        await calls["social_fetch"](link="https://linkedin.com/posts/synth-example/"),
+        await calls["social_fetch"](
             link="https://www.instagram.com/p/SynthPost01/",
             url="https://www.instagram.com/p/SynthPost02/",
         ),
-        await calls["instagram_search"](query=""),
-        await calls["instagram_search"](query="+85212345678"),
-        await calls["instagram_search"](query="example"),
+        await calls["social_search"](platform="x", query=""),
+        await calls["social_search"](platform="linkedin", query="Taylor Example"),
+        await calls["social_search"](platform="instagram", query="example"),
     ]
     for out in outs:
         assert "note" in out, out
@@ -213,10 +162,10 @@ async def test_a_refusal_in_a_turn_nobody_asked_for_carries_no_dash():
         persons=_NoPersons(), deliverer=SinkSender(),
         metrics=Metrics(), room=room, fire_turn=True,
     )
-    read = next(s.call for s in specs if s.name == "instagram_read")
+    read = next(s.call for s in specs if s.name == "social_fetch")
     for arg in (
         {"link": "https://www.instagram.com/reel/SynthReel01/"},
-        {"handle": "example_friend", "what": "story"},
+        {"platform": "instagram", "handle": "example_friend", "what": "story"},
     ):
         out = await read(**arg)
         assert out["status"] == "refused"

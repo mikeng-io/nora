@@ -29,11 +29,19 @@ loop of its own.
 
 | part | responsibility |
 |---|---|
-| **network readers** | one per network (X, LinkedIn, Instagram, Threads), each with a read and a search; read-only by construction |
-| **social router** | resolves a spoken name, a typed handle or a pasted link to one subject, then applies the read's scope |
+| **network readers** | one read-only backend per connected network, exposed through `social_fetch` and `social_search` |
+| **social router** | resolves a spoken name, a typed handle or a pasted link to one subject, then applies the network's scope, authority, budget and cache policy |
 | **link owners** | each network's recogniser of the page shapes its reader can serve, and the redirect from generic fetches |
 | **recorded stream** | observation of listed, opted-in members' own posts; separate from interactive reads |
 | **summons occasion** | the public mention to one reply flow |
+
+## Read planes
+
+`social_fetch` opens a live social link or reads current account content.
+`social_search` finds live public accounts or posts where the network supports
+that kind of search. `social_read` reads only the opted-in recorded stream,
+and `graph_search` reads the unit's remembered evidence. Interactive story
+media is read and dropped. It never enters the recorded stream or graph.
 
 ## Rules every network shares
 
@@ -79,8 +87,7 @@ wrapper at tool construction asks the registry for a claim and, on a claim,
 and parameter, is recorded through the fetcher's own result path, never executes
 the owner under the fetcher's name or budget, and does not echo the link. A
 before-call hook is not the router: it would bypass the normal result and
-recording path. A reader uses the same registry for another network's link,
-instead of a refusal matrix per tool. Claims are ordered and disjoint. A
+recording path. `social_fetch` uses the same claim to dispatch directly to the network adapter. Claims are ordered and disjoint. A
 network with no owning reader stays an ordinary fetch, and a new network adds
 one recogniser and one registration, never a host check in each fetcher.
 

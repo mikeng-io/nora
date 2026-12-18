@@ -1,12 +1,8 @@
-"""The one Instagram link parser (`nora.domain.instagram_links`), read by the
-adapter's transcript render and by `instagram_read`.
-
-The parser's own behaviour through the transcript is pinned in
-`tests/unit/test_instagram_parser.py`, and the tool's «a hostile link never
-reaches the bridge» in `tests/unit/test_instagram_read_links.py`. What is here
-is the module's own surface: which link becomes which `(kind, key)`, and the
-rebuilt URL. Every handle and shortcode is synthetic.
-"""
+"""The one Instagram link parser (`nora.domain.instagram_links`), read by the adapter's
+transcript render and by `social_fetch`.
+What is here is the module's own surface: which link becomes which `(kind, key)`, and the
+rebuilt URL.
+Every handle and shortcode is synthetic."""
 
 from __future__ import annotations
 

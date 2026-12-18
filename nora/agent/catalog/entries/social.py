@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from nora.agent.catalog.model import NativeTool
 from nora.agent.link_owners import LinkInput
+from nora.infra.social.policy import NETWORK_READ_POLICY
 
 TOOLS = {
     "social_read": NativeTool(
@@ -41,9 +42,10 @@ TOOLS = {
         level=3,
         link_inputs=(LinkInput("url", verb="opened"),),
     ),
-    "x_read": NativeTool(
-        6,
+    "social_fetch": NativeTool(
+        sum(row[0] for row in NETWORK_READ_POLICY.values()),
         outside=True,
+        time_shiftable=False,
         source_tier="web",
         cacheable=True,
         read_only=True,
@@ -53,59 +55,8 @@ TOOLS = {
         output_contract="three_state",
         level=3,
     ),
-    "x_search": NativeTool(
-        4,
-        outside=True,
-        source_tier="web",
-        cacheable=True,
-        read_only=True,
-        side_effect_state="none",
-        idempotency="idempotent",
-        retry="safe",
-        output_contract="three_state",
-        level=3,
-    ),
-    "linkedin_read": NativeTool(
-        4,
-        outside=True,
-        time_shiftable=False,
-        source_tier="web",
-        cacheable=False,
-        read_only=True,
-        side_effect_state="none",
-        idempotency="idempotent",
-        retry="safe",
-        output_contract="three_state",
-        level=3,
-    ),
-    "linkedin_search": NativeTool(
-        2,
-        outside=True,
-        time_shiftable=False,
-        source_tier="web",
-        cacheable=False,
-        read_only=True,
-        side_effect_state="none",
-        idempotency="idempotent",
-        retry="safe",
-        output_contract="three_state",
-        level=3,
-    ),
-    "instagram_read": NativeTool(
-        4,
-        outside=True,
-        time_shiftable=False,
-        source_tier="web",
-        cacheable=False,
-        read_only=True,
-        side_effect_state="none",
-        idempotency="idempotent",
-        retry="safe",
-        output_contract="three_state",
-        level=3,
-    ),
-    "instagram_search": NativeTool(
-        4,
+    "social_search": NativeTool(
+        sum(row[1] for row in NETWORK_READ_POLICY.values()),
         outside=True,
         time_shiftable=False,
         source_tier="web",
