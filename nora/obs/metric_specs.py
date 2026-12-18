@@ -1417,6 +1417,29 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
     ),
 )
 
+# Bounded fixed-cardinality `unavailable` series seeded at 0 on startup so
+# Prometheus `increase()` detects the very first 0 -> 1 failure instead of
+# missing an `absent -> 1` transition.
+_PASS_NAMES: tuple[str, ...] = ("called", "proactive", "wake", "review")
+_ADMISSION_KINDS: tuple[str, ...] = (
+    "create_claim", "create_intention", "revise", "retire",
+    "add_edge", "merge_entities", "close_intention",
+)
+_SEEDED_UNAVAILABLE_SERIES: tuple[tuple[str, dict[str, str]], ...] = (
+    ("nora_cognition_review_total", {"outcome": "unavailable"}),
+    ("nora_cognition_query_total", {"status": "unavailable"}),
+    ("nora_memory_embed_total", {"outcome": "unavailable"}),
+    ("nora_otp_checks_total", {"outcome": "unavailable"}),
+    ("nora_video_jobs_total", {"outcome": "unavailable"}),
+    ("nora_link_previews_total", {"outcome": "unavailable"}),
+    *(("nora_cognition_assembly_total", {"pass_name": p, "status": "unavailable"})
+      for p in _PASS_NAMES),
+    *(("nora_cognition_admission_total", {"kind": k, "outcome": "unavailable"})
+      for k in _ADMISSION_KINDS),
+    *(("nora_perception_total", {"source": s, "outcome": "unavailable"})
+      for s in PERCEPTION_SOURCES),
+)
+
 # Preserve names across all metric kinds so changing a registry cannot silently remove
 # a series.
 DECLARED_NAMES: frozenset[str] = (

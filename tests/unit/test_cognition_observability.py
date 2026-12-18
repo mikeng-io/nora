@@ -309,8 +309,10 @@ async def test_graph_observe_records_stage_outcomes_and_scrape_tick_age():
     observe.tick = _gated_tick  # type: ignore[method-assign]
     task = asyncio.create_task(observe.run())
     await first_started.wait()
-    now[0] = 500.0  # 400s before first tick completes: must stay 0.0, never false-page
+    now[0] = 220.0  # 120s elapsed: still within default 120s startup grace -> 0.0
     assert _gauge_value(metrics, "nora_graph_observe_last_tick_age_seconds") == 0.0
+    now[0] = 550.0  # 450s elapsed (330s past grace): first-tick stall IS visible (> 300s)
+    assert _gauge_value(metrics, "nora_graph_observe_last_tick_age_seconds") == 330.0
 
     release_first.set()
     await asyncio.sleep(0)
@@ -325,7 +327,7 @@ async def test_graph_observe_records_stage_outcomes_and_scrape_tick_age():
     ) == 1
     assert metrics.get("nora_errors_total", stage="condition_matcher") == 1
     assert _gauge_value(metrics, "nora_graph_observe_last_tick_age_seconds") == 0.0
-    now[0] = 850.0
+    now[0] = 900.0
     assert _gauge_value(metrics, "nora_graph_observe_last_tick_age_seconds") == 350.0
 
 
