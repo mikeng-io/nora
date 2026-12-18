@@ -1,5 +1,6 @@
 """Generated account mappings through the collector, graph and actual tool closures."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
@@ -18,6 +19,7 @@ from nora.domain.activity import MILESTONES_PER_HOUR, Activity, ActivityObservat
 from nora.domain.blocks import ContextBlock
 from nora.domain.lineage import LiveRoom
 from nora.domain.models import PersonRef
+from nora.domain.ports import VoiceChannelRef
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.activity import SqlActivityStore
 from nora.infra.sql.activity_schema import COPLAY, EVENT, HEAD, SESSION
@@ -30,10 +32,13 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.schema import SOURCE_HEALTH
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
+from nora.platform.discord.discord_presence import DiscordActivity
 from nora.policy import Conversation, Policy
 from nora.testing import FakeRosterSource
 from nora.testing.activity import FakeActivitySource
 from nora.testing.context_blocks import compose_fixture
+from nora.testing.online import FakeVoicePresenceSource
+from tests.contract.test_steam_presence_contract import _PLAYERS, _SteamAdapter
 
 BASE = datetime(2026, 2, 1, tzinfo=UTC)
 GAME = Activity("playing", "Generated Game")
@@ -177,7 +182,7 @@ async def test_third_source_coalesces_and_cites_scoped_coplay(world):
             observation(person, 90),
             observation(person, 110, GAME),
             observation(person, 140),
-            observation(person, 200),
+            *(observation(person, i) for i in range(200, 441, 60)),
         )
     sessions = await world.rows(SESSION)
     assert len(sessions) == 3
@@ -275,27 +280,220 @@ async def test_routine_solo_start_is_recorded_only_and_history_is_ordered(world)
         observation("b", 0, GAME),
         observation("b", 60, GAME),
         observation("b", 90),
-        observation("b", 150),
-        observation("b", 180, GAME),
-        observation("b", 240, GAME),
+        *(observation("b", i) for i in range(150, 391, 60)),
+        observation("b", 420, GAME),
+        observation("b", 480, GAME),
         observation("b", 120, milestones=(Milestone("unlock", "single", "Badge"),)),
     )
     beginnings = await world.rows(EVENT, EVENT.c.event == "session_began")
-    assert {b.occurred_at: b.stimulates for b in beginnings} == {at(0): True, at(180): False}
+    assert {b.occurred_at: b.stimulates for b in beginnings} == {at(0): True, at(420): False}
     stimuli = await world.rows(GRAPH_STIMULUS)
-    assert len(stimuli) == 3 and all(s.kind == "new_item" for s in stimuli)
+    assert len(stimuli) == 2 and all(s.kind == "new_item" for s in stimuli)
     tools, _ = world.tools("first")
     result = await tools["activity_query"](
-        names=["Member b"], interval=[at(80).isoformat(), at(210).isoformat()]
+        names=["Member b"], interval=[at(80).isoformat(), at(450).isoformat()]
     )
     assert result["status"] == "ok", result
     assert [e["event"] for e in result["timeline"]] == ["session", "milestone", "session"]
     assert result["timeline"][1]["title"] == "Badge"
     assert result["timeline"][-1]["end"] is None
-    await world.feed(observation("b", 300, visibility="unavailable"))
+    await world.feed(observation("b", 510, visibility="unavailable"))
     assert len(await world.rows(EVENT, EVENT.c.event == "session_ended")) == 1
-    world.now = at(500)
-    missing = await tools["activity_query"](names=["Member b"], at=at(500).isoformat())
+    world.now = at(800)
+    missing = await tools["activity_query"](names=["Member b"], at=at(800).isoformat())
     assert missing["coverage"][0]["coverage"] == "unavailable"
     live = await tools["activity_read"](names=["Member b"])
     assert live["status"] == "unavailable" and "activities" not in live["people"][0]
+
+
+@pytest.mark.parametrize("offset", [0, 10])
+async def test_two_accounts_keep_independent_sessions(world, monkeypatch, offset):
+    server = _SteamAdapter()
+    monkeypatch.setitem(
+        _PLAYERS, "alt", dict(_PLAYERS["111"], steamid="alt", gameextrainfo="Generated Alternate")
+    )
+    world.persons.index.update({("steam", key): "b" for key in ("111", "alt")})
+    await server.start()
+    try:
+        source = server.provider
+        batch = [o async for o in source.observations(frozenset({"111", "alt"}))]
+        assert len(batch) == 2 and batch[0].observed_at == batch[1].observed_at
+        world.service.sources = (source,)
+        for second in range(0, 601, 60):
+            world.now = at(second + offset)
+            for i, item in enumerate(batch):
+                await world.store.record(replace(item, observed_at=at(second + offset * i)))
+        tools, _ = world.tools("first")
+        live = await tools["activity_read"](names=["Member b"])
+        assert len(live["people"]) == 1
+        titles = {o.activities[0].title for o in batch}
+        assert {a["title"] for p in live["people"] for a in p["activities"]} == titles
+        result = await tools["activity_query"](names=["Member b"], at=at(300).isoformat())
+        assert result["status"] == "ok"
+        assert {s["title"] for s in result["timeline"]} == titles
+        assert result["coverage"][0]["coverage"] == "covered"
+    finally:
+        await server.stop()
+
+
+async def test_same_start_and_game_close_only_one_account(world):
+    world.persons.index["ea", "alt"] = "b"
+    for second in range(0, 421, 60):
+        await world.feed(
+            observation("b", second, GAME),
+            observation("alt", second, *((GAME,) if second < 120 else ())),
+        )
+    sessions = await world.rows(SESSION)
+    assert len(sessions) == 2 and {s.valid_to for s in sessions} == {None, at(120)}
+
+
+async def test_unlinked_member_and_non_oracle(world):
+    del world.persons.index["ea", "b"]
+    await world.feed(observation("a", 0))
+    tools, _ = world.tools("first")
+    for name, args in (("activity_read", {}), ("activity_query", {"at": BASE.isoformat()})):
+        result = await tools[name](names=["Member b"], **args)
+        assert result["status"] == "unavailable"
+        assert "not_linked" in str(result)
+        missing = await tools[name](names=["Unknown"], **args)
+        assert missing["status"] == "nothing_found"
+        assert await tools[name](names=["Member c"], **args) == missing
+    empty = await tools["activity_query"](names=["Member a"], at=BASE.isoformat())
+    assert empty["status"] == "nothing_found" and empty["coverage"][0]["coverage"] == "covered"
+
+
+async def test_outage_bound_is_not_play_time(world):
+    await world.feed(
+        *(observation("b", i, GAME) for i in (0, 60, 90)),
+        observation("b", 120, visibility="unavailable"),
+    )
+    tools, _ = world.tools("first")
+    world.now = at(4 * 3600)
+    for recovered in (False, True):
+        if recovered:
+            await world.feed(*(observation("b", i) for i in range(28800, 29101, 60)))
+        result = await tools["activity_query"](names=["Member b"], at=at(14400).isoformat())
+        assert result["status"] == "unavailable", result
+        (session,) = result["timeline"]
+        assert session["coverage"] == "partial" and not session["end_confirmed"]
+        assert datetime.fromisoformat(session["last_confirmed_at"]) == at(90)
+        assert bool(session["end"]) == recovered
+    assert not await world.rows(EVENT, EVENT.c.event == "session_ended", EVENT.c.stimulates)
+
+
+async def test_music_toggles_coalesce_without_waking(world):
+    music = Activity("listening", "Generated Track")
+    await world.feed(
+        *(
+            observation("b", i, *((music,) if i < 21600 and i % 240 < 120 else ()))
+            for i in range(0, 21901, 60)
+        )
+    )
+    assert len(await world.rows(SESSION)) == 1
+    assert len(await world.rows(EVENT)) == 2
+    assert not await world.rows(GRAPH_STIMULUS)
+    await world.feed(
+        *(observation("b", i, music) for i in range(22000, 22601, 60)),
+        *(observation("b", i) for i in range(22660, 22961, 60)),
+    )
+    (wake,) = await world.rows(EVENT, EVENT.c.stimulates)
+    assert wake.event == "session_ended" and len(await world.rows(GRAPH_STIMULUS)) == 1
+
+
+async def test_unit_change_and_unlink_retire_old_sessions(world, monkeypatch):
+    scope = world.store.registration.scope
+    original = scope.person_units
+
+    async def expanded(person):
+        return ("north", "south") if person == "b" else await original(person)
+
+    await world.feed(observation("b", 0, GAME), observation("b", 60, GAME))
+    monkeypatch.setattr(scope, "person_units", expanded)
+    await world.feed(observation("b", 90, GAME), observation("b", 150, GAME))
+    (old,) = await world.rows(SESSION, SESSION.c.valid_from == BASE)
+    assert old.valid_to == at(60)
+    assert len(await world.rows(SESSION, SESSION.c.valid_to.is_(None))) == 2
+    del world.persons.index["ea", "b"]
+    world.persons.index["ea", "replacement"] = "b"
+    await world.feed(observation("replacement", 180))
+    assert not await world.rows(SESSION, SESSION.c.valid_to.is_(None))
+    world.now = at(3 * 86400)
+    tools, _ = world.tools("first")
+    later = await tools["activity_query"](names=["Member b"], at=world.now.isoformat())
+    assert later["status"] == "unavailable" and not later["timeline"]
+
+
+async def test_together_requires_fresh_head(world):
+    voice = Activity("voice", "Voice", "generated")
+    await world.feed(
+        observation("a", 0, voice),
+        observation("a", 60, voice),
+        observation("b", 86400, voice),
+        observation("b", 86460, voice),
+    )
+    (solo,) = await world.rows(EVENT, EVENT.c.person_id == "b")
+    assert not solo.stimulates
+    await world.feed(
+        observation("a", 86500, voice),
+        observation("c", 86500, voice),
+        observation("c", 86560, voice),
+    )
+    (shared,) = await world.rows(EVENT, EVENT.c.person_id == "c", EVENT.c.unit == "south")
+    assert shared.stimulates
+
+
+async def test_voice_name_never_crosses_units(world):
+    world.persons.index["discord", "a"] = "a"
+    source = DiscordActivity(
+        None,
+        FakeVoicePresenceSource(
+            channels={"a": VoiceChannelRef("generated-channel", "North Secret")}
+        ),
+    )
+    world.service.sources = (source,)
+    (item,) = [o async for o in source.observations(frozenset({"a"}))]
+    for second in (0, 60):
+        world.now = at(second)
+        await world.store.record(replace(item, observed_at=world.now))
+    tools, _ = world.tools("third")
+    live = await tools["activity_read"](names=["Member a"])
+    past = await tools["activity_query"](names=["Member a"], at=at(30).isoformat())
+    assert live["people"][0]["activities"] == [{"kind": "voice", "title": "Voice"}]
+    assert past["timeline"][0]["title"] == "Voice"
+    for table in (HEAD, SESSION, EVENT):
+        rows = await world.rows(table)
+        assert rows and "North Secret" not in str(rows)
+
+
+async def test_partial_session_cannot_create_coplay(world):
+    for person in "ab":
+        await world.feed(
+            observation(person, 0, GAME),
+            observation(person, 60, GAME),
+            observation(
+                person, 90, GAME, visibility=("observed" if person == "a" else "unavailable")
+            ),
+            *(observation(person, i) for i in range(120, 421, 60)),
+        )
+    assert len(await world.rows(SESSION, SESSION.c.valid_to == at(120))) == 3
+    assert not await world.rows(COPLAY)
+
+
+async def test_unit_membership_and_written_unit_both_required(world, monkeypatch):
+    await world.feed(observation("b", 10, GAME))
+    people = {"b": "Member b"}
+    live = world.service.live
+    assert await live("south", people, at(10)) == []
+    assert (await live("north", people, at(10)))[0]["activities"]
+    assert (await live("north", people, at(9)))[0]["visibility"] == "unavailable"
+
+    async def moved(person):
+        return ("south",) if person == "b" else ()
+
+    monkeypatch.setattr(world.store.registration.scope, "person_units", moved)
+    assert await live("north", people, at(10)) == []
+    assert (await live("south", people, at(10)))[0]["visibility"] == "unavailable"
+    assert not await world.service.room_members("signal", "first", "south")
+    tools, _ = world.tools("third")
+    wide = await tools["activity_query"](interval=[at(-8 * 86400).isoformat(), BASE.isoformat()])
+    assert wide["status"] == "unavailable" and "seven days" in wide["note"]

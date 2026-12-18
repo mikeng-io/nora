@@ -173,7 +173,8 @@ def _activity_tools(deps):
             if at is not None and interval is None:
                 start = end = read_time(at)
             elif at is None and interval is not None and len(interval) == 2:
-                start, end = read_time(interval[0]), read_time(interval[1], end_of_day=True)
+                start = read_time(interval[0])
+                end = read_time(interval[1], end_of_day=True, now=now)
             else:
                 return finish(unavailable)
             if start is None or end is None or not start <= end <= now:

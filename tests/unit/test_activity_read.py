@@ -1,15 +1,25 @@
 """The head reader is scoped before lookup, including when the collector is absent."""
 
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import pytest
 
-from nora.agent.room import Room
+from nora.agent.room import Room, RoomView
 from nora.agent.tools import build_tool_specs
+from nora.app.wake_floor import WakeRoomFloor
 from nora.domain.activity import Activity, fold
 from nora.domain.activity_emission import disposition
+from nora.domain.blocks import ContextBlock
+from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry, LiveRoom, RenderRoom, RoomFacts
 from nora.domain.models import PersonRef
+from nora.memory.adapters.retrieval_scope import _permits
 from nora.obs.metrics import Metrics
+from nora.people.adapters.tools import _activity_tools
 from nora.persons import Persons
 from nora.testing import FakeRosterSource
+from nora.testing.context_blocks import compose_fixture
 
 
 @pytest.mark.parametrize("failed", [True, False])
@@ -56,4 +66,98 @@ def test_track_changes_share_one_listening_session():
     assert disposition("session_began") == "record_only"
     assert disposition("session_began", watched=True) == "ordinary"
     assert disposition("session_began", together=True) == "ordinary"
-    assert disposition("session_ended") == "ordinary"
+    assert disposition("session_ended") == "record_only"
+    assert disposition("session_ended", sustained=True) == "ordinary"
+
+
+async def test_today_stops_at_now_and_dm_stops_at_the_asker():
+    now = datetime(2026, 2, 1, 4, tzinfo=UTC)
+    a, b = PersonRef("a", "Alpha"), PersonRef("b", "Beta")
+    room = SimpleNamespace(
+        tagger=a, platform="signal", scope=AsyncMock(return_value=RoomView(True, (a, b)))
+    )
+    activity = SimpleNamespace(
+        room_members=AsyncMock(return_value={"a", "b"}),
+        timeline=AsyncMock(return_value={"status": "ok"}),
+    )
+    _, query = _activity_tools(
+        SimpleNamespace(
+            room=room,
+            rooms=SimpleNamespace(activity=activity),
+            conversation_type="dm",
+            bound_conversation_id="room",
+            _unit=lambda: "unit",
+            now_fn=lambda: now,
+            historical=False,
+            metrics=Metrics(),
+        )
+    )
+    assert (await query(interval=["2026-02-01"] * 2))["status"] == "ok"
+    activity.timeline.assert_awaited_once_with(
+        "unit",
+        {"a": "Alpha"},
+        now,
+        "signal",
+        "room",
+        datetime(2026, 1, 31, 16, tzinfo=UTC),
+        now,
+        historical=False,
+    )
+    assert (await query(names=["Beta"], at=now.isoformat()))["status"] == "nothing_found"
+    assert (await query(interval=["2026-02-01", "2026-02-01T14:00"]))["status"] == "unavailable"
+    activity.timeline.assert_awaited_once()
+
+
+async def test_direct_floor_distinguishes_failed_hidden_and_idle():
+    a, b = PersonRef("a", "Alpha"), PersonRef("b", "Beta")
+    now = datetime(2026, 2, 1, tzinfo=UTC)
+    live = AsyncMock()
+    floor = SimpleNamespace(
+        _presence=SimpleNamespace(activity=SimpleNamespace(live=live)), _room_at=None
+    )
+    base = ContextBlock("presence", compose_fixture("spatial"))
+
+    async def render():
+        block = await WakeRoomFloor._digital(
+            floor, base, "unit", [RoomView(True, (a, b))], now, "a"
+        )
+        live.assert_awaited_with("unit", {"a": "Alpha"}, now)
+        return str(block.body)
+
+    row = {"person": "Alpha", "source": "generated", "observed_at": now.isoformat()}
+    live.side_effect = [
+        OSError(),
+        [dict(row, visibility="private_hidden")],
+        [dict(row, visibility="unavailable")],
+        [dict(row, visibility="observed", availability="idle", activities=[])],
+    ]
+    assert "Digital activity unavailable" in await render()
+    assert "profile hidden" in await render()
+    assert "generated" in (unavailable := await render()) and "unavailable" in unavailable
+    assert "idle" in await render()
+    floor._room_at = now
+    assert await WakeRoomFloor._digital(floor, base, "unit", [RoomView(True, (a,))], now) is base
+    assert live.await_count == 4
+
+
+def test_play_requires_live_participants_and_a_single_dm_holder():
+    room = RoomFacts("signal", frozenset({"room"}), "unit", frozenset("ab"))
+
+    def permits(ids, live, direct=False):
+        lineage = Lineage.of({ROW: tuple(LineageEntry(PLAY, p) for p in ids)})
+        return _permits(
+            lineage.to_json(),
+            RenderRoom(room, live=live),
+            origin=None,
+            source="activity_session",
+            reading_room="room",
+            dm_rooms=frozenset({"room"}) if direct else frozenset(),
+        )
+
+    both = LiveRoom(frozenset("ab"))
+    assert permits("ab", both)
+    assert not permits("ab", LiveRoom(frozenset("a")))
+    assert not permits("a", LiveRoom(frozenset("ab"), degraded=True))
+    assert not permits("a", LiveRoom(frozenset("ab"), available=False))
+    assert not permits("ab", both, direct=True)
+    assert not permits("a", both, direct=True)

@@ -8,7 +8,7 @@ CREATE TABLE activity_head (
     availability TEXT NOT NULL,
     activities JSONB NOT NULL,
     sessions JSONB NOT NULL,
-    PRIMARY KEY (person_id, source)
+    PRIMARY KEY (person_id, source, account_key)
 );
 CREATE TABLE activity_admission (
     event_key TEXT NOT NULL,
@@ -81,6 +81,7 @@ CREATE TABLE activity_session (
     activity_key TEXT NOT NULL,
     source TEXT NOT NULL,
     person_id TEXT NOT NULL,
+    last_confirmed_at TIMESTAMP WITH TIME ZONE NOT NULL,
     begin_event TEXT NOT NULL,
     end_event TEXT,
     coverage JSONB NOT NULL,

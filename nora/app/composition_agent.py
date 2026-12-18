@@ -171,6 +171,7 @@ def _build_tool_registry(
     """The native tool surface's collaborator registry."""
     import nora.memory as memory_area
     from nora.app.activity import DigitalActivity
+    from nora.domain.activity import COALESCE_GAP_SECONDS, MIN_DURATION_SECONDS
     from nora.infra.sql.activity import SqlActivityStore
     from nora.platform.discord.discord_presence import DiscordActivity
 
@@ -181,7 +182,13 @@ def _build_tool_registry(
         sources.append(DiscordActivity(discord_presence, voice_presence))
     if sources:
         presence_reader.activity = DigitalActivity(
-            SqlActivityStore(engine, engine.get_execution_options()["item_registration"]),
+            SqlActivityStore(
+                engine, engine.get_execution_options()["item_registration"],
+                min_duration_seconds=int(cfg.credentials.get(
+                    "NORA_ACTIVITY_MIN_DURATION_SECONDS", MIN_DURATION_SECONDS)),
+                coalesce_gap_seconds=int(cfg.credentials.get(
+                    "NORA_ACTIVITY_COALESCE_GAP_SECONDS", COALESCE_GAP_SECONDS)),
+            ),
             lineage._access, memory_area.wire.graph_query_engine(engine, lineage._access, lineage),
             tuple(sources),
         )

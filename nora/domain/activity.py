@@ -23,7 +23,8 @@ Event = Literal["session_began", "session_ended", "milestone"]
 POLL_SECONDS = 30
 MAX_GAP_MS = 90_000
 SETTLE_MS = 60_000
-DROP_MS = 60_000
+MIN_DURATION_SECONDS = 600
+COALESCE_GAP_SECONDS = 300
 MILESTONES_PER_HOUR = 8
 
 
@@ -83,19 +84,23 @@ class Session:
     last: int
     settled: bool = False
     missing: int | None = None
+    partial: bool = False
+    continuous_since: int | None = None
+    longest_ms: int = 0
 
 
 def fold(
     sessions: list[Session],
     activities: tuple[Activity, ...],
     now: int,
+    coalesce_gap_seconds: int = COALESCE_GAP_SECONDS,
 ) -> list[tuple[Event, Session]]:
     """Advance only on positive observations. A failed read cannot end a session."""
     changes: list[tuple[Event, Session]] = []
     current = {(a.kind, a.canonical): a for a in activities if a.kind != "custom"}
     for session in sessions.copy():
         key = session.kind, session.key
-        if session.missing is not None and now - session.missing >= DROP_MS:
+        if session.missing is not None and now - session.missing >= coalesce_gap_seconds * 1000:
             if session.settled:
                 changes.append(("session_ended", session))
             sessions.remove(session)
@@ -108,6 +113,10 @@ def fold(
             current.pop(key)
             if not session.settled and now - session.last > MAX_GAP_MS:
                 session.start = now
+            if session.missing is not None or now - session.last > MAX_GAP_MS:
+                session.continuous_since = now
+            since = session.start if session.continuous_since is None else session.continuous_since
+            session.longest_ms = max(session.longest_ms, now - since)
             session.last, session.missing = now, None
             if not session.settled and now - session.start >= SETTLE_MS:
                 session.settled = True

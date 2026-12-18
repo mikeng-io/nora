@@ -1,4 +1,4 @@
-"""Digital activity heads, bounded events and intervals."""
+"""Per-account digital activity heads, bounded events and intervals."""
 from pathlib import Path
 
 from alembic import op

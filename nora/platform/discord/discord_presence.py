@@ -47,8 +47,8 @@ class DiscordActivity:
                 if state.custom_status:
                     activities.append(Activity("custom", state.custom_status))
             if channel:
-                activities.append(Activity("voice", channel.channel_name or "Voice",
-                                           channel.channel_id))
+                # Neither voice transport proves the guild. Keep channel names out of shared heads.
+                activities.append(Activity("voice", "Voice", channel.channel_id))
             if (self._presence and state is None) or voice is None:
                 yield ActivityObservation(self.source, account, at, "unavailable")
             else:

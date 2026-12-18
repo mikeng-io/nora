@@ -374,7 +374,7 @@ $_$;
 );
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
-ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source);
+ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
 ADD CONSTRAINT activity_session_pkey PRIMARY KEY (id);
 ADD CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num);
 ADD CONSTRAINT analytics_watermark_pkey PRIMARY KEY (deriver_name, subject_id);
@@ -5035,6 +5035,7 @@ last_activity_at timestamp with time zone NOT NULL,
 last_adjudicated_at bigint,
 last_allowed_at bigint NOT NULL,
 last_cluster_id integer DEFAULT 0 NOT NULL,
+last_confirmed_at timestamp with time zone NOT NULL,
 last_error text NOT NULL
 last_error text,
 last_evidenced_at timestamp with time zone,

@@ -193,12 +193,22 @@ class WakeRoomFloor:
         try:
             rows = await activity.live(unit, people, now)
         except Exception:  # noqa: BLE001 - retain the rest of the floor on a failed read
-            return block
-        lines = [escape(mask_coordinates(
-            f"{r['person']} on {r['source']} at {r['observed_at']}: {r['availability']} "
-            + ", ".join(f"{a['kind']} {a['title']}" for a in r["activities"]
-                        if a["kind"] != "custom")
-        )) for r in rows if r["visibility"] == "observed"]
+            rows = []
+        lines = [] if rows else ["Digital activity unavailable."]
+        for row in rows:
+            state = row["visibility"]
+            if state == "not_linked":
+                continue
+            if state == "observed":
+                titles = ", ".join(f"{a['kind']} {a['title']}" for a in row["activities"]
+                                   if a["kind"] != "custom")
+                state = f"{row['availability']} {titles}".rstrip()
+            elif state == "private_hidden":
+                state = "profile hidden"
+            stamp = f" at {row['observed_at']}" if "observed_at" in row else ""
+            lines.append(escape(mask_coordinates(
+                f"{row['person']} on {row['source']}{stamp}: {state}"
+            )))
         return replace(block, body=compose_body("\n".join([str(block.body), *lines])))
 
     async def _direct_transcript(

@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -11,8 +11,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.activity import (
+    COALESCE_GAP_SECONDS,
     MAX_GAP_MS,
     MILESTONES_PER_HOUR,
+    MIN_DURATION_SECONDS,
     ActivityObservation,
     Event,
     Session,
@@ -61,13 +63,26 @@ async def _promote(
     unit: str,
     person: str,
     key: str,
-    at: datetime,
-    kind: str,
+    session: Session,
 ) -> bool:
+    at = instant(session.start)
+    kind = session.kind
     s = SESSION.c
     same = (s.unit == unit, s.activity_key == key, s.state == "live", visible_to_reads(SESSION))
     seen = sa.exists().where(*same, s.person_id == person, s.valid_from >= at - timedelta(days=30))
-    together = sa.exists().where(*same, s.person_id != person, s.valid_to.is_(None))
+    h = HEAD.c
+    together = sa.exists().where(
+        *same,
+        s.person_id != person,
+        s.valid_to.is_(None),
+        h.person_id == s.person_id,
+        h.source == s.source,
+        h.account_key == s.coverage["sources"][0][1].astext,
+        h.units.contains([unit]),
+        h.visibility == "observed",
+        h.observed_at.between(instant(session.last - MAX_GAP_MS), instant(session.last)),
+        h.sessions.contains([{"kind": kind, "key": session.key, "settled": True, "missing": None}]),
+    )
     e, i = EDGE.c, INTENTION.c
     targets = (
         pointer_id(unit, "identity", person),
@@ -97,11 +112,55 @@ async def _promote(
 
 
 class SqlActivityStore:
-    def __init__(self, engine: AsyncEngine, registration: SqlItemRegistration):
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        registration: SqlItemRegistration,
+        *,
+        min_duration_seconds: int = MIN_DURATION_SECONDS,
+        coalesce_gap_seconds: int = COALESCE_GAP_SECONDS,
+    ):
+        if min_duration_seconds <= 0 or coalesce_gap_seconds <= 0:
+            raise ValueError("Activity thresholds must be positive")
+        self._minimum_ms = min_duration_seconds * 1000
+        self._gap_seconds = coalesce_gap_seconds
         self.engine = engine
         self.registration = registration
         self._graph = SqlCognitiveGraph(engine)
         self._health = SqlSourceHealthLog(engine, registration=registration)
+
+    async def retire_unlinked(self, source: str, linked: set[str]) -> None:
+        """Retire accounts missing from a complete poll roster, even when it is empty."""
+        h = HEAD.c
+        async with self.engine.begin() as conn:
+            now = self.registration.semantic_now() or datetime.now(UTC)
+            retired = await conn.execute(
+                sa.delete(HEAD)
+                .where(h.source == source, h.account_key.not_in(linked))
+                .returning(HEAD)
+            )
+            for head in retired.mappings():
+                await self._retire(conn, head, now)
+
+    async def _retire(self, conn: AsyncConnection, head: sa.RowMapping, now: datetime) -> None:
+        for raw in head["sessions"]:
+            session = Session(**raw)
+            if not session.settled:
+                continue
+            session.missing = session.last
+            session.partial = True
+            for unit in head["units"]:
+                await self._boundary(
+                    conn,
+                    unit,
+                    head["person_id"],
+                    head["account_key"],
+                    head["source"],
+                    digest(session.kind, session.key),
+                    session,
+                    "session_ended",
+                    now,
+                )
 
     async def record(self, observation: ActivityObservation) -> None:
         o = observation
@@ -136,6 +195,7 @@ class SqlActivityStore:
                         sa.select(HEAD).where(
                             h.person_id == person,
                             h.source == o.source,
+                            h.account_key == account,
                         )
                     )
                 )
@@ -145,7 +205,9 @@ class SqlActivityStore:
             if previous and previous["observed_at"] >= o.observed_at:
                 return
             sessions = []
-            if previous and previous["account_key"] == account and previous["units"] == units:
+            if previous and previous["units"] != units:
+                await self._retire(conn, previous, now)
+            elif previous:
                 sessions = [Session(**row) for row in previous["sessions"]]
             if o.visibility != "observed" or (
                 previous and stamp - epoch_millis(previous["observed_at"]) > MAX_GAP_MS
@@ -154,9 +216,11 @@ class SqlActivityStore:
                 sessions = [s for s in sessions if s.settled]
                 for session in sessions:
                     session.missing = None
+                    session.partial = True
+                    session.continuous_since = stamp
             activities = o.activities if o.visibility == "observed" else ()
             if o.visibility == "observed":
-                for event, session in fold(sessions, activities, stamp):
+                for event, session in fold(sessions, activities, stamp, self._gap_seconds):
                     key = digest(session.kind, session.key)
                     for unit in units:
                         await self._boundary(
@@ -174,7 +238,9 @@ class SqlActivityStore:
             await conn.execute(
                 insert(HEAD)
                 .values(person_id=person, source=o.source, **values)
-                .on_conflict_do_update(index_elements=[h.person_id, h.source], set_=values)
+                .on_conflict_do_update(
+                    index_elements=[h.person_id, h.source, h.account_key], set_=values
+                )
             )
 
     async def _milestones(
@@ -223,6 +289,7 @@ class SqlActivityStore:
                         (identity,),
                         o.observed_at,
                         now,
+                        disposition("milestone") == "ordinary",
                     )
 
     async def _event(
@@ -238,12 +305,8 @@ class SqlActivityStore:
         identity: tuple[Any, ...],
         at: datetime,
         now: datetime,
+        emit: bool,
     ) -> str:
-        emit = (
-            await _promote(conn, unit, person, key, at, activity)
-            if event == "session_began"
-            else disposition(event) == "ordinary"
-        )
         planes = await self.registration.planes(
             conn,
             EVENT,
@@ -291,6 +354,18 @@ class SqlActivityStore:
         start = instant(session.start)
         end = instant(session.missing) if session.missing is not None else None
         identity = (account, key, session.start)
+        proof = reference(source, account, session.start, session.missing or session.last, now)
+        proof = judge(proof, await coverage_rows(conn, proof, unit=unit))
+        if session.partial and proof.state == "covered":
+            proof = replace(proof, state="unknown")
+        emit = (
+            await _promote(conn, unit, person, key, session)
+            if event == "session_began"
+            else disposition(
+                event, sustained=proof.state == "covered" and session.longest_ms >= self._minimum_ms
+            )
+            == "ordinary"
+        )
         graph_id = await self._event(
             conn,
             unit,
@@ -303,9 +378,8 @@ class SqlActivityStore:
             identity,
             end or start,
             now,
+            emit,
         )
-        proof = reference(source, account, session.start, session.missing or session.last, now)
-        proof = judge(proof, await coverage_rows(conn, proof, unit=unit))
         stmt: sa.Insert | sa.Update
         if end is None:
             planes = await self._graph.aggregate_planes(
@@ -342,6 +416,7 @@ class SqlActivityStore:
                 source=source,
                 person_id=person,
                 begin_event=graph_id,
+                last_confirmed_at=instant(session.last),
                 coverage=proof.to_json(),
             )
         else:
@@ -352,12 +427,18 @@ class SqlActivityStore:
                     s.unit == unit,
                     s.person_id == person,
                     s.source == source,
+                    s.coverage["sources"][0][1].astext == account,
                     s.activity_key == key,
                     s.valid_from == start,
                     s.state == "live",
                     visible_to_reads(SESSION),
                 )
-                .values(valid_to=end, end_event=graph_id, coverage=proof.to_json())
+                .values(
+                    valid_to=end,
+                    end_event=graph_id,
+                    coverage=proof.to_json(),
+                    last_confirmed_at=instant(session.last),
+                )
             )
         row = (await conn.execute(stmt.returning(SESSION))).mappings().one_or_none()
         if row is None:

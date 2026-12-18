@@ -3,17 +3,17 @@
 import asyncio
 import logging
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
 
 from nora import memory
 from nora.access import IdentityAccess
-from nora.domain.activity import MAX_GAP_MS, POLL_SECONDS, ActivitySource
+from nora.domain.activity import MAX_GAP_MS, POLL_SECONDS, ActivitySource, Session
 from nora.domain.lineage import LiveRoom
 from nora.domain.source_coverage import judge
-from nora.infra.sql.activity import SqlActivityStore, digest, reference
+from nora.infra.sql.activity import SqlActivityStore, digest, instant, reference
 from nora.infra.sql.activity_schema import HEAD
 from nora.infra.sql.source_coverage import coverage_rows, epoch_millis
 
@@ -48,9 +48,13 @@ class DigitalActivity:
 
     async def collect(self, source: ActivitySource) -> None:
         accounts: set[str] = set()
+        linked: set[str] = set()
         for ref in await self._access.person_refs():
             if await self._store.registration.scope.person_units(ref.person_id):
-                accounts.update(await self._access.platform_ids(source.source, ref.person_id))
+                ids = await self._access.platform_ids(source.source, ref.person_id)
+                accounts.update(ids)
+                linked.update(digest(source.source, account, ref.person_id) for account in ids)
+        await self._store.retire_unlinked(source.source, linked)
         if accounts:
             async for item in source.observations(frozenset(accounts)):
                 if item.source == source.source and item.account_id in accounts:
@@ -73,6 +77,25 @@ class DigitalActivity:
                 links[person, source] = {digest(source, account, person) for account in ids}
         return links
 
+    async def _heads(
+        self,
+        unit: str,
+        links: dict[tuple[str, str], set[str]],
+        now: datetime,
+    ) -> dict[str, sa.RowMapping]:
+        keys = {key for accounts in links.values() for key in accounts}
+        h = HEAD.c
+        async with self._store.engine.connect() as conn:
+            rows = await conn.execute(
+                sa.select(HEAD).where(
+                    h.person_id.in_({person for person, _ in links}),
+                    h.account_key.in_(keys),
+                    h.units.contains([unit]),
+                    h.observed_at <= now,
+                )
+            )
+            return {r["account_key"]: r for r in rows.mappings()}
+
     async def live(
         self,
         unit: str,
@@ -80,43 +103,72 @@ class DigitalActivity:
         now: datetime,
     ) -> list[dict[str, Any]]:
         links = await self._links(unit, people)
-        if not links:
-            return []
-        h = HEAD.c
-        async with self._store.engine.connect() as conn:
-            heads = {
-                (r.person_id, r.source): r
-                for r in await conn.execute(
-                    sa.select(
-                        h.person_id,
-                        h.source,
-                        h.account_key,
-                        h.observed_at,
-                        h.visibility,
-                        h.availability,
-                        h.activities,
-                    ).where(h.person_id.in_(people), h.units.contains([unit]), h.observed_at <= now)
-                )
-            }
+        heads = await self._heads(unit, links, now)
         result = []
         for (person, source), keys in links.items():
-            row = heads.get((person, source))
-            item: dict[str, Any] = {
-                "person": people[person],
-                "source": source,
-                "visibility": "unavailable" if keys else "not_linked",
-            }
-            if row and row.account_key in keys:
-                item["observed_at"] = row.observed_at.isoformat()
-                if epoch_millis(now) - epoch_millis(row.observed_at) <= MAX_GAP_MS:
-                    item["visibility"] = row.visibility
-                    if row.visibility == "observed":
-                        item["availability"] = row.availability
-                        item["activities"] = [
-                            {"kind": a["kind"], "title": a["title"]} for a in row.activities
-                        ]
-            result.append(item)
+            # Merge activities only where the visibility and availability agree.
+            groups: dict[tuple[str, str], dict[str, Any]] = {}
+            if not keys:
+                result.append(
+                    {"person": people[person], "source": source, "visibility": "not_linked"}
+                )
+            for key in sorted(keys):
+                row = heads.get(key)
+                fresh = row and epoch_millis(now) - epoch_millis(row["observed_at"]) <= MAX_GAP_MS
+                visibility = row["visibility"] if row and fresh else "unavailable"
+                availability = (
+                    row["availability"] if row and visibility == "observed" else "unknown"
+                )
+                group = groups.setdefault(
+                    (visibility, availability),
+                    {
+                        "person": people[person],
+                        "source": source,
+                        "visibility": visibility,
+                    },
+                )
+                if not row:
+                    continue
+                stamp = row["observed_at"].isoformat()
+                group["observed_at"] = min(stamp, group.get("observed_at", stamp))
+                if visibility == "observed":
+                    group["availability"] = availability
+                    items = group.setdefault("activities", [])
+                    for a in row["activities"]:
+                        item = {"kind": a["kind"], "title": a["title"]}
+                        if len(keys) > 1:
+                            item["observed_at"] = stamp
+                        items.append(item)
+            result.extend(groups.values())
         return result
+
+    @staticmethod
+    def _session_details(
+        data: Mapping[str, Any],
+        active: dict[tuple[str, str, int], Session],
+        now: datetime,
+    ) -> dict[str, Any]:
+        proof = data["coverage"]
+        confirmed = datetime.fromisoformat(data["last_confirmed_at"])
+        covered = proof["state"] == "covered"
+        available = True
+        if data.get("valid_to") is None:
+            key = (proof["sources"][0][1], data["activity_key"], proof["from_ms"])
+            current = active.get(key)
+            available = current is not None
+            if current:
+                confirmed = instant(current.last)
+            covered = bool(
+                covered
+                and current
+                and not current.partial
+                and epoch_millis(now) - current.last <= MAX_GAP_MS
+            )
+        return {
+            "coverage": "covered" if covered else ("partial" if available else "unavailable"),
+            "last_confirmed_at": confirmed.isoformat(),
+            "end_confirmed": covered and data.get("valid_to") is not None,
+        }
 
     async def timeline(
         self,
@@ -131,7 +183,10 @@ class DigitalActivity:
         historical: bool = False,
     ) -> dict[str, Any]:
         links = await self._links(unit, people)
+        if end - start > timedelta(days=7):
+            return {"status": "unavailable", "note": "Ask for at most seven days at a time."}
         subjects = frozenset(person for person, _ in links)
+        covered_people: set[str] = set()
         coverage = []
         entries = []
         if not subjects:
@@ -156,7 +211,16 @@ class DigitalActivity:
                     if not states
                     else (states[0] if len(set(states)) == 1 else "partial")
                 )
+                if state == "covered":
+                    covered_people.add(person)
                 coverage.append({"person": people[person], "source": source, "coverage": state})
+        heads = await self._heads(unit, links, now)
+        active = {
+            (key, digest(session.kind, session.key), session.start): session
+            for key, head in heads.items()
+            for session in (Session(**raw) for raw in head["sessions"])
+            if session.settled
+        }
         reading = memory.ReadingRoom(platform, room, LiveRoom(subjects), expected_unit=unit)
         async with self._graph.open_audience(
             reading,
@@ -177,21 +241,27 @@ class DigitalActivity:
                         "event": data.get("event", "session"),
                         "start": data["valid_from"],
                         "end": data.get("valid_to"),
+                        **(self._session_details(data, active, now) if "event" not in data else {}),
                     }
                 )
-        status = (
-            "ok"
-            if entries
-            else (
-                "nothing_found"
-                if all(c["coverage"] in ("covered", "not_linked") for c in coverage)
-                else "unavailable"
+        if entries:
+            supported = any(
+                e.get("coverage") in (None, "covered")
+                or datetime.fromisoformat(e["last_confirmed_at"]) >= start
+                for e in entries
             )
-        )
+            status = "ok" if supported else "unavailable"
+        elif covered_people == subjects and all(
+            c["coverage"] in ("covered", "not_linked") for c in coverage
+        ):
+            status = "nothing_found"
+        else:
+            status = "unavailable"
         return {
             "status": status,
             "timeline": entries,
             "coverage": coverage,
-            "note": "Gaps are unknown. An open session has no confirmed end. "
+            "note": "Gaps are unknown. If end_confirmed is false, any end is only an upper "
+            "bound. Do not infer play beyond last_confirmed_at or through gaps. "
             "Availability and custom status have no history.",
         }
