@@ -390,7 +390,7 @@ async def test_outage_bound_is_not_play_time(world):
     assert item_found["status"] == "ok", item_found
     item_rows = item_found["rows"]
     assert "no longer observed at" in item_rows, item_rows
-    assert "actual end may be earlier" in item_rows, item_rows
+    assert "actual end is uncertain" in item_rows, item_rows
     assert "session_ended" not in item_rows, item_rows
 
 
@@ -548,3 +548,20 @@ async def test_outage_session_never_reads_as_confirmed_play_in_graph_search_or_a
     rows = found["rows"]
     assert "end unconfirmed" in rows and "coverage outage" in rows, rows
     assert "08:04" not in rows and "Valid to" not in rows, rows
+
+
+async def test_covered_closed_session_stays_ok_after_unlink(world):
+    await world.feed(
+        *(observation("b", i, GAME) for i in (0, 60, 120)),
+        *(observation("b", i) for i in range(180, 481, 60)),
+    )
+    del world.persons.index["ea", "b"]
+    tools, _ = world.tools("first")
+    world.now = at(600)
+    result = await tools["activity_query"](names=["Member b"], at=at(60).isoformat())
+    assert result["status"] == "ok", result
+    (session,) = result["timeline"]
+    assert session["coverage"] == "covered" and session["end_confirmed"] is True
+    assert result["coverage"] == [
+        {"person": "Member b", "source": "ea", "coverage": "not_linked"}
+    ]

@@ -117,7 +117,7 @@ def _item(row: RetrievedRow, now: datetime) -> str:
         )
         return _sentences([
             f"Activity no longer observed at {observed} "
-            "(actual end may be earlier; check the session for confirmed coverage)",
+            "(actual end is uncertain; check the session for confirmed coverage)",
             detail,
         ])
     return _sentences([label, render_graph_content(row.content, now)])
