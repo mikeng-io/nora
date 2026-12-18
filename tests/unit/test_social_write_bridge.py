@@ -770,3 +770,29 @@ async def test_the_server_acts_through_the_instagram_session_once_its_routes_exi
     assert upstream.liked == (["post:ABC123"] if routes else [])
     assert bool(upstream.seen) is bool(routes)
     assert (tmp_path / "state" / "nonces.sqlite3").exists()
+
+
+@pytest.mark.parametrize(("http_status", "code", "halted"), [
+    (429, "http_429", True), (401, "auth_failed", False), (403, "auth_failed", False),
+])
+async def test_unreadable_upstream_body_preserves_http_status_classification(
+    tmp_path: Path, http_status: int, code: str, halted: bool,
+) -> None:
+    async def bad(_request: web.Request) -> web.Response:
+        return web.Response(status=http_status, body=b"\xff\xfe", content_type="application/json")
+
+    app = web.Application()
+    app.router.add_route("*", "/social/{tail:.*}", bad)
+    async with TestServer(app) as server:
+        be = InstagramSessionWriteBackend(
+            base_url=str(server.make_url("")), auth_token=_AUTH, routes_enabled=True)
+        assert (await _perform(be)).code == code
+        kw = {"network": "instagram", "account": "primary"}
+        st = await be.verify_state(**kw, verb="follow", canonical_target_id="account:1001")
+        assert (st.state, st.code) == ("pushback" if halted else "unavailable", code)
+        assert (await be.list_requests(**kw, limit=5)) == (False, [], code)
+        d = tmp_path / f"s{http_status}"
+        async with _client(_bridge(d, be)) as client:
+            r = await client.get(_STATE, headers={"Authorization": f"Bearer {_AUTH}"})
+            assert r.status == (503 if halted else 502)
+        assert DurableHaltStore(d / "halts.json").is_halted("primary") is halted

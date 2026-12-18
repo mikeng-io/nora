@@ -727,3 +727,22 @@ def test_social_actions_config_is_disabled_by_default_and_fail_closed() -> None:
         SocialActionsConfig(tier1_enabled=True)
     with pytest.raises(ValidationError):
         SocialActionsConfig(enabled=True, proactive_like_enabled=True)
+
+
+@pytest.mark.parametrize(("text", "kind", "args", "status"), [
+    (f"like {_LINK}?", "engage", {"action": "like", "link": _LINK}, "refused"),
+    (f"like {_LINK}?igsh=xyz?", "engage", {"action": "like", "link": _LINK}, "refused"),
+    (f"like {_LINK}? please", "engage", {"action": "like", "link": _LINK}, "refused"),
+    ("follow https://www.instagram.com/alice.ig/?", "relation",
+     {"action": "follow", "handle": "alice.ig"}, "refused"),
+    (f"like {_LINK}?igsh=xyz", "engage", {"action": "like", "link": _LINK}, "ok"),
+    (f"can you please like {_LINK}?", "engage", {"action": "like", "link": _LINK}, "ok"),
+])
+async def test_terminal_url_question_marks_require_confirmation(
+    text: str, kind: str, args: dict[str, str], status: str,
+) -> None:
+    world = _World()
+    turn = world.turn(text)
+    answer = await (turn.engage(**args) if kind == "engage" else turn.relation(**args))
+    assert answer["status"] == status
+    assert (len(world.adapter.calls) == 1) is (status == "ok")

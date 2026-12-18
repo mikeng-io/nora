@@ -112,6 +112,7 @@ class InstagramSessionWriteBackend:
     ) -> tuple[int, object]:
         """The status and JSON body, or status 0 and the code for a lost connection."""
         headers = {**propagation_headers(), "Authorization": f"Bearer {self._auth_token}"}
+        status = 0
         try:
             async with (
                 aiohttp.ClientSession(timeout=self._timeout) as session,
@@ -120,16 +121,17 @@ class InstagramSessionWriteBackend:
                     headers=headers, allow_redirects=False,
                 ) as response,
             ):
-                status, text = response.status, await response.text()
+                status = response.status
+                text = await response.text()
         except aiohttp.ClientConnectorError:
             log.warning("instagram session bridge is unreachable on %s %s", method, path)
             return 0, "unavailable"
         except TimeoutError:
             log.warning("instagram session bridge timed out on %s %s", method, path)
-            return 0, "timeout"
+            return (status, None) if status else (0, "timeout")
         except (aiohttp.ClientError, UnicodeDecodeError):
             log.warning("instagram session bridge dropped %s %s", method, path)
-            return 0, "uncertain"
+            return (status, None) if status else (0, "uncertain")
         try:
             body: object = json.loads(text)
         except ValueError:

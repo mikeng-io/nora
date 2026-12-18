@@ -69,9 +69,15 @@ def commands(
     body = _bare(text, mentions_nora)
     if ask := _ASK.match(body):
         body = body[ask.end():].rstrip(" ?\uff1f")
-    elif polite := _POLITE.match(body):
-        body = body[polite.end():]
-    command = _VERBS[verb].fullmatch(_TAIL.sub("", body).rstrip(" .!\u3002\uff01"))
+    else:
+        if body.endswith(("?", "\uff1f")):
+            return False
+        if polite := _POLITE.match(body):
+            body = body[polite.end():]
+    trimmed = _TAIL.sub("", body).rstrip(" .!\u3002\uff01")
+    if trimmed.endswith(("?", "\uff1f")):
+        return False
+    command = _VERBS[verb].fullmatch(trimmed)
     if command is None:
         return False
     named = command["object"].strip()
