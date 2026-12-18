@@ -89,7 +89,7 @@ jobs:
           fi
       # Publish BEFORE planning: retry a merged-but-unpublished PR before considering
       # another version, and fetch its new tag before computing the remaining range.
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         if: github.event_name == 'push' || inputs.action == 'publish'
         id: release
         with:
