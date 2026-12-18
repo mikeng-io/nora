@@ -131,6 +131,7 @@
 | operations | [operations/exposure.md](operations/exposure.md) | how Nora is exposed, the entry points and who can reach each |
 | operations | [operations/external-files-sign-in.md](operations/external-files-sign-in.md) | signing Nora's own provider account in for read-only file access |
 | operations | [operations/github.md](operations/github.md) | how the GitHub repository, its Actions, security features and review bots are run |
+| operations | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) | how the cutover catch-up merges production's later changes into the finished copy and proves it |
 | operations | [operations/graph-cutover.md](operations/graph-cutover.md) | the offline cutover that replaces a pre-graph production database with a finished backfill copy |
 | operations | [operations/observability.md](operations/observability.md) | how observability is deployed, instrumented, queried and recovered |
 | operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos and Keto surfaces the managed identity backend runs against |

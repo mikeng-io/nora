@@ -50,6 +50,7 @@
 | case stimulus | one front-door input or wait in a case's causal sequence |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | case version | the explicit version of one case that a run plan binds and comparison requires to be equal |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | case world | the dependency bindings, endpoints, transports and handles a case declares for its isolated world |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
+| catch-up round | one merge of everything production changed since the merge base, after which that production copy becomes the next merge base |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
 | check expectation | a deterministic outcome or tools assertion in an expectation |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | checkpoint | a job's own record of what is done, doing, next and decided, kept apart from what code observed |  | [design/subagents/README.md](design/subagents/README.md) |
 | claim | an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites |  | [design/cognition/graph.md](design/cognition/graph.md) |
@@ -160,6 +161,7 @@
 | media label | the kind of an item (image, voice note, audio, video, document) drawn from its registered media type |  | [design/media/custody.md](design/media/custody.md) |
 | media reading | what a held item shows, as one perception claim with three levels of detail |  | [design/media/comprehension.md](design/media/comprehension.md) |
 | Memory remembers, knowledge understands, Nora acts | the one story the landing page tells, by showing the difference rather than explaining it |  | [design/appearance/stage.md](design/appearance/stage.md) |
+| merge base | the state of production that the finished copy already contains, kept so a change by production can be told from a change by the backfill |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
 | Mini and adult are one Nora | Mini and the adult form are two representations of one identity, never two characters and never a more real Nora |  | [design/appearance/identity.md](design/appearance/identity.md) |
 | model relay | the per-session endpoint through which a worker reaches a model without holding a key |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | modeling evidence levels | canonical art, anchors, modeling references, a mesh, a rig and an accepted animation are different deliverables, each claimed only on its own artifact |  | [design/appearance/modeling.md](design/appearance/modeling.md) |
