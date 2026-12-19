@@ -94,9 +94,11 @@ async def test_import_graph_refuses_a_witness_nothing_registers(cutover_dbs) -> 
 
 @pytest.mark.parametrize("changed", [{"table_name": "social_item"}, {"kind": "aggregate"}])
 async def test_import_graph_refuses_a_reference_to_another_row_in_the_target(
-    cutover_dbs, changed: dict[str, str],
+    cutover_dbs, changed: dict[str, str], monkeypatch,
 ) -> None:
     source, target, ids = cutover_dbs
+    # One reference a page, so the changed row is past the first one.
+    monkeypatch.setattr(cutover_import_io, "BATCH_SIZE", 1)
     async with target.begin() as conn:
         # The registry key spans the kind, so the rows that use it are released first.
         await conn.exec_driver_sql("SET LOCAL session_replication_role = replica")
@@ -160,9 +162,9 @@ async def test_import_graph_gives_the_same_result_in_batches_of_any_size(
     expected = await table_digest(target, tables)
 
     for name in ("BATCH_SIZE", "HISTORY_BATCH_SIZE"):
-        monkeypatch.setattr(cutover_import_io, name, 2)
-    monkeypatch.setattr(cutover_import, "PK_BATCH_SIZE", 2)
-    monkeypatch.setitem(cutover_import_io.keyset_batches.__kwdefaults__, "batch_size", 2)
+        monkeypatch.setattr(cutover_import_io, name, 1)
+    monkeypatch.setattr(cutover_import, "PK_BATCH_SIZE", 1)
+    monkeypatch.setitem(cutover_import_io.keyset_batches.__kwdefaults__, "batch_size", 1)
     with (
         _pg_database(pg_admin, pg_template) as source_url,
         _pg_database(pg_admin, pg_template) as target_url,

@@ -143,7 +143,7 @@ async def keyset_batches(
             stmt = stmt.where(where)
         if last_pk is not None:
             if len(pk_cols) == 1:
-                stmt = stmt.where(pk_cols[0] > last_pk[0])
+                stmt = stmt.where(pk_cols[0] > sa.literal(last_pk[0], pk_cols[0].type))
             else:
                 stmt = stmt.where(sa.tuple_(*pk_cols) > sa.tuple_(*last_pk))
         batch = [dict(r) for r in (await conn.execute(stmt)).mappings().all()]
