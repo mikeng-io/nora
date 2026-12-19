@@ -9,7 +9,11 @@ from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.infra.sql.graph_revocations import visible_media, visible_message_parent
 from nora.infra.sql.schema import MESSAGES, METADATA
-from nora.memory.domain.registration import AGGREGATE_SUPPORT_SOURCES, DERIVED_SUPPORT_SOURCES
+from nora.memory.domain.registration import (
+    AGGREGATE_SUPPORT_SOURCES,
+    DERIVED_SUPPORT_SOURCES,
+    TOUCH_SUPPORT_SOURCES,
+)
 
 
 async def claims_citing_revoked(
@@ -44,4 +48,6 @@ def derived_revoked(source: str) -> sa.ColumnElement[bool]:
     parent = sa.exists().where(
         MESSAGES.c.id == c.message_id, MESSAGES.c.unit == c.unit, visible_message_parent(),
     )
+    if source in TOUCH_SUPPORT_SOURCES:
+        return ~parent
     return ~visible_media(c.sha256, unit=c.unit) | ~parent
