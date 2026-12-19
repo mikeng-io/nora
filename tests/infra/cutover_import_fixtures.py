@@ -94,6 +94,7 @@ class CutoverIds:
     comp_named_gid: str
     comp_unnamed_gid: str
     media_gid: str
+    media_missing_gid: str
     exchange_gid: str
     watch_edge_id: str
 
@@ -212,6 +213,36 @@ async def _seed_target(
     shared_about = await _insert_about(conn, UNIT_A, msg_shared, shared_ptr, T2)
     social_about_tgt = await _insert_about(conn, UNIT_B, social_tgt[0], ptr_b, T2)
 
+    media_gid = item_graph_id("media_item", (101, "b" * 64), UNIT_A)
+    await _reg(conn, media_gid, UNIT_A, "item", "media_item", T2)
+    await conn.execute(sa.insert(MEDIA_ITEM).values(
+        message_id=101, sha256="b" * 64, media_type="image/png", size=64,
+        filename="gen.png", role="attachment", graph_id=media_gid,
+        **_plane(UNIT_A, "item", "observed", "live", "SqlRecordStore", T2, exposure="external"),
+    ))
+    carries_id = "item-edge:" + "c" * 64
+    await _reg(conn, carries_id, UNIT_A, "edge", "edge", T2)
+    await conn.execute(sa.insert(EDGE).values(
+        id=carries_id, type="carries", src_id=msg_shared, dst_id=media_gid,
+        **_plane(UNIT_A, "edge", "observed", "live", "SqlRecordStore", T2, exposure="external"),
+    ))
+    exchange_gid = aggregate_graph_id(
+        "graph_exchange", (UNIT_A, "signal", ROOM_A, msg_shared), None,
+    )
+    await _reg(conn, exchange_gid, UNIT_A, "aggregate", "graph_exchange", T2)
+    await conn.execute(sa.insert(GRAPH_EXCHANGE).values(
+        platform="signal", conversation_id=ROOM_A, first_ts=1000, first_id=101,
+        last_ts=1000, last_id=101, text="Generated Alpha: Shared production message",
+        members=[msg_shared], graph_id=exchange_gid,
+        **_plane(UNIT_A, "aggregate", "computed", "live", "SqlExchanges", T2, exposure="external"),
+    ))
+    exch_edge = aggregate_graph_id("exchange_edge", (exchange_gid, "cites", msg_shared), None)
+    await _reg(conn, exch_edge, UNIT_A, "edge", "edge", T2)
+    await conn.execute(sa.insert(EDGE).values(
+        id=exch_edge, type="cites", src_id=exchange_gid, dst_id=msg_shared,
+        **_plane(UNIT_A, "edge", "computed", "live", "SqlExchanges", T2, exposure="external"),
+    ))
+
     await conn.execute(sa.insert(TOOL_CALL_LOG).values(
         id=UUID("30000000-0000-0000-0000-000000000001"),
         conversation_id=ROOM_A, conversation_type="group", tag_id="prod-tag-1",
@@ -268,7 +299,7 @@ async def _seed_source_entities_claims_intentions(
     await _reg(conn, claim_social, UNIT_B, "claim", "claim", T1)
     await conn.execute(sa.insert(CLAIM).values(
         id=claim_social, part="fact",
-        content={"text": "Shared posted", "evidence": social_src[0]},
+        content=f"Shared posted {social_src[0]} and claim:not-a-real-ref",
         **_plane(UNIT_B, "claim", "inferred", "live", "Admission", T1,
                  reasoning="told", confidence="high"),
     ))
@@ -307,6 +338,13 @@ async def _seed_source_rebuilt_and_acts(
     await conn.execute(sa.insert(MEDIA_ITEM).values(
         message_id=101, sha256="b" * 64, media_type="image/png", size=64,
         filename="gen.png", role="attachment", graph_id=media_gid,
+        **_plane(UNIT_A, "item", "observed", "live", "SqlRecordStore", T0, exposure="external"),
+    ))
+    media_missing_gid = item_graph_id("media_item", (102, "d" * 64), UNIT_A)
+    await _reg(conn, media_missing_gid, UNIT_A, "item", "media_item", T0)
+    await conn.execute(sa.insert(MEDIA_ITEM).values(
+        message_id=102, sha256="d" * 64, media_type="image/png", size=32,
+        filename="hidden.png", role="attachment", graph_id=media_missing_gid,
         **_plane(UNIT_A, "item", "observed", "live", "SqlRecordStore", T0, exposure="external"),
     ))
     carries_id = "item-edge:" + "c" * 64
@@ -352,7 +390,7 @@ async def _seed_source_rebuilt_and_acts(
     await _reg(conn, po_gid, UNIT_B, "item", "nora_pass_output", T1)
     await conn.execute(sa.insert(NORA_PASS_OUTPUT).values(
         id=po_id, output_kind="expression", authority_intention=int_open,
-        content={"noted": social_src[0]}, graph_id=po_gid,
+        content=[f"Noted {social_src[0]} and edge:prose-only"], graph_id=po_gid,
         **_plane(UNIT_B, "item", "observed", "live", "SqlActStore", T1),
     ))
 
@@ -391,7 +429,8 @@ async def _seed_source_rebuilt_and_acts(
             **_plane(UNIT_B, "item", "observed", "live", "SqlComputerEventStore", T1),
         ))
     return {
-        "media_gid": media_gid, "exchange_gid": exchange_gid,
+        "media_gid": media_gid, "media_missing_gid": media_missing_gid,
+        "exchange_gid": exchange_gid,
         "act_id": act_id, "act_gid": act_gid, "po_id": po_id, "po_gid": po_gid,
         "tool_named_gid": tool_named_gid, "tool_unnamed_gid": tool_unnamed_gid,
         "comp_named_gid": comp_named_gid, "comp_unnamed_gid": comp_unnamed_gid,
@@ -407,6 +446,7 @@ async def _seed_source_edges_and_tail(
         ("edge:" + "1" * 32, UNIT_A, "draws_on", core["claim_rev"], msg_shared),
         ("edge:" + "2" * 32, UNIT_A, "draws_on", core["claim_rev"], msg_expired),
         ("edge:" + "3" * 32, UNIT_A, "draws_on", core["claim_rev"], acts["media_gid"]),
+        ("edge:" + "a" * 32, UNIT_A, "draws_on", core["claim_rev"], acts["media_missing_gid"]),
         ("edge:" + "4" * 32, UNIT_A, "draws_on", core["claim_rev"], acts["exchange_gid"]),
         ("edge:" + "5" * 32, UNIT_A, "about", core["claim_rev"], core["topic_id"]),
         ("edge:" + "6" * 32, UNIT_B, "draws_on", core["claim_social"], social_src[0]),
@@ -593,6 +633,7 @@ async def seed_cutover_databases(
         pass_output_id=acts["po_id"], pass_output_graph_id=acts["po_gid"],
         tool_named_gid=acts["tool_named_gid"], tool_unnamed_gid=acts["tool_unnamed_gid"],
         comp_named_gid=acts["comp_named_gid"], comp_unnamed_gid=acts["comp_unnamed_gid"],
-        media_gid=acts["media_gid"], exchange_gid=acts["exchange_gid"],
+        media_gid=acts["media_gid"], media_missing_gid=acts["media_missing_gid"],
+        exchange_gid=acts["exchange_gid"],
         watch_edge_id=watch_edge_id,
     )

@@ -16,10 +16,11 @@ BACKFILL_EXCUSE = "backfill-bookkeeping"
 WAKE_EXCUSE = "wake-bookkeeping"
 BACKFILL_MODULES = frozenset({
     "nora.memory.adapters.cutover_import",
+    "nora.memory.adapters.cutover_import_io",
     "nora.subject.backfill",
     "nora.subject.backfill_state",
 })
-_IMPORT, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
+_IMPORT, _IMPORT_IO, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
 
 # The driver runs only on a nora_backfill_* clone (`_require_clone` refuses any other name).
 # These reads are its own cursor, claim, partial and sizing bookkeeping: they return ids,
@@ -68,25 +69,45 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Lists other units with a wake claim in flight or an unruled partial, so a unit "
         "switch waits for settled state; returns unit names only.",
     ),
-    Site(_IMPORT, "_advance_sequences", "a6375437db434308b45b"): (
-        "fb019ed4256d63cc08ef",
-        "Reads the maximum integer id of each imported sequence table inside the cutover "
-        "import transaction to advance its Postgres sequence; returns one integer per table.",
-    ),
     Site(_IMPORT, "_check_source_wakes", "7777dec7cbc54ac484bd"): (
-        "6ddbf79a18e54a6059b0",
+        "660a4227e0e07783f2bb",
         "Lists unit, pass_id and claimant of in-flight wake claims in the finished copy to "
         "refuse an unsettled cutover import; returns claim keys only.",
     ),
     Site(_IMPORT, "_check_source_wakes", "f6e093f1732e0643f8ca"): (
-        "6ddbf79a18e54a6059b0",
+        "660a4227e0e07783f2bb",
         "Lists distinct unit and pass_id of parked wake claims in the finished copy to detect "
         "unruled partial wakes before cutover import; returns pass keys only.",
     ),
-    Site(_IMPORT, "_load_snapshots", "219705c3530aa930afcb"): (
-        "755de3880ecdb9ddcb98",
-        "Reads ordered row_history rows for cutover-managed tables from the read-only finished "
-        "copy to renumber and copy graph history into the target; offline cutover only.",
+    Site(_IMPORT, "_count_production_and_skipped", "49c2e0ab5e01b1525cf9"): (
+        "57eeae0a5b22c21afc2a",
+        "Checks whether a production table has any row in the finished copy before streaming "
+        "primary-key counts; returns a single 1/None probe.",
+    ),
+    Site(_IMPORT, "_count_production_and_skipped", "82d839978fd58c3217b5"): (
+        "57eeae0a5b22c21afc2a",
+        "Counts matching presence_places keys on target during offline cutover import; "
+        "returns one integer count per key.",
+    ),
+    Site(_IMPORT, "_count_production_and_skipped", "d6f31164b89542629311"): (
+        "57eeae0a5b22c21afc2a",
+        "Counts matching primary-key batches on target for production tables during offline "
+        "cutover import; returns one integer count per batch.",
+    ),
+    Site(_IMPORT, "_pair_social_copies", "65ddec7be417dd05bc12"): (
+        "1dd6b532946f8e8f4d61",
+        "Probes target social tables by (unit, graph_id) batches to skip identical copies "
+        "without loading rows; returns keys only.",
+    ),
+    Site(_IMPORT, "_pair_social_copies", "a0bd29a8548ac790e879"): (
+        "1dd6b532946f8e8f4d61",
+        "Fetches only target social candidate rows matching unmatched source natural keys to "
+        "pair random multi-unit social copy ids; offline cutover only.",
+    ),
+    Site(_IMPORT, "_pair_social_copies", "ba20841578455e472e9d"): (
+        "1dd6b532946f8e8f4d61",
+        "Reads source item-about edges only for translated social source ids to recompute "
+        "their edge ids; returns edge keys only.",
     ),
     Site(_IMPORT, "_pass_wrote", "1bc97ae2ad28f138eefd"): (
         "d05d9c0068dbf5e8251b",
@@ -98,30 +119,137 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Evaluates whether a parked pass left any graph row in the finished copy to refuse "
         "unruled partial wakes before cutover import; returns one boolean.",
     ),
-    Site(_IMPORT, "_read_all_rows", "9e84894470589fbf1e60"): (
-        "4d24af45fdaaa59e4f7b",
-        "Reads complete table snapshots inside the offline cutover import transaction to pair "
-        "social copies, merge derived rows and copy graph rows; never reaches a model.",
+    Site(_IMPORT, "_read_unworked_stimuli", "2d758021401694d95ae6"): (
+        "94bb467bee67b7302c8d",
+        "Counts wake-eligible stimuli without a closed wake claim per unit, UTC month, "
+        "revocation state and trigger labels; returns counts and labels only.",
     ),
-    Site(_IMPORT, "_read_missing_evidence", "9aa318363edb3bb7c089"): (
-        "04089b1a302938767dff",
-        "Reads source evidence rows absent from the target to compute content digests and "
-        "occurred_at for cutover tombstones; offline cutover only.",
+    Site(_IMPORT, "_scan_copy_tables", "cab3b69164ec64c5289d"): (
+        "1bf62a8383c017b0769b",
+        "Probes target copy tables by primary-key batches to refuse target_conflict before "
+        "writing; returns at most one conflicting key.",
     ),
-    Site(_IMPORT, "_read_pk_set", "51f3593c1f5b9f556517"): (
-        "a067f1f4e2c06c602ba2",
-        "Reads primary-key tuples of production and copy tables during offline cutover import "
-        "to detect conflicts and count source-only rows; returns keys only.",
+    Site(_IMPORT, "_scan_derived_tables", "457311102961ba790941"): (
+        "cf730db79b9564810823",
+        "Probes target entity rows only for source key batches to verify pointer agreement; "
+        "returns pointer metadata columns only.",
     ),
-    Site(_IMPORT, "_read_row_count", "ccb11d2f83b3fb1ad9ac"): (
-        "928f80a45862063ccfa6",
-        "Counts rows per table during offline cutover import to populate the per-rule import "
-        "report; returns one count per table.",
+    Site(_IMPORT, "_scan_derived_tables", "aa9889bc6dbf6a7ac814"): (
+        "cf730db79b9564810823",
+        "Probes target edge rows only for non-rebuilt source key batches to verify about-edge "
+        "agreement; returns edge key and endpoint columns only.",
     ),
-    Site(_IMPORT, "_read_unworked_stimuli", "35e8fc2550a2e5f2c6b4"): (
-        "5d8cb4081fdeaf6b8771",
-        "Counts wake-eligible stimuli without a closed wake claim per unit and UTC calendar "
-        "month in the finished copy; returns unit, month and count only.",
+    Site(_IMPORT, "_select_named_audit_rows", "1d29838721bff967366d"): (
+        "21c1899c877a55c4f4ff",
+        "Probes target audit tables by matched primary keys to detect conflicts; returns "
+        "id, unit and graph_id only.",
+    ),
+    Site(_IMPORT, "_select_named_audit_rows", "3b96b942006523c5ce96"): (
+        "21c1899c877a55c4f4ff",
+        "Reads only source audit rows named by unresolved staged graph references during "
+        "offline cutover import; never reaches a model.",
+    ),
+    Site(_IMPORT, "_select_named_audit_rows", "baecb8ad5443717ce86c"): (
+        "21c1899c877a55c4f4ff",
+        "Anti-joins staged target temp refs against target registry to find candidate named "
+        "audit keys; returns (unit, ref_id) pairs only.",
+    ),
+    Site(_IMPORT_IO, "_collect_and_assign_history_ids", "0ace22877352b7b91792"): (
+        "2494cf3bceee978e7fda",
+        "Reads source row_history id and superseded_by only for staged row keys via "
+        "idx_row_history_key; returns history keys only, no image payloads.",
+    ),
+    Site(_IMPORT_IO, "_collect_and_assign_history_ids", "22eba2ef0d831e075226"): (
+        "2494cf3bceee978e7fda",
+        "Inserts collected source history ids into the transaction-local temp table on "
+        "target; offline cutover bookkeeping only.",
+    ),
+    Site(_IMPORT_IO, "_collect_and_assign_history_ids", "508a1e73ae12d0c4a1cc"): (
+        "2494cf3bceee978e7fda",
+        "Updates target sequence ids in the transaction-local history id temp table; "
+        "offline cutover bookkeeping only.",
+    ),
+    Site(_IMPORT_IO, "_collect_and_assign_history_ids", "6a9a9c0b3af612485a0a"): (
+        "2494cf3bceee978e7fda",
+        "Streams staged history keys from the transaction-local temp table in bounded "
+        "batches; returns table_name and orig_key only.",
+    ),
+    Site(_IMPORT_IO, "_read_missing_evidence", "3b96b942006523c5ce96"): (
+        "05e68944ce8071142c23",
+        "Reads only source evidence rows absent from target to compute tombstone content "
+        "digests and occurred_at; offline cutover only.",
+    ),
+    Site(_IMPORT_IO, "advance_sequences", "a6375437db434308b45b"): (
+        "3b02d36291abd08ce608",
+        "Reads the maximum integer id of each imported sequence table inside the cutover "
+        "import transaction to advance its Postgres sequence; returns one integer per table.",
+    ),
+    Site(_IMPORT_IO, "create_temp_tables", "a8e5d6e0237239eae070"): (
+        "2be4ae1970e82c9e2f02",
+        "Creates transaction-scoped ON COMMIT DROP staging temp tables on the target "
+        "connection for bounded-memory cutover import.",
+    ),
+    Site(_IMPORT_IO, "keyset_batches", "391af846f5c0935a1b81"): (
+        "c1b9c70593e2dc246b82",
+        "Streams presence_places rows in bounded ordered batches during offline cutover "
+        "import; never reaches a model.",
+    ),
+    Site(_IMPORT_IO, "keyset_batches", "6af29f5881d202398b70"): (
+        "c1b9c70593e2dc246b82",
+        "Streams source table rows or primary keys in bounded keyset batches during offline "
+        "cutover import; never reaches a model.",
+    ),
+    Site(_IMPORT_IO, "read_row_count", "ccb11d2f83b3fb1ad9ac"): (
+        "fc739f22b054c1250644",
+        "Counts rows per table (or filtered rebuilt edges) during offline cutover import "
+        "for the per-rule report; returns one integer.",
+    ),
+    Site(_IMPORT_IO, "resolve_missing_refs", "46cc66bb64fa3b767838"): (
+        "ade4c72fcfc1097c2560",
+        "Anti-joins staged target temp refs against target registry to find only references "
+        "absent from target; returns (unit, ref_id, src_table) only.",
+    ),
+    Site(_IMPORT_IO, "resolve_missing_refs", "f25df34d6cc309ecb8ae"): (
+        "ade4c72fcfc1097c2560",
+        "Reads source registry metadata only for references absent from target to write "
+        "tombstones or refuse unresolved references; offline cutover only.",
+    ),
+    Site(_IMPORT_IO, "stage_metadata", "1f9ab30fa1129744df59"): (
+        "eacf302c25eaa5c76edd",
+        "Stages copied row registry owner keys into the target temp table; keys only.",
+    ),
+    Site(_IMPORT_IO, "stage_metadata", "bb3a3c4288e69a4a0148"): (
+        "eacf302c25eaa5c76edd",
+        "Stages copied row history keys into the target temp table; keys only.",
+    ),
+    Site(_IMPORT_IO, "stage_metadata", "bc22f1b50d8dcd6bf542"): (
+        "eacf302c25eaa5c76edd",
+        "Stages typed graph reference keys into the target temp table; keys only.",
+    ),
+    Site(_IMPORT_IO, "write_history", "b927b55399d50bf257ba"): (
+        "1807a68ed381ebe3cb51",
+        "Reads source row_history images by primary key only for staged imported rows in "
+        "bounded batches to renumber and copy history into target; offline cutover only.",
+    ),
+    Site(_IMPORT_IO, "write_imported_tables", "86681aae4ff911f0e0ed"): (
+        "6f385e19f4ffad3b03e5",
+        "Reads selected source audit rows by primary key in bounded batches to insert into "
+        "target; offline cutover only.",
+    ),
+    Site(_IMPORT_IO, "write_imported_tables", "e69849ba3346f9bb77d7"): (
+        "6f385e19f4ffad3b03e5",
+        "Reads only staged non-target entity and edge rows from source by (unit, id) batches "
+        "to insert into target; offline cutover only.",
+    ),
+    Site(_IMPORT_IO, "write_owned_registry", "ad2e1ffdea8b30912fff"): (
+        "d65c113ef59f04eeeb15",
+        "Joins staged owned registry keys against target registry to refuse target_conflict "
+        "before inserting; returns at most one conflicting key.",
+    ),
+    Site(_IMPORT_IO, "write_owned_registry", "f25df34d6cc309ecb8ae"): (
+        "d65c113ef59f04eeeb15",
+        "Reads source registry rows only for staged owned keys in bounded batches to insert "
+        "into target registry; offline cutover only.",
     ),
 }
 _OBSERVATIONS = "nora.infra.sql.observations"

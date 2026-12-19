@@ -10,6 +10,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.domain.graph_stimuli import EmissionPolicy
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -27,6 +28,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
     PENDING_PASS_STIMULUS,
     REGISTRY,
+    WATCH_RESULT,
 )
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
@@ -101,13 +103,14 @@ async def _assert_social_translations(
     assert report.social_translations[(UNIT_B, ids.social_count_src)] == ids.social_count_tgt
     assert report.social_translations[(UNIT_B, ids.social_state_src)] == ids.social_state_tgt
     assert report.social_translations[(UNIT_B, ids.social_poll_src)] == ids.social_poll_tgt
-    assert report.translated_references >= 10
+    assert report.translated_references >= 8
     assert await conn.scalar(sa.select(EDGE.c.dst_id).where(
         EDGE.c.id == "edge:" + "6" * 32, EDGE.c.unit == UNIT_B,
     )) == ids.social_item_tgt
-    assert (await conn.scalar(sa.select(CLAIM.c.content).where(
+    # Authored prose and executor payloads are never rewritten or treated as graph references.
+    assert await conn.scalar(sa.select(CLAIM.c.content).where(
         CLAIM.c.id == "claim:" + "4" * 32, CLAIM.c.unit == UNIT_B,
-    )))["evidence"] == ids.social_item_tgt
+    )) == f"Shared posted {ids.social_item_src} and claim:not-a-real-ref"
     int_row = (await conn.execute(sa.select(
         INTENTION.c.done_when, INTENTION.c.trigger,
     ).where(INTENTION.c.id == ids.intention_open, INTENTION.c.unit == UNIT_B))).one()
@@ -115,10 +118,10 @@ async def _assert_social_translations(
     assert int_row.trigger["value"]["graph_id"] == ids.social_state_tgt
     assert (await conn.scalar(sa.select(NORA_ACT_OUTCOME.c.result).where(
         NORA_ACT_OUTCOME.c.id == 1,
-    )))["poll"] == ids.social_poll_tgt
-    assert (await conn.scalar(sa.select(NORA_PASS_OUTPUT.c.content).where(
+    )))["poll"] == ids.social_poll_src
+    assert await conn.scalar(sa.select(NORA_PASS_OUTPUT.c.content).where(
         NORA_PASS_OUTPUT.c.id == ids.pass_output_id,
-    )))["noted"] == ids.social_item_tgt
+    )) == [f"Noted {ids.social_item_src} and edge:prose-only"]
     f_row = (await conn.execute(sa.select(
         FORGET_REQUEST.c.targets, FORGET_REQUEST.c.blocked,
     ).where(FORGET_REQUEST.c.id == 20))).one()
@@ -145,9 +148,14 @@ async def _assert_tombstones_history_and_sequences(
 ) -> None:
     by_gid = {(t.unit, t.graph_id): t.reason for t in report.tombstones}
     assert by_gid[(UNIT_A, ids.msg_expired)] == "missing_in_target"
-    assert by_gid[(UNIT_A, ids.media_gid)] == "pending_rebuild"
-    assert by_gid[(UNIT_A, ids.exchange_gid)] == "pending_rebuild"
+    assert by_gid[(UNIT_A, ids.media_missing_gid)] == "missing_in_target"
+    assert (UNIT_A, ids.media_gid) not in by_gid
+    assert (UNIT_A, ids.exchange_gid) not in by_gid
     assert by_gid[(UNIT_B, ids.claim_tombstoned)] == "source_tombstone"
+    for live_gid in (ids.media_gid, ids.exchange_gid):
+        assert await conn.scalar(sa.select(REGISTRY.c.state).where(
+            REGISTRY.c.unit == UNIT_A, REGISTRY.c.id == live_gid,
+        )) == "live"
     for unit, gid in by_gid:
         reg_row = (await conn.execute(sa.select(
             REGISTRY.c.state, REGISTRY.c.content_hash, REGISTRY.c.tombstoned_at,
@@ -221,9 +229,10 @@ async def test_import_graph_full_roundtrip_satisfies_every_rule_and_preserves_pr
     async with target.connect() as conn:
         for name in COPY_TABLES:
             assert report.table_counts[name].copied > 0, name
-        for table in (MEDIA_ITEM, GRAPH_EXCHANGE,
-                      ROOM_ROSTER, PRESENCE_MEMBER_STATE, PENDING_PASS_STIMULUS):
+        for table in (ROOM_ROSTER, PRESENCE_MEMBER_STATE, PENDING_PASS_STIMULUS):
             assert await conn.scalar(sa.select(sa.func.count()).select_from(table)) == 0, table.name
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(MEDIA_ITEM)) == 1
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_EXCHANGE)) == 1
         assert await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_SEARCH).where(
             GRAPH_SEARCH.c.table_name.in_(("claim", "intention", "nora_pass_output")),
         )) == 0
@@ -268,7 +277,8 @@ async def test_import_graph_full_roundtrip_satisfies_every_rule_and_preserves_pr
         assert report.rule_counts["merge_derived"].kept_target == 4
         assert report.rule_counts["audit_if_named"].copied == 2
         assert report.rule_counts["audit_if_named"].skipped == 2
-        assert report.rule_counts["rebuild"].skipped >= 3
+        assert report.rule_counts["registered_before_import"].kept_target == 2
+        assert report.rule_counts["registered_before_import"].skipped == 3
         assert report.rule_counts["not_copied"].skipped == 3
         assert report.unworked_stimuli == ()
 
@@ -345,7 +355,7 @@ async def test_import_graph_refuses_unknown_table(cutover_dbs, side: str) -> Non
     "forget_blocked",
     "receipt_inputs",
     "intention_predicate",
-    "claim_content",
+    "watch_edge",
 ])
 async def test_import_graph_refuses_unresolved_reference(cutover_dbs, fault: str) -> None:
     source, target, ids = cutover_dbs
@@ -387,10 +397,13 @@ async def test_import_graph_refuses_unresolved_reference(cutover_dbs, fault: str
             await conn.execute(sa.update(INTENTION).where(
                 INTENTION.c.id == ids.intention_open,
             ).values(done_when={"graph_id": bogus, "path": ["likes"], "equals": 10}))
-        elif fault == "claim_content":
-            await conn.execute(sa.update(CLAIM).where(
-                CLAIM.c.id == ids.claim_rev,
-            ).values(content={"text": "Broken ref", "ref": bogus}))
+        elif fault == "watch_edge":
+            await conn.execute(sa.text(
+                "ALTER TABLE watch_result DROP CONSTRAINT fk_watch_result_edge",
+            ))
+            await conn.execute(sa.update(WATCH_RESULT).where(
+                WATCH_RESULT.c.id == 30,
+            ).values(watch_edge=bogus))
     with pytest.raises(GraphImportError) as exc_info:
         await import_graph(source, target, now=T_IMPORT)
     assert exc_info.value.code == "unresolved_reference"
@@ -485,8 +498,8 @@ async def _plant_unworked_stimuli(source: AsyncEngine, ids: CutoverIds) -> None:
             {"unit": UNIT_A, "kind": "strong_cue", "graph_id": ids.msg_shared, "occurrence": "u2",
              "eligible_at": july, "recorded_at": july, "source": "messages", "room": None,
              "identity": None, "cues": ["direct"], "revision_id": None, "dependents": []},
-            {"unit": UNIT_B, "kind": "presence_change", "graph_id": ids.social_item_src,
-             "occurrence": "u3", "eligible_at": T2, "recorded_at": T2, "source": "social_item",
+            {"unit": UNIT_B, "kind": "presence_change", "graph_id": ids.social_poll_src,
+             "occurrence": "u3", "eligible_at": T2, "recorded_at": T2, "source": "social_poll",
              "room": None, "identity": None, "cues": [], "revision_id": None, "dependents": []},
         ])
         await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM), [{
@@ -508,9 +521,9 @@ async def test_import_graph_refuses_unworked_stimuli_with_counts_and_no_content(
 
     err = exc_info.value
     assert err.code == "unworked_stimuli"
-    assert f"{UNIT_A}:2026-06=1" in err.details
-    assert f"{UNIT_A}:2026-07=1" in err.details
-    assert f"{UNIT_B}:2026-06=1" in err.details
+    assert f"{UNIT_A}:2026-06=1(actionable=1,revoked=0,suppressed=0)" in err.details
+    assert f"{UNIT_A}:2026-07=1(actionable=1,revoked=0,suppressed=0)" in err.details
+    assert f"{UNIT_B}:2026-06=1(actionable=1,revoked=0,suppressed=0)" in err.details
     rendered = f"{err} {' '.join(err.details)}"
     assert "Shared production message" not in rendered
     assert "Expired in production" not in rendered
@@ -554,3 +567,171 @@ async def test_import_graph_refuses_unworked_stimuli_ruling_with_wrong_count(
 
     assert exc_info.value.code == "unworked_stimuli"
     assert await _target_snapshot(target) == before
+
+
+async def test_import_graph_unworked_stimuli_reports_revoked_and_suppressed_separately(
+    cutover_dbs,
+) -> None:
+    source, target, ids = cutover_dbs
+    tomb_gid = "item:" + "9" * 64
+    async with source.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=tomb_gid, unit=UNIT_A, kind="item", table_name="messages", state="tombstoned",
+            registered_at=T0, content_hash="a" * 64, tombstoned_at=T1, occurred_at=T0,
+        ))
+        await conn.execute(sa.insert(GRAPH_STIMULUS), [
+            {"unit": UNIT_A, "kind": "new_item", "graph_id": ids.msg_shared, "occurrence": "a1",
+             "eligible_at": T1, "recorded_at": T1, "source": "messages", "event_kind": None,
+             "room": None, "identity": None, "cues": [], "revision_id": None, "dependents": []},
+            {"unit": UNIT_A, "kind": "new_item", "graph_id": tomb_gid, "occurrence": "r1",
+             "eligible_at": T1, "recorded_at": T1, "source": "messages", "event_kind": None,
+             "room": None, "identity": None, "cues": [], "revision_id": None, "dependents": []},
+            {"unit": UNIT_A, "kind": "presence_change", "graph_id": ids.msg_shared,
+             "occurrence": "s1", "eligible_at": T1, "recorded_at": T1, "source": "presence_event",
+             "event_kind": "stay_began", "room": None, "identity": None, "cues": [],
+             "revision_id": None, "dependents": []},
+        ])
+    emission = EmissionPolicy({"presence_event": {"stay_began": "record_only"}})
+    before = await _target_snapshot(target)
+
+    with pytest.raises(GraphImportError) as exc_info:
+        await import_graph(source, target, now=T_IMPORT, emission=emission)
+    assert exc_info.value.code == "unworked_stimuli"
+    assert f"{UNIT_A}:2026-06=3(actionable=1,revoked=1,suppressed=1)" in exc_info.value.details
+    assert await _target_snapshot(target) == before
+
+    report = await import_graph(
+        source, target, now=T_IMPORT, accepted_unworked={UNIT_A: 3}, emission=emission,
+    )
+    assert report.unworked_stimuli == (
+        UnworkedStimulusCount(UNIT_A, "2026-06", count=3, revoked_or_tombstoned=1, suppressed=1),
+    )
+    assert report.unworked_stimuli[0].actionable == 1
+
+
+async def _seed_claim_and_edges(
+    conn: sa.ext.asyncio.AsyncConnection, unit: str, dsts: tuple[str, ...],
+) -> None:
+    claim_id = "claim:" + "7" * 32
+    await conn.execute(sa.insert(REGISTRY).values(
+        id=claim_id, unit=unit, kind="claim", table_name="claim", state="live", registered_at=T1,
+    ))
+    await conn.execute(sa.insert(CLAIM).values(
+        id=claim_id, unit=unit, kind="claim", basis="inferred", state="live",
+        exposure="internal", writer="Admission", identities=[], lineage={},
+        occurred_at=T1, asserted_at=T1, reasoning="told", confidence="high",
+        part="fact", content="Claim citing media and exchange",
+    ))
+    for idx, dst in enumerate(dsts, start=1):
+        eid = f"edge:{str(idx) * 32}"
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=eid, unit=unit, kind="edge", table_name="edge", state="live", registered_at=T1,
+        ))
+        await conn.execute(sa.insert(EDGE).values(
+            id=eid, unit=unit, kind="edge", basis="inferred", state="live",
+            exposure="internal", writer="Admission", identities=[], lineage={},
+            occurred_at=T1, asserted_at=T1, reasoning="told", confidence="high",
+            type="draws_on", src_id=claim_id, dst_id=dst,
+        ))
+
+
+async def test_register_without_search_then_import_resolves_live_media_and_exchange(
+    pg_admin, pg_template,
+) -> None:
+    from nora.domain.media import MediaBlob
+    from nora.domain.models import NormalizedMessage, PersonRef
+    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+    from nora.memory.adapters.register_stored import register_rows
+    from nora.persons import Persons
+    from nora.policy import Conversation, Policy
+
+    unit = "generated-order-unit"
+    room = "generated-order-room"
+    people = {"reader": PersonRef("reader", "Generated reader")}
+    persons = Persons(people, {("signal", "reader"): "reader"})
+    conv = Conversation("signal", frozenset({room}), frozenset(people), unit=unit)
+    policy = Policy((conv,), _by_id={("signal", room): conv})
+
+    with (
+        _pg_database(pg_admin, pg_template) as source_url,
+        _pg_database(pg_admin, pg_template) as target_url,
+    ):
+        source = create_sql_engine(source_url)
+        target = create_sql_engine(target_url)
+        try:
+            live_msg = NormalizedMessage(
+                "signal", room, "group", "reader", None, round(T0.timestamp() * 1000),
+                "Generated live photo message", {},
+                media_blobs=(MediaBlob("a" * 64, "image/png", 128, "live.png", "attachment"),),
+            )
+            hidden_msg = NormalizedMessage(
+                "signal", room, "group", "reader", None, round(T1.timestamp() * 1000),
+                "Generated hidden photo message", {},
+                media_blobs=(MediaBlob("b" * 64, "image/png", 64, "hidden.png", "attachment"),),
+            )
+            await SqlRecordStore(source).append(message=live_msg)
+            await SqlRecordStore(source).append(message=hidden_msg)
+            await SqlRecordStore(target).append(message=live_msg)
+
+            await register_rows(source, policy=policy, persons=persons, rebuild_search=False)
+            sentinel_id = f"{unit}:unit:{unit}"
+            async with target.begin() as conn:
+                await SqlCognitiveGraph.pointers_in(conn, {(unit, "unit", unit)}, historical_at=T0)
+                await conn.execute(sa.delete(GRAPH_SEARCH).where(
+                    GRAPH_SEARCH.c.graph_id == sentinel_id,
+                ))
+            await register_rows(target, policy=policy, persons=persons, rebuild_search=False)
+
+            async with target.connect() as conn:
+                live_media = await conn.scalar(sa.select(MEDIA_ITEM.c.graph_id))
+                live_exchange = await conn.scalar(sa.select(GRAPH_EXCHANGE.c.graph_id))
+                assert live_media and live_exchange
+                stim_count = await conn.scalar(
+                    sa.select(sa.func.count()).select_from(GRAPH_STIMULUS),
+                )
+                assert stim_count == 0
+                assert not await conn.scalar(sa.select(sa.exists().where(
+                    GRAPH_SEARCH.c.graph_id == sentinel_id,
+                )))
+
+            async with source.begin() as conn:
+                missing_media = await conn.scalar(
+                    sa.select(MEDIA_ITEM.c.graph_id).where(MEDIA_ITEM.c.graph_id != live_media),
+                )
+                assert missing_media
+                hidden_msg_gid = await conn.scalar(
+                    sa.select(MEDIA_ITEM.c.message_id)
+                    .where(MEDIA_ITEM.c.graph_id == missing_media),
+                )
+                assert hidden_msg_gid is not None
+                msg_tbl = METADATA.tables["messages"]
+                hidden_item_gid = await conn.scalar(
+                    sa.select(msg_tbl.c.graph_id).where(msg_tbl.c.id == hidden_msg_gid),
+                )
+                assert hidden_item_gid
+                await _seed_claim_and_edges(conn, unit, (live_media, live_exchange, missing_media))
+
+            report = await import_graph(source, target, now=T_IMPORT)
+            assert {(t.unit, t.graph_id): t.reason for t in report.tombstones} == {
+                (unit, missing_media): "missing_in_target",
+                (unit, hidden_item_gid): "missing_in_target",
+            }
+            async with target.connect() as conn:
+                for gid in (live_media, live_exchange):
+                    assert await conn.scalar(sa.select(REGISTRY.c.state).where(
+                        REGISTRY.c.unit == unit, REGISTRY.c.id == gid,
+                    )) == "live"
+                assert await conn.scalar(sa.select(REGISTRY.c.state).where(
+                    REGISTRY.c.unit == unit, REGISTRY.c.id == missing_media,
+                )) == "tombstoned"
+                stim_count = await conn.scalar(
+                    sa.select(sa.func.count()).select_from(GRAPH_STIMULUS),
+                )
+                assert stim_count == 0
+                assert not await conn.scalar(sa.select(sa.exists().where(
+                    GRAPH_SEARCH.c.graph_id == sentinel_id,
+                )))
+        finally:
+            await source.dispose()
+            await target.dispose()

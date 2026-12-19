@@ -1,15 +1,14 @@
-"""Import the backfill Cognitive Graph from a finished copy into a registered production copy.
+"""Streaming cutover importer from a finished Cognitive Graph copy into a production copy.
 
-Reads the finished copy inside a READ ONLY transaction and writes into the target inside one
-transaction with `SET LOCAL nora.row_history = 'off'`, refusing unsettled wakes, schema drift,
-unknown tables, conflicting derived rows, ambiguous social copies, and unresolved references.
+Reads the finished copy in a REPEATABLE READ, READ ONLY transaction and writes into the target
+inside one transaction with `SET LOCAL nora.row_history = 'off'`, refusing schema drift,
+unsettled wakes, unworked stimuli, unknown tables, conflicts, and unresolved references.
 """
 
 from __future__ import annotations
 
-import hashlib
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -17,66 +16,79 @@ from uuid import UUID
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.graph_stimuli import EmissionPolicy
 from nora.infra.sql import (
     cognitive_graph_schema,  # noqa: F401 — populates METADATA
     room_roster,  # noqa: F401 — populates METADATA
     schema_managed,  # noqa: F401 — populates METADATA
 )
 from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
+    ENTITY,
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     REGISTRY,
 )
-from nora.infra.sql.cognitive_graph_store import content_digest
-from nora.infra.sql.history import HISTORY_TABLES
 from nora.infra.sql.migrations_runner import head_revision
-from nora.infra.sql.schema import METADATA, ROW_HISTORY
+from nora.infra.sql.schema import METADATA
+from nora.memory.adapters.cutover_import_io import (
+    PK_BATCH_SIZE,
+    advance_sequences,
+    chunks,
+    collect_row_stage,
+    create_temp_tables,
+    keyset_batches,
+    pk_columns,
+    pre_registered_edge_sql,
+    read_row_count,
+    resolve_missing_refs,
+    stage_metadata,
+    write_history,
+    write_imported_tables,
+    write_owned_registry,
+)
 from nora.memory.domain.cutover_plan import (
-    HistoryPlanEntry,
-    ImportPlan,
-    SourceSnapshot,
-    TargetSnapshot,
-    build_import_plan,
+    build_import_report,
+    canonical_scalar,
+    check_derived_edge_match,
+    check_derived_entity_match,
+    classify_unworked_stimuli,
+    pair_social_candidates,
 )
 from nora.memory.domain.cutover_rules import (
     AUDIT_IF_NAMED_TABLES,
     COPY_TABLES,
-    IMPORT_INSERT_ORDER,
     MERGE_DERIVED_TABLES,
     NON_WAKE_STIMULUS_KINDS,
     NOT_COPIED_TABLES,
     PRODUCTION_TABLES,
     REBUILD_TABLES,
+    REGISTERED_BEFORE_IMPORT_TABLES,
     SOCIAL_TRANSLATION_TABLES,
-    TABLE_RULES,
     GraphImportError,
     GraphImportRefusalCode,
     GraphImportReport,
+    TableImportCount,
     UnworkedStimulusCount,
+    item_about_edge_id,
     require_known_tables,
+    translate_row_references,
     validate_unworked_stimuli,
 )
+from nora.memory.domain.wake import WakePolicy
 
-_SEQUENCE_TABLES: tuple[str, ...] = (
-    "dispute",
-    "forget_request",
-    "watch_result",
-    "expired_coverage",
-    "presence_event",
-    "nora_act_outcome",
-)
 _PASS_WRITE_TABLES: tuple[str, ...] = tuple(
     sorted(
         name for name in COPY_TABLES | MERGE_DERIVED_TABLES
         if "pass" in METADATA.tables[name].c and "unit" in METADATA.tables[name].c
     )
 )
-
-
-def _pk_columns(table: sa.Table) -> tuple[str, ...]:
-    if table.name == "presence_places":
-        return ("circle_id", "place_id", "unit")
-    return tuple(col.name for col in table.primary_key)
+_SOCIAL_LOOKUP_COLS: Mapping[str, tuple[str, ...]] = {
+    "social_item": ("unit", "network", "item_id"),
+    "social_item_count": ("unit", "network", "item_id"),
+    "social_item_state": ("unit", "network", "item_id"),
+    "social_poll": ("unit", "network", "person", "stage", "recorded_at"),
+}
 
 
 def _canon(value: Any) -> Any:
@@ -120,7 +132,6 @@ async def _check_source_wakes(conn: AsyncConnection) -> None:
             f"source has {len(in_flight)} stimulus claim(s) still in flight",
             details=tuple(f"{r.unit}:{r.claimant}:{r.pass_id}" for r in in_flight),
         )
-
     resolved_partials: set[tuple[str, str]] = set()
     has_partial_table = await conn.scalar(
         sa.text("SELECT to_regclass('nora_eval_clock.backfill_partial') IS NOT NULL"),
@@ -141,7 +152,6 @@ async def _check_source_wakes(conn: AsyncConnection) -> None:
             "WHERE resolution IS NOT NULL"
         ))).all()
         resolved_partials = {(r.unit, r.pass_id) for r in ruled}
-
     parked = (await conn.execute(
         sa.select(c.unit, c.pass_id).distinct().where(c.state == "parked")
         .order_by(c.unit, c.pass_id),
@@ -150,8 +160,7 @@ async def _check_source_wakes(conn: AsyncConnection) -> None:
     for unit, pass_id in parked:
         if (unit, pass_id) in resolved_partials:
             continue
-        wrote = await _pass_wrote(conn, unit, pass_id)
-        if wrote:
+        if await _pass_wrote(conn, unit, pass_id):
             unruled_parked.append(f"{unit}:{pass_id}")
     if unruled_parked:
         raise GraphImportError(
@@ -170,245 +179,371 @@ async def _pass_wrote(conn: AsyncConnection, unit: str, pass_id: str) -> bool:
     return bool(await conn.scalar(sa.select(sa.or_(*checks))))
 
 
-async def _read_unworked_stimuli(conn: AsyncConnection) -> tuple[UnworkedStimulusCount, ...]:
-    s, c = GRAPH_STIMULUS.c, GRAPH_STIMULUS_CLAIM.c
-    match = sa.and_(
-        c.unit == s.unit,
-        c.kind == s.kind,
-        c.graph_id == s.graph_id,
-        c.occurrence == s.occurrence,
-        c.claimant == "wake",
+async def _read_unworked_stimuli(
+    conn: AsyncConnection,
+    *,
+    wake_policy: WakePolicy | None = None,
+    emission: EmissionPolicy | None = None,
+) -> tuple[UnworkedStimulusCount, ...]:
+    s, c, r = GRAPH_STIMULUS.c, GRAPH_STIMULUS_CLAIM.c, REGISTRY.c
+    claim_match = sa.and_(
+        c.unit == s.unit, c.kind == s.kind, c.graph_id == s.graph_id,
+        c.occurrence == s.occurrence, c.claimant == "wake",
     )
+    reg_match = sa.and_(r.unit == s.unit, r.id == s.graph_id)
     month = sa.func.to_char(sa.func.timezone("UTC", s.eligible_at), "YYYY-MM").label("month")
+    revoked = sa.or_(
+        r.state == "tombstoned",
+        sa.func.nora_graph_revoked(s.unit, s.graph_id),
+    ).label("revoked")
     stmt = (
-        sa.select(s.unit, month, sa.func.count().label("total"))
-        .select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, match))
+        sa.select(
+            s.unit, month, revoked, s.source, s.platform, s.event_kind,
+            sa.func.count().label("total"),
+        )
+        .select_from(
+            GRAPH_STIMULUS
+            .outerjoin(GRAPH_STIMULUS_CLAIM, claim_match)
+            .outerjoin(REGISTRY, reg_match),
+        )
         .where(
             s.kind.not_in(sorted(NON_WAKE_STIMULUS_KINDS)),
             sa.or_(c.state.is_(None), c.state != "closed"),
         )
-        .group_by(s.unit, month)
-        .order_by(s.unit, month)
+        .group_by(s.unit, month, revoked, s.source, s.platform, s.event_kind)
     )
-    rows = (await conn.execute(stmt)).all()
-    return tuple(UnworkedStimulusCount(r.unit, r.month, int(r.total)) for r in rows)
-
-
-async def _read_all_rows(conn: AsyncConnection, name: str) -> list[dict[str, Any]]:
-    table = METADATA.tables[name]
-    rows = (await conn.execute(sa.select(table))).mappings().all()
-    return [dict(r) for r in rows]
-
-
-async def _read_pk_set(conn: AsyncConnection, name: str) -> frozenset[tuple[Any, ...]]:
-    table = METADATA.tables[name]
-    cols = [table.c[col] for col in _pk_columns(table)]
-    rows = (await conn.execute(sa.select(*cols))).all()
-    return frozenset(tuple(_canon(v) for v in row) for row in rows)
-
-
-async def _read_row_count(conn: AsyncConnection, name: str) -> int:
-    table = METADATA.tables[name]
-    return int(await conn.scalar(sa.select(sa.func.count()).select_from(table)) or 0)
-
-
-async def _read_missing_evidence(
-    conn: AsyncConnection,
-    source_registry: Mapping[tuple[str, str], Mapping[str, Any]],
-    target_registry: Mapping[tuple[str, str], Mapping[str, Any]],
-) -> dict[tuple[str, str], tuple[str, datetime | None]]:
-    by_table: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for (unit, gid), reg in source_registry.items():
-        if (unit, gid) in target_registry or reg["state"] != "live":
-            continue
-        tname = reg["table_name"] or ""
-        if TABLE_RULES.get(tname) in {"production", "rebuild"} and tname in METADATA.tables:
-            by_table[tname].append((unit, gid))
-
-    details: dict[tuple[str, str], tuple[str, datetime | None]] = {}
-    for tname, keys in sorted(by_table.items()):
-        table = METADATA.tables[tname]
-        if "graph_id" not in table.c or "unit" not in table.c:
-            continue
-        rows = (await conn.execute(
-            sa.select(table).where(sa.tuple_(table.c.unit, table.c.graph_id).in_(keys)),
-        )).mappings().all()
-        for row in rows:
-            uid = (row["unit"], row["graph_id"])
-            if tname == "graph_exchange":
-                digest = row["graph_id"]
-            else:
-                try:
-                    digest = content_digest(tname, row)
-                except StopIteration:
-                    digest = hashlib.sha256(row["graph_id"].encode("utf-8")).hexdigest()
-            details[uid] = (digest, row.get("occurred_at"))
-    return details
-
-
-async def _load_snapshots(
-    source_conn: AsyncConnection, target_conn: AsyncConnection,
-) -> tuple[SourceSnapshot, TargetSnapshot, dict[str, tuple[str, ...]]]:
-    src_reg_rows = await _read_all_rows(source_conn, "registry")
-    tgt_reg_rows = await _read_all_rows(target_conn, "registry")
-    source_registry = {(r["unit"], r["id"]): r for r in src_reg_rows}
-    target_registry = {(r["unit"], r["id"]): r for r in tgt_reg_rows}
-
-    source_rows = {
-        name: await _read_all_rows(source_conn, name)
-        for name in IMPORT_INSERT_ORDER
-    }
-    source_social = {
-        name: await _read_all_rows(source_conn, name)
-        for name in SOCIAL_TRANSLATION_TABLES
-    }
-    target_social = {
-        name: await _read_all_rows(target_conn, name)
-        for name in SOCIAL_TRANSLATION_TABLES
-    }
-    target_entities = {
-        (r["unit"], r["id"]): r for r in await _read_all_rows(target_conn, "entity")
-    }
-    target_edges = {
-        (r["unit"], r["id"]): r for r in await _read_all_rows(target_conn, "edge")
-    }
-    pk_columns = {name: _pk_columns(METADATA.tables[name]) for name in COPY_TABLES}
-    existing_pks = {name: await _read_pk_set(target_conn, name) for name in COPY_TABLES}
-    audit_existing = {
-        name: {
-            _canon(r["id"]): (r["unit"], r["graph_id"])
-            for r in await _read_all_rows(target_conn, name)
-        }
-        for name in AUDIT_IF_NAMED_TABLES
-    }
-
-    source_only_counts: dict[str, int] = {}
-    for name in sorted(PRODUCTION_TABLES):
-        src_count = await _read_row_count(source_conn, name)
-        if src_count == 0:
-            source_only_counts[name] = 0
-            continue
-        src_pks = await _read_pk_set(source_conn, name)
-        tgt_pks = await _read_pk_set(target_conn, name)
-        source_only_counts[name] = len(src_pks - tgt_pks)
-
-    skipped_counts = {
-        name: await _read_row_count(source_conn, name)
-        for name in sorted(REBUILD_TABLES | NOT_COPIED_TABLES)
-    }
-
-    relevant_history_tables = sorted(
-        (COPY_TABLES | MERGE_DERIVED_TABLES | AUDIT_IF_NAMED_TABLES | {"registry"})
-        & set(HISTORY_TABLES)
-    )
-    history = [
-        dict(r) for r in (await source_conn.execute(
-            sa.select(ROW_HISTORY)
-            .where(ROW_HISTORY.c.table_name.in_(relevant_history_tables))
-            .order_by(ROW_HISTORY.c.id.asc()),
-        )).mappings().all()
+    rows = [
+        (row.unit, row.month, bool(row.revoked), row.source, row.platform, row.event_kind,
+         int(row.total))
+        for row in (await conn.execute(stmt)).all()
     ]
-    missing_evidence = await _read_missing_evidence(source_conn, source_registry, target_registry)
+    return classify_unworked_stimuli(rows, wake_policy=wake_policy, emission=emission)
 
-    return (
-        SourceSnapshot(
-            registry=source_registry,
-            rows=source_rows,
-            social_rows=source_social,
-            history=history,
-            source_only_counts=source_only_counts,
-            skipped_counts=skipped_counts,
-            missing_evidence=missing_evidence,
-        ),
-        TargetSnapshot(
-            registry=target_registry,
-            entities=target_entities,
-            edges=target_edges,
-            social_rows=target_social,
-            existing_pks=existing_pks,
-            audit_existing=audit_existing,
-        ),
-        pk_columns,
+
+async def _pair_social_copies(
+    source_conn: AsyncConnection, target_conn: AsyncConnection,
+) -> dict[tuple[str, str], str]:
+    translations: dict[tuple[str, str], str] = {}
+    for table_name in SOCIAL_TRANSLATION_TABLES:
+        table = METADATA.tables[table_name]
+        lookup_cols = _SOCIAL_LOOKUP_COLS[table_name]
+        unmatched_src: list[dict[str, Any]] = []
+        lookup_keys: set[tuple[Any, ...]] = set()
+        async for batch in keyset_batches(
+            source_conn, table,
+            where=sa.and_(table.c.unit.is_not(None), table.c.graph_id.is_not(None)),
+        ):
+            uids = [(r["unit"], r["graph_id"]) for r in batch]
+            present: set[tuple[str, str]] = set()
+            for chunk in chunks(uids, 2_000):
+                hits = (await target_conn.execute(
+                    sa.select(table.c.unit, table.c.graph_id)
+                    .where(sa.tuple_(table.c.unit, table.c.graph_id).in_(chunk)),
+                )).all()
+                present.update((h[0], h[1]) for h in hits)
+            for row in batch:
+                if (row["unit"], row["graph_id"]) not in present:
+                    unmatched_src.append(row)
+                    lookup_keys.add(tuple(row[col] for col in lookup_cols))
+        if not unmatched_src:
+            continue
+        target_candidates: list[dict[str, Any]] = []
+        key_cols = [table.c[col] for col in lookup_cols]
+        step = max(1, 5_000 // len(key_cols))
+        for chunk in chunks(sorted(lookup_keys), step):
+            found = (await target_conn.execute(
+                sa.select(table).where(
+                    table.c.unit.is_not(None),
+                    table.c.graph_id.is_not(None),
+                    sa.tuple_(*key_cols).in_(chunk),
+                ),
+            )).mappings().all()
+            target_candidates.extend(dict(r) for r in found)
+        translations.update(pair_social_candidates(table_name, unmatched_src, target_candidates))
+
+    if translations:
+        e = EDGE.c
+        for chunk in chunks(sorted(translations), 2_000):
+            edges = (await source_conn.execute(
+                sa.select(e.unit, e.id, e.src_id, e.dst_id).where(
+                    e.type == "about", e.basis == "computed", e.writer == "SqlCognitiveGraph",
+                    e.id.like("item-about:%"), sa.tuple_(e.unit, e.src_id).in_(chunk),
+                ),
+            )).all()
+            for unit, edge_id, src_id, dst_id in edges:
+                new_src = translations.get((unit, src_id))
+                if new_src is not None:
+                    new_edge_id = item_about_edge_id(new_src, dst_id)
+                    if new_edge_id != edge_id:
+                        translations[(unit, edge_id)] = new_edge_id
+    return translations
+
+
+async def _scan_copy_tables(
+    source_conn: AsyncConnection,
+    target_conn: AsyncConnection,
+    by_unit: Mapping[str, Mapping[str, str]],
+    counts: dict[str, TableImportCount],
+) -> int:
+    translated_total = 0
+    for name in sorted(COPY_TABLES):
+        table = METADATA.tables[name]
+        pk_names = pk_columns(table)
+        pk_cols = [table.c[col] for col in pk_names]
+        copied = 0
+        async for batch in keyset_batches(source_conn, table):
+            translated_rows: list[tuple[dict[str, Any], dict[str, Any]]] = []
+            pk_vals: list[tuple[Any, ...]] = []
+            for orig in batch:
+                row, delta = translate_row_references(
+                    name, orig, by_unit.get(orig.get("unit", ""), {}),
+                )
+                translated_total += delta
+                translated_rows.append((orig, row))
+                pk_vals.append(tuple(row[col] for col in pk_names))
+            step = max(1, 5_000 // len(pk_cols))
+            for chunk in chunks(pk_vals, step):
+                pred = (
+                    pk_cols[0].in_([k[0] for k in chunk])
+                    if len(pk_cols) == 1
+                    else sa.tuple_(*pk_cols).in_(chunk)
+                )
+                conflict = (await target_conn.execute(
+                    sa.select(*pk_cols).where(pred).limit(1),
+                )).first()
+                if conflict is not None:
+                    val = tuple(canonical_scalar(v) for v in conflict)
+                    raise GraphImportError(
+                        "target_conflict",
+                        f"target already holds {name} row {val!r}",
+                        details=(f"{name}:{val!r}",),
+                    )
+            owned: list[tuple[str, str, str, str]] = []
+            refs: list[tuple[str, str, str]] = []
+            hist_keys: list[tuple[str, str, str, str]] = []
+            for orig, row in translated_rows:
+                collect_row_stage(name, orig, row, owned, refs, hist_keys)
+            await stage_metadata(target_conn, owned, refs, hist_keys)
+            copied += len(translated_rows)
+        counts[name] = TableImportCount(name, "copy", copied=copied)
+    return translated_total
+
+
+async def _scan_derived_tables(
+    source_conn: AsyncConnection,
+    target_conn: AsyncConnection,
+    by_unit: Mapping[str, Mapping[str, str]],
+    counts: dict[str, TableImportCount],
+) -> int:
+    translated_total = 0
+    e_copied = e_kept = 0
+    ec = ENTITY.c
+    async for batch in keyset_batches(source_conn, ENTITY):
+        translated_rows: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        keys: list[tuple[str, str]] = []
+        for orig in batch:
+            row, delta = translate_row_references("entity", orig, by_unit.get(orig["unit"], {}))
+            translated_total += delta
+            translated_rows.append((orig, row))
+            keys.append((row["unit"], row["id"]))
+        tgt_map: dict[tuple[str, str], dict[str, Any]] = {}
+        for chunk in chunks(keys, 2_000):
+            found = (await target_conn.execute(
+                sa.select(
+                    ec.unit, ec.id, ec.pointer_kind, ec.pointer_ref,
+                    ec.source_ref_kind, ec.source_ref_value, ec.state,
+                ).where(sa.tuple_(ec.unit, ec.id).in_(chunk)),
+            )).mappings().all()
+            for r in found:
+                tgt_map[(r["unit"], r["id"])] = dict(r)
+        owned: list[tuple[str, str, str, str]] = []
+        refs: list[tuple[str, str, str]] = []
+        hist_keys: list[tuple[str, str, str, str]] = []
+        for orig, row in translated_rows:
+            key = (row["unit"], row["id"])
+            if key in tgt_map:
+                check_derived_entity_match(row, tgt_map[key])
+                e_kept += 1
+            else:
+                collect_row_stage("entity", orig, row, owned, refs, hist_keys)
+                e_copied += 1
+        await stage_metadata(target_conn, owned, refs, hist_keys)
+    counts["entity"] = TableImportCount(
+        "entity", "merge_derived", copied=e_copied, kept_target=e_kept,
     )
 
+    skipped_edges = await read_row_count(source_conn, "edge", where=pre_registered_edge_sql())
+    ed_copied = ed_kept = 0
+    edc = EDGE.c
+    async for batch in keyset_batches(source_conn, EDGE, where=~pre_registered_edge_sql()):
+        translated_rows = []
+        keys = []
+        for orig in batch:
+            unit_map = by_unit.get(orig["unit"], {})
+            row, delta = translate_row_references("edge", orig, unit_map)
+            translated_total += delta
+            if row["id"] in unit_map:
+                row["id"] = unit_map[row["id"]]
+                translated_total += 1
+            translated_rows.append((orig, row))
+            keys.append((row["unit"], row["id"]))
+        tgt_map = {}
+        for chunk in chunks(keys, 2_000):
+            found = (await target_conn.execute(
+                sa.select(edc.unit, edc.id, edc.type, edc.basis, edc.src_id, edc.dst_id, edc.state)
+                .where(sa.tuple_(edc.unit, edc.id).in_(chunk)),
+            )).mappings().all()
+            for r in found:
+                tgt_map[(r["unit"], r["id"])] = dict(r)
+        owned, refs, hist_keys = [], [], []
+        for orig, row in translated_rows:
+            key = (row["unit"], row["id"])
+            if key in tgt_map:
+                check_derived_edge_match(row, tgt_map[key])
+                ed_kept += 1
+            else:
+                collect_row_stage("edge", orig, row, owned, refs, hist_keys)
+                ed_copied += 1
+        await stage_metadata(target_conn, owned, refs, hist_keys)
+    counts["edge"] = TableImportCount(
+        "edge", "merge_derived", copied=ed_copied, kept_target=ed_kept, skipped=skipped_edges,
+    )
+    return translated_total
 
-def _insertable_rows(table: sa.Table, rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    columns = tuple(col.name for col in table.columns if col.computed is None)
-    return [{col: row[col] for col in columns if col in row} for row in rows]
 
+async def _select_named_audit_rows(
+    source_conn: AsyncConnection,
+    target_conn: AsyncConnection,
+    counts: dict[str, TableImportCount],
+    by_unit: Mapping[str, Mapping[str, str]],
+) -> tuple[dict[str, list[Any]], int]:
+    selected_pks: dict[str, list[Any]] = {t: [] for t in AUDIT_IF_NAMED_TABLES}
+    seen_pks: dict[str, set[Any]] = {t: set() for t in AUDIT_IF_NAMED_TABLES}
+    translated_total = 0
 
-async def _write_history(
-    conn: AsyncConnection, entries: Sequence[HistoryPlanEntry],
-) -> None:
-    if not entries:
-        return
-    ids = list(await conn.scalars(
-        sa.select(sa.func.nextval(sa.func.pg_get_serial_sequence("row_history", "id")))
-        .select_from(sa.func.generate_series(1, len(entries))),
-    ))
-    source_to_new: dict[int, int] = {
-        entry.source_id: new_id
-        for entry, new_id in zip(entries, ids, strict=True)
-        if entry.source_id is not None
-    }
-    closed_by: dict[int, tuple[int, datetime]] = {
-        entry.tombstone_closes: (new_id, entry.recorded_at)
-        for entry, new_id in zip(entries, ids, strict=True)
-        if entry.tombstone_closes is not None
-    }
-    payload: list[dict[str, Any]] = []
-    for idx, (entry, new_id) in enumerate(zip(entries, ids, strict=True)):
-        superseded_by = (
-            source_to_new[entry.source_superseded_by]
-            if entry.source_superseded_by is not None
-            else None
+    while True:
+        candidates = (await target_conn.execute(sa.text(
+            "SELECT DISTINCT r.unit, r.ref_id FROM _cutover_refs r "
+            "LEFT JOIN registry t ON t.unit = r.unit AND t.id = r.ref_id "
+            "LEFT JOIN _cutover_owned_reg o ON o.unit = r.unit AND o.new_id = r.ref_id "
+            "WHERE t.id IS NULL AND o.new_id IS NULL ORDER BY r.unit, r.ref_id"
+        ))).all()
+        if not candidates:
+            break
+        added_any = False
+        cand_pairs = [(r[0], r[1]) for r in candidates]
+        for table_name in sorted(AUDIT_IF_NAMED_TABLES):
+            table = METADATA.tables[table_name]
+            matched: list[dict[str, Any]] = []
+            for chunk in chunks(cand_pairs, 2_000):
+                rows = (await source_conn.execute(
+                    sa.select(table).where(sa.tuple_(table.c.unit, table.c.graph_id).in_(chunk)),
+                )).mappings().all()
+                matched.extend(dict(r) for r in rows)
+            if not matched:
+                continue
+            tgt_existing: dict[Any, tuple[str | None, str | None]] = {}
+            for chunk in chunks([r["id"] for r in matched], 2_000):
+                found = (await target_conn.execute(
+                    sa.select(table.c.id, table.c.unit, table.c.graph_id)
+                    .where(table.c.id.in_(chunk)),
+                )).all()
+                for row_id, unit, gid in found:
+                    tgt_existing[_canon(row_id)] = (unit, gid)
+            owned: list[tuple[str, str, str, str]] = []
+            refs: list[tuple[str, str, str]] = []
+            hist_keys: list[tuple[str, str, str, str]] = []
+            for orig in matched:
+                pk_canon = _canon(orig["id"])
+                if pk_canon in seen_pks[table_name]:
+                    continue
+                uid = (orig["unit"], orig["graph_id"])
+                if pk_canon in tgt_existing:
+                    if tgt_existing[pk_canon] == uid:
+                        seen_pks[table_name].add(pk_canon)
+                        continue
+                    raise GraphImportError(
+                        "target_conflict",
+                        f"target owns {table_name} row {pk_canon!r} with a different graph id",
+                        details=(f"{table_name}:{pk_canon}",),
+                    )
+                row, delta = translate_row_references(
+                    table_name, orig, by_unit.get(orig["unit"], {}),
+                )
+                translated_total += delta
+                collect_row_stage(table_name, orig, row, owned, refs, hist_keys)
+                selected_pks[table_name].append(orig["id"])
+                seen_pks[table_name].add(pk_canon)
+                added_any = True
+            await stage_metadata(target_conn, owned, refs, hist_keys)
+        if not added_any:
+            break
+
+    for table_name in sorted(AUDIT_IF_NAMED_TABLES):
+        total = await read_row_count(source_conn, table_name)
+        copied = len(selected_pks[table_name])
+        counts[table_name] = TableImportCount(
+            table_name, "audit_if_named", copied=copied, skipped=total - copied,
         )
-        superseded_at = entry.superseded_at
-        if idx in closed_by:
-            superseded_by, superseded_at = closed_by[idx]
-        payload.append({
-            "id": new_id,
-            "table_name": entry.table_name,
-            "row_key": entry.row_key,
-            "op": entry.op,
-            "image": entry.image,
-            "recorded_at": entry.recorded_at,
-            "superseded_at": superseded_at,
-            "superseded_by": superseded_by,
-        })
-    await conn.execute(sa.insert(ROW_HISTORY), payload)
+    return selected_pks, translated_total
 
 
-async def _advance_sequences(conn: AsyncConnection) -> None:
-    for name in _SEQUENCE_TABLES:
+async def _count_production_and_skipped(
+    source_conn: AsyncConnection,
+    target_conn: AsyncConnection,
+    counts: dict[str, TableImportCount],
+) -> None:
+    for name in sorted(PRODUCTION_TABLES):
         table = METADATA.tables[name]
-        highest = await conn.scalar(sa.select(sa.func.max(table.c.id)))
-        if highest is None:
+        if await source_conn.scalar(sa.select(sa.literal(1)).select_from(table).limit(1)) is None:
+            counts[name] = TableImportCount(name, "production", source_only=0)
             continue
-        seq = await conn.scalar(sa.select(sa.func.pg_get_serial_sequence(name, "id")))
-        if seq is not None:
-            await conn.execute(
-                sa.text(
-                    "SELECT setval(:seq, GREATEST(:highest, coalesce((SELECT last_value FROM "
-                    "pg_sequences WHERE schemaname = 'public' AND sequencename = :bare), 0)), "
-                    "true)"
-                ),
-                {"seq": seq, "highest": int(highest), "bare": seq.split(".")[-1]},
-            )
+        pk_names = pk_columns(table)
+        pk_cols = [table.c[col] for col in pk_names]
+        source_only = 0
+        async for batch in keyset_batches(
+            source_conn, table, columns=pk_cols, batch_size=PK_BATCH_SIZE,
+        ):
+            if table.name == "presence_places":
+                for row in batch:
+                    matched = await target_conn.scalar(
+                        sa.select(sa.func.count()).select_from(table).where(
+                            table.c.circle_id == row["circle_id"],
+                            table.c.place_id == row["place_id"],
+                            table.c.unit.is_not_distinct_from(row["unit"]),
+                        ),
+                    )
+                    source_only += 0 if matched else 1
+                continue
+            keys = [tuple(row[col] for col in pk_names) for row in batch]
+            step = max(1, 5_000 // len(pk_cols))
+            matched_total = 0
+            for chunk in chunks(keys, step):
+                pred = (
+                    pk_cols[0].in_([k[0] for k in chunk])
+                    if len(pk_cols) == 1
+                    else sa.tuple_(*pk_cols).in_(chunk)
+                )
+                matched_total += int(await target_conn.scalar(
+                    sa.select(sa.func.count()).select_from(table).where(pred),
+                ) or 0)
+            source_only += len(keys) - matched_total
+        counts[name] = TableImportCount(name, "production", source_only=source_only)
 
-
-async def _write_plan(conn: AsyncConnection, plan: ImportPlan) -> None:
-    await conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
-    if plan.registry_inserts:
-        await conn.execute(sa.insert(REGISTRY), _insertable_rows(REGISTRY, plan.registry_inserts))
-    for name in IMPORT_INSERT_ORDER:
-        rows = plan.table_inserts.get(name, ())
-        if not rows:
-            continue
-        table = METADATA.tables[name]
-        await conn.execute(sa.insert(table), _insertable_rows(table, rows))
-    await _write_history(conn, plan.history_entries)
-    await _advance_sequences(conn)
+    for name in sorted(REGISTERED_BEFORE_IMPORT_TABLES):
+        counts[name] = TableImportCount(
+            name, "registered_before_import",
+            kept_target=await read_row_count(target_conn, name),
+            skipped=await read_row_count(source_conn, name),
+        )
+    for name in sorted(REBUILD_TABLES):
+        counts[name] = TableImportCount(
+            name, "rebuild", skipped=await read_row_count(source_conn, name),
+        )
+    for name in sorted(NOT_COPIED_TABLES):
+        counts[name] = TableImportCount(
+            name, "not_copied", skipped=await read_row_count(source_conn, name),
+        )
 
 
 async def import_graph(
@@ -417,6 +552,8 @@ async def import_graph(
     *,
     now: datetime | None = None,
     accepted_unworked: Mapping[str, int] | None = None,
+    wake_policy: WakePolicy | None = None,
+    emission: EmissionPolicy | None = None,
 ) -> GraphImportReport:
     """Import the Cognitive Graph from `source_engine` (read-only) into `target_engine`."""
     expected_head = head_revision()
@@ -432,18 +569,55 @@ async def import_graph(
                                  | (await _public_tables(target_conn)))
             await _check_source_wakes(source_conn)
             unworked_stimuli = validate_unworked_stimuli(
-                await _read_unworked_stimuli(source_conn),
+                await _read_unworked_stimuli(
+                    source_conn, wake_policy=wake_policy, emission=emission,
+                ),
                 accepted_unworked,
             )
 
-            source_snap, target_snap, pk_columns = await _load_snapshots(source_conn, target_conn)
-            plan = build_import_plan(
-                source_snap,
-                target_snap,
-                pk_columns=pk_columns,
-                history_tables=HISTORY_TABLES,
-                import_now=import_now,
+            translations = await _pair_social_copies(source_conn, target_conn)
+            by_unit: dict[str, dict[str, str]] = defaultdict(dict)
+            for (unit, old_id), new_id in translations.items():
+                by_unit[unit][old_id] = new_id
+
+            target_reg_before = await read_row_count(target_conn, "registry")
+            await create_temp_tables(target_conn)
+            counts: dict[str, TableImportCount] = {}
+            translated_total = await _scan_copy_tables(source_conn, target_conn, by_unit, counts)
+            translated_total += await _scan_derived_tables(
+                source_conn, target_conn, by_unit, counts,
+            )
+            selected_audit_pks, audit_delta = await _select_named_audit_rows(
+                source_conn, target_conn, counts, by_unit,
+            )
+            translated_total += audit_delta
+
+            await target_conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
+            reg_inserted, tombstones = await write_owned_registry(source_conn, target_conn)
+            tomb_inserted, new_tombstones = await resolve_missing_refs(
+                source_conn, target_conn, import_now, tombstones,
+            )
+            await write_imported_tables(
+                source_conn, target_conn, counts, selected_audit_pks, by_unit,
+            )
+            history_written = await write_history(
+                source_conn, target_conn, new_tombstones, by_unit,
+            )
+            await _count_production_and_skipped(source_conn, target_conn, counts)
+            await advance_sequences(target_conn)
+
+            counts["registry"] = TableImportCount(
+                "registry", "import_managed",
+                copied=reg_inserted + tomb_inserted, kept_target=target_reg_before,
+            )
+            counts["row_history"] = TableImportCount(
+                "row_history", "import_managed", copied=history_written,
+            )
+            return build_import_report(
+                counts,
+                translated_references=translated_total,
+                social_translations=translations,
+                tombstones=tombstones,
+                history_rows_imported=history_written,
                 unworked_stimuli=unworked_stimuli,
             )
-            await _write_plan(target_conn, plan)
-            return plan.report
