@@ -1,9 +1,10 @@
 ---
 class: design
-subject: presence sources, the spatial collector, its episodes and digital activity
-owns: [spatial collector, episode emission, digital activity]
+subject: presence sources, the spatial collector, its episodes and the shared presence head
+owns: [spatial collector, episode emission]
 area: presence
 links:
+  - {to: docs/design/presence/digital-activity.md, rel: uses}
   - {to: docs/design/cognition/observation.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/cognition/graph.md, rel: uses}
@@ -104,24 +105,12 @@ unreconstructable, never admitted and never dropped unseen.
 
 ## Digital activity
 
-Online status, play and listening are the digital half of presence, from the same
-head and the same rules, never confused with where someone is. Sources are a game
-platform's public profile reads and a chat platform's presence: per-person status,
-what they are playing or listening to, and which voice channel they are in.
-
-- Each source enters through an intake adapter. It records a change of state, never a
-  repeated read, so a status that flaps does not flood the graph.
-- **Away is never flattened to online.** A profile that hides what someone is playing
-  is hidden, not offline, and she never claims "not playing" when the field is merely
-  withheld. Voice-channel membership is a narrow fact, never the meaning of online.
-- A source that cannot be read is unavailable, never nothing found. A person with no
-  linked account on a source reads as nothing found for it, never a guessed identity.
-- **The audience is the room.** A live read answers only about the invoking room's own
-  members; a name outside the roster is filtered, and asking about an outsider reads
-  as nothing found. That audience already sees each other's presence, so it carries
-  no location guard. In a direct message it answers only about the asker.
-- A live read is the present instant and never renders as history. History is
-  episodes and aggregates.
+Online status, play, listening, voice participation and platform milestones are
+the digital half of presence, feeding the same per-person presence head without
+ever being confused with physical location. Adaptive activity sources,
+operational coverage, bounded session projection, timeline queries
+(`activity_read` and `activity_query`) and wake admission are owned by
+[digital activity](digital-activity.md).
 
 ## Using presence
 

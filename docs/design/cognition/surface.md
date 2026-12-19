@@ -29,12 +29,12 @@ person's request as an item.
 
 | tool | stage | writes |
 |---|---|---|
-| read tools: **graph_search** (text, vectors and exact terms over the scope), **graph_read** (a row and its neighbourhood), the transcript (the words as written and who wrote them, over a room's whole history), media and permitted outside reads | orient, decide | nothing |
+| read tools: **graph_search** (text, vectors and exact terms over the scope), **graph_read** (a row and its neighbourhood), the transcript (the words as written and who wrote them, over a room's whole history), domain timeline queries (`location_query`, `activity_query`, `social_read`), live reads (`location_read`, `activity_read`), media and permitted outside reads (`social_fetch`, `social_search`, public web) | orient, decide | nothing |
 | **graph_propose** | orient, study's learn and grade | entities, claims, edges (inferred); lessons are claims about Nora's practice; a grade is a claim about the graded row, citing its later evidence |
 | **graph_commit** | decide | intentions (committed): open, revise, drop, and close — a close names the `closing_evidence` its condition requires ([graph](graph.md)), and observe's compute writes the closed-by edge; a deadline ending is never proposed, study's verify writes it |
 | **graph_dispute** | act, on request | nothing directly: records a dispute or forget request as an item, which hides or flags the claim ([claims](claims.md)) |
 | **message_send** | act | nothing; delivery is recorded by observe |
-| **act tools**: effects (music, a document, the computer) and delegations (a sub-agent job) | act | nothing; each passes the [act envelope](acts.md) and its outcome is recorded by observe |
+| **act tools**: effects (music, a document, the computer, permitted social actions `social_engage`, `social_relation` and `social_publish`) and delegations (a sub-agent job) | act | nothing; each passes the [act envelope](acts.md) and its outcome is recorded by observe |
 
 `graph_dispute` is offered on called passes only. A proactive pass can list
 and read [shared documents](../documents/lifecycle.md) at its destination.
