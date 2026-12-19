@@ -19,10 +19,10 @@ The result starts from production, not from the finished copy. A copy of product
 registered the ordinary way, and then receives the graph:
 
 1. Restore a dump of production into a new database and migrate it to head.
-2. Register every stored row with the release's registration code, without its final rebuild.
+2. Register every stored row with the release's registration code, media items and exchanges included.
+   Only its search rebuild is left out.
 3. Import the graph from the finished copy, which is converted to head beforehand.
-4. Rebuild the revocation overlays, media items and exchanges, so that the next step can see what is
-   withdrawn.
+4. Rebuild the revocation overlays, so that the next step can see what is withdrawn.
 5. Settle what production changed under the graph: withdrawals, then reminders, then gap arrivals.
 6. Rebuild search and replay readiness, then prove the result.
 
@@ -61,7 +61,8 @@ table on no list stops the import before it writes.
 | pointers and `about` edges that registration also makes | both sides derive the same id; what they point at must agree, times may differ, and production's stays. A pointer only the finished copy has is imported |
 | a wake's own audit rows in a table production writes, such as tool calls | copied when the graph names them; the rest stay behind and are counted |
 | everything production writes: records, presence, rollups, identity, queues, documents, jobs, pre-graph memory, revisions, readings, caches | never copied; a row that only the finished copy has is counted |
-| search, exchanges, media items, the edges those two write, revocation overlays, replay readiness | rebuilt by their own code; an embedding is reused when its model and its input are the same, which is the text or, for an image, the file's digest |
+| exchanges, media items, the edges those two write | never copied: registration makes them from production's messages before the import, with the same derived ids, so a reference finds them |
+| search, revocation overlays, replay readiness | rebuilt after the import by their own code; an embedding is reused when its model and its input are the same, which is the text or, for an image, the file's digest |
 | rosters and presence collection state, which the release starts to record; a stimulus still waiting for its pass | never copied |
 
 The history of an imported row takes new numbers from production's sequence, in its old order. The
@@ -69,7 +70,10 @@ setting that stops history being recorded is on during the import, because the t
 every version with the time of the import. The same setting silences the revocation triggers, which is
 why step 4 rebuilds the overlays before anything reads them.
 
-A finished copy with a wake in flight, or with a partial wake nobody ruled on, is refused.
+A finished copy with a wake in flight, or with a partial wake nobody ruled on, is refused. So is one
+with input that no wake worked, counted per unit and month, unless the operator rules on that exact
+number. A unit's `done` record doesn't prove it: a run can pass over a stretch while every wake is held
+back.
 
 ## References
 
