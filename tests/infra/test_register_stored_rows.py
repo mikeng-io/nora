@@ -651,14 +651,19 @@ async def test_graph_search_resolves_a_registered_author_and_returns_their_messa
     assert reached == ((pointer, key),)
 
 
-@pytest.mark.parametrize("rebuild", [False, True])
-async def test_register_rows_can_skip_final_rebuild_while_default_rebuilds(
-    engine, graph_scope, rebuild,
+@pytest.mark.parametrize("rebuild_search", [False, True])
+async def test_register_rows_can_skip_search_rebuild_while_keeping_media_and_exchanges(
+    engine, graph_scope, rebuild_search,
 ):
     from nora.domain.media import MediaBlob
     from nora.domain.models import NormalizedMessage
     from nora.infra.sql.audit import SqlRecordStore
-    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, MEDIA_ITEM
+    from nora.infra.sql.cognitive_graph_schema import (
+        EDGE,
+        GRAPH_SEARCH,
+        GRAPH_STIMULUS,
+        MEDIA_ITEM,
+    )
     from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
     from nora.memory.adapters.register_stored import register_rows
 
@@ -674,41 +679,42 @@ async def test_register_rows_can_skip_final_rebuild_while_default_rebuilds(
         await conn.execute(sa.delete(GRAPH_SEARCH).where(GRAPH_SEARCH.c.graph_id == sentinel_id))
     report = (
         await register_rows(engine, policy=policy, persons=persons)
-        if rebuild
-        else await register_rows(engine, policy=policy, persons=persons, rebuild=False)
+        if rebuild_search
+        else await register_rows(engine, policy=policy, persons=persons, rebuild_search=False)
     )
     assert report["messages"].registered == 1
+    assert report["media_item"].registered == 1
+    assert report["graph_exchange"].registered == 1
     async with engine.connect() as conn:
         media_count = await conn.scalar(sa.select(sa.func.count()).select_from(MEDIA_ITEM))
         exchange_count = await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_EXCHANGE))
+        carries_count = await conn.scalar(sa.select(sa.func.count()).select_from(EDGE).where(
+            EDGE.c.type == "carries",
+        ))
+        exchange_edges = await conn.scalar(sa.select(sa.func.count()).select_from(EDGE).where(
+            EDGE.c.writer == "SqlExchanges",
+        ))
+        stimuli_count = await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_STIMULUS))
         sentinel_indexed = await conn.scalar(sa.select(sa.exists().where(
             GRAPH_SEARCH.c.graph_id == sentinel_id,
         )))
-        search_tables = set(await conn.scalars(sa.select(GRAPH_SEARCH.c.table_name).distinct()))
         assert all((await _validated(conn)).values())
-    if rebuild:
-        assert report["media_item"].registered == 1
-        assert report["graph_exchange"].registered == 1
-        assert (media_count, exchange_count) == (1, 1)
-        assert sentinel_indexed is True
-        assert {"media_item", "graph_exchange"} <= search_tables
-    else:
-        assert "media_item" not in report and "graph_exchange" not in report
-        assert (media_count, exchange_count) == (0, 0)
-        assert sentinel_indexed is False
-        assert not ({"media_item", "graph_exchange"} & search_tables)
+    assert (media_count, exchange_count) == (1, 1)
+    assert carries_count >= 1 and exchange_edges >= 1
+    assert stimuli_count == 0
+    assert sentinel_indexed is rebuild_search
 
 
-def test_register_stored_cli_no_rebuild_flag_controls_rebuild(monkeypatch, tmp_path):
+def test_register_stored_cli_no_search_rebuild_flag_controls_search_rebuild(monkeypatch, tmp_path):
     from nora.memory.adapters import register_stored
 
     calls: list[tuple[object, object, bool]] = []
 
-    async def fake_register(path, channel_directory, *, rebuild=True):
-        calls.append((path, channel_directory, rebuild))
+    async def fake_register(path, channel_directory, *, rebuild_search=True):
+        calls.append((path, channel_directory, rebuild_search))
 
     monkeypatch.setattr(register_stored, "_register", fake_register)
     cfg = tmp_path / "config.toml"
     register_stored.main(["--config", str(cfg)])
-    register_stored.main(["--config", str(cfg), "--no-rebuild"])
+    register_stored.main(["--config", str(cfg), "--no-search-rebuild"])
     assert calls == [(cfg, None, True), (cfg, None, False)]

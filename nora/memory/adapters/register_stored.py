@@ -71,6 +71,7 @@ def _registration_policy(policy_path: Path, channel_directory: Path | None) -> P
 async def _rebuild_graph_projection(
     engine: AsyncEngine, counts: dict[str, TableRegistration],
     before_batch: Callable[[], Awaitable[None]] | None,
+    *, rebuild_search: bool = True,
 ) -> dict[str, TableRegistration]:
     async with engine.begin() as conn:
         counts["media_item"] = TableRegistration(await derive_media_items(conn), 0)
@@ -79,36 +80,39 @@ async def _rebuild_graph_projection(
             conn, before_room=before_batch, historical=True,
         )
         counts["graph_exchange"] = TableRegistration(exchanges, 0)
-        units = sorted(await conn.scalars(sa.select(REGISTRY.c.unit).distinct()))
-        for unit in units:
-            await rebuild_graph_search(conn, unit)
+        if rebuild_search:
+            units = sorted(await conn.scalars(sa.select(REGISTRY.c.unit).distinct()))
+            for unit in units:
+                await rebuild_graph_search(conn, unit)
     return counts
 
 
 async def register_rows(
     engine: AsyncEngine, *, policy: Policy, persons: Persons, progress: Progress | None = None,
     batch_size: int = 2000, before_batch: Callable[[], Awaitable[None]] | None = None,
-    rebuild: bool = True,
+    rebuild_search: bool = True,
 ) -> dict[str, TableRegistration]:
     store = SqlStoredRows(
         engine, RegistrationScope(policy, persons), progress=progress, before_batch=before_batch,
     )
     counts = await RegisterStoredRows(store, batch_size=batch_size).run()
-    if not rebuild:
-        return counts
-    return await _rebuild_graph_projection(engine, counts, before_batch)
+    return await _rebuild_graph_projection(
+        engine, counts, before_batch, rebuild_search=rebuild_search,
+    )
 
 
 async def register_with_policy(
     engine: AsyncEngine, *, policy_path: Path, persons: Persons,
-    channel_directory: Path | None, rebuild: bool = True,
+    channel_directory: Path | None, rebuild_search: bool = True,
 ) -> dict[str, TableRegistration]:
     policy = _registration_policy(policy_path, channel_directory)
-    return await register_rows(engine, policy=policy, persons=persons, rebuild=rebuild)
+    return await register_rows(
+        engine, policy=policy, persons=persons, rebuild_search=rebuild_search,
+    )
 
 
 async def _register(
-    path: Path, channel_directory: Path | None, *, rebuild: bool = True,
+    path: Path, channel_directory: Path | None, *, rebuild_search: bool = True,
 ) -> None:
     cfg = config.load(path, require_secrets=False)
     url = cfg.credentials.get(cfg.store.database_url_env)
@@ -122,15 +126,16 @@ async def _register(
             try:
                 scope = RegistrationScope(policy, None, access=managed.services.access)
                 counts = await RegisterStoredRows(SqlStoredRows(engine, scope)).run()
-                if rebuild:
-                    counts = await _rebuild_graph_projection(engine, counts, None)
+                counts = await _rebuild_graph_projection(
+                    engine, counts, None, rebuild_search=rebuild_search,
+                )
             finally:
                 if managed.session is not None:
                     await managed.session.close()
         else:
             counts = await register_with_policy(
                 engine, policy_path=cfg.policy_file, persons=load_persons(cfg.identity_file),
-                channel_directory=channel_directory, rebuild=rebuild,
+                channel_directory=channel_directory, rebuild_search=rebuild_search,
             )
     finally:
         await engine.dispose()
@@ -150,11 +155,13 @@ def main(argv: list[str] | None = None) -> None:
              'Required for every guild in policy.',
     )
     parser.add_argument(
-        "--no-rebuild", action="store_true",
-        help="Skip the final media items, exchanges and search rebuild.",
+        "--no-search-rebuild", action="store_true",
+        help="Skip the final graph search rebuild (still derives media items and exchanges).",
     )
     args = parser.parse_args(argv)
-    asyncio.run(_register(args.config, args.channel_directory, rebuild=not args.no_rebuild))
+    asyncio.run(_register(
+        args.config, args.channel_directory, rebuild_search=not args.no_search_rebuild,
+    ))
 
 
 if __name__ == "__main__":
