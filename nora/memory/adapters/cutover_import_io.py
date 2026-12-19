@@ -1,7 +1,8 @@
 """Bounded-batch SQL staging, registry/table writing, and history renumbering for cutover import.
 
-Uses Postgres temp tables (`ON COMMIT DROP`) and keyset pagination so memory stays bounded
-independently of production's total registry and history size.
+Uses Postgres temp tables (`ON COMMIT DROP`) and keyset pagination, so memory doesn't grow with
+the registry or the history. It grows only with what the report names: the ids of paired social
+copies and of tombstones.
 """
 
 from __future__ import annotations
@@ -197,6 +198,12 @@ async def create_temp_tables(conn: AsyncConnection) -> None:
         await conn.exec_driver_sql(ddl)
 
 
+async def analyze_temp_tables(conn: AsyncConnection, *names: str) -> None:
+    """Collect planner statistics for filled staging tables, which autovacuum never sees."""
+    for name in names:
+        await conn.exec_driver_sql(f'ANALYZE "{name}"')
+
+
 async def stage_metadata(
     conn: AsyncConnection,
     owned: Sequence[tuple[str, str, str, str]],
@@ -330,13 +337,7 @@ async def write_owned_registry(
             ), {"u": last_key[0], "nid": last_key[1], "lim": BATCH_SIZE})).all()
         if not owned_batch:
             break
-        src_regs: dict[tuple[str, str], dict[str, Any]] = {}
-        for chunk in chunks([(r[0], r[1]) for r in owned_batch], 2_000):
-            found = (await source_conn.execute(
-                sa.select(REGISTRY).where(sa.tuple_(REGISTRY.c.unit, REGISTRY.c.id).in_(chunk)),
-            )).mappings().all()
-            for r in found:
-                src_regs[(r["unit"], r["id"])] = dict(r)
+        src_regs = await _registry_rows(source_conn, [(r[0], r[1]) for r in owned_batch])
         to_insert: list[dict[str, Any]] = []
         hist_keys: list[tuple[str, str, str, str]] = []
         for unit, orig_id, new_id, owner_table in owned_batch:
@@ -369,6 +370,51 @@ async def write_owned_registry(
     return inserted, tombstones
 
 
+async def _registry_rows(
+    conn: AsyncConnection, keys: Sequence[tuple[str, str]],
+) -> dict[tuple[str, str], dict[str, Any]]:
+    rows: dict[tuple[str, str], dict[str, Any]] = {}
+    for chunk in chunks(keys, 2_000):
+        found = (await conn.execute(
+            sa.select(REGISTRY).where(sa.tuple_(REGISTRY.c.unit, REGISTRY.c.id).in_(chunk)),
+        )).mappings().all()
+        rows.update({(r["unit"], r["id"]): dict(r) for r in found})
+    return rows
+
+
+async def check_existing_references(
+    source_conn: AsyncConnection, target_conn: AsyncConnection,
+) -> None:
+    """Refuse a reference whose id names another kind or table of row in the target.
+
+    The state may differ: production can have expired or withdrawn what the copy still holds.
+    """
+    last = ("", "")
+    while True:
+        batch = (await target_conn.execute(sa.text(
+            "SELECT DISTINCT r.unit, r.ref_id, t.kind, t.table_name FROM _cutover_refs r "
+            "JOIN registry t ON t.unit = r.unit AND t.id = r.ref_id "
+            "WHERE (r.unit, r.ref_id) > (:u, :i) ORDER BY r.unit, r.ref_id LIMIT :lim"
+        ), {"u": last[0], "i": last[1], "lim": BATCH_SIZE})).all()
+        if not batch:
+            return
+        source_rows = await _registry_rows(source_conn, [(r[0], r[1]) for r in batch])
+        for unit, ref_id, kind, table_name in batch:
+            # A translated id is the target's own; pairing already matched its table.
+            held = source_rows.get((unit, ref_id))
+            if held is None:
+                continue
+            tables = {held["table_name"], table_name} - {None}
+            if held["kind"] != kind or len(tables) > 1:
+                raise GraphImportError(
+                    "target_conflict",
+                    f"target registry holds ({unit}, {ref_id}) as {kind} in {table_name}, "
+                    f"source as {held['kind']} in {held['table_name']}",
+                    details=(f"registry:{unit}:{ref_id}",),
+                )
+        last = (batch[-1][0], batch[-1][1])
+
+
 async def resolve_missing_refs(
     source_conn: AsyncConnection,
     target_conn: AsyncConnection,
@@ -376,70 +422,63 @@ async def resolve_missing_refs(
     tombstones: list[TombstoneRecord],
 ) -> tuple[int, dict[tuple[str, str], dict[str, Any]]]:
     """Resolve references absent from target as tombstones or refuse unresolved references."""
-    missing_refs = (await target_conn.execute(sa.text(
-        "SELECT r.unit, r.ref_id, r.src_table FROM _cutover_refs r "
-        "LEFT JOIN registry t ON t.unit = r.unit AND t.id = r.ref_id "
-        "WHERE t.id IS NULL ORDER BY r.unit, r.ref_id, r.src_table"
-    ))).all()
-    if not missing_refs:
-        return 0, {}
-    unique_keys = sorted({(r[0], r[1]) for r in missing_refs})
-    src_regs: dict[tuple[str, str], dict[str, Any]] = {}
-    for chunk in chunks(unique_keys, 2_000):
-        found = (await source_conn.execute(
-            sa.select(REGISTRY).where(sa.tuple_(REGISTRY.c.unit, REGISTRY.c.id).in_(chunk)),
-        )).mappings().all()
-        for r in found:
-            src_regs[(r["unit"], r["id"])] = dict(r)
+    inserted = 0
     unresolved: list[str] = []
-    evidence_by_table: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    seen_missing: set[tuple[str, str]] = set()
-    for unit, ref_id, src_table in missing_refs:
-        key = (unit, ref_id)
-        src_reg = src_regs.get(key)
-        if src_reg is None:
-            unresolved.append(f"{src_table}:{unit}:{ref_id}")
+    new_tombstones: dict[tuple[str, str], dict[str, Any]] = {}
+    last = ("", "")
+    while True:
+        missing = (await target_conn.execute(sa.text(
+            "SELECT r.unit, r.ref_id, array_agg(r.src_table ORDER BY r.src_table) "
+            "FROM _cutover_refs r LEFT JOIN registry t ON t.unit = r.unit AND t.id = r.ref_id "
+            "WHERE t.id IS NULL AND (r.unit, r.ref_id) > (:u, :i) "
+            "GROUP BY r.unit, r.ref_id ORDER BY r.unit, r.ref_id LIMIT :lim"
+        ), {"u": last[0], "i": last[1], "lim": BATCH_SIZE})).all()
+        if not missing:
+            break
+        last = (missing[-1][0], missing[-1][1])
+        src_regs = await _registry_rows(source_conn, [(r[0], r[1]) for r in missing])
+        evidence_by_table: dict[str, list[tuple[str, str]]] = defaultdict(list)
+        for unit, ref_id, src_tables in missing:
+            src_reg = src_regs.get((unit, ref_id))
+            if src_reg is not None and src_reg["state"] == "tombstoned":
+                continue
+            reg_table = (src_reg["table_name"] or "") if src_reg is not None else ""
+            if TABLE_RULES.get(reg_table) in {"production", "registered_before_import"}:
+                evidence_by_table[reg_table].append((unit, ref_id))
+            else:
+                unresolved.extend(f"{src_table}:{unit}:{ref_id}" for src_table in src_tables)
+        if unresolved:
+            # Nothing more is written; the rest is read only to name every refusal.
             continue
-        if key in seen_missing:
-            continue
-        seen_missing.add(key)
-        if src_reg["state"] == "tombstoned":
-            continue
-        reg_table = src_reg["table_name"] or ""
-        if TABLE_RULES.get(reg_table) in {"production", "registered_before_import"}:
-            evidence_by_table[reg_table].append(key)
-        else:
-            unresolved.append(f"{src_table}:{unit}:{ref_id}")
+        evidence = await _read_missing_evidence(source_conn, evidence_by_table)
+        rows, hist_keys = [], []
+        for unit, ref_id, _ in missing:
+            src_reg = src_regs[(unit, ref_id)]
+            rk = json.dumps({"id": ref_id, "unit": unit}, sort_keys=True, separators=(",", ":"))
+            hist_keys.append(("registry", rk, rk, unit))
+            if src_reg["state"] == "tombstoned":
+                rows.append(src_reg)
+                tombstones.append(TombstoneRecord(
+                    unit, ref_id, src_reg["table_name"] or "", "source_tombstone",
+                ))
+                continue
+            digest, occurred_at = evidence.get((unit, ref_id), (None, None))
+            reg_row, record = make_missing_evidence_tombstone(
+                unit, ref_id, src_reg, digest, occurred_at, import_now,
+            )
+            rows.append(reg_row)
+            new_tombstones[(unit, ref_id)] = reg_row
+            tombstones.append(record)
+        await insert_table_batches(target_conn, REGISTRY, rows)
+        await stage_metadata(target_conn, (), (), hist_keys)
+        inserted += len(rows)
     if unresolved:
         raise GraphImportError(
             "unresolved_reference",
             f"{len(unresolved)} unresolved graph reference(s)",
-            details=tuple(sorted(set(unresolved))),
+            details=tuple(sorted(unresolved)),
         )
-    evidence_details = await _read_missing_evidence(source_conn, evidence_by_table)
-    tomb_inserts: list[dict[str, Any]] = []
-    hist_keys: list[tuple[str, str, str, str]] = []
-    new_tombstones: dict[tuple[str, str], dict[str, Any]] = {}
-    for unit, ref_id in sorted(seen_missing):
-        src_reg = src_regs[(unit, ref_id)]
-        rk = json.dumps({"id": ref_id, "unit": unit}, sort_keys=True, separators=(",", ":"))
-        hist_keys.append(("registry", rk, rk, unit))
-        if src_reg["state"] == "tombstoned":
-            tomb_inserts.append(dict(src_reg))
-            tombstones.append(TombstoneRecord(
-                unit, ref_id, src_reg["table_name"] or "", "source_tombstone",
-            ))
-        else:
-            digest, occurred_at = evidence_details.get((unit, ref_id), (None, None))
-            reg_row, record = make_missing_evidence_tombstone(
-                unit, ref_id, src_reg, digest, occurred_at, import_now,
-            )
-            tomb_inserts.append(reg_row)
-            new_tombstones[(unit, ref_id)] = reg_row
-            tombstones.append(record)
-    await insert_table_batches(target_conn, REGISTRY, tomb_inserts)
-    await stage_metadata(target_conn, (), (), hist_keys)
-    return len(tomb_inserts), new_tombstones
+    return inserted, new_tombstones
 
 
 async def write_imported_tables(
@@ -509,6 +548,7 @@ async def write_imported_tables(
 async def _collect_and_assign_history_ids(
     source_conn: AsyncConnection, target_conn: AsyncConnection,
 ) -> None:
+    await analyze_temp_tables(target_conn, "_cutover_hist_keys")
     last_hk: tuple[str, str] | None = None
     src_hist_stmt = sa.text(
         "SELECT h.id, h.superseded_by, h.table_name, h.row_key::text AS orig_key "
@@ -581,6 +621,7 @@ async def _collect_and_assign_history_ids(
         if len(sids) < BATCH_SIZE:
             break
         last_sid = sids[-1]
+    await analyze_temp_tables(target_conn, "_cutover_hist_ids")
 
 
 async def write_history(

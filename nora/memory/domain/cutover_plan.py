@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -37,13 +37,15 @@ _EXCLUDED_SOCIAL_NATIVE: frozenset[str] = (
 
 
 def canonical_scalar(value: Any) -> Any:
-    """Normalize UUIDs and nested structures for deterministic key comparisons."""
+    """Normalize UUIDs, instants and nested structures for deterministic key comparisons."""
     if isinstance(value, (list, tuple)):
         return tuple(canonical_scalar(v) for v in value)
     if isinstance(value, Mapping):
         return tuple(sorted((str(k), canonical_scalar(v)) for k, v in value.items()))
     if isinstance(value, UUID):
         return str(value)
+    if isinstance(value, datetime):
+        return value.astimezone(UTC).isoformat()
     return value
 
 
@@ -61,40 +63,36 @@ def row_key_json(row: Row, columns: tuple[str, ...]) -> str:
     )
 
 
-def social_pairing_key(table: str, row: Row) -> tuple[Any, ...]:
-    """Build the native-content pairing key for a multi-unit social copy row."""
+def social_pairing_key(table: str, row: Row) -> bytes:
+    """Digest the unit and native content that pair a multi-unit social copy row."""
     if table == "social_item":
-        return (row["unit"], row["network"], row["item_id"])
-    cols = sorted(k for k in row if k not in _EXCLUDED_SOCIAL_NATIVE)
-    return (row["unit"], *(canonical_scalar(row[col]) for col in cols))
+        cols = ["network", "item_id"]
+    else:
+        cols = sorted(k for k in row if k not in _EXCLUDED_SOCIAL_NATIVE)
+    key = (row["unit"], *((col, canonical_scalar(row[col])) for col in cols))
+    return hashlib.sha256(repr(key).encode("utf-8")).digest()
 
 
 def pair_social_candidates(
     table: str,
-    source_rows: Sequence[Row],
-    target_rows: Sequence[Row],
+    source_keys: Mapping[tuple[str, str], bytes],
+    target_keys: Mapping[tuple[str, str], bytes],
 ) -> dict[tuple[str, str], str]:
-    """Pair unmatched source social rows against candidate target rows; refuse ambiguity."""
+    """Pair unmatched source social rows with target rows by `(unit, graph_id)` -> pairing key."""
     translations: dict[tuple[str, str], str] = {}
     ambiguous: list[str] = []
-    src_by_key: dict[tuple[Any, ...], list[Row]] = defaultdict(list)
-    tgt_by_key: dict[tuple[Any, ...], list[Row]] = defaultdict(list)
-    for row in source_rows:
-        src_by_key[social_pairing_key(table, row)].append(row)
-    for row in target_rows:
-        tgt_by_key[social_pairing_key(table, row)].append(row)
-    for row in source_rows:
-        key = social_pairing_key(table, row)
-        src_group = src_by_key[key]
-        tgt_group = tgt_by_key.get(key, [])
-        if not tgt_group:
+    source_counts = Counter(source_keys.values())
+    targets: dict[bytes, list[str]] = defaultdict(list)
+    for (_, graph_id), key in target_keys.items():
+        targets[key].append(graph_id)
+    for (unit, graph_id), key in source_keys.items():
+        found = targets.get(key)
+        if not found:
             continue
-        if len(src_group) != 1 or len(tgt_group) != 1:
-            ambiguous.append(f"{table}:{row['unit']}:{row['graph_id']}")
-            continue
-        tgt_gid = tgt_group[0]["graph_id"]
-        if tgt_gid != row["graph_id"]:
-            translations[(row["unit"], row["graph_id"])] = tgt_gid
+        if source_counts[key] != 1 or len(found) != 1:
+            ambiguous.append(f"{table}:{unit}:{graph_id}")
+        elif found[0] != graph_id:
+            translations[(unit, graph_id)] = found[0]
     if ambiguous:
         raise GraphImportError(
             "ambiguous_social_pair",

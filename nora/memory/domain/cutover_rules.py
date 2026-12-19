@@ -197,6 +197,7 @@ SHARED_NON_ID_PLANES: frozenset[str] = frozenset({
 
 RefForm = Literal[
     "scalar",
+    "mirrored_scalar",
     "conditional_scalar",
     "array",
     "jsonb_keys",
@@ -249,6 +250,11 @@ GRAPH_ID_REFERENCES: tuple[GraphIdReference, ...] = (
     GraphIdReference("watch_result", "watch_edge", "scalar"),
     GraphIdReference("graph_stimulus", "graph_id", "scalar"),
     GraphIdReference("graph_stimulus", "revision_id", "scalar"),
+    # The condition matcher keys an occurrence by its witness; the clock keys one by its time.
+    GraphIdReference("graph_stimulus", "occurrence", "conditional_scalar",
+                     condition_column="source", condition_value="condition_matcher"),
+    # A claim repeats its stimulus's key, so it is translated with it and checked there.
+    GraphIdReference("graph_stimulus_claim", "occurrence", "mirrored_scalar"),
     GraphIdReference("graph_stimulus_claim", "graph_id", "scalar"),
     GraphIdReference("nora_act", "authority_intention", "scalar"),
     GraphIdReference("nora_pass_output", "authority_intention", "scalar"),
@@ -448,7 +454,7 @@ def translate_row_references(
         value = translated.get(spec.column)
         if value is None:
             continue
-        if spec.form == "scalar":
+        if spec.form in {"scalar", "mirrored_scalar"}:
             if isinstance(value, str) and value in id_map and id_map[value] != value:
                 translated[spec.column] = id_map[value]
                 changes += 1

@@ -34,6 +34,8 @@ from nora.infra.sql.schema import METADATA
 from nora.memory.adapters.cutover_import_io import (
     PK_BATCH_SIZE,
     advance_sequences,
+    analyze_temp_tables,
+    check_existing_references,
     chunks,
     collect_row_stage,
     create_temp_tables,
@@ -54,6 +56,7 @@ from nora.memory.domain.cutover_plan import (
     check_derived_entity_match,
     classify_unworked_stimuli,
     pair_social_candidates,
+    social_pairing_key,
 )
 from nora.memory.domain.cutover_rules import (
     AUDIT_IF_NAMED_TABLES,
@@ -227,8 +230,10 @@ async def _pair_social_copies(
     for table_name in SOCIAL_TRANSLATION_TABLES:
         table = METADATA.tables[table_name]
         lookup_cols = _SOCIAL_LOOKUP_COLS[table_name]
-        unmatched_src: list[dict[str, Any]] = []
-        lookup_keys: set[tuple[Any, ...]] = set()
+        key_cols = [table.c[col] for col in lookup_cols]
+        step = max(1, 5_000 // len(key_cols))
+        source_keys: dict[tuple[str, str], bytes] = {}
+        target_keys: dict[tuple[str, str], bytes] = {}
         async for batch in keyset_batches(
             source_conn, table,
             where=sa.and_(table.c.unit.is_not(None), table.c.graph_id.is_not(None)),
@@ -241,25 +246,25 @@ async def _pair_social_copies(
                     .where(sa.tuple_(table.c.unit, table.c.graph_id).in_(chunk)),
                 )).all()
                 present.update((h[0], h[1]) for h in hits)
+            lookup_keys: set[tuple[Any, ...]] = set()
             for row in batch:
-                if (row["unit"], row["graph_id"]) not in present:
-                    unmatched_src.append(row)
+                uid = (row["unit"], row["graph_id"])
+                if uid not in present:
+                    source_keys[uid] = social_pairing_key(table_name, row)
                     lookup_keys.add(tuple(row[col] for col in lookup_cols))
-        if not unmatched_src:
-            continue
-        target_candidates: list[dict[str, Any]] = []
-        key_cols = [table.c[col] for col in lookup_cols]
-        step = max(1, 5_000 // len(key_cols))
-        for chunk in chunks(sorted(lookup_keys), step):
-            found = (await target_conn.execute(
-                sa.select(table).where(
-                    table.c.unit.is_not(None),
-                    table.c.graph_id.is_not(None),
-                    sa.tuple_(*key_cols).in_(chunk),
-                ),
-            )).mappings().all()
-            target_candidates.extend(dict(r) for r in found)
-        translations.update(pair_social_candidates(table_name, unmatched_src, target_candidates))
+            for chunk in chunks(sorted(lookup_keys), step):
+                found = (await target_conn.execute(
+                    sa.select(table).where(
+                        table.c.unit.is_not(None),
+                        table.c.graph_id.is_not(None),
+                        sa.tuple_(*key_cols).in_(chunk),
+                    ),
+                )).mappings().all()
+                for r in found:
+                    target_keys[(r["unit"], r["graph_id"])] = social_pairing_key(
+                        table_name, dict(r),
+                    )
+        translations.update(pair_social_candidates(table_name, source_keys, target_keys))
 
     if translations:
         e = EDGE.c
@@ -505,15 +510,14 @@ async def _count_production_and_skipped(
             source_conn, table, columns=pk_cols, batch_size=PK_BATCH_SIZE,
         ):
             if table.name == "presence_places":
-                for row in batch:
-                    matched = await target_conn.scalar(
-                        sa.select(sa.func.count()).select_from(table).where(
-                            table.c.circle_id == row["circle_id"],
-                            table.c.place_id == row["place_id"],
-                            table.c.unit.is_not_distinct_from(row["unit"]),
-                        ),
-                    )
-                    source_only += 0 if matched else 1
+                held: set[tuple[Any, ...]] = set()
+                for chunk in chunks(sorted({row["circle_id"] for row in batch}), 5_000):
+                    held.update(tuple(r) for r in (await target_conn.execute(
+                        sa.select(*pk_cols).where(table.c.circle_id.in_(chunk)),
+                    )).all())
+                source_only += sum(
+                    tuple(row[col] for col in pk_names) not in held for row in batch
+                )
                 continue
             keys = [tuple(row[col] for col in pk_names) for row in batch]
             step = max(1, 5_000 // len(pk_cols))
@@ -587,10 +591,12 @@ async def import_graph(
             translated_total += await _scan_derived_tables(
                 source_conn, target_conn, by_unit, counts,
             )
+            await analyze_temp_tables(target_conn, "_cutover_refs", "_cutover_owned_reg")
             selected_audit_pks, audit_delta = await _select_named_audit_rows(
                 source_conn, target_conn, counts, by_unit,
             )
             translated_total += audit_delta
+            await check_existing_references(source_conn, target_conn)
 
             await target_conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
             reg_inserted, tombstones = await write_owned_registry(source_conn, target_conn)

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -36,12 +38,14 @@ from nora.infra.sql.cognitive_graph_schema import (
     WATCH_RESULT,
 )
 from nora.infra.sql.cognitive_graph_store import pointer_id
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
 from nora.infra.sql.room_roster import ROOM_ROSTER
 from nora.infra.sql.schema import (
     COMPUTER_EVENTS,
     MESSAGES,
+    METADATA,
     SOCIAL_ITEM,
     SOCIAL_ITEM_COUNT,
     SOCIAL_ITEM_STATE,
@@ -49,6 +53,7 @@ from nora.infra.sql.schema import (
     TOOL_CALL_LOG,
 )
 from nora.memory.domain.cutover_rules import item_about_edge_id
+from tests.conftest import _pg_database
 
 UNIT_A = "generated-unit-alpha"
 UNIT_B = "generated-unit-beta"
@@ -637,3 +642,39 @@ async def seed_cutover_databases(
         exchange_gid=acts["exchange_gid"],
         watch_edge_id=watch_edge_id,
     )
+
+
+@pytest.fixture
+async def cutover_dbs(
+    pg_admin, pg_template,
+) -> AsyncIterator[tuple[AsyncEngine, AsyncEngine, CutoverIds]]:
+    with (
+        _pg_database(pg_admin, pg_template) as source_url,
+        _pg_database(pg_admin, pg_template) as target_url,
+    ):
+        source = create_sql_engine(source_url)
+        target = create_sql_engine(target_url)
+        try:
+            ids = await seed_cutover_databases(source, target)
+            yield source, target, ids
+        finally:
+            await source.dispose()
+            await target.dispose()
+
+
+async def table_digest(engine: AsyncEngine, tables: tuple[str, ...]) -> dict[str, tuple[int, str]]:
+    out: dict[str, tuple[int, str]] = {}
+    async with engine.connect() as conn:
+        for name in tables:
+            table = METADATA.tables[name]
+            rows = (await conn.execute(sa.select(table))).mappings().all()
+            out[name] = (len(rows), repr(sorted(repr(sorted(r.items())) for r in rows)))
+    return out
+
+
+async def target_snapshot(engine: AsyncEngine) -> dict[str, tuple[int, str]]:
+    return await table_digest(engine, (
+        "registry", "entity", "claim", "intention", "edge", "row_history",
+        "messages", "social_item", "social_item_count", "social_item_state", "social_poll",
+        "tool_call_log", "computer_events", "graph_stimulus", "graph_replay_receipt",
+    ))

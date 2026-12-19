@@ -80,32 +80,32 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "unruled partial wakes before cutover import; returns pass keys only.",
     ),
     Site(_IMPORT, "_count_production_and_skipped", "49c2e0ab5e01b1525cf9"): (
-        "57eeae0a5b22c21afc2a",
+        "4e5d9982d46256ca38c6",
         "Checks whether a production table has any row in the finished copy before streaming "
         "primary-key counts; returns a single 1/None probe.",
     ),
     Site(_IMPORT, "_count_production_and_skipped", "82d839978fd58c3217b5"): (
-        "57eeae0a5b22c21afc2a",
-        "Counts matching presence_places keys on target during offline cutover import; "
-        "returns one integer count per key.",
-    ),
-    Site(_IMPORT, "_count_production_and_skipped", "d6f31164b89542629311"): (
-        "57eeae0a5b22c21afc2a",
+        "4e5d9982d46256ca38c6",
         "Counts matching primary-key batches on target for production tables during offline "
         "cutover import; returns one integer count per batch.",
     ),
+    Site(_IMPORT, "_count_production_and_skipped", "f673ed256c119a0d995a"): (
+        "4e5d9982d46256ca38c6",
+        "Reads the circle, place and unit keys target holds for a batch of circles during "
+        "offline cutover import; returns keys only.",
+    ),
     Site(_IMPORT, "_pair_social_copies", "65ddec7be417dd05bc12"): (
-        "1dd6b532946f8e8f4d61",
+        "d64e6063918ffd00d1c4",
         "Probes target social tables by (unit, graph_id) batches to skip identical copies "
         "without loading rows; returns keys only.",
     ),
     Site(_IMPORT, "_pair_social_copies", "a0bd29a8548ac790e879"): (
-        "1dd6b532946f8e8f4d61",
-        "Fetches only target social candidate rows matching unmatched source natural keys to "
-        "pair random multi-unit social copy ids; offline cutover only.",
+        "d64e6063918ffd00d1c4",
+        "Fetches only target social rows that match unmatched source natural keys and keeps a "
+        "digest of each to pair random multi-unit social copy ids; offline cutover only.",
     ),
     Site(_IMPORT, "_pair_social_copies", "ba20841578455e472e9d"): (
-        "1dd6b532946f8e8f4d61",
+        "d64e6063918ffd00d1c4",
         "Reads source item-about edges only for translated social source ids to recompute "
         "their edge ids; returns edge keys only.",
     ),
@@ -141,8 +141,8 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
     ),
     Site(_IMPORT, "_select_named_audit_rows", "1d29838721bff967366d"): (
         "21c1899c877a55c4f4ff",
-        "Probes target audit tables by matched primary keys to detect conflicts; returns "
-        "id, unit and graph_id only.",
+        "Probes target audit tables by matched primary keys to detect conflicts; returns id, "
+        "unit and graph_id only.",
     ),
     Site(_IMPORT, "_select_named_audit_rows", "3b96b942006523c5ce96"): (
         "21c1899c877a55c4f4ff",
@@ -155,22 +155,22 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "audit keys; returns (unit, ref_id) pairs only.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "0ace22877352b7b91792"): (
-        "2494cf3bceee978e7fda",
+        "717ad983ced4a05b1f51",
         "Reads source row_history id and superseded_by only for staged row keys via "
         "idx_row_history_key; returns history keys only, no image payloads.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "22eba2ef0d831e075226"): (
-        "2494cf3bceee978e7fda",
+        "717ad983ced4a05b1f51",
         "Inserts collected source history ids into the transaction-local temp table on "
         "target; offline cutover bookkeeping only.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "508a1e73ae12d0c4a1cc"): (
-        "2494cf3bceee978e7fda",
-        "Updates target sequence ids in the transaction-local history id temp table; "
-        "offline cutover bookkeeping only.",
+        "717ad983ced4a05b1f51",
+        "Updates target sequence ids in the transaction-local history id temp table; offline "
+        "cutover bookkeeping only.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "6a9a9c0b3af612485a0a"): (
-        "2494cf3bceee978e7fda",
+        "717ad983ced4a05b1f51",
         "Streams staged history keys from the transaction-local temp table in bounded "
         "batches; returns table_name and orig_key only.",
     ),
@@ -179,10 +179,25 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Reads only source evidence rows absent from target to compute tombstone content "
         "digests and occurred_at; offline cutover only.",
     ),
+    Site(_IMPORT_IO, "_registry_rows", "f25df34d6cc309ecb8ae"): (
+        "8b1ac61e084ae738be31",
+        "Reads source registry metadata only for a batch of staged keys, to copy an owned "
+        "entry, write a tombstone or compare a reference; offline cutover only.",
+    ),
     Site(_IMPORT_IO, "advance_sequences", "a6375437db434308b45b"): (
         "3b02d36291abd08ce608",
         "Reads the maximum integer id of each imported sequence table inside the cutover "
         "import transaction to advance its Postgres sequence; returns one integer per table.",
+    ),
+    Site(_IMPORT_IO, "analyze_temp_tables", "58b3353efb8c068c2ea9"): (
+        "0d35a156c1da989e0acd",
+        "Collects planner statistics for the transaction-local staging tables; returns "
+        "nothing.",
+    ),
+    Site(_IMPORT_IO, "check_existing_references", "32fb1ca2743cc5c3fa14"): (
+        "4b8599611b2599d30d94",
+        "Joins staged references against target registry to refuse an id that names another "
+        "kind or table of row; returns registry keys, kind and table only.",
     ),
     Site(_IMPORT_IO, "create_temp_tables", "a8e5d6e0237239eae070"): (
         "2be4ae1970e82c9e2f02",
@@ -201,18 +216,13 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
     ),
     Site(_IMPORT_IO, "read_row_count", "ccb11d2f83b3fb1ad9ac"): (
         "fc739f22b054c1250644",
-        "Counts rows per table (or filtered rebuilt edges) during offline cutover import "
-        "for the per-rule report; returns one integer.",
+        "Counts rows per table (or filtered rebuilt edges) during offline cutover import for "
+        "the per-rule report; returns one integer.",
     ),
-    Site(_IMPORT_IO, "resolve_missing_refs", "46cc66bb64fa3b767838"): (
-        "ade4c72fcfc1097c2560",
-        "Anti-joins staged target temp refs against target registry to find only references "
-        "absent from target; returns (unit, ref_id, src_table) only.",
-    ),
-    Site(_IMPORT_IO, "resolve_missing_refs", "f25df34d6cc309ecb8ae"): (
-        "ade4c72fcfc1097c2560",
-        "Reads source registry metadata only for references absent from target to write "
-        "tombstones or refuse unresolved references; offline cutover only.",
+    Site(_IMPORT_IO, "resolve_missing_refs", "344dd47855e7e29f23ee"): (
+        "b3a9dfb57e42f1a62b45",
+        "Anti-joins staged references against target registry in bounded batches to find "
+        "those absent from target; returns unit, ref_id and the staging tables only.",
     ),
     Site(_IMPORT_IO, "stage_metadata", "1f9ab30fa1129744df59"): (
         "eacf302c25eaa5c76edd",
@@ -242,14 +252,9 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "to insert into target; offline cutover only.",
     ),
     Site(_IMPORT_IO, "write_owned_registry", "ad2e1ffdea8b30912fff"): (
-        "d65c113ef59f04eeeb15",
+        "900f5f502639a7add6d7",
         "Joins staged owned registry keys against target registry to refuse target_conflict "
         "before inserting; returns at most one conflicting key.",
-    ),
-    Site(_IMPORT_IO, "write_owned_registry", "f25df34d6cc309ecb8ae"): (
-        "d65c113ef59f04eeeb15",
-        "Reads source registry rows only for staged owned keys in bounded batches to insert "
-        "into target registry; offline cutover only.",
     ),
 }
 _OBSERVATIONS = "nora.infra.sql.observations"

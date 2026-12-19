@@ -1,8 +1,9 @@
 """Two-database Postgres tests for cutover graph import and every planted-fault refusal."""
 
+# ruff: noqa: F811 - pytest resolves the imported two-database fixture.
+
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -56,44 +57,10 @@ from tests.infra.cutover_import_fixtures import (
     UNIT_A,
     UNIT_B,
     CutoverIds,
-    seed_cutover_databases,
+    cutover_dbs,  # noqa: F401 — fixture
+    table_digest,
+    target_snapshot,
 )
-
-
-@pytest.fixture
-async def cutover_dbs(
-    pg_admin, pg_template,
-) -> AsyncIterator[tuple[AsyncEngine, AsyncEngine, CutoverIds]]:
-    with (
-        _pg_database(pg_admin, pg_template) as source_url,
-        _pg_database(pg_admin, pg_template) as target_url,
-    ):
-        source = create_sql_engine(source_url)
-        target = create_sql_engine(target_url)
-        try:
-            ids = await seed_cutover_databases(source, target)
-            yield source, target, ids
-        finally:
-            await source.dispose()
-            await target.dispose()
-
-
-async def _table_digest(engine: AsyncEngine, tables: tuple[str, ...]) -> dict[str, tuple[int, str]]:
-    out: dict[str, tuple[int, str]] = {}
-    async with engine.connect() as conn:
-        for name in tables:
-            table = METADATA.tables[name]
-            rows = (await conn.execute(sa.select(table))).mappings().all()
-            out[name] = (len(rows), repr(sorted(repr(sorted(r.items())) for r in rows)))
-    return out
-
-
-async def _target_snapshot(engine: AsyncEngine) -> dict[str, tuple[int, str]]:
-    return await _table_digest(engine, (
-        "registry", "entity", "claim", "intention", "edge", "row_history",
-        "messages", "social_item", "social_item_count", "social_item_state", "social_poll",
-        "tool_call_log", "computer_events", "graph_stimulus", "graph_replay_receipt",
-    ))
 
 
 async def _assert_social_translations(
@@ -209,8 +176,8 @@ async def test_import_graph_full_roundtrip_satisfies_every_rule_and_preserves_pr
     prod_tables = (
         "messages", "social_item", "social_item_count", "social_item_state", "social_poll",
     )
-    source_before = await _table_digest(source, (*prod_tables, "claim", "edge", "row_history"))
-    target_prod_before = await _table_digest(target, prod_tables)
+    source_before = await table_digest(source, (*prod_tables, "claim", "edge", "row_history"))
+    target_prod_before = await table_digest(target, prod_tables)
     async with target.connect() as conn:
         target_max_history_before = int(
             await conn.scalar(sa.select(sa.func.max(ROW_HISTORY.c.id))) or 0
@@ -221,10 +188,10 @@ async def test_import_graph_full_roundtrip_satisfies_every_rule_and_preserves_pr
 
     report = await import_graph(source, target, now=T_IMPORT)
 
-    assert await _table_digest(source, (*prod_tables, "claim", "edge", "row_history")) == (
+    assert await table_digest(source, (*prod_tables, "claim", "edge", "row_history")) == (
         source_before
     )
-    assert await _table_digest(target, prod_tables) == target_prod_before
+    assert await table_digest(target, prod_tables) == target_prod_before
 
     async with target.connect() as conn:
         for name in COPY_TABLES:
@@ -286,7 +253,7 @@ async def test_import_graph_full_roundtrip_satisfies_every_rule_and_preserves_pr
 @pytest.mark.parametrize("side", ["source", "target"])
 async def test_import_graph_refuses_database_not_at_head(cutover_dbs, side: str) -> None:
     source, target, _ = cutover_dbs
-    before = await _target_snapshot(target)
+    before = await target_snapshot(target)
     broken = source if side == "source" else target
     async with broken.begin() as conn:
         await conn.execute(sa.text(
@@ -295,12 +262,12 @@ async def test_import_graph_refuses_database_not_at_head(cutover_dbs, side: str)
     with pytest.raises(GraphImportError) as exc_info:
         await import_graph(source, target, now=T_IMPORT)
     assert exc_info.value.code == f"{side}_not_at_head"
-    assert await _target_snapshot(target) == before
+    assert await target_snapshot(target) == before
 
 
 async def test_import_graph_refuses_wake_in_flight(cutover_dbs) -> None:
     source, target, ids = cutover_dbs
-    before = await _target_snapshot(target)
+    before = await target_snapshot(target)
     async with source.begin() as conn:
         await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
             GRAPH_STIMULUS_CLAIM.c.unit == UNIT_A,
@@ -309,13 +276,13 @@ async def test_import_graph_refuses_wake_in_flight(cutover_dbs) -> None:
     with pytest.raises(GraphImportError) as exc_info:
         await import_graph(source, target, now=T_IMPORT)
     assert exc_info.value.code == "wake_in_flight"
-    assert await _target_snapshot(target) == before
+    assert await target_snapshot(target) == before
 
 
 @pytest.mark.parametrize("mode", ["unruled_table_row", "parked_pass_without_table"])
 async def test_import_graph_refuses_partial_wake_without_ruling(cutover_dbs, mode: str) -> None:
     source, target, ids = cutover_dbs
-    before = await _target_snapshot(target)
+    before = await target_snapshot(target)
     async with source.begin() as conn:
         if mode == "unruled_table_row":
             await conn.execute(sa.text(
@@ -332,13 +299,13 @@ async def test_import_graph_refuses_partial_wake_without_ruling(cutover_dbs, mod
     with pytest.raises(GraphImportError) as exc_info:
         await import_graph(source, target, now=T_IMPORT)
     assert exc_info.value.code == "unruled_partial_wake"
-    assert await _target_snapshot(target) == before
+    assert await target_snapshot(target) == before
 
 
 @pytest.mark.parametrize("side", ["source", "target"])
 async def test_import_graph_refuses_unknown_table(cutover_dbs, side: str) -> None:
     source, target, _ = cutover_dbs
-    before = await _target_snapshot(target)
+    before = await target_snapshot(target)
     broken = source if side == "source" else target
     async with broken.begin() as conn:
         await conn.execute(sa.text("CREATE TABLE public.generated_unlisted_table (id int)"))
@@ -346,7 +313,7 @@ async def test_import_graph_refuses_unknown_table(cutover_dbs, side: str) -> Non
         await import_graph(source, target, now=T_IMPORT)
     assert exc_info.value.code == "unknown_table"
     assert exc_info.value.details == ("generated_unlisted_table",)
-    assert await _target_snapshot(target) == before
+    assert await target_snapshot(target) == before
 
 
 @pytest.mark.parametrize("fault", [
@@ -359,7 +326,7 @@ async def test_import_graph_refuses_unknown_table(cutover_dbs, side: str) -> Non
 ])
 async def test_import_graph_refuses_unresolved_reference(cutover_dbs, fault: str) -> None:
     source, target, ids = cutover_dbs
-    before = await _target_snapshot(target)
+    before = await target_snapshot(target)
     bogus = "claim:" + "f" * 32
     async with source.begin() as conn:
         await conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
@@ -408,7 +375,7 @@ async def test_import_graph_refuses_unresolved_reference(cutover_dbs, fault: str
         await import_graph(source, target, now=T_IMPORT)
     assert exc_info.value.code == "unresolved_reference"
     assert any(bogus in item for item in exc_info.value.details)
-    assert await _target_snapshot(target) == before
+    assert await target_snapshot(target) == before
 
 
 async def test_import_graph_refuses_ambiguous_social_pair(cutover_dbs) -> None:
@@ -427,11 +394,11 @@ async def test_import_graph_refuses_ambiguous_social_pair(cutover_dbs) -> None:
             writer="SqlSocialStreamStore", identities=[], lineage={}, occurred_at=T1,
             asserted_at=T1,
         ))
-    before = await _target_snapshot(target)
+    before = await target_snapshot(target)
     with pytest.raises(GraphImportError) as exc_info:
         await import_graph(source, target, now=T_IMPORT)
     assert exc_info.value.code == "ambiguous_social_pair"
-    assert await _target_snapshot(target) == before
+    assert await target_snapshot(target) == before
 
 
 @pytest.mark.parametrize("kind", ["pointer", "about_edge"])
@@ -439,7 +406,7 @@ async def test_import_graph_refuses_derived_pointer_or_about_edge_conflict(
     cutover_dbs, kind: str,
 ) -> None:
     source, target, ids = cutover_dbs
-    before = await _target_snapshot(target)
+    before = await target_snapshot(target)
     async with source.begin() as conn:
         if kind == "pointer":
             await conn.execute(sa.update(ENTITY).where(
@@ -452,14 +419,14 @@ async def test_import_graph_refuses_derived_pointer_or_about_edge_conflict(
     with pytest.raises(GraphImportError) as exc_info:
         await import_graph(source, target, now=T_IMPORT)
     assert exc_info.value.code == "derived_conflict"
-    assert await _target_snapshot(target) == before
+    assert await target_snapshot(target) == before
 
 
 async def test_import_graph_rolls_back_atomically_on_failure_and_repeats_cleanly(
     cutover_dbs,
 ) -> None:
     source, target, _ = cutover_dbs
-    before = await _target_snapshot(target)
+    before = await target_snapshot(target)
     async with target.begin() as conn:
         await conn.execute(sa.text("""
             CREATE FUNCTION generated_fail_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -475,7 +442,7 @@ async def test_import_graph_rolls_back_atomically_on_failure_and_repeats_cleanly
 
     with pytest.raises(sa.exc.DBAPIError, match="planted mid-import failure"):
         await import_graph(source, target, now=T_IMPORT)
-    assert await _target_snapshot(target) == before
+    assert await target_snapshot(target) == before
 
     async with target.begin() as conn:
         await conn.execute(sa.text(
@@ -514,7 +481,7 @@ async def test_import_graph_refuses_unworked_stimuli_with_counts_and_no_content(
 ) -> None:
     source, target, ids = cutover_dbs
     await _plant_unworked_stimuli(source, ids)
-    before = await _target_snapshot(target)
+    before = await target_snapshot(target)
 
     with pytest.raises(GraphImportError) as exc_info:
         await import_graph(source, target, now=T_IMPORT)
@@ -529,7 +496,7 @@ async def test_import_graph_refuses_unworked_stimuli_with_counts_and_no_content(
     assert "Expired in production" not in rendered
     assert ids.msg_shared not in rendered
     assert ids.msg_expired not in rendered
-    assert await _target_snapshot(target) == before
+    assert await target_snapshot(target) == before
 
 
 async def test_import_graph_accepts_explicit_ruling_for_unworked_stimuli(cutover_dbs) -> None:
@@ -560,13 +527,13 @@ async def test_import_graph_refuses_unworked_stimuli_ruling_with_wrong_count(
     source, target, ids = cutover_dbs
     if plant:
         await _plant_unworked_stimuli(source, ids)
-    before = await _target_snapshot(target)
+    before = await target_snapshot(target)
 
     with pytest.raises(GraphImportError) as exc_info:
         await import_graph(source, target, now=T_IMPORT, accepted_unworked=ruling)
 
     assert exc_info.value.code == "unworked_stimuli"
-    assert await _target_snapshot(target) == before
+    assert await target_snapshot(target) == before
 
 
 async def test_import_graph_unworked_stimuli_reports_revoked_and_suppressed_separately(
@@ -592,13 +559,13 @@ async def test_import_graph_unworked_stimuli_reports_revoked_and_suppressed_sepa
              "revision_id": None, "dependents": []},
         ])
     emission = EmissionPolicy({"presence_event": {"stay_began": "record_only"}})
-    before = await _target_snapshot(target)
+    before = await target_snapshot(target)
 
     with pytest.raises(GraphImportError) as exc_info:
         await import_graph(source, target, now=T_IMPORT, emission=emission)
     assert exc_info.value.code == "unworked_stimuli"
     assert f"{UNIT_A}:2026-06=3(actionable=1,revoked=1,suppressed=1)" in exc_info.value.details
-    assert await _target_snapshot(target) == before
+    assert await target_snapshot(target) == before
 
     report = await import_graph(
         source, target, now=T_IMPORT, accepted_unworked={UNIT_A: 3}, emission=emission,
