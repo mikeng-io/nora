@@ -13,6 +13,7 @@ from nora.access import IdentityAccess
 from nora.agent.egress import mask_coordinates
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room, RoomView
+from nora.domain.activity import clean_title
 from nora.domain.blocks import ContextBlock, render_elements, render_group
 from nora.domain.composed import compose_body
 from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
@@ -204,7 +205,7 @@ class WakeRoomFloor:
                 for a in row["activities"]:
                     if a["kind"] == "custom":
                         continue
-                    title = mask_coordinates(" ".join(str(a.get("title") or "").split()))
+                    title = mask_coordinates(clean_title(str(a.get("title") or "")))
                     if title and not self._screen(title):
                         parts.append(f"{a['kind']} {title}")
                 state = f"{row['availability']} {', '.join(parts)}".rstrip()

@@ -21,7 +21,7 @@ from nora.domain.lineage import (
     social_subjects,
     split_room,
 )
-from nora.domain.managed import MembershipState, room_scope_id
+from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
 
@@ -61,26 +61,36 @@ class RetrievalAccess:
         return rooms, keys, frozenset(ref for ref, key in keys.items() if key in direct)
 
     async def _unit_play_audience(
-        self, unit: str, rooms: Iterable[RoomFacts], dm_rooms: frozenset[str],
-        target: RenderRoom,
+        self, rooms: Iterable[RoomFacts], dm_rooms: frozenset[str], target: RenderRoom,
     ) -> frozenset[str]:
         shared = tuple(r for r in rooms if room_key(r.platform, r.primary_id) not in dm_rooms)
         if self.access.is_file_backend:
-            people = {target.canonical(p) for r in shared for p in (r.persons or ())}
-        else:
-            await self.access.refresh_aliases()
-            scopes = (
-                Scope(ScopeKind.UNIT, unit),
-                *(Scope(ScopeKind.ROOM, room_scope_id(r.platform, r.primary_id)) for r in shared),
-            )
             people = {
-                target.canonical(member.person_id)
-                for scope in scopes
-                for member in await self.access.members_of(scope)
-                if member.state is MembershipState.MEMBER
+                person
+                for r in shared
+                if r.persons is not None
+                for members in ({target.canonical(p) for p in r.persons},)
+                if len(members) > 1
+                for person in members
             }
+            return frozenset(
+                people | {alias for p in people for alias in self.access.former_ids_for(p)}
+            )
+        if not shared:
+            return frozenset()
+        scopes = tuple(
+            Scope(ScopeKind.ROOM, room_scope_id(r.platform, r.primary_id)) for r in shared
+        )
+        snapshot = await self.access.lineage_snapshot(scopes)
+        people = {
+            person
+            for members in snapshot.members.values()
+            if members is not None and len(members) > 1
+            for person in members
+        }
         return frozenset(
-            people | {alias for p in people for alias in self.access.former_ids_for(p)}
+            people
+            | {former for former, canonical in snapshot.aliases.items() if canonical in people}
         )
 
     async def authority(
@@ -95,7 +105,7 @@ class RetrievalAccess:
                 # This view has no human audience.
                 facts = RoomFacts("", frozenset(), unit, frozenset())
                 target = RenderRoom(facts, rooms=rooms, mode="on")
-                play_audience = await self._unit_play_audience(unit, rooms, dm_rooms, target)
+                play_audience = await self._unit_play_audience(rooms, dm_rooms, target)
                 scope = RetrievalScope(
                     unit, "", False, frozenset(), frozenset(), as_of, keys,
                     search_rooms=frozenset(keys) - dm_rooms, search_dm_rooms=dm_rooms,

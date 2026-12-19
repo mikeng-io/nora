@@ -29,8 +29,8 @@ MILESTONES_PER_HOUR = 8
 MAX_TITLE_CHARS = 120
 
 
-def _clean_title(text: str) -> str:
-    cleaned = "".join(" " if ord(ch) < 32 or ord(ch) == 127 else ch for ch in text)
+def clean_title(text: str) -> str:
+    cleaned = "".join(ch if ch.isprintable() else " " for ch in text)
     return " ".join(cleaned.split())[:MAX_TITLE_CHARS].rstrip()
 
 
@@ -42,7 +42,7 @@ class Activity:
     key: str = ""
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "title", _clean_title(self.title))
+        object.__setattr__(self, "title", clean_title(self.title))
 
     @property
     def canonical(self) -> str:
@@ -60,7 +60,7 @@ class Milestone:
     title: str
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "title", _clean_title(self.title))
+        object.__setattr__(self, "title", clean_title(self.title))
 
 
 @dataclass(frozen=True, slots=True)
