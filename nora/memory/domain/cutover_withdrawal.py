@@ -1,7 +1,9 @@
 """Decide what a withdrawal in production does to the imported graph, without any SQL.
 
 Evidence has one standing. A claim or an intention is withdrawn when it cites withdrawn evidence and
-nothing readable is left, or cites nothing and rests only on withdrawn claims.
+nothing readable is left, or cites nothing and rests only on what was withdrawn: claims, intentions
+and, for an intention, aggregates. A topic is withdrawn when nothing it cites and nothing written
+about it is readable any more.
 """
 
 from __future__ import annotations
@@ -16,13 +18,14 @@ from nora.memory.domain.cutover_rules import GraphImportError
 
 #: `expired` evidence left by retention, and `replaced` evidence has another id now.
 Standing = Literal["readable", "withdrawn", "expired", "replaced"]
-ListKind = Literal["lost_row", "dispute", "revision", "intention", "person", "room"]
+ListKind = Literal["lost_row", "dispute", "revision", "intention", "topic", "person", "room"]
 Verdict = Literal["expired", "withdrawn", "keep"]
 
 _VERDICTS: Mapping[ListKind, frozenset[Verdict]] = MappingProxyType({
     "lost_row": frozenset({"expired", "withdrawn"}),
     "revision": frozenset({"keep", "withdrawn"}),
     "intention": frozenset({"keep", "withdrawn"}),
+    "topic": frozenset({"keep", "withdrawn"}),
     "person": frozenset({"keep", "withdrawn"}),
     "room": frozenset({"keep", "withdrawn"}),
 })
@@ -59,7 +62,10 @@ class Rulings:
 
 @dataclass(frozen=True, slots=True)
 class GraphNode:
-    """A claim or an intention, with what it cites and the claims it rests on."""
+    """A claim or an intention, with what it cites and the rows it rests on or draws on.
+
+    For a topic, what it cites and what is about it both count as what it rests on.
+    """
 
     id: str
     state: str
@@ -72,6 +78,7 @@ class GraphNode:
 class WithdrawalPlan:
     hide_claims: tuple[str, ...]
     tombstone_intentions: tuple[str, ...]
+    tombstone_topics: tuple[str, ...]
     recount_claims: tuple[str, ...]
     listed: tuple[ListedItem, ...]
 
@@ -130,70 +137,94 @@ def _evidence(node: GraphNode, standing: Mapping[str, Standing]) -> set[Standing
     return {standing[ref] for ref in node.cites if ref in standing}
 
 
-def _lost_its_ground(
-    node: GraphNode, standing: Mapping[str, Standing], claims: _Claims,
-) -> bool:
-    if evidence := _evidence(node, standing):
-        return "withdrawn" in evidence and "readable" not in evidence
-    return (
-        any(claims.withdrawn(ref) for ref in node.rests)
-        and not any(claims.readable(ref) for ref in node.rests)
-    )
+class _Ground:
+    """What a node can rest on: claims, intentions and aggregates. A deleted row is withdrawn."""
+
+    def __init__(
+        self, claims: _Claims, intentions: Iterable[GraphNode], standing: Mapping[str, Standing],
+        withdrawn: frozenset[str],
+    ) -> None:
+        self.claims, self.standing = claims, standing
+        self.intentions = {node.id: node for node in intentions}
+        self.gone = {
+            node.id for node in self.intentions.values()
+            if node.id in withdrawn or node.state == "tombstoned"
+        }
+
+    def _of(self, ref: str) -> Standing | None:
+        if ref in self.intentions:
+            return "withdrawn" if ref in self.gone else "readable"
+        if ref in self.claims.nodes:
+            return "readable" if self.claims.readable(ref) else "withdrawn"
+        return self.standing.get(ref)
+
+    def lost(self, node: GraphNode) -> bool:
+        ground = _evidence(node, self.standing)
+        if not ground:
+            ground = {found for ref in node.rests if (found := self._of(ref)) is not None}
+        return "withdrawn" in ground and "readable" not in ground
 
 
 def plan_withdrawals(
     unit: str, *,
     claims: Iterable[GraphNode],
     intentions: Iterable[GraphNode],
+    topics: Iterable[GraphNode],
     standing: Mapping[str, Standing],
     withdrawn: Iterable[str],
     rulings: Rulings,
 ) -> WithdrawalPlan:
-    """Plan one unit. `withdrawn` names the claims and intentions a ruling withdraws outright.
+    """Plan one unit. `withdrawn` names the rows a ruling withdraws outright.
 
-    A revision or an intention that lost its ground is listed and, until it is ruled on, taken as
-    withdrawn, so that a ruling nobody gave exposes nothing.
+    A revision, an intention or a topic that lost its ground is listed and, until it is ruled on,
+    taken as withdrawn, so that a ruling nobody gave exposes nothing.
     """
     withdrawn = frozenset(withdrawn)
     graph = _Claims(claims, withdrawn)
+    ground = _Ground(graph, intentions, standing, withdrawn)
+    deleted = {node.id for node in ground.intentions.values() if node.state == "tombstoned"}
     listed: set[ListedItem] = set()
-    changed = True
-    while changed:
+
+    def stays(kind: ListKind, node: GraphNode) -> bool:
+        item = ListedItem(kind, unit, node.id)
+        listed.add(item)
+        return rulings.verdicts.get(item) == "keep"
+
+    def settle_claims(*, older: bool) -> bool:
         changed = False
-        # Current claims settle first: an older revision is a question only if its claim stays.
-        for older in (False, True):
-            for node in graph.nodes.values():
-                if (
-                    (node.state == "superseded") != older or not graph.readable(node.id)
-                    or not _lost_its_ground(node, standing, graph)
-                ):
-                    continue
-                if older and graph.current(node.id):
-                    item = ListedItem("revision", unit, node.id)
-                    listed.add(item)
-                    if rulings.verdicts.get(item) == "keep":
-                        continue
-                graph.withdraw(node.id)
-                changed = True
-            if changed:
-                break
-    gone = []
-    for node in intentions:
-        if node.state == "tombstoned":
-            continue
-        if node.id in withdrawn:
-            gone.append(node.id)
-        elif _lost_its_ground(node, standing, graph):
-            item = ListedItem("intention", unit, node.id)
-            listed.add(item)
-            if rulings.verdicts.get(item) != "keep":
-                gone.append(node.id)
+        for node in graph.nodes.values():
+            if (
+                (node.state == "superseded") != older or not graph.readable(node.id)
+                or not ground.lost(node)
+                or (older and graph.current(node.id) and stays("revision", node))
+            ):
+                continue
+            graph.withdraw(node.id)
+            changed = True
+        return changed
+
+    def settle_intentions() -> bool:
+        before = len(ground.gone)
+        ground.gone.update(
+            node.id for node in ground.intentions.values()
+            if node.id not in ground.gone and ground.lost(node) and not stays("intention", node)
+        )
+        return len(ground.gone) > before
+
+    # Current claims settle first: an older revision is a question only if its claim stays.
+    while settle_claims(older=False) or settle_intentions() or settle_claims(older=True):
+        pass
+    lost_topics = sorted(
+        node.id for node in topics if node.state != "tombstoned" and (
+            node.id in withdrawn or (ground.lost(node) and not stays("topic", node))
+        )
+    )
     recount = [
         node.id for node in graph.nodes.values()
         if node.state in ("live", "awaiting_weighing") and graph.readable(node.id)
         and _evidence(node, standing) & {"withdrawn", "replaced"}
     ]
     return WithdrawalPlan(
-        tuple(graph.newly_withdrawn()), tuple(sorted(gone)), tuple(sorted(recount)),
-        tuple(sorted(listed)),
+        tuple(graph.newly_withdrawn()), tuple(sorted(ground.gone - deleted)),
+        tuple(lost_topics), tuple(sorted(recount)), tuple(sorted(listed)),
     )

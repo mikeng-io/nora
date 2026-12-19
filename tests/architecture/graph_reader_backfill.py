@@ -278,23 +278,23 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Names the table of each cited id from the registry; returns ids and table names "
         "only.",
     ),
-    Site(_WITHDRAWALS, "_settle_unit", "cbbddc2696cc3359885f"): (
-        "4fb3f94c8e99dd402271",
-        "Reads one intention that lost its ground, hidden or not, to record the digest of "
-        "its content on the tombstone that replaces it; the content goes nowhere else.",
-    ),
     Site(_WITHDRAWALS, "_settle_unit", "d0badfc763106cf31cda"): (
-        "4fb3f94c8e99dd402271",
+        "ab22fa235b4cf750332d",
         "Lists the ids of the unit's revoked claims, so that each counts as hidden already;"
         " returns ids only.",
     ),
+    Site(_WITHDRAWALS, "_topic_ground", "0672c1b708c13f543b2b"): (
+        "1e9175652e8ed77cfbb6",
+        "Reads the ids at both ends of live `about` edges to topics a model named, to judge "
+        "whether anything readable is left about a topic; returns ids only.",
+    ),
     Site(_WITHDRAWALS, "settle_withdrawals", "2181e1e575950ff15156"): (
-        "f3c671616e1699219e71",
+        "5da98958f415e58122c7",
         "Lists the units that hold intentions, to settle them one by one; returns unit "
         "names only.",
     ),
     Site(_WITHDRAWALS, "settle_withdrawals", "d4dfa5ef58bae2a7e0b9"): (
-        "f3c671616e1699219e71",
+        "5da98958f415e58122c7",
         "Lists the units that hold claims, to settle them one by one; returns unit names "
         "only.",
     ),

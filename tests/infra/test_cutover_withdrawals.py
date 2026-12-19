@@ -16,6 +16,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     CLAIM_SUPPORT,
     EDGE,
+    ENTITY,
     EXPIRED_COVERAGE,
     GRAPH_EXCHANGE,
     GRAPH_SEARCH,
@@ -55,6 +56,7 @@ SCOPES = {
     for unit in (UNIT_A, UNIT_B)
 }
 HIDDEN, SEEN, EXPIRED, LOST, KEPT, UNSENT = 201, 202, 203, 204, 205, 206
+HIDDEN_EDIT, EXPIRED_EDIT = 301, 302
 DISPUTE = "60000000-0000-0000-0000-000000000001"
 
 
@@ -104,6 +106,17 @@ async def _intention(conn: AsyncConnection, name: str, *, cites=(), rests_on=())
     await _edges(conn, name, cites=cites, rests_on=rests_on)
 
 
+async def _topic(conn: AsyncConnection, name: str, *, cites=(), about_from=()) -> None:
+    await _reg(conn, name, UNIT_A, "entity", "entity", T0)
+    await conn.execute(sa.insert(ENTITY).values(id=name, name=f"Generated {name}", **_plane(
+        UNIT_A, "entity", "inferred", "admitted", "Admission", T0,
+        reasoning="told", confidence="high",
+    )))
+    await _edges(conn, name, cites=cites)
+    for source in about_from:
+        await _edges(conn, source, about=[name])
+
+
 async def _exchange(conn: AsyncConnection, members: list[tuple[int, str]]) -> str:
     key = (UNIT_A, "signal", ROOM_A, members[0][1])
     graph_id = aggregate_graph_id("graph_exchange", key, None)
@@ -119,7 +132,7 @@ async def _exchange(conn: AsyncConnection, members: list[tuple[int, str]]) -> st
 
 
 async def _records(conn: AsyncConnection, *skipped: int) -> dict[int, str]:
-    """The messages both sides were registered from, and the edit of the hidden one."""
+    """The messages both sides were registered from, with an edit of the hidden and the expired."""
     out = {}
     for number in (HIDDEN, SEEN, EXPIRED, LOST, KEPT, UNSENT):
         if number not in skipped:
@@ -127,15 +140,17 @@ async def _records(conn: AsyncConnection, *skipped: int) -> dict[int, str]:
             out[number] = await _insert_message(
                 conn, number, UNIT_A, f"Generated message {number}", number, at,
             )
-    edit = item_graph_id("message_edit", (301,), UNIT_A)
-    await _reg(conn, edit, UNIT_A, "item", "message_edit", YOUNG)
-    await conn.execute(sa.insert(MESSAGE_EDIT).values(
-        id=301, message_id=HIDDEN, body="Generated edit", ts=301, raw_json="{}",
-        created_at=YOUNG.isoformat(), graph_id=edit,
-        **_plane(UNIT_A, "item", "observed", "live", "SqlRecordStore", YOUNG,
-                 exposure="external"),
-    ))
-    out[301] = edit
+    for number, message in ((HIDDEN_EDIT, HIDDEN), (EXPIRED_EDIT, EXPIRED)):
+        if message not in skipped:
+            edit = item_graph_id("message_edit", (number,), UNIT_A)
+            await _reg(conn, edit, UNIT_A, "item", "message_edit", YOUNG)
+            await conn.execute(sa.insert(MESSAGE_EDIT).values(
+                id=number, message_id=message, body="Generated edit", ts=number, raw_json="{}",
+                created_at=YOUNG.isoformat(), graph_id=edit,
+                **_plane(UNIT_A, "item", "observed", "live", "SqlRecordStore", YOUNG,
+                         exposure="external"),
+            ))
+            out[number] = edit
     return out
 
 
@@ -154,7 +169,9 @@ async def world(cutover_dbs) -> World:
         await _claim(conn, "claim:follows-both", draws_on=["claim:hidden", "claim:mixed"])
         await _claim(conn, "claim:expired", cites=[m[EXPIRED]])
         await _claim(conn, "claim:lost", cites=[m[LOST]])
-        await _claim(conn, "claim:edit", cites=[m[301]])
+        await _claim(conn, "claim:edit", cites=[m[HIDDEN_EDIT]])
+        # The edit is young, but it expired with its message and isn't a lost row of its own.
+        await _claim(conn, "claim:expired-edit", cites=[m[EXPIRED_EDIT]])
         await _claim(conn, "claim:led", cites=[led])
         await _claim(conn, "claim:rebuilt", cites=[rebuilt])
         await _claim(conn, "claim:topic", cites=[ids.topic_id])
@@ -162,6 +179,18 @@ async def world(cutover_dbs) -> World:
         await _claim(conn, "claim:is", cites=[m[SEEN]], replaces="claim:was")
         await _intention(conn, "intention:hidden", rests_on=["claim:hidden"])
         await _intention(conn, "intention:seen", cites=[m[SEEN]])
+        # No claim cites this exchange: only the intention's own edge names it.
+        unsent = await _exchange(conn, [(UNSENT, m[UNSENT])])
+        await _intention(conn, "intention:led", rests_on=[unsent])
+        await _topic(conn, "topic:hidden", cites=[m[HIDDEN]])
+        await _topic(conn, "topic:alone", about_from=["claim:hidden"])
+        await _topic(conn, "topic:shared", cites=[m[HIDDEN]], about_from=["claim:mixed"])
+        # Hidden before the copy was finished: its older wording and what drew on it stay away.
+        await _claim(conn, "claim:before", cites=[m[SEEN]], state="superseded")
+        await _claim(
+            conn, "claim:gone", cites=[m[SEEN]], replaces="claim:before", state="hidden",
+        )
+        await _claim(conn, "claim:drew", draws_on=["claim:before"])
     async with target.begin() as conn:
         await _records(conn, EXPIRED, LOST)
         await _exchange(conn, [(SEEN, m[SEEN])])
@@ -195,10 +224,15 @@ def _listed(world: World) -> set[ListedItem]:
         ListedItem("lost_row", UNIT_A, world.ids.msg_expired),
         ListedItem("revision", UNIT_A, "claim:was"),
         ListedItem("intention", UNIT_A, "intention:hidden"),
+        ListedItem("intention", UNIT_A, "intention:led"),
+        ListedItem("topic", UNIT_A, "topic:hidden"),
+        ListedItem("topic", UNIT_A, "topic:alone"),
     }
 
 
-KEPT_CLAIMS = {"claim:mixed", "claim:follows-both", "claim:expired", "claim:topic"}
+KEPT_CLAIMS = {
+    "claim:mixed", "claim:follows-both", "claim:expired", "claim:expired-edit", "claim:topic",
+}
 
 
 @pytest.mark.parametrize("page", [None, 1])
@@ -214,8 +248,9 @@ async def test_every_row_of_the_table_has_its_effect(world, monkeypatch, page) -
     assert await _readable_claims(world.target) == KEPT_CLAIMS
     assert set(report.listed) == set(report.unruled) == _listed(world)
     assert report.unused_rulings == ()
-    assert (report.hidden_claims, report.tombstoned_intentions) == (7, 1)
-    assert (report.recounted_claims, report.coverage_rows) == (1, 1)
+    assert (report.hidden_claims, report.tombstoned_intentions) == (8, 2)
+    assert report.tombstoned_topics == 2
+    assert (report.recounted_claims, report.coverage_rows) == (1, 2)
     async with world.target.connect() as conn:
         support = dict((await conn.execute(sa.select(
             CLAIM_SUPPORT.c.claim_id, CLAIM_SUPPORT.c.support_count,
@@ -229,6 +264,10 @@ async def test_every_row_of_the_table_has_its_effect(world, monkeypatch, page) -
             INTENTION.c.id.in_(("intention:hidden", "intention:seen")),
         ).order_by(INTENTION.c.id))).all()
         assert kept == [("tombstoned", None), ("open", "Generated intention:seen")]
+        topics = (await conn.execute(sa.select(ENTITY.c.name).where(
+            ENTITY.c.id.like("topic:%"),
+        ).order_by(ENTITY.c.id))).scalars().all()
+        assert topics == [None, None, "Generated topic:shared"]
     assert await table_digest(
         world.source, ("claim", "edge", "messages", "row_history"),
     ) == before
@@ -253,7 +292,8 @@ async def test_a_hidden_claim_keeps_its_history_and_never_returns_to_search(worl
     assert "claim:mixed" in found
     assert found.isdisjoint({
         "claim:hidden", "claim:older", "claim:follows", "claim:led", "claim:rebuilt",
-        "claim:edit", "intention:hidden", world.messages[HIDDEN], world.messages[301],
+        "claim:edit", "claim:before", "intention:hidden", "topic:hidden",
+        world.messages[HIDDEN], world.messages[HIDDEN_EDIT],
     })
 
 
@@ -263,6 +303,9 @@ async def test_rulings_decide_the_listed_cases(world) -> None:
         ListedItem("lost_row", UNIT_A, world.ids.msg_expired): "withdrawn",
         ListedItem("revision", UNIT_A, "claim:was"): "keep",
         ListedItem("intention", UNIT_A, "intention:hidden"): "keep",
+        ListedItem("intention", UNIT_A, "intention:led"): "keep",
+        ListedItem("topic", UNIT_A, "topic:hidden"): "keep",
+        ListedItem("topic", UNIT_A, "topic:alone"): "keep",
         ListedItem("intention", UNIT_A, "intention:never-listed"): "keep",
     })
     report = await _settle(world, rulings)
@@ -274,7 +317,7 @@ async def test_rulings_decide_the_listed_cases(world) -> None:
     assert report.unused_rulings == (
         ListedItem("intention", UNIT_A, "intention:never-listed"),
     )
-    assert report.tombstoned_intentions == 0
+    assert (report.tombstoned_intentions, report.tombstoned_topics) == (0, 0)
     async with world.target.connect() as conn:
         # The span covers both rows that expired, the younger one by the operator's word.
         assert (await conn.execute(sa.select(
