@@ -135,12 +135,19 @@ async def _resolve_room_person(
     return matches[0], frozenset(names), None
 
 
+def _resolve_network(executor: Any, network: str | None, tier: int) -> str:
+    if network and network.strip():
+        return network.strip().lower()
+    active = executor.active_networks_for_tier(tier)
+    return active[0] if len(active) == 1 else ""
+
+
 def _make_social_engage(deps: Any):
     metrics, executor = deps.metrics, deps.social_actions
 
     async def social_engage(
         action: Literal["like", "unlike", "save", "unsave"],
-        network: Literal["instagram"] = "instagram",
+        network: str | None = None,
         link: str | None = None,
         item_handle: str | None = None,
         confirmation_id: str | None = None,
@@ -157,7 +164,7 @@ def _make_social_engage(deps: Any):
 
         Args:
             action: Engagement verb (`like`, `unlike`, `save` or `unsave`).
-            network: Target social network (`instagram`).
+            network: Target social network. Leave out when only one network is enabled.
             link: Canonical post or reel link, never a shortener or redirect.
             item_handle: Graph handle of a recorded item shown to you in this turn.
             confirmation_id: The code the person just confirmed; the target may be left out.
@@ -180,8 +187,9 @@ def _make_social_engage(deps: Any):
             _record(metrics, "social_engage", "refused", verb=action, reason="egress")
             return dict(_PRIVATE_TARGET)
         ctx = _build_turn_context(deps)
+        resolved_network = _resolve_network(executor, network, tier=1)
         out = await executor.engage(
-            network=network, verb=verb, ctx=ctx, link=link,
+            network=resolved_network, verb=verb, ctx=ctx, link=link,
             item_handle=item_handle, confirmation_id=confirmation_id,
         )
         _record(metrics, "social_engage", out.status, verb=action, reason=out.reason)
@@ -204,7 +212,7 @@ def _make_social_relation(deps: Any):
         action: Literal[
             "follow", "unfollow", "approve_request", "reject_request", "list_requests"
         ],
-        network: Literal["instagram"] = "instagram",
+        network: str | None = None,
         person: str | None = None,
         handle: str | None = None,
         limit: int = 20,
@@ -223,7 +231,7 @@ def _make_social_relation(deps: Any):
 
         Args:
             action: Relationship action or `list_requests`.
-            network: Target social network (`instagram`).
+            network: Target social network. Leave out when only one network is enabled.
             person: Listed room member's name, as used in this conversation.
             handle: Exact account username without a raw platform id.
             limit: Maximum pending requests to list (1 to 50).
@@ -253,8 +261,9 @@ def _make_social_relation(deps: Any):
             _record(metrics, "social_relation", "refused", verb=action, reason="egress")
             return dict(_PRIVATE_TARGET)
         ctx = _build_turn_context(deps)
+        resolved_network = _resolve_network(executor, network, tier=2)
         if verb is WriteCap.LIST_REQUESTS:
-            out = await executor.list_requests(network=network, ctx=ctx, limit=limit)
+            out = await executor.list_requests(network=resolved_network, ctx=ctx, limit=limit)
         else:
             found, person_names, err = await _resolve_room_person(room, person)
             if err is not None:
@@ -272,7 +281,7 @@ def _make_social_relation(deps: Any):
                     }
                 return {"status": "unavailable", "note": "I cannot verify the room roster now."}
             out = await executor.relation(
-                network=network, verb=verb, ctx=ctx,
+                network=resolved_network, verb=verb, ctx=ctx,
                 person_id=found.person_id if found else None,
                 person_label=found.name if found else "",
                 person_names=person_names, handle=handle, confirmation_id=confirmation_id,

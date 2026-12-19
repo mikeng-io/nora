@@ -746,3 +746,18 @@ async def test_terminal_url_question_marks_require_confirmation(
     answer = await (turn.engage(**args) if kind == "engage" else turn.relation(**args))
     assert answer["status"] == status
     assert (len(world.adapter.calls) == 1) is (status == "ok")
+
+
+async def test_social_action_schemas_stay_platform_agnostic() -> None:
+    world = _World()
+    turn = world.turn(f"like {_LINK}")
+    for name in ("social_engage", "social_relation"):
+        spec = str(turn.tools[name].tool_spec).lower()
+        for platform in ("instagram", "threads", "linkedin", "twitter"):
+            assert platform not in spec, f"{name} schema mentions {platform}"
+    two = _World(
+        adapters={"instagram": world.adapter, "other": FakeSocialActionAdapter()},
+        enabled_tiers={"instagram": frozenset({1, 2}), "other": frozenset({1, 2})},
+    )
+    ambiguous = await two.turn(f"like {_LINK}").engage("like", link=_LINK)
+    assert ambiguous["status"] == "unavailable" and _untouched(world)
