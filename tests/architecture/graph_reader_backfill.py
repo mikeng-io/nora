@@ -12,8 +12,12 @@ from tests.architecture.graph_reader_scan import Site
 
 #: The excuse a backfill bookkeeping read carries when the scanner sees no guard.
 BACKFILL_EXCUSE = "backfill-bookkeeping"
-BACKFILL_MODULES = frozenset({"nora.subject.backfill", "nora.subject.backfill_state"})
-_DRIVER, _STATE = sorted(BACKFILL_MODULES)
+BACKFILL_MODULES = frozenset({
+    "nora.memory.adapters.cutover_import",
+    "nora.subject.backfill",
+    "nora.subject.backfill_state",
+})
+_IMPORT, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
 
 # The driver runs only on a nora_backfill_* clone (`_require_clone` refuses any other name).
 # These reads are its own cursor, claim, partial and sizing bookkeeping: they return ids,
@@ -61,6 +65,61 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "0eea9db4761ae375a5f4",
         "Lists other units with a wake claim in flight or an unruled partial, so a unit "
         "switch waits for settled state; returns unit names only.",
+    ),
+    Site(_IMPORT, "_advance_sequences", "a6375437db434308b45b"): (
+        "fb019ed4256d63cc08ef",
+        "Reads the maximum integer id of each imported sequence table inside the cutover "
+        "import transaction to advance its Postgres sequence; returns one integer per table.",
+    ),
+    Site(_IMPORT, "_check_source_wakes", "7777dec7cbc54ac484bd"): (
+        "6ddbf79a18e54a6059b0",
+        "Lists unit, pass_id and claimant of in-flight wake claims in the finished copy to "
+        "refuse an unsettled cutover import; returns claim keys only.",
+    ),
+    Site(_IMPORT, "_check_source_wakes", "f6e093f1732e0643f8ca"): (
+        "6ddbf79a18e54a6059b0",
+        "Lists distinct unit and pass_id of parked wake claims in the finished copy to detect "
+        "unruled partial wakes before cutover import; returns pass keys only.",
+    ),
+    Site(_IMPORT, "_load_snapshots", "219705c3530aa930afcb"): (
+        "755de3880ecdb9ddcb98",
+        "Reads ordered row_history rows for cutover-managed tables from the read-only finished "
+        "copy to renumber and copy graph history into the target; offline cutover only.",
+    ),
+    Site(_IMPORT, "_pass_wrote", "1bc97ae2ad28f138eefd"): (
+        "d05d9c0068dbf5e8251b",
+        "Builds per-table EXISTS predicates by unit and pass id to test whether a parked pass "
+        "left graph rows; returns no row data.",
+    ),
+    Site(_IMPORT, "_pass_wrote", "c84195917821b7c80db4"): (
+        "d05d9c0068dbf5e8251b",
+        "Evaluates whether a parked pass left any graph row in the finished copy to refuse "
+        "unruled partial wakes before cutover import; returns one boolean.",
+    ),
+    Site(_IMPORT, "_read_all_rows", "9e84894470589fbf1e60"): (
+        "4d24af45fdaaa59e4f7b",
+        "Reads complete table snapshots inside the offline cutover import transaction to pair "
+        "social copies, merge derived rows and copy graph rows; never reaches a model.",
+    ),
+    Site(_IMPORT, "_read_missing_evidence", "9aa318363edb3bb7c089"): (
+        "04089b1a302938767dff",
+        "Reads source evidence rows absent from the target to compute content digests and "
+        "occurred_at for cutover tombstones; offline cutover only.",
+    ),
+    Site(_IMPORT, "_read_pk_set", "51f3593c1f5b9f556517"): (
+        "a067f1f4e2c06c602ba2",
+        "Reads primary-key tuples of production and copy tables during offline cutover import "
+        "to detect conflicts and count source-only rows; returns keys only.",
+    ),
+    Site(_IMPORT, "_read_row_count", "ccb11d2f83b3fb1ad9ac"): (
+        "928f80a45862063ccfa6",
+        "Counts rows per table during offline cutover import to populate the per-rule import "
+        "report; returns one count per table.",
+    ),
+    Site(_IMPORT, "_read_unworked_stimuli", "35e8fc2550a2e5f2c6b4"): (
+        "5d8cb4081fdeaf6b8771",
+        "Counts wake-eligible stimuli without a closed wake claim per unit and UTC calendar "
+        "month in the finished copy; returns unit, month and count only.",
     ),
 }
 _OBSERVATIONS = "nora.infra.sql.observations"

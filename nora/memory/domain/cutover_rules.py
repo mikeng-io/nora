@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal
@@ -112,7 +112,7 @@ def _build_table_rules() -> MappingProxyType[str, TableRule]:
     for rule, names in groups:
         for name in sorted(names):
             if name in rules:
-                raise RuntimeError(f"table {name!r} classified under multiple cutover rules")
+                raise RuntimeError(f"duplicate cutover rule for {name!r}")
             rules[name] = rule
     return MappingProxyType(rules)
 
@@ -151,6 +151,9 @@ SOCIAL_TRANSLATION_TABLES: tuple[str, ...] = (
     "social_item_state",
     "social_poll",
 )
+
+#: Stimulus kinds that never start a wake (`intention_due` is proactive; `aggregate_crossing` only).
+NON_WAKE_STIMULUS_KINDS: frozenset[str] = frozenset({"aggregate_crossing", "intention_due"})
 
 #: Shared graph-plane columns that never hold a graph identifier.
 SHARED_NON_ID_PLANES: frozenset[str] = frozenset({
@@ -439,6 +442,7 @@ GraphImportRefusalCode = Literal[
     "unknown_table",
     "wake_in_flight",
     "unruled_partial_wake",
+    "unworked_stimuli",
     "ambiguous_social_pair",
     "derived_conflict",
     "target_conflict",
@@ -486,6 +490,13 @@ class RuleImportCount:
 
 
 @dataclass(frozen=True, slots=True)
+class UnworkedStimulusCount:
+    unit: str
+    month: str
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
 class GraphImportReport:
     table_counts: Mapping[str, TableImportCount]
     rule_counts: Mapping[TableRule, RuleImportCount]
@@ -493,6 +504,7 @@ class GraphImportReport:
     social_translations: Mapping[tuple[str, str], str]
     tombstones: tuple[TombstoneRecord, ...]
     history_rows_imported: int
+    unworked_stimuli: tuple[UnworkedStimulusCount, ...] = ()
 
 
 _GRAPH_ID_TOKEN = re.compile(
@@ -701,3 +713,37 @@ def require_known_tables(table_names: Iterable[str]) -> None:
             f"schema contains table(s) with no cutover rule: {', '.join(unknown)}",
             details=tuple(unknown),
         )
+
+
+def validate_unworked_stimuli(
+    counts: Sequence[UnworkedStimulusCount],
+    accepted: Mapping[str, int] | None = None,
+) -> tuple[UnworkedStimulusCount, ...]:
+    """Refuse unworked stimuli unless `accepted` names each unit with its exact count."""
+    ordered = tuple(sorted(counts, key=lambda item: (item.unit, item.month)))
+    actual_by_unit: dict[str, int] = {}
+    for item in ordered:
+        actual_by_unit[item.unit] = actual_by_unit.get(item.unit, 0) + item.count
+
+    if not ordered and not accepted:
+        return ()
+
+    ruled = dict(accepted) if accepted is not None else {}
+    mismatches: list[str] = []
+    for unit in sorted(set(actual_by_unit) | set(ruled)):
+        actual = actual_by_unit.get(unit, 0)
+        if unit not in ruled:
+            mismatches.append(f"{unit}:actual={actual},ruled=none")
+        elif ruled[unit] < 0 or ruled[unit] != actual:
+            mismatches.append(f"{unit}:actual={actual},ruled={ruled[unit]}")
+
+    if mismatches:
+        month_details = tuple(f"{c.unit}:{c.month}={c.count}" for c in ordered)
+        total = sum(actual_by_unit.values())
+        raise GraphImportError(
+            "unworked_stimuli",
+            f"source has {total} unworked stimulus row(s) without a matching ruling "
+            f"({'; '.join(mismatches)})",
+            details=(*month_details, *mismatches),
+        )
+    return ordered

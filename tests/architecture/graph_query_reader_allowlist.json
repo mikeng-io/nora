@@ -7247,5 +7247,126 @@
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
     "proof": "Lists other units with a wake claim in flight or an unruled partial, so a unit switch waits for settled state; returns unit names only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_advance_sequences",
+    "fingerprint": "a6375437db434308b45b",
+    "count": 1,
+    "owner": "fb019ed4256d63cc08ef",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the maximum integer id of each imported sequence table inside the cutover import transaction to advance its Postgres sequence; returns one integer per table."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_check_source_wakes",
+    "fingerprint": "7777dec7cbc54ac484bd",
+    "count": 1,
+    "owner": "6ddbf79a18e54a6059b0",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists unit, pass_id and claimant of in-flight wake claims in the finished copy to refuse an unsettled cutover import; returns claim keys only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_check_source_wakes",
+    "fingerprint": "f6e093f1732e0643f8ca",
+    "count": 1,
+    "owner": "6ddbf79a18e54a6059b0",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists distinct unit and pass_id of parked wake claims in the finished copy to detect unruled partial wakes before cutover import; returns pass keys only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_load_snapshots",
+    "fingerprint": "219705c3530aa930afcb",
+    "count": 1,
+    "owner": "755de3880ecdb9ddcb98",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads ordered row_history rows for cutover-managed tables from the read-only finished copy to renumber and copy graph history into the target; offline cutover only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_pass_wrote",
+    "fingerprint": "1bc97ae2ad28f138eefd",
+    "count": 1,
+    "owner": "d05d9c0068dbf5e8251b",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Builds per-table EXISTS predicates by unit and pass id to test whether a parked pass left graph rows; returns no row data."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_pass_wrote",
+    "fingerprint": "c84195917821b7c80db4",
+    "count": 1,
+    "owner": "d05d9c0068dbf5e8251b",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Evaluates whether a parked pass left any graph row in the finished copy to refuse unruled partial wakes before cutover import; returns one boolean."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_read_all_rows",
+    "fingerprint": "9e84894470589fbf1e60",
+    "count": 1,
+    "owner": "4d24af45fdaaa59e4f7b",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads complete table snapshots inside the offline cutover import transaction to pair social copies, merge derived rows and copy graph rows; never reaches a model."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_read_missing_evidence",
+    "fingerprint": "9aa318363edb3bb7c089",
+    "count": 1,
+    "owner": "04089b1a302938767dff",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads source evidence rows absent from the target to compute content digests and occurred_at for cutover tombstones; offline cutover only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_read_pk_set",
+    "fingerprint": "51f3593c1f5b9f556517",
+    "count": 1,
+    "owner": "a067f1f4e2c06c602ba2",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads primary-key tuples of production and copy tables during offline cutover import to detect conflicts and count source-only rows; returns keys only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_read_row_count",
+    "fingerprint": "ccb11d2f83b3fb1ad9ac",
+    "count": 1,
+    "owner": "928f80a45862063ccfa6",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts rows per table during offline cutover import to populate the per-rule import report; returns one count per table."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_read_unworked_stimuli",
+    "fingerprint": "35e8fc2550a2e5f2c6b4",
+    "count": 1,
+    "owner": "5d8cb4081fdeaf6b8771",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts wake-eligible stimuli without a closed wake claim per unit and UTC calendar month in the finished copy; returns unit, month and count only."
   }
 ]
