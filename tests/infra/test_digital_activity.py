@@ -267,7 +267,11 @@ async def test_room_first_non_oracle(world):
         past = await tools["activity_query"](at=at(1).isoformat())
         assert {row["person"] for row in past["coverage"]} == {f"Member {p}" for p in ROOMS[key][1]}
         block = await WakeRoomFloor._digital(
-            SimpleNamespace(_presence=SimpleNamespace(activity=world.service), _room_at=None),
+            SimpleNamespace(
+                _presence=SimpleNamespace(activity=world.service),
+                _room_at=None,
+                _screen=lambda _: None,
+            ),
             ContextBlock("presence", compose_fixture("spatial")),
             ROOMS[key][0],
             [await room.scope()],
@@ -588,3 +592,50 @@ async def test_emission_policy_controls_activity_event_stimuli(world):
     assert len(await world.rows(GRAPH_STIMULUS)) == 2
     ends = await world.rows(EVENT, EVENT.c.event == "session_ended")
     assert [row.stimulates for row in sorted(ends, key=lambda r: r.id)] == [True, False]
+
+
+async def test_whole_unit_read_excludes_dm_only_member_activity(world):
+    dm_only = str(UUID(int=28))
+    conversations = tuple(
+        Conversation("signal", frozenset({key}), frozenset(ids), primary_id=key, unit=unit)
+        for key, (unit, ids) in ({**ROOMS, dm_only: ("north", "d")}).items()
+    )
+    policy = Policy(conversations, _by_id={("signal", c.primary_id): c for c in conversations})
+    persons = Persons(
+        world.persons.by_person,
+        {**world.persons.index, ("signal", dm_only): "d", ("ea", "d"): "d"},
+    )
+    access = IdentityAccess.for_files(persons, policy)
+    lineage = LineagePolicy.from_policy(policy, access=access)
+    graph = memory.wire.graph_query_engine(world.engine, access, lineage)
+    registration = SqlItemRegistration(
+        RegistrationScope(policy, persons),
+        RuntimeRevisions({}, policy, persons),
+        clock=lambda: world.now,
+    )
+    store = SqlActivityStore(world.engine, registration)
+    service = DigitalActivity(store, access, graph, (FakeActivitySource("ea", ()),))
+    shared_game = Activity("playing", "Shared Unit Game")
+    private_game = Activity("playing", "Private DM Game")
+    for second in (0, 60):
+        world.now = at(second)
+        await service.collect(FakeActivitySource("ea", (
+            observation("b", second, shared_game),
+            observation("d", second, private_game),
+        )))
+    sessions = {row.person_id: row.graph_id for row in await world.rows(SESSION)}
+    assert set(sessions) == {"b", "d"}
+    budget = memory.GraphReadBudget(128, 128, 1, 128, 128, 10)
+    time = memory.GraphReadTime(world.now)
+    ids = tuple(sessions.values())
+    async with graph.open_audience(
+        memory.ReadingRoom("", "", expected_unit="north", whole_unit=True),
+        frozenset(), time, budget,
+    ) as read:
+        unit_resolved = {r.graph_id for r in (await read.resolve_rows(ids)).values}
+    assert unit_resolved == {sessions["b"]}
+    async with graph.open_audience(
+        memory.ReadingRoom("signal", dm_only), frozenset(), time, budget,
+    ) as read:
+        dm_resolved = {r.graph_id for r in (await read.resolve_rows(ids)).values}
+    assert dm_resolved == {sessions["d"]}

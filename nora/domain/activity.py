@@ -26,6 +26,12 @@ SETTLE_MS = 60_000
 MIN_DURATION_SECONDS = 600
 COALESCE_GAP_SECONDS = 300
 MILESTONES_PER_HOUR = 8
+MAX_TITLE_CHARS = 120
+
+
+def _clean_title(text: str) -> str:
+    cleaned = "".join(" " if ord(ch) < 32 or ord(ch) == 127 else ch for ch in text)
+    return " ".join(cleaned.split())[:MAX_TITLE_CHARS].rstrip()
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +40,9 @@ class Activity:
     title: str
     # Distinguish channels with identical display names. Never rendered.
     key: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "title", _clean_title(self.title))
 
     @property
     def canonical(self) -> str:
@@ -49,6 +58,9 @@ class Milestone:
     kind: str
     native_event_id: str
     title: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "title", _clean_title(self.title))
 
 
 @dataclass(frozen=True, slots=True)

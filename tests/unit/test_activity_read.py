@@ -9,12 +9,13 @@ import pytest
 from nora.agent.room import Room, RoomView
 from nora.agent.tools import build_tool_specs
 from nora.app.wake_floor import WakeRoomFloor
-from nora.domain.activity import Activity, fold
+from nora.domain.activity import MAX_TITLE_CHARS, Activity, Milestone, fold
 from nora.domain.activity_emission import disposition
 from nora.domain.blocks import ContextBlock
 from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry, LiveRoom, RenderRoom, RoomFacts
 from nora.domain.models import PersonRef
-from nora.memory.adapters.retrieval_scope import _permits
+from nora.memory.adapters.retrieval_scope import _permits, unit_permits
+from nora.memory.domain.retrieval import RetrievalScope
 from nora.obs.metrics import Metrics
 from nora.people.adapters.tools import _activity_tools
 from nora.persons import Persons
@@ -113,7 +114,9 @@ async def test_direct_floor_distinguishes_failed_hidden_and_idle():
     now = datetime(2026, 2, 1, tzinfo=UTC)
     live = AsyncMock()
     floor = SimpleNamespace(
-        _presence=SimpleNamespace(activity=SimpleNamespace(live=live)), _room_at=None
+        _presence=SimpleNamespace(activity=SimpleNamespace(live=live)),
+        _room_at=None,
+        _screen=lambda _: None,
     )
     base = ContextBlock("presence", compose_fixture("spatial"))
 
@@ -161,3 +164,51 @@ def test_play_requires_live_participants_and_a_single_dm_holder():
     assert not permits("a", LiveRoom(frozenset("ab"), available=False))
     assert not permits("ab", both, direct=True)
     assert not permits("a", both, direct=True)
+
+
+async def test_activity_titles_normalise_cap_and_screen_on_wake_floor():
+    dirty = Activity("playing", "Line1\n\tLine2\x00 " + "x" * 200)
+    assert "\n" not in dirty.title and "\t" not in dirty.title and "\x00" not in dirty.title
+    assert dirty.title.startswith("Line1 Line2 ") and len(dirty.title) == MAX_TITLE_CHARS
+    milestone = Milestone("unlock", "ev-1", "Badge\r\nTitle " + "y" * 200)
+    assert milestone.title.startswith("Badge Title ") and len(milestone.title) == MAX_TITLE_CHARS
+
+    a = PersonRef("a", "Alpha")
+    now = datetime(2026, 2, 1, tzinfo=UTC)
+    live = AsyncMock(return_value=[{
+        "person": "Alpha",
+        "source": "discord",
+        "observed_at": now.isoformat(),
+        "visibility": "observed",
+        "availability": "online",
+        "activities": [
+            {"kind": "playing", "title": "Safe Game"},
+            {"kind": "playing", "title": "POISONED_INJECTION"},
+        ],
+    }])
+    floor = SimpleNamespace(
+        _presence=SimpleNamespace(activity=SimpleNamespace(live=live)),
+        _room_at=None,
+        _screen=lambda text: "flagged" if "POISONED_INJECTION" in text else None,
+    )
+    block = await WakeRoomFloor._digital(
+        floor, ContextBlock("presence", compose_fixture("spatial")), "unit",
+        [RoomView(True, (a,))], now,
+    )
+    rendered = str(block.body)
+    assert "Safe Game" in rendered and "POISONED_INJECTION" not in rendered
+
+
+def test_unit_permits_requires_play_participants_in_shared_unit_audience():
+    scope = RetrievalScope(
+        "unit", "", False, frozenset(), frozenset(), None, {},
+        search_rooms=frozenset({"signal:room"}),
+        whole_unit=True,
+        play_audience=frozenset({"a", "b"}),
+    )
+    shared = Lineage.of({ROW: (LineageEntry(PLAY, "a"),)}).to_json()
+    dm_only = Lineage.of({ROW: (LineageEntry(PLAY, "d"),)}).to_json()
+    coplay_mixed = Lineage.of({ROW: (LineageEntry(PLAY, "a"), LineageEntry(PLAY, "d"))}).to_json()
+    assert unit_permits(scope, "activity_session", None, shared)
+    assert not unit_permits(scope, "activity_session", None, dm_only)
+    assert not unit_permits(scope, "rollup_coplay", None, coplay_mixed)

@@ -21,7 +21,7 @@ from nora.domain.lineage import (
     social_subjects,
     split_room,
 )
-from nora.domain.managed import room_scope_id
+from nora.domain.managed import MembershipState, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalUnavailableError
 
@@ -60,6 +60,29 @@ class RetrievalAccess:
         keys = {ref: next(iter(options)) for ref, options in refs.items() if len(options) == 1}
         return rooms, keys, frozenset(ref for ref, key in keys.items() if key in direct)
 
+    async def _unit_play_audience(
+        self, unit: str, rooms: Iterable[RoomFacts], dm_rooms: frozenset[str],
+        target: RenderRoom,
+    ) -> frozenset[str]:
+        shared = tuple(r for r in rooms if room_key(r.platform, r.primary_id) not in dm_rooms)
+        if self.access.is_file_backend:
+            people = {target.canonical(p) for r in shared for p in (r.persons or ())}
+        else:
+            await self.access.refresh_aliases()
+            scopes = (
+                Scope(ScopeKind.UNIT, unit),
+                *(Scope(ScopeKind.ROOM, room_scope_id(r.platform, r.primary_id)) for r in shared),
+            )
+            people = {
+                target.canonical(member.person_id)
+                for scope in scopes
+                for member in await self.access.members_of(scope)
+                if member.state is MembershipState.MEMBER
+            }
+        return frozenset(
+            people | {alias for p in people for alias in self.access.former_ids_for(p)}
+        )
+
     async def authority(
         self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
     ) -> tuple[RenderRoom, RetrievalScope, frozenset[str]]:
@@ -72,10 +95,12 @@ class RetrievalAccess:
                 # This view has no human audience.
                 facts = RoomFacts("", frozenset(), unit, frozenset())
                 target = RenderRoom(facts, rooms=rooms, mode="on")
+                play_audience = await self._unit_play_audience(unit, rooms, dm_rooms, target)
                 scope = RetrievalScope(
                     unit, "", False, frozenset(), frozenset(), as_of, keys,
                     search_rooms=frozenset(keys) - dm_rooms, search_dm_rooms=dm_rooms,
                     whole_unit=True, document_rooms=self._document_rooms(rooms) - dm_rooms,
+                    play_audience=play_audience,
                 )
                 return target, scope, dm_rooms
             rendered = await self._lineage.read_room(
@@ -134,9 +159,13 @@ def unit_permits(scope: RetrievalScope, source: str, origin: str | None, raw: An
     rooms = scope.search_rooms or frozenset()
     if source == "claim":
         rooms |= scope.search_dm_rooms
+    entries = tuple(Lineage.from_json(raw, origin=origin).entries())
+    participants = {entry.subject for entry in entries if entry.kind == PLAY}
+    if participants and scope.play_audience is not None and not participants <= scope.play_audience:
+        return False
     return (origin is None or origin in rooms) and all(
         (entry.origin in rooms if entry.origin is not None else entry.kind != UNRESOLVED)
-        for entry in Lineage.from_json(raw, origin=origin).entries()
+        for entry in entries
     )
 
 

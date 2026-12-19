@@ -200,9 +200,14 @@ class WakeRoomFloor:
             if state == "not_linked":
                 continue
             if state == "observed":
-                titles = ", ".join(f"{a['kind']} {a['title']}" for a in row["activities"]
-                                   if a["kind"] != "custom")
-                state = f"{row['availability']} {titles}".rstrip()
+                parts = []
+                for a in row["activities"]:
+                    if a["kind"] == "custom":
+                        continue
+                    title = mask_coordinates(" ".join(str(a.get("title") or "").split()))
+                    if title and not self._screen(title):
+                        parts.append(f"{a['kind']} {title}")
+                state = f"{row['availability']} {', '.join(parts)}".rstrip()
             elif state == "private_hidden":
                 state = "profile hidden"
             stamp = f" at {row['observed_at']}" if "observed_at" in row else ""
