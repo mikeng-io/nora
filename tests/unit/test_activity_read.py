@@ -246,6 +246,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     dm_active_id = str(UUID(int=31))
     dm_suspended_id = str(UUID(int=32))
     shared_room = Scope(ScopeKind.ROOM, room_scope_id("signal", "g1"))
+    solo_room = Scope(ScopeKind.ROOM, room_scope_id("signal", "g-solo"))
     dm_active = Scope(ScopeKind.ROOM, room_scope_id("signal", dm_active_id))
     dm_suspended = Scope(ScopeKind.ROOM, room_scope_id("signal", dm_suspended_id))
     bindings = FakeBindingStore()
@@ -253,6 +254,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     topology = FakeTopologySource(
         rooms={
             shared_room.id: (unit.id, False),
+            solo_room.id: (unit.id, False),
             dm_active.id: (unit.id, False),
             dm_suspended.id: (unit.id, False),
         },
@@ -282,6 +284,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     await bindings.add_alias(former_id="old-a", person_id="a")
     await enroll("restricted", shared_room)
     await authority.put_relation(scope=shared_room, relation="deny_view", person_id="restricted")
+    await enroll("solo", solo_room)
     await enroll(
         "dm-susp", dm_suspended, lifecycle=PersonLifecycle.SUSPENDED, ident=dm_suspended_id,
     )
@@ -293,6 +296,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
 
     rooms = (
         RoomFacts("signal", frozenset({"g1"}), unit.id, None, primary_id="g1"),
+        RoomFacts("signal", frozenset({"g-solo"}), unit.id, None, primary_id="g-solo"),
         RoomFacts(
             "signal", frozenset({dm_suspended_id}), unit.id, None, primary_id=dm_suspended_id,
         ),
@@ -307,7 +311,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
         raw = Lineage.of({ROW: tuple(LineageEntry(PLAY, p) for p in allowed_ids)}).to_json()
         assert unit_permits(scope, "activity_session", None, raw)
     for denied_ids in (
-        ("restricted",), ("dm-susp",), ("dm-act",), ("unit-only",), ("b", "dm-susp"),
+        ("restricted",), ("solo",), ("dm-susp",), ("dm-act",), ("unit-only",), ("b", "dm-susp"),
     ):
         raw = Lineage.of({ROW: tuple(LineageEntry(PLAY, p) for p in denied_ids)}).to_json()
         assert not unit_permits(scope, "activity_session", None, raw)
