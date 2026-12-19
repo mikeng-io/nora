@@ -41,8 +41,12 @@ def _persons_arm(tmp_path) -> PersonsSubjectIndex:
     )
     policy = Policy(conversations=(
         Conversation(
-            platform="signal", ids=frozenset({"g"}), persons=frozenset({"jordan", "kim"}),
+            platform="signal", ids=frozenset({"g"}), persons=frozenset({"jordan"}), unit="u1",
         ),
+        Conversation(
+            platform="signal", ids=frozenset({"h"}), persons=frozenset({"kim"}), unit="u2",
+        ),
+        Conversation(platform="signal", ids=frozenset({"open"}), persons=None, unit="u3"),
     ))
     return PersonsSubjectIndex(load_persons(p), policy)
 
@@ -69,6 +73,7 @@ def index(request, tmp_path):
         return FakeSocialSubjectIndex(
             {"jordan": _JORDAN, "sam": _SAM, "kim": _KIM}, out_of_reach=frozenset({"sam"}),
             social_off=frozenset({"kim"}),
+            units={"u1": frozenset({"jordan"}), "u2": frozenset({"kim"})},
         )
     return _persons_arm(tmp_path)
 
@@ -92,7 +97,7 @@ def test_every_method_is_keyword_only():
     for impl in (SocialSubjectIndex, PersonsSubjectIndex, FakeSocialSubjectIndex):
         for name, arg in (
             ("igids_for", "person_id"), ("is_tier_zero", "person_id"),
-            ("person_for_igid", "igid"),
+            ("person_for_igid", "igid"), ("listed_in_unit", "person_id"),
         ):
             params = inspect.signature(getattr(impl, name)).parameters
             assert params[arg].kind is inspect.Parameter.KEYWORD_ONLY, (impl, name)
@@ -123,6 +128,15 @@ async def test_the_members_are_exactly_the_people_in_reach(index):
     assert await index.is_tier_zero(person_id="kim") is True
 
 
+async def test_a_listing_counts_only_in_its_own_unit(index):
+    assert await index.listed_in_unit(person_id="jordan", unit="u1") is True
+    assert await index.is_tier_zero(person_id="kim") is True
+    assert await index.listed_in_unit(person_id="kim", unit="u1") is False
+    # `persons = "*"` admits everybody and lists nobody.
+    assert await index.listed_in_unit(person_id="jordan", unit="u3") is False
+    assert await index.listed_in_unit(person_id="jordan", unit="") is False
+
+
 async def test_the_reverse_lookup_names_the_owner_or_nobody(index):
     assert await index.person_for_igid(igid=_JORDAN) == "jordan"
     assert await index.person_for_igid(igid=_SAM) == "sam"
@@ -138,3 +152,4 @@ async def test_an_unreadable_index_fails_closed_and_never_raises(broken):
     assert await broken.is_tier_zero(person_id="jordan") is False
     assert await broken.person_for_igid(igid=_JORDAN) is None
     assert await broken.members() is None
+    assert await broken.listed_in_unit(person_id="jordan", unit="u1") is False

@@ -15,6 +15,7 @@ from nora.agent.catalog.groups import (
     GRAPH_TOOLS,
     LOADER_TOOL,
     NATIVE_TOOL_BUDGETS,
+    SOCIAL_ACTION_TOOLS,
     SUBAGENT_TOOLS,
     VIDEO_TOOLS,
 )
@@ -387,7 +388,7 @@ def test_budgets_match_todays_table():
         "instagram_read": 4,
         # instagram_search: one search, and one refinement when the
         # first list does not hold the person.
-        "instagram_search": 4,
+        "instagram_search": 4, "social_engage": 4, "social_relation": 4,
         # One weather verb (DEC-72): current + warnings + outlook always, the
         # 9-day forecast on a flag. 2 — one HKO round usually answers, a second
         # covers a follow-up.
@@ -474,14 +475,13 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
     # The Dreamer path: tag-only and worker-only tools never reach it.
     assert set(agent.tool_names) == (
         set(ToolRegistry().tool_names())
-        - {LOADER_TOOL, *SUBAGENT_TOOLS, *VIDEO_TOOLS, *WORKER_ONLY_TOOLS, "member_update"}
-        # no index wired: the Honcho memory surface (DEC-316)
-        - {*GRAPH_TOOLS, "graph_commit"}
-        - {"poll_list", "poll_read", "observation_query"}  # observation store unwired
+        - {LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
+           *WORKER_ONLY_TOOLS, "member_update", *GRAPH_TOOLS, "graph_commit",
+           "poll_list", "poll_read", "observation_query"}
     )
     assert set(agent.tool_names) == set(NATIVE_TOOL_BUDGETS) - {
-        "skills", LOADER_TOOL, *SUBAGENT_TOOLS, *VIDEO_TOOLS, *WORKER_ONLY_TOOLS,
-        *GRAPH_TOOLS, "graph_commit",
+        "skills", LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
+        *WORKER_ONLY_TOOLS, *GRAPH_TOOLS, "graph_commit",
         "poll_list", "poll_read", "observation_query", "member_update",
     }
     assert "skills" in NATIVE_TOOL_BUDGETS
@@ -835,7 +835,7 @@ ACT_VERBS = frozenset({"document_revise", "graph_commit",
     "member_update", "graph_dispute",
     # Discord-only music — every verb
     # but `music_read` mutates the voice session or its queue.
-    "music_play", "music_cancel", "music_update",
+    "music_play", "music_cancel", "music_update", "social_engage", "social_relation",
 })
 
 # The full read-only set as declared today. Pinned so that ADDING a tool is a

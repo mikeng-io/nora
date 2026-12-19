@@ -113,6 +113,7 @@ def build_registry(
     engagement_graph_retrieval: Any, intention_admission: Any,
     steam_client: Any, subagent_desk: Any, version_manifest: Any,
     video_desk: Any, vision_client: Any, voice_presence: Any, weather_client: Any,
+    social_actions: Any = None,
 ) -> RegistryWiring:
     return RegistryWiring(
         tool_registry=_build_tool_registry(
@@ -140,7 +141,7 @@ def build_registry(
         reaction_picker=reaction_picker,
         refresher=refresher, relay=relay,
         route_client=route_client, search_client=search_client,
-        social_client=social_client,
+        social_client=social_client, social_actions=social_actions,
         steam_client=steam_client, subagent_desk=subagent_desk,
         version_manifest=version_manifest,
         video_desk=video_desk, vision_client=vision_client, voice_presence=voice_presence,
@@ -167,6 +168,7 @@ def _build_tool_registry(
     document_service: Any, lineage: Any, blobs: Any,
     social_client: Any,
     computer_exports: Any, mobility: Any, computer_events: Any, room_management: Any = None,
+    social_actions: Any = None,
 ) -> Any:
     """The native tool surface's collaborator registry."""
     import nora.memory as memory_area
@@ -230,6 +232,7 @@ def _build_tool_registry(
             music_bridge=music_bridge, reaction_picker=reaction_picker,
             refresher=refresher, relay=relay, route_client=route_client,
             search_client=search_client, social_client=social_client,
+            social_actions=social_actions,
             version_manifest=version_manifest, vision_client=vision_client,
         ),
     )
@@ -371,6 +374,7 @@ def _lookup_tool_args(
     cfg: Any, fetch_client: Any, giphy_client: Any, music_bridge: Any,
     reaction_picker: Any, refresher: Any, relay: Any, route_client: Any,
     search_client: Any, social_client: Any, version_manifest: Any, vision_client: Any,
+    social_actions: Any = None,
 ) -> Any:
     """The outbound-lookup tools: search, fetch, route, vision, social, media lookups."""
     return {
@@ -390,6 +394,7 @@ def _lookup_tool_args(
         "search": search_client,
         "fetch": fetch_client,
         "social": social_client,
+        "social_actions": social_actions,
         # The same router, for the two LinkedIn tools, only when LinkedIn is
         # switched on. The config
         # refuses `[social.linkedin]` without `[social]`, so a router exists.
