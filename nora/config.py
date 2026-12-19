@@ -30,15 +30,14 @@ from nora.config_google_cloud import (
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
+from nora.config_social_actions import SocialActionsConfig
 from nora.config_wake import WakeConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
 from nora.domain.ports import (
     DEFAULT_DREAM_STORE_TIMEOUT_SECONDS,
     DREAM_MAX_STORE_CALLS_PER_TICK,
 )
-from nora.domain.standing import (
-    DEFAULT_STANDING_STORE_TIMEOUT_SECONDS,
-)
+from nora.domain.standing import DEFAULT_STANDING_STORE_TIMEOUT_SECONDS
 
 # Share standing limits with the database so startup validation and storage cannot disagree.
 
@@ -764,6 +763,7 @@ class SocialConfig(BaseModel):
     instagram: InstagramSocialConfig = Field(default_factory=InstagramSocialConfig)
     linkedin: LinkedInSocialConfig = Field(default_factory=LinkedInSocialConfig)
     poll: SocialPollConfig = Field(default_factory=SocialPollConfig)
+    actions: SocialActionsConfig = Field(default_factory=SocialActionsConfig)
 
     @model_validator(mode="after")
     def _linkedin_needs_the_opencli_bridge(self) -> SocialConfig:

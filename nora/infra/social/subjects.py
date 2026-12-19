@@ -22,6 +22,9 @@ class _Room(Protocol):
     @property
     def persons(self) -> frozenset[str] | None: ...
 
+    @property
+    def unit(self) -> str: ...
+
 
 class _Rooms(Protocol):
     """Every configured room (`nora.policy.Policy.conversations`)."""
@@ -56,6 +59,11 @@ class PersonsSubjectIndex:
         listed = self._listed()
         return listed is not None and person_id in listed
 
+    async def listed_in_unit(self, *, person_id: str, unit: str) -> bool:
+        """Whether this unit's own rooms name the person; another unit's listing never counts."""
+        listed = self._listed(unit)
+        return bool(unit) and listed is not None and person_id in listed
+
     async def members(self) -> frozenset[str] | None:
         """Tier 0 (`is_tier_zero`'s own rule, so the two cannot disagree)
         less every person whose `identity.toml` block sets `social = false`.
@@ -69,7 +77,7 @@ class PersonsSubjectIndex:
             log.exception("subject index: social switch read failed")
             return None
 
-    def _listed(self) -> frozenset[str] | None:
+    def _listed(self, unit: str | None = None) -> frozenset[str] | None:
         """Return None when policy cannot establish who is listed."""
         # ponytail: the listing is a file fact, so configured entries are the source; rooms()
         # would drop listed members whenever the directory cannot enumerate the guild.
@@ -77,6 +85,7 @@ class PersonsSubjectIndex:
             return frozenset(
                 person
                 for convo in self._policy.conversations if convo.persons is not None
+                and (unit is None or convo.unit == unit)
                 for person in convo.persons
             )
         except Exception:

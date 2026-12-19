@@ -113,6 +113,8 @@ _ORDER = [
     "linkedin_search",
     "instagram_read",
     "instagram_search",
+    "social_engage",
+    "social_relation",
     "weather_read",
     "parking_read",
     "parking_search",
@@ -258,9 +260,8 @@ def build_tool_specs(
     observations: Any = None,
     lineage: LineagePolicy | None = None,
     profile_reader: GraphProfileReader | None = None,
-    # `social_read`'s read of the social stream's Record. `None` answers
-    # `unavailable`; the registry withholds the tool before that matters.
-    social_items: SocialItemsSource | None = None,
+    # `social_read` and mutative social action tools; `None` withholds them in the registry.
+    social_items: SocialItemsSource | None = None, social_actions: Any = None,
     # The sub-agent desk: `subagent_create`/`list`/`read`/`cancel`. `None`
     # (`[subagent] enabled = false`, offline, eval) answers `unavailable`; the registry
     # withholds the four before that matters, and the scope admits them to a tag turn only.
@@ -374,7 +375,7 @@ def build_tool_specs(
         observations=observations,
         lineage=lineage,
         profile_reader=profile_reader,
-        social_items=social_items,
+        social_items=social_items, social_actions=social_actions,
         subagent=subagent,
         video=video,
         video_ref_kinds=video_ref_kinds,
@@ -492,9 +493,8 @@ def build_tools(
     # Source state for `poll_list`, `poll_read` and `observation_query`, plus
     # the source events a transcript read carries.
     observations: Any = None,
-    # `social_read`'s read of the social stream's Record. `None` answers
-    # `unavailable`; the registry withholds the tool before that matters.
-    social_items: SocialItemsSource | None = None,
+    # `social_read` and mutative social action tools; `None` withholds them in the registry.
+    social_items: SocialItemsSource | None = None, social_actions: Any = None,
     subagent: SubagentDesk | None = None,
     video: VideoDesk | None = None,
     video_ref_kinds: frozenset[str] = frozenset(),
@@ -532,8 +532,8 @@ def build_tools(
         video_max_chunks=video_max_chunks, media_join=media_join, rooms=rooms, clock=clock,
         historical=historical, lineage=lineage,
         profile_reader=profile_reader, observations=observations, social_items=social_items,
-        subagent=subagent, video=video, video_ref_kinds=video_ref_kinds,
-        graph_retrieval=graph_retrieval, pass_scope=pass_scope,
+        social_actions=social_actions, subagent=subagent, video=video,
+        video_ref_kinds=video_ref_kinds, graph_retrieval=graph_retrieval, pass_scope=pass_scope,
         intention_admission=intention_admission, memory_intake=memory_intake,
         relay=relay, relay_turn=relay_turn,
         room_management=room_management, message=message,

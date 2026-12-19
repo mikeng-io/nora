@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
@@ -14,7 +15,7 @@ from typing import Any, Protocol
 from nora.domain.identity import room_handle
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.domain.act_executors import EXECUTORS
-from nora.memory.domain.acts import Act, ActAuthority, ActIdentity
+from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Guarantee
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import AdmissionResult, Stored, Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
@@ -282,11 +283,20 @@ def active_act_authority() -> ActAuthority | None:
     return active.authority if active is not None else None
 
 
+def _ordinal_of(key: str) -> int:
+    # ponytail: 31 bits is all the integer column holds. Two keys of one pass that collide
+    # refuse the second act as a duplicate; give the act table a key column if that happens.
+    return int.from_bytes(hashlib.sha256(key.encode()).digest()[:4]) >> 1
+
+
 def declare_act(
     executor: str, destination: str, *,
     event: str, authority: ActAuthority, ordinal: int = 0, key: str | None = None,
     from_pass: bool = True, request_id: str | None = None, fulfils: bool = False,
+    guarantee: Guarantee | None = None, identity_key: str | None = None,
 ) -> Act:
+    """`identity_key` names the act by what it does, so a pass that runs again and calls its
+    acts in another order still declares the same ones."""
     spec = EXECUTORS[executor]
     active = _active_pass.get() if from_pass else None
     if active is not None:
@@ -300,10 +310,13 @@ def declare_act(
         request = (executor, request_id) if request_id else None
         if request is not None and request in active.requests:
             ordinal = active.requests[request]
-        else:
+        elif identity_key is None:
             ordinal = active.ordinals[executor]
             active.ordinals[executor] += 1
             if request is not None:
                 active.requests[request] = ordinal
+    if identity_key is not None:
+        ordinal = _ordinal_of(identity_key)
+    effective_guarantee = spec.guarantee if guarantee is None else guarantee
     return Act(ActIdentity(executor, event, ordinal), spec.kind, destination, authority,
-               spec.guarantee, key, fulfils)
+               effective_guarantee, key, fulfils)

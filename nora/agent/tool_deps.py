@@ -182,6 +182,7 @@ class ToolDeps:
     lineage: LineagePolicy | None = None
     profile_reader: GraphProfileReader | None = None
     social_items: SocialItemsSource | None = None
+    social_actions: Any = None
     subagent: SubagentDesk | None = None
     video: VideoDesk | None = None
     video_ref_kinds: frozenset[str] = frozenset()

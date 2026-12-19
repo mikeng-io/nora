@@ -53,6 +53,7 @@ from nora.policy import Policy
 _ACTIONS = frozenset({
     "graph_commit", "message_send", "image_create", "music_play", "music_cancel", "music_update",
     "computer_write", "computer_edit", "computer_export", "computer_import", "computer_cancel",
+    "social_engage",
 })
 PROACTIVE_TOOLS = _ACTIONS | frozenset(
     name for name, tool in NATIVE_TOOLS.items() if tool.read_only

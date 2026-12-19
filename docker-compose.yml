@@ -526,6 +526,10 @@ services:
       #   with [otp] enabled and either empty.
       - NORA_OTP_SECRET=${NORA_OTP_SECRET:-}
       - NORA_OTP_API_TOKEN=${NORA_OTP_API_TOKEN:-}
+      #   NORA_SOCIAL_WRITE_TOKEN / NORA_SOCIAL_ACTION_SECRET — [social.actions]: the write
+      #   bridge's bearer and the key each act is signed with. Unset leaves both tools off.
+      - NORA_SOCIAL_WRITE_TOKEN=${NORA_SOCIAL_WRITE_TOKEN:-}
+      - NORA_SOCIAL_ACTION_SECRET=${NORA_SOCIAL_ACTION_SECRET:-}
       #   HKGOV_MAPS_TOKEN      — [presence].hkgov_token_env, the optional
       #   HK-government reverse geocoder that `location_read` uses (reverse-geocoding
       #   runs here, not in the collector). Found unpassed on 2026-09-30 by the

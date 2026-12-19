@@ -1087,6 +1087,86 @@ names below are placeholders; the real ones are on the deploy host
 
 The host social bridge remains outside the Komodo release path.
 
+### The social write bridge
+
+`social_engage` and `social_relation` (off by default, `[social.actions]`) act only through
+a second, authenticated bridge. No unit or container runs it yet, and
+**`instagram-bridge` does not serve the `/social` write routes it needs**. The write bridge is
+told so by leaving `NORA_INSTAGRAM_WRITE_ROUTES` unset, and then answers every like, save,
+follow and request action `unsupported` without calling `instagram-bridge` at all. Enabling
+`[social.actions]` before those routes exist changes nothing on Instagram.
+
+```bash
+python -m nora.infra.social.write_bridge_server      # 127.0.0.1:19827
+```
+
+It refuses to start unless each of these is set, and unless every token and secret differs:
+
+| variable | what it is |
+|---|---|
+| `NORA_SOCIAL_WRITE_TOKEN` | the bearer Nora sends; the same value in her `.env` |
+| `NORA_SOCIAL_ACTION_SECRET` | the key her per-act tokens are signed with; the same value in her `.env` |
+| `NORA_SOCIAL_RECOVERY_TOKEN` | clears a halt; never give it to Nora |
+| `NORA_SOCIAL_WRITE_STATE_DIR` | a durable directory for `halts.json`, its marker and `nonces.sqlite3` |
+| `NORA_INSTAGRAM_BRIDGE_URL` | the instagram-bridge, which holds the session |
+| `NORA_INSTAGRAM_WRITE_TOKEN` | the bearer sent to `instagram-bridge`; see below |
+
+`NORA_INSTAGRAM_WRITE_ROUTES=1` is optional and says that `instagram-bridge` serves the
+`/social` routes. Do not set it before it does.
+
+**`instagram-bridge` has one bearer, and checks it before the route.** Every path, `/health`
+and unknown ones included, answers a plain `401 unauthorized` to a wrong bearer. Only then does
+a missing route answer 404. It has no separate token for writes: the only one it accepts is its
+shared `NORA_BRIDGE_API_TOKEN`. So with the routes switched on:
+
+| `instagram-bridge` answers | the act reads | what to do |
+|---|---|---|
+| 401 or 403 | `auth_failed` | give `NORA_INSTAGRAM_WRITE_TOKEN` the bearer that bridge accepts |
+| 404, 405 or 501 without a `not_found` code | `unsupported` | that bridge does not serve the route; unset `NORA_INSTAGRAM_WRITE_ROUTES` |
+| no connection | `unavailable` | start it or correct `NORA_INSTAGRAM_BRIDGE_URL` |
+
+`NORA_SOCIAL_WRITE_BRIDGE_HOST` and `NORA_SOCIAL_WRITE_BRIDGE_PORT` change the bind. Run one
+process per state directory: spacing and the hourly ceiling are held in its memory.
+
+The routes it calls: `POST /social/actions` with `{account, operation, canonical_target_id}`
+answers `{"ok": true}`; `GET /social/state?account=&canonical_target_id=` answers
+`{"following": bool, "requested": bool}`; `GET /social/requests?account=&limit=` answers
+`{"items": [{"username": …}]}`. A failure is `{"error": {"code": …}}`.
+
+**Instagram has one session, and this does not split it.** The write bridge isolates who may
+ask for a write, not what the session can do: reads, messages and writes all use the one
+login in `instagram-bridge`. A checkpoint earned by a like also stops reads and messages,
+and halting writes here does not repair them.
+
+**A lost answer** stays uncertain. `GET /v1/actions/{act_id}` says what became of an act:
+`in_flight`, `done`, `not_done`, `uncertain` (the platform never answered) or `unknown` (not seen
+since this process started). Nora calls a follow or unfollow failed only on `not_done`.
+
+**A halt** follows a checkpoint, a challenge, a login request or a 429, whether it answers an
+act, a state check or the request list. It covers every verb on the account, survives a restart, and ends only by hand. Log in again in the VNC Chrome
+first, then:
+
+```bash
+curl -s -H "Authorization: Bearer $NORA_SOCIAL_WRITE_TOKEN" http://127.0.0.1:19827/v1/halt/primary
+curl -s -H "Authorization: Bearer $NORA_SOCIAL_WRITE_TOKEN" \
+  -d "{\"recovery_token\": \"$NORA_SOCIAL_RECOVERY_TOKEN\"}" \
+  http://127.0.0.1:19827/v1/halt/primary/recover
+```
+
+`halt_store_unreadable` means the stored halts cannot be trusted, so every account is halted
+and `/v1/health` answers 503. There are two causes:
+
+- `halts.json` could not be read or understood. Recovery keeps the bad file beside the new one
+  as `halts.json.unreadable-*`.
+- `halts.json.outstanding` was left behind. It is written before each request to Instagram and
+  removed after the answer is dealt with, so it means a halt could not be written (a full or
+  read-only disk) or the process died before it had the answer. Fix the disk, check the account
+  in the VNC Chrome, then recover. Do not delete the file by hand.
+
+If the marker itself cannot be written, Instagram is not asked and the act reads `unavailable`.
+`nonce_store_unavailable` means a token could not be recorded as spent (a full disk, a bad
+`nonces.sqlite3`); acts are refused until it can.
+
 The virtual display is the fix, not a preference: Browser Bridge drives real
 Chrome window APIs, and GNOME RDP reports zero monitors while no client is
 connected, so window creation fails under RDP. RDP is optional administration,
