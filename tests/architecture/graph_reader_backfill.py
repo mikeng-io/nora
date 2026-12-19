@@ -268,8 +268,8 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Reads the member ids of cited exchanges from the finished copy, to trace a "
         "withdrawal to the claims it supported; returns ids only.",
     ),
-    Site(_EVIDENCE, "_readable", "8986314403318244ea7c"): (
-        "636cf084bb4fd4287bd9",
+    Site(_EVIDENCE, "_readable", "e7f5882fff7f124968c2"): (
+        "7c0e1dc0f79e736efe9d",
         "Reads whether production may still show each cited item, under the read and "
         "revocation guards; returns ids and a yes/no.",
     ),
@@ -282,6 +282,11 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "354cb265710802d677f3",
         "Reads the ids of messages someone deleted on their platform, from the history of "
         "the deletion records; returns ids only.",
+    ),
+    Site(_EVIDENCE, "_withdrawn_posts", "7eaf0d591026c81263e9"): (
+        "381d52a6fce7a745ddf2",
+        "Reads which posts were taken down or hidden, from the history of their state rows;"
+        " returns network and item ids only.",
     ),
     Site(_WITHDRAWALS, "_evidence_tables", "72a86d46f6b730ed73ed"): (
         "180e69e9d9c68f0d636f",
@@ -299,13 +304,18 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "whether anything readable is left about a topic; returns ids only.",
     ),
     Site(_WITHDRAWALS, "settle_withdrawals", "2181e1e575950ff15156"): (
-        "5da98958f415e58122c7",
+        "d66f7c3f21dcff13850a",
         "Lists the units that hold intentions, to settle them one by one; returns unit "
         "names only.",
     ),
     Site(_WITHDRAWALS, "settle_withdrawals", "d4dfa5ef58bae2a7e0b9"): (
-        "5da98958f415e58122c7",
+        "d66f7c3f21dcff13850a",
         "Lists the units that hold claims, to settle them one by one; returns unit names "
+        "only.",
+    ),
+    Site(_WITHDRAWALS, "settle_withdrawals", "a520433b237067cf7ba1"): (
+        "d66f7c3f21dcff13850a",
+        "Lists the units that hold topics, to settle them one by one; returns unit names "
         "only.",
     ),
 }

@@ -101,10 +101,11 @@ tombstone with a stated reason. Any other stops the import.
 
 | since the finished copy was made, production | effect |
 |---|---|
-| let an item expire | its registry entry is a tombstone and the lost coverage is recorded; what was learned from it stands |
+| let an item expire, by its retention or, for a fetched page, by its own expiry time | its registry entry is a tombstone and the lost coverage is recorded; what was learned from it stands |
 | replaced an aggregate, because a stay grew or a rollup was built again | the old id is a tombstone; the claim's support is counted again |
 | hid a message or another item | it leaves every read, and so do its edits, reactions, media and exchanges; support is counted again, and a claim with no readable evidence left is hidden, as is a claim that rests only on withdrawn claims or intentions |
 | hid an item and then pruned it, or recorded that someone deleted a message | the same as hidden: production's history and its record of the deletion still show it |
+| recorded that a post was taken down or hidden | the same as hidden, for the post and what was recorded about it: its own row doesn't change, so its state rows and their history decide |
 | lost a row before its retention was over, or without a history of its removal | listed for the operator, who says whether it expired or was withdrawn |
 | recorded a dispute or a forget request in pre-graph memory | listed for the operator: it names no claim, so only a person can say which ones it reaches |
 | changed someone's membership, opt-out or account, or a room's unit | registration reads the current policy and identity; an imported row whose person or room is no longer in its unit is listed |

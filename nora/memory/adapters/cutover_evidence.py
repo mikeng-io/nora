@@ -17,10 +17,11 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.social_stream import HIDING_STATES
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, GRAPH_EXCHANGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.schema import MESSAGE_DELETE, METADATA, ROW_HISTORY
+from nora.infra.sql.schema import MESSAGE_DELETE, METADATA, ROW_HISTORY, SOCIAL_ITEM_STATE
 from nora.memory.adapters.cutover_import_io import chunks, keyset_batches, pk_columns
 from nora.memory.adapters.support_revocation import derived_revoked
 from nora.memory.domain.cutover_plan import row_key_json
@@ -34,6 +35,8 @@ from nora.memory.domain.registration import (
 Key = tuple[str, str]
 Span = tuple[datetime, datetime]
 _CHUNK = 2_000
+#: The columns that name a social post, in its own row and in those about it.
+_POST = ("network", "item_id")
 #: Messages come first, because their edits, reactions and media follow them.
 _COMPARED = ("messages", *(t for t in BACKFILL_ITEM_SOURCES if t != "messages"), "media_item")
 
@@ -45,6 +48,8 @@ class ProductionChanges:
     standing: dict[Key, Standing] = field(default_factory=dict)
     listed: set[ListedItem] = field(default_factory=set)
     expired: dict[tuple[str, str, str | None], Span] = field(default_factory=dict)
+    #: Posts taken down or hidden, by network and item id.
+    withdrawn_posts: frozenset[Key] = frozenset()
 
     def add_expired(self, source: str, row: Mapping[str, Any]) -> None:
         at = row["occurred_at"] or row["asserted_at"]
@@ -63,7 +68,7 @@ async def compare_items(
 
     The design page says which rows count as withdrawn, expired or replaced. Any other is listed.
     """
-    changes = ProductionChanges()
+    changes = ProductionChanges(withdrawn_posts=await _withdrawn_posts(target))
     by_message: dict[int, Standing] = {}
     unsent = await _unsent(target)
     for name in _COMPARED:
@@ -75,6 +80,7 @@ async def compare_items(
         columns = [c[key] for key in dict.fromkeys((
             *pk, "unit", "graph_id", "occurred_at", "asserted_at", "identities",
             *(("message_id",) if touches else ()),
+            *(key for key in (*_POST, "expires_at") if key in c),
         ))]
         async for batch in keyset_batches(
             source, table, columns=columns,
@@ -95,6 +101,7 @@ async def compare_items(
                 if (
                     (there is not None and there["hidden"]) or (gone is not None and gone.hidden)
                     or (name == "messages" and row["id"] in unsent)
+                    or _of_withdrawn_post(row, changes)
                 ):
                     standing = "withdrawn"
                 elif parent is not None:
@@ -108,6 +115,10 @@ async def compare_items(
                 elif (
                     gone is not None and days is not None and min(gone.at, stop)
                     - (row["occurred_at"] or row["asserted_at"]) > timedelta(days=days)
+                ) or (
+                    # A page also leaves when its own time is up, and nothing can hide one.
+                    name == "fetched_pages"
+                    and row["expires_at"] <= (stop if gone is None else min(gone.at, stop))
                 ):
                     standing = "expired"
                 else:
@@ -160,6 +171,22 @@ async def _unsent(target: AsyncConnection) -> frozenset[int]:
                      .where(h.table_name == MESSAGE_DELETE.name)))
 
 
+async def _withdrawn_posts(target: AsyncConnection) -> frozenset[Key]:
+    """The posts taken down or hidden: a state row says so, and the post's own row doesn't."""
+    image = ROW_HISTORY.c.image
+    rows = await target.execute(sa.select(*(image[key].astext for key in _POST)).distinct().where(
+        ROW_HISTORY.c.table_name == SOCIAL_ITEM_STATE.name,
+        image["source_state"].astext.in_(HIDING_STATES),
+    ))
+    return frozenset((network, item_id) for network, item_id in rows)
+
+
+def _of_withdrawn_post(
+    row: Mapping[str, Any] | sa.RowMapping, changes: ProductionChanges,
+) -> bool:
+    return _POST[1] in row and (row[_POST[0]], row[_POST[1]]) in changes.withdrawn_posts
+
+
 async def _removed(
     target: AsyncConnection, table: sa.Table, pk: tuple[str, ...],
     gone: Sequence[Mapping[str, Any]],
@@ -196,7 +223,7 @@ async def evidence_standing(
     # A tombstone from before tables were recorded names none.
     out.update(dict.fromkeys(by_table.pop("", ()), "expired"))
     for name, ids in sorted(by_table.items()):
-        held = await _readable(target, unit, METADATA.tables[name], sorted(ids))
+        held = await _readable(target, unit, METADATA.tables[name], sorted(ids), changes)
         members = await _members(source, unit, ids) if name == "graph_exchange" else {}
         for graph_id in ids:
             known = changes.standing.get((unit, graph_id))
@@ -247,6 +274,7 @@ async def _members(
 
 async def _readable(
     target: AsyncConnection, unit: str, table: sa.Table, ids: Sequence[str],
+    changes: ProductionChanges,
 ) -> dict[str, bool]:
     """Map each id production still holds to whether a read may show it."""
     c = table.c
@@ -259,10 +287,15 @@ async def _readable(
         readable = sa.and_(readable, ~aggregate_unavailable(table))
     out: dict[str, bool] = {}
     for chunk in chunks(ids, _CHUNK):
-        rows = await target.execute(sa.select(c.graph_id, readable).where(
+        rows = (await target.execute(sa.select(
+            c.graph_id, readable.label("readable"), *(c[key] for key in _POST if key in c),
+        ).where(
             c.unit == unit, c.graph_id.in_(chunk), c.state != "tombstoned",
-        ))
-        out.update({graph_id: bool(shown) for graph_id, shown in rows})
+        ))).mappings()
+        out.update({
+            row["graph_id"]: bool(row["readable"]) and not _of_withdrawn_post(row, changes)
+            for row in rows
+        })
     return out
 
 
