@@ -194,6 +194,16 @@ async def test_a_room_of_another_unit_is_not_matched_and_an_unknown_one_is_liste
             and r["delivery_mode"] == "choose_moment"} == {"unit-b"}
 
 
+async def test_a_promise_to_someone_since_merged_finds_the_intention_to_them(engine) -> None:
+    early = reminder(9, due=STOP + 5 * HOUR, person="person-before")
+    await SqlReminderStore(engine).create(early)
+    held = await _intend(engine, "merged", replace(early, requester_person_id="person-a"))
+    merged = {"person-before": "person-a"}
+    report = await _settle(engine, person=lambda who: merged.get(who, who))
+    assert (report.kept, report.created) == (2, 1)
+    assert (held, STOP + 5 * HOUR) in await _speaks(engine, STOP + 5 * HOUR)
+
+
 async def test_a_refused_ruling_changes_nothing(engine) -> None:
     before = await _intentions(engine)
     with pytest.raises(GraphImportError):

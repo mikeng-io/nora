@@ -18,11 +18,12 @@ BACKFILL_MODULES = frozenset({
     "nora.memory.adapters.cutover_evidence",
     "nora.memory.adapters.cutover_import",
     "nora.memory.adapters.cutover_import_io",
+    "nora.memory.adapters.cutover_reminders",
     "nora.memory.adapters.cutover_withdrawals",
     "nora.subject.backfill",
     "nora.subject.backfill_state",
 })
-_EVIDENCE, _IMPORT, _IMPORT_IO, _WITHDRAWALS, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
+_EVIDENCE, _IMPORT, _IMPORT_IO, _REMINDERS, _WITHDRAWALS, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
 
 # The driver runs only on a nora_backfill_* clone (`_require_clone` refuses any other name).
 # These reads are its own cursor, claim, partial and sizing bookkeeping: they return ids,
@@ -342,6 +343,41 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "381d52a6fce7a745ddf2",
         "Reads which posts were taken down or hidden, from the history of their state rows;"
         " returns network and item ids only.",
+    ),
+    Site(_REMINDERS, "_open_intentions", "ef12a3a059ce3ad9a964"): (
+        "0457ebadd93534c25101",
+        "Reads the schedule, place and person of each open intention a read may show, to "
+        "match it with production's reminders; returns no wording.",
+    ),
+    Site(_REMINDERS, "_revise", "0b078c0b486a888b0457"): (
+        "6b78461cf3a997592213",
+        "Reads one intention it has matched, and the live edges from it, to write its "
+        "revision in the same unit; returns nothing.",
+    ),
+    Site(_REMINDERS, "_revise", "485f68319703583386b2"): (
+        "6b78461cf3a997592213",
+        "Reads one intention it has matched, and the live edges from it, to write its "
+        "revision in the same unit; returns nothing.",
+    ),
+    Site(_REMINDERS, "_starts_there", "97fd40fb6c6d127c8775"): (
+        "2522c2bb6f142c1f012a",
+        "Reads the schedule of one matched open intention, to see whether it already starts"
+        " at production's next occurrence.",
+    ),
+    Site(_REMINDERS, "_withdrawn_intentions", "a3cde15c2ede93ddf442"): (
+        "023617979b631f752459",
+        "Reads the schedule, place and person of withdrawn intentions, also from their "
+        "history, so that no promise is made again from them; returns no wording.",
+    ),
+    Site(_REMINDERS, "_withdrawn_intentions", "a6621dbed5d97ba82125"): (
+        "023617979b631f752459",
+        "Reads the schedule, place and person of withdrawn intentions, also from their "
+        "history, so that no promise is made again from them; returns no wording.",
+    ),
+    Site(_REMINDERS, "_withdrawn_intentions", "b568ba51f7065ec2f8f2"): (
+        "023617979b631f752459",
+        "Reads the schedule, place and person of withdrawn intentions, also from their "
+        "history, so that no promise is made again from them; returns no wording.",
     ),
     Site(_WITHDRAWALS, "_evidence_tables", "72a86d46f6b730ed73ed"): (
         "180e69e9d9c68f0d636f",

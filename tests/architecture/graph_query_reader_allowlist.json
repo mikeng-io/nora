@@ -7846,6 +7846,83 @@
     "proof": "Joins staged owned registry keys against target registry to refuse target_conflict before inserting; returns at most one conflicting key."
   },
   {
+    "module": "nora.memory.adapters.cutover_reminders",
+    "symbol": "_open_intentions",
+    "fingerprint": "ef12a3a059ce3ad9a964",
+    "count": 1,
+    "owner": "0457ebadd93534c25101",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the schedule, place and person of each open intention a read may show, to match it with production's reminders; returns no wording."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_reminders",
+    "symbol": "_revise",
+    "fingerprint": "0b078c0b486a888b0457",
+    "count": 1,
+    "owner": "6b78461cf3a997592213",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads one intention it has matched, and the live edges from it, to write its revision in the same unit; returns nothing."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_reminders",
+    "symbol": "_revise",
+    "fingerprint": "485f68319703583386b2",
+    "count": 1,
+    "owner": "6b78461cf3a997592213",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads one intention it has matched, and the live edges from it, to write its revision in the same unit; returns nothing."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_reminders",
+    "symbol": "_starts_there",
+    "fingerprint": "97fd40fb6c6d127c8775",
+    "count": 1,
+    "owner": "2522c2bb6f142c1f012a",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the schedule of one matched open intention, to see whether it already starts at production's next occurrence."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_reminders",
+    "symbol": "_withdrawn_intentions",
+    "fingerprint": "a3cde15c2ede93ddf442",
+    "count": 1,
+    "owner": "023617979b631f752459",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the schedule, place and person of withdrawn intentions, also from their history, so that no promise is made again from them; returns no wording."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_reminders",
+    "symbol": "_withdrawn_intentions",
+    "fingerprint": "a6621dbed5d97ba82125",
+    "count": 1,
+    "owner": "023617979b631f752459",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the schedule, place and person of withdrawn intentions, also from their history, so that no promise is made again from them; returns no wording."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_reminders",
+    "symbol": "_withdrawn_intentions",
+    "fingerprint": "b568ba51f7065ec2f8f2",
+    "count": 1,
+    "owner": "023617979b631f752459",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the schedule, place and person of withdrawn intentions, also from their history, so that no promise is made again from them; returns no wording."
+  },
+  {
     "module": "nora.memory.adapters.cutover_withdrawals",
     "symbol": "_evidence_tables",
     "fingerprint": "72a86d46f6b730ed73ed",

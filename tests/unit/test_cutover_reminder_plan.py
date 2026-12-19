@@ -168,6 +168,19 @@ def test_an_interrupted_occurrence_is_settled_apart_from_its_series():
     assert "recurrence" not in result.kept[0].trigger
 
 
+def test_an_interrupted_one_is_asked_about_whatever_its_time():
+    row = reminder(state="firing")
+    result = plan([row], [intention("i", row)])
+    assert (result.unruled, result.kept) == ((ReminderQuestion("due", ONE),), ())
+
+
+def test_an_open_series_is_not_ended_by_its_earlier_occurrences():
+    result = plan([daily(3, 2, state="done"), daily(4)], [intention("i", daily(0, 9))])
+    assert result.unruled == (ReminderQuestion("due", ONE),)
+    assert result.ended == ()
+    assert [i.id for i in result.silenced] == ["i"]
+
+
 @pytest.mark.parametrize(("ruling", "made"), [({}, []), ({ONE: "drop"}, []), (
     {ONE: "keep"}, [(ONE, None)],
 )])
