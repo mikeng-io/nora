@@ -1,8 +1,9 @@
 """Bounded-batch SQL staging, registry/table writing, and history renumbering for cutover import.
 
 Uses Postgres temp tables (`ON COMMIT DROP`) and keyset pagination, so memory doesn't grow with
-the registry or the history. It grows only with what the report names: the ids of paired social
-copies and of tombstones.
+the whole registry or history. These are held without a bound: a digest for each social row that
+production has no identical copy of, and for its candidates there; the audit rows the graph names;
+every version of the rows in one batch; and the ids of paired copies and tombstones.
 """
 
 from __future__ import annotations

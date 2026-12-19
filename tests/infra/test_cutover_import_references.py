@@ -31,7 +31,6 @@ from tests.infra.cutover_import_fixtures import (
     UNIT_B,
     CutoverIds,
     cutover_dbs,  # noqa: F401 — fixture
-    seed_cutover_databases,
     table_digest,
     target_snapshot,
 )
@@ -151,35 +150,26 @@ async def test_import_graph_counts_places_only_the_finished_copy_has(cutover_dbs
 
 
 async def test_import_graph_gives_the_same_result_in_batches_of_any_size(
-    cutover_dbs, pg_admin, pg_template, monkeypatch,
+    cutover_dbs, pg_admin, monkeypatch,
 ) -> None:
     source, target, ids = cutover_dbs
     await _publish_witnessed(source, ids, ids.social_count_src)
-    whole = await import_graph(source, target, now=T_IMPORT)
     tables = (
         *sorted(COPY_TABLES), "registry", "entity", "edge", "tool_call_log", "computer_events",
+        "row_history",
     )
-    expected = await table_digest(target, tables)
-
-    for name in ("BATCH_SIZE", "HISTORY_BATCH_SIZE"):
-        monkeypatch.setattr(cutover_import_io, name, 1)
-    monkeypatch.setattr(cutover_import, "PK_BATCH_SIZE", 1)
-    monkeypatch.setitem(cutover_import_io.keyset_batches.__kwdefaults__, "batch_size", 1)
-    with (
-        _pg_database(pg_admin, pg_template) as source_url,
-        _pg_database(pg_admin, pg_template) as target_url,
-    ):
-        source_2, target_2 = create_sql_engine(source_url), create_sql_engine(target_url)
+    await target.dispose()
+    with _pg_database(pg_admin, target.url.database) as twin_url:
+        whole = await import_graph(source, target, now=T_IMPORT)
+        for name in ("BATCH_SIZE", "HISTORY_BATCH_SIZE"):
+            monkeypatch.setattr(cutover_import_io, name, 1)
+        monkeypatch.setattr(cutover_import, "PK_BATCH_SIZE", 1)
+        monkeypatch.setitem(cutover_import_io.keyset_batches.__kwdefaults__, "batch_size", 1)
+        twin = create_sql_engine(twin_url)
         try:
-            ids_2 = await seed_cutover_databases(source_2, target_2)
-            await _publish_witnessed(source_2, ids_2, ids_2.social_count_src)
-            paged = await import_graph(source_2, target_2, now=T_IMPORT)
-            paged_rows = {
-                name: count for name, (count, _) in (await table_digest(target_2, tables)).items()
-            }
+            paged = await import_graph(source, twin, now=T_IMPORT)
+            paged_rows = await table_digest(twin, tables)
         finally:
-            await source_2.dispose()
-            await target_2.dispose()
-    assert ids_2 == ids
+            await twin.dispose()
     assert paged == whole
-    assert paged_rows == {name: count for name, (count, _) in expected.items()}
+    assert paged_rows == await table_digest(target, tables)
