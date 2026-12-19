@@ -38,6 +38,7 @@ _KEY_ORDER = [
     "location_query",
     "routine_read",
     "activity_read",
+    "activity_query",
     "transcript_search",
     "transcript_read",
     "room_list",

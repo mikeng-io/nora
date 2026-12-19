@@ -403,6 +403,7 @@ def test_a_roomless_exchange_cannot_give_its_claim_a_room() -> None:
 
 
 _ROOMLESS_ITEMS = {
+    "activity_event",
     "messages", "message_edit", "message_reaction", "message_delete", "fetched_pages",
     "social_item", "social_item_count", "social_item_state", "social_poll",
     "platform_observation", "media_item", "nora_act", "nora_act_outcome",
@@ -410,6 +411,7 @@ _ROOMLESS_ITEMS = {
     "presence_event", "forget_request", "dispute",
 }
 _ROOMLESS_AGGREGATES = {
+    "activity_session", "rollup_coplay",
     "presence_stays", "presence_trips", "presence_derived_places", "presence_occupancy",
     "presence_place_rhythm", "presence_corridors", "rollup_colocation", "rollup_outing",
     "rollup_response", "rollup_tie", "rollup_daybook", "presence_places",

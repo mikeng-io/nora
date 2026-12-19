@@ -25,8 +25,10 @@ from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
 from nora.memory.domain.registration import AGGREGATE_FAMILIES
 from nora.memory.wire import claim_support, intention_verifier
 from nora.testing.room_slots import FakeRoomSlots
+from tests.conftest import _pg_database
 from tests.infra.rollup_fixtures import RollupFixture
 from tests.infra.test_condition_matcher import _intention
+from tests.infra.test_digital_activity import GAME, World, observation
 from tests.infra.test_support import _evidence
 
 pytestmark = pytest.mark.asyncio(loop_scope="module")
@@ -50,6 +52,8 @@ _SYSTEM_COLUMNS = {
     "intention_verdict": set(),
     "lesson_tally": {"asserted_at"},
     "graph_exchange": set(),
+    "activity_session": {"id"},
+    "rollup_coplay": {"id"},
 }
 _REFERENCE_COLUMNS = {
     "presence_stays": {"place_id": PRESENCE_DERIVED_PLACES},
@@ -337,8 +341,29 @@ async def _tally_head(record, table):
     return folded, await _snapshot(record.engine, table)
 
 
+@pytest.fixture(scope="module")
+async def activity_builds(pg_admin, pg_template):
+    # Hold the same semantic clock for an incremental fold and an independent replay.
+    events = [observation(p, t, *((GAME,) if t < 90 else ()))
+              for t in (0, 60, *range(90, 391, 60)) for p in "ab"]
+    with _pg_database(pg_admin, pg_template) as left, _pg_database(pg_admin, pg_template) as right:
+        incremental, replayed = create_sql_engine(left), create_sql_engine(right)
+        try:
+            world = World(incremental)
+            world.now = events[-1].observed_at
+            for event in events:
+                await world.feed(event)
+            await World(replayed).feed(*events)
+            yield incremental, replayed
+        finally:
+            await incremental.dispose()
+            await replayed.dispose()
+
+
 @pytest.fixture
 def aggregate_db(request, family):
+    if family in ("activity_session", "rollup_coplay"):
+        return request.getfixturevalue("activity_builds")
     fixture = "clean_pg_url" if AGGREGATE_FAMILIES[family] == "head" else "builds"
     return request.getfixturevalue(fixture)
 
@@ -352,6 +377,10 @@ def aggregate_db(request, family):
 )
 async def test_each_aggregate_rebuilds_the_same_live_rows_and_registry(family, aggregate_db):
     table = METADATA.tables[family]
+    if family in ("activity_session", "rollup_coplay"):
+        incremental, replayed = aggregate_db
+        assert await _snapshot(incremental, table) == await _snapshot(replayed, table)
+        return
     if AGGREGATE_FAMILIES[family] == "head":
         # Each head family owns a fresh Record and registry.
         engine = create_sql_engine(aggregate_db)

@@ -110,6 +110,16 @@ def _item(row: RetrievedRow, now: datetime) -> str:
     label = (row.source or "item").replace("_", " ").capitalize()
     if row.source == "presence_event":
         return f"{str(data.get('event', 'Presence change')).capitalize()} recorded"
+    if row.source == "activity_event" and data.get("event") == "session_ended":
+        observed = when(row.occurred_at or aware_instant(data.get("valid_from")), now)
+        detail = render_graph_content(
+            {k: data[k] for k in ("source", "activity", "title") if k in data}, now,
+        )
+        return _sentences([
+            f"Activity no longer observed at {observed} "
+            "(actual end is uncertain; check the session for confirmed coverage)",
+            detail,
+        ])
     return _sentences([label, render_graph_content(row.content, now)])
 
 
@@ -268,7 +278,14 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
         if place:
             kind += f" at {place}"
         text = _aggregate_details(details, now) if data else render_graph_content(row.content, now)
-    if row.valid_from and row.valid_to:
+    if row.source == "activity_session" and data.get("end_confirmed") is False and row.valid_from:
+        confirmed = aware_instant(data.get("last_confirmed_at"))
+        cov_state = data.get("coverage") or "partial"
+        kind += (
+            f" from {when(row.valid_from, now)}, last confirmed at {when(confirmed, now)} "
+            f"(end unconfirmed, coverage {cov_state})"
+        )
+    elif row.valid_from and row.valid_to:
         kind += f" from {when(row.valid_from, now)} to {when(row.valid_to, now)}"
     elif row.source in EPISODE_SOURCES and row.valid_from:
         kind += f" open since {when(row.valid_from, now)}"

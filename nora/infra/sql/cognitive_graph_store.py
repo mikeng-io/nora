@@ -157,6 +157,9 @@ _IN_PLACE_CONTENT: dict[str, tuple[str, ...]] = {
 
 
 _SOURCE_CONTENT = {
+    "activity_event": ("event", "activity", "title"),
+    "activity_session": ("activity", "title", "valid_from", "valid_to"),
+    "rollup_coplay": ("activity", "title", "valid_from", "valid_to"),
     **_IN_PLACE_CONTENT,
     "nora_act": ("act_kind", "destination"),
     "nora_act_outcome": ("verdict", "result"),

@@ -123,6 +123,9 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     # instant.
     "presence_places": ("circle_id", "place_id", "unit"),
     "presence_stays": ("id",),
+    "activity_event": ("id",),
+    "activity_session": ("id",),
+    "rollup_coplay": ("id",),
     "presence_event": ("id",),
     "presence_trips": ("id",),
     "presence_derived_places": ("id",),
@@ -257,6 +260,8 @@ DEFERRED: dict[str, str] = {}
 
 #: Not copied into a restore, each with why.
 NOT_RESTORED: dict[str, str] = {
+    "activity_head": "live state and debounce only, rebuilt by the next poll",
+    "activity_admission": "intake deduplication only, no collector runs during replay",
     "row_history": "the chain itself; the snapshot copies it up to T on its own terms",
     "tag_trace": "a per-turn trace record; no turn reads it",
     "turn_verdict": "the verdict's table, its code deleted 2026-09-24",

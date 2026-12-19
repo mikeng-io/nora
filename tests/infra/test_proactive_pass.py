@@ -376,6 +376,7 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
         "graph_search",
         "clock_read",
         "activity_read",
+        "activity_query",
         "parking_read",
         "place_read",
         "room_list",

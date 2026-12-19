@@ -32,7 +32,7 @@ FIRE = frozenset(
         "graph_read",
         "graph_search",
         "clock_read",
-        "activity_read",
+        "activity_read", "activity_query",
         "parking_read",
         "place_read",
         "room_list",

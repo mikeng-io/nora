@@ -39,6 +39,7 @@ log = logging.getLogger(__name__)
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 DEFAULT_EMISSION_POLICY = EmissionPolicy()
 _PER_UNIT_SOURCES = frozenset({
+    "activity_event",
     "social_item", "social_item_count", "social_item_state", "social_poll", "presence_event",
 })
 
@@ -54,7 +55,11 @@ def emission_names(table: sa.Table) -> tuple[sa.ColumnElement[Any], sa.ColumnEle
     """The platform and event kind a stored row's arrival was judged by at intake."""
     c = table.c
     return (
-        c.get("network", c.get("platform", sa.null())).label("platform"),
+        (
+            c.source
+            if table.name == "activity_event"
+            else c.get("network", c.get("platform", sa.null()))
+        ).label("platform"),
         c.get("source_kind", c.get("event", sa.null())).label("event_kind"),
     )
 

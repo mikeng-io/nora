@@ -46,6 +46,8 @@ def _projection(name: str, fields: tuple[str, ...]) -> str:
         f"nora_graph_episode_image('{name}', source.unit, source.graph_id)"
         if name in EPISODE_SOURCES else "to_jsonb(source)"
     )
+    if name == "activity_event":
+        current = " AND source.event = 'milestone'"
     if name == "nora_act_outcome":
         image = "nora_document_image(source.unit, source.graph_id)"
     return (

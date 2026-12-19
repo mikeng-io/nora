@@ -10,6 +10,7 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy, entry_permits, section_permits
 from nora.domain.lineage import (
     MESSAGE,
+    PLAY,
     UNRESOLVED,
     Lineage,
     LineageEntry,
@@ -200,6 +201,17 @@ def _permits(
     lineage = Lineage.from_json(raw, origin=origin)
     if not lineage.sections:
         return section_permits((), target, origin=origin)
+    participants = {entry.subject for entry in lineage.entries() if entry.kind == PLAY}
+    if participants:
+        live = target.live
+        if live is not None and (
+            not live.available or live.degraded or not participants <= live.person_ids
+        ):
+            return False
+        if reading_room in dm_rooms and (
+            target.room is None or target.room.persons != participants or len(participants) != 1
+        ):
+            return False
     if source != "claim" or origin not in dm_rooms:
         return all(
             section_permits(entries, target, origin=origin) for _, entries in lineage.sections

@@ -42,6 +42,7 @@ ENGINE_SQL_OWNERS = (
         ("nora.memory.adapters.query_engine_session", name)
         for name in (
             "SqlGraphRead.entity_keys",
+            "SqlGraphRead.activity_rows",
             "SqlGraphRead.message_keys",
             "SqlGraphRead.anchor_keys",
             "SqlGraphRead._anchor_rows",
@@ -114,6 +115,8 @@ ENGINE_SQL_OWNERS = (
 # These readers supply transaction inputs for observation, registry repair, or admission.
 # Their payloads do not go to a model. Graph reads enter the engine above.
 WRITE_SQL_OWNERS = {
+    ("nora.infra.sql.activity", "_promote"),
+    ("nora.infra.sql.activity", "SqlActivityStore._coplay"),
     # Transaction input for closing one named witness. No row goes to a model.
     ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch.named_answer"),
     ("nora.infra.sql.audit", "_latest_edit"),

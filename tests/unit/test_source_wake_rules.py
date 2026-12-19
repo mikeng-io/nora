@@ -217,7 +217,10 @@ def test_every_item_source_keeps_its_disposition_and_a_new_one_only_records():
               "tool_call_log"}
     emission = EmissionPolicy()
     assert {s for s in ITEM_SOURCES if not emission.stimulates(s)} == silent
-    assert emission.disposition("activity_event", "steam", "session_ended") == "record_only"
+    assert emission.disposition("undeclared_source", "steam", "session_ended") == "record_only"
+    assert emission.disposition("activity_event", "steam", "session_ended", urgent=True) == (
+        "ordinary"
+    )
     assert emission.disposition("messages", urgent=True) == "urgent"
     assert emission.disposition("social_item", urgent=True) == "ordinary"
 

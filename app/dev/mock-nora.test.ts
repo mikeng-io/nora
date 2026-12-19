@@ -110,7 +110,16 @@ describe("status/memory/doctrine/skills/tools", () => {
     expect(data.filter((t) => t.terminal)).toHaveLength(1);
     expect(data.find((t) => t.terminal)?.name).toBe("message_send");
     for (const tool of data) expect(tool.budget).toBeGreaterThanOrEqual(1);
-    for (const tool of data) expect(tool.budget).toBeLessThanOrEqual(6);
+    const activity = ["activity_read", "activity_query"];
+    for (const name of activity) {
+      const tool = data.find((t) => t.name === name);
+      expect(tool?.budget).toBe(8);
+      expect(tool?.description).toBeTruthy();
+      expect(tool?.description).not.toMatch(/steam|discord|\bea\b|spotify/i);
+    }
+    for (const tool of data) {
+      if (!activity.includes(tool.name)) expect(tool.budget).toBeLessThanOrEqual(6);
+    }
     expect(new Set(data.map((t) => t.source_tier))).toEqual(new Set(["confirmed", "remembered", "web", null]));
   });
 });

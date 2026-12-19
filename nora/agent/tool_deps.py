@@ -77,15 +77,12 @@ from nora.domain.models import (
 )
 from nora.domain.ports import (
     BrowserRunner,
-    DiscordPresenceSource,
     ExternalFilesSource,
     GifSource,
     ImageGenerator,
     MediaObjectStore,
     MusicToolBridge,
     SandboxRuntime,
-    SteamPresenceProvider,
-    VoicePresenceSource,
 )
 from nora.infra.social.readings import READ_CONCURRENCY as _INSTAGRAM_READ_CONCURRENCY
 from nora.infra.vision.preprocess import (
@@ -168,9 +165,6 @@ class ToolDeps:
     unit_for: Callable[[str, str], str | None] | None = None
     supplied_unit: str | None = None
     music: MusicToolBridge | None = None
-    online_source: SteamPresenceProvider | None = None
-    voice_source: VoicePresenceSource | None = None
-    presence: DiscordPresenceSource | None = None
     image_generator: ImageGenerator | None = None
     image_refs_allowed: bool = False
     media_store: MediaObjectStore | None = None
@@ -225,8 +219,6 @@ class ToolDeps:
     _routine_live_max_age_ms: Any = field(init=False, default=None)
     _routine_match_m: Any = field(init=False, default=None)
     _routine_day: Any = field(init=False, default=None)
-    _online_states: Any = field(init=False, default=None)
-    _online_arms: Any = field(init=False, default=None)
     _media_window: Any = field(init=False, default=None)
     video_on_tag: Any = field(init=False, default=None)
     _search_person_names: Any = field(init=False, default=None)
@@ -322,18 +314,6 @@ class ToolDeps:
             "Sunday",
         )
         object.__setattr__(self, "_routine_day", _routine_day)
-        _online_states = {
-            0: "offline",
-            1: "online",
-            2: "busy",
-            3: "away",
-            4: "snooze",
-            5: ("looking_to_trade"),
-            6: "looking_to_play",
-        }
-        object.__setattr__(self, "_online_states", _online_states)
-        _online_arms = ("online", "playing", "voice")
-        object.__setattr__(self, "_online_arms", _online_arms)
         _media_window = self.context_window + TRANSCRIPT_READ_MAX
         object.__setattr__(self, "_media_window", _media_window)
         video_on_tag = not (self.fire_turn or self.dream_adaptor or self.subagent_job)

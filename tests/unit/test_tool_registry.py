@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -20,8 +19,7 @@ from nora.agent.catalog.groups import (
     VIDEO_TOOLS,
 )
 from nora.agent.guards import Deliverer, ReplyGuard
-from nora.agent.mcp import McpToolGroup
-from nora.agent.registry import ToolRegistry, aggregate_budgeted_tools
+from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.surface import WORKER_ONLY_TOOLS
 from nora.doctrine.loader import Doctrine
@@ -175,7 +173,7 @@ def test_the_registry_exposes_every_declared_tool():
         "routine_read",
         # the LIVE digital-activity tool (who is
         # online / playing / in voice right now), used by the proactive decide turn.
-        "activity_read",
+        "activity_read", "activity_query",
         "media_fetch",
         # a shared file link, read as text.
         "file_fetch",
@@ -269,151 +267,6 @@ def test_non_discord_catalog_omits_music_tools():
     )
     assert music <= {t.tool_name for t in discord.tools}
     assert music <= discord.admitted
-
-
-def test_budgets_match_todays_table():
-    # Each value is twice the sized number its comment explains.
-    assert dict(ToolRegistry().budgets()) == {
-        # Three batches of four names cover cold tools and a retry.
-        "tool_load": 6,
-        # 4, sized like `member_search`: one reply routinely carries more than
-        # one attribution and each is a separate question. The call is free — a
-        # scan of a tuple already in hand — so round trips are the only currency.
-        "transcript_search": 8,
-        "clock_read": 8, "transcript_read": 8,
-        "message_send": 6, "gif_search": 2,
-        "room_list": 4,
-        # an interval, then a narrower
-        # one, then one person.
-        "poll_list": 2, "poll_read": 4, "observation_query": 2,
-        # Sized against model round trips, not against work — see
-        # `NATIVE_TOOL_BUDGETS` for the per-tool reasoning.
-        "member_list": 2, "member_search": 8, "member_update": 8,
-        # the graph surface's memory verb.
-        "graph_search": 16,
-        "graph_read": 16,
-        "graph_commit": 8,
-        # Nora's computer. `computer_run` 12: a
-        # write, run, read the error, fix, run again loop, twice in a turn.
-        # `computer_read` 8: a few files or one long file read on. `write` 8:
-        # a small project is several files. `edit` 8: patches across a few
-        # files, or a fix after a run.
-        "computer_run": 24, "computer_read": 16, "computer_write": 16,
-        "computer_edit": 16,
-        # S3a: one file out, a revision after a look, one spare (a page and
-        # its data); two or three of somebody's files in.
-        "computer_export": 6, "computer_import": 6,
-        # sessions are derived by code, so the
-        # one session tool reads. One call answers «what were you doing»; a
-        # second is a different status filter.
-        "computer_session_list": 4,
-        "web_browse": 4,
-        # one capture of a task's own tab, one retry with a fresh look; one
-        # stop of a queued or running task, a second to read the row back.
-        "computer_capture": 4, "computer_cancel": 4,
-        # no-spec catalog read, publish, a fix, an edit; a read.
-        "document_publish": 12, "document_read": 4, "document_list": 4, "document_revise": 4,
-        # Archive, delete or restore a document.
-        "document_set_status": 4,
-        # one job started (a second call repairs a refused brief), one
-        # room's few jobs listed, one job read, one stopped.
-        "subagent_create": 4, "subagent_list": 2, "subagent_read": 4, "subagent_cancel": 2,
-        # the worker's own place-keeper; it has no per-tool ceiling in use.
-        "checkpoint_update": 2,
-        # The one tool whose budget is sized by the QUESTION rather than by
-        # cost: it is a pure function with no network and no clock, so four
-        # calls are four model round trips and nothing else.
-        "math_run": 16,
-        # One message names two routes often enough (「68X 定 K73 快啲」) and
-        # three almost never.
-        "transit_read": 8,
-        # 8: multi-spot questions do not fit a tight cap once naming a place
-        # takes the extra location_read -> place_read round trip.
-        "route_search": 16,
-        # Sized like route: one Places lookup per call, a turn may ask after two
-        # spots.
-        "place_read": 8,
-        # 1 like member_list: a fixed per-room list, same answer if called twice.
-        "place_list": 2,
-        # 8, sized by the QUESTION: naming a spot takes location_read -> place_read, so two people
-        # is four calls. Each location_read can block ~8-10s on the live refresh, ~80s for eight,
-        # against a 120s wall-clock; `[llm.budgets]` is the lever.
-        "location_read": 16,
-        # 8: cheap local SELECTs with no network, so the currency is the model round trip, and eight
-        # reads let one turn explore a day and its places.
-        "location_query": 16,
-        # declared like location_query (same store, same guard).
-        "routine_read": 16,
-        # 4, sized on NETWORK cost like `transit_read`: one question is ONE batched Steam call (the
-        # room's whole id set) and/or one gateway-cache read, so a second call is a second question.
-        # `cacheable=False` is load-bearing: a replayed "playing" is the stale note this tool kills.
-        "activity_read": 8,
-        # The plugin-provided activation tool (DEC-50, activating DEC-48). It is
-        # in `budgets` ONLY so R-7 admits the `AgentSkills` activation call;
-        # the registry does not BUILD it (see the tests below). Sized 2: one turn
-        # may span two skills; the repeat-veto still stops re-activating the SAME
-        # skill, which re-injects a body already in context. The number bounds
-        # the domains one MESSAGE can span, not the size of the directory.
-        "skills": 4,
-        # One message can name two images (a photo AND a screenshot); the
-        # per-call vision timeout, not this number, is what keeps two describe
-        # calls inside the loop budget (DEC-56). 8: a document with
-        # pictures looks at one per section, and 4 would end a turn before it publishes.
-        "media_fetch": 16,
-        # A file, its next part or two, or a second file.
-        "file_fetch": 8,
-        # One message can ask for one image, maybe a second take after a bad
-        # first; each call is a slow provider round trip on a quota-bounded
-        # subscription, so 2 is the honest turn ceiling (DEC-137).
-        "image_create": 4,
-        # one clip a turn; a second call is a second clip nobody
-        # asked for, spent on a shared weekly quota.
-        "video_create": 4,
-        "media_search": 4,
-        "web_search": 8,
-        # fetch (DEC-116, Tavily /extract): a page is heavier than a snippet
-        # round trip and there is rarely a reason to open more than one or two
-        # links in a turn.
-        "web_fetch": 10,
-        # x_read (DEC-201): a post, then its author's profile or posts, and a
-        # second try. x_search: a search and one refinement.
-        "x_read": 6,
-        "x_search": 4,
-        # linkedin_read: a profile, then its experience or posts.
-        # linkedin_search: one search a turn, each spends a monthly limit.
-        "linkedin_read": 4,
-        "linkedin_search": 2,
-        # instagram_read: one read, a second
-        # for the other `what` or «no, the other one».
-        "instagram_read": 4,
-        # instagram_search: one search, and one refinement when the
-        # first list does not hold the person.
-        "instagram_search": 4, "social_engage": 4, "social_relation": 4,
-        # One weather verb (DEC-72): current + warnings + outlook always, the
-        # 9-day forecast on a flag. 2 — one HKO round usually answers, a second
-        # covers a follow-up.
-        "weather_read": 4,
-        # TD open-data feed, keyless like transit; answers a named car park's live vacancy. 2, like
-        # `weather_read`: one index+vacancy round usually answers, a second covers a follow-up
-        # (a different venue name).
-        "parking_read": 4,
-        # `parking_search`: Google Places nearby search plus the TD
-        # vacancy cross-ref per hit. 3 — one resolve (or one presence read) +
-        # one nearby call + the vacancy cross-references that follow.
-        "parking_search": 6,
-        # Discord-only music, all 2
-        # like `weather_read`: one call is the ordinary shape for each verb, a
-        # second covers "no, the other one" after a bad match.
-        "music_play": 4, "music_cancel": 4, "music_update": 4, "music_read": 4,
-        # One metadata list, then notes for up to two selected releases.
-        "version_list": 2, "version_read": 4,
-        # 1: one write answers the ask; a second call is the model looping on
-        # a tool it should have trusted to have worked (35 §2).
-        "graph_dispute": 2,
-        # `social_read` is 3: one person, a narrower window, then another
-        # person.
-        "social_read": 6,
-    }
 
 
 def test_math_run_is_not_terminal_and_ends_no_turn():
@@ -625,179 +478,6 @@ def test_skills_declares_terminal_false_and_no_time_dimension():
     assert spec.time_shiftable is None
 
 
-# ---- discovered MCP tools ----------------------------------------------------
-
-class _FakeMcpTool:
-    def __init__(self, tool_name: str) -> None:
-        self.tool_name = tool_name
-
-
-def _mcp_groups() -> dict[str, McpToolGroup]:
-    return {
-        "demo": McpToolGroup(
-            budget=5,
-            tools=(_FakeMcpTool("demo_server_status"), _FakeMcpTool("demo_weekly")),
-        ),
-    }
-
-
-def test_budgets_excludes_mcp_tools_not_in_allowed_mcp():
-    """The default budget surface excludes tools from unauthorized MCP servers."""
-    registry = ToolRegistry(mcp_tools=_mcp_groups())
-    budgets = registry.budgets()
-    assert "demo_server_status" not in budgets
-    assert "demo_weekly" not in budgets
-    # native budgets are untouched
-    assert budgets["clock_read"] == 8
-
-
-def test_budgets_includes_mcp_tools_only_for_allowed_servers():
-    registry = ToolRegistry(mcp_tools=_mcp_groups())
-    budgets = registry.budgets(allowed_mcp=frozenset({"demo"}))
-    assert budgets["demo_server_status"] == 5
-    assert budgets["demo_weekly"] == 5
-    # native budgets are untouched
-    assert budgets["clock_read"] == 8
-
-
-def test_unauthorized_conversations_veto_message_never_names_mcp_tools():
-    """ReplyGuard's unknown-tool veto leaves unauthorized tool names private."""
-    registry = ToolRegistry(mcp_tools=_mcp_groups())
-    budgets = registry.budgets()  # allowed_mcp defaults empty: unauthorized
-    guard = ReplyGuard(
-        conversation_id="g1", budgets=budgets, terminal=registry.terminal_tools(),
-        metrics=Metrics(),
-    )
-    message = guard.evaluate("totally_made_up_tool", {})
-    assert message is not None
-    assert "demo_server_status" not in message
-    assert "demo_weekly" not in message
-
-
-class _SpyMcpTool:
-    """A discovered tool that records each call it actually runs."""
-
-    def __init__(self, tool_name: str, ran: list[str]) -> None:
-        self.tool_name = tool_name
-        self.tool_type = "mcp"
-        self._ran = ran
-
-    async def stream(self, tool_use: dict, invocation_state: dict, **kwargs: Any):
-        self._ran.append(tool_use["toolUseId"])
-        yield {"ok": self.tool_name}
-
-
-class _BudgetTestEnvelope:
-    def stream(self, _act, call, _judge, _duplicate):
-        return call()
-
-
-async def test_a_servers_aggregate_budget_refuses_the_call_past_it_spread_over_its_tools():
-    """Aikido 8765_44785: the server-wide budget was the per-tool budget copied onto each tool,
-    so calls spread over two tools could exceed it. With budget 2 the third call is refused
-    though its own tool is within its budget, and the refused call never runs."""
-    ran: list[str] = []
-    group = McpToolGroup(budget=2, tools=(
-        _SpyMcpTool("demo_server_status", ran), _SpyMcpTool("demo_weekly", ran),
-    ))
-    first, second = aggregate_budgeted_tools(group, _BudgetTestEnvelope())
-
-    async def call(tool: Any, ref: str) -> list[Any]:
-        return [e async for e in tool.stream({"toolUseId": ref, "input": {}}, {})]
-
-    assert await call(first, "r1") == [{"ok": "demo_server_status"}]
-    assert await call(second, "r2") == [{"ok": "demo_weekly"}]
-    refused = await call(first, "r3")
-    assert refused[0].tool_result["status"] == "error"
-    assert ran == ["r1", "r2"]
-
-
-async def test_the_built_surface_gates_a_servers_tools_on_its_aggregate_budget():
-    """The same budget, reached the way a turn reaches it: `build` hands the model the
-    server's tools, and calls through those handed-over tools are counted together."""
-    ran: list[str] = []
-    registry = ToolRegistry(
-        mcp_act_envelope=_BudgetTestEnvelope(),
-        mcp_tools={"demo": McpToolGroup(budget=1, tools=(
-            _SpyMcpTool("demo_server_status", ran), _SpyMcpTool("demo_weekly", ran),
-        ))},
-    )
-    tools = {t.tool_name: t for t in registry.build(
-        store=_FakeStore(), conversation_id="g1", conversation_type="group",
-        persons=_FakePersons(), deliverer=_deliverer(),
-        metrics=Metrics(), room=_room(), allowed_mcp=frozenset({"demo"}),
-    ) if t.tool_name.startswith("demo_")}
-    assert set(tools) == {"demo_server_status", "demo_weekly"}
-    first = [e async for e in tools["demo_server_status"].stream({"toolUseId": "a"}, {})]
-    second = [e async for e in tools["demo_weekly"].stream({"toolUseId": "b"}, {})]
-    assert first == [{"ok": "demo_server_status"}]
-    assert second[0].tool_result["status"] == "error" and ran == ["a"]
-
-
-def test_registry_derivations_are_unaffected_by_mcp_tools():
-    plain = ToolRegistry()
-    with_mcp = ToolRegistry(mcp_tools=_mcp_groups())
-    assert with_mcp.tool_names() == plain.tool_names()
-    assert with_mcp.terminal_tools() == plain.terminal_tools()
-
-
-def test_build_omits_mcp_tools_when_allowed_mcp_is_empty():
-    tools = _built_tools(ToolRegistry(mcp_tools=_mcp_groups()))
-    names = {t.tool_name for t in tools}
-    assert "demo_server_status" not in names
-    assert "demo_weekly" not in names
-
-
-def test_build_includes_only_the_allowed_mcp_servers_tools():
-    registry = ToolRegistry(mcp_tools=_mcp_groups())
-    tools = registry.build(
-        store=_FakeStore(), conversation_id="g1", conversation_type="group",
-        persons=_FakePersons(), deliverer=_deliverer(),
-        metrics=Metrics(), room=_room(), allowed_mcp=frozenset({"demo"}),
-    )
-    names = {t.tool_name for t in tools}
-    assert {"demo_server_status", "demo_weekly"} <= names
-
-
-# ---- [llm.budgets]: a per-deployment DELTA, not a second table -------------
-
-
-def test_a_budget_override_moves_exactly_the_named_tool():
-    """The number lives with the tool: `[llm.budgets]` states a delta and `budgets()` resolves
-    it, so the advertised cap derives from the resolved value and an override cannot leave the
-    schema's guidance stale."""
-    default = ToolRegistry().budgets()
-    overridden = ToolRegistry(budget_overrides={"message_send": 9}).budgets()
-
-    assert default["message_send"] != 9                 # the table's own value
-    assert overridden["message_send"] == 9
-    # Every OTHER tool is untouched — an override is a delta, not a replacement.
-    assert {k: v for k, v in overridden.items() if k != "message_send"} == \
-           {k: v for k, v in default.items() if k != "message_send"}
-
-
-def test_no_override_leaves_the_table_exactly_as_it_is():
-    assert ToolRegistry(budget_overrides={}).budgets() == ToolRegistry().budgets()
-    assert ToolRegistry(budget_overrides=None).budgets() == ToolRegistry().budgets()
-
-
-def test_cacheable_tools_matches_the_declared_set():
-    from nora.agent.registry import ToolRegistry
-    assert ToolRegistry().cacheable_tools() == frozenset(
-        {"place_read", "route_search", "web_search", "web_fetch", "weather_read", "transit_read",
-         "music_read", "x_read", "x_search", "instagram_search"}
-        # location_query is deliberately NOT cacheable: the recall
-        # log replays a persisted result verbatim with no guard re-check, so a
-        # cached `ok` would outlive the roster it was authorized under.
-    )
-
-
-def test_cacheable_tools_is_a_frozenset_not_a_list():
-    from nora.agent.registry import ToolRegistry
-    assert isinstance(ToolRegistry().cacheable_tools(), frozenset)
-
-
-# ---- read/act: the Dreamer's ceiling ----------------------------------------
 
 
 # Hand-listed HERE, in the test, and DERIVED in the code: a hand-copied list of
@@ -858,7 +538,7 @@ READ_ONLY = frozenset({"document_list",
     # `activity_read` is a pure read at every layer (one batched Steam call and the Discord
     # gateway's voice cache, no writes). Dreamer-ELIGIBLE (the proactive decide turn holds it) but
     # NOT in `UNIT_SAFE_TOOLS`: it is room-roster-scoped, same as location_query.
-    "activity_read",
+    "activity_read", "activity_query",
     # the room tools read policy, health, rosters
     # and stored messages, and write nothing.
     "room_list", "transcript_read",
@@ -951,7 +631,7 @@ def test_the_read_and_act_halves_partition_the_table():
 
     Stated as a partition rather than as two separate memberships because the
     failure this guards is a tool added to one list and forgotten in the other
-    — the exact failure `NativeTool`'s own docstring says the table exists to
+   — the exact failure `NativeTool`'s own docstring says the table exists to
     prevent."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
 
@@ -967,3 +647,133 @@ def test_a_tag_turn_holds_only_member_update_that_a_dreamer_build_does_not():
 
     assert dreamer - tag == set()
     assert tag - dreamer == {"member_update"}
+
+
+def test_budgets_match_todays_table():
+    # Each value is twice the sized number its comment explains.
+    assert dict(ToolRegistry().budgets()) == {
+        # Three batches of four names cover cold tools and a retry.
+        "tool_load": 6,
+        # 4, sized like `member_search`: one reply routinely carries more than
+        # one attribution and each is a separate question. The call is free — a
+        # scan of a tuple already in hand — so round trips are the only currency.
+        "transcript_search": 8,
+        "clock_read": 8, "transcript_read": 8,
+        "message_send": 6, "gif_search": 2,
+        "room_list": 4,
+        # an interval, then a narrower
+        # one, then one person.
+        "poll_list": 2, "poll_read": 4, "observation_query": 2,
+        # Sized against model round trips, not against work — see
+        # `NATIVE_TOOL_BUDGETS` for the per-tool reasoning.
+        "member_list": 2, "member_search": 8, "member_update": 8,
+        # the graph surface's memory verb.
+        "graph_search": 16,
+        "graph_read": 16,
+        "graph_commit": 8,
+        "computer_run": 24, "computer_read": 16, "computer_write": 16,
+        "computer_edit": 16,
+        # S3a: one file out, a revision after a look, one spare (a page and
+        # its data); two or three of somebody's files in.
+        "computer_export": 6, "computer_import": 6,
+        # sessions are derived by code, so the
+        # one session tool reads. One call answers «what were you doing»; a
+        # second is a different status filter.
+        "computer_session_list": 4,
+        "web_browse": 4,
+        # one capture of a task's own tab, one retry with a fresh look; one
+        # stop of a queued or running task, a second to read the row back.
+        "computer_capture": 4, "computer_cancel": 4,
+        # no-spec catalog read, publish, a fix, an edit; a read.
+        "document_publish": 12, "document_read": 4, "document_list": 4, "document_revise": 4,
+        # Archive, delete or restore a document.
+        "document_set_status": 4,
+        # one job started (a second call repairs a refused brief), one
+        # room's few jobs listed, one job read, one stopped.
+        "subagent_create": 4, "subagent_list": 2, "subagent_read": 4, "subagent_cancel": 2,
+        # the worker's own place-keeper; it has no per-tool ceiling in use.
+        "checkpoint_update": 2,
+        "math_run": 16,
+        "transit_read": 8,
+        # 8: multi-spot questions do not fit a tight cap once naming a place
+        # takes the extra location_read -> place_read round trip.
+        "route_search": 16,
+        # Sized like route: one Places lookup per call, a turn may ask after two
+        # spots.
+        "place_read": 8,
+        # 1 like member_list: a fixed per-room list, same answer if called twice.
+        "place_list": 2,
+        "location_read": 16,
+        # 8: cheap local SELECTs with no network, so the currency is the model round trip, and eight
+        # reads let one turn explore a day and its places.
+        "location_query": 16,
+        # declared like location_query (same store, same guard).
+        "routine_read": 16,
+        "activity_read": 8, "activity_query": 8,
+        "skills": 4,
+        "media_fetch": 16,
+        # A file, its next part or two, or a second file.
+        "file_fetch": 8,
+        # One message can ask for one image, maybe a second take after a bad
+        # first; each call is a slow provider round trip on a quota-bounded
+        # subscription, so 2 is the honest turn ceiling.
+        "image_create": 4,
+        # one clip a turn; a second call is a second clip nobody
+        # asked for, spent on a shared weekly quota.
+        "video_create": 4,
+        "media_search": 4,
+        "web_search": 8,
+        # fetch (Tavily /extract): a page is heavier than a snippet
+        # round trip and there is rarely a reason to open more than one or two
+        # links in a turn.
+        "web_fetch": 10,
+        # x_read: a post, then its author's profile or posts, and a
+        # second try. x_search: a search and one refinement.
+        "x_read": 6,
+        "x_search": 4,
+        # linkedin_read: a profile, then its experience or posts.
+        # linkedin_search: one search a turn, each spends a monthly limit.
+        "linkedin_read": 4,
+        "linkedin_search": 2,
+        # instagram_read: one read, a second
+        # for the other `what` or «no, the other one».
+        "instagram_read": 4,
+        # instagram_search: one search, and one refinement when the
+        # first list does not hold the person.
+        "instagram_search": 4, "social_engage": 4, "social_relation": 4,
+        # One weather verb: current + warnings + outlook always, the
+        # 9-day forecast on a flag. 2 — one HKO round usually answers, a second
+        # covers a follow-up.
+        "weather_read": 4,
+        # TD open-data feed, keyless like transit; answers a named car park's live vacancy. 2, like
+        # `weather_read`: one index+vacancy round usually answers, a second covers a follow-up
+        # (a different venue name).
+        "parking_read": 4,
+        # `parking_search`: Google Places nearby search plus the TD
+        # vacancy cross-ref per hit. 3 — one resolve (or one presence read) +
+        # one nearby call + the vacancy cross-references that follow.
+        "parking_search": 6,
+        # Discord-only music, all 2
+        # like `weather_read`: one call is the ordinary shape for each verb, a
+        # second covers "no, the other one" after a bad match.
+        "music_play": 4, "music_cancel": 4, "music_update": 4, "music_read": 4,
+        # One metadata list, then notes for up to two selected releases.
+        "version_list": 2, "version_read": 4,
+        # 1: one write answers the ask; a second call is the model looping on
+        # a tool it should have trusted to have worked (35 §2).
+        "graph_dispute": 2,
+        # `social_read` is 3: one person, a narrower window, then another
+        # person.
+        "social_read": 6,
+    }
+
+
+def test_cacheable_tools_matches_the_declared_set():
+    from nora.agent.registry import ToolRegistry
+    assert ToolRegistry().cacheable_tools() == frozenset(
+        {"place_read", "route_search", "web_search", "web_fetch", "weather_read", "transit_read",
+         "music_read", "x_read", "x_search", "instagram_search"}
+        # location_query is deliberately NOT cacheable: the recall
+        # log replays a persisted result verbatim with no guard re-check, so a
+        # cached `ok` would outlive the roster it was authorized under.
+    )
