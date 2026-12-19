@@ -307,6 +307,8 @@ GraphImportRefusalCode = Literal[
     "derived_conflict",
     "target_conflict",
     "unresolved_reference",
+    "invalid_ruling",
+    "unknown_claim",
 ]
 
 

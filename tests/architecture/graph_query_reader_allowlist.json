@@ -7262,6 +7262,39 @@
     "proof": "Lists other units with a wake claim in flight or an unruled partial, so a unit switch waits for settled state; returns unit names only."
   },
   {
+    "module": "nora.memory.adapters.cutover_evidence",
+    "symbol": "_held",
+    "fingerprint": "6235e7c53bf8d0c0ab88",
+    "count": 1,
+    "owner": "dbc9a179b5da502ed263",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads, by primary key, the unit, graph id and hidden flag production holds for a batch of the finished copy's items, to tell hidden from gone; returns no content."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_evidence",
+    "symbol": "_members",
+    "fingerprint": "3a72f155fb8072c3cc63",
+    "count": 1,
+    "owner": "3e4fdcedb2f99c0efe5b",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the member ids of cited exchanges from the finished copy, to trace a withdrawal to the claims it supported; returns ids only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_evidence",
+    "symbol": "_readable",
+    "fingerprint": "8986314403318244ea7c",
+    "count": 1,
+    "owner": "636cf084bb4fd4287bd9",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads whether production may still show each cited item, under the read and revocation guards; returns ids and a yes/no."
+  },
+  {
     "module": "nora.memory.adapters.cutover_import",
     "symbol": "_check_source_wakes",
     "fingerprint": "7777dec7cbc54ac484bd",
@@ -7678,5 +7711,60 @@
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
     "proof": "Joins staged owned registry keys against target registry to refuse target_conflict before inserting; returns at most one conflicting key."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_withdrawals",
+    "symbol": "_evidence_tables",
+    "fingerprint": "72a86d46f6b730ed73ed",
+    "count": 1,
+    "owner": "180e69e9d9c68f0d636f",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Names the table of each cited id from the registry; returns ids and table names only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_withdrawals",
+    "symbol": "_settle_unit",
+    "fingerprint": "cbbddc2696cc3359885f",
+    "count": 1,
+    "owner": "4fb3f94c8e99dd402271",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads one intention that lost its ground, hidden or not, to record the digest of its content on the tombstone that replaces it; the content goes nowhere else."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_withdrawals",
+    "symbol": "_settle_unit",
+    "fingerprint": "d0badfc763106cf31cda",
+    "count": 1,
+    "owner": "4fb3f94c8e99dd402271",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists the ids of the unit's revoked claims, so that each counts as hidden already; returns ids only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_withdrawals",
+    "symbol": "settle_withdrawals",
+    "fingerprint": "2181e1e575950ff15156",
+    "count": 1,
+    "owner": "f3c671616e1699219e71",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists the units that hold intentions, to settle them one by one; returns unit names only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_withdrawals",
+    "symbol": "settle_withdrawals",
+    "fingerprint": "d4dfa5ef58bae2a7e0b9",
+    "count": 1,
+    "owner": "f3c671616e1699219e71",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists the units that hold claims, to settle them one by one; returns unit names only."
   }
 ]

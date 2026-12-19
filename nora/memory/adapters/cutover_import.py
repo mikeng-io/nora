@@ -98,7 +98,7 @@ def _canon(value: Any) -> Any:
     return str(value) if isinstance(value, UUID) else value
 
 
-async def _check_head(conn: AsyncConnection, expected: str, side: str) -> None:
+async def check_head(conn: AsyncConnection, expected: str, side: str) -> None:
     exists = await conn.scalar(sa.text("SELECT to_regclass('public.alembic_version') IS NOT NULL"))
     versions = (
         tuple(await conn.scalars(sa.text("SELECT version_num FROM public.alembic_version")))
@@ -567,8 +567,8 @@ async def import_graph(
         source_conn = await raw_source.execution_options(isolation_level="REPEATABLE READ")
         await source_conn.exec_driver_sql("SET TRANSACTION READ ONLY")
         async with target_engine.begin() as target_conn:
-            await _check_head(source_conn, expected_head, "source")
-            await _check_head(target_conn, expected_head, "target")
+            await check_head(source_conn, expected_head, "source")
+            await check_head(target_conn, expected_head, "target")
             require_known_tables((await _public_tables(source_conn))
                                  | (await _public_tables(target_conn)))
             await _check_source_wakes(source_conn)

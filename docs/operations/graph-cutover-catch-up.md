@@ -112,6 +112,18 @@ An exchange or a media item of a hidden message isn't built again, so the result
 claims it supported. The withdrawal is therefore traced through the finished copy, where the
 exchange's members and the media item's message are still recorded.
 
+An exchange counts as withdrawn when any message in it was, also where registration built a new one
+under the same id from the messages that are left: the claim was learned from the whole exchange.
+
+A withdrawal reaches every revision of a claim. Two more cases are listed for the operator, who keeps or
+withdraws each: an older revision that lost its evidence while the current one stands, and an intention
+that lost its evidence.
+
+A case nobody ruled on fails the proof, and until then it is settled to the safe side where it names its
+rows. A lost row, an older revision and an intention are taken as withdrawn. A dispute, a person and a
+room change nothing before the ruling, because a dispute names no claim and a person who left a unit may
+still be rightly remembered there.
+
 Hiding a claim that lost all its evidence is stricter than counting support again, which is all that
 the running Nora does when a message is hidden. Here it is the rule, because nobody is present to
 notice what the claim still says.
