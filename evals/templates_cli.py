@@ -38,6 +38,7 @@ from nora.subject.eval_evidence import EvidenceError, RunEvidence
 from nora.subject.obtain import (
     SubjectSpec,
     read_eval_credentials,
+    subject_emission,
     subject_identity_backend,
     subject_memory_index,
 )
@@ -153,6 +154,7 @@ async def _run_template_build(
                         args.source_url, cut, blank=template, policy=subject.policy or "",
                         identity=subject.identity, channels=channels,
                         model_id=subject_memory_index(subject).embedder_model,
+                        emission=subject_emission(subject),
                         before_build=pacing.before_build,
                     )
                     return await after_get(templates, registered, state)

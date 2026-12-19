@@ -8,6 +8,7 @@ owns:
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
+  - {to: docs/design/cognition/wake-policy.md, rel: uses}
 ---
 
 # Observation
@@ -20,7 +21,8 @@ a change. No model decides what is recorded.
 
 | source | arrives by | becomes |
 |---|---|---|
-| platform events: messages and their edits, reactions, deletions; online status; social items; play and listening | the platform pushes | items |
+| platform events: messages and their edits, reactions, deletions; social items | the platform pushes | items |
+| digital activity: settled play, listening and voice session boundaries and discrete milestones ([digital activity](../presence/digital-activity.md)) | push or pull activity sources through operational intake and episode emission | items, folded into sessions and a live head |
 | platform state: polls and votes, pins, membership, room changes, shared artifacts | the platform pushes or a collector reads | items, folded into current heads |
 | sources that cannot push | a collector polls | items |
 | presence events: a stay or a trip began or ended | episode emission over the collector's fixes ([presence](../presence/README.md#episodes-what-the-graph-records)) | items |
@@ -137,12 +139,15 @@ stay or trip cites them.
   aggregate folded from its items, carrying its source position, coverage and
   any target it cannot resolve. A partial snapshot replaces only what it
   covers.
-- **Presence** is a current head per person, folded from every source's
-  latest items: where they are or that they are travelling, and since when;
-  whether they are online, playing or listening, and to what. Each part
-  carries the source and time it was observed and that source's health, so a
-  stale or unhealthy part reads as such, never as current. Where a person is
-  going is not presence: it is a guess, written in orient from their routines.
+- **Presence** is a current head per person composed from spatial state (derived
+  from spatial collector episodes) and operational digital activity state
+  ([digital activity](../presence/digital-activity.md)): where they are or that
+  they are travelling, and since when; whether they are online, playing,
+  listening or in voice, and to what. Each part carries the source and time it
+  was observed and that source's health, so a stale or unhealthy part reads as
+  such, never as current. Availability transitions update operational state
+  without writing graph items. Where a person is going is not presence: it is a
+  guess, written in orient from their routines.
 - Verdicts, track records and support tallies also read the conditions and
   rests-on edges of the intentions they evaluate. No computed row reads a
   claim's content: belief never feeds what code derives.
@@ -159,7 +164,7 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 | the first successful media perception of a recorded social item | record the attempt and raise the visible post again at that instant |
 | a watched source changed | a watch result item |
 | an aggregate crossed its baseline | compute |
-| a presence change: arriving at or leaving a place, starting or ending travel, starting or stopping play | record: a presence event, or a play item; never a computed episode |
+| a presence or activity change: arriving at or leaving a place, starting or ending travel, a settled play or voice session, or a discrete activity milestone | record: a presence event or an activity event admitted by [wake policy](wake-policy.md); never a computed episode or a raw availability flap |
 | an intention due, a review time, a valid-to time ending, a deadline passing | the clock |
 | a verdict written | study's verify |
 | a person's correction aimed at Nora, or a person's statement about themselves | record |
@@ -176,8 +181,10 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 - Nora's own acts never stimulate by themselves; what people do next does.
   Two stimuli are the exception, because each names work her own run made
   due: a revision's dependency stimulus, and a pass's leftovers.
-- An aggregate change rides with a wake started for any reason; it is context
-  for judgement, never a rule that forces speech.
+- Every source's intake disposition and wake cadence follow the canonical
+  [wake policy](wake-policy.md); an aggregate crossing carries the `ride_along`
+  disposition so it rides with a wake started for any reason and never forces
+  speech.
 - [Source coverage](#source-coverage) can qualify a change or suppress a
   wake. A health reading alone never starts one.
 
@@ -193,8 +200,10 @@ it from structure, which holds in every language:
 - a pass's [leftovers](loop.md#what-a-pass-leaves), only when the pass was
   not called and ended in a veto, a timeout or a refused commit; a called
   pass's leftovers stay ordinary;
-- a new item that bears on an open intention. How code decides that an item
-  bears on one without reading its meaning is an open design point.
+- a non-passive item that bears on an open intention; passive feeds and digital
+  activity events bound to an open intention promote only to ordinary per
+  [wake policy](wake-policy.md). How code decides that an item bears on one
+  without reading its meaning is an open design point.
 
 Structure is primary. The one exception kept is a word cue, the first-person
 pattern: in the languages it covers it may also mark a stimulus urgent. A

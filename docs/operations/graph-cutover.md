@@ -15,8 +15,8 @@ tracked_by: "GitHub issue #518"
 
 This procedure applies once per installation: production is at schema `0164_resource_registry`, and
 a backfill has built the Cognitive Graph in a separate copy, the finished copy. The procedure takes
-production's data at the stop, adds that graph to it in a new database at `0169_source_coverage`,
-installs the result and starts the release that reads it.
+production's data at the stop, adds that graph to it in a new database at the release's head
+revision, installs the result and starts the release that reads it.
 
 Run it only in a maintenance window the operator has approved for a named release, source commit
 and backup location. A rehearsal, a merged change or a finished backfill approves nothing.
@@ -118,17 +118,22 @@ to_head() { docker run --rm --network "container:$WORK" \
 import os
 from nora.infra.sql.migrations_runner import run_migrations
 run_migrations(os.environ["DATABASE_URL"])'; }
+REVISION=$(docker run --rm --network none --entrypoint /app/.venv/bin/python "$IMAGE" -c '
+from nora.infra.sql.migrations_runner import head_revision
+print(head_revision())')
 work createdb finished
 work pg_restore -d finished --exit-on-error --no-owner < "$FINISHED_DUMP"
 ```
 
 `$POSTGRES_IMAGE` is the `db` image in `docker-compose.yml`, by digest. `$FINISHED_DUMP` is a
-`pg_dump -Fc` of the copy taken after its last backfill command.
+`pg_dump -Fc` of the copy taken after its last backfill command. `$REVISION` is the release's head.
 
 Save this as `digest.sql`. It prints a row count and an order-independent content digest per table.
-With `across=0169` it leaves out what that migration changes on purpose: source readings, their
-registrations with their history, and the three new `coverage` columns. A reading someone asked to
-forget keeps its history, so that history stays in the comparison.
+With `across=head` it leaves out what the migrations after the backfill's revision change on purpose:
+source readings, their registrations with their history, the three new `coverage` columns, and the
+origin and the wake rule of a stimulus. A reading someone asked to forget keeps its history, so that
+history stays in the comparison. A migration that changes any other row makes the comparison fail:
+read it, and name its change here, before going on.
 
 ```sql
 \set ON_ERROR_STOP on
@@ -138,11 +143,15 @@ SET TimeZone = 'UTC';
 SELECT format(
   'SELECT %L, count(*), coalesce(sum(hashtextextended(%s::text, 0)::numeric), 0) FROM public.%I t %s',
   tablename,
-  CASE WHEN :'across' = '0169'
-        AND tablename IN ('presence_event', 'intention_verdict', 'graph_stimulus')
-       THEN '(to_jsonb(t) - ''coverage'')' ELSE 'to_jsonb(t)' END,
+  CASE WHEN :'across' <> 'head' THEN 'to_jsonb(t)'
+       WHEN tablename IN ('presence_event', 'intention_verdict') THEN '(to_jsonb(t) - ''coverage'')'
+       WHEN tablename = 'graph_stimulus'
+       THEN '(to_jsonb(t) - ''{coverage,platform,event_kind}''::text[])'
+       WHEN tablename = 'graph_stimulus_claim'
+       THEN '(to_jsonb(t) - ''{trigger_rule,trigger_room}''::text[])'
+       ELSE 'to_jsonb(t)' END,
   tablename,
-  CASE WHEN :'across' <> '0169' THEN ''
+  CASE WHEN :'across' <> 'head' THEN ''
        WHEN tablename = 'registry' THEN 'WHERE t.table_name IS DISTINCT FROM ''source_health'''
        WHEN tablename = 'row_history' THEN
          'WHERE (t.table_name <> ''source_health'' OR EXISTS (
@@ -156,7 +165,7 @@ SELECT format(
        ELSE '' END)
   FROM pg_tables
  WHERE schemaname = 'public'
-   AND (:'across' <> '0169' OR tablename NOT IN ('source_health', 'alembic_version'))
+   AND (:'across' <> 'head' OR tablename NOT IN ('source_health', 'alembic_version'))
  ORDER BY tablename
 \gexec
 SELECT format('SELECT ''sequence'', %L, last_value, is_called FROM public.%I',
@@ -165,16 +174,16 @@ SELECT format('SELECT ''sequence'', %L, last_value, is_called FROM public.%I',
 \gexec
 ```
 
-**Convert.** The migration compares every unit's readings inside its own transaction, and stops with
-nothing changed when they differ or when a graph row still names a registration. If it stops, fix
+**Convert.** `0169_source_coverage` compares every unit's readings inside its own transaction, and stops
+with nothing changed when they differ or when a graph row still names a registration. If it stops, fix
 the cause in code. Never delete the named rows by hand.
 
 ```bash
-work psql -d finished -X -v across=0169 < digest.sql > before.txt
+work psql -d finished -X -v across=head < digest.sql > before.txt
 to_head finished
-work psql -d finished -X -v across=0169 < digest.sql > after.txt
+work psql -d finished -X -v across=head < digest.sql > after.txt
 diff before.txt after.txt
-test "$(work psql -d finished -XAtc "SELECT version_num FROM alembic_version")" = 0169_source_coverage
+test "$(work psql -d finished -XAtc "SELECT version_num FROM alembic_version")" = "$REVISION"
 test "$(work psql -d finished -XAtc "SELECT
   (SELECT count(*) FROM presence_event WHERE coverage IS NOT NULL)
   + (SELECT count(*) FROM intention_verdict WHERE coverage IS NOT NULL)
@@ -244,7 +253,7 @@ step 8, which takes it again. Record the time and the exit code of each step.
    work pg_restore -d production --exit-on-error --no-owner < "$PRODUCTION_DUMP"
    work createdb -T production result
    to_head result
-   test "$(work psql -d result -XAtc "SELECT version_num FROM alembic_version")" = 0169_source_coverage
+   test "$(work psql -d result -XAtc "SELECT version_num FROM alembic_version")" = "$REVISION"
    ```
 
    When Ory is deployed, restore the dumps of `kratos` and `keto` too, for a private Kratos and Keto
@@ -275,7 +284,7 @@ step 8, which takes it again. Record the time and the exit code of each step.
      --confirm-production "$(docker inspect -f '{{.Id}}' nora-db-1)" --dump cutover.dump
    ```
 
-   It must print `RESTORED 0169_source_coverage`. Run `ANALYZE` on `nora`, and compare its
+   It must print `RESTORED` and `$REVISION`. Run `ANALYZE` on `nora`, and compare its
    `across=none` digest with `result.txt`. Write the scoped `config-reload.json` request for the
    changed files.
 8. **Decide, then deploy.** This is the last point where turning back loses nothing. With the
@@ -291,7 +300,7 @@ is seen migrating, the wrong database is installed: stop and roll back.
 
 Make the checks in section 3b of [the runbook](runbook.md), then:
 
-- The revision is `0169_source_coverage`, and `to_regnamespace('nora_eval_clock')` is null.
+- The revision is `$REVISION`, and `to_regnamespace('nora_eval_clock')` is null.
 - A new row's recorded time is the real time, not a time from the backfill.
 - The claim, intention and edge counts per unit are at least those in `per-unit.txt`.
 - Events a bridge captured before the stop are worked, and no bridge reports retained or uncertain work.

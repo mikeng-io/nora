@@ -1,8 +1,9 @@
 """Claim and settle reflection input in Postgres."""
 
-from collections import defaultdict
-from collections.abc import Callable, Set
-from datetime import datetime, timedelta
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set
+from dataclasses import replace
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 import sqlalchemy as sa
@@ -15,12 +16,14 @@ from nora.memory.adapters.act_store import recover_pass_stimuli
 from nora.memory.adapters.graph_clock import next_clock_publication
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.wake import (
+    RuleTriggers,
     WakeClaim,
     WakeGroup,
     WakeHistory,
     WakeOutcome,
     WakePolicy,
     WindowStep,
+    claim_batch,
     decide_wake,
     next_wake,
 )
@@ -53,10 +56,58 @@ def _stimulus(row: Any) -> GraphStimulus:
     return GraphStimulus(
         row.unit, row.kind, row.graph_id, row.eligible_at, row.source, row.room, row.identity,
         tuple(row.cues), row.revision_id, tuple(row.dependents), row.occurrence,
+        row.platform, row.event_kind,
     )
 
 
+def _key(stimulus: Any) -> tuple[str, str, str]:
+    return stimulus.kind, stimulus.graph_id, stimulus.occurrence
+
+
+async def spent_triggers(
+    conn: AsyncConnection, unit: str, now: datetime, policy: WakePolicy,
+    waiting: Iterable[GraphStimulus],
+) -> Mapping[tuple[str | None, str], RuleTriggers]:
+    """What each braked rule in `waiting` spent by `now`, as far back as it can bear on it.
+
+    A brake that let go before the rule's oldest waiting stimulus arrived can no longer delay it.
+    Each rule reads only its own wakes: the caller holds the global wake lock.
+    """
+    oldest: dict[str, datetime] = {}
+    for stimulus in waiting:
+        key, rule = policy.rule_of(stimulus)
+        if rule.disposition != "ride_along" and (
+            rule.source_cooldown_seconds or rule.daily_wake_cap is not None
+        ):
+            oldest[key] = min(stimulus.eligible_at, oldest.get(key, now))
+    if not oldest:
+        return {}
+    spent = []
+    for key, at in sorted(oldest.items()):
+        midnight = datetime.combine(at.astimezone(policy.zone).date(), time(), policy.zone)
+        cooldown = timedelta(seconds=policy.source_rules[key].source_cooldown_seconds)
+        spent.append(sa.and_(
+            C.trigger_rule == key, C.settled >= min(midnight.astimezone(UTC), at - cooldown),
+        ))
+    passes = await conn.execute(sa.select(
+        C.trigger_room, C.trigger_rule, sa.func.max(C.settled).label("closed"),
+    ).where(
+        C.unit == unit, C.claimant == "wake", C.state == "closed", C.trigger_rule.is_not(None),
+        C.settled <= now, sa.or_(*spent),
+    ).group_by(C.pass_id, C.trigger_room, C.trigger_rule))
+    closed: dict[tuple[str | None, str], list[datetime]] = defaultdict(list)
+    for row in passes:
+        closed[row.trigger_room, row.trigger_rule].append(row.closed)
+    return {
+        key: RuleTriggers(
+            max(instants), Counter(at.astimezone(policy.zone).date() for at in instants),
+        )
+        for key, instants in closed.items()
+    }
+
+
 async def wake_history(conn: AsyncConnection, unit: str) -> WakeHistory:
+    """The unit's claims and settlements; `spent_triggers` adds what each source rule spent."""
     in_flight = await conn.scalar(sa.select(sa.func.count(sa.distinct(C.pass_id))).where(
         C.claimant == "wake", C.state == "claimed",
     ))
@@ -67,6 +118,20 @@ async def wake_history(conn: AsyncConnection, unit: str) -> WakeHistory:
         sa.func.max(C.settled),
     ).where(C.claimant == "wake", C.unit == unit, C.pass_id.startswith("wake:")))).one()
     return WakeHistory(bool(active), in_flight or 0, claimed, closed, settled)
+
+
+async def _admissions(
+    conn: AsyncConnection, unit: str, now: datetime, policy: WakePolicy, history: WakeHistory,
+    pending: Mapping[str | None, Sequence[tuple[GraphStimulus, int]]],
+) -> tuple[tuple[datetime, str], ...]:
+    """Each lane's next admission, from one read of what its rules spent."""
+    history = replace(history, triggers=await spent_triggers(
+        conn, unit, now, policy, (s for batch in pending.values() for s, _ in batch),
+    ))
+    return tuple(
+        value for lane, batch in pending.items()
+        if (value := next_wake(batch, history, now, policy, target=None, room=lane)) is not None
+    )
 
 
 async def _lock_claims(conn: AsyncConnection, unit: str) -> None:
@@ -127,10 +192,7 @@ class SqlWakeClaims:
                 if lane is None or row.kind != "aggregate_crossing":
                     pending[lane].append((_stimulus(row), row.attempts or 0))
             now = clock()
-            admissions = tuple(
-                value for batch in pending.values()
-                if (value := next_wake(batch, history, now, policy, target=None)) is not None
-            )
+            admissions = await _admissions(conn, unit, now, policy, history, pending)
             if not admissions:
                 raise ValueError("target has no admissible wake batch")
             at, rule = min(admissions, key=lambda value: value[0])
@@ -161,11 +223,11 @@ class SqlWakeClaims:
             publication = await next_clock_publication(conn, unit)
             if publication is not None and publication > until:
                 publication = None
-            rows = (await conn.execute(
+            rows = [row for row in await conn.execute(
                 _available(None, S.unit == unit, S.eligible_at <= until)
                 .add_columns(C.state.label("claim_state"))
                 .order_by(*_ORDER),
-            )).all()
+            ) if not policy.suppresses(_stimulus(row))]
             _, keys, direct = await self._access.unit_room_index(unit)
             pending: dict[str | None, list[tuple[GraphStimulus, int]]] = defaultdict(list)
             for row in rows:
@@ -175,9 +237,8 @@ class SqlWakeClaims:
                 if lane is None or row.kind != "aggregate_crossing":
                     pending[lane].append((_stimulus(row), row.attempts or 0))
             admissions = tuple(
-                value for batch in pending.values()
-                if (value := next_wake(batch, history, now, policy, target=None)) is not None
-                and value[0] <= claim_cutoff
+                value for value in await _admissions(conn, unit, now, policy, history, pending)
+                if value[0] <= claim_cutoff
             )
             if admissions:
                 at, rule = min(admissions, key=lambda value: value[0])
@@ -191,11 +252,18 @@ class SqlWakeClaims:
             unclaimed = sum(len(batch) for batch in pending.values())
             return WindowStep("done", unclaimed_context=unclaimed)
 
-    async def groups(self, now: datetime) -> tuple[tuple[WakeGroup, ...], int]:
-        first = sa.func.min(S.eligible_at).filter(S.kind != "aggregate_crossing")
+    async def groups(
+        self, now: datetime, policy: WakePolicy,
+    ) -> tuple[tuple[WakeGroup, ...], int]:
+        """Every room scope holding a stimulus that can start a wake, oldest first."""
+        crossing = S.kind == "aggregate_crossing"
+        first = sa.func.min(S.eligible_at)
         pending = (_available(now)
-                   .with_only_columns(S.unit, S.room, sa.func.count().label("total"), first)
-                   .group_by(S.unit, S.room)
+                   .with_only_columns(
+                       S.unit, S.room, crossing.label("crossing"), S.source, S.platform,
+                       S.event_kind, sa.func.count().label("total"), first.label("first"),
+                   )
+                   .group_by(S.unit, S.room, crossing, S.source, S.platform, S.event_kind)
                    .order_by(first, S.unit, S.room))
         async with self._engine.connect() as conn:
             rows = (await conn.execute(pending)).all()
@@ -204,16 +272,19 @@ class SqlWakeClaims:
         groups: dict[WakeGroup, None] = {}
         oldest_by_unit: dict[str, datetime] = {}
         unplaced = 0
-        for unit, origin, total, first_eligible in rows:
-            _, keys, direct = topology[unit]
-            if origin is not None and origin not in keys:
-                unplaced += total
+        for row in rows:
+            _, keys, direct = topology[row.unit]
+            source = "aggregate_crossing" if row.crossing else row.source
+            if policy.emission.suppresses(source, row.platform, row.event_kind):
                 continue
-            if first_eligible is not None:
-                groups[WakeGroup(unit, keys[origin] if origin in direct else None)] = None
-                prev = oldest_by_unit.get(unit)
-                if prev is None or first_eligible < prev:
-                    oldest_by_unit[unit] = first_eligible
+            if row.room is not None and row.room not in keys:
+                unplaced += row.total
+                continue
+            _, rule = policy.rule_for(source, row.platform, row.event_kind)
+            if rule.disposition != "ride_along":
+                lane = keys[row.room] if row.room in direct else None
+                groups[WakeGroup(row.unit, lane)] = None
+                oldest_by_unit.setdefault(row.unit, row.first)
         if self._metrics is not None:
             for unit, oldest in oldest_by_unit.items():
                 self._seen_units.add(unit)
@@ -238,27 +309,47 @@ class SqlWakeClaims:
                 aliases = sorted(ref for ref in direct if keys[ref] == group.room)
                 origin = S.room.in_(aliases) & (S.kind != "aggregate_crossing")
             available = _available(now, S.unit == group.unit, origin)
-            eligible = (await conn.execute(
-                available.where(S.kind != "aggregate_crossing"),
-            )).all()
-            decision = decide_wake(
-                tuple(_stimulus(row) for row in eligible), history, now, policy,
-                attempts=max((row.attempts or 0 for row in eligible), default=0),
-            )
+            lost: set[tuple[str, str, str]] = set()
+            while True:
+                waiting = [(_stimulus(row), row.attempts or 0)
+                           for row in await conn.execute(available.order_by(*_ORDER))
+                           if _key(row) not in lost]
+                eligible = tuple(s for s, _ in waiting)
+                history = replace(history, triggers=await spent_triggers(
+                    conn, group.unit, now, policy, eligible,
+                ))
+                decision = decide_wake(
+                    eligible, history, now, policy,
+                    attempts=policy.attempts(waiting), room=group.room,
+                )
+                if decision.reason is None:
+                    break
+                batch = claim_batch(eligible, policy, decision.trigger_rule)
+                rows = (await conn.execute(
+                    available.where(sa.tuple_(S.kind, S.graph_id, S.occurrence).in_(
+                        [_key(s) for s in batch],
+                    )).order_by(*_ORDER).with_for_update(of=GRAPH_STIMULUS, skip_locked=True),
+                )).all()
+                # A stimulus revoked or locked since the read may be the one that admitted the
+                # wake, so decide again without it. Each round drops at least one.
+                if not (gone := {_key(s) for s in batch} - {_key(row) for row in rows}):
+                    break
+                lost |= gone
+            if self._metrics is not None:
+                for rule, brake in decision.source_brakes:
+                    self._metrics.inc("nora_cognition_wake_source_brakes_total",
+                                      trigger_rule=rule, brake=brake)
             if decision.reason is None:
                 if self._metrics is not None and decision.brake in _ACTIVE_BRAKES:
                     self._metrics.inc("nora_cognition_wake_brakes_total", brake=decision.brake)
                 return None
-            rows = (await conn.execute(
-                available.order_by(*_ORDER).limit(policy.batch_max)
-                .with_for_update(of=GRAPH_STIMULUS, skip_locked=True),
-            )).all()
-            if not rows:
-                return None
             claimed = now
             if history.latest_claim is not None:
                 claimed = max(now, history.latest_claim + timedelta(microseconds=1))
-            claim = WakeClaim(group, tuple(map(_stimulus, rows)), claimed, decision.reason)
+            claim = WakeClaim(
+                group, tuple(map(_stimulus, rows)), claimed, decision.reason,
+                decision.trigger_rule, decision.source_brakes,
+            )
             await _insert_claim(conn, claim)
             return claim
 
@@ -290,15 +381,19 @@ class SqlWakeClaims:
 
 async def _insert_claim(conn: AsyncConnection, claim: WakeClaim) -> None:
     pass_id = claim.pass_id
+    # Counted against the rule only once the claim closes.
+    trigger = {"trigger_rule": claim.trigger_rule, "trigger_room": claim.group.room}
     statement = insert(GRAPH_STIMULUS_CLAIM).values([
         {
             "unit": s.unit, "kind": s.kind, "graph_id": s.graph_id, "occurrence": s.occurrence,
             "claimant": "wake", "state": "claimed", "claimed": claim.claimed, "pass_id": pass_id,
+            **trigger,
         }
         for s in claim.stimuli
     ]).on_conflict_do_update(
         index_elements=[*(C[key] for key in KEY), C.claimant],
-        set_={"state": "claimed", "claimed": claim.claimed, "settled": None, "pass_id": pass_id},
+        set_={"state": "claimed", "claimed": claim.claimed, "settled": None, "pass_id": pass_id,
+              **trigger},
         where=C.state == "released",
     ).returning(C.pass_id)
     if len((await conn.scalars(statement)).all()) != len(claim.stimuli):

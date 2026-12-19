@@ -341,7 +341,8 @@ async def test_plan_refuses_before_first_poll_and_accepts_at_the_tick(
         }))
         return await asyncio.to_thread(plan_main, [
             scenario["id"], "--source-url", clean_pg_url, "--saved-database", saved_name,
-            "--config", str(inputs.config), "--out", str(inputs.plan),
+            "--config", str(inputs.config), "--identity", str(inputs.identity),
+            "--policy", str(inputs.policy), "--out", str(inputs.plan),
         ], root=inputs.root, corpora=inputs.corpora, lock_path=inputs.lock_path, read_cut=cut)
 
     # One message at +60s, strictly beyond the configured age, then the next 30s tick.
