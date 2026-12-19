@@ -267,7 +267,11 @@ async def test_room_first_non_oracle(world):
         past = await tools["activity_query"](at=at(1).isoformat())
         assert {row["person"] for row in past["coverage"]} == {f"Member {p}" for p in ROOMS[key][1]}
         block = await WakeRoomFloor._digital(
-            SimpleNamespace(_presence=SimpleNamespace(activity=world.service), _room_at=None),
+            SimpleNamespace(
+                _presence=SimpleNamespace(activity=world.service),
+                _room_at=None,
+                _screen=lambda _: None,
+            ),
             ContextBlock("presence", compose_fixture("spatial")),
             ROOMS[key][0],
             [await room.scope()],
@@ -588,3 +592,66 @@ async def test_emission_policy_controls_activity_event_stimuli(world):
     assert len(await world.rows(GRAPH_STIMULUS)) == 2
     ends = await world.rows(EVENT, EVENT.c.event == "session_ended")
     assert [row.stimulates for row in sorted(ends, key=lambda r: r.id)] == [True, False]
+
+
+async def test_whole_unit_read_excludes_dm_only_member_activity(world):
+    dm_only = str(UUID(int=28))
+    conversations = tuple(
+        Conversation("signal", frozenset({key}), frozenset(ids), primary_id=key, unit=unit)
+        for key, (unit, ids) in ({**ROOMS, dm_only: ("north", "d")}).items()
+    )
+    policy = Policy(conversations, _by_id={("signal", c.primary_id): c for c in conversations})
+    persons = Persons(
+        world.persons.by_person,
+        {**world.persons.index, ("signal", dm_only): "d", ("ea", "d"): "d"},
+    )
+    access = IdentityAccess.for_files(persons, policy)
+    lineage = LineagePolicy.from_policy(policy, access=access)
+    graph = memory.wire.graph_query_engine(world.engine, access, lineage)
+    registration = SqlItemRegistration(
+        RegistrationScope(policy, persons),
+        RuntimeRevisions({}, policy, persons),
+        clock=lambda: world.now,
+    )
+    store = SqlActivityStore(world.engine, registration)
+    service = DigitalActivity(store, access, graph, (FakeActivitySource("ea", ()),))
+    for second in (0, 60, 90, 120, 180, 240, 300, 360, 420):
+        world.now = at(second)
+        activities = (GAME,) if second < 120 else ()
+        await service.collect(FakeActivitySource("ea", (
+            observation("b", second, *activities),
+            observation("d", second, *activities),
+        )))
+    sessions = {row.person_id: row.graph_id for row in await world.rows(SESSION)}
+    assert set(sessions) == {"b", "d"}
+    (coplay,) = await world.rows(COPLAY)
+    assert coplay.identities == ["b", "d"]
+    budget = memory.GraphReadBudget(128, 128, 1, 128, 128, 10)
+    time = memory.GraphReadTime(world.now)
+    ids = (sessions["b"], sessions["d"], coplay.graph_id)
+    async with graph.open_audience(
+        memory.ReadingRoom("", "", expected_unit="north", whole_unit=True),
+        frozenset(), time, budget,
+    ) as read:
+        unit_resolved = {r.graph_id for r in (await read.resolve_rows(ids)).values}
+    assert unit_resolved == {sessions["b"]}
+    async with graph.open_audience(
+        memory.ReadingRoom("signal", dm_only), frozenset(), time, budget,
+    ) as read:
+        dm_resolved = {r.graph_id for r in (await read.resolve_rows(ids)).values}
+    assert dm_resolved == {sessions["d"]}
+
+    # Suspending a DM-only person drops their DM from direct_addresses(); whole-unit reads must
+    # still exclude their sessions and co-play rows.
+    suspended_persons = replace(persons, _suspended=frozenset({"d"}))
+    suspended_access = IdentityAccess.for_files(suspended_persons, policy)
+    assert dm_only not in await suspended_access.direct_addresses("signal")
+    suspended_graph = memory.wire.graph_query_engine(
+        world.engine, suspended_access, LineagePolicy.from_policy(policy, access=suspended_access),
+    )
+    async with suspended_graph.open_audience(
+        memory.ReadingRoom("", "", expected_unit="north", whole_unit=True),
+        frozenset(), time, budget,
+    ) as read:
+        suspended_resolved = {r.graph_id for r in (await read.resolve_rows(ids)).values}
+    assert suspended_resolved == {sessions["b"]}
