@@ -9,6 +9,7 @@ from nora.domain.assess import DQ_CHECKS
 from nora.domain.config_reload import RELOAD_OUTCOMES
 from nora.domain.cues import CUES
 from nora.domain.doctrine_check import CHECK_OUTCOMES
+from nora.domain.graph_stimuli import SOURCE_BRAKES
 from nora.domain.graph_stimuli import STIMULUS_KINDS as GRAPH_STIMULUS_KINDS
 from nora.domain.media import MEDIA_FETCH_CALLERS
 from nora.domain.media_join import JOIN_PATHS
@@ -873,8 +874,9 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_cognition_wake_total",
         "Reflection wakes started, by reason (settled / strong_cue / batch / max_age / clock) "
-        "and mode (" + " / ".join(WAKE_MODES) + ").",
-        ("reason", "mode"),
+        "mode (" + " / ".join(WAKE_MODES) + ") and trigger_rule, the source rule of "
+        "`[cognition.wake.sources]` that started it, or `default`.",
+        ("reason", "mode", "trigger_rule"),
     ),
     _CounterSpec(
         "nora_cognition_wake_outcomes_total",
@@ -887,6 +889,12 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "Reflection wakes deferred by an active brake "
         "(single_flight / concurrency / cooldown / backoff).",
         ("brake",),
+    ),
+    _CounterSpec(
+        "nora_cognition_wake_source_brakes_total",
+        "Source groups ready to wake that their own rule held back, one per evaluation, by "
+        "trigger_rule and brake (" + " / ".join(SOURCE_BRAKES) + ").",
+        ("trigger_rule", "brake"),
     ),
     _CounterSpec(
         "nora_cognition_pass_tokens_total",

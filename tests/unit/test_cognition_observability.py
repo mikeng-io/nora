@@ -78,7 +78,7 @@ class _FakeWakeStore:
         self._claim = claim
         self.settled: list[object] = []
 
-    async def groups(self, now):
+    async def groups(self, now, policy):
         return (WakeGroup("home", None),), 0
 
     async def recover(self, now, bound, running=frozenset(), unit=None):
@@ -117,16 +117,13 @@ class _FakeDreamerRuntime:
 
 @pytest.mark.asyncio
 async def test_wake_poller_emits_session_traced_root_and_counts_multi_cue_once(traced_spans):
-    stimulus = GraphStimulus(
-        "home", "new_item", "item-1", _NOW, "messages",
-        cues=("addresses_nora", "self_reference"),
-    )
-    claim = WakeClaim(WakeGroup("home", None), (stimulus,), _NOW, "settled")
+    stimulus = GraphStimulus("home", "new_item", "item-1", _NOW, "messages",
+                             cues=("addresses_nora", "self_reference"))
+    claim = WakeClaim(WakeGroup("home", None), (stimulus,), _NOW, "settled", "messages:signal",
+                      (("social_item", "daily_wake_cap"),))
     metrics = Metrics()
-    poller = WakePoller(
-        _FakeWakeStore(claim), _FakeWakeRunner(WakeClosed()),
-        metrics, lambda: _NOW, config=CognitionConfig(),
-    )
+    poller = WakePoller(_FakeWakeStore(claim), _FakeWakeRunner(WakeClosed()),
+                        metrics, lambda: _NOW, config=CognitionConfig())
 
     await poller.poll()
     await poller.drain()
@@ -137,11 +134,14 @@ async def test_wake_poller_emits_session_traced_root_and_counts_multi_cue_once(t
     assert wake["nora.pass_kind"] == "wake"
     assert wake["nora.unit"] == "home"
     assert wake["nora.wake.reason"] == "settled"
+    assert wake["nora.wake.trigger_rule"] == "messages:signal"
+    assert wake["nora.wake.source_brakes"] == "social_item=daily_wake_cap"
     assert wake["nora.outcome"] == "closed"
     assert wake["session.id"] == claim.pass_id
     assert wake["gen_ai.conversation.id"] == claim.pass_id
 
-    assert metrics.get("nora_cognition_wake_total", reason="settled", mode="live") == 1
+    assert metrics.get("nora_cognition_wake_total", reason="settled", mode="live",
+                       trigger_rule="messages:signal") == 1
     assert metrics.get("nora_cognition_wake_outcomes_total", outcome="closed") == 1
     assert metrics.get("nora_stimulus_total", kind="new_item") == 1
     assert metrics.get("nora_stimulus_total", kind="new_item", cue="addresses_nora") == 1

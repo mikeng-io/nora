@@ -3,8 +3,8 @@ from pathlib import Path
 
 from alembic import op
 
-revision = "0170_digital_activity"
-down_revision = "0169_source_coverage"
+revision = "0171_digital_activity"
+down_revision = "0170_wake_trigger_rules"
 branch_labels = None
 depends_on = None
 

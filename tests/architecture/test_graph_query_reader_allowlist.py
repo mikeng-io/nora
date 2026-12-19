@@ -94,7 +94,7 @@ _METADATA_REVIEW = "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84"
 _EXCUSES = {
     "write-lock", "write-base", "unregistered-intake", "operational-metadata",
     "trusted-restore-copy", "trusted-trial-cut", "blob-custody", "revocation-capture-keys",
-} | {backfill.BACKFILL_EXCUSE}
+} | {backfill.BACKFILL_EXCUSE, backfill.WAKE_EXCUSE}
 _REVOCATION_TABLES = {
     "forget_request", "graph_restore_revocation", "graph_claim_revocation",
     "graph_aggregate_revocation",

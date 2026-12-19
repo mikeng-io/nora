@@ -419,7 +419,7 @@ class SqlRecordStore:
                 await self._exchanges.lock(conn, (unit, message.platform, message.conversation_id))
             if registration is not None:
                 stmt = stmt.values(**await registration.planes(
-                    conn, MESSAGES,
+                    conn, MESSAGES, platform=message.platform,
                     unit=unit, room=message.conversation_id,
                     occurred_at=epoch_ms(message.timestamp), identities=(author,), own=is_nora,
                     mentioned_people=tuple(json.loads(mentions or "[]")),
@@ -750,7 +750,7 @@ class SqlRecordStore:
             registration = self._registration
             if registration is not None:
                 stmt = stmt.values(**await registration.planes(
-                    conn, MESSAGE_EDIT,
+                    conn, MESSAGE_EDIT, platform=message.platform,
                     unit=registration.scope.message_unit(message),
                     room=original.conversation_id, occurred_at=epoch_ms(message.timestamp),
                     identities=(original.person_id,), own=bool(original.is_nora),

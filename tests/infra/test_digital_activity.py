@@ -17,6 +17,7 @@ from nora.app.activity import DigitalActivity
 from nora.app.wake_floor import WakeRoomFloor
 from nora.domain.activity import MILESTONES_PER_HOUR, Activity, ActivityObservation, Milestone
 from nora.domain.blocks import ContextBlock
+from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.lineage import LiveRoom
 from nora.domain.models import PersonRef
 from nora.domain.ports import VoiceChannelRef
@@ -565,3 +566,25 @@ async def test_covered_closed_session_stays_ok_after_unlink(world):
     assert result["coverage"] == [
         {"person": "Member b", "source": "ea", "coverage": "not_linked"}
     ]
+
+
+async def test_emission_policy_controls_activity_event_stimuli(world):
+    await world.feed(
+        *(observation("b", i, GAME) for i in range(0, 601, 60)),
+        *(observation("b", i) for i in range(660, 961, 60)),
+    )
+    stimuli = await world.rows(GRAPH_STIMULUS)
+    assert [(s.source, s.platform, s.event_kind) for s in stimuli] == [
+        ("activity_event", "ea", "session_began"),
+        ("activity_event", "ea", "session_ended"),
+    ]
+    world.store.registration.emission = EmissionPolicy(
+        rules={"activity_event:ea": {"session_ended": "record_only"}},
+    )
+    await world.feed(
+        *(observation("b", i, GAME) for i in range(1200, 1801, 60)),
+        *(observation("b", i) for i in range(1860, 2161, 60)),
+    )
+    assert len(await world.rows(GRAPH_STIMULUS)) == 2
+    ends = await world.rows(EVENT, EVENT.c.event == "session_ended")
+    assert [row.stimulates for row in sorted(ends, key=lambda r: r.id)] == [True, False]

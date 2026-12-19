@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from nora import memory as memory_area
 from nora.config import MemoryIndexConfig
+from nora.domain.graph_stimuli import EmissionPolicy
 from nora.infra.embedder import fingerprint
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.graph_replay_prepare import bootstrap_ready
@@ -37,6 +38,7 @@ from nora.infra.sql.graph_revocations import (
     capture_restore_revocations,
     install_revocations_in,
 )
+from nora.infra.sql.item_registration import DEFAULT_EMISSION_POLICY
 from nora.infra.sql.migrations_runner import current_revision, head_revision
 from nora.infra.sql.schema import MESSAGES
 from nora.persons import Persons, load_persons
@@ -194,6 +196,7 @@ def _registration_inputs(
 async def _register(
     url: str, cut: datetime, policy: Policy, persons: Persons, *, started: float,
     batch_size: int, before_batch: Callable[[], Awaitable[None]] | None,
+    emission: EmissionPolicy = DEFAULT_EMISSION_POLICY,
 ) -> None:
     evidence = current()
     if evidence is None:
@@ -210,7 +213,7 @@ async def _register(
             batch_size=batch_size, before_batch=before_batch,
         )
         progress("bootstrap_ready", 0)
-        unavailable = await bootstrap_ready(engine)
+        unavailable = await bootstrap_ready(engine, emission)
         async with engine.connect() as conn:
             rows = await conn.execute(sa.select(
                 REGISTRY.c.kind, sa.func.count(),
@@ -355,17 +358,20 @@ class RegisteredTemplates:
         self, source_url: str, cut: datetime, *, blank: str | None,
         policy: str, identity: str, channels: GuildChannels | None, model_id: str = _DEFAULT_MODEL,
         before_build: Callable[[], Awaitable[None]] | None = None,
+        emission: EmissionPolicy = DEFAULT_EMISSION_POLICY,
     ) -> str:
         async with self._lock:
             loaded_policy, persons = _registration_inputs(policy, identity, channels)
             overlay = await self._overlay(source_url)
-            key = self._key(source_url, cut, policy, identity, channels, overlay, model_id)
+            key = self._key(source_url, cut, policy, identity, channels, overlay, model_id,
+                            emission)
             if key not in self._templates:
                 if self.reuse_template is not None:
                     await self._reuse(source_url, key, self.reuse_template)
                 else:
                     await self._build(source_url, key, cut, blank, overlay, loaded_policy, persons,
-                                      model_id=model_id, before_build=before_build)
+                                      model_id=model_id, before_build=before_build,
+                                      emission=emission)
             return self._templates[key][0]
 
     async def rewind_moments(
@@ -623,7 +629,10 @@ class RegisteredTemplates:
     def _key(
         self, source_url: str, cut: datetime, policy: str, identity: str,
         channels: GuildChannels | None, overlay: RestoreRevocations, model_id: str,
+        emission: EmissionPolicy = DEFAULT_EMISSION_POLICY,
     ) -> _Key:
+        # Unconfigured emission keeps the names of templates already kept.
+        policy += json.dumps(emission.rules, sort_keys=True) if emission.rules else ""
         snapshot = json.dumps(channels, sort_keys=True, separators=(",", ":"))
         return (source_url, self._source_cut, cut, self._code_sha,
                 _digest(policy), _digest(identity), _digest(snapshot), overlay.digest,
@@ -652,6 +661,7 @@ class RegisteredTemplates:
         overlay: RestoreRevocations, policy: Policy, persons: Persons,
         *, model_id: str, restore: asyncio.Lock | None = None,
         before_build: Callable[[], Awaitable[None]] | None = None,
+        emission: EmissionPolicy = DEFAULT_EMISSION_POLICY,
     ) -> None:
         candidate = self.kept_name(source_url, key)
         if await _exists(source_url, candidate):
@@ -680,7 +690,7 @@ class RegisteredTemplates:
                 await _register(
                     url, cut, policy, persons, started=started,
                     batch_size=self._registration_batch_size,
-                    before_batch=self._before_registration_batch,
+                    before_batch=self._before_registration_batch, emission=emission,
                 )
                 if evidence is not None:
                     evidence.record("build.progress", step="index", rows=0,

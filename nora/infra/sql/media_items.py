@@ -158,7 +158,8 @@ async def _raise_stimuli(conn: Any, added: Sequence[Any]) -> None:
         return
     m, s = MESSAGES.c, GRAPH_STIMULUS.c
     raised = await conn.execute(
-        sa.select(m.id, s.kind, s.eligible_at, s.room, s.identity, s.cues, s.occurrence)
+        sa.select(m.id, s.kind, s.eligible_at, s.room, s.identity, s.cues, s.occurrence,
+                  s.platform)
         .select_from(GRAPH_STIMULUS.join(MESSAGES, (m.unit == s.unit) & (m.graph_id == s.graph_id)))
         .where(m.id.in_(tuple(by_message)), s.kind.in_(REPLAY_ITEM_STIMULI))
         .order_by(m.id, s.kind, s.occurrence),
@@ -168,7 +169,7 @@ async def _raise_stimuli(conn: Any, added: Sequence[Any]) -> None:
             await SqlGraphStimuli.append_in(conn, GraphStimulus(
                 item.unit, message.kind, item.graph_id, message.eligible_at, "media_item",
                 message.room, message.identity, tuple(message.cues),
-                occurrence=message.occurrence,
+                occurrence=message.occurrence, platform=message.platform,
             ))
 
 

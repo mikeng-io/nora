@@ -30,6 +30,7 @@ from nora.config_google_cloud import (
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
+from nora.config_wake import WakeConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
 from nora.domain.ports import (
     DEFAULT_DREAM_STORE_TIMEOUT_SECONDS,
@@ -1477,15 +1478,14 @@ class CognitionConfig(BaseModel):
     tick_seconds: float = Field(default=30.0, gt=0)
     quiet_seconds: float = Field(default=1800.0, ge=0)
     cue_quiet_seconds: float = Field(default=120.0, ge=0)
-    # Read by nothing: a Rollup stimulus rides the next wake instead of waiting.
-    # Kept because `extra="forbid"` would make a host config.toml that still carries
-    # the line refuse to boot; it goes when the operator removes it from that file.
+    # Read by nothing. Kept so a host config.toml that still carries the line boots.
     rollup_delay_seconds: float = Field(default=60.0, ge=0)
     batch_max: int = Field(default=80, ge=1)
     batch_min: int = Field(default=10, ge=1)
     max_age_seconds: float = Field(default=3600.0, gt=0)
     sweep_seconds: float = Field(default=86_400.0, gt=0)
     cooldown_seconds: float = Field(default=300.0, ge=0)
+    wake: WakeConfig = Field(default_factory=WakeConfig)
     max_concurrent_sessions: int = Field(default=2, ge=1)
     reply_quiet_seconds: float = Field(default=600.0, ge=0)
     # The daily floors, local wall-clock "HH:MM" in `timezone`: each wakes a

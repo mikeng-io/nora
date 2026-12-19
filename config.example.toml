@@ -165,6 +165,17 @@ register_lines = 40
 own_send_lookback_seconds = 1800.0
 own_sends_max = 6
 
+# Per-source wake rules, keyed "source[:platform[:event_kind]]"; the longest match wins.
+# "ride_along" never starts a wake, "ordinary" is never urgent, "urgent_capable" may be.
+[cognition.wake.sources.aggregate_crossing]
+disposition = "ride_along"              # fixed: a crossing never starts a wake
+# batch_min, quiet_seconds, max_age_seconds and sweep_seconds default to [cognition].
+# source_cooldown_seconds spaces closed wakes; daily_wake_cap counts them per local day.
+
+# What an event does at intake: "ignore", "record_only", "ride_along" or "ordinary".
+# [cognition.wake.emission.presence_event]
+# trip_began = "ride_along"
+
 [dreamer]
 dir = "nora/prompts/reflection"
 reload = "mtime"

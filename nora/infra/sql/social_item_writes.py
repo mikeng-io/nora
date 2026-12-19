@@ -29,7 +29,7 @@ from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.infra.sql.item_registration import SqlItemRegistration
+from nora.infra.sql.item_registration import DEFAULT_EMISSION_POLICY, SqlItemRegistration
 from nora.infra.sql.schema import (
     SOCIAL_ITEM,
     SOCIAL_ITEM_COUNT,
@@ -125,6 +125,7 @@ class SocialItemWrites:
                     inserted = await reg.insert_once(
                         conn, SOCIAL_ITEM, stmt, unit=unit, identities=(person,),
                         occurred_at=item.taken_at, cues=graph_item_cues(item.caption),
+                        platform=item.network, event_kind=item.kind,
                     )
                     wrote |= inserted is not None
         return wrote
@@ -173,6 +174,7 @@ class SocialItemWrites:
                 **await reg.planes(
                     conn, table, unit=unit, occurred_at=now, identities=(person,),
                     key=(values["id"],) if "id" in values else None,
+                    platform=values["network"],
                 ),
             }
         await conn.execute(sa.insert(table).values(values))
@@ -243,10 +245,12 @@ class SocialItemWrites:
     async def _raise_reading(
         self, conn: AsyncConnection, network: str, item_id: str, landed: datetime,
         *, unit: str | None = None,
-    ) -> None:
+    ) -> int:
+        """Raise the item again under its own kind's rule. Return the copies raised."""
+        emission = self._registration.emission if self._registration else DEFAULT_EMISSION_POLICY
         i, r = SOCIAL_ITEM.c, REGISTRY.c
         clock_now = sql_clock(conn, None)
-        placements = sa.select(i.unit, i.graph_id, i.person).join_from(
+        placements = sa.select(i.unit, i.graph_id, i.person, i.source_kind).join_from(
             SOCIAL_ITEM, REGISTRY, sa.and_(r.unit == i.unit, r.id == i.graph_id),
         ).where(
             i.network == network, i.item_id == item_id, i.state == "live", r.state == "live",
@@ -256,11 +260,16 @@ class SocialItemWrites:
         ).order_by(i.unit)
         if unit is not None:
             placements = placements.where(i.unit == unit)
-        for unit, graph_id, person in await conn.execute(placements):
+        raised = 0
+        for unit, graph_id, person, kind in await conn.execute(placements):
+            if not emission.stimulates(SOCIAL_ITEM.name, network, kind):
+                continue
             await SqlGraphStimuli.append_in(conn, GraphStimulus(
                 unit, "new_item", graph_id, landed, SOCIAL_ITEM.name, identity=person,
-                occurrence="media_reading",
+                occurrence="media_reading", platform=network, event_kind=kind,
             ))
+            raised += 1
+        return raised
 
     async def record_counts(
         self, *, network: str, items: Sequence[SocialItem], read_id: str | None,

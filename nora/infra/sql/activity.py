@@ -318,6 +318,7 @@ class SqlActivityStore:
             stimulate=False,
             source_key=("activity", key),
         )
+        emit = emit and self.registration.emission.stimulates(EVENT.name, source, event)
         lineage = Lineage.of({ROW: (LineageEntry(PLAY, person),)})
         await conn.execute(
             sa.insert(EVENT).values(
@@ -335,7 +336,15 @@ class SqlActivityStore:
         graph_id = str(planes["graph_id"])
         if emit:
             await raise_item_stimulus(
-                conn, EVENT.name, unit=unit, graph_id=graph_id, at=now, identity=person
+                conn,
+                EVENT.name,
+                unit=unit,
+                graph_id=graph_id,
+                at=now,
+                identity=person,
+                platform=source,
+                event_kind=event,
+                emission=self.registration.emission,
             )
         return graph_id
 
