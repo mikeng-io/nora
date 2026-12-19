@@ -57,10 +57,10 @@ def intention(name, row, *, place=HERE, person="person-a", trigger=None):
     return OpenIntention(name, place, person, trigger or reminder_trigger(row))
 
 
-def plan(rows, intentions=(), *, place=HERE, **rulings):
+def plan(rows, intentions=(), *, place=HERE, gone=(), **rulings):
     return plan_reminders(
         [r if isinstance(r, ProductionReminder) else ProductionReminder(r, place) for r in rows],
-        intentions, stop=STOP, rulings=ReminderRulings(**rulings),
+        intentions, withdrawn=gone, stop=STOP, rulings=ReminderRulings(**rulings),
     )
 
 
@@ -168,6 +168,19 @@ def test_an_interrupted_occurrence_is_settled_apart_from_its_series():
     assert "recurrence" not in result.kept[0].trigger
 
 
+@pytest.mark.parametrize(("ruling", "made"), [({}, []), ({ONE: "drop"}, []), (
+    {ONE: "keep"}, [(ONE, None)],
+)])
+def test_a_promise_whose_words_were_withdrawn_is_made_again_only_when_ruled_so(ruling, made):
+    gone = [intention("i", reminder())]
+    result = plan([reminder()], gone=gone, withdrawn=ruling)
+    question = ReminderQuestion("withdrawn", ONE)
+    assert kept(result) == made
+    assert result.questions == (question,)
+    assert result.unruled == (() if ruling else (question,))
+    assert kept(plan([reminder()], [intention("j", reminder())], gone=gone)) == [(ONE, "j")]
+
+
 def test_a_proactive_idea_is_counted_and_a_room_without_a_unit_is_listed():
     result = plan([
         reminder(1, kind=PROACTIVE_KIND), ProductionReminder(reminder(2), None),
@@ -178,6 +191,7 @@ def test_a_proactive_idea_is_counted_and_a_room_without_a_unit_is_listed():
 
 @pytest.mark.parametrize("rulings", [
     {"due": {ONE: "sent"}}, {"chosen": {ONE: "i"}}, {"due": {TWO: "send"}},
+    {"withdrawn": {ONE: "keep"}},
 ])
 def test_a_ruling_that_answers_no_question_is_refused(rulings):
     with pytest.raises(GraphImportError) as refused:

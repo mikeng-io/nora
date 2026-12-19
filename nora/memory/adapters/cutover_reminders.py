@@ -6,7 +6,7 @@ Every change of an intention is a revision, so its earlier wording and schedule 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -20,7 +20,7 @@ from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION, REGISTRY
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.migrations_runner import head_revision
 from nora.infra.sql.reminders import _row_to_reminder
-from nora.infra.sql.schema import REMINDERS
+from nora.infra.sql.schema import REMINDERS, ROW_HISTORY
 from nora.memory.adapters.cutover_import import check_head
 from nora.memory.adapters.legacy_agenda import insert_agenda_intention
 from nora.memory.domain.cutover_reminder import (
@@ -65,7 +65,8 @@ async def settle_reminders(
         await check_head(conn, head_revision(), "target")
         plan = plan_reminders(
             await _reminders(conn, places, person), await _open_intentions(conn, person),
-            stop=stop, rulings=rulings or ReminderRulings(),
+            withdrawn=await _withdrawn_intentions(conn, person), stop=stop,
+            rulings=rulings or ReminderRulings(),
         )
         kept = revised = created = 0
         for item in plan.kept:
@@ -106,11 +107,38 @@ async def _open_intentions(
     conn: AsyncConnection, person: Callable[[str], str],
 ) -> list[OpenIntention]:
     i = INTENTION.c
-    rows = (await conn.execute(sa.select(
+    return _as_open((await conn.execute(sa.select(
         i.id, i.unit, i.origin_room, i.owed_to, i.trigger,
     ).where(
         i.state == "open", i.delivery_mode == "choose_moment", visible_to_reads(INTENTION),
-    ))).mappings()
+    ))).mappings(), person)
+
+
+async def _withdrawn_intentions(
+    conn: AsyncConnection, person: Callable[[str], str],
+) -> list[OpenIntention]:
+    """Those a read may no longer show. A tombstone's schedule is only in its history."""
+    i, h = INTENTION.c, ROW_HISTORY.c
+    hidden = sa.select(i.id, i.unit, i.origin_room, i.owed_to, i.trigger).where(
+        i.state == "open", i.delivery_mode == "choose_moment", ~visible_to_reads(INTENTION),
+    )
+    was = h.image
+    deleted = sa.select(
+        i.id, i.unit, i.origin_room, i.owed_to, was["trigger"].label("trigger"),
+    ).join(ROW_HISTORY, sa.and_(
+        h.table_name == INTENTION.name,
+        h.row_key == sa.func.jsonb_build_object("id", i.id, "unit", i.unit),
+    )).where(
+        i.state == "tombstoned", was["state"].astext == "open",
+        was["delivery_mode"].astext == "choose_moment",
+    )
+    out = []
+    for statement in (hidden, deleted):
+        out += _as_open((await conn.execute(statement)).mappings(), person)
+    return out
+
+
+def _as_open(rows: Iterable[Any], person: Callable[[str], str]) -> list[OpenIntention]:
     return [
         OpenIntention(
             row["id"], Place(row["unit"], row["origin_room"] or ""), person(row["owed_to"]),

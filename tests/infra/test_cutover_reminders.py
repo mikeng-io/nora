@@ -11,7 +11,15 @@ import sqlalchemy as sa
 
 from nora.domain.reminders import PROACTIVE_KIND, Reminder
 from nora.domain.ticks import due_tick_of_at
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_STIMULUS, INTENTION
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    FORGET_REQUEST,
+    GRAPH_STIMULUS,
+    INTENTION,
+    REGISTRY,
+)
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.schema import ROW_HISTORY
@@ -152,6 +160,29 @@ async def test_without_a_ruling_one_due_by_the_stop_stays_silent(engine) -> None
     report = await _settle(engine)
     assert [q.question for q in report.unruled] == ["due"]
     assert await _speaks(engine, STOP) == []
+
+
+@pytest.mark.parametrize("how", ["deleted", "forgotten"])
+async def test_a_withdrawn_promise_is_not_made_again_without_a_ruling(engine, how) -> None:
+    graph = SqlCognitiveGraph(engine)
+    if how == "deleted":
+        await graph.tombstone(
+            INTENTION, row_id="intention:once", unit=HERE.unit, content_hash="generated",
+        )
+    else:
+        async with engine.begin() as conn:
+            await conn.execute(sa.insert(REGISTRY).values(
+                id="item:forget", unit=HERE.unit, kind="item", table_name="forget_request",
+            ))
+            await conn.execute(sa.insert(FORGET_REQUEST).values(
+                author="person-a", targets=["intention:once"], delete_now=False,
+                graph_id="item:forget", unit=HERE.unit, asserted_at=STOP, writer="MemoryIntake",
+            ))
+    question = ReminderQuestion("withdrawn", str(UUID(int=ONCE)))
+    report = await _settle(engine)
+    assert (report.unruled, report.kept, report.created) == ((question,), 0, 1)
+    spoken = await _speaks(engine, STOP + 2 * HOUR)
+    assert [at for _, at in spoken] == [STOP + HOUR, STOP + 2 * HOUR], "only the series and the new"
 
 
 async def test_a_room_of_another_unit_is_not_matched_and_an_unknown_one_is_listed(engine) -> None:

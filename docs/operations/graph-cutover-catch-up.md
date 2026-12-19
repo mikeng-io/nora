@@ -225,6 +225,7 @@ series. So the unit of comparison is the series, or the single reminder when it 
 | an open reminder for a person | one open intention with the same unit, room, person, next due minute and repetition | that intention is kept, because it has the evidence; a series is revised to start at its next occurrence, with the number that remain |
 | an open reminder for a person | none | one is created, its id derived from the series or the reminder, starting at the next occurrence with the number that remain |
 | an open reminder for a person | several | listed for the operator |
+| an open reminder for a person | only one whose words were withdrawn from the graph | listed for the operator, who says whether the promise stands; none is created before that |
 | a series or a reminder that ended | a matching open intention | it is ended, with the outcome and the time production recorded |
 | a reminder interrupted while being sent, or due at or before the stop and still open | any | listed for the operator, who rules that it was sent or that it is still to be sent |
 | an idea Nora booked for herself, of the proactive kind | any | not carried over, and counted: nobody was promised it |

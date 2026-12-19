@@ -20,7 +20,9 @@ from nora.memory.domain.time_trigger import TimeTrigger, decode_time_trigger
 #: What the operator says of a reminder that was due by the stop but has no outcome.
 DueVerdict = Literal["sent", "send"]
 Ending = Literal["achieved", "dropped", "leaked"]
-Question = Literal["due", "several", "no_room"]
+#: Whether a promise stands although its words were withdrawn from the graph.
+WithdrawnVerdict = Literal["keep", "drop"]
+Question = Literal["due", "several", "no_room", "withdrawn"]
 _ENDINGS: Mapping[ReminderState, Ending] = {
     ReminderState.DONE: "achieved",
     ReminderState.CANCELLED: "dropped",
@@ -65,6 +67,7 @@ class ReminderRulings:
     due: Mapping[str, DueVerdict] = field(default_factory=dict)
     #: The intention that stands for a reminder several intentions match.
     chosen: Mapping[str, str] = field(default_factory=dict)
+    withdrawn: Mapping[str, WithdrawnVerdict] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,10 +130,22 @@ def _same_schedule(row: Reminder, trigger: Mapping[str, Any]) -> bool:
     return any(at is not None and due_tick_of_at(at) == tick for at in (before, after))
 
 
+def _matching(
+    row: Reminder, place: Place, intentions: Iterable[OpenIntention],
+) -> list[OpenIntention]:
+    return [
+        item for item in intentions
+        if item.place == place and item.owed_to == row.requester_person_id
+        and _same_schedule(row, item.trigger)
+    ]
+
+
 class _Planner:
     def __init__(
-        self, intentions: Iterable[OpenIntention], rulings: ReminderRulings, stop: datetime,
+        self, intentions: Iterable[OpenIntention], withdrawn: Iterable[OpenIntention],
+        rulings: ReminderRulings, stop: datetime,
     ) -> None:
+        self.withdrawn = tuple(withdrawn)
         self.free = {item.id: item for item in sorted(intentions, key=lambda i: i.id)}
         self.rulings, self.stop = rulings, stop
         self.kept: list[Kept] = []
@@ -141,11 +156,7 @@ class _Planner:
         self.questions[ReminderQuestion(question, str(row.id))] = ruled
 
     def matching(self, row: Reminder, place: Place) -> list[OpenIntention]:
-        return [
-            item for item in self.free.values()
-            if item.place == place and item.owed_to == row.requester_person_id
-            and _same_schedule(row, item.trigger)
-        ]
+        return _matching(row, place, self.free.values())
 
     def settle_due(self, item: ProductionReminder) -> Reminder | None:
         """The row to keep after the operator's word on one that was due by the stop."""
@@ -162,7 +173,10 @@ class _Planner:
             return row
         return None if verdict is None else plan_successor(row, now=self.stop)
 
-    def keep(self, row: Reminder, place: Place, matched: list[OpenIntention]) -> None:
+    def keep(
+        self, row: Reminder, place: Place, matched: list[OpenIntention], asked: Reminder,
+    ) -> None:
+        """`asked` is the row as production holds it, before the operator moved it on."""
         chosen = matched[0] if len(matched) == 1 else None
         if len(matched) > 1:
             wanted = self.rulings.chosen.get(str(row.id))
@@ -172,6 +186,11 @@ class _Planner:
                 return
         if chosen is not None:
             del self.free[chosen.id]
+        elif _matching(asked, place, self.withdrawn):
+            verdict = self.rulings.withdrawn.get(str(row.id))
+            self.ask("withdrawn", row, ruled=verdict is not None)
+            if verdict != "keep":
+                return
         self.kept.append(Kept(
             row, place, reminder_trigger(row), None if chosen is None else chosen.id,
         ))
@@ -184,13 +203,13 @@ class _Planner:
 
 def plan_reminders(
     reminders: Iterable[ProductionReminder], intentions: Iterable[OpenIntention], *,
-    stop: datetime, rulings: ReminderRulings,
+    withdrawn: Iterable[OpenIntention], stop: datetime, rulings: ReminderRulings,
 ) -> ReminderPlan:
     """Plan every unit at once: the open promises first, then the ended ones, then what is left.
 
-    An open promise goes first, so an ended one that shares its minute can't take its intention.
+    A promise whose only match is in `withdrawn` isn't made again before the operator says so.
     """
-    planner = _Planner(intentions, rulings, stop)
+    planner = _Planner(intentions, withdrawn, rulings, stop)
     proactive = 0
     opened: list[ProductionReminder] = []
     closed: dict[object, ProductionReminder] = {}
@@ -212,6 +231,7 @@ def plan_reminders(
         and item.row.series.id in live_series else item
         for item in opened
     ]
+    # Open promises choose first, so an ended one that shares their minute can't take an intention.
     spoken: dict[str, list[OpenIntention]] = defaultdict(list)
     for item in opened:
         if item.place is not None:
@@ -223,7 +243,7 @@ def plan_reminders(
         matched = [i for i in spoken[str(item.row.id)] if i.id in planner.free]
         going_on = planner.settle_due(item)
         if going_on is not None:
-            planner.keep(going_on, item.place, matched)
+            planner.keep(going_on, item.place, matched, item.row)
         elif rulings.due.get(str(item.row.id)) == "sent":
             planner.end(matched, "achieved", item.row)
     for key, item in closed.items():
@@ -244,6 +264,10 @@ def _refuse_unused(planner: _Planner, rulings: ReminderRulings) -> None:
     ruled = {q for q, answered in planner.questions.items() if answered}
     wrong = [f"due:{r}" for r in rulings.due if ReminderQuestion("due", r) not in ruled]
     wrong += [f"several:{r}" for r in rulings.chosen if ReminderQuestion("several", r) not in ruled]
+    wrong += [
+        f"withdrawn:{r}" for r in rulings.withdrawn
+        if ReminderQuestion("withdrawn", r) not in ruled
+    ]
     if wrong:
         raise GraphImportError(
             "invalid_ruling", f"{len(wrong)} reminder ruling(s) don't fit a listed case",
