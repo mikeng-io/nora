@@ -45,7 +45,6 @@ from ..domain.models import TranscriptRow
 from ..domain.ports import (
     BlobStore,
     BrowserRunner,
-    DiscordPresenceSource,
     ExternalFilesSource,
     GifSource,
     ImageGenerator,
@@ -56,10 +55,8 @@ from ..domain.ports import (
     SandboxRuntime,
     SearchProvider,
     SocialProvider,
-    SteamPresenceProvider,
     StreetParkingProvider,
     VideoReadingStore,
-    VoicePresenceSource,
     WeatherProvider,
 )
 from ..infra.releases import GithubReleases
@@ -232,9 +229,6 @@ class ToolRegistry:
         giphy: GifSource | None = None,
         reaction: ReactionPicker | None = None,
         music: MusicToolBridge | None = None,
-        online: SteamPresenceProvider | None = None,
-        voice: VoicePresenceSource | None = None,
-        discord_presence: DiscordPresenceSource | None = None,
         image_generator: ImageGenerator | None = None,
         image_refs_allowed: bool = False,
         media_store: MediaObjectStore | None = None,
@@ -386,10 +380,6 @@ class ToolRegistry:
         self._reaction = reaction
         # Check Discord scope before accessing the music bridge. No bridge means unavailable.
         self._music = music
-        # Live activity needs injected readers because no client is implicit.
-        self._online = online
-        self._voice = voice
-        self._discord_presence = discord_presence
         # Keep image creation unavailable when generation is disabled.
         self._image_generator = image_generator
         self._image_refs_allowed = image_refs_allowed
@@ -654,8 +644,6 @@ class ToolRegistry:
             computer_context_invalidate=self._computer_context_invalidate,
             artifact_link_base=self._artifact_link_base,
             music=self._music,
-            online_source=self._online, voice_source=self._voice,
-            presence=self._discord_presence,
             image_generator=self._image_generator,
             image_refs_allowed=self._image_refs_allowed,
             media_store=self._media_store,

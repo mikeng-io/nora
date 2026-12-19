@@ -15,6 +15,18 @@ TOOLS = {
         output_contract="three_state",
         level=1,
     ),
+    "activity_query": NativeTool(
+        8,
+        time_shiftable=True,
+        source_tier="confirmed",
+        cacheable=False,
+        read_only=True,
+        side_effect_state="none",
+        idempotency="idempotent",
+        retry="safe",
+        output_contract="three_state",
+        level=1,
+    ),
     "member_list": NativeTool(
         2,
         source_tier="confirmed",

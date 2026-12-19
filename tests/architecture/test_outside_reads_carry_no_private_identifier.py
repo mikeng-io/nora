@@ -38,7 +38,7 @@ OUTSIDE_SOURCES = frozenset({
 })
 # These resolve configured IDs or serve Nora-owned state.
 LOCAL_SOURCES = frozenset({
-    "documents", "online_source", "presence", "presence_source", "refresher", "voice_source",
+    "documents", "presence_source", "refresher", "rooms",
 })
 # These exemptions end if a wired provider starts sending the model argument.
 LOCAL_ARGUMENTS = {

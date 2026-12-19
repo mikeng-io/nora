@@ -76,7 +76,7 @@ _COMPOSITIONS = (
                ("projected_graph_search_rows", "f4268ff104f0cdc71c65")),
         # The media branch reads its reading through the engine's one join, so
         # the join is part of the routing this proof pins.
-        _nodes(_SEARCH, _projection="511d3540cf7267a75c73", _projection_sql="2e4ac2629f643170d1e9",
+        _nodes(_SEARCH, _projection="4d140544eb829105a1b9", _projection_sql="2e4ac2629f643170d1e9",
                _media_projection="a3afd6a24cd592fa955c",
                projected_graph_search_rows="e0e9025e9cf5ffc49093")
         | _nodes("nora.memory.adapters.query_engine_rows", media_reading="ed810a3fdb5d400e33b5",

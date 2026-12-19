@@ -10,6 +10,7 @@ from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.dialects import postgresql as pg
 
 from nora.domain.graph_registration import SourceKind, identities_column
+from nora.infra.sql import activity_schema
 from nora.infra.sql.graph_exchange_schema import attach_exchange_keys, graph_exchange_table
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT as GRAPH_REPLAY_RECEIPT
 from nora.infra.sql.graph_revocation_schema import (
@@ -527,6 +528,7 @@ NORA_PASS_OUTPUT = sa.Table(
 )
 
 _ITEM_WRITERS = {
+    "activity_event": ("SqlActivityStore", "external"),
     "messages": ("SqlRecordStore", "external"),
     "media_item": ("SqlRecordStore", "external"),
     "message_edit": ("SqlRecordStore", "external"),
@@ -552,6 +554,8 @@ _ITEM_WRITERS = {
 GRAPH_EXCHANGE = graph_exchange_table(METADATA)
 
 _AGGREGATE_WRITERS = {
+    "activity_session": ("SqlActivityStore", "external"),
+    "rollup_coplay": ("SqlActivityStore", "external"),
     "graph_exchange": ("SqlExchanges", "external"),
     "presence_stays": ("SqlMobilityStore", "location"),
     "presence_trips": ("SqlMobilityStore", "location"),
@@ -572,6 +576,7 @@ _AGGREGATE_WRITERS = {
 }
 
 _SCOPED_ONLY = frozenset({
+    "activity_event", "activity_session", "rollup_coplay",
     "forget_request", "dispute", "claim_support", "intention_verdict", "lesson_tally",
     "graph_exchange",
 })
@@ -634,6 +639,7 @@ for _log in ("computer_events", "tool_call_log"):
 
 _attach_registration_planes()
 
+activity_schema.attach_keys()
 attach_exchange_keys(GRAPH_EXCHANGE)
 attach_presence_event_key(PRESENCE_EVENT)
 

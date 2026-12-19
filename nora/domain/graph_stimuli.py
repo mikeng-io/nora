@@ -20,6 +20,7 @@ REPLAY_ITEM_STIMULI = (
 ITEM_STIMULUS: dict[str, StimulusKind] = {"presence_event": "presence_change"}
 # The sources a history replay takes as inputs; a stimulus from any other source is unknown.
 REPLAY_INPUT_SOURCES = frozenset({
+    "activity_event",
     "messages", "message_edit", "message_reaction", "message_delete", "media_item",
     "social_item", "nora_act_outcome", "presence_event",
 })
@@ -45,7 +46,7 @@ DEFAULT_EMISSION: Mapping[str, EmissionDisposition] = {
     **dict.fromkeys(PERSON_AUTHORED_SOURCES, "ordinary"),
     "social_item": "ordinary", "social_item_count": "ordinary", "social_item_state": "ordinary",
     "social_poll": "ordinary", "platform_observation": "ordinary", "fetched_pages": "ordinary",
-    "presence_event": "ordinary", "watch_result": "ordinary",
+    "presence_event": "ordinary", "activity_event": "ordinary", "watch_result": "ordinary",
     "aggregate_crossing": "ride_along",
 }
 

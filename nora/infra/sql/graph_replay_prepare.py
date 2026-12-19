@@ -108,6 +108,8 @@ def _recorded_role(
         return stimulates(own=row["own"])
     if source == "nora_act_outcome":
         return stimulates(failed=row["verdict"] == "failed")
+    if source == "activity_event":
+        return bool(row["stimulates"]) and stimulates()
     if source == "presence_event":
         # An event the source was not proved healthy around never stimulated live.
         return bool(row["source_healthy"]) and stimulates()
@@ -155,6 +157,8 @@ async def _source_rows(
             query = query.add_columns(parent.is_nora)
     elif source == "nora_act_outcome":
         query = query.add_columns(c.verdict)
+    elif source == "activity_event":
+        query = query.add_columns(c.stimulates)
     elif source == "presence_event":
         query = query.add_columns(c.source_healthy)
     result = await conn.execute(query.where(c.unit == unit, c.graph_id.in_(ids)))

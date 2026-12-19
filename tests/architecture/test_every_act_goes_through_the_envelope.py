@@ -306,6 +306,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/social/summons_client.py': {'InstagramSummonsClient._call session.request method': 1},
  'infra/social/write_backend.py': {'InstagramSessionWriteBackend._call session.request method': 1},
  'infra/speech.py': {'SenseVoiceTranscriber.transcribe session.post self._url': 1},
+ 'infra/sql/activity.py': {'SqlActivityStore.retire_unlinked sa.delete HEAD': 1},
  'infra/sql/aggregate_writes.py': {'AggregateWrites.discard_rows sa.delete table': 1},
  'infra/sql/documents.py': {'SqlDocumentStore.add_revision sa.insert DOCUMENT_REVISION': 1,
                             'SqlDocumentStore.create sa.insert DOCUMENTS': 1,

@@ -38,13 +38,14 @@ def test_rules_reach_the_policy_both_evaluators_use():
         source_cooldown_seconds = 1800
         daily_wake_cap = 4
         [cognition.wake.emission.activity_event]
-        availability_change = "ignore"
+        session_began = "record_only"
         session_ended = "ordinary"
     """))
     key, rule = policy.rule_for("social_item", "instagram")
     assert key == "social_item:instagram"
     assert (rule.batch_min, rule.quiet_seconds, rule.source_cooldown_seconds,
             rule.daily_wake_cap, rule.sweep_seconds) == (1, 600, 1800, 4, None)
+    assert policy.emission.disposition("activity_event", "steam", "session_began") == "record_only"
     assert policy.emission.disposition("activity_event", "steam", "session_ended") == "ordinary"
     assert datetime(2026, 1, 1, tzinfo=UTC).astimezone(policy.zone).hour == 19
 

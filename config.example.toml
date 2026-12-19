@@ -120,6 +120,9 @@ quote_window_multiplier = 3
 [memory.retention]
 # Set horizon_days.<source> to a positive number of days to expire that source.
 # horizon_days.messages = 365
+
+# Activity receipts have no default expiry. Set horizon_days.source_health
+# to cap coverage retention. Each history query accepts up to seven days.
 # Presence fixes use presence.retention_days.
 
 [memory.index]
@@ -431,6 +434,9 @@ api_key_env = "EXA_API_KEY"      # names the env var; the key never lives here (
 # type = "auto"                   # instant | fast | auto | deep-lite | deep | deep-reasoning
 # fetch_max_age_hours = 24        # web_fetch: cache younger than this, else crawl live
 
+# Digital session settings apply to all sources. Override in the environment.
+# NORA_ACTIVITY_MIN_DURATION_SECONDS=600
+# NORA_ACTIVITY_COALESCE_GAP_SECONDS=300
 [online]
 enabled = false
 api_key_env = "STEAM_WEB_API_KEY"

@@ -7,6 +7,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.domain.activity import ActivityObservation, Milestone
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.graph_registration import identities_column
 from nora.domain.graph_stimuli import EmissionPolicy
@@ -17,6 +18,7 @@ from nora.domain.presence import PresenceFix, WireState
 from nora.domain.presence_events import PresenceEvent
 from nora.domain.social_stream import ItemCounts, SocialItem
 from nora.domain.tool_call_log import ToolCallLogEntry
+from nora.infra.sql.activity import SqlActivityStore
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, GRAPH_STIMULUS, INTENTION, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
@@ -96,7 +98,7 @@ _ROOM_SOURCES = frozenset({
 _FANOUT_SOURCES = tuple(source for source in BACKFILL_ITEM_SOURCES if source not in _ROOM_SOURCES)
 _NON_PASS_SOURCES = (
     *BACKFILL_ITEM_SOURCES, "media_item", "watch_result", "forget_request", "dispute",
-    "presence_event",
+    "presence_event", "activity_event",
 )
 _FORWARD_SOURCES = tuple(source for source in ITEM_SOURCES if source not in _NON_PASS_SOURCES)
 _PASS = PassContext(
@@ -276,6 +278,11 @@ class _Writer:
             )
         elif table == "watch_result":
             await self._watch_result()
+        elif table == "activity_event":
+            await SqlActivityStore(self.engine, self.registration).record(ActivityObservation(
+                "signal", _AUTHOR, _AT, "observed",
+                milestones=(Milestone("unlock", "generated", "Generated badge"),),
+            ))
         elif table == "presence_event":
             event = PresenceEvent(_PERSON, _PERSON, _CIRCLE, "stay_began", _MS, _MS)
             async with self.engine.begin() as conn:
@@ -351,6 +358,7 @@ async def test_item_writer_registers_with_its_planes(engine: AsyncEngine, name: 
     assert row["lineage"] == {
         "media_item": [["message", None, "signal:test-room"]],
         "presence_event": [["presence", _PERSON, None]],
+        "activity_event": [["play", _PERSON, None]],
     }.get(name, {})
     assert {key: row[key] for key in _REVISIONS} == _REVISIONS
     for null in (

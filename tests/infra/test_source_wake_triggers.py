@@ -190,7 +190,9 @@ async def test_a_held_source_joins_the_wake_chat_starts_and_is_counted(scenario)
 async def test_intake_writes_no_stimulus_for_an_event_kind_it_only_records(scenario):
     from nora.infra.sql.item_registration import raise_item_stimulus
 
-    emission = EmissionPolicy({GAME: {"session_ended": "ordinary"}})
+    emission = EmissionPolicy({
+        GAME: {"session_ended": "ordinary", "session_began": "record_only"},
+    })
     async with scenario.engine.begin() as conn:
         for graph_id, kind in (("ended", "session_ended"), ("began", "session_began")):
             await scenario.item(graph_id, unit=UNIT)

@@ -402,8 +402,16 @@ const TOOLS = [
   {
     name: "activity_read",
     description:
-      "Live digital activity for the people in this room. Call this when a question or a decision turns on whether someone is actually present or playing right now.\n\n`what`: online (Steam and Discord presence), playing (which game) or voice (which Discord voice channel).\n\nReturns `status`: ok, nothing_found or unavailable, with a `note` on how to report it.",
-    budget: 4, terminal: false, time_shiftable: false, source_tier: "confirmed",
+      "Read live availability, play and voice by source when someone asks who is active. Check named room members or everyone here. Direct conversations cover only the asker.",
+    budget: 8, terminal: false, time_shiftable: false, source_tier: "confirmed",
+    cacheable: false, read_only: true, side_effect_state: "none",
+    idempotency: "idempotent", retry: "safe", output_contract: "three_state",
+  },
+  {
+    name: "activity_query",
+    description:
+      "Read sessions, milestones and coverage when someone asks about past activity. Use one timestamp or an interval of two timestamps in chronological order. Check named room members or everyone here. Direct conversations cover only the asker.",
+    budget: 8, terminal: false, time_shiftable: true, source_tier: "confirmed",
     cacheable: false, read_only: true, side_effect_state: "none",
     idempotency: "idempotent", retry: "safe", output_contract: "three_state",
   },

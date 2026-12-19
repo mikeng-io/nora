@@ -239,12 +239,11 @@ class App:
             deps.background.spawn(deps.wake_poller.run())
         else:
             log.info("graph wake not composed for this subject")
-        # Start here because evals share composition and must never rotate deployment tokens. None
-        # means generation is off or no lane has a token.
         if deps.oauth_keepalive is not None:
             deps.oauth_keepalive.start(deps.background.spawn)
-        # None disables polling. Start here because evals share composition and must never use the
-        # deployment's Instagram login.
+        activity = getattr(deps.self_presence, "activity", None)
+        if activity is not None and not self.driven:
+            deps.background.spawn(activity.run())
         if deps.social_poller is not None and not self.driven:
             deps.background.spawn(deps.social_poller.run())
             if deps.social_perception is not None:
