@@ -71,6 +71,12 @@ def test_a_claim_leaves_with_every_revision_and_only_the_current_one_is_hidden()
     assert result.listed == ()
 
 
+@pytest.mark.parametrize("replaces", [("b", "a"), ("a", None), ("b", "b")])
+def test_revisions_that_replace_each_other_are_one_claim(replaces):
+    nodes = [claim("a", "gone", replaces=replaces[0]), claim("b", "gone", replaces=replaces[1])]
+    assert set(plan(nodes).hide_claims) == {"a", "b"}
+
+
 @pytest.mark.parametrize(("verdict", "hidden"), [
     (None, ("second",)), ("withdrawn", ("second",)), ("keep", ()),
 ])

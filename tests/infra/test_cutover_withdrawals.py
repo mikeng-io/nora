@@ -18,13 +18,20 @@ from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,
     EXPIRED_COVERAGE,
+    FORGET_REQUEST,
     GRAPH_EXCHANGE,
     GRAPH_SEARCH,
     INTENTION,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.item_registration import item_graph_id
-from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES, PROFILE_DISPUTE, ROW_HISTORY
+from nora.infra.sql.schema import (
+    MESSAGE_DELETE,
+    MESSAGE_EDIT,
+    MESSAGES,
+    PROFILE_DISPUTE,
+    ROW_HISTORY,
+)
 from nora.memory.adapters import cutover_import_io
 from nora.memory.adapters.cutover_import import import_graph
 from nora.memory.adapters.cutover_withdrawals import UnitScope, settle_withdrawals
@@ -56,6 +63,13 @@ SCOPES = {
     for unit in (UNIT_A, UNIT_B)
 }
 HIDDEN, SEEN, EXPIRED, LOST, KEPT, UNSENT = 201, 202, 203, 204, 205, 206
+PURGED, UNRECORDED, UNSENT_ONLY, UNSENT_PURGED, EARLY, FORGOTTEN = 207, 208, 209, 210, 211, 212
+AGED = (EXPIRED, PURGED, UNRECORDED, UNSENT_PURGED, EARLY, FORGOTTEN)
+#: When production removed each row that its history still names.
+REMOVED = {
+    EXPIRED: STOP, LOST: YOUNG + DAY, PURGED: STOP, UNSENT_PURGED: STOP, EARLY: OLD + DAY,
+    FORGOTTEN: STOP,
+}
 HIDDEN_EDIT, EXPIRED_EDIT = 301, 302
 DISPUTE = "60000000-0000-0000-0000-000000000001"
 
@@ -134,9 +148,9 @@ async def _exchange(conn: AsyncConnection, members: list[tuple[int, str]]) -> st
 async def _records(conn: AsyncConnection, *skipped: int) -> dict[int, str]:
     """The messages both sides were registered from, with an edit of the hidden and the expired."""
     out = {}
-    for number in (HIDDEN, SEEN, EXPIRED, LOST, KEPT, UNSENT):
+    for number in (HIDDEN, SEEN, LOST, KEPT, UNSENT, UNSENT_ONLY, *AGED):
         if number not in skipped:
-            at = OLD if number == EXPIRED else YOUNG
+            at = OLD if number in AGED else YOUNG
             out[number] = await _insert_message(
                 conn, number, UNIT_A, f"Generated message {number}", number, at,
             )
@@ -154,9 +168,37 @@ async def _records(conn: AsyncConnection, *skipped: int) -> dict[int, str]:
     return out
 
 
+async def _remove_before_registration(conn: AsyncConnection) -> None:
+    """Rows production removed before the copy was registered: only their history is left."""
+    for number, at in REMOVED.items():
+        await conn.execute(sa.insert(MESSAGES).values(
+            id=number, platform="signal", conversation_id=ROOM_A, conversation_type="group",
+            sender_id=PERSON_A, ts=number, body="Generated words", raw_json="{}",
+            created_at=OLD.isoformat(),
+        ))
+        if number == PURGED:
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == number).values(
+                hidden_at=int(OLD.timestamp() * 1000),
+            ))
+        if number == UNSENT_PURGED:
+            await _unsend(conn, number)
+        await conn.execute(sa.delete(MESSAGES).where(MESSAGES.c.id == number))
+        await conn.execute(sa.update(ROW_HISTORY).where(
+            ROW_HISTORY.c.table_name == "messages", ROW_HISTORY.c.op == "delete",
+            ROW_HISTORY.c.row_key["id"].as_integer() == number,
+        ).values(recorded_at=at))
+
+
+async def _unsend(conn: AsyncConnection, number: int) -> None:
+    """Someone's own deletion, recorded without hiding the message, as when the hide fails."""
+    await conn.execute(sa.insert(MESSAGE_DELETE).values(
+        message_id=number, sender_id=PERSON_A, ts=number, raw_json="{}",
+    ))
+
+
 @pytest.fixture
 async def world(cutover_dbs) -> World:
-    """The finished copy learned from six messages; production then hid two and lost two."""
+    """The finished copy learned from twelve messages, and production then withdrew or lost ten."""
     source, target, ids = cutover_dbs
     async with source.begin() as conn:
         m = await _records(conn)
@@ -169,6 +211,17 @@ async def world(cutover_dbs) -> World:
         await _claim(conn, "claim:follows-both", draws_on=["claim:hidden", "claim:mixed"])
         await _claim(conn, "claim:expired", cites=[m[EXPIRED]])
         await _claim(conn, "claim:lost", cites=[m[LOST]])
+        await _claim(conn, "claim:purged", cites=[m[PURGED]])
+        await _claim(conn, "claim:unrecorded", cites=[m[UNRECORDED]])
+        await _claim(conn, "claim:unsent", cites=[m[UNSENT_ONLY]])
+        await _claim(conn, "claim:unsent-purged", cites=[m[UNSENT_PURGED]])
+        await _claim(conn, "claim:early", cites=[m[EARLY]])
+        await _claim(conn, "claim:forgotten", cites=[m[FORGOTTEN]])
+        await _reg(conn, "item:forget", UNIT_A, "item", "forget_request", YOUNG)
+        await conn.execute(sa.insert(FORGET_REQUEST).values(
+            author=PERSON_A, targets=[m[FORGOTTEN]], delete_now=False, graph_id="item:forget",
+            **_plane(UNIT_A, "item", "observed", "live", "MemoryIntake", YOUNG),
+        ))
         await _claim(conn, "claim:edit", cites=[m[HIDDEN_EDIT]])
         # The edit is young, but it expired with its message and isn't a lost row of its own.
         await _claim(conn, "claim:expired-edit", cites=[m[EXPIRED_EDIT]])
@@ -192,7 +245,9 @@ async def world(cutover_dbs) -> World:
         )
         await _claim(conn, "claim:drew", draws_on=["claim:before"])
     async with target.begin() as conn:
-        await _records(conn, EXPIRED, LOST)
+        await _records(conn, LOST, *AGED)
+        await _remove_before_registration(conn)
+        await _unsend(conn, UNSENT_ONLY)
         await _exchange(conn, [(SEEN, m[SEEN])])
         assert await _exchange(conn, [(KEPT, m[KEPT])]) == rebuilt
         await conn.execute(sa.update(MESSAGES).where(
@@ -221,6 +276,8 @@ async def _readable_claims(engine: AsyncEngine) -> set[str]:
 def _listed(world: World) -> set[ListedItem]:
     return {
         ListedItem("lost_row", UNIT_A, world.messages[LOST]),
+        ListedItem("lost_row", UNIT_A, world.messages[UNRECORDED]),
+        ListedItem("lost_row", UNIT_A, world.messages[EARLY]),
         ListedItem("lost_row", UNIT_A, world.ids.msg_expired),
         ListedItem("revision", UNIT_A, "claim:was"),
         ListedItem("intention", UNIT_A, "intention:hidden"),
@@ -248,7 +305,7 @@ async def test_every_row_of_the_table_has_its_effect(world, monkeypatch, page) -
     assert await _readable_claims(world.target) == KEPT_CLAIMS
     assert set(report.listed) == set(report.unruled) == _listed(world)
     assert report.unused_rulings == ()
-    assert (report.hidden_claims, report.tombstoned_intentions) == (8, 2)
+    assert (report.hidden_claims, report.tombstoned_intentions) == (14, 2)
     assert report.tombstoned_topics == 2
     assert (report.recounted_claims, report.coverage_rows) == (1, 2)
     async with world.target.connect() as conn:
@@ -300,6 +357,8 @@ async def test_a_hidden_claim_keeps_its_history_and_never_returns_to_search(worl
 async def test_rulings_decide_the_listed_cases(world) -> None:
     rulings = Rulings({
         ListedItem("lost_row", UNIT_A, world.messages[LOST]): "expired",
+        ListedItem("lost_row", UNIT_A, world.messages[UNRECORDED]): "withdrawn",
+        ListedItem("lost_row", UNIT_A, world.messages[EARLY]): "withdrawn",
         ListedItem("lost_row", UNIT_A, world.ids.msg_expired): "withdrawn",
         ListedItem("revision", UNIT_A, "claim:was"): "keep",
         ListedItem("intention", UNIT_A, "intention:hidden"): "keep",

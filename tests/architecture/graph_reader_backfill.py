@@ -273,6 +273,16 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Reads whether production may still show each cited item, under the read and "
         "revocation guards; returns ids and a yes/no.",
     ),
+    Site(_EVIDENCE, "_removed", "d2364d861a4c870a822d"): (
+        "e1a91de22b2d2e2d460a",
+        "Reads, from the row history, when each missing row was removed and whether it was "
+        "hidden by then; returns keys, times and a yes/no.",
+    ),
+    Site(_EVIDENCE, "_unsent", "886248e5bc10a5d39c8c"): (
+        "354cb265710802d677f3",
+        "Reads the ids of messages someone deleted on their platform, from the history of "
+        "the deletion records; returns ids only.",
+    ),
     Site(_WITHDRAWALS, "_evidence_tables", "72a86d46f6b730ed73ed"): (
         "180e69e9d9c68f0d636f",
         "Names the table of each cited id from the registry; returns ids and table names "
