@@ -205,12 +205,12 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "connection for bounded-memory cutover import.",
     ),
     Site(_IMPORT_IO, "keyset_batches", "391af846f5c0935a1b81"): (
-        "c1b9c70593e2dc246b82",
+        "fac2810336c66b196a60",
         "Streams presence_places rows in bounded ordered batches during offline cutover "
         "import; never reaches a model.",
     ),
     Site(_IMPORT_IO, "keyset_batches", "6af29f5881d202398b70"): (
-        "c1b9c70593e2dc246b82",
+        "fac2810336c66b196a60",
         "Streams source table rows or primary keys in bounded keyset batches during offline "
         "cutover import; never reaches a model.",
     ),
