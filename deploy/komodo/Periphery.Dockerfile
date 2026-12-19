@@ -8,7 +8,7 @@
 # without removing the host escape the socket already grants.
 # The stock Periphery already has Docker and flock, but has no Python interpreter.
 # Keep the release tag: the untagged digest update selected an older bullseye image.
-FROM ghcr.io/moghtech/komodo-periphery:2.3.4@sha256:fb4b52961fcce7a31e3776930e422967b6640f653de876f59f26dea243e29beb
+FROM ghcr.io/moghtech/komodo-periphery:2.4.0@sha256:f7bc1821f469c3e689411467685d210a785e6a76cc51337113dbced26a5ddef3
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
