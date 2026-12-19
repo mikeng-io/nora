@@ -6,10 +6,13 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from time import monotonic
 from typing import Protocol, TypeVar
+from zoneinfo import ZoneInfo
 
 from nora.app.wake_pass import wake_lane
 from nora.config import CognitionConfig
+from nora.domain.graph_stimuli import EmissionPolicy
 from nora.memory import (
+    SourceWakeRule,
     WakeClaim,
     WakeFailed,
     WakeGroup,
@@ -26,16 +29,23 @@ log = logging.getLogger(__name__)
 
 
 def wake_policy(config: CognitionConfig) -> WakePolicy:
+    """The one policy live waking and replay both evaluate."""
     return WakePolicy(
         config.quiet_seconds, config.cue_quiet_seconds, config.batch_max,
         config.max_age_seconds, config.cooldown_seconds,
         config.max_concurrent_sessions, config.backoff_max_seconds,
         config.batch_min, config.sweep_seconds,
+        source_rules={
+            key: SourceWakeRule(**rule.model_dump()) for key, rule in config.wake.sources.items()
+        },
+        emission=EmissionPolicy(config.wake.emission), zone=ZoneInfo(config.timezone),
     )
 
 
 class WakeClaimStore(Protocol):
-    async def groups(self, now: datetime) -> tuple[tuple[WakeGroup, ...], int]: ...
+    async def groups(
+        self, now: datetime, policy: WakePolicy,
+    ) -> tuple[tuple[WakeGroup, ...], int]: ...
     async def recover(
         self, now: datetime, bound: timedelta, running: frozenset[str] = frozenset(),
         unit: str | None = None,
@@ -168,7 +178,7 @@ class WakePoller:
         if self._review is not None:
             self._review.poll(now, unit)
         await self._recover_at(now, unit)
-        groups, unplaced = await self._store.groups(now)
+        groups, unplaced = await self._store.groups(now, self._admission)
         groups = tuple(g for g in groups if unit is None or g.unit == unit)
         if unplaced:
             self._metrics.inc("nora_errors_total", value=unplaced, stage="wake_unplaced_room")
@@ -188,7 +198,8 @@ class WakePoller:
         self._last_poll = self._mono()
 
     def _record_claim(self, claim: WakeClaim) -> None:
-        self._metrics.inc("nora_cognition_wake_total", reason=claim.reason, mode="live")
+        self._metrics.inc("nora_cognition_wake_total", reason=claim.reason, mode="live",
+                          trigger_rule=claim.trigger_rule)
         for stimulus in claim.stimuli:
             cue = stimulus.cues[0] if stimulus.cues else "none"
             self._metrics.inc("nora_stimulus_total", kind=stimulus.kind, cue=cue)
@@ -203,6 +214,10 @@ class WakePoller:
                     "nora.pass_kind": "wake", "nora.pass_id": pass_id,
                     "nora.tag_id": pass_id, "nora.unit": claim.group.unit,
                     "nora.wake.reason": claim.reason, "nora.wake.stimuli": len(claim.stimuli),
+                    "nora.wake.trigger_rule": claim.trigger_rule,
+                    "nora.wake.source_brakes": ", ".join(
+                        f"{rule}={brake}" for rule, brake in claim.source_brakes
+                    ),
                 },
             ):
                 await self._run_and_settle(claim)

@@ -26,6 +26,7 @@ from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, sel
 from evals.checkpoint import verify_replay_sources
 from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_hash
 from nora.domain.models import PersonRef
+from nora.subject.case_identity import case_rooms
 from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.model_gateway import ModelGateway, subject_model_names
@@ -318,7 +319,9 @@ def config_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--config", type=Path, default=Path("config.example.toml"))
 
 
-async def check_reflection_windows(case: Case, url: str, config: Any) -> None:
+async def check_reflection_windows(
+    case: Case, url: str, config: Any, access: Any,
+) -> None:
     """Require a natural wake in each selected reflection window before any dispatch."""
     anchor = case.anchor
     since = datetime.fromtimestamp(anchor.before_ms / 1000, UTC)
@@ -340,7 +343,7 @@ async def check_reflection_windows(case: Case, url: str, config: Any) -> None:
         try:
             first = await first_chat_wake(
                 url, platform=anchor.platform, room=pseudonyms.resolve(anchor.conversation_id),
-                since=since, until=until, config=config, self_ids=self_ids,
+                since=since, until=until, config=config, self_ids=self_ids, access=access,
             )
         except (SQLAlchemyError, OSError):
             raise EvidenceError("cannot read reflection inputs from saved database") from None
@@ -369,6 +372,10 @@ def plan_main(
                         help="corpus directory (default: evals/corpora)")
     source_option(parser)
     config_option(parser)
+    parser.add_argument("--identity", type=Path, default=Path("identity.toml"),
+                        help="the run's identity file; maps rooms for reflection windows")
+    parser.add_argument("--policy", type=Path, default=Path("policy.toml"),
+                        help="the run's policy file; maps rooms for reflection windows")
     parser.add_argument("--saved-database", metavar="NAME",
                         help="saved database for reflection windows (default: source database)")
     parser.add_argument("--live", action="store_true", help="plan the configured model gateway")
@@ -412,9 +419,11 @@ def plan_main(
                 await verify_replay_sources(
                     args.source_url, args.saved_database, (case for _, case in selected))
                 saved = _sibling(args.source_url, args.saved_database)
-            for corpus, case in selected:
-                if corpus == "reflection":
-                    await check_reflection_windows(case, saved, cfg.cognition)
+            reflections = [case for corpus, case in selected if corpus == "reflection"]
+            if reflections:
+                access = case_rooms(args.identity, args.policy)
+                for case in reflections:
+                    await check_reflection_windows(case, saved, cfg.cognition, access)
             return cut
 
         cut = asyncio.run(preflight())

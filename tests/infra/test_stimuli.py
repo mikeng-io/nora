@@ -88,7 +88,7 @@ async def test_a_record_item_gets_one_classified_stimulus(engine, cue):
     }.get(cue, ("addresses_nora",))
     assert await SqlGraphStimuli(engine).read(_UNIT) == (GraphStimulus(
         _UNIT, "strong_cue" if expected else "new_item", gram["graph_id"], _AT,
-        "messages", _ROOM, _PERSON, expected,
+        "messages", _ROOM, _PERSON, expected, platform="signal",
     ),)
     async with engine.connect() as conn:
         assert await conn.scalar(sa.select(sa.func.count()).select_from(STIMULUS)) == 0
@@ -103,7 +103,7 @@ async def test_a_touch_in_noras_direct_room_gets_an_addressing_cue(engine):
     row = (await _rows(engine, MESSAGE_REACTION))[reaction]
     assert await SqlGraphStimuli(engine).read(_UNIT) == (GraphStimulus(
         _UNIT, "strong_cue", row["graph_id"], _AT, "message_reaction",
-        _ROOM, _PERSON, ("addresses_nora",),
+        _ROOM, _PERSON, ("addresses_nora",), platform="signal",
     ),)
 
 
@@ -114,7 +114,8 @@ async def test_source_replay_keeps_one_item_stimulus(engine):
     (row,) = (await _rows(engine, PLATFORM_OBSERVATION)).values()
     assert await SqlGraphStimuli(engine).read(_UNIT) == (
         GraphStimulus(_UNIT, "new_item", row["graph_id"], row["occurred_at"],
-                      "platform_observation", _ROOM, _PERSON),
+                      "platform_observation", _ROOM, _PERSON,
+                      platform="signal", event_kind="poll"),
     )
 
 

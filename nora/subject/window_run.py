@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -15,6 +16,7 @@ import nora.memory as memory
 from nora.agent.lineage import LineagePolicy
 from nora.app.wake_poller import wake_policy
 from nora.config import CognitionConfig
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql import create_readonly_sql_engine
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
@@ -216,8 +218,12 @@ def _next_poller_tick(since: datetime, at: datetime, tick_seconds: float) -> dat
 async def first_chat_wake(
     url: str, *, platform: str, room: str, since: datetime, until: datetime,
     config: CognitionConfig, self_ids: Callable[[str], frozenset[str]],
+    access: memory.wire.RetrievalAccess,
 ) -> datetime | None:
-    """Find the first admissible poll, looking through the sweep for short-window diagnostics."""
+    """Find the unit's first admissible poll, each direct room apart from the shared rooms.
+
+    It looks through the sweep for short-window diagnostics.
+    """
     policy = wake_policy(config)
     engine = create_readonly_sql_engine(url)
     try:
@@ -237,17 +243,36 @@ async def first_chat_wake(
                 conn, unit=unit, since=since, self_ids=self_ids,
                 until=max(until, since + timedelta(seconds=policy.sweep_seconds)),
             )
+            history = replace(history, triggers=await memory.wire.spent_triggers(
+                conn, unit, since, policy, stimuli,
+            ))
     finally:
         await engine.dispose()
-    pending = [(s, 0) for s in stimuli]
-    now = since
-    while step := memory.next_wake(pending, history, now, policy, target=None):
-        tick = _next_poller_tick(since, step[0], config.tick_seconds)
-        if tick == step[0]:
-            return tick
-        # An arrival before the poll can restart the quiet period.
-        now = tick
-    return None
+    _, keys, direct = await access.unit_room_index(unit)
+    lanes: dict[str | None, list[tuple[GraphStimulus, int]]] = defaultdict(list)
+    for stimulus in stimuli:
+        if stimulus.room is not None and stimulus.room not in keys:
+            # The run refuses a window holding one; a later arrival only informs the diagnostic.
+            if stimulus.eligible_at <= until:
+                _refuse_wake_step("unplaced")
+            continue
+        lane = keys[stimulus.room] if stimulus.room in direct else None
+        lanes[lane].append((stimulus, 0))
+
+    def first_poll(
+        lane: str | None, pending: Sequence[tuple[GraphStimulus, int]],
+    ) -> datetime | None:
+        now = since
+        while step := memory.next_wake(pending, history, now, policy, target=None, room=lane):
+            tick = _next_poller_tick(since, step[0], config.tick_seconds)
+            if tick == step[0]:
+                return tick
+            # An arrival before the poll can restart the quiet period.
+            now = tick
+        return None
+
+    polls = (first_poll(lane, pending) for lane, pending in lanes.items())
+    return min((at for at in polls if at is not None), default=None)
 
 
 def _last_poller_tick(since: datetime, until: datetime, tick_seconds: float) -> datetime:

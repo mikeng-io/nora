@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.access import IdentityAccess
 from nora.config import Config
 from nora.config_reload import FileReload, LivePersons
+from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveSequence
 from nora.domain.managed import Verdict
 from nora.infra.life360 import Life360Client
@@ -165,6 +166,7 @@ def build_collector(
     registration = SqlItemRegistration(
         RegistrationScope(policy, persons, access=access),
         RuntimeRevisions(cfg.model_dump(), policy, persons),
+        emission=EmissionPolicy(cfg.cognition.wake.emission),
     ) if policy is not None else None
     store = PresenceStore(
         engine,

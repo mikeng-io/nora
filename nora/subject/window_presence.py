@@ -246,11 +246,10 @@ async def _record_or_restimulate(
     ))).one_or_none()
     if existing is not None:
         if existing.source_healthy:
-            await raise_presence_stimulus(
+            return await raise_presence_stimulus(
                 conn, unit=unit, graph_id=existing.graph_id, at=observed_at,
-                subject_id=event.subject_id, kind=event.kind,
+                subject_id=event.subject_id, kind=event.kind, emission=registration.emission,
             )
-            return True
         return False
     async with at_clock(conn, observed_at) as clocked:
         await record_presence_events(
@@ -258,10 +257,13 @@ async def _record_or_restimulate(
             observed_ms=observed_ms, gap_ms=gap_ms, stimulate=True,
             eligible_ms=observed_ms,
         )
-    return bool(await conn.scalar(sa.select(e.source_healthy).where(
+    healthy = await conn.scalar(sa.select(e.source_healthy).where(
         e.unit == unit, e.subject_id == event.subject_id,
         e.event == event.kind, e.episode_ts == event.episode_ts,
-    )))
+    ))
+    return bool(healthy) and registration.emission.stimulates(
+        PRESENCE_EVENT.name, event_kind=event.kind,
+    )
 
 
 async def mark_presence_events(

@@ -146,8 +146,9 @@ registered it. Both of those miss something: the copy registered items that lie 
 the backfill ended, and an item can reach production late with an old time.
 
 Registration raises no stimulus. So the writers that a backfill window uses, with the same view of
-Nora's own accounts, go once over every live item since the unit's backfill began. They decide whether
-an item should wake a reflection: Nora's own messages, for example, don't. An item that already has a
+Nora's own accounts and the release's configured wake rules, go once over every live item since the
+unit's backfill began. They decide whether an item should wake a reflection: Nora's own messages, for
+example, don't. An item that already has a
 stimulus of its own, of whatever kind, is left alone.
 
 The stimulus is the record of ownership, because one wake claims it. Each input is so worked by the

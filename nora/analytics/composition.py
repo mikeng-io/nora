@@ -18,6 +18,7 @@ from nora.analytics.runner import RollupRunner, Subject
 from nora.analytics.units import PersonScope, UnitConfig, UnitRollups
 from nora.config import Config
 from nora.config_reload import FileReload, LivePolicy, ReloadFiles, RestartRequiredError
+from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveMapping, LiveSequence
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope, ScopeKind
@@ -185,14 +186,13 @@ def build_rollup(
             run_migrations(database_url)
         except Exception as exc:
             raise AnalyticsStartupError(f"migration error: {exc}") from exc
-
-    if engine is None:
         engine = create_sql_engine(database_url)
     if policy is None:
         raise AnalyticsStartupError("analytics policy is unavailable")
     registration = SqlItemRegistration(
         RegistrationScope(policy, persons, access=access),
         RuntimeRevisions(cfg.model_dump(), policy, persons),
+        emission=EmissionPolicy(cfg.cognition.wake.emission),
     )
     mobility = SqlMobilityStore(engine, metrics=metrics, registration=registration,
                                 presence_gap_ms=int(analytics.health_max_poll_gap_seconds * 1000))

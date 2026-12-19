@@ -79,6 +79,7 @@ from nora.subject.obtain import (
     build_config,
     default_policy,
     obtain,
+    subject_emission,
     subject_identity_backend,
     subject_memory_index,
     surface_tool_names,
@@ -317,11 +318,10 @@ class Runner:
             raise EvidenceError("trial moment is missing from the template plan")
         room = (case.anchor.platform, case.anchor.conversation_id)
         root = await templates.get(
-            self.source_url, self._template_cut, blank=self.template,
-            policy=self.spec.policy or default_policy(room),
-            identity=self.spec.identity, channels=self._discord_channels,
-            model_id=subject_memory_index(self.spec).embedder_model,
-        )
+            self.source_url, self._template_cut, blank=self.template, identity=self.spec.identity,
+            policy=self.spec.policy or default_policy(room), emission=subject_emission(self.spec),
+            channels=self._discord_channels,
+            model_id=subject_memory_index(self.spec).embedder_model)
         chain = await templates.rewind_moments(self.source_url, root, moments)
         return dict(zip(moments, chain, strict=True))
 
