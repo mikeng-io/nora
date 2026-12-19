@@ -3,23 +3,45 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import pytest
 
+from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room, RoomView
 from nora.agent.tools import build_tool_specs
 from nora.app.wake_floor import WakeRoomFloor
-from nora.domain.activity import Activity, fold
+from nora.domain.activity import MAX_TITLE_CHARS, Activity, Milestone, fold
 from nora.domain.activity_emission import disposition
 from nora.domain.blocks import ContextBlock
+from nora.domain.identity import Identifier
 from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry, LiveRoom, RenderRoom, RoomFacts
+from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
+    ManagedMembership,
+    ManagedPerson,
+    MembershipState,
+    PersonLifecycle,
+    room_scope_id,
+)
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
-from nora.memory.adapters.retrieval_scope import _permits
+from nora.memory.adapters.retrieval_scope import RetrievalAccess, _permits, unit_permits
+from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope
 from nora.obs.metrics import Metrics
 from nora.people.adapters.tools import _activity_tools
+from nora.people.app.managed import ManagedServices
 from nora.persons import Persons
 from nora.testing import FakeRosterSource
 from nora.testing.context_blocks import compose_fixture
+from nora.testing.managed import (
+    FakeAuthorityBackend,
+    FakeBindingStore,
+    FakeIdentityRegistry,
+    FakeLinkRequests,
+    FakeTopologySource,
+)
 
 
 @pytest.mark.parametrize("failed", [True, False])
@@ -113,7 +135,9 @@ async def test_direct_floor_distinguishes_failed_hidden_and_idle():
     now = datetime(2026, 2, 1, tzinfo=UTC)
     live = AsyncMock()
     floor = SimpleNamespace(
-        _presence=SimpleNamespace(activity=SimpleNamespace(live=live)), _room_at=None
+        _presence=SimpleNamespace(activity=SimpleNamespace(live=live)),
+        _room_at=None,
+        _screen=lambda _: None,
     )
     base = ContextBlock("presence", compose_fixture("spatial"))
 
@@ -161,3 +185,143 @@ def test_play_requires_live_participants_and_a_single_dm_holder():
     assert not permits("a", LiveRoom(frozenset("ab"), available=False))
     assert not permits("ab", both, direct=True)
     assert not permits("a", both, direct=True)
+
+
+async def test_activity_titles_normalise_cap_and_screen_on_wake_floor():
+    dirty = Activity("playing", "Line1\n\tLine2\x00\u202e\u200b\u009b " + "x" * 200)
+    assert all(ch not in dirty.title for ch in ("\n", "\t", "\x00", "\u202e", "\u200b", "\u009b"))
+    assert dirty.title.startswith("Line1 Line2 ") and len(dirty.title) == MAX_TITLE_CHARS
+    assert Activity("playing", "\u200b\u202e\u009b").title == ""
+    milestone = Milestone("unlock", "ev-1", "Badge\r\n\u202eTitle " + "y" * 200)
+    assert "\u202e" not in milestone.title
+    assert milestone.title.startswith("Badge Title ") and len(milestone.title) == MAX_TITLE_CHARS
+
+    a = PersonRef("a", "Alpha")
+    now = datetime(2026, 2, 1, tzinfo=UTC)
+    live = AsyncMock(return_value=[{
+        "person": "Alpha",
+        "source": "discord",
+        "observed_at": now.isoformat(),
+        "visibility": "observed",
+        "availability": "online",
+        "activities": [
+            {"kind": "playing", "title": "Safe\u202e\u200b\u009bGame"},
+            {"kind": "playing", "title": "\u200b\u202e"},
+            {"kind": "playing", "title": "POISONED_INJECTION"},
+        ],
+    }])
+    floor = SimpleNamespace(
+        _presence=SimpleNamespace(activity=SimpleNamespace(live=live)),
+        _room_at=None,
+        _screen=lambda text: "flagged" if "POISONED_INJECTION" in text else None,
+    )
+    block = await WakeRoomFloor._digital(
+        floor, ContextBlock("presence", compose_fixture("spatial")), "unit",
+        [RoomView(True, (a,))], now,
+    )
+    rendered = str(block.body)
+    assert "playing Safe Game" in rendered and "POISONED_INJECTION" not in rendered
+    assert all(ch not in rendered for ch in ("\u202e", "\u200b", "\u009b"))
+    assert "playing Safe Game," not in rendered
+
+
+def test_unit_permits_requires_play_participants_in_shared_unit_audience():
+    scope = RetrievalScope(
+        "unit", "", False, frozenset(), frozenset(), None, {},
+        search_rooms=frozenset({"signal:room"}),
+        whole_unit=True,
+        play_audience=frozenset({"a", "b"}),
+    )
+    shared = Lineage.of({ROW: (LineageEntry(PLAY, "a"),)}).to_json()
+    dm_only = Lineage.of({ROW: (LineageEntry(PLAY, "d"),)}).to_json()
+    coplay_mixed = Lineage.of({ROW: (LineageEntry(PLAY, "a"), LineageEntry(PLAY, "d"))}).to_json()
+    assert unit_permits(scope, "activity_session", None, shared)
+    assert not unit_permits(scope, "activity_session", None, dm_only)
+    assert not unit_permits(scope, "rollup_coplay", None, coplay_mixed)
+
+
+async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
+    unit = Scope(ScopeKind.UNIT, "u1")
+    ws = Scope(ScopeKind.WORKSPACE, "w1")
+    dm_active_id = str(UUID(int=31))
+    dm_suspended_id = str(UUID(int=32))
+    shared_room = Scope(ScopeKind.ROOM, room_scope_id("signal", "g1"))
+    solo_room = Scope(ScopeKind.ROOM, room_scope_id("signal", "g-solo"))
+    dm_active = Scope(ScopeKind.ROOM, room_scope_id("signal", dm_active_id))
+    dm_suspended = Scope(ScopeKind.ROOM, room_scope_id("signal", dm_suspended_id))
+    bindings = FakeBindingStore()
+    authority = FakeAuthorityBackend()
+    topology = FakeTopologySource(
+        rooms={
+            shared_room.id: (unit.id, False),
+            solo_room.id: (unit.id, False),
+            dm_active.id: (unit.id, False),
+            dm_suspended.id: (unit.id, False),
+        },
+        units={unit.id: ws.id},
+        workspaces={ws.id},
+    )
+    services = ManagedServices(
+        bindings, authority, topology, FakeIdentityRegistry(), FakeLinkRequests(),
+    )
+
+    async def enroll(pid, scope, *, lifecycle=PersonLifecycle.ACTIVE, ident=None, grant=True):
+        aci = ident or str(UUID(int=100 + len(bindings.people)))
+        account = ManagedAccount(
+            f"acct-{pid}", pid, "signal",
+            frozenset({Identifier("signal", "uuid", aci)}), AccountState.BOUND,
+        )
+        await bindings.register(
+            person=ManagedPerson(pid, lifecycle, display_name=f"Member {pid}"),
+            account=account,
+            membership=ManagedMembership(pid, scope, MembershipState.MEMBER, "test"),
+        )
+        if grant:
+            await authority.put_relation(scope=scope, relation="member", person_id=pid)
+
+    await enroll("a", shared_room)
+    await enroll("b", shared_room)
+    await bindings.add_alias(former_id="old-a", person_id="a")
+    await enroll("restricted", shared_room)
+    await authority.put_relation(scope=shared_room, relation="deny_view", person_id="restricted")
+    await enroll("solo", solo_room)
+    await enroll(
+        "dm-susp", dm_suspended, lifecycle=PersonLifecycle.SUSPENDED, ident=dm_suspended_id,
+    )
+    await enroll("dm-act", dm_active, ident=dm_active_id)
+    await enroll("unit-only", unit)
+
+    direct = await services.access.direct_addresses("signal")
+    assert dm_active_id in direct and dm_suspended_id not in direct
+
+    rooms = (
+        RoomFacts("signal", frozenset({"g1"}), unit.id, None, primary_id="g1"),
+        RoomFacts("signal", frozenset({"g-solo"}), unit.id, None, primary_id="g-solo"),
+        RoomFacts(
+            "signal", frozenset({dm_suspended_id}), unit.id, None, primary_id=dm_suspended_id,
+        ),
+        RoomFacts("signal", frozenset({dm_active_id}), unit.id, None, primary_id=dm_active_id),
+    )
+    reader = RetrievalAccess(services.access, LineagePolicy(rooms=rooms, _access=services.access))
+    _, scope, _ = await reader.authority(
+        ReadingRoom("", "", expected_unit=unit.id, whole_unit=True), frozenset(), None,
+    )
+    assert scope.play_audience == frozenset({"a", "old-a", "b"})
+    for allowed_ids in (("a",), ("old-a",), ("b",), ("a", "b")):
+        raw = Lineage.of({ROW: tuple(LineageEntry(PLAY, p) for p in allowed_ids)}).to_json()
+        assert unit_permits(scope, "activity_session", None, raw)
+    for denied_ids in (
+        ("restricted",), ("solo",), ("dm-susp",), ("dm-act",), ("unit-only",), ("b", "dm-susp"),
+    ):
+        raw = Lineage.of({ROW: tuple(LineageEntry(PLAY, p) for p in denied_ids)}).to_json()
+        assert not unit_permits(scope, "activity_session", None, raw)
+
+    authority.down = True
+    _, degraded_scope, _ = await reader.authority(
+        ReadingRoom("", "", expected_unit=unit.id, whole_unit=True), frozenset(), None,
+    )
+    assert degraded_scope.play_audience == frozenset()
+    assert not unit_permits(
+        degraded_scope, "activity_session", None,
+        Lineage.of({ROW: (LineageEntry(PLAY, "a"),)}).to_json(),
+    )
