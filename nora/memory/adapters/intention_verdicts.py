@@ -1,6 +1,6 @@
 """Compute one scoped verdict and publish its stimulus in the caller's transaction."""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 import sqlalchemy as sa
@@ -8,15 +8,18 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.source_coverage import CoverageReference
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION, INTENTION_VERDICT
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.memory.adapters.lesson_tally import rebuild_lessons_for_verdict
 
+_BY_DEADLINE = ("leaked", "unknown")
+
 
 async def record_intention_verdicts(
     conn: AsyncConnection, graph: SqlCognitiveGraph, clock: Callable[[], datetime],
-    *, unit: str | None = None,
+    *, unit: str | None = None, cover: Callable[[RowData], Awaitable[CoverageReference]],
 ) -> None:
     i, v = INTENTION.c, INTENTION_VERDICT.c
     stmt = sa.select(INTENTION).where(
@@ -25,12 +28,12 @@ async def record_intention_verdicts(
         ~sa.exists().where(v.unit == i.unit, v.intention_id == i.id),
     ).order_by(i.unit, i.id).with_for_update(skip_locked=True)
     for row in (await conn.execute(stmt)).mappings():
-        await _record(conn, graph, row, clock)
+        await _record(conn, graph, row, clock, cover)
 
 
 async def _record(
     conn: AsyncConnection, graph: SqlCognitiveGraph, intention: RowData,
-    clock: Callable[[], datetime],
+    clock: Callable[[], datetime], cover: Callable[[RowData], Awaitable[CoverageReference]],
 ) -> None:
     e = EDGE.c
     unit, id_ = intention["unit"], intention["id"]
@@ -47,10 +50,15 @@ async def _record(
         inputs=inputs, minimum="internal",
     )
     role = "drop_when_form" if intention["ending"] == "dropped" else "done_when_form"
+    # Tested from the stored readings, so a rebuilt verdict refers to the same window.
+    by_deadline = intention["ending"] in _BY_DEADLINE and ended_at == intention["deadline"]
+    tested = witness is None and by_deadline
+    coverage = (await cover(intention)).to_json() if tested else None
     stmt = insert(INTENTION_VERDICT).values(
         **planes, intention_id=id_, ending=intention["ending"], ended_at=ended_at,
         witness_id=witness["dst_id"] if witness is not None else None,
         form=intention["form"], owed_to=intention["owed_to"], condition_form=intention[role],
+        coverage=coverage,
     ).on_conflict_do_nothing(constraint="pk_intention_verdict").returning(
         INTENTION_VERDICT.c.graph_id,
     )

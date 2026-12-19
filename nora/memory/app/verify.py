@@ -1,13 +1,14 @@
 """Run deterministic intention verification after condition matching."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from typing import Literal, Protocol
 
-from nora.domain.rollup import HealthRow, adapter_up, polls_healthy
+from nora.domain.rollup import HealthRow
+from nora.domain.source_coverage import CoverageReference, judge
 from nora.memory.domain.admission_ports import RoomSlots
 
 ClockEnding = Literal["dropped", "leaked", "unknown"]
@@ -22,6 +23,9 @@ class DueIntention:
     origin_room: str | None
 
 
+Cover = Callable[[DueIntention], Awaitable[CoverageReference]]
+
+
 class VerificationBatch(Protocol):
     async def due_intention_heads(self, now: datetime) -> Sequence[DueIntention]: ...
 
@@ -31,7 +35,7 @@ class VerificationBatch(Protocol):
         self, due: DueIntention, ending: ClockEnding, *, room_busy: Callable[[], bool],
     ) -> None: ...
 
-    async def record_verdicts(self, clock: Callable[[], datetime]) -> None: ...
+    async def record_verdicts(self, clock: Callable[[], datetime], cover: Cover) -> None: ...
 
 
 class VerificationStore(Protocol):
@@ -39,9 +43,8 @@ class VerificationStore(Protocol):
 
 
 class HealthReader(Protocol):
-    async def health_rows(
-        self, *, sources: Sequence[str], start_ms: int, through_ms: int,
-        graph_unit: str | None = None, require_preceding: bool | None = None,
+    async def coverage_rows(
+        self, reference: CoverageReference, *, unit: str,
     ) -> list[HealthRow]: ...
 
 
@@ -61,13 +64,12 @@ class IntentionVerifier:
             for due in await batch.due_intention_heads(self._clock()):
                 if self._room_busy(due):
                     continue
-                if due.drops:
-                    ending: ClockEnding = "dropped"
-                else:
-                    opened, sources = await batch.window(due)
-                    ending = "leaked" if await self._healthy(due, opened, sources) else "unknown"
+                ending: ClockEnding = "dropped"
+                if not due.drops:
+                    coverage = await self._coverage(batch, due)
+                    ending = "leaked" if coverage.state == "covered" else "unknown"
                 await batch.end(due, ending, room_busy=partial(self._room_busy, due))
-            await batch.record_verdicts(self._clock)
+            await batch.record_verdicts(self._clock, partial(self._coverage, batch))
 
     def _room_busy(self, due: DueIntention) -> bool:
         if due.origin_room is None:
@@ -75,31 +77,12 @@ class IntentionVerifier:
         room = self._room_slots.resolve(due.origin_room, due.unit)
         return room is not None and self._room_slots.held(room)
 
-    async def _healthy(
-        self, due: DueIntention, opened: datetime, sources: set[tuple[str, str]],
-    ) -> bool:
-        if not sources or opened > due.deadline:
-            return False
+    async def _coverage(self, batch: VerificationBatch, due: DueIntention) -> CoverageReference:
+        opened, sources = await batch.window(due)
         start, end = (int(at.timestamp() * 1000) for at in (opened, due.deadline))
-        rows = await self._health.health_rows(
-            sources=sorted({source for source, _ in sources}),
-            start_ms=start, through_ms=end, graph_unit=due.unit, require_preceding=True,
+        # The deadline is the watermark: what was learned later cannot settle the window.
+        reference = CoverageReference(
+            "deadline", tuple(sorted(sources)) if opened <= due.deadline else (), start, end,
+            observed_ms=end, recorded_ms=end, max_gap_ms=self._max_poll_gap_ms,
         )
-        return all(
-            _healthy_source(rows, source, scope, start, end, self._max_poll_gap_ms)
-            for source, scope in sources
-        )
-
-
-def _healthy_source(
-    rows: Sequence[HealthRow], source: str, scope: str, start: int, end: int, gap: int,
-) -> bool:
-    if not any(row.source == source and row.scope == scope and start <= row.at_ms <= end
-               for row in rows):
-        return False
-    if source == "presence":
-        return polls_healthy(
-            rows, scope=scope, start_ms=start, end_ms=end,
-            max_gap_ms=gap, require_preceding=True,
-        )
-    return adapter_up(rows, platform=source, start_ms=start, end_ms=end, require_preceding=True)
+        return judge(reference, await self._health.coverage_rows(reference, unit=due.unit))

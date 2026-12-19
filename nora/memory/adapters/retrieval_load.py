@@ -83,8 +83,6 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
     if source == "presence_event":
         # Who and when ride on the row's planes; a place is never on the event.
         return {"event": image.get("event")}
-    if source == "source_health":
-        return {field: image[field] for field in ("source", "scope", "event", "outcome")}
     if source == "lesson_tally":
         return {field: image[field] for field in ("claim_id", "support", "contradiction")}
     return {name: image[name] for name in SEARCHABLE_SOURCES.get(source, ()) if name in image}

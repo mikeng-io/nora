@@ -36,6 +36,7 @@ _CAPTURE_PATHS = {
 _CONSUMERS = {
     (MODULE, "RestoreRevocations.__post_init__", "self.keys"): 1,
     (MODULE, "install_revocations_in", "overlay.keys"): 1,
+    (MODULE, "_revoke_readings_in", "overlay.keys"): 1,
     (MODULE, "RestoreRevocations.revokes_native", "self.keys"): 1,
     ("nora.subject.sandbox_restore", "require_renumberable_cut", "overlay.keys"): 1,
 }

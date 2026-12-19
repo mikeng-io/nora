@@ -36,7 +36,6 @@ from nora.infra.sql.schema import (
     MESSAGE_REACTION,
     MESSAGES,
     SOCIAL_ITEM,
-    SOURCE_HEALTH,
 )
 from nora.memory import wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
@@ -109,13 +108,6 @@ async def test_replay_ready_index_bootstrap(scenario):
             }
             for n, gid in enumerate((*ids, *later, "own"))
         ])
-        await conn.execute(sa.insert(REGISTRY).values(
-            id="health", unit=UNIT, kind="item", table_name="source_health",
-        ))
-        await conn.execute(sa.insert(SOURCE_HEALTH).values(
-            source="presence", scope="generated", event="poll", outcome="ok", at_ms=1,
-            graph_id="health", unit=UNIT, occurred_at=AT,
-        ))
     await receipts(scenario).record(UNIT, "historical", AT, dict.fromkeys(ids, "messages"))
     await backfill_receipt_inputs(engine)
     assert await bootstrap_ready(engine) == {UNIT: {}}
@@ -149,11 +141,11 @@ async def test_replay_ready_scan_releases_writer_lock(scenario, monkeypatch):
     await scenario.item("generated-ready")
     rebuild = graph_replay_prepare._ready_unit
 
-    async def observe(conn, unit):
+    async def observe(conn, unit, emission):
         async with scenario.engine.begin() as writer:
             key = sa.func.hashtextextended(f"graph-replay:{unit}", 0)
             assert await writer.scalar(sa.select(sa.func.pg_try_advisory_xact_lock(key)))
-        return await rebuild(conn, unit)
+        return await rebuild(conn, unit, emission)
 
     monkeypatch.setattr(graph_replay_prepare, "_ready_unit", observe)
     assert await bootstrap_ready(scenario.engine) == {UNIT: {}}

@@ -1,7 +1,7 @@
 """The Cognitive Graph stimulus queue."""
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 from nora.domain.graph_stimuli import STIMULUS_KINDS
 
@@ -23,6 +23,10 @@ def graph_stimulus_table(metadata: sa.MetaData) -> sa.Table:
         sa.Column("cues", ARRAY(sa.Text), nullable=False, server_default="{}"),
         sa.Column("revision_id", sa.Text),
         sa.Column("dependents", ARRAY(sa.Text), nullable=False, server_default="{}"),
+        # What an absence tested (`CoverageReference`); NULL for every other kind.
+        sa.Column("coverage", JSONB(none_as_null=True)),
+        sa.Column("platform", sa.Text),
+        sa.Column("event_kind", sa.Text),
         sa.PrimaryKeyConstraint("unit", "kind", "graph_id", "occurrence", name="pk_graph_stimulus"),
         sa.CheckConstraint(f"kind IN {STIMULUS_KINDS!s}", name="ck_graph_stimulus_kind"),
         sa.ForeignKeyConstraint(
@@ -49,6 +53,9 @@ def graph_stimulus_claim_table(metadata: sa.MetaData) -> sa.Table:
         sa.Column("claimed", sa.DateTime(timezone=True), nullable=False),
         sa.Column("settled", sa.DateTime(timezone=True)),
         sa.Column("attempts", sa.Integer, nullable=False, server_default="0"),
+        # The source rule that started the claim's wake, and the direct room it spends in.
+        sa.Column("trigger_rule", sa.Text),
+        sa.Column("trigger_room", sa.Text),
         sa.PrimaryKeyConstraint(*key, "claimant", name="pk_graph_stimulus_claim"),
         sa.ForeignKeyConstraint(key, tuple(f"graph_stimulus.{name}" for name in key),
                                 name="fk_graph_stimulus_claim_stimulus"),
@@ -56,6 +63,8 @@ def graph_stimulus_claim_table(metadata: sa.MetaData) -> sa.Table:
                            name="ck_graph_stimulus_claim_state"),
         sa.CheckConstraint("(state = 'claimed') = (settled IS NULL)",
                            name="ck_graph_stimulus_claim_settled"),
+        sa.Index("idx_graph_stimulus_claim_trigger", "unit", "trigger_rule", "settled",
+                 postgresql_where=sa.text("trigger_rule IS NOT NULL AND state = 'closed'")),
     )
 
 

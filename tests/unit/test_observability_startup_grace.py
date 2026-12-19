@@ -57,7 +57,7 @@ async def test_pollers_surface_first_tick_stall_after_startup_grace():
             w_started.set()
             await w_release.wait()
 
-        async def groups(self, _now):
+        async def groups(self, _now, _policy):
             return (), 0
 
     metrics = Metrics()

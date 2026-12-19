@@ -8,25 +8,27 @@ owns:
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
+  - {to: docs/design/cognition/wake-policy.md, rel: uses}
 ---
 
 # Observation
 
-Observation is the code that records everything admitted as items, derives
-aggregates from them and turns changes into stimuli. No model decides what is
-recorded.
+Observation records admitted changes as items, derives aggregates and turns
+changes into stimuli. Code also checks whether a source could have observed
+a change. No model decides what is recorded.
 
 ## Sources
 
 | source | arrives by | becomes |
 |---|---|---|
-| platform events: messages and their edits, reactions, deletions; online status; social items; play and listening | the platform pushes | items |
+| platform events: messages and their edits, reactions, deletions; social items | the platform pushes | items |
+| digital activity: settled play, listening and voice session boundaries and discrete milestones ([digital activity](../presence/digital-activity.md)) | push or pull activity sources through operational intake and episode emission | items, folded into sessions and a live head |
 | platform state: polls and votes, pins, membership, room changes, shared artifacts | the platform pushes or a collector reads | items, folded into current heads |
 | sources that cannot push | a collector polls | items |
 | presence events: a stay or a trip began or ended | episode emission over the collector's fixes ([presence](../presence/README.md#episodes-what-the-graph-records)) | items |
 | outside sources a maintain intention watches | the watch poller polls while the intention holds | items citing the watch |
 | Nora's own acts and tool outcomes, silence included | the executor that performed them | items |
-| source health | probes | items |
+| source health | collector polls and adapter transitions | [coverage evidence](#source-coverage) held by the source |
 
 Every source enters through one **intake**: an adapter per source turns what
 the source pushes, or what its collector reads, into items with their planes
@@ -61,8 +63,54 @@ written in orient and cited to the item.
   operator; an unmatched face stays unknown, and a non-member's biometric
   vector is transient, never stored.
 - Media custody stays with the source room.
-- Source health is observed: missing data during an outage is not proof that
-  nothing happened.
+
+## Source coverage
+
+Coverage answers whether a particular source could have observed a change
+throughout an interval. A silent collector and a quiet room can look alike.
+A successful read matters even when it yields no new item.
+
+The collector or adapter records each poll outcome or connection transition
+once in its operational history, with the units admitted to the source at that
+moment. Sharing a source across units does not multiply its history. These
+readings have no graph identity, edges, search entries or stimuli. A projection
+may use intervals for speed only if it preserves the answer for every
+subinterval, including gaps at either end.
+
+A result that rests on an interval carries a reference: a presence event, an
+absence, and the verdict of an intention its deadline ended. The reference
+identifies the sources and scopes, the interval tested, the watermark, the rule
+and the conclusion. Code resolves it under the result's unit and
+[read authority](query-engine.md#authority). It names no reading and grants no
+access by itself. A check of one moment, such as whether a source is healthy
+now, is made again from the same readings and carries none.
+
+- Resolve a reference only from readings its unit was admitted to when they were
+  taken. A unit not admitted then is never admitted later. A revocation removes
+  a unit from a reading, and one revoked for every unit is evidence for nobody.
+  A shared source never reveals another unit's membership, readings or activity.
+- A reading merged from registered copies keeps the registration each unit's copy
+  had, and a denied copy keeps its earlier versions. Restoring an older database
+  then still applies a denial that names either one. Neither is a graph row, and
+  no other reader uses them.
+- A collector may use its own readings before a unit is known: to prove a
+  presence event, or to know that a platform's one adapter was up when a message
+  went unanswered. Its login brakes also outlive a revocation, so that forgetting
+  evidence never lifts a limit on an account.
+- Use the same bounded evidence read for live decisions and replay. Include
+  neighbouring readings required by the rule, only as known at the watermark.
+  Later recovery cannot repair an earlier gap.
+- Preserve the distinction between a recorded outage and unavailable proof.
+  Neither establishes absence. Missing scope history, expired evidence or an
+  incomplete read leaves coverage unknown. Retain the evidence needed to
+  recheck a result for as long as policy allows.
+- Only the scoped conclusion reaches a pass. A coverage result cannot serve
+  as a witness that a person acted or that an intention was fulfilled.
+
+The source rules in `nora.domain.rollup` distinguish successful polls with
+bounded gaps from an adapter that was up and stayed up. [Presence](../presence/README.md#episodes-what-the-graph-records)
+also checks that the person was locatable. Silence detection and intention
+verification require coverage from every relevant source over the full window.
 
 ## Aggregates
 
@@ -91,12 +139,15 @@ stay or trip cites them.
   aggregate folded from its items, carrying its source position, coverage and
   any target it cannot resolve. A partial snapshot replaces only what it
   covers.
-- **Presence** is a current head per person, folded from every source's
-  latest items: where they are or that they are travelling, and since when;
-  whether they are online, playing or listening, and to what. Each part
-  carries the source and time it was observed and that source's health, so a
-  stale or unhealthy part reads as such, never as current. Where a person is
-  going is not presence: it is a guess, written in orient from their routines.
+- **Presence** is a current head per person composed from spatial state (derived
+  from spatial collector episodes) and operational digital activity state
+  ([digital activity](../presence/digital-activity.md)): where they are or that
+  they are travelling, and since when; whether they are online, playing,
+  listening or in voice, and to what. Each part carries the source and time it
+  was observed and that source's health, so a stale or unhealthy part reads as
+  such, never as current. Availability transitions update operational state
+  without writing graph items. Where a person is going is not presence: it is a
+  guess, written in orient from their routines.
 - Verdicts, track records and support tallies also read the conditions and
   rests-on edges of the intentions they evaluate. No computed row reads a
   claim's content: belief never feeds what code derives.
@@ -113,7 +164,7 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 | the first successful media perception of a recorded social item | record the attempt and raise the visible post again at that instant |
 | a watched source changed | a watch result item |
 | an aggregate crossed its baseline | compute |
-| a presence change: arriving at or leaving a place, starting or ending travel, starting or stopping play | record: a presence event, or a play item; never a computed episode |
+| a presence or activity change: arriving at or leaving a place, starting or ending travel, a settled play or voice session, or a discrete activity milestone | record: a presence event or an activity event admitted by [wake policy](wake-policy.md); never a computed episode or a raw availability flap |
 | an intention due, a review time, a valid-to time ending, a deadline passing | the clock |
 | a verdict written | study's verify |
 | a person's correction aimed at Nora, or a person's statement about themselves | record |
@@ -130,10 +181,12 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 - Nora's own acts never stimulate by themselves; what people do next does.
   Two stimuli are the exception, because each names work her own run made
   due: a revision's dependency stimulus, and a pass's leftovers.
-- An aggregate change rides with a wake started for any reason; it is context
-  for judgement, never a rule that forces speech.
-- Source health is an item and never a stimulus: a probe or a transition is
-  context for a wake started for any reason.
+- Every source's intake disposition and wake cadence follow the canonical
+  [wake policy](wake-policy.md); an aggregate crossing carries the `ride_along`
+  disposition so it rides with a wake started for any reason and never forces
+  speech.
+- [Source coverage](#source-coverage) can qualify a change or suppress a
+  wake. A health reading alone never starts one.
 
 **Urgent**
 
@@ -147,8 +200,10 @@ it from structure, which holds in every language:
 - a pass's [leftovers](loop.md#what-a-pass-leaves), only when the pass was
   not called and ended in a veto, a timeout or a refused commit; a called
   pass's leftovers stay ordinary;
-- a new item that bears on an open intention. How code decides that an item
-  bears on one without reading its meaning is an open design point.
+- a non-passive item that bears on an open intention; passive feeds and digital
+  activity events bound to an open intention promote only to ordinary per
+  [wake policy](wake-policy.md). How code decides that an item bears on one
+  without reading its meaning is an open design point.
 
 Structure is primary. The one exception kept is a word cue, the first-person
 pattern: in the languages it covers it may also mark a stimulus urgent. A

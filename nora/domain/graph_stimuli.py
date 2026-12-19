@@ -1,8 +1,11 @@
 """Durable references to changes in the Cognitive Graph."""
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, get_args
+
+from nora.domain.source_coverage import CoverageReference
 
 StimulusKind = Literal[
     "new_item", "strong_cue", "failed_act", "dependency", "aggregate_crossing",
@@ -21,6 +24,68 @@ REPLAY_INPUT_SOURCES = frozenset({
     "social_item", "nora_act_outcome", "presence_event",
 })
 
+EmissionDisposition = Literal["ignore", "record_only", "ride_along", "ordinary", "urgent"]
+#: What a source wake rule lets its stimuli do.
+WakeDisposition = Literal["ride_along", "ordinary", "urgent_capable"]
+#: What can hold back one source group that is ready to wake.
+SourceBrake = Literal["source_cooldown", "daily_wake_cap"]
+SOURCE_BRAKES: tuple[str, ...] = get_args(SourceBrake)
+
+#: What a person authored. Each raises a stimulus whatever the configuration says.
+PERSON_AUTHORED_SOURCES = frozenset({
+    "messages", "message_edit", "message_reaction", "message_delete", "media_item",
+    "dispute", "forget_request",
+})
+#: Feeds nobody addresses to Nora. A cue in one never makes it urgent.
+PASSIVE_SOURCES = frozenset({
+    "social_item", "social_item_count", "social_item_state", "social_poll", "activity_event",
+})
+#: A source absent here is recorded without a stimulus, so a new one cannot wake by omission.
+DEFAULT_EMISSION: Mapping[str, EmissionDisposition] = {
+    **dict.fromkeys(PERSON_AUTHORED_SOURCES, "ordinary"),
+    "social_item": "ordinary", "social_item_count": "ordinary", "social_item_state": "ordinary",
+    "social_poll": "ordinary", "platform_observation": "ordinary", "fetched_pages": "ordinary",
+    "presence_event": "ordinary", "watch_result": "ordinary",
+    "aggregate_crossing": "ride_along",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class EmissionPolicy:
+    """Assign each observed event one disposition before any stimulus is written.
+
+    `rules` maps `source` or `source:platform` to its declared event kinds.
+    """
+
+    rules: Mapping[str, Mapping[str, EmissionDisposition]] = field(default_factory=dict)
+
+    def disposition(
+        self, source: str, platform: str | None = None, event_kind: str | None = None,
+        *, urgent: bool = False,
+    ) -> EmissionDisposition:
+        found = DEFAULT_EMISSION.get(source, "record_only")
+        if event_kind is not None and source not in PERSON_AUTHORED_SOURCES:
+            for table in (f"{source}:{platform}", source):
+                if declared := self.rules.get(table, {}).get(event_kind):
+                    found = declared
+                    break
+        if found in ("ordinary", "urgent"):
+            return "urgent" if urgent and source not in PASSIVE_SOURCES else "ordinary"
+        return found
+
+    def stimulates(
+        self, source: str, platform: str | None = None, event_kind: str | None = None,
+    ) -> bool:
+        return self.disposition(source, platform, event_kind) not in ("ignore", "record_only")
+
+    def suppresses(self, source: str, platform: str | None, event_kind: str | None) -> bool:
+        """Whether a stimulus an earlier policy raised would no longer be raised.
+
+        Intake judges only an arrival that names its event kind. A failed act, a verdict or a
+        clock names none and is never suppressed.
+        """
+        return event_kind is not None and not self.stimulates(source, platform, event_kind)
+
 
 @dataclass(frozen=True, slots=True)
 class GraphStimulus:
@@ -35,6 +100,14 @@ class GraphStimulus:
     revision_id: str | None = None
     dependents: tuple[str, ...] = ()
     occurrence: str = ""
+    platform: str | None = None
+    event_kind: str | None = None
+    coverage: CoverageReference | None = None
+
+    @property
+    def policy_source(self) -> str:
+        """The source wake policy names: every crossing is one source, whatever its table."""
+        return self.kind if self.kind == "aggregate_crossing" else self.source
 
     @property
     def item_refs(self) -> tuple[str, ...]:

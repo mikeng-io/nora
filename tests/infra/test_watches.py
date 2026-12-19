@@ -325,13 +325,12 @@ async def test_watch_failure_records_unhealthy_observation_without_stimulating(w
     await _poller(world, page, clock).run_once()
     assert page.calls == [_URL]
     (health,) = await world.rows(SOURCE_HEALTH)
-    assert (health["source"], health["scope"], health["outcome"], health["unit"]) == (
+    assert (health["source"], health["scope"], health["outcome"], health["units"]) == (
         "watch.page",
         "target",
         "error",
-        "unit-a",
+        ["unit-a"],
     )
-    assert health["graph_id"]
     assert await world.rows(WATCH_RESULT) == []
     assert await world.stimuli() == before
 

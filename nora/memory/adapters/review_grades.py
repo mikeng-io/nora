@@ -7,9 +7,10 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.source_coverage import HEALTHY_OUTCOMES
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION_VERDICT, LESSON_TALLY
 from nora.infra.sql.cognitive_graph_store import RowData, visible_to_reads
-from nora.infra.sql.schema import SOURCE_HEALTH
+from nora.infra.sql.source_coverage import epoch_millis, latest_outcome
 from nora.memory.adapters.condition_sources import ConditionSources
 from nora.memory.adapters.lesson_tally import resting_verdict_paths
 from nora.memory.domain.admission import Refusal
@@ -94,16 +95,7 @@ async def _lesson_evidence(
 async def _healthy_evidence(
     conn: AsyncConnection, target: RowData, citations: Iterable[str],
 ) -> bool:
-    health = SOURCE_HEALTH.c
     unit, end = target["unit"], target["window_end"]
-    samples = (await conn.execute(sa.select(health.source, health.scope, health.occurred_at).where(
-        health.unit == unit, health.graph_id.in_(citations), health.state == "live",
-        health.occurred_at >= end, health.outcome.in_(("up", "ok")),
-        visible_to_reads(SOURCE_HEALTH),
-    ))).all()
-    for source, scope, at in samples:
-        if await _healthy_at(conn, unit, source, scope, at):
-            return True
     resolver = ConditionSources(conn)
     for citation in citations:
         entry = await resolver.aggregate(unit, citation)
@@ -122,10 +114,5 @@ async def _healthy_evidence(
 async def _healthy_at(
     conn: AsyncConnection, unit: str, source: str, scope: str, at: datetime,
 ) -> bool:
-    health = SOURCE_HEALTH.c
-    latest = sa.select(health.outcome).where(
-        health.unit == unit, health.source == source, health.scope == scope,
-        health.state == "live", health.occurred_at <= at,
-        visible_to_reads(SOURCE_HEALTH),
-    ).order_by(health.at_ms.desc(), health.id.desc()).limit(1)
-    return await conn.scalar(latest) in ("up", "ok")
+    outcome = await latest_outcome(conn, unit, source, scope, through_ms=epoch_millis(at))
+    return outcome in HEALTHY_OUTCOMES

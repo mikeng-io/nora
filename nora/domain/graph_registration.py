@@ -20,8 +20,7 @@ _SPEECH = frozenset({
 })
 _POSTS = frozenset({"social_item", "social_item_count", "social_item_state", "social_poll"})
 _ROOMLESS_WITHOUT_LIMITS = frozenset({
-    "claim", "entity", "intention", "source_health", "claim_support", "lesson_tally",
-    "intention_verdict",
+    "claim", "entity", "intention", "claim_support", "lesson_tally", "intention_verdict",
 })
 
 

@@ -1,9 +1,10 @@
 ---
 class: design
-subject: presence sources, the spatial collector, its episodes and digital activity
-owns: [spatial collector, episode emission, digital activity]
+subject: presence sources, the spatial collector, its episodes and the shared presence head
+owns: [spatial collector, episode emission]
 area: presence
 links:
+  - {to: docs/design/presence/digital-activity.md, rel: uses}
   - {to: docs/design/cognition/observation.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/cognition/graph.md, rel: uses}
@@ -37,9 +38,10 @@ else, so either can be down without the other.
   with the states last recorded, never with an empty memory. A failed read is never summed with a person
   having stopped sharing; it is the source being unhealthy, and an absence read
   through it proves nothing.
-- **Health is recorded per poll** as source health, and a collector that never
-  succeeded shows a climbing age rather than no signal, so "not running" and "up but
-  never collecting" look different.
+- **Each circle poll leaves a receipt** with the collector, even if no position
+  changed. This supplies [source coverage](../cognition/observation.md#source-coverage).
+  A running collector that has never succeeded reports a climbing age so it
+  can be distinguished from a stopped collector.
 - **Circles are selected explicitly** in deployment configuration. Each fix resolves
   its provider account to an identity under the active backend, and managed
   collection does so under the mutation boundary ([identity](../identity/identity.md)).
@@ -84,9 +86,11 @@ unreconstructable, never admitted and never dropped unseen.
   episode is provenance in the collector's store, not an edge.
 - A computed episode cites the presence events it rests on, so a read that reaches
   either reaches the other.
-- Each presence event carries its **proof interval**: from the last admitted fix
+- Each presence event references [source coverage](../cognition/observation.md#source-coverage)
+  for its **proof interval**: from the last admitted fix
   before an arrival, or from a departure until the admitted fix or the clock that
-  closed it; a fix the fold does not admit never bounds it. It is
+  closed it; a fix the fold does not admit never bounds it. The collector
+  proves it from its own polls, before the event is placed in any unit. It is
   healthy only if the collector polled without failure or gap and the person stayed
   locatable across that whole interval; otherwise it is recorded but stimulates
   nothing, live or in replay. A stretch with no fix because the source was unhealthy,
@@ -101,24 +105,12 @@ unreconstructable, never admitted and never dropped unseen.
 
 ## Digital activity
 
-Online status, play and listening are the digital half of presence, from the same
-head and the same rules, never confused with where someone is. Sources are a game
-platform's public profile reads and a chat platform's presence: per-person status,
-what they are playing or listening to, and which voice channel they are in.
-
-- Each source enters through an intake adapter. It records a change of state, never a
-  repeated read, so a status that flaps does not flood the graph.
-- **Away is never flattened to online.** A profile that hides what someone is playing
-  is hidden, not offline, and she never claims "not playing" when the field is merely
-  withheld. Voice-channel membership is a narrow fact, never the meaning of online.
-- A source that cannot be read is unavailable, never nothing found. A person with no
-  linked account on a source reads as nothing found for it, never a guessed identity.
-- **The audience is the room.** A live read answers only about the invoking room's own
-  members; a name outside the roster is filtered, and asking about an outsider reads
-  as nothing found. That audience already sees each other's presence, so it carries
-  no location guard. In a direct message it answers only about the asker.
-- A live read is the present instant and never renders as history. History is
-  episodes and aggregates.
+Online status, play, listening, voice participation and platform milestones are
+the digital half of presence, feeding the same per-person presence head without
+ever being confused with physical location. Adaptive activity sources,
+operational coverage, bounded session projection, timeline queries
+(`activity_read` and `activity_query`) and wake admission are owned by
+[digital activity](digital-activity.md).
 
 ## Using presence
 

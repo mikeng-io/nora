@@ -78,10 +78,10 @@ async def test_intention_due_is_exclusive_to_proactive(scenario):
 async def test_aggregate_crossing_only_rides_with_a_room_stimulus(scenario):
     await stimulus(scenario, "crossing", kind="aggregate_crossing", room=None)
     store = claim_store(scenario)
-    assert await store.groups(AT) == ((), 0)
+    assert await store.groups(AT, POLICY) == ((), 0)
     assert await store.claim(GROUP, AT, POLICY) is None
     await stimulus(scenario, "message")
-    assert await store.groups(AT) == ((GROUP,), 0)
+    assert await store.groups(AT, POLICY) == ((GROUP,), 0)
     claim = await store.claim(GROUP, AT, POLICY)
     assert claim is not None
     assert {(row["graph_id"], row["pass_id"]) for row in await claim_rows(scenario)} == {
@@ -102,7 +102,7 @@ async def test_batches_drain_oldest_eligible_stimuli_first(scenario):
     assert second is not None
     assert [s.graph_id for s in second.stimuli] == ["newest"]
     await store.settle(second, WakeClosed(), AT)
-    assert await store.groups(AT) == ((), 0)
+    assert await store.groups(AT, POLICY) == ((), 0)
 
 
 async def test_wake_does_not_claim_a_revoked_item_or_block_its_visible_peer(scenario):
@@ -112,7 +112,7 @@ async def test_wake_does_not_claim_a_revoked_item_or_block_its_visible_peer(scen
     await intake.forget(unit=UNIT, author=PERSON, targets=("forgotten",), at=AT)
 
     store = claim_store(scenario)
-    assert GROUP in (await store.groups(AT))[0]
+    assert GROUP in (await store.groups(AT, POLICY))[0]
     claim = await store.claim(GROUP, AT, replace(POLICY, batch_max=1))
     assert claim is not None
     assert [row.graph_id for row in claim.stimuli] == ["visible"]
@@ -144,7 +144,8 @@ async def test_one_wake_claims_every_room_of_the_unit(scenario):
     await stimulus(scenario, "crossing", kind="aggregate_crossing", room=None, age=7)
     await stimulus(scenario, "roomless", room=None, age=6)
     await stimulus(scenario, "later", age=5)
-    expected = ("first", "second", "crossing", "roomless")
+    # Four can start the wake, so the crossing waits for the next one.
+    expected = ("first", "second", "roomless", "later")
     poller, (runner, _) = worker(scenario, {expected: WakeClosed()}, batch_max=4)
     await tick(poller)
     [claim] = runner.seen

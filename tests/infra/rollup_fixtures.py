@@ -11,6 +11,7 @@ from nora.analytics.units import PersonScope, UnitConfig, UnitRollups
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.item_registration import (
+    DEFAULT_EMISSION_POLICY,
     RegistrationScope,
     RuntimeRevisions,
     SqlItemRegistration,
@@ -43,6 +44,7 @@ class RollupFixture:
 
     def __init__(
         self, engine, *, people=("generated-person",), config=None, home=False, location=False,
+        emission=DEFAULT_EMISSION_POLICY,
     ):
         self.engine = engine
         self.people = people
@@ -61,7 +63,8 @@ class RollupFixture:
         persons = Persons({p: PersonRef(p, p) for p in people}, accounts)
         self.policy, self.persons = policy, persons
         self.registration = SqlItemRegistration(
-            RegistrationScope(policy, persons), RuntimeRevisions({}, policy, persons)
+            RegistrationScope(policy, persons), RuntimeRevisions({}, policy, persons),
+            emission=emission,
         )
         self.store = SqlRollupStore(engine, registration=self.registration)
         self.mobility = SqlMobilityStore(engine, registration=self.registration)
@@ -144,8 +147,7 @@ class RollupFixture:
                 event=event,
                 outcome=outcome,
                 at_ms=at_ms,
-                unit=unit or self.unit,
-                silent_scope={},
+                units=(unit or self.unit,),
             )
 
     async def fix(

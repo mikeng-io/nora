@@ -85,12 +85,10 @@ _ASSESS_CLI = {
 _FRONTIER = "nora.infra.sql.projection_time"
 _ANALYTICS = "nora.analytics.__main__"
 _FRONTIER_SITES = {
-    ("_healthy", "9fb7719dc11bc6d0abf1"),
     ("_platform_frontier", "539b081e3f14824016cf"),
     ("_platform_frontier", "923dcfdb650a3c001165"),
     ("_platform_frontier", "bcdcefc8a190ee4ebb57"),
     ("_platform_frontier", "f89cd6293e10406032a1"),
-    ("_presence_frontier", "539b081e3f14824016cf"),
 }
 _SNAPSHOT_PLAN = Site("nora.infra.sql.snapshot_at", "plan", "5cbe381660bb6fad9ff9")
 F2_CLI_SITES = frozenset(

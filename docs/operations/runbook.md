@@ -917,6 +917,9 @@ dump's. Resume only after the script prints `RESTORED` with the dump's revision.
 The renamed database is the evidence of what was replaced; drop it once the
 restore is verified.
 
+Replacing a pre-graph database with a finished backfill copy is not a restore: follow
+[the graph cutover](graph-cutover.md).
+
 For an ordinary config rollback, keep the current OAuth rotating state; restoring
 an older chain can replay a spent token. Follow [credential recovery](configuration.md#secret-free-functional-readback-and-recovery).
 

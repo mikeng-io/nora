@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.domain.graph_registration import InputScope, inherited_scope
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import ROW, Lineage
+from nora.domain.source_coverage import HEALTHY_OUTCOMES
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
@@ -29,8 +30,8 @@ from nora.infra.sql.schema import (
     MESSAGES,
     PLATFORM_OBSERVATION,
     ROW_HISTORY,
-    SOURCE_HEALTH,
 )
+from nora.infra.sql.source_coverage import latest_outcome
 from nora.memory.adapters.condition_sources import ConditionSources, Source
 from nora.memory.adapters.intention_lineage import intention_lineages
 from nora.memory.app.condition_matcher import ConditionMatcher, Evaluation, Witness
@@ -113,20 +114,15 @@ class SqlIntentionBatch:
     async def _healthy(self, unit: str, source: Source) -> bool:
         key = unit, source
         if key not in self._health:
-            h = SOURCE_HEALTH.c
             now = self._semantic_now()
             ceiling = (
                 int(now.timestamp() * 1000)
                 if now is not None
                 else sa.extract("epoch", sa.func.clock_timestamp()) * 1000
             )
-            stmt = sa.select(h.outcome).where(
-                h.unit == unit, h.state == "live", h.source == source[0], h.scope == source[1],
-                h.at_ms <= ceiling,
-                *((h.recorded_at <= now,) if now is not None else ()),
-                graph_visible(SOURCE_HEALTH),
-            ).order_by(h.at_ms.desc(), h.id.desc()).limit(1)
-            self._health[key] = await self._conn.scalar(stmt) in {"up", "ok"}
+            self._health[key] = await latest_outcome(
+                self._conn, unit, *source, through_ms=ceiling, recorded_by=now,
+            ) in HEALTHY_OUTCOMES
         return self._health[key]
 
     async def _sources_healthy(self, unit: str, sources: set[Source]) -> bool:

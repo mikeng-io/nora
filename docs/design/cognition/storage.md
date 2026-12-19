@@ -19,7 +19,7 @@ rebuildable; it is never the truth.
 
 | holds | tables | lifecycle code enforces |
 |---|---|---|
-| items | one table per source shape (messages, media, presence events, fetched pages, watch results, acts, tool outcomes); raw location fixes stay with the presence collector | append-only |
+| items | one table per source shape (messages, media, presence events, fetched pages, watch results, acts, tool outcomes); raw fixes and [coverage evidence](observation.md#source-coverage) stay with their sources | append-only |
 | aggregates | one table per aggregate family | recomputable: dropping and rebuilding gives the same rows |
 | entities | one table | admitted, merged, retired |
 | claims | one table | revisions append; a stale base is refused |
@@ -88,8 +88,9 @@ is in.
   [query engine](query-engine.md). Code's
   operational and evidence reads (compute, condition matching, waking and
   schedule admission, verify, grade admission, delivery arbitration) open the
-  rows they name and the bounded ranges they need, such as one source's
-  health over a window. They never assemble a subgraph.
+  rows they name and the bounded ranges they need. A source checks
+  [coverage](observation.md#source-coverage) under the same scope and time
+  bounds. These reads never assemble a subgraph.
 - Work over a whole range (backfill, rebuild, restore, retention, export,
   replay coverage) is a declared job outside any pass, paged and measured as
   one; no pass invokes it.

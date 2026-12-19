@@ -631,7 +631,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "a6df15037a1e1aedaa9f"
+      "owner": "556865b432ee8264e7d7"
     },
     "excuse": "operational-metadata"
   },
@@ -2282,35 +2282,6 @@
   },
   {
     "module": "nora.infra.sql.mobility",
-    "symbol": "SqlMobilityStore.events_since",
-    "fingerprint": "4e70ea999bf9d785dc2c",
-    "count": 1,
-    "tables": "source_health",
-    "purpose": "Health interval plus observed gaps around presence events. **Cross-unit workflow.** Read one unit\u2019s poll/health window at a time; combine source-event identity/time in the collector for copied polls.",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "operational-metadata",
-    "proof": "The duplicate poll witness compares source identity, state transition and timestamps only.",
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The duplicate poll witness compares source identity, state transition and timestamps only.",
-      "proof_kind": "structural-statement",
-      "owner": "2b255699d6553455f711"
-    }
-  },
-  {
-    "module": "nora.infra.sql.mobility",
-    "symbol": "SqlMobilityStore.events_since",
-    "fingerprint": "806f1d0f92a1f9207fdc",
-    "count": 1,
-    "tables": "source_health",
-    "purpose": "Health interval plus observed gaps around presence events. **Cross-unit workflow.** Read one unit\u2019s poll/health window at a time; combine source-event identity/time in the collector for copied polls.",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.place_by_id",
     "fingerprint": "7ee2cec29340348867a4",
     "count": 1,
@@ -3018,28 +2989,10 @@
   },
   {
     "module": "nora.infra.sql.projection_time",
-    "symbol": "_healthy",
-    "fingerprint": "9fb7719dc11bc6d0abf1",
-    "count": 1,
-    "tables": "source_health",
-    "purpose": "Max event/recorded time by unit, scope, source and health state; historical growth",
-    "guard": "unguarded",
-    "proof": "Only the standalone analytics daemon and rebuild use the observation frontier.",
-    "reachable_from": [],
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "Only the standalone analytics daemon and rebuild use the observation frontier.",
-      "proof_kind": "off-e6-static",
-      "trace": "F2 real-entry cross-check, 19 passed, zero site hits"
-    }
-  },
-  {
-    "module": "nora.infra.sql.projection_time",
     "symbol": "_platform_frontier",
     "fingerprint": "539b081e3f14824016cf",
     "count": 1,
-    "tables": "messages, message_delete, message_edit, message_reaction, platform_observation, source_health",
+    "tables": "messages, message_delete, message_edit, message_reaction, platform_observation",
     "purpose": "MAX across permitted rooms/channel legs; explicit source set and watermark",
     "guard": "unguarded",
     "proof": "Only the standalone analytics daemon and rebuild use the observation frontier.",
@@ -3057,7 +3010,7 @@
     "symbol": "_platform_frontier",
     "fingerprint": "923dcfdb650a3c001165",
     "count": 1,
-    "tables": "messages, message_delete, message_edit, message_reaction, platform_observation, source_health",
+    "tables": "messages, message_delete, message_edit, message_reaction, platform_observation",
     "purpose": "MAX across permitted rooms/channel legs; explicit source set and watermark",
     "guard": "unguarded",
     "proof": "Only the standalone analytics daemon and rebuild use the observation frontier.",
@@ -3075,7 +3028,7 @@
     "symbol": "_platform_frontier",
     "fingerprint": "bcdcefc8a190ee4ebb57",
     "count": 1,
-    "tables": "messages, message_delete, message_edit, message_reaction, platform_observation, source_health",
+    "tables": "messages, message_delete, message_edit, message_reaction, platform_observation",
     "purpose": "MAX across permitted rooms/channel legs; explicit source set and watermark",
     "guard": "unguarded",
     "proof": "Only the standalone analytics daemon and rebuild use the observation frontier.",
@@ -3093,26 +3046,8 @@
     "symbol": "_platform_frontier",
     "fingerprint": "f89cd6293e10406032a1",
     "count": 1,
-    "tables": "messages, message_delete, message_edit, message_reaction, platform_observation, source_health",
+    "tables": "messages, message_delete, message_edit, message_reaction, platform_observation",
     "purpose": "MAX across permitted rooms/channel legs; explicit source set and watermark",
-    "guard": "unguarded",
-    "proof": "Only the standalone analytics daemon and rebuild use the observation frontier.",
-    "reachable_from": [],
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "Only the standalone analytics daemon and rebuild use the observation frontier.",
-      "proof_kind": "off-e6-static",
-      "trace": "F2 real-entry cross-check, 19 passed, zero site hits"
-    }
-  },
-  {
-    "module": "nora.infra.sql.projection_time",
-    "symbol": "_presence_frontier",
-    "fingerprint": "539b081e3f14824016cf",
-    "count": 1,
-    "tables": "source_health plus unregistered presence_fixes",
-    "purpose": "Fold registered health maximum separately from raw location fix maximum",
     "guard": "unguarded",
     "proof": "Only the standalone analytics daemon and rebuild use the observation frontier.",
     "reachable_from": [],
@@ -3337,26 +3272,8 @@
       "to": "excused",
       "reason": "An overlap boolean keeps a write from synthesizing absence across an expiry in the named scope.",
       "proof_kind": "structural-statement",
-      "owner": "5d94192bd49f5971f5bc"
+      "owner": "727127a14e7f142e7a05"
     }
-  },
-  {
-    "module": "nora.infra.sql.rollups",
-    "symbol": "SqlRollupStore.health_rows",
-    "fingerprint": "51af75d5742af5e83506",
-    "count": 1,
-    "tables": "source_health",
-    "purpose": "Window plus predecessor per scope; needed to detect a gap. **Cross-unit workflow.** When invoked without graph_unit, split registered health reads by configured unit and keep their predecessor boundaries separate. Handle truly unplaced health input at intake.",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.rollups",
-    "symbol": "SqlRollupStore.health_rows",
-    "fingerprint": "a643dd758c97cc50d4df",
-    "count": 1,
-    "tables": "source_health",
-    "purpose": "Window plus predecessor per scope; needed to detect a gap. **Cross-unit workflow.** When invoked without graph_unit, split registered health reads by configured unit and keep their predecessor boundaries separate. Handle truly unplaced health input at intake.",
-    "guard": "guarded"
   },
   {
     "module": "nora.infra.sql.rollups",
@@ -4074,20 +3991,6 @@
     "proof": "Private poller cadence or a background perception worker reads these rows. Composition starts neither in the isolated E6 subject; trial social tools read the separate guarded frame surfaces."
   },
   {
-    "module": "nora.infra.sql.source_health",
-    "symbol": "SqlSourceHealthLog.transitions",
-    "fingerprint": "1889ab9a0b520dc8e7b5",
-    "count": 1,
-    "tables": "source_health",
-    "purpose": "Per source interval or recent health transitions. **Cross-unit workflow.** Evaluate each authorized unit\u2019s source interval separately. Operational collector deduplication works on approved source-event keys outside the read context.",
-    "guard": "excused",
-    "reachable_from": null,
-    "replaces": "5e57d49137b24ef1ea0b",
-    "replacement_reason": "The login restore projects only state, timestamp, the fixed session markers and numeric backoff.",
-    "proof": "The login restore projects only state, timestamp, the fixed session markers and numeric backoff.",
-    "excuse": "operational-metadata"
-  },
-  {
     "module": "nora.infra.sql.standing",
     "symbol": "_derived",
     "fingerprint": "45663beb3b0c474a044c",
@@ -4378,18 +4281,6 @@
       "owner": "f96df52c4a85373c5caf"
     },
     "excuse": "operational-metadata"
-  },
-  {
-    "module": "nora.memory.adapters.condition_matcher",
-    "symbol": "SqlIntentionBatch._healthy",
-    "fingerprint": "becd9826c513103aba49",
-    "count": 1,
-    "tables": "source_health",
-    "purpose": "Latest sample by unit/source/scope; unhealthy or missing fails closed",
-    "approved_rewrite": "condition-witness-revocations",
-    "guard": "guarded",
-    "replaces": "5b51d519c90ca6fe6b8b",
-    "replacement_reason": "bound source health check by semantic clock when set"
   },
   {
     "module": "nora.memory.adapters.condition_matcher",
@@ -5515,25 +5406,6 @@
   },
   {
     "module": "nora.memory.adapters.review_grades",
-    "symbol": "_healthy_at",
-    "fingerprint": "3b7de63b132b5e685ba7",
-    "count": 1,
-    "tables": "source_health",
-    "purpose": "Latest keyed sample and required freshness",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.review_grades",
-    "symbol": "_healthy_evidence",
-    "fingerprint": "a9b7c1c243c50e7918ac",
-    "count": 1,
-    "tables": "source_health",
-    "purpose": "Evidence scope and interval by proposed cited health IDs",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.review_grades",
     "symbol": "_lesson_evidence",
     "fingerprint": "05f14d4caf3e7dc64e8b",
     "count": 1,
@@ -6077,7 +5949,7 @@
       "to": "excused",
       "reason": "The exact unit and target project only original room and owner state for wake arbitration.",
       "proof_kind": "structural-statement",
-      "owner": "eea3c10bff36817678d8"
+      "owner": "e20e1f52b7073b5348f4"
     }
   },
   {
@@ -6100,7 +5972,7 @@
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "SqlWakeClaims.claim",
-    "fingerprint": "aede899b8cfe50db7d99",
+    "fingerprint": "4e64b2aa746a2c96905f",
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
@@ -6113,13 +5985,13 @@
       "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
       "proof_kind": "shared-visibility"
     },
-    "replacement_reason": "Admission evaluates the same pending stimulus read under the unit or its sealed direct room.",
-    "replaces": "2e36d921fe9d1d2d50c8"
+    "replacement_reason": "Admission reads the same pending scope once, in arrival order, with the ride-alongs the policy classifies.",
+    "replaces": "aede899b8cfe50db7d99"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "SqlWakeClaims.claim",
-    "fingerprint": "d4ce7f9a2d327caf0e21",
+    "fingerprint": "27fe30bc63e0353618de",
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
@@ -6132,8 +6004,8 @@
       "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
       "proof_kind": "shared-visibility"
     },
-    "replacement_reason": "The locked read keeps the same oldest-first selection and applies the claimed scope.",
-    "replaces": "99a9cafb29f1184ad0b9"
+    "replacement_reason": "The locked read takes only the keys admission chose from the same claimed scope, and admission decides again when one is gone.",
+    "replaces": "d4ce7f9a2d327caf0e21"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -6165,6 +6037,19 @@
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
     "replaces": "04839537c98fe1fe7e60"
+  },
+  {
+    "module": "nora.memory.adapters.wake_claims",
+    "symbol": "spent_triggers",
+    "fingerprint": "4ca434d4783648219b42",
+    "count": 1,
+    "tables": "graph_stimulus_claim",
+    "purpose": "Closed wakes each source rule triggered, read back only as far as its cooldown or daily cap can bear on a waiting stimulus.",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Reads pass, rule, room and settlement time of the named unit's closed wake claims, only under the braked rules with a waiting stimulus and each back to the local midnight and cooldown before its oldest one; keys and times only.",
+    "excuse": "wake-bookkeeping",
+    "owner": "df087d74d7b00c058e0f"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
