@@ -79,7 +79,9 @@ AGGREGATE_FAMILIES: MappingProxyType[str, AggregateFamily] = MappingProxyType({
 AGGREGATE_SUPPORT_SOURCES = (
     "presence_stays", "presence_trips", "presence_derived_places", "graph_exchange",
 )
-DERIVED_SUPPORT_SOURCES = (*AGGREGATE_SUPPORT_SOURCES, "media_item")
+#: A touch leaves every read together with its message, and has no hidden state of its own.
+TOUCH_SUPPORT_SOURCES = ("message_edit", "message_reaction", "message_delete")
+DERIVED_SUPPORT_SOURCES = (*AGGREGATE_SUPPORT_SOURCES, *TOUCH_SUPPORT_SOURCES, "media_item")
 CLAIM_SUPPORT_SOURCES = (*ITEM_SOURCES, *AGGREGATE_SUPPORT_SOURCES)
 
 NonGraphReason = Literal[

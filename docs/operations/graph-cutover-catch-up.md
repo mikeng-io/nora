@@ -26,7 +26,8 @@ registered the ordinary way, and then receives the graph:
 5. Settle what production changed under the graph: withdrawals, then reminders, then gap arrivals.
 6. Rebuild search and replay readiness, then prove the result.
 
-The finished copy is only read. The result is the database that the cutover installs.
+The finished copy never changes: the one step that writes to it [rolls back](#how-a-withdrawal-is-traced).
+The result is the database that the cutover installs.
 
 ## Why production is the side that is kept
 
@@ -101,16 +102,61 @@ tombstone with a stated reason. Any other stops the import.
 
 | since the finished copy was made, production | effect |
 |---|---|
-| let an item expire | its registry entry is a tombstone and the lost coverage is recorded; what was learned from it stands |
-| replaced an aggregate, because a stay grew or a rollup was built again | the old id is a tombstone; the claim's support is counted again |
-| hid a message or another item | it leaves every read, and so do its edits, reactions, media and exchanges; support is counted again, and a claim with no readable evidence left is hidden, as is a claim that rests only on hidden ones |
-| lost a row younger than its retention | listed for the operator, who says whether it expired or was withdrawn |
+| let an item expire, by its retention or, for a fetched page, by its own expiry time | its registry entry is a tombstone and the lost coverage is recorded; what was learned from it stands |
+| replaced an aggregate, because a stay grew or a rollup was built again | the old id is a tombstone; the claim's support is counted again, unless a withdrawn item went into the old one |
+| let a source reading or a presence fix expire | the lost coverage is recorded, because release 0164 has no table for it and a verdict can depend on it |
+| hid a message or another item | it leaves every read, and so do its edits, reactions, media and exchanges; support is counted again, and a claim with no readable evidence left is hidden, as is a claim that rests only on withdrawn claims or intentions |
+| hid an item and then pruned it, or recorded that someone deleted a message | the same as hidden: production's history and its record of the deletion still show it |
+| recorded that a post was taken down or hidden | the same as hidden, for the post and what was recorded about it: its own row doesn't change, so its state rows and their history decide |
+| lost a row before its retention was over, or without a history of its removal | listed for the operator, who says whether it expired or was withdrawn |
 | recorded a dispute or a forget request in pre-graph memory | listed for the operator: it names no claim, so only a person can say which ones it reaches |
 | changed someone's membership, opt-out or account, or a room's unit | registration reads the current policy and identity; an imported row whose person or room is no longer in its unit is listed |
 
-An exchange or a media item of a hidden message isn't built again, so the result alone can't show which
-claims it supported. The withdrawal is therefore traced through the finished copy, where the
-exchange's members and the media item's message are still recorded.
+### How a withdrawal is traced
+
+A row that is missing from the result doesn't say why. Production builds a rollup again in the normal
+course and also after a message in it was hidden, and release 0164 records no difference. So nothing
+derived is judged by its absence. The trace starts at what was withdrawn and follows the links forward
+through the finished copy, which still has them:
+
+1. **Compare the original items only:** messages with their edits, reactions and deletion records,
+   posts with their counts and states, pages and platform observations. Production's row, its history
+   and its deletion records say whether each is unchanged, withdrawn or expired. Where they don't say,
+   it is unexplained.
+2. **Withdraw them in the finished copy.** In one transaction there, each unit gets one forget request
+   for its withdrawn items and for the unexplained ones nobody ruled expired. The running code's own
+   rules then mark what came from them: media by its bytes, an exchange by its members, a rollup by its
+   rooms and time.
+3. **Read what is left.** That transaction also asks, for each piece of evidence a claim, an intention or
+   a topic names, whether a read may still show it. The answers are kept, and the transaction rolls back.
+4. **Settle the result** by those answers.
+
+Evidence that the finished copy itself no longer holds is judged by its history there, which still names
+a media item's bytes and message. Evidence that this doesn't explain is listed and taken as withdrawn.
+Bytes that production withdrew with a message the finished copy never had count as withdrawn too.
+
+Expired and replaced are descriptions. Neither is a reason to keep a claim before the trace has cleared
+what the evidence was made from.
+
+A rollup is marked when a withdrawn message lies in its rooms and its time, also when the message changed
+nothing in it. That can hide a claim that was still right. A claim with other readable evidence stays.
+
+An exchange counts as withdrawn when any message in it was, also where registration built a new one
+under the same id from the messages that are left: the claim was learned from the whole exchange.
+
+An edit, a page fetched again or a post's new count or place withdraws nothing. It is a new arrival,
+and [the gap](#who-works-the-gap) wakes a reflection that can revise the claim.
+
+A withdrawal reaches every revision of a claim. Three more cases are listed for the operator, who keeps
+or withdraws each: an older revision that lost its evidence while the current one stands, an intention
+that lost its evidence or all it rests on, and a topic whose name came only from withdrawn evidence or
+claims. Withdrawing an intention or a topic clears its words and leaves a tombstone, and what draws only
+on a withdrawn intention goes with it.
+
+A case nobody ruled on fails the proof, and until then it is settled to the safe side where it names its
+rows. A lost row, an older revision, an intention and a topic are taken as withdrawn. A dispute, a
+person and a room change nothing before the ruling, because a dispute names no claim and a person who
+left a unit may still be rightly remembered there.
 
 Hiding a claim that lost all its evidence is stricter than counting support again, which is all that
 the running Nora does when a message is hidden. Here it is the rule, because nobody is present to
@@ -191,7 +237,8 @@ listing of production's storage. It reads nothing that the import wrote about it
 3. **References.** No live registry entry lacks its row, every tombstone has its reason, and every
    column in the reference catalogue resolves.
 4. **Withdrawals.** Nothing hidden in production is readable or searchable, and no readable claim rests
-   only on it, traced through the finished copy's exchanges, media items and edits.
+   only on it. The proof walks from each readable claim, intention and topic down to the original items
+   by its own queries. It takes no standing from the settlement and calls none of its code.
 5. **Speech.** Every open intention that chooses its moment matches one promise in production, one to
    one. Nothing is due at or before the stop except what the operator ruled is still to be sent. No
    pending job, schedule or bridge work comes from the finished copy.
@@ -209,5 +256,7 @@ Exit code 0 means all nine. The report holds counts, table names and rule names,
 lists for the operator hold ids only and stay on the host. A list that isn't ruled on fails the proof.
 
 Generated data proves the code: two databases with every table filled, every rule used, and one planted
-fault for each line that the proof must catch. A rehearsal on production-sized data proves the
-installation, and gives the time and the disk use of each stage.
+fault for each line that the proof must catch. For withdrawals the faults follow the writers, not the
+rules: hide, delete, take down, prune, expire and build again, alone and one after the other. A
+rehearsal on production-sized data proves the installation, and gives the time and the disk use of each
+stage.

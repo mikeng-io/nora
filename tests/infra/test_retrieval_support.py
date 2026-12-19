@@ -4,12 +4,13 @@
 
 from datetime import timedelta
 
+import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.cognitive_graph_schema import CLAIM_SUPPORT, MEDIA_ITEM
+from nora.infra.sql.cognitive_graph_schema import CLAIM_SUPPORT, MEDIA_ITEM, REGISTRY
 from nora.infra.sql.media_items import write_media_items
-from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
 from nora.memory.domain.retrieval import RetrievedSupport
 from nora.memory.wire import claim_support, memory_intake
 from tests.infra.test_graph_propose import BASIS, claim_payload, propose, wake_scope
@@ -103,6 +104,40 @@ async def test_exchange_citation_counts_as_support_then_loses_its_revoked_messag
         ))
     assert await record.hide_message(message_id=message_id, now_ms=int(AT.timestamp() * 1000))
     assert (await _read(scenario, admitted["id"]))[admitted["id"]].support is None
+
+
+@pytest.mark.parametrize(("table", "detail"), [
+    (MESSAGE_EDIT, {"body": "Generated correction"}),
+    (MESSAGE_REACTION, {"sender_id": "generated-sender", "emoji": "+"}),
+    (MESSAGE_DELETE, {"sender_id": "generated-sender"}),
+])
+async def test_a_touch_stops_counting_when_its_message_is_hidden(scenario, table, detail):
+    later = AT + timedelta(days=1)
+    await scenario.item("touched-message")
+    await scenario.item("other-evidence", at=later)
+    async with scenario.engine.begin() as conn:
+        message_id = await conn.scalar(sa.select(MESSAGES.c.id).where(
+            MESSAGES.c.unit == UNIT, MESSAGES.c.graph_id == "touched-message",
+        ))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="generated-touch", unit=UNIT, kind="item", table_name=table.name,
+        ))
+        await conn.execute(sa.insert(table).values(
+            message_id=message_id, ts=int(AT.timestamp() * 1000), **detail,
+            unit=UNIT, graph_id="generated-touch", occurred_at=AT, asserted_at=AT,
+            writer="SqlRecordStore",
+        ))
+    await scenario.claim("trait", part="trait")
+    await write_edge(scenario, "trait", "generated-touch", "cites")
+    await write_edge(scenario, "trait", "other-evidence", "cites")
+    support = claim_support(scenario.engine)
+    assert await support.rebuild(unit=UNIT, claim_id="trait", at=later) == 2
+
+    record = SqlRecordStore(
+        scenario.engine, registration=_registration(), on_evidence_revoked=support.rebuild_revoked,
+    )
+    assert await record.hide_message(message_id=message_id, now_ms=int(later.timestamp() * 1000))
+    assert await _stored_support(scenario, "trait") == (1, later)
 
 
 async def test_claim_support_follows_added_citations_and_claim_revisions(scenario):

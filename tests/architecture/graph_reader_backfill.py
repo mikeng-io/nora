@@ -15,12 +15,14 @@ BACKFILL_EXCUSE = "backfill-bookkeeping"
 #: The excuse of a wake claim read that returns lifecycle keys and times only.
 WAKE_EXCUSE = "wake-bookkeeping"
 BACKFILL_MODULES = frozenset({
+    "nora.memory.adapters.cutover_evidence",
     "nora.memory.adapters.cutover_import",
     "nora.memory.adapters.cutover_import_io",
+    "nora.memory.adapters.cutover_withdrawals",
     "nora.subject.backfill",
     "nora.subject.backfill_state",
 })
-_IMPORT, _IMPORT_IO, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
+_EVIDENCE, _IMPORT, _IMPORT_IO, _WITHDRAWALS, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
 
 # The driver runs only on a nora_backfill_* clone (`_require_clone` refuses any other name).
 # These reads are its own cursor, claim, partial and sizing bookkeeping: they return ids,
@@ -255,6 +257,91 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "900f5f502639a7add6d7",
         "Joins staged owned registry keys against target registry to refuse target_conflict "
         "before inserting; returns at most one conflicting key.",
+    ),
+    Site(_EVIDENCE, "_held", "6235e7c53bf8d0c0ab88"): (
+        "dbc9a179b5da502ed263",
+        "Reads, by primary key, the unit, graph id and hidden flag production holds for a "
+        "batch of the finished copy's items, to tell hidden from gone; returns no content.",
+    ),
+    Site(_EVIDENCE, "_members", "3a72f155fb8072c3cc63"): (
+        "3e4fdcedb2f99c0efe5b",
+        "Reads the member ids of cited exchanges from the finished copy, to trace a "
+        "withdrawal to the claims it supported; returns ids only.",
+    ),
+    Site(_EVIDENCE, "_readable", "e7f5882fff7f124968c2"): (
+        "876fa834343993e60451",
+        "Reads whether production may still show each cited item, under the read and "
+        "revocation guards; returns ids and a yes/no.",
+    ),
+    Site(_EVIDENCE, "_removed", "d2364d861a4c870a822d"): (
+        "e1a91de22b2d2e2d460a",
+        "Reads, from the row history, when each missing row was removed and whether it was "
+        "hidden by then; returns keys, times and a yes/no.",
+    ),
+    Site(_EVIDENCE, "_unsent", "886248e5bc10a5d39c8c"): (
+        "354cb265710802d677f3",
+        "Reads the ids of messages someone deleted on their platform, from the history of "
+        "the deletion records; returns ids only.",
+    ),
+    Site(_EVIDENCE, "_withdrawn_posts", "7eaf0d591026c81263e9"): (
+        "381d52a6fce7a745ddf2",
+        "Reads which posts were taken down or hidden, from the history of their state rows;"
+        " returns network and item ids only.",
+    ),
+    Site(_EVIDENCE, "_revoked_aggregates", "8fe96ea5bf3a5c8e3ba6"): (
+        "310cccedb2d3544c3614",
+        "Reads the native keys of missing aggregates and whether either side marks them as "
+        "built from withdrawn input; returns ids only.",
+    ),
+    Site(_EVIDENCE, "_revoked_aggregates", "a27b56a848bf1969b1ce"): (
+        "310cccedb2d3544c3614",
+        "Reads the native keys of missing aggregates and whether either side marks them as "
+        "built from withdrawn input; returns ids only.",
+    ),
+    Site(_EVIDENCE, "_revoked_aggregates", "a79520850e81226a9365"): (
+        "310cccedb2d3544c3614",
+        "Reads the native keys of missing aggregates and whether either side marks them as "
+        "built from withdrawn input; returns ids only.",
+    ),
+    Site(_EVIDENCE, "_revoked_media", "0f84151fe457ee430bb0"): (
+        "bb1b9238447e21790f9a",
+        "Reads the digests of missing media and whether those bytes were withdrawn; returns"
+        " ids only.",
+    ),
+    Site(_EVIDENCE, "_revoked_media", "c953057c2b26888d27c6"): (
+        "bb1b9238447e21790f9a",
+        "Reads the digests of missing media and whether those bytes were withdrawn; returns"
+        " ids only.",
+    ),
+    Site(_WITHDRAWALS, "_evidence_tables", "72a86d46f6b730ed73ed"): (
+        "180e69e9d9c68f0d636f",
+        "Names the table of each cited id from the registry; returns ids and table names "
+        "only.",
+    ),
+    Site(_WITHDRAWALS, "_settle_unit", "d0badfc763106cf31cda"): (
+        "ab22fa235b4cf750332d",
+        "Lists the ids of the unit's revoked claims, so that each counts as hidden already;"
+        " returns ids only.",
+    ),
+    Site(_WITHDRAWALS, "_topic_ground", "0672c1b708c13f543b2b"): (
+        "1e9175652e8ed77cfbb6",
+        "Reads the ids at both ends of live `about` edges to topics a model named, to judge "
+        "whether anything readable is left about a topic; returns ids only.",
+    ),
+    Site(_WITHDRAWALS, "settle_withdrawals", "2181e1e575950ff15156"): (
+        "d66f7c3f21dcff13850a",
+        "Lists the units that hold intentions, to settle them one by one; returns unit "
+        "names only.",
+    ),
+    Site(_WITHDRAWALS, "settle_withdrawals", "d4dfa5ef58bae2a7e0b9"): (
+        "d66f7c3f21dcff13850a",
+        "Lists the units that hold claims, to settle them one by one; returns unit names "
+        "only.",
+    ),
+    Site(_WITHDRAWALS, "settle_withdrawals", "a520433b237067cf7ba1"): (
+        "d66f7c3f21dcff13850a",
+        "Lists the units that hold topics, to settle them one by one; returns unit names "
+        "only.",
     ),
 }
 _OBSERVATIONS = "nora.infra.sql.observations"
