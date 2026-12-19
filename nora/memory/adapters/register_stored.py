@@ -88,23 +88,28 @@ async def _rebuild_graph_projection(
 async def register_rows(
     engine: AsyncEngine, *, policy: Policy, persons: Persons, progress: Progress | None = None,
     batch_size: int = 2000, before_batch: Callable[[], Awaitable[None]] | None = None,
+    rebuild: bool = True,
 ) -> dict[str, TableRegistration]:
     store = SqlStoredRows(
         engine, RegistrationScope(policy, persons), progress=progress, before_batch=before_batch,
     )
     counts = await RegisterStoredRows(store, batch_size=batch_size).run()
+    if not rebuild:
+        return counts
     return await _rebuild_graph_projection(engine, counts, before_batch)
 
 
 async def register_with_policy(
     engine: AsyncEngine, *, policy_path: Path, persons: Persons,
-    channel_directory: Path | None,
+    channel_directory: Path | None, rebuild: bool = True,
 ) -> dict[str, TableRegistration]:
     policy = _registration_policy(policy_path, channel_directory)
-    return await register_rows(engine, policy=policy, persons=persons)
+    return await register_rows(engine, policy=policy, persons=persons, rebuild=rebuild)
 
 
-async def _register(path: Path, channel_directory: Path | None) -> None:
+async def _register(
+    path: Path, channel_directory: Path | None, *, rebuild: bool = True,
+) -> None:
     cfg = config.load(path, require_secrets=False)
     url = cfg.credentials.get(cfg.store.database_url_env)
     if not url:
@@ -116,18 +121,16 @@ async def _register(path: Path, channel_directory: Path | None) -> None:
             managed = await managed_identity(cfg, EmptyPersons(), policy, engine)
             try:
                 scope = RegistrationScope(policy, None, access=managed.services.access)
-                counts = await _rebuild_graph_projection(
-                    engine,
-                    await RegisterStoredRows(SqlStoredRows(engine, scope)).run(),
-                    None,
-                )
+                counts = await RegisterStoredRows(SqlStoredRows(engine, scope)).run()
+                if rebuild:
+                    counts = await _rebuild_graph_projection(engine, counts, None)
             finally:
                 if managed.session is not None:
                     await managed.session.close()
         else:
             counts = await register_with_policy(
                 engine, policy_path=cfg.policy_file, persons=load_persons(cfg.identity_file),
-                channel_directory=channel_directory,
+                channel_directory=channel_directory, rebuild=rebuild,
             )
     finally:
         await engine.dispose()
@@ -138,7 +141,7 @@ async def _register(path: Path, channel_directory: Path | None) -> None:
         )
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Register existing rows after the graph migration")
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument(
@@ -146,8 +149,12 @@ def main() -> None:
         help='Offline Discord room-channel snapshot, {"guild_id": {"channel_id": "name"}}. '
              'Required for every guild in policy.',
     )
-    args = parser.parse_args()
-    asyncio.run(_register(args.config, args.channel_directory))
+    parser.add_argument(
+        "--no-rebuild", action="store_true",
+        help="Skip the final media items, exchanges and search rebuild.",
+    )
+    args = parser.parse_args(argv)
+    asyncio.run(_register(args.config, args.channel_directory, rebuild=not args.no_rebuild))
 
 
 if __name__ == "__main__":

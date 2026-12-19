@@ -649,3 +649,66 @@ async def test_graph_search_resolves_a_registered_author_and_returns_their_messa
     assert "Nothing is remembered about them as a subject" not in result["note"]
     assert any(kind == "item" for kind, _ in result["keys"]), result
     assert reached == ((pointer, key),)
+
+
+@pytest.mark.parametrize("rebuild", [False, True])
+async def test_register_rows_can_skip_final_rebuild_while_default_rebuilds(
+    engine, graph_scope, rebuild,
+):
+    from nora.domain.media import MediaBlob
+    from nora.domain.models import NormalizedMessage
+    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, MEDIA_ITEM
+    from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+    from nora.memory.adapters.register_stored import register_rows
+
+    _, policy, persons = graph_scope
+    await SqlRecordStore(engine).append(message=NormalizedMessage(
+        "signal", ROOM, "group", "reader", None,
+        round(AT.timestamp() * 1000), "Generated photo message", {},
+        media_blobs=(MediaBlob("a" * 64, "image/png", 128, "generated.png", "attachment"),),
+    ))
+    sentinel_id = f"{_UNIT}:unit:{_UNIT}"
+    async with engine.begin() as conn:
+        await SqlCognitiveGraph.pointers_in(conn, {(_UNIT, "unit", _UNIT)}, historical_at=AT)
+        await conn.execute(sa.delete(GRAPH_SEARCH).where(GRAPH_SEARCH.c.graph_id == sentinel_id))
+    report = (
+        await register_rows(engine, policy=policy, persons=persons)
+        if rebuild
+        else await register_rows(engine, policy=policy, persons=persons, rebuild=False)
+    )
+    assert report["messages"].registered == 1
+    async with engine.connect() as conn:
+        media_count = await conn.scalar(sa.select(sa.func.count()).select_from(MEDIA_ITEM))
+        exchange_count = await conn.scalar(sa.select(sa.func.count()).select_from(GRAPH_EXCHANGE))
+        sentinel_indexed = await conn.scalar(sa.select(sa.exists().where(
+            GRAPH_SEARCH.c.graph_id == sentinel_id,
+        )))
+        search_tables = set(await conn.scalars(sa.select(GRAPH_SEARCH.c.table_name).distinct()))
+        assert all((await _validated(conn)).values())
+    if rebuild:
+        assert report["media_item"].registered == 1
+        assert report["graph_exchange"].registered == 1
+        assert (media_count, exchange_count) == (1, 1)
+        assert sentinel_indexed is True
+        assert {"media_item", "graph_exchange"} <= search_tables
+    else:
+        assert "media_item" not in report and "graph_exchange" not in report
+        assert (media_count, exchange_count) == (0, 0)
+        assert sentinel_indexed is False
+        assert not ({"media_item", "graph_exchange"} & search_tables)
+
+
+def test_register_stored_cli_no_rebuild_flag_controls_rebuild(monkeypatch, tmp_path):
+    from nora.memory.adapters import register_stored
+
+    calls: list[tuple[object, object, bool]] = []
+
+    async def fake_register(path, channel_directory, *, rebuild=True):
+        calls.append((path, channel_directory, rebuild))
+
+    monkeypatch.setattr(register_stored, "_register", fake_register)
+    cfg = tmp_path / "config.toml"
+    register_stored.main(["--config", str(cfg)])
+    register_stored.main(["--config", str(cfg), "--no-rebuild"])
+    assert calls == [(cfg, None, True), (cfg, None, False)]
