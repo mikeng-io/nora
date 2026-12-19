@@ -179,7 +179,9 @@ def _world(*, content_checks=True):
         search_source=SimpleNamespace(search=calls["search"]),
         social_source=SimpleNamespace(read=calls["social"]),
         social_actions=SimpleNamespace(
-            engage=calls["engage"], relation=calls["relation"]),
+            engage=calls["engage"], relation=calls["relation"],
+            active_networks_for_tier=lambda _tier: ("instagram",),
+        ),
         linkedin_source=SimpleNamespace(read=calls["linkedin"]),
         weather_source=SimpleNamespace(current=calls["weather"]),
         parking_source=SimpleNamespace(vacancy=calls["vacancy"]),
