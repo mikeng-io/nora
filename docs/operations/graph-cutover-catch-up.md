@@ -63,7 +63,7 @@ table on no list stops the import before it writes.
 | everything production writes: records, presence, rollups, identity, queues, documents, jobs, pre-graph memory, revisions, readings, caches | never copied; a row that only the finished copy has is counted |
 | exchanges, media items, the edges those two write | never copied: registration makes them from production's messages before the import, with the same derived ids, so a reference finds them |
 | search, revocation overlays, replay readiness | rebuilt after the import by their own code; an embedding is reused when its model and its input are the same, which is the text or, for an image, the file's digest |
-| rosters and presence collection state, which the release starts to record; a stimulus still waiting for its pass | never copied |
+| rosters, presence collection state and digital activity, which the release starts to record; a stimulus still waiting for its pass | never copied |
 
 The history of an imported row takes new numbers from production's sequence, in its old order. The
 setting that stops history being recorded is on during the import, because the trigger would stamp

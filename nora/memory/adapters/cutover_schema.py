@@ -10,10 +10,10 @@ from __future__ import annotations
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 
+from nora.memory.domain.cutover_columns import NOT_GRAPH_ID_COLUMNS
 from nora.memory.domain.cutover_rules import (
     GRAPH_ID_OWNERS,
     GRAPH_ID_REFERENCES,
-    NOT_GRAPH_ID_COLUMNS,
     SHARED_NON_ID_PLANES,
     TABLE_RULES,
 )

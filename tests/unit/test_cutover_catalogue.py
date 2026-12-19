@@ -19,6 +19,7 @@ from nora.memory.adapters.cutover_schema import (
     uncatalogued_graph_id_columns,
     unclassified_metadata_tables,
 )
+from nora.memory.domain.cutover_columns import NOT_GRAPH_ID_COLUMNS
 from nora.memory.domain.cutover_rules import (
     AUDIT_IF_NAMED_TABLES,
     COPY_TABLES,
@@ -26,7 +27,6 @@ from nora.memory.domain.cutover_rules import (
     GRAPH_ID_REFERENCES,
     IMPORT_INSERT_ORDER,
     MERGE_DERIVED_TABLES,
-    NOT_GRAPH_ID_COLUMNS,
     TABLE_RULES,
     GraphImportError,
     extract_references,
