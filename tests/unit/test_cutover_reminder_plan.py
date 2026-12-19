@@ -111,10 +111,8 @@ def test_a_series_starts_at_its_next_occurrence_with_what_remains():
     ("done", "achieved"), ("cancelled", "dropped"), ("failed", "leaked"),
 ])
 def test_an_ended_reminder_ends_its_intention_when_production_did(state, ending):
-    row = reminder(due=STOP - HOUR, state=state)
-    result = plan(
-        [ProductionReminder(row, HERE, ended_at=STOP - HOUR / 2)], [intention("i", row)],
-    )
+    row = replace(reminder(due=STOP - HOUR, state=state), fired_at=STOP - HOUR / 2)
+    result = plan([row], [intention("i", row)])
     [only] = result.ended
     assert (only.intention, only.ending, only.at) == ("i", ending, STOP - HOUR / 2)
     assert result.kept == result.silenced == ()

@@ -40,7 +40,6 @@ class ProductionReminder:
 
     row: Reminder
     place: Place | None
-    ended_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,7 +82,7 @@ class Ended:
     intention: str
     place: Place
     ending: Ending
-    at: datetime | None
+    at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,10 +176,10 @@ class _Planner:
             row, place, reminder_trigger(row), None if chosen is None else chosen.id,
         ))
 
-    def end(self, matched: list[OpenIntention], ending: Ending, at: datetime | None) -> None:
+    def end(self, matched: list[OpenIntention], ending: Ending, row: Reminder) -> None:
         for item in matched:
             del self.free[item.id]
-            self.ended.append(Ended(item.id, item.place, ending, at))
+            self.ended.append(Ended(item.id, item.place, ending, row.fired_at or row.due_at))
 
 
 def plan_reminders(
@@ -226,11 +225,11 @@ def plan_reminders(
         if going_on is not None:
             planner.keep(going_on, item.place, matched)
         elif rulings.due.get(str(item.row.id)) == "sent":
-            planner.end(matched, "achieved", item.row.fired_at or item.row.due_at)
+            planner.end(matched, "achieved", item.row)
     for key, item in closed.items():
         if key not in live_series and item.place is not None:
             matched = planner.matching(item.row, item.place)
-            planner.end(matched, _ENDINGS[item.row.state], item.ended_at or item.row.fired_at)
+            planner.end(matched, _ENDINGS[item.row.state], item.row)
     _refuse_unused(planner, rulings)
     questions = planner.questions
     return ReminderPlan(
