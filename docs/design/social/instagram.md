@@ -18,7 +18,9 @@ links:
 Everything on Instagram crosses the [instagram bridge](../platform/instagram.md);
 there is no second integration to fall back to. The reader serves profiles,
 stories, post lists and individual posts, plus an account search that returns
-handles for a later read.
+handles for a later read. Permitted mutative acts (engagement and relationship
+actions) cross the isolated write boundary defined in [actions](actions.md),
+never the read path.
 
 ## Link and subject resolution
 

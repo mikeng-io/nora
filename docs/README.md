@@ -33,6 +33,7 @@
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |
 | design | [design/cognition/storage.md](design/cognition/storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | design | [design/cognition/surface.md](design/cognition/surface.md) | the instruction, the tools per pass, and admission |
+| design | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) | canonical intake emission and per-source wake policy for reflection passes |
 | design | [design/computer/README.md](design/computer/README.md) | the computer, Nora's untrusted place for commands, files and a browser, owned by a scope |
 | design | [design/computer/browser.md](design/computer/browser.md) | the scoped anonymous browser, its tasks, capture and security |
 | design | [design/computer/external-files.md](design/computer/external-files.md) | a shared provider file is a handle, opened only on request and never kept |
@@ -63,9 +64,11 @@
 | design | [design/platform/observations.md](design/platform/observations.md) | native platform events beyond speech, captured as typed observation items with explicit coverage |
 | design | [design/platform/signal.md](design/platform/signal.md) | how Signal joins Nora through a wrapped signal-cli account |
 | design | [design/platform/whatsapp.md](design/platform/whatsapp.md) | how WhatsApp joins Nora through a companion-device bridge |
-| design | [design/presence/README.md](design/presence/README.md) | presence sources, the spatial collector, its episodes and digital activity |
+| design | [design/presence/README.md](design/presence/README.md) | presence sources, the spatial collector, its episodes and the shared presence head |
+| design | [design/presence/digital-activity.md](design/presence/digital-activity.md) | adaptive digital activity sources, operational head and coverage, bounded sessions, timeline queries and reflection admission |
 | design | [design/security/README.md](design/security/README.md) | the threat model, who attacks Nora, what they want and which risks the operator accepts |
-| design | [design/social/README.md](design/social/README.md) | how Nora reads social networks and answers public summons: the router, link owners and the rules every network shares |
+| design | [design/social/README.md](design/social/README.md) | how Nora reads social networks, acts on them and answers public summons: the router, link owners, read planes and shared rules |
+| design | [design/social/actions.md](design/social/actions.md) | capability-declared mutative social adapters, risk-tiered tools, action authority, target provenance, write isolation and act recording |
 | design | [design/social/instagram.md](design/social/instagram.md) | how Nora reads Instagram profiles, stories and posts, records opted-in members and answers comment mentions |
 | design | [design/social/linkedin.md](design/social/linkedin.md) | how Nora reads and searches LinkedIn through a dedicated account |
 | design | [design/social/public-web.md](design/social/public-web.md) | how Nora searches the public web and fetches a known page as untrusted evidence |
