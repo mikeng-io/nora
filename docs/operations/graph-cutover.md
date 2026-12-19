@@ -130,10 +130,11 @@ work pg_restore -d finished --exit-on-error --no-owner < "$FINISHED_DUMP"
 
 Save this as `digest.sql`. It prints a row count and an order-independent content digest per table.
 With `across=head` it leaves out what the migrations after the backfill's revision change on purpose:
-source readings, their registrations with their history, the three new `coverage` columns, and the
-origin and the wake rule of a stimulus. A reading someone asked to forget keeps its history, so that
-history stays in the comparison. A migration that changes any other row makes the comparison fail:
-read it, and name its change here, before going on.
+source readings, their registrations with their history, the three new `coverage` columns, the origin
+and the wake rule of a stimulus, and any table without rows or sequence never used, because a migration
+can add one. A table that loses all its rows still shows, as a line missing afterwards. A reading
+someone asked to forget keeps its history, so that history stays in the comparison. A migration that
+changes any other row makes the comparison fail: read it, and name its change here, before going on.
 
 ```sql
 \set ON_ERROR_STOP on
@@ -141,7 +142,7 @@ read it, and name its change here, before going on.
 \pset format unaligned
 SET TimeZone = 'UTC';
 SELECT format(
-  'SELECT %L, count(*), coalesce(sum(hashtextextended(%s::text, 0)::numeric), 0) FROM public.%I t %s',
+  'SELECT %L, count(*), coalesce(sum(hashtextextended(%s::text, 0)::numeric), 0) FROM public.%I t %s %s',
   tablename,
   CASE WHEN :'across' <> 'head' THEN 'to_jsonb(t)'
        WHEN tablename IN ('presence_event', 'intention_verdict') THEN '(to_jsonb(t) - ''coverage'')'
@@ -162,14 +163,16 @@ SELECT format(
             AND NOT (t.table_name = ''registry'' AND EXISTS (
               SELECT FROM public.registry r WHERE r.table_name = ''source_health''
                  AND t.row_key = jsonb_build_object(''id'', r.id, ''unit'', r.unit)))'
-       ELSE '' END)
+       ELSE '' END,
+  CASE WHEN :'across' = 'head' THEN 'HAVING count(*) > 0' ELSE '' END)
   FROM pg_tables
  WHERE schemaname = 'public'
    AND (:'across' <> 'head' OR tablename NOT IN ('source_health', 'alembic_version'))
  ORDER BY tablename
 \gexec
-SELECT format('SELECT ''sequence'', %L, last_value, is_called FROM public.%I',
-              sequencename, sequencename)
+SELECT format('SELECT ''sequence'', %L, last_value, is_called FROM public.%I %s',
+              sequencename, sequencename,
+              CASE WHEN :'across' = 'head' THEN 'WHERE is_called' ELSE '' END)
   FROM pg_sequences WHERE schemaname = 'public' ORDER BY sequencename
 \gexec
 ```
