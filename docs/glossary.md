@@ -13,6 +13,7 @@
 | access statement | a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance |  | [design/identity/access.md](design/identity/access.md) |
 | account link |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | active case | a proven case present on master |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
+| activity source | a push or pull intake adapter for one digital platform that emits normalized observations and operational coverage without adding graph kinds or tools |  | [design/presence/digital-activity.md](design/presence/digital-activity.md) |
 | admission |  |  | [design/identity/access.md](design/identity/access.md) |
 | admission projection | the read-only copy of policy and identity a bridge checks before it captures anything |  | [design/platform/README.md](design/platform/README.md) |
 | agenda |  |  | [design/agenda/README.md](design/agenda/README.md) |
@@ -81,7 +82,7 @@
 | delivery claim | the exclusive move of a due delivery from scheduled to claimed, a compare-and-set inside the statement, so two processes never fire one delivery |  | [design/agenda/README.md](design/agenda/README.md) |
 | delivery kind |  |  | [design/agenda/README.md](design/agenda/README.md) |
 | derived document |  |  | [engineering/documents.md](engineering/documents.md) |
-| digital activity |  |  | [design/presence/README.md](design/presence/README.md) |
+| digital activity | online status, play, listening, voice and discrete platform milestones observed across adaptive activity sources, folded into a live head, bounded sessions and timeline queries |  | [design/presence/digital-activity.md](design/presence/digital-activity.md) |
 | direct message scope |  |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | direct room | the sealed room of the primary unit for one identity's private conversation with Nora, owned by that identity and reached by no statement on the tree |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | discord bridge | the process that holds the Discord bot session, its command tree and its member, channel and presence reads |  | [design/platform/discord.md](design/platform/discord.md) |
@@ -102,6 +103,7 @@
 | durable record | the private run artifact holding only measurement facts no span carries |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | edit target | the reference by which an edit names the message it edits |  | [design/conversation/README.md](design/conversation/README.md) |
 | egress | anything leaving Nora, every delivery passing the common guards: credential and doctrine leak protection always, and content checks when the repository's mode enables them |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
+| emission policy | the deterministic intake rule that assigns every observed source event a closed disposition (ignore, record-only, ride-along, ordinary or urgent) before any stimulus is written |  | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) |
 | enforced at assembly, not at egress | disclosure is decided when context is built, because by the time text exists it is already authorised and an egress guard cannot catch a roster leak |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | engagement loop | Nora in a room, in the foreground: it reads understanding, composes, delivers or stays silent, and leaves what it did not settle to the reflection loop; the only loop that delivers |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | entity | an anchor row for a person, room, unit, Nora, game, place or topic, computed when code resolves it and inferred when its identity is judged |  | [design/cognition/graph.md](design/cognition/graph.md) |
@@ -254,10 +256,12 @@
 | simple access control | the file backend's whole access model: two roles, user and admin, whose listings are fixed sets of statements |  | [design/identity/access.md](design/identity/access.md) |
 | situation | a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | skill | a bundle of instructions for one domain, loaded on need and never from a message |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
+| social action adapter | a platform adapter declaring its supported write capabilities, destination act guarantees and rate bounds behind an isolated write boundary |  | [design/social/actions.md](design/social/actions.md) |
 | social agent | Nora as a participant in ongoing relationships and shared situations, with messaging, voice, cognition and her computer as connected parts whose availability is configuration |  | [design/cognition/README.md](design/cognition/README.md) |
-| social router | the single choke point that resolves a named person, handle or link to one network subject before any read |  | [design/social/README.md](design/social/README.md) |
+| social router | the single choke point that resolves a named person, handle or link to one network subject before any read or action |  | [design/social/README.md](design/social/README.md) |
 | song position tag | the position in the backing track stamped on each frame of a singer's voice, by which listeners place it instead of by arrival time |  | [design/web/venue.md](design/web/venue.md) |
 | source document |  |  | [engineering/documents.md](engineering/documents.md) |
+| source wake rule | the per-source wake cadence, batching, cooldown and daily cap resolved by longest-prefix match inside the wake evaluator |  | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) |
 | space | one platform container of channels placed in one unit, such as a Discord server; a scope for grants, never a read boundary |  | [design/identity/resources.md](design/identity/resources.md) |
 | spatial collector |  |  | [design/presence/README.md](design/presence/README.md) |
 | speakability |  |  | [design/voice/README.md](design/voice/README.md) |
@@ -270,6 +274,7 @@
 | surface | where Nora's words land: a room is a private surface she belongs to, a public post a public surface read by strangers, and a voice channel a surface of a room, not a room |  | [design/cognition/acts.md](design/cognition/acts.md) |
 | Tabular Rule | a number that updates reserves its width and uses tabular figures |  | [design/appearance/typography.md](design/appearance/typography.md) |
 | tag | a message that addresses Nora by mention, reply or trigger text and opens one called pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| target provenance | code-verified classification of a social action target as a listed unit member, a user-supplied target from the current turn, or an untrusted external reference |  | [design/social/actions.md](design/social/actions.md) |
 | tension | a lesson refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |
 | the parts and connections of identity, resources, access and rooms |  |  | [design/identity/README.md](design/identity/README.md) |

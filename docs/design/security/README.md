@@ -32,7 +32,8 @@ vulnerability reporting is in the repository's security policy.
 | **agent runtime** | untrusted message and web text reaches a model that makes tool calls with side effects; what may leave is bounded by [boundaries](../cognition/boundaries.md) |
 | **computer sandbox** | Nora reaches a sandbox host with a token; the sandbox's own egress to private ranges is denied and credentials reach it only through a fill broker ([computer](../computer/README.md)) |
 | **data stores** | the record, the graph, held media and the embedder are reachable only from the host and the private network |
-| **presence** | a live position source feeds location history ([location](../location/README.md)) |
+| **presence** | a live position source feeds location history ([location](../location/README.md)), and digital activity sources feed an operational live head, bounded session history and operational coverage ([presence](../presence/README.md), [digital activity](../presence/digital-activity.md)) |
+| **social writer** | an authenticated, isolated write boundary independently verifies per-action authorisation, a frozen write allowlist, rate limits and durable account-wide halt state; platforms sharing one session across messaging, reads and writes do not isolate credentials by endpoint alone ([social actions](../social/actions.md)) |
 | **deployment** | the host, its networks, the release pipeline and the secrets they hold |
 
 Which ports and networks make each boundary real is in
@@ -44,11 +45,12 @@ The operator names three as critical:
 
 1. the roster, which decides who is who, and portal access;
 2. chat records and memory, the graph and the media it points at;
-3. platform sessions and keys, which let an attacker read and send as Nora.
+3. platform sessions and keys, which let an attacker read, send and execute permitted social writes as Nora.
 
-Also protected, and not named critical: live location and its history; the
-secrets (model, bridge, computer, location and search credentials, and what the
-sandbox's vault holds); and the host and sandbox themselves.
+Also protected, and not named critical: live location, digital activity and
+their histories; the secrets (model, bridge, computer, location and search
+credentials, and what the sandbox's vault holds); and the host and sandbox
+themselves.
 
 ## Attackers
 
@@ -78,6 +80,7 @@ The operator rules all five in scope, none out.
 | deny-by-default policy, which refuses to start when it allows nothing: who may talk to her, and where | [identity](../identity/README.md) |
 | sign-in, the roster re-check on every request, one-time codes | [web](../web/README.md) |
 | sandbox egress rules and credentials by broker only | [computer](../computer/README.md) |
+| mutative social target provenance, risk-tiered occasion permits, isolated bridge write allowlist and anti-ban circuit breakers | [social actions](../social/actions.md) |
 
 ## Accepted risk
 
