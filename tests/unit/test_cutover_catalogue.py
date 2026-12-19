@@ -81,17 +81,22 @@ def test_graph_id_catalogue_includes_every_0169_structured_and_receipt_column() 
 
 
 @pytest.mark.parametrize(
-    ("case", "table_name", "column_factory", "add_fk"),
+    ("case", "table_name", "column_factory", "add_fk", "expected_reason"),
     [
-        ("fk_to_registry", "claim", lambda: sa.Column("extra_ref", sa.Text), True),
-        ("graph_table_text", "claim", lambda: sa.Column("extra_note_id", sa.Text), False),
-        ("unit_text_array", "messages", lambda: sa.Column("extra_links", pg.ARRAY(sa.Text)), False),
-        ("unit_jsonb", "messages", lambda: sa.Column("extra_payload", pg.JSONB), False),
-        ("id_shaped_on_prod", "documents", lambda: sa.Column("source_graph_id", sa.Text), False),
+        ("fk_to_registry", "messages", lambda: sa.Column("extra_ref", sa.Text), True,
+         "fk->registry"),
+        ("graph_table_text", "claim", lambda: sa.Column("extra_note_id", sa.Text), False,
+         "graph_area_column"),
+        ("unit_text_array", "messages", lambda: sa.Column("extra_links", pg.ARRAY(sa.Text)), False,
+         "unit_text_array"),
+        ("unit_jsonb", "messages", lambda: sa.Column("extra_payload", pg.JSONB), False,
+         "unit_json"),
+        ("id_shaped_on_prod", "documents", lambda: sa.Column("source_graph_id", sa.Text), False,
+         "graph_id_named"),
     ],
 )
 def test_catalogue_detector_fails_when_schema_gains_an_uncatalogued_id_column(
-    case: str, table_name: str, column_factory, add_fk: bool,
+    case: str, table_name: str, column_factory, add_fk: bool, expected_reason: str,
 ) -> None:
     clone = sa.MetaData()
     for name in ("registry", table_name):
@@ -104,7 +109,7 @@ def test_catalogue_detector_fails_when_schema_gains_an_uncatalogued_id_column(
             sa.ForeignKeyConstraint([col.name, "unit"], ["registry.id", "registry.unit"]),
         )
     found = uncatalogued_graph_id_columns(clone)
-    assert any(t == table_name and c == col.name for t, c, _ in found), (case, found)
+    assert (table_name, col.name, expected_reason) in found, (case, found)
 
 
 def test_extract_and_translate_cover_plain_array_receipt_blocked_and_structured_columns() -> None:
