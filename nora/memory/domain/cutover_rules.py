@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -27,6 +26,7 @@ TableRule = Literal[
     "merge_derived",
     "audit_if_named",
     "production",
+    "registered_before_import",
     "rebuild",
     "not_copied",
     "import_managed",
@@ -58,11 +58,15 @@ MERGE_DERIVED_TABLES: frozenset[str] = frozenset({"entity", "edge"})
 #: Production tables whose wake-owned audit rows are copied only when the imported graph names them.
 AUDIT_IF_NAMED_TABLES: frozenset[str] = frozenset({"tool_call_log", "computer_events"})
 
+#: Derived tables registration builds from production's messages before the import (never copied).
+REGISTERED_BEFORE_IMPORT_TABLES: frozenset[str] = frozenset({
+    "graph_exchange",
+    "media_item",
+})
+
 #: Derived projections rebuilt after the graph import by their own code.
 REBUILD_TABLES: frozenset[str] = frozenset({
     "graph_search",
-    "graph_exchange",
-    "media_item",
     "graph_restore_revocation",
     "graph_media_revocation",
     "graph_claim_revocation",
@@ -88,6 +92,7 @@ _NON_PRODUCTION_TABLES: frozenset[str] = (
     COPY_TABLES
     | MERGE_DERIVED_TABLES
     | AUDIT_IF_NAMED_TABLES
+    | REGISTERED_BEFORE_IMPORT_TABLES
     | REBUILD_TABLES
     | NOT_COPIED_TABLES
     | IMPORT_MANAGED_TABLES
@@ -104,6 +109,7 @@ def _build_table_rules() -> MappingProxyType[str, TableRule]:
         ("copy", COPY_TABLES),
         ("merge_derived", MERGE_DERIVED_TABLES),
         ("audit_if_named", AUDIT_IF_NAMED_TABLES),
+        ("registered_before_import", REGISTERED_BEFORE_IMPORT_TABLES),
         ("rebuild", REBUILD_TABLES),
         ("not_copied", NOT_COPIED_TABLES),
         ("import_managed", IMPORT_MANAGED_TABLES),
@@ -172,7 +178,6 @@ RefForm = Literal[
     "jsonb_blocked",
     "jsonb_condition",
     "jsonb_trigger",
-    "jsonb_content",
     "history",
 ]
 
@@ -241,10 +246,6 @@ GRAPH_ID_REFERENCES: tuple[GraphIdReference, ...] = (
     GraphIdReference("intention", "drop_when", "jsonb_condition",
                      condition_column="drop_when_form", condition_value="predicate"),
     GraphIdReference("intention", "trigger", "jsonb_trigger"),
-    GraphIdReference("claim", "content", "jsonb_content"),
-    GraphIdReference("nora_pass_output", "content", "jsonb_content"),
-    GraphIdReference("nora_act_outcome", "result", "jsonb_content"),
-    GraphIdReference("cognition_self_wake", "subject_rows", "jsonb_content"),
     GraphIdReference("row_history", "row_key", "history"),
     GraphIdReference("row_history", "image", "history"),
 )
@@ -270,8 +271,10 @@ _LEGACY_ID = "pre-graph legacy identifier, never a Cognitive Graph id"
 #: each with why it holds no Cognitive Graph identifier.
 NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType({
     ("claim", "part"): _ENUM_OR_LABEL,
+    ("claim", "content"): "model-authored claim wording; graph links live in edge rows",
     ("claim", "prediction"): _ENUM_OR_LABEL,
     ("claim", "grade"): _ENUM_OR_LABEL,
+    ("cognition_self_wake", "subject_rows"): "pre-graph self-wake row refs; production table",
     ("cognition_session", "situation"): _NATIVE_LOG,
     ("cognition_session", "agenda"): _NATIVE_LOG,
     ("cognition_session", "skill_versions"): _NATIVE_LOG,
@@ -331,10 +334,14 @@ NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType(
     ("graph_stimulus", "room"): _ENUM_OR_LABEL,
     ("graph_stimulus", "identity"): _ENUM_OR_LABEL,
     ("graph_stimulus", "cues"): "cue label strings, not graph ids",
+    ("graph_stimulus", "platform"): "source platform name for wake trigger rules, not a graph id",
+    ("graph_stimulus", "event_kind"): "source event kind label for wake trigger rules",
     ("graph_stimulus", "coverage"): _COVERAGE,
     ("graph_stimulus_claim", "occurrence"): "stimulus occurrence key (timestamp or pass id)",
     ("graph_stimulus_claim", "claimant"): _ENUM_OR_LABEL,
     ("graph_stimulus_claim", "pass_id"): "reflection pass identifier, not a registry id",
+    ("graph_stimulus_claim", "trigger_rule"): "resolved wake policy rule key, not a graph id",
+    ("graph_stimulus_claim", "trigger_room"): "canonical wake group room key, not a graph id",
     ("intention", "owner"): _ENUM_OR_LABEL,
     ("intention", "owed_to"): _ENUM_OR_LABEL,
     ("intention", "form"): _ENUM_OR_LABEL,
@@ -368,8 +375,10 @@ NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType(
     ("nora_act", "idempotency_key"): _ENUM_OR_LABEL,
     ("nora_act_outcome", "act_id"): "FK to nora_act.id (act primary key), not registry.id",
     ("nora_act_outcome", "verdict"): _ENUM_OR_LABEL,
+    ("nora_act_outcome", "result"): "executor outcome payload JSON, not typed graph references",
     ("nora_pass_output", "id"): "pass output native primary key, not a foreign reference",
     ("nora_pass_output", "output_kind"): _ENUM_OR_LABEL,
+    ("nora_pass_output", "content"): "model-authored expression or tool receipt text",
     ("nora_pass_output", "silence_reason"): _ENUM_OR_LABEL,
     ("nora_pass_output", "recheck_reason"): _ENUM_OR_LABEL,
     ("notebook_entry_revision", "base_revision_id"): _LEGACY_ID,
@@ -434,7 +443,7 @@ NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType(
     ("watch_result", "content_hash"): "SHA-256 digest of watched page content",
 })
 
-TombstoneReason = Literal["source_tombstone", "missing_in_target", "pending_rebuild"]
+TombstoneReason = Literal["source_tombstone", "missing_in_target"]
 
 GraphImportRefusalCode = Literal[
     "source_not_at_head",
@@ -494,6 +503,12 @@ class UnworkedStimulusCount:
     unit: str
     month: str
     count: int
+    revoked_or_tombstoned: int = 0
+    suppressed: int = 0
+
+    @property
+    def actionable(self) -> int:
+        return self.count - self.revoked_or_tombstoned - self.suppressed
 
 
 @dataclass(frozen=True, slots=True)
@@ -507,11 +522,6 @@ class GraphImportReport:
     unworked_stimuli: tuple[UnworkedStimulusCount, ...] = ()
 
 
-_GRAPH_ID_TOKEN = re.compile(
-    r"^(?:item|agg|item-about|item-edge|claim|intention|entity|edge|cutover):[A-Za-z0-9_.:-]+$"
-)
-
-
 def item_about_edge_id(src_id: str, dst_id: str) -> str:
     """Derive the exact `item-about:` edge id that `item_registration._item_edges` writes."""
     wire = f'["{src_id}", {json.dumps(dst_id)}]'
@@ -519,7 +529,7 @@ def item_about_edge_id(src_id: str, dst_id: str) -> str:
 
 
 def is_rebuilt_edge(row: Mapping[str, Any]) -> bool:
-    """True for edges written by `graph_exchanges` or `media_items`, which step 4 rebuilds."""
+    """True for edges written by `graph_exchanges` or `media_items`, built before the import."""
     if row.get("writer") == "SqlExchanges":
         return True
     edge_id = row.get("id")
@@ -531,27 +541,8 @@ def is_rebuilt_edge(row: Mapping[str, Any]) -> bool:
     )
 
 
-def _walk_content_refs(value: Any, known_ids: frozenset[str], out: list[str]) -> None:
-    if isinstance(value, str):
-        if value in known_ids or _GRAPH_ID_TOKEN.fullmatch(value):
-            out.append(value)
-        return
-    if isinstance(value, list):
-        for item in value:
-            _walk_content_refs(item, known_ids, out)
-        return
-    if isinstance(value, Mapping):
-        for key, item in value.items():
-            if key == "graph_id" and isinstance(item, str) and item:
-                out.append(item)
-            else:
-                _walk_content_refs(item, known_ids, out)
-
-
-def extract_references(
-    table: str, row: Mapping[str, Any], *, known_source_ids: frozenset[str] = frozenset(),
-) -> tuple[str, ...]:
-    """Return every Cognitive Graph id referenced by `row` according to `GRAPH_ID_REFERENCES`."""
+def extract_references(table: str, row: Mapping[str, Any]) -> tuple[str, ...]:
+    """Return every typed Cognitive Graph id referenced by `row` per `GRAPH_ID_REFERENCES`."""
     refs: list[str] = []
     for spec in GRAPH_ID_REFERENCES_BY_TABLE.get(table, ()):
         value = row.get(spec.column)
@@ -588,56 +579,22 @@ def extract_references(
                 and isinstance(value.get("graph_id"), str)
             ):
                 refs.append(value["graph_id"])
-            _walk_content_refs(value, known_source_ids, refs)
-        elif spec.form == "jsonb_trigger":
-            if (
-                isinstance(value, Mapping)
-                and value.get("kind") == "condition"
-                and value.get("form") == "predicate"
-                and isinstance(value.get("value"), Mapping)
-                and isinstance(value["value"].get("graph_id"), str)
-            ):
-                refs.append(value["value"]["graph_id"])
-            _walk_content_refs(value, known_source_ids, refs)
-        elif spec.form == "jsonb_content":
-            _walk_content_refs(value, known_source_ids, refs)
+        elif (
+            spec.form == "jsonb_trigger"
+            and isinstance(value, Mapping)
+            and value.get("kind") == "condition"
+            and value.get("form") == "predicate"
+            and isinstance(value.get("value"), Mapping)
+            and isinstance(value["value"].get("graph_id"), str)
+        ):
+            refs.append(value["value"]["graph_id"])
     return tuple(dict.fromkeys(refs))
-
-
-def translate_json_value(
-    value: Any, id_map: Mapping[str, str], *, translate_keys: bool = False,
-) -> tuple[Any, int]:
-    """Recursively translate matching graph ids inside JSON values (and optionally keys)."""
-    if isinstance(value, str):
-        mapped = id_map.get(value)
-        return (mapped, 1) if mapped is not None and mapped != value else (value, 0)
-    if isinstance(value, list):
-        changed = 0
-        out_list = []
-        for item in value:
-            new_item, delta = translate_json_value(item, id_map, translate_keys=False)
-            out_list.append(new_item)
-            changed += delta
-        return out_list, changed
-    if isinstance(value, Mapping):
-        changed = 0
-        out_dict: dict[Any, Any] = {}
-        for key, item in value.items():
-            new_key = key
-            if translate_keys and isinstance(key, str) and key in id_map and id_map[key] != key:
-                new_key = id_map[key]
-                changed += 1
-            new_item, delta = translate_json_value(item, id_map, translate_keys=False)
-            out_dict[new_key] = new_item
-            changed += delta
-        return out_dict, changed
-    return value, 0
 
 
 def translate_row_references(
     table: str, row: Mapping[str, Any], id_map: Mapping[str, str],
 ) -> tuple[dict[str, Any], int]:
-    """Translate every graph-id reference column on `row` using `id_map` for its unit."""
+    """Translate typed graph-id reference columns on `row` without touching authored text."""
     if not id_map:
         return dict(row), 0
     translated = dict(row)
@@ -666,18 +623,80 @@ def translate_row_references(
             if delta:
                 translated[spec.column] = new_arr
                 changes += delta
-        elif spec.form == "jsonb_keys":
-            new_val, delta = translate_json_value(value, id_map, translate_keys=True)
+        elif spec.form == "jsonb_keys" and isinstance(value, Mapping):
+            new_dict: dict[Any, Any] = {}
+            delta = 0
+            for key, item in value.items():
+                mapped = id_map.get(key) if isinstance(key, str) else None
+                if mapped is not None and mapped != key:
+                    new_dict[mapped] = item
+                    delta += 1
+                else:
+                    new_dict[key] = item
             if delta:
-                translated[spec.column] = new_val
+                translated[spec.column] = new_dict
                 changes += delta
-        elif spec.form in {
-            "jsonb_values", "jsonb_blocked", "jsonb_condition", "jsonb_trigger", "jsonb_content",
-        }:
-            new_val, delta = translate_json_value(value, id_map, translate_keys=False)
+        elif spec.form == "jsonb_values" and isinstance(value, Mapping):
+            new_dict = {}
+            delta = 0
+            for key, item in value.items():
+                mapped = id_map.get(item) if isinstance(item, str) else None
+                if mapped is not None and mapped != item:
+                    new_dict[key] = mapped
+                    delta += 1
+                else:
+                    new_dict[key] = item
             if delta:
-                translated[spec.column] = new_val
+                translated[spec.column] = new_dict
                 changes += delta
+        elif spec.form == "jsonb_blocked" and isinstance(value, list):
+            new_list: list[Any] = []
+            delta = 0
+            for entry in value:
+                if (
+                    isinstance(entry, Mapping)
+                    and isinstance(entry.get("graph_id"), str)
+                    and entry["graph_id"] in id_map
+                    and id_map[entry["graph_id"]] != entry["graph_id"]
+                ):
+                    new_entry = dict(entry)
+                    new_entry["graph_id"] = id_map[entry["graph_id"]]
+                    new_list.append(new_entry)
+                    delta += 1
+                else:
+                    new_list.append(entry)
+            if delta:
+                translated[spec.column] = new_list
+                changes += delta
+        elif spec.form == "jsonb_condition":
+            if (
+                spec.condition_column
+                and translated.get(spec.condition_column) == spec.condition_value
+                and isinstance(value, Mapping)
+                and isinstance(value.get("graph_id"), str)
+                and value["graph_id"] in id_map
+                and id_map[value["graph_id"]] != value["graph_id"]
+            ):
+                new_cond = dict(value)
+                new_cond["graph_id"] = id_map[value["graph_id"]]
+                translated[spec.column] = new_cond
+                changes += 1
+        elif (
+            spec.form == "jsonb_trigger"
+            and isinstance(value, Mapping)
+            and value.get("kind") == "condition"
+            and value.get("form") == "predicate"
+            and isinstance(value.get("value"), Mapping)
+            and isinstance(value["value"].get("graph_id"), str)
+            and value["value"]["graph_id"] in id_map
+            and id_map[value["value"]["graph_id"]] != value["value"]["graph_id"]
+        ):
+            new_trig = dict(value)
+            new_val = dict(value["value"])
+            new_val["graph_id"] = id_map[new_val["graph_id"]]
+            new_trig["value"] = new_val
+            translated[spec.column] = new_trig
+            changes += 1
     return translated, changes
 
 
@@ -689,7 +708,7 @@ def aggregate_rule_counts(
         rule: [0, 0, 0, 0, 0]
         for rule in (
             "copy", "merge_derived", "audit_if_named", "production",
-            "rebuild", "not_copied", "import_managed",
+            "registered_before_import", "rebuild", "not_copied", "import_managed",
         )
     }
     for entry in table_counts.values():
@@ -738,7 +757,11 @@ def validate_unworked_stimuli(
             mismatches.append(f"{unit}:actual={actual},ruled={ruled[unit]}")
 
     if mismatches:
-        month_details = tuple(f"{c.unit}:{c.month}={c.count}" for c in ordered)
+        month_details = tuple(
+            f"{c.unit}:{c.month}={c.count}"
+            f"(actionable={c.actionable},revoked={c.revoked_or_tombstoned},suppressed={c.suppressed})"
+            for c in ordered
+        )
         total = sum(actual_by_unit.values())
         raise GraphImportError(
             "unworked_stimuli",

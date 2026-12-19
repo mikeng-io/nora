@@ -71,13 +71,24 @@ def test_graph_id_catalogue_includes_every_0169_structured_and_receipt_column() 
         encoding="utf-8",
     )
     pairs = set(re.findall(r"\('([a-z_]+)',\s*'([a-z_]+)'\)", sql))
-    # Limit to the structured content + receipt pairs named in 0169's link check.
+    # Every column checked by 0169 is classified either as a typed reference or authored text.
     expected = {
         pair for pair in pairs
         if pair[0] in METADATA.tables and pair[1] in METADATA.tables[pair[0]].c
     }
-    catalogued = {(ref.table, ref.column) for ref in GRAPH_ID_REFERENCES}
-    assert expected <= catalogued, sorted(expected - catalogued)
+    classified = {(ref.table, ref.column) for ref in GRAPH_ID_REFERENCES} | set(
+        NOT_GRAPH_ID_COLUMNS,
+    )
+    assert expected <= classified, sorted(expected - classified)
+    typed_refs = {(ref.table, ref.column) for ref in GRAPH_ID_REFERENCES}
+    assert {
+        ("intention", "done_when"),
+        ("intention", "holds_while"),
+        ("intention", "drop_when"),
+        ("intention", "trigger"),
+        ("forget_request", "blocked"),
+        ("graph_replay_receipt", "inputs"),
+    } <= typed_refs
 
 
 @pytest.mark.parametrize(
@@ -155,10 +166,28 @@ def test_extract_and_translate_cover_plain_array_receipt_blocked_and_structured_
     assert translated["trigger"]["value"]["graph_id"] == new_id
     assert count == 2
 
-    claim_row = {"content": {"text": "Generated claim", "ref": old_id}}
-    assert extract_references("claim", claim_row) == (old_id,)
+    # Authored prose and identity_event text are NEVER treated as references or rewritten.
+    claim_row = {"content": f"Discussed {old_id} and claim:not-a-real-ref in prose"}
+    assert extract_references("claim", claim_row) == ()
     translated, count = translate_row_references("claim", claim_row, id_map)
-    assert translated["content"]["ref"] == new_id and count == 1
+    assert translated["content"] == claim_row["content"] and count == 0
+
+    pass_row = {"content": [f"Mentioned {old_id} and edge:prose-token"]}
+    assert extract_references("nora_pass_output", pass_row) == ()
+    translated, count = translate_row_references("nora_pass_output", pass_row, id_map)
+    assert translated["content"] == pass_row["content"] and count == 0
+
+    identity_event_intention = {
+        "done_when_form": "identity_event",
+        "done_when": {"identity_id": "p1", "platform": "signal", "room": "r1", "text": old_id},
+        "trigger": {
+            "kind": "condition", "form": "identity_event",
+            "value": {"identity_id": "p1", "platform": "signal", "room": "r1", "text": old_id},
+        },
+    }
+    assert extract_references("intention", identity_event_intention) == ()
+    translated, count = translate_row_references("intention", identity_event_intention, id_map)
+    assert translated == identity_event_intention and count == 0
 
     # item_about_edge_id matches Postgres formula
     assert item_about_edge_id(old_id, "u:identity:alice").startswith("item-about:")
