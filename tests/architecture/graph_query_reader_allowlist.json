@@ -7295,6 +7295,28 @@
     "proof": "Reads whether production may still show each cited item, under the read and revocation guards; returns ids and a yes/no."
   },
   {
+    "module": "nora.memory.adapters.cutover_evidence",
+    "symbol": "_removed",
+    "fingerprint": "d2364d861a4c870a822d",
+    "count": 1,
+    "owner": "e1a91de22b2d2e2d460a",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads, from the row history, when each missing row was removed and whether it was hidden by then; returns keys, times and a yes/no."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_evidence",
+    "symbol": "_unsent",
+    "fingerprint": "886248e5bc10a5d39c8c",
+    "count": 1,
+    "owner": "354cb265710802d677f3",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the ids of messages someone deleted on their platform, from the history of the deletion records; returns ids only."
+  },
+  {
     "module": "nora.memory.adapters.cutover_import",
     "symbol": "_check_source_wakes",
     "fingerprint": "7777dec7cbc54ac484bd",

@@ -14,14 +14,16 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, GRAPH_EXCHANGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.schema import METADATA
+from nora.infra.sql.schema import MESSAGE_DELETE, METADATA, ROW_HISTORY
 from nora.memory.adapters.cutover_import_io import chunks, keyset_batches, pk_columns
 from nora.memory.adapters.support_revocation import derived_revoked
+from nora.memory.domain.cutover_plan import row_key_json
 from nora.memory.domain.cutover_withdrawal import ListedItem, Rulings, Standing
 from nora.memory.domain.registration import (
     AGGREGATE_FAMILIES,
@@ -59,18 +61,17 @@ async def compare_items(
 ) -> ProductionChanges:
     """Compare every registered item of the finished copy with production's row of the same key.
 
-    A row that is gone expired when it was past its retention at the stop. A younger one is listed,
-    and taken as withdrawn until the operator says that it expired.
+    The design page says which rows count as withdrawn, expired or replaced. Any other is listed.
     """
     changes = ProductionChanges()
     by_message: dict[int, Standing] = {}
+    unsent = await _unsent(target)
     for name in _COMPARED:
         table = METADATA.tables[name]
         c = table.c
         pk = pk_columns(table)
         touches = "message_id" in c
         days = horizon_days.get(name)
-        cut = None if days is None else stop - timedelta(days=days)
         columns = [c[key] for key in dict.fromkeys((
             *pk, "unit", "graph_id", "occurred_at", "asserted_at", "identities",
             *(("message_id",) if touches else ()),
@@ -80,14 +81,21 @@ async def compare_items(
             where=sa.and_(c.unit.is_not(None), c.graph_id.is_not(None), c.state != "tombstoned"),
         ):
             held = await _held(target, table, pk, batch)
+            removed = await _removed(target, table, pk, [
+                row for row in batch if tuple(row[col] for col in pk) not in held
+            ])
             for row in batch:
                 key = row["unit"], row["graph_id"]
                 if key in translations:
                     continue
                 there = held.get(tuple(row[col] for col in pk))
+                gone = removed.get(row_key_json(row, pk))
                 parent = by_message.get(row["message_id"]) if touches else None
                 standing: Standing
-                if there is not None and there["hidden"]:
+                if (
+                    (there is not None and there["hidden"]) or (gone is not None and gone.hidden)
+                    or (name == "messages" and row["id"] in unsent)
+                ):
                     standing = "withdrawn"
                 elif parent is not None:
                     standing = parent
@@ -97,7 +105,10 @@ async def compare_items(
                     standing = "replaced"
                 elif name == "media_item":
                     standing = "replaced"
-                elif cut is not None and (row["occurred_at"] or row["asserted_at"]) < cut:
+                elif (
+                    gone is not None and days is not None and min(gone.at, stop)
+                    - (row["occurred_at"] or row["asserted_at"]) > timedelta(days=days)
+                ):
                     standing = "expired"
                 else:
                     item = ListedItem("lost_row", *key)
@@ -134,6 +145,45 @@ async def _held(
     return held
 
 
+@dataclass(frozen=True, slots=True)
+class _Removal:
+    """What history says of a missing row: the time of its removal, and if it was hidden."""
+
+    at: datetime
+    hidden: bool
+
+
+async def _unsent(target: AsyncConnection) -> frozenset[int]:
+    """The messages someone deleted, also where the record of it left with its message."""
+    h = ROW_HISTORY.c
+    return frozenset(await target.scalars(sa.select(h.image["message_id"].as_integer()).distinct()
+                     .where(h.table_name == MESSAGE_DELETE.name)))
+
+
+async def _removed(
+    target: AsyncConnection, table: sa.Table, pk: tuple[str, ...],
+    gone: Sequence[Mapping[str, Any]],
+) -> dict[str, _Removal]:
+    """Read the recorded removal of each row, by its key."""
+    h = ROW_HISTORY.c
+    out: dict[str, _Removal] = {}
+    for chunk in chunks([row_key_json(row, pk) for row in gone], _CHUNK):
+        rows = await target.execute(sa.select(
+            h.row_key, h.recorded_at,
+            sa.or_(
+                sa.func.coalesce(h.image["state"].astext == "hidden", sa.false()),
+                h.image["hidden_at"].astext.is_not(None),
+            ),
+        ).where(
+            h.table_name == table.name, h.superseded_at.is_(None), h.op == "delete",
+            h.row_key.in_([sa.cast(sa.literal(key), pg.JSONB) for key in chunk]),
+        ))
+        out.update({
+            row_key_json(key, pk): _Removal(at, bool(hidden)) for key, at, hidden in rows
+        })
+    return out
+
+
 async def evidence_standing(
     source: AsyncConnection, target: AsyncConnection, unit: str, cited: Mapping[str, str],
     changes: ProductionChanges,
@@ -162,6 +212,12 @@ async def evidence_standing(
             else:
                 # The finished copy had already let an item go, or an aggregate was built again.
                 out[graph_id] = "replaced" if name in AGGREGATE_FAMILIES else "expired"
+    gone = sorted(graph_id for graph_id, found in out.items() if found in ("expired", "replaced"))
+    for chunk in chunks(gone, _CHUNK):
+        asked = sa.func.unnest(sa.literal(chunk, pg.ARRAY(sa.Text))).column_valued("graph_id")
+        out.update(dict.fromkeys(await target.scalars(
+            sa.select(asked).where(sa.func.nora_graph_revoked(unit, asked)),
+        ), "withdrawn"))
     return out
 
 
