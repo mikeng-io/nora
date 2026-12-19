@@ -7726,20 +7726,9 @@
   {
     "module": "nora.memory.adapters.cutover_withdrawals",
     "symbol": "_settle_unit",
-    "fingerprint": "cbbddc2696cc3359885f",
-    "count": 1,
-    "owner": "4fb3f94c8e99dd402271",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads one intention that lost its ground, hidden or not, to record the digest of its content on the tombstone that replaces it; the content goes nowhere else."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_withdrawals",
-    "symbol": "_settle_unit",
     "fingerprint": "d0badfc763106cf31cda",
     "count": 1,
-    "owner": "4fb3f94c8e99dd402271",
+    "owner": "ab22fa235b4cf750332d",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
@@ -7750,7 +7739,7 @@
     "symbol": "settle_withdrawals",
     "fingerprint": "2181e1e575950ff15156",
     "count": 1,
-    "owner": "f3c671616e1699219e71",
+    "owner": "5da98958f415e58122c7",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
@@ -7761,10 +7750,21 @@
     "symbol": "settle_withdrawals",
     "fingerprint": "d4dfa5ef58bae2a7e0b9",
     "count": 1,
-    "owner": "f3c671616e1699219e71",
+    "owner": "5da98958f415e58122c7",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
     "proof": "Lists the units that hold claims, to settle them one by one; returns unit names only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_withdrawals",
+    "symbol": "_topic_ground",
+    "fingerprint": "0672c1b708c13f543b2b",
+    "count": 1,
+    "owner": "1e9175652e8ed77cfbb6",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the ids at both ends of live `about` edges to topics a model named, to judge whether anything readable is left about a topic; returns ids only."
   }
 ]

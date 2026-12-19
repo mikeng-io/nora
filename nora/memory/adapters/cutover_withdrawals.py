@@ -20,6 +20,7 @@ from nora.infra.sql.claim_revocation_prepare import backfill_claim_revocations
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
+    ENTITY,
     GRAPH_CLAIM_REVOCATION,
     INTENTION,
     REGISTRY,
@@ -67,6 +68,7 @@ class WithdrawalReport:
     evidence: Mapping[Standing, int]
     hidden_claims: int
     tombstoned_intentions: int
+    tombstoned_topics: int
     recounted_claims: int
     coverage_rows: int
     listed: tuple[ListedItem, ...]
@@ -95,7 +97,7 @@ async def settle_withdrawals(
     graph = SqlCognitiveGraph(target_engine)
     support = SqlClaimSupport(target_engine, graph, timezone=timezone)
     evidence: Counter[Standing] = Counter()
-    hidden = tombstoned = recounted = 0
+    hidden = tombstoned = topics = recounted = 0
     async with source_engine.connect() as raw_source:
         source = await raw_source.execution_options(isolation_level="REPEATABLE READ")
         await source.exec_driver_sql("SET TRANSACTION READ ONLY")
@@ -124,12 +126,13 @@ async def settle_withdrawals(
                 listed.update(result.listed)
                 hidden += result.hidden
                 tombstoned += result.tombstoned
+                topics += result.topics
                 recounted += result.recounted
             _require_known(reached)
             coverage = await record_expired_coverage(target, changes)
     ruled = set(rulings.verdicts) | set(rulings.disputes)
     return WithdrawalReport(
-        dict(evidence), hidden, tombstoned, recounted, coverage, tuple(sorted(listed)),
+        dict(evidence), hidden, tombstoned, topics, recounted, coverage, tuple(sorted(listed)),
         tuple(sorted(listed - ruled)), tuple(sorted(ruled - listed)),
     )
 
@@ -140,12 +143,13 @@ class _UnitResult:
     listed: tuple[ListedItem, ...]
     hidden: int
     tombstoned: int
+    topics: int
     recounted: int
 
 
 @dataclass(frozen=True, slots=True)
 class _Scoped:
-    """Where a claim or an intention belongs: the people it is about, and its room."""
+    """Where a row belongs: the people it is about, and its room."""
 
     id: str
     identities: frozenset[str]
@@ -163,16 +167,19 @@ async def _settle_unit(
     )))
     claims, claim_scopes = await _nodes(target, CLAIM, unit, cites, rests, revoked)
     intentions, intention_scopes = await _nodes(target, INTENTION, unit, cites, rests, set())
+    topics, topic_scopes = await _nodes(
+        target, ENTITY, unit, {}, await _topic_ground(target, unit, cites), set(),
+    )
     _require_known({unit: disputed - {node.id for node in claims}})
     moved, withdrawn = _out_of_scope(
-        unit, (*claim_scopes, *intention_scopes), scope, rulings,
+        unit, (*claim_scopes, *intention_scopes, *topic_scopes), scope, rulings,
     )
     tables = await _evidence_tables(target, unit, {
-        ref for node in (*claims, *intentions) for ref in node.cites
+        ref for node in (*claims, *intentions, *topics) for ref in node.cites | node.rests
     })
     standing = await evidence_standing(source, target, unit, tables, changes)
     plan = plan_withdrawals(
-        unit, claims=claims, intentions=intentions, standing=standing,
+        unit, claims=claims, intentions=intentions, topics=topics, standing=standing,
         withdrawn=withdrawn | disputed, rulings=rulings,
     )
     for chunk in chunks(plan.hide_claims, _CHUNK):
@@ -181,19 +188,22 @@ async def _settle_unit(
                 ("hidden", "tombstoned"),
             ),
         ).values(state="hidden"))
-    for intention_id in plan.tombstone_intentions:
-        row = (await target.execute(sa.select(INTENTION).where(
-            INTENTION.c.unit == unit, INTENTION.c.id == intention_id,
-        ))).mappings().one()
-        await graph.tombstone_in(
-            target, INTENTION, row_id=intention_id, unit=unit,
-            content_hash=content_digest(INTENTION.name, row),
-        )
+    for table, ids in (
+        (INTENTION, plan.tombstone_intentions), (ENTITY, plan.tombstone_topics),
+    ):
+        for row_id in ids:
+            row = (await target.execute(sa.select(table).where(
+                table.c.unit == unit, table.c.id == row_id,
+            ))).mappings().one()
+            await graph.tombstone_in(
+                target, table, row_id=row_id, unit=unit,
+                content_hash=content_digest(table.name, row),
+            )
     for claim_id in plan.recount_claims:
         await support.rebuild(unit=unit, claim_id=claim_id, at=at, conn=target)
     return _UnitResult(
         Counter(standing.values()), (*moved, *plan.listed), len(plan.hide_claims),
-        len(plan.tombstone_intentions), len(plan.recount_claims),
+        len(plan.tombstone_intentions), len(plan.tombstone_topics), len(plan.recount_claims),
     )
 
 
@@ -212,6 +222,24 @@ async def _grounds(
     return cites, rests
 
 
+async def _topic_ground(
+    target: AsyncConnection, unit: str, cites: Mapping[str, set[str]],
+) -> dict[str, set[str]]:
+    """What each topic a model named cites, and what is about it. Pointers name no evidence."""
+    e, t = EDGE.c, ENTITY.c
+    ground = defaultdict(set, {source: set(refs) for source, refs in cites.items()})
+    async for batch in keyset_batches(
+        target, EDGE, columns=[e.id, e.unit, e.src_id, e.dst_id],
+        where=sa.and_(
+            e.unit == unit, e.state == "live", e.type == "about",
+            sa.exists().where(t.unit == e.unit, t.id == e.dst_id, t.pointer_kind.is_(None)),
+        ),
+    ):
+        for row in batch:
+            ground[row["dst_id"]].add(row["src_id"])
+    return ground
+
+
 async def _nodes(
     target: AsyncConnection, table: sa.Table, unit: str, cites: Mapping[str, set[str]],
     rests: Mapping[str, set[str]], revoked: set[str],
@@ -219,8 +247,11 @@ async def _nodes(
     c = table.c
     nodes: list[GraphNode] = []
     scopes: list[_Scoped] = []
+    where = c.unit == unit
+    if table is ENTITY:
+        where = where & c.pointer_kind.is_(None)
     async for batch in keyset_batches(
-        target, table, where=c.unit == unit,
+        target, table, where=where,
         columns=[c.id, c.unit, c.state, c.replaces, c.identities, c.origin_room],
     ):
         for row in batch:
@@ -241,7 +272,7 @@ async def _nodes(
 async def _evidence_tables(
     target: AsyncConnection, unit: str, cited: set[str],
 ) -> dict[str, str]:
-    """Name each cited id's table. A cited topic or pointer is no evidence of its own."""
+    """Name each item's and aggregate's table. A cited topic or pointer is no evidence."""
     r = REGISTRY.c
     out: dict[str, str] = {}
     for chunk in chunks(sorted(cited), _CHUNK):
