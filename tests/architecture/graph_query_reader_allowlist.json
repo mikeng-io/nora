@@ -7278,7 +7278,7 @@
     "symbol": "_readable",
     "fingerprint": "e7f5882fff7f124968c2",
     "count": 1,
-    "owner": "7c0e1dc0f79e736efe9d",
+    "owner": "876fa834343993e60451",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
@@ -7316,6 +7316,61 @@
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
     "proof": "Reads which posts were taken down or hidden, from the history of their state rows; returns network and item ids only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_evidence",
+    "symbol": "_revoked_aggregates",
+    "fingerprint": "8fe96ea5bf3a5c8e3ba6",
+    "count": 1,
+    "owner": "310cccedb2d3544c3614",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the native keys of missing aggregates and whether either side marks them as built from withdrawn input; returns ids only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_evidence",
+    "symbol": "_revoked_aggregates",
+    "fingerprint": "a27b56a848bf1969b1ce",
+    "count": 1,
+    "owner": "310cccedb2d3544c3614",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the native keys of missing aggregates and whether either side marks them as built from withdrawn input; returns ids only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_evidence",
+    "symbol": "_revoked_aggregates",
+    "fingerprint": "a79520850e81226a9365",
+    "count": 1,
+    "owner": "310cccedb2d3544c3614",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the native keys of missing aggregates and whether either side marks them as built from withdrawn input; returns ids only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_evidence",
+    "symbol": "_revoked_media",
+    "fingerprint": "0f84151fe457ee430bb0",
+    "count": 1,
+    "owner": "bb1b9238447e21790f9a",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the digests of missing media and whether those bytes were withdrawn; returns ids only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_evidence",
+    "symbol": "_revoked_media",
+    "fingerprint": "c953057c2b26888d27c6",
+    "count": 1,
+    "owner": "bb1b9238447e21790f9a",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the digests of missing media and whether those bytes were withdrawn; returns ids only."
   },
   {
     "module": "nora.memory.adapters.cutover_import",

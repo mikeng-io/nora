@@ -8,7 +8,7 @@ still says which messages an exchange held.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -18,8 +18,8 @@ from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.social_stream import HIDING_STATES
-from nora.infra.sql.aggregate_revocations import aggregate_unavailable
-from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, GRAPH_EXCHANGE
+from nora.infra.sql.aggregate_revocations import aggregate_key, aggregate_unavailable
+from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, GRAPH_EXCHANGE, MEDIA_ITEM
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.schema import MESSAGE_DELETE, METADATA, ROW_HISTORY, SOCIAL_ITEM_STATE
 from nora.memory.adapters.cutover_import_io import chunks, keyset_batches, pk_columns
@@ -90,6 +90,10 @@ async def compare_items(
             removed = await _removed(target, table, pk, [
                 row for row in batch if tuple(row[col] for col in pk) not in held
             ])
+            # A forgotten message takes its edits, reactions and media with it.
+            forgotten = set() if name != "messages" else await _revoked(
+                target, [(row["unit"], row["graph_id"]) for row in batch],
+            )
             for row in batch:
                 key = row["unit"], row["graph_id"]
                 if key in translations:
@@ -101,7 +105,7 @@ async def compare_items(
                 if (
                     (there is not None and there["hidden"]) or (gone is not None and gone.hidden)
                     or (name == "messages" and row["id"] in unsent)
-                    or _of_withdrawn_post(row, changes)
+                    or _of_withdrawn_post(row, changes) or key in forgotten
                 ):
                     standing = "withdrawn"
                 elif parent is not None:
@@ -239,13 +243,79 @@ async def evidence_standing(
             else:
                 # The finished copy had already let an item go, or an aggregate was built again.
                 out[graph_id] = "replaced" if name in AGGREGATE_FAMILIES else "expired"
-    gone = sorted(graph_id for graph_id, found in out.items() if found in ("expired", "replaced"))
-    for chunk in chunks(gone, _CHUNK):
-        asked = sa.func.unnest(sa.literal(chunk, pg.ARRAY(sa.Text))).column_valued("graph_id")
-        out.update(dict.fromkeys(await target.scalars(
-            sa.select(asked).where(sa.func.nora_graph_revoked(unit, asked)),
-        ), "withdrawn"))
+    gone = {graph_id for graph_id, found in out.items() if found in ("expired", "replaced")}
+    withdrawn = {graph_id for _, graph_id in await _revoked(target, {(unit, ref) for ref in gone})}
+    for name, ids in sorted(by_table.items()):
+        left = sorted(gone.intersection(ids) - withdrawn)
+        if name == MEDIA_ITEM.name:
+            withdrawn |= await _revoked_media(source, target, unit, left)
+        elif name in AGGREGATE_FAMILIES and _has_key(METADATA.tables[name]):
+            withdrawn |= await _revoked_aggregates(source, target, unit, name, left)
+    out.update(dict.fromkeys(withdrawn, "withdrawn"))
     return out
+
+
+async def _revoked(target: AsyncConnection, keys: Iterable[Key]) -> set[Key]:
+    """Which ids, held or gone, a hide or a forget request in the result names."""
+    out: set[Key] = set()
+    for chunk in chunks(sorted(keys), _CHUNK):
+        asked = sa.func.unnest(
+            sa.literal([unit for unit, _ in chunk], pg.ARRAY(sa.Text)),
+            sa.literal([graph_id for _, graph_id in chunk], pg.ARRAY(sa.Text)),
+        ).table_valued("unit", "graph_id").render_derived()
+        out.update((unit, graph_id) for unit, graph_id in await target.execute(
+            sa.select(asked.c.unit, asked.c.graph_id).where(
+                sa.func.nora_graph_revoked(asked.c.unit, asked.c.graph_id),
+            ),
+        ))
+    return out
+
+
+async def _revoked_media(
+    source: AsyncConnection, target: AsyncConnection, unit: str, gone: Sequence[str],
+) -> set[str]:
+    """The missing media whose bytes were withdrawn, perhaps with another message."""
+    c = MEDIA_ITEM.c
+    out: set[str] = set()
+    for chunk in chunks(gone, _CHUNK):
+        digests = dict((await source.execute(sa.select(c.graph_id, c.sha256).where(
+            c.unit == unit, c.graph_id.in_(chunk),
+        ))).tuples().all())
+        asked = sa.func.unnest(
+            sa.literal(sorted(set(digests.values())), pg.ARRAY(sa.Text)),
+        ).column_valued("sha256")
+        revoked = set(await target.scalars(
+            sa.select(asked).where(sa.func.nora_media_revoked(unit, asked)),
+        ))
+        out.update(graph_id for graph_id, digest in digests.items() if digest in revoked)
+    return out
+
+
+async def _revoked_aggregates(
+    source: AsyncConnection, target: AsyncConnection, unit: str, name: str, gone: Sequence[str],
+) -> set[str]:
+    """The missing aggregates that either side marks as built from withdrawn input."""
+    table = METADATA.tables[name]
+    c, key = table.c, aggregate_key(table.c)
+    out: set[str] = set()
+    for chunk in chunks(gone, _CHUNK):
+        rows = (await source.execute(sa.select(
+            c.graph_id, key, aggregate_unavailable(table),
+        ).where(c.unit == unit, c.graph_id.in_(chunk)))).tuples().all()
+        asked = sa.func.unnest(
+            sa.literal(sorted(native for _, native, _ in rows), pg.ARRAY(sa.Text)),
+        ).column_valued("native")
+        # A row that holds the key now is another one, so the mark isn't about the missing row.
+        marked = set(await target.scalars(sa.select(asked).where(
+            sa.func.nora_aggregate_unavailable(unit, name, asked), ~sa.exists().where(key == asked),
+        )))
+        out.update(graph_id for graph_id, native, unavailable in rows
+                   if unavailable or native in marked)
+    return out
+
+
+def _has_key(table: sa.Table) -> bool:
+    return "id" in table.c or {"subject_id", "place_id"} <= set(table.c.keys())
 
 
 def _exchange_standing(
@@ -281,9 +351,7 @@ async def _readable(
     readable = sa.and_(c.state == "live", visible_to_reads(table))
     if table.name in DERIVED_SUPPORT_SOURCES:
         readable = sa.and_(readable, ~derived_revoked(table.name))
-    elif table.name in AGGREGATE_FAMILIES and (
-        "id" in c or {"subject_id", "place_id"} <= set(c.keys())
-    ):
+    elif table.name in AGGREGATE_FAMILIES and _has_key(table):
         readable = sa.and_(readable, ~aggregate_unavailable(table))
     out: dict[str, bool] = {}
     for chunk in chunks(ids, _CHUNK):

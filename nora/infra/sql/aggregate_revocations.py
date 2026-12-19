@@ -28,17 +28,19 @@ _MOBILITY_WINDOWS = {
 }
 
 
+def aggregate_key(columns: Any) -> sa.ColumnElement[str]:
+    """The native key a revocation names an aggregate row by."""
+    if "id" in columns:
+        return sa.cast(columns.id, sa.Text)
+    return sa.cast(sa.func.jsonb_build_array(columns.subject_id, columns.place_id), sa.Text)
+
+
 def aggregate_unavailable(table: NamedFromClause, *, unit: Any = None) -> sa.ColumnElement[bool]:
     columns = table.c
     scope = columns.unit if unit is None else sa.func.coalesce(columns.unit, unit)
     native_table = table.original if isinstance(table, sa.Alias) else table
     source = native_table.name if isinstance(native_table, sa.Table) else table.name
-    native = (
-        sa.cast(columns.id, sa.Text)
-        if "id" in columns else
-        sa.cast(sa.func.jsonb_build_array(columns.subject_id, columns.place_id), sa.Text)
-    )
-    return sa.func.nora_aggregate_unavailable(scope, source, native)
+    return sa.func.nora_aggregate_unavailable(scope, source, aggregate_key(columns))
 
 
 def build_needs_rebuild(build: Any) -> sa.ColumnElement[bool]:

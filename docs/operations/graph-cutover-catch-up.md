@@ -114,6 +114,11 @@ An exchange or a media item of a hidden message isn't built again, so the result
 claims it supported. The withdrawal is therefore traced through the finished copy, where the
 exchange's members and the media item's message are still recorded.
 
+The same holds for derived evidence that is missing from the result. Media counts as withdrawn when its
+bytes were, perhaps with another message that carried them. A stay, a trip or another aggregate does when
+either side marks it as built from withdrawn input; any other missing aggregate was replaced. A forget
+request on a message reaches its edits, reactions, media and exchanges, also after the message expired.
+
 An exchange counts as withdrawn when any message in it was, also where registration built a new one
 under the same id from the messages that are left: the claim was learned from the whole exchange.
 
