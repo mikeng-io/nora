@@ -1091,9 +1091,8 @@ class SocialProvider(Protocol):
 
 @runtime_checkable
 class SocialSubjectIndex(Protocol):
-    """Resolve a person's network account and read permission together to enforce
-    subject-specific access. An unreadable index answers None or False, which can withhold
-    a read but never grant one."""
+    """Resolve a person's network account and read permission together. An unreadable index
+    answers None or False, which can withhold access but never grant it."""
 
     async def igids_for(self, *, person_id: str) -> frozenset[str] | None: ...
 
@@ -1103,7 +1102,8 @@ class SocialSubjectIndex(Protocol):
 
     async def members(self) -> frozenset[str] | None:
         """Return tier-zero people except those who opted out of social reads."""
-        ...
+
+    async def listed_in_unit(self, *, person_id: str, unit: str) -> bool: ...
 
 
 @dataclass(frozen=True)

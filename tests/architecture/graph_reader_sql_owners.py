@@ -145,6 +145,8 @@ WRITE_SQL_OWNERS = {
     # Admission checks whether the cited outcome is a document write, without reading its text.
     ("nora.memory.adapters.admission_rows", "_document_write"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
+    # Counts today's reserved acts for a daily allowance; returns one number.
+    ("nora.memory.adapters.act_store", "SqlActStore.count_since"),
     # A retire's confirming trait id under the claim write; a miss refuses as stale_base.
     ("nora.memory.adapters.admission_store",
      "SqlAdmissionStore.persist_admitted_proposal.before_write"),

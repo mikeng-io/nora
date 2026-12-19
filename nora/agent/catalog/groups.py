@@ -67,6 +67,8 @@ DOCUMENT_TOOLS: frozenset[str] = frozenset(
     {"document_publish", "document_read", "document_set_status", "document_list", "document_revise"}
 )
 
+SOCIAL_ACTION_TOOLS: frozenset[str] = frozenset({"social_engage", "social_relation"})
+
 GRAPH_TOOLS: frozenset[str] = frozenset({"graph_search", "graph_read", "graph_dispute"})
 
 # These tools are offered by a graph pass through its own dependencies.

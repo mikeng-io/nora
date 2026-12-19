@@ -65,6 +65,8 @@ _KEY_ORDER = [
     "linkedin_search",
     "instagram_read",
     "instagram_search",
+    "social_engage",
+    "social_relation",
     "weather_read",
     "parking_read",
     "parking_search",

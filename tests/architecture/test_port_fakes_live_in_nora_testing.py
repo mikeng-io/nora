@@ -139,6 +139,7 @@ def port_methods() -> dict[str, dict[str, _Method]]:
             PORTS,
             ROOT / "nora/domain/memory_graph.py",
             ROOT / "nora/domain/managed_ports.py",
+            ROOT / "nora/domain/social_actions.py",
         )
     ))
     ports: dict[str, dict[str, _Method]] = {}

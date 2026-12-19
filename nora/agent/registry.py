@@ -21,6 +21,7 @@ from nora.agent.catalog.groups import (
     HOT_TOOLS,
     LOADER_TOOL,
     NATIVE_TOOL_BUDGETS,
+    SOCIAL_ACTION_TOOLS,
     SUBAGENT_TOOLS,
     VIDEO_TOOLS,
     hot_tools,
@@ -72,11 +73,7 @@ from .relay import Relay
 from .room import Room
 from .shelf_hook import ShelfLoader
 from .subagent_desk import SubagentDesk
-from .surface import (
-    ToolScope,
-    ToolShelf,
-    ToolSurface,
-)
+from .surface import ToolScope, ToolShelf, ToolSurface, withheld_social_actions
 from .video_desk import VideoDesk
 from .whereis import Circle, PresenceReader
 
@@ -243,7 +240,7 @@ class ToolRegistry:
         # Scoped graph profiles for room_list.
         profile_reader: GraphProfileReader | None = None,
         # `social_read`'s read of the social stream's Record: `None` withholds it.
-        social_items: SocialItemsSource | None = None,
+        social_items: SocialItemsSource | None = None, social_actions: Any = None,
         # `[subagent] enabled` (ships off): the desk the four `subagent_*` tools
         # call. Without it the registry withholds them from every turn.
         subagent: SubagentDesk | None = None,
@@ -280,11 +277,11 @@ class ToolRegistry:
         self._documents = documents
         self._lineage = lineage
         self._profile_reader = profile_reader
-        self._social_items = social_items
-        # Tools with missing dependencies are omitted from every surface
-        # and from the gate's digest, so a turn cannot route to them.
+        self._social_items, self._social_actions = social_items, social_actions
+        # Tools with missing dependencies are omitted from every surface.
         self._withheld: frozenset[str] = (
             (frozenset() if social_items is not None else frozenset({"social_read"}))
+            | (frozenset() if social_actions is not None else SOCIAL_ACTION_TOOLS)
             | (frozenset() if observations is not None
                else frozenset({"poll_list", "poll_read", "observation_query"}))
             | (frozenset() if computer is not None else COMPUTER_TOOLS)
@@ -631,7 +628,7 @@ class ToolRegistry:
             memory_intake=self._memory_intake,
             lineage=self._lineage,
             profile_reader=self._profile_reader,
-            social_items=self._social_items,
+            social_items=self._social_items, social_actions=self._social_actions,
             versions=self._versions, releases=self._releases,
             giphy_source=self._giphy,
             reaction_picker=self._reaction,
@@ -732,11 +729,12 @@ class ToolRegistry:
             commit_intentions = engagement
         scope = ToolScope(
             platform=None if room is None else room.platform,
-            dreamer=bool(dream_adaptor),
-            grant=grant,
+            dreamer=bool(dream_adaptor), grant=grant,
             tag_turn=not (fire_turn or dream_adaptor or subagent_job),
-            worker=bool(subagent_job),
-            engagement=engagement,
+            worker=bool(subagent_job), engagement=engagement,
+            proactive_social_engage=bool(
+                getattr(self._social_actions, "proactive_like_enabled", False)
+            ),
         )
         shelf = ToolShelf()
         specs = self.specs(
@@ -751,16 +749,18 @@ class ToolRegistry:
             grant=grant, shelf=shelf, on_rows=on_rows, message=message, engagement=engagement,
             commit_intentions=commit_intentions,
         )
-        withheld = self._withheld
+        withheld = self._withheld | withheld_social_actions(
+            self._social_actions, subagent_job=subagent_job, dream_adaptor=dream_adaptor, room=room,
+            fire_turn=fire_turn, conversation_id=conversation_id, names=SOCIAL_ACTION_TOOLS,
+        )
         if engagement and self._engagement_graph_retrieval is not None:
             withheld = withheld - {"graph_search", "graph_read"}
         if commit_intentions and self._intention_admission is not None:
             withheld = withheld - {"graph_commit"}
         loader = next(spec for spec in specs if spec.name == LOADER_TOOL)
         admitted = [
-            spec for spec in specs
-            if spec.name != LOADER_TOOL and scope.admits(spec.name)
-            and spec.name not in withheld
+            s for s in specs
+            if s.name != LOADER_TOOL and scope.admits(s.name) and s.name not in withheld
         ]
         hot = hot_tools(occasion)
         resident = [spec for spec in admitted if not defer or spec.name in hot]

@@ -31,6 +31,12 @@ def build(deps):
     from nora.social.adapters.tools.instagram import _make_instagram_search
 
     instagram_search = _make_instagram_search(deps)
+    from nora.social.adapters.tools.actions import _make_social_engage
+
+    social_engage = _make_social_engage(deps)
+    from nora.social.adapters.tools.actions import _make_social_relation
+
+    social_relation = _make_social_relation(deps)
     return (
         _spec("social_read", social_read),
         _spec("web_search", web_search),
@@ -41,4 +47,6 @@ def build(deps):
         _spec("linkedin_search", linkedin_search),
         _spec("instagram_read", instagram_read),
         _spec("instagram_search", instagram_search),
+        _spec("social_engage", social_engage),
+        _spec("social_relation", social_relation),
     )

@@ -38,6 +38,8 @@ TAG_ONLY_TOOLS: frozenset[str] = frozenset({
     # turn, Dreamer pass or worker has no verified human sender to stand
     # behind it, so it is never offered there.
     "member_update",
+    # Tier 2 social relationship acts require a verified human caller in an asked turn.
+    "social_relation",
 })
 
 
@@ -57,12 +59,18 @@ class ToolScope:
     tag_turn: bool = True
     worker: bool = False
     engagement: bool = False
+    proactive_social_engage: bool = False
 
     def admits(self, name: str) -> bool:
         if self.grant is not None and name not in self.grant:
             return False
         if name in TAG_ONLY_TOOLS and not self.tag_turn:
             return False
+        if name == "social_engage":
+            if self.dreamer or self.worker:
+                return False
+            if not self.tag_turn and not self.proactive_social_engage:
+                return False
         if name in WORKER_ONLY_TOOLS and not self.worker:
             return False
         if self.platform is None:
@@ -74,6 +82,26 @@ class ToolScope:
         if name in TAG_READABLE_LOOP_TOOLS:
             return self.dreamer or (self.tag_turn and not self.worker)
         return not (name in DREAMER_ONLY_TOOLS and not self.dreamer)
+
+
+def withheld_social_actions(
+    social_actions: Any, *, subagent_job: str, dream_adaptor: str,
+    fire_turn: bool, conversation_id: str, room: Any, names: frozenset[str],
+) -> frozenset[str]:
+    """Return social action tool names not permitted for this occasion, room and caller."""
+    if social_actions is None:
+        return frozenset()
+    occasion = (
+        "subagent" if subagent_job
+        else ("reflection" if dream_adaptor else ("proactive" if fire_turn else "called"))
+    )
+    tagger = getattr(room, "tagger", None)
+    caller_id = tagger.person_id if tagger is not None else ""
+    return frozenset(
+        name for name in names
+        if not social_actions.tool_permitted(
+            name, occasion=occasion, room_id=conversation_id, caller_id=caller_id)
+    )
 
 
 class ToolShelf:
