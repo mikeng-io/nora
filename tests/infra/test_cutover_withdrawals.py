@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -22,15 +23,19 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_EXCHANGE,
     GRAPH_SEARCH,
     INTENTION,
+    MEDIA_ITEM,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.infra.sql.graph_revocation_schema import GRAPH_AGGREGATE_REVOCATION
 from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.schema import (
     FETCHED_PAGES,
     MESSAGE_DELETE,
     MESSAGE_EDIT,
     MESSAGES,
+    PRESENCE_STAYS,
     PROFILE_DISPUTE,
+    ROLLUP_BUILD,
     ROW_HISTORY,
     SOCIAL_ITEM,
     SOCIAL_ITEM_COUNT,
@@ -535,6 +540,21 @@ async def test_a_post_taken_down_by_a_later_state_is_withdrawn(
     assert readable == KEPT_CLAIMS | ({"claim:post", "claim:count"} if state == "place" else set())
 
 
+PAGE = "https://example.invalid/page"
+
+
+async def _page(conn: AsyncConnection, expires) -> str:
+    page = item_graph_id("fetched_pages", (ROOM_A, PAGE), UNIT_A)
+    await _reg(conn, page, UNIT_A, "item", "fetched_pages", YOUNG)
+    await conn.execute(sa.insert(FETCHED_PAGES).values(
+        conversation_id=ROOM_A, url=PAGE, blob_key="generated", fetched_at=YOUNG,
+        expires_at=expires, graph_id=page,
+        **_plane(UNIT_A, "item", "observed", "live", "SqlFetchedPageStore", YOUNG,
+                 exposure="external"),
+    ))
+    return page
+
+
 @pytest.mark.parametrize(("expires", "removed", "expired"), [
     (YOUNG + DAY, None, True),
     (YOUNG + DAY, YOUNG + 2 * DAY, True),
@@ -542,25 +562,17 @@ async def test_a_post_taken_down_by_a_later_state_is_withdrawn(
     (STOP + DAY, None, False),
 ])
 async def test_a_page_expires_at_its_own_time(world, expires, removed, expired) -> None:
-    url = "https://example.invalid/page"
-    page = item_graph_id("fetched_pages", (ROOM_A, url), UNIT_A)
     async with world.source.begin() as conn:
-        await _reg(conn, page, UNIT_A, "item", "fetched_pages", YOUNG)
-        await conn.execute(sa.insert(FETCHED_PAGES).values(
-            conversation_id=ROOM_A, url=url, blob_key="generated", fetched_at=YOUNG,
-            expires_at=expires, graph_id=page,
-            **_plane(UNIT_A, "item", "observed", "live", "SqlFetchedPageStore", YOUNG,
-                     exposure="external"),
-        ))
+        page = await _page(conn, expires)
     async with world.target.begin() as conn:
         await _reg(conn, page, UNIT_A, "item", "fetched_pages", YOUNG)
         await _claim(conn, "claim:page", cites=[page])
         if removed is not None:
             await conn.execute(sa.insert(FETCHED_PAGES).values(
-                conversation_id=ROOM_A, url=url, blob_key="generated", fetched_at=YOUNG,
+                conversation_id=ROOM_A, url=PAGE, blob_key="generated", fetched_at=YOUNG,
                 expires_at=expires,
             ))
-            await conn.execute(sa.delete(FETCHED_PAGES).where(FETCHED_PAGES.c.url == url))
+            await conn.execute(sa.delete(FETCHED_PAGES).where(FETCHED_PAGES.c.url == PAGE))
             await conn.execute(sa.update(ROW_HISTORY).where(
                 ROW_HISTORY.c.table_name == "fetched_pages", ROW_HISTORY.c.op == "delete",
             ).values(recorded_at=removed))
@@ -595,3 +607,127 @@ async def test_a_unit_that_holds_only_topics_is_settled(world) -> None:
         assert (await conn.execute(sa.select(ENTITY.c.state, ENTITY.c.name).where(
             ENTITY.c.id == "topic:only",
         ))).one() == ("tombstoned", None)
+
+
+async def _forget(conn: AsyncConnection, *targets: str) -> None:
+    await _reg(conn, "item:forget-more", UNIT_A, "item", "forget_request", YOUNG)
+    await conn.execute(sa.insert(FORGET_REQUEST).values(
+        author=PERSON_A, targets=list(targets), delete_now=False, graph_id="item:forget-more",
+        **_plane(UNIT_A, "item", "observed", "live", "MemoryIntake", YOUNG),
+    ))
+
+
+@pytest.mark.parametrize("withdrawn", [None, "hide", "forget"])
+async def test_media_leaves_with_another_message_that_carried_the_same_bytes(
+    world, withdrawn,
+) -> None:
+    """Nothing is derived again for either message, and the cited one is itself still readable."""
+    digest, other, cited = "e" * 64, 260, 261
+    attached = json.dumps([{"sha256": digest, "media_type": "image/png", "size": 8}])
+    ids = {}
+    for engine in (world.source, world.target):
+        async with engine.begin() as conn:
+            for number in (other, cited):
+                ids[number] = await _insert_message(
+                    conn, number, UNIT_A, "Generated photo", number, YOUNG,
+                )
+            await conn.execute(sa.update(MESSAGES).where(
+                MESSAGES.c.id.in_((other, cited)),
+            ).values(media_json=attached))
+    photo = item_graph_id("media_item", (cited, digest), UNIT_A)
+    async with world.source.begin() as conn:
+        await _reg(conn, photo, UNIT_A, "item", "media_item", YOUNG)
+        await conn.execute(sa.insert(MEDIA_ITEM).values(
+            message_id=cited, sha256=digest, media_type="image/png", graph_id=photo,
+            **_plane(UNIT_A, "item", "observed", "live", "SqlRecordStore", YOUNG,
+                     exposure="external"),
+        ))
+    async with world.target.begin() as conn:
+        await _reg(conn, photo, UNIT_A, "item", "media_item", YOUNG)
+        await _claim(conn, "claim:photo", cites=[photo])
+        if withdrawn == "hide":
+            await conn.execute(sa.update(MESSAGES).where(
+                MESSAGES.c.id == other,
+            ).values(hidden_at=1))
+        if withdrawn == "forget":
+            await _forget(conn, ids[other])
+    await _settle(world)
+    assert ("claim:photo" in await _readable_claims(world.target)) is (withdrawn is None)
+
+
+async def _stay(conn: AsyncConnection, graph_id: str, key: int) -> None:
+    build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+        code_version="t", params_sha256=graph_id, status="superseded", through_ms=2,
+    ).returning(ROLLUP_BUILD.c.id))
+    await _reg(conn, graph_id, UNIT_A, "aggregate", "presence_stays", YOUNG)
+    await conn.execute(sa.insert(PRESENCE_STAYS).values(
+        id=key, subject_id=PERSON_A, person_id=PERSON_A, circle_id="generated", started_ts=1,
+        ended_ts=2, lat=1.0, lng=2.0, radius_m=3.0, fix_count=1, build_id=build,
+        build_lineage=[], graph_id=graph_id, **_plane(
+            UNIT_A, "aggregate", "computed", "live", "SqlMobilityStore", YOUNG,
+            exposure="location",
+        ),
+    ))
+
+
+@pytest.mark.parametrize(("marked", "reused", "stands"), [
+    (None, False, True), ("source", False, False), ("target", False, False),
+    ("target", True, True),
+])
+async def test_a_missing_aggregate_built_from_withdrawn_input_is_withdrawn(
+    world, marked, reused, stands,
+) -> None:
+    key = 9_000
+    async with world.source.begin() as conn:
+        await _stay(conn, "agg:stay", key)
+    async with world.target.begin() as conn:
+        await _reg(conn, "agg:stay", UNIT_A, "aggregate", "presence_stays", YOUNG)
+        await _claim(conn, "claim:stay", cites=["agg:stay"])
+        if reused:
+            await _stay(conn, "agg:other-stay", key)
+    if marked is not None:
+        async with getattr(world, marked).begin() as conn:
+            await conn.execute(sa.insert(GRAPH_AGGREGATE_REVOCATION).values(
+                unit=UNIT_A, family="presence_stays", native_key=str(key), build_id=1,
+                revoked_at=YOUNG, restored=False,
+            ))
+    await _settle(world)
+    assert ("claim:stay" in await _readable_claims(world.target)) is stands
+
+
+async def test_a_forgotten_message_takes_its_exchange_and_its_expired_edit(world) -> None:
+    edit = item_graph_id("message_edit", (303,), UNIT_A)
+    async with world.target.begin() as conn:
+        said = await _insert_message(conn, 270, UNIT_A, "Generated words", 270, YOUNG)
+    async with world.source.begin() as conn:
+        await _insert_message(conn, 270, UNIT_A, "Generated words", 270, YOUNG)
+        alone = await _exchange(conn, [(270, said)])
+        await _reg(conn, edit, UNIT_A, "item", "message_edit", YOUNG)
+        await conn.execute(sa.insert(MESSAGE_EDIT).values(
+            id=303, message_id=FORGOTTEN, body="Generated edit", ts=303, raw_json="{}",
+            created_at=YOUNG.isoformat(), graph_id=edit,
+            **_plane(UNIT_A, "item", "observed", "live", "SqlRecordStore", YOUNG,
+                     exposure="external"),
+        ))
+    async with world.target.begin() as conn:
+        await _reg(conn, alone, UNIT_A, "aggregate", "graph_exchange", YOUNG)
+        await _claim(conn, "claim:exchange", cites=[alone])
+        await _reg(conn, edit, UNIT_A, "item", "message_edit", YOUNG)
+        await _claim(conn, "claim:forgotten-edit", cites=[edit])
+        await _forget(conn, said)
+    await _settle(world)
+    readable = await _readable_claims(world.target)
+    assert readable.isdisjoint({"claim:exchange", "claim:forgotten-edit"})
+
+
+@pytest.mark.parametrize("forgotten", [False, True])
+async def test_an_expired_page_someone_asked_to_forget_is_withdrawn(world, forgotten) -> None:
+    async with world.source.begin() as conn:
+        page = await _page(conn, YOUNG + DAY)
+    async with world.target.begin() as conn:
+        await _reg(conn, page, UNIT_A, "item", "fetched_pages", YOUNG)
+        await _claim(conn, "claim:page", cites=[page])
+        if forgotten:
+            await _forget(conn, page)
+    await _settle(world)
+    assert ("claim:page" in await _readable_claims(world.target)) is not forgotten

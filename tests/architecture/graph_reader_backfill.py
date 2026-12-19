@@ -269,7 +269,7 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "withdrawal to the claims it supported; returns ids only.",
     ),
     Site(_EVIDENCE, "_readable", "e7f5882fff7f124968c2"): (
-        "7c0e1dc0f79e736efe9d",
+        "876fa834343993e60451",
         "Reads whether production may still show each cited item, under the read and "
         "revocation guards; returns ids and a yes/no.",
     ),
@@ -287,6 +287,31 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "381d52a6fce7a745ddf2",
         "Reads which posts were taken down or hidden, from the history of their state rows;"
         " returns network and item ids only.",
+    ),
+    Site(_EVIDENCE, "_revoked_aggregates", "8fe96ea5bf3a5c8e3ba6"): (
+        "310cccedb2d3544c3614",
+        "Reads the native keys of missing aggregates and whether either side marks them as "
+        "built from withdrawn input; returns ids only.",
+    ),
+    Site(_EVIDENCE, "_revoked_aggregates", "a27b56a848bf1969b1ce"): (
+        "310cccedb2d3544c3614",
+        "Reads the native keys of missing aggregates and whether either side marks them as "
+        "built from withdrawn input; returns ids only.",
+    ),
+    Site(_EVIDENCE, "_revoked_aggregates", "a79520850e81226a9365"): (
+        "310cccedb2d3544c3614",
+        "Reads the native keys of missing aggregates and whether either side marks them as "
+        "built from withdrawn input; returns ids only.",
+    ),
+    Site(_EVIDENCE, "_revoked_media", "0f84151fe457ee430bb0"): (
+        "bb1b9238447e21790f9a",
+        "Reads the digests of missing media and whether those bytes were withdrawn; returns"
+        " ids only.",
+    ),
+    Site(_EVIDENCE, "_revoked_media", "c953057c2b26888d27c6"): (
+        "bb1b9238447e21790f9a",
+        "Reads the digests of missing media and whether those bytes were withdrawn; returns"
+        " ids only.",
     ),
     Site(_WITHDRAWALS, "_evidence_tables", "72a86d46f6b730ed73ed"): (
         "180e69e9d9c68f0d636f",
