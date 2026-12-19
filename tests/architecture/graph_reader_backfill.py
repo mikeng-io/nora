@@ -15,12 +15,14 @@ BACKFILL_EXCUSE = "backfill-bookkeeping"
 #: The excuse of a wake claim read that returns lifecycle keys and times only.
 WAKE_EXCUSE = "wake-bookkeeping"
 BACKFILL_MODULES = frozenset({
+    "nora.memory.adapters.cutover_evidence",
     "nora.memory.adapters.cutover_import",
     "nora.memory.adapters.cutover_import_io",
+    "nora.memory.adapters.cutover_withdrawals",
     "nora.subject.backfill",
     "nora.subject.backfill_state",
 })
-_IMPORT, _IMPORT_IO, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
+_EVIDENCE, _IMPORT, _IMPORT_IO, _WITHDRAWALS, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
 
 # The driver runs only on a nora_backfill_* clone (`_require_clone` refuses any other name).
 # These reads are its own cursor, claim, partial and sizing bookkeeping: they return ids,
@@ -255,6 +257,46 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "900f5f502639a7add6d7",
         "Joins staged owned registry keys against target registry to refuse target_conflict "
         "before inserting; returns at most one conflicting key.",
+    ),
+    Site(_EVIDENCE, "_held", "6235e7c53bf8d0c0ab88"): (
+        "dbc9a179b5da502ed263",
+        "Reads, by primary key, the unit, graph id and hidden flag production holds for a "
+        "batch of the finished copy's items, to tell hidden from gone; returns no content.",
+    ),
+    Site(_EVIDENCE, "_members", "3a72f155fb8072c3cc63"): (
+        "3e4fdcedb2f99c0efe5b",
+        "Reads the member ids of cited exchanges from the finished copy, to trace a "
+        "withdrawal to the claims it supported; returns ids only.",
+    ),
+    Site(_EVIDENCE, "_readable", "8986314403318244ea7c"): (
+        "636cf084bb4fd4287bd9",
+        "Reads whether production may still show each cited item, under the read and "
+        "revocation guards; returns ids and a yes/no.",
+    ),
+    Site(_WITHDRAWALS, "_evidence_tables", "72a86d46f6b730ed73ed"): (
+        "180e69e9d9c68f0d636f",
+        "Names the table of each cited id from the registry; returns ids and table names "
+        "only.",
+    ),
+    Site(_WITHDRAWALS, "_settle_unit", "cbbddc2696cc3359885f"): (
+        "4fb3f94c8e99dd402271",
+        "Reads one intention that lost its ground, hidden or not, to record the digest of "
+        "its content on the tombstone that replaces it; the content goes nowhere else.",
+    ),
+    Site(_WITHDRAWALS, "_settle_unit", "d0badfc763106cf31cda"): (
+        "4fb3f94c8e99dd402271",
+        "Lists the ids of the unit's revoked claims, so that each counts as hidden already;"
+        " returns ids only.",
+    ),
+    Site(_WITHDRAWALS, "settle_withdrawals", "2181e1e575950ff15156"): (
+        "f3c671616e1699219e71",
+        "Lists the units that hold intentions, to settle them one by one; returns unit "
+        "names only.",
+    ),
+    Site(_WITHDRAWALS, "settle_withdrawals", "d4dfa5ef58bae2a7e0b9"): (
+        "f3c671616e1699219e71",
+        "Lists the units that hold claims, to settle them one by one; returns unit names "
+        "only.",
     ),
 }
 _OBSERVATIONS = "nora.infra.sql.observations"
