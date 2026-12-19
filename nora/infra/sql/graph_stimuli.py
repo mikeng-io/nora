@@ -51,6 +51,7 @@ class SqlGraphStimuli:
                 row["unit"], cast(StimulusKind, row["kind"]), row["graph_id"],
                 row["eligible_at"], row["source"], row["room"], row["identity"],
                 tuple(row["cues"]), row["revision_id"], tuple(row["dependents"]), row["occurrence"],
+                row["platform"], row["event_kind"],
                 None if row["coverage"] is None else CoverageReference.from_json(row["coverage"]),
             )
             for row in rows

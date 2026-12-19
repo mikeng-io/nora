@@ -15,7 +15,7 @@ from nora.analytics.composition import _subjects_from_identity, _units_from_poli
 from nora.analytics.units import PersonScope
 from nora.config import AnalyticsConfig
 from nora.domain.cues import graph_item_cues
-from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.models import NormalizedMessage, Quote, parse_mentions_json
 from nora.infra.sql.cognitive_graph_schema import (
     DISPUTE,
@@ -29,6 +29,7 @@ from nora.infra.sql.graph_revocations import graph_visible, visible_message_pare
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import (
     SqlItemRegistration,
+    emission_names,
     item_stimulus,
     message_graph_cues,
     raise_item_stimulus,
@@ -124,7 +125,7 @@ async def _messages(
         stimulus = item_stimulus(
             MESSAGES.name, unit=unit, graph_id=row.graph_id, at=row.at,
             room=row.origin_room or row.conversation_id, identity=row.person_id,
-            cues=cues, own=own,
+            cues=cues, own=own, platform=row.platform,
         )
         if stimulus is not None:
             yield row.id, stimulus
@@ -168,7 +169,7 @@ async def _edits(
         stimulus = item_stimulus(
             MESSAGE_EDIT.name, unit=unit, graph_id=row.graph_id, at=row.at,
             room=row.origin_room or row.conversation_id, identity=row.person_id,
-            cues=cues, own=own,
+            cues=cues, own=own, platform=row.platform,
         )
         if stimulus is not None:
             yield row.id, stimulus
@@ -195,7 +196,7 @@ async def _touches(
         stimulus = item_stimulus(
             table.name, unit=unit, graph_id=row.graph_id, at=row.at,
             room=row.origin_room or row.conversation_id, identity=row.person_id,
-            cues=cues, own=own,
+            cues=cues, own=own, platform=row.platform,
         )
         if stimulus is not None:
             yield row.id, stimulus
@@ -232,11 +233,12 @@ async def chat_stimuli(
 
 async def _mark_plain_source(
     conn: AsyncConnection, table: sa.Table, *, unit: str, since: datetime, until: datetime,
-    with_room: bool = True,
+    emission: EmissionPolicy, with_room: bool = True,
 ) -> int:
     c = table.c
     rows = (await conn.execute(sa.select(
         c.graph_id, c.origin_room, c.identities, _event_time(table).label("at"),
+        *emission_names(table),
     ).where(
         c.unit == unit, c.state == "live", graph_visible(table),
         _in_window(table, since, until),
@@ -249,6 +251,7 @@ async def _mark_plain_source(
         if await raise_item_stimulus(
             conn, table.name, unit=unit, graph_id=row.graph_id, at=row.at,
             room=row.origin_room if with_room else None, identity=identity,
+            platform=row.platform, event_kind=row.event_kind, emission=emission,
         ):
             count += 1
     return count
@@ -256,11 +259,12 @@ async def _mark_plain_source(
 
 async def _mark_social_items(
     conn: AsyncConnection, engine: AsyncEngine, *, unit: str, since: datetime, until: datetime,
-    opted_out: Set[str],
+    opted_out: Set[str], registration: SqlItemRegistration,
 ) -> int:
     s = SOCIAL_ITEM.c
     rows = (await conn.execute(sa.select(
-        s.graph_id, s.person, s.caption, _event_time(SOCIAL_ITEM).label("at"),
+        s.graph_id, s.person, s.caption, s.network, s.source_kind,
+        _event_time(SOCIAL_ITEM).label("at"),
     ).where(
         s.unit == unit, s.state == "live", graph_visible(SOCIAL_ITEM),
         _in_window(SOCIAL_ITEM, since, until),
@@ -271,7 +275,8 @@ async def _mark_social_items(
             raise EvidenceError("social_item: live window row is missing graph_id")
         if await raise_item_stimulus(
             conn, SOCIAL_ITEM.name, unit=unit, graph_id=row.graph_id, at=row.at,
-            identity=row.person, cues=graph_item_cues(row.caption),
+            identity=row.person, cues=graph_item_cues(row.caption), platform=row.network,
+            event_kind=row.source_kind, emission=registration.emission,
         ):
             count += 1
     # First ok media reading per post landing inside the window raises `occurrence="media_reading"`.
@@ -291,13 +296,12 @@ async def _mark_social_items(
         ),
     ).order_by(first_ok.c.landed, first_ok.c.network, first_ok.c.item_id))).all()
     if readings:
-        writes = SocialItemWrites(engine, opted_out=opted_out)
+        writes = SocialItemWrites(engine, opted_out=opted_out, registration=registration)
         for reading in readings:
             async with at_clock(conn, reading.landed) as clocked:
-                await writes._raise_reading(
+                count += await writes._raise_reading(
                     clocked, reading.network, reading.item_id, reading.landed, unit=unit,
                 )
-            count += 1
     return count
 
 
@@ -385,6 +389,7 @@ async def mark_unit_window(
     until_ms = int(until.timestamp() * 1000)
     gap_ms = int(analytics_cfg.health_max_poll_gap_seconds * 1000)
     counts: dict[str, int] = {}
+    emission = registration.emission
     async with engine.begin() as conn:
         await _reject_unknown_sources(conn, unit)
         async for source, inputs in _chat_inputs(
@@ -397,21 +402,24 @@ async def mark_unit_window(
         await raise_media_stimuli(conn, media)
         counts["media_item"] = len(media)
         counts["platform_observation"] = await _mark_plain_source(
-            conn, PLATFORM_OBSERVATION, unit=unit, since=since, until=until,
+            conn, PLATFORM_OBSERVATION, unit=unit, since=since, until=until, emission=emission,
         )
         counts["social_item"] = await _mark_social_items(
             conn, engine, unit=unit, since=since, until=until, opted_out=opted_out,
+            registration=registration,
         )
         for table in (SOCIAL_ITEM_COUNT, SOCIAL_ITEM_STATE, SOCIAL_POLL):
             counts[table.name] = await _mark_plain_source(
-                conn, table, unit=unit, since=since, until=until, with_room=False,
+                conn, table, unit=unit, since=since, until=until, emission=emission,
+                with_room=False,
             )
         counts["forget_request"] = await _mark_plain_source(
-            conn, FORGET_REQUEST, unit=unit, since=since, until=until, with_room=False,
+            conn, FORGET_REQUEST, unit=unit, since=since, until=until, emission=emission,
+                with_room=False,
         )
         counts["dispute"] = await _mark_disputes(conn, unit=unit, since=since, until=until)
         counts["fetched_pages"] = await _mark_plain_source(
-            conn, FETCHED_PAGES, unit=unit, since=since, until=until,
+            conn, FETCHED_PAGES, unit=unit, since=since, until=until, emission=emission,
         )
         counts["watch_result"] = await _mark_watch_results(
             conn, unit=unit, since=since, until=until,
