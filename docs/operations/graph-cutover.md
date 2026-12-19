@@ -1,9 +1,9 @@
 ---
 class: operations
-subject: the offline cutover that replaces a pre-graph production database with a finished backfill copy
+subject: the offline cutover that replaces a pre-graph production database with a copy of itself that carries the backfill's graph
 owns:
-  - "graph cutover: the stopped, backed-up, verified replacement of a pre-graph production database by a finished backfill copy"
-  - "cutover catch-up: the transfer of every production change made after the backfill's snapshot into the finished copy"
+  - "graph cutover: the stopped, backed-up, verified replacement of a pre-graph production database by a copy of itself that carries the backfill's graph"
+  - "cutover catch-up: the joining of production's data at the stop with the graph of the finished copy, in one new database"
 links:
   - {to: docs/design/cognition/storage.md, rel: uses}
   - {to: docs/operations/graph-cutover-catch-up.md, rel: uses}
@@ -14,8 +14,9 @@ tracked_by: "GitHub issue #518"
 # Graph cutover
 
 This procedure applies once per installation: production is at schema `0164_resource_registry`, and
-a backfill has built the Cognitive Graph in a separate copy. It replaces the production database
-with that copy at `0169_source_coverage` and starts the release that reads it.
+a backfill has built the Cognitive Graph in a separate copy, the finished copy. The procedure takes
+production's data at the stop, adds that graph to it in a new database at `0169_source_coverage`,
+installs the result and starts the release that reads it.
 
 Run it only in a maintenance window the operator has approved for a named release, source commit
 and backup location. A rehearsal, a merged change or a finished backfill approves nothing.
@@ -33,18 +34,17 @@ Every line needs its evidence recorded on the tracking issue. One missing line s
 |---|---|
 | The backfill is done for every unit | the last line of each unit's checkpoint file is `done`, its cursor has reached the agreed `--until`, and no partial wake lacks a ruling. Exit code 0 is not enough: a paused or interrupted run also returns it |
 | The [catch-up](#the-catch-up) has a reviewed command | its rehearsal meets the whole contract below |
-| The finished copy converts and rebuilds | [every comparison](#convert-and-rebuild-the-finished-copy) shows no difference |
-| The whole procedure is rehearsed | every stage timed on production-sized data, rollback included |
+| The finished copy is converted | [every comparison](#convert-the-finished-copy) shows no difference |
+| The whole procedure is rehearsed | every stage timed on production-sized data, rollback included, and the operator accepts the length of the window |
 | The release is built and not deployed | its bundle is selected on `deployments`; `nora-release-poll` is off |
 | The installed wrapper accepts that bundle | it matches the reviewed `scripts/komodo_deploy.py`; no `release-attempt.json` is outstanding |
 | The candidate settings validate | the two commands in [Settings](#settings) exit 0 with the release image |
 | The host can serve the graph | the `embedder` container runs and is healthy with its model files |
 | The scripts are the reviewed ones | `RELEASE_SRC` is a clean checkout of the release commit; the runtime root's copies can be older |
-| There is room on the disk | free space covers the backup, both dumps, the work server and a second production database |
+| There is room on the disk | free space covers the backup, every dump, the work server's three databases and a second production database |
 
-Keep the backfill's own database untouched as the source. Catch-up and finalize run on a second copy of
-it. Give that copy a name starting `nora_backfill_`, which the backfill command requires, and put its
-address in `CLONE_URL`. Never rely on an inherited `NORA_BACKFILL_DATABASE_URL`: it may name the source.
+Keep the backfill's own database untouched as the source. Only a dump of it is converted. Don't run the
+backfill's `--finalize-at` on it: the catch-up settles every intention against production instead.
 
 ## Settings
 
@@ -79,48 +79,28 @@ If the release needs a new value in `secret.toml` or `.env`, prepare that file t
 
 ## The catch-up
 
-The finished copy starts from a snapshot, and production keeps writing after it. Replacing the
-database without a catch-up loses all of that. A catch-up is acceptable only if it carries:
+The finished copy starts from a snapshot, and production keeps writing after it. Installing the
+finished copy would lose all of that. So the catch-up starts from production and adds the graph.
+[Graph cutover catch-up](graph-cutover-catch-up.md) owns its steps, its rules and its proof. It is
+acceptable only if the result:
 
-- **New rows in every table production writes**, not only messages: bridge events and work, media
-  objects, presence, schedules, documents, jobs, music, channel observations and logs.
-- **Changes to older rows**: edits, deletions, hides, forget requests, retention and its tombstones,
-  revocations. A deletion or revocation also reaches whatever the graph derived from that row.
-- **Reminders, matched to intentions.** Production delivers from `reminders`. The release delivers
-  only from `intention`, and no migration turns one into the other. Each open production reminder
-  needs exactly one open intention with the same time, rooms and people. Each intention whose
-  reminder production delivered or cancelled must be closed.
-- **Identity as production holds it.** Every `managed_*` table comes from production, unchanged by the
-  backfill, and agrees with the live `kratos` and `keto` databases, which the cutover never replaces.
-- **Stable ids.** Production's ids are kept. Both sides took new ids from the same sequences, above all
-  in `row_history`, so the rows the backfill added need a stated renumbering, references included.
-  Every sequence then ends past the highest id.
-- **Registration.** Each arriving row is registered in its unit by
-  `python -m nora.memory.adapters.register_stored`, from the source revision that matches the copy's
-  schema. It needs an offline Discord channel directory and, for managed identity, a reachable
-  Kratos and Keto, which are stopped in the window.
-- **One rule per table that both sides changed**. Silent overwriting in either direction is a failure.
-- **A stated owner for the gap**: each arriving input is either worked by the backfill or left
-  pending for the live reflection loop, never both and never neither.
+- **holds production as it stood at the stop**: every row, edit, deletion, id and history version, with
+  the identity tables that agree with the live `kratos` and `keto`, which the cutover never replaces;
+- **holds the whole graph**, apart from what production has since withdrawn or let expire;
+- **keeps each promise once**: one open intention for each open production reminder, and nothing else
+  that can speak first;
+- **gives each input one owner**: the backfill worked it, or it waits for the live reflection loop;
+- **names only files that exist** in production's storage.
 
-It is proved when, with production stopped, every row of every production table is either identical
-in the finished copy or named by one of those rules, with a count for each rule.
+A list for the operator that isn't ruled on fails the proof, and a failed proof stops the cutover.
 
-[Graph cutover catch-up](graph-cutover-catch-up.md) says how each of these is met.
+## Convert the finished copy
 
-Two further checks belong to it, because the backfill ran the whole of Nora:
+The backfill's database is at the revision the backfill ran on. The catch-up reads it at head. Convert
+it as soon as the backfill is done, because nothing in the window changes it.
 
-- **Outward work.** Everything in the finished copy that can still reach a person matches something
-  production holds: open intentions that choose their moment, by time, by recurrence or by condition,
-  and pending jobs, schedules, bridge work and stimuli. `--finalize-at` closes only past reminders.
-  It leaves future, recurring and condition intentions open, so it doesn't replace this check.
-- **Files.** Every object key and file path the finished copy names exists in production's storage.
-
-## Convert and rebuild the finished copy
-
-The backfill runs on a simulated clock. It leaves the schema `nora_eval_clock` in its database, and
-points the time defaults and the history trigger at it, so its output is not a production database as
-it stands. The rebuild takes the schema from a new database at head and only the rows from the copy.
+The backfill also ran on a simulated clock, which its time defaults and its history trigger still use.
+That stays behind: the catch-up takes rows from this copy, never its schema.
 
 Use a separate work server with no network. Only clients that share its loopback can reach it:
 
@@ -213,65 +193,19 @@ clock gives each copy its own time. A first number well above the second means r
 registered on that clock. Every unit still reads the right coverage, but the table keeps the extra
 rows. Record both numbers; register before the backfill's first command to avoid it.
 
-**Rebuild.** Column rules and plain checks exist before the rows load. Triggers, indexes and foreign
-keys come after, so no trigger rewrites a row and every foreign key is checked against the rows.
-`pg_dump` warns about circular foreign keys; this order is what makes them safe.
-
-A constraint the schema marks `NOT VALID` is not checked by that load. Registration validated most of
-them in the finished copy, and a schema from a new database forgets it. The last part validates the
-same ones again, which fails on any row that breaks one, and then compares both databases.
-
-```bash
-work createdb fresh
-to_head fresh
-work createdb -T template0 rebuilt
-work pg_dump -d fresh -Fc --schema-only > schema.dump
-work pg_dump -d finished -Fc --data-only --exclude-schema=nora_eval_clock > rows.dump
-work pg_restore -d rebuilt --exit-on-error --no-owner --section=pre-data < schema.dump
-work pg_restore -d rebuilt --exit-on-error --no-owner < rows.dump
-work pg_restore -d rebuilt --exit-on-error --no-owner --section=post-data < schema.dump
-work psql -d rebuilt -X -v ON_ERROR_STOP=1 -c ANALYZE
-
-work psql -d finished -X -v across=none < digest.sql > finished.txt
-work psql -d rebuilt -X -v across=none < digest.sql > rebuilt.txt
-diff finished.txt rebuilt.txt
-for table in claim intention edge; do
-  work psql -d rebuilt -XAt -v ON_ERROR_STOP=1 \
-    -c "SELECT '$table', unit, count(*) FROM $table GROUP BY unit ORDER BY unit"
-done > per-unit.txt
-
-shape() { work pg_dump -d "$1" --schema-only --no-owner --no-privileges | grep -v '^\\'; }
-diff <(shape fresh) <(shape rebuilt)
-shape rebuilt | { ! grep -q nora_eval_clock; }
-
-valid() { work psql -d "$1" -XAt -v ON_ERROR_STOP=1 -c "SELECT conrelid::regclass::text, conname
-  FROM pg_constraint WHERE contype IN ('c', 'f') AND convalidated
-   AND connamespace = 'public'::regnamespace ORDER BY 1, 2"; }
-LC_ALL=C comm -23 <(valid finished | LC_ALL=C sort) <(valid rebuilt | LC_ALL=C sort) |
-  while IFS='|' read -r table name; do
-    echo "ALTER TABLE $table VALIDATE CONSTRAINT $name;"
-  done > validate.sql
-work psql -d rebuilt -X -v ON_ERROR_STOP=1 < validate.sql
-diff <(valid finished) <(valid rebuilt)
-
-work pg_dump -d rebuilt -Fc > cutover.dump
-sha256sum cutover.dump
-```
-
-Every `diff` prints nothing and every command exits 0. Anything else stops the cutover.
-`per-unit.txt` is the baseline for the read-back.
+Keep the work server for the window. Both the rehearsal and the window read this copy.
 
 ## Rehearse
 
-Rehearse on isolated storage with a copy of production's backup, in the order of the window:
-catch-up, finalize, convert, rebuild, then
+Rehearse on isolated storage with a copy of production's backup, in the order of steps 4 to 6 of
+[the window](#the-window), then
 `"$RELEASE_SRC/scripts/restore_database.sh" rehearsal --container NAME --dump cutover.dump`.
 Start the release image against the result with no platform credentials and no route to a bridge,
 and make the [read-back](#read-back) checks that need no platform. Then rehearse the rollback.
 
 Record the time and peak disk use of each stage. Their sum, with a margin, is the window to ask for.
-If it is too long, shorten the stages before the window: run the catch-up repeatedly beforehand so
-that only the last changes remain.
+Registering every row is the longest stage. If the window is too long, make that stage faster and
+rehearse again. Nothing of it can be done before the stop, because the rows aren't final until then.
 
 ## The window
 
@@ -302,13 +236,35 @@ step 8, which takes it again. Record the time and the exit code of each step.
    `keto` and the cluster globals when Ory is deployed. Check the dump and the archive before
    continuing. The Redis volume and `state/` stay in place: they hold events a bridge captured before
    the stop and Nora has not finished, and the new release works them after start.
-4. **Catch up** from the stopped production database, and prove it against the contract above.
-5. **Finalize** with the source revision the backfill used, at the instant production stopped, written
-   with its UTC offset. It closes reminders due before then as history, so none is delivered late:
-   `python -m nora.subject.backfill --database-url "$CLONE_URL" --unit UNIT --finalize-at INSTANT`,
-   with every unit named. Exit code 3 means a partial wake still needs a ruling. This comes before
-   the rebuild because it installs the simulated clock again.
-6. **Convert and rebuild** as above, from a dump taken now. Earlier output is out of date.
+4. **Restore and migrate.** Restore the dump of step 3 in the work server twice: once as `production`, which
+   is only read, and once as `result`, which is migrated to head:
+
+   ```bash
+   work createdb production
+   work pg_restore -d production --exit-on-error --no-owner < "$PRODUCTION_DUMP"
+   work createdb -T production result
+   to_head result
+   test "$(work psql -d result -XAtc "SELECT version_num FROM alembic_version")" = 0169_source_coverage
+   ```
+
+   When Ory is deployed, restore the dumps of `kratos` and `keto` too, for a private Kratos and Keto
+   that registration can ask.
+5. **Catch up.** Register, import, settle and rebuild in `result`, as
+   [the catch-up](graph-cutover-catch-up.md) says. Rule on every list it gives the operator.
+6. **Prove, then dump.** All nine points of [the proof](graph-cutover-catch-up.md#the-proof) hold, and
+   the command exits 0. Then take the dump that is installed, with the baselines for the next steps:
+
+   ```bash
+   work psql -d result -X -v ON_ERROR_STOP=1 -c ANALYZE
+   work psql -d result -X -v across=none < digest.sql > result.txt
+   for table in claim intention edge; do
+     work psql -d result -XAt -v ON_ERROR_STOP=1 \
+       -c "SELECT '$table', unit, count(*) FROM $table GROUP BY unit ORDER BY unit"
+   done > per-unit.txt
+   work pg_dump -d result -Fc > cutover.dump
+   sha256sum cutover.dump
+   ```
+
 7. **Install.** Record the databases present, so that the one kept aside can be told from an older one:
    `docker exec nora-db-1 psql -U nora -d postgres -XAtc 'SELECT datname FROM pg_database'`. Copy the
    three validated settings files in place, keeping their inodes. Then replace the database. The
@@ -320,7 +276,7 @@ step 8, which takes it again. Record the time and the exit code of each step.
    ```
 
    It must print `RESTORED 0169_source_coverage`. Run `ANALYZE` on `nora`, and compare its
-   `across=none` digest with `rebuilt.txt`. Write the scoped `config-reload.json` request for the
+   `across=none` digest with `result.txt`. Write the scoped `config-reload.json` request for the
    changed files.
 8. **Decide, then deploy.** This is the last point where turning back loses nothing. With the
    operator's word, run `docker start embedder`, wait until it is healthy, release the lock and run

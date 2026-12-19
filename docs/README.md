@@ -132,7 +132,7 @@
 | operations | [operations/external-files-sign-in.md](operations/external-files-sign-in.md) | signing Nora's own provider account in for read-only file access |
 | operations | [operations/github.md](operations/github.md) | how the GitHub repository, its Actions, security features and review bots are run |
 | operations | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) | how the cutover catch-up puts the backfill's graph onto production's current data and proves it |
-| operations | [operations/graph-cutover.md](operations/graph-cutover.md) | the offline cutover that replaces a pre-graph production database with a finished backfill copy |
+| operations | [operations/graph-cutover.md](operations/graph-cutover.md) | the offline cutover that replaces a pre-graph production database with a copy of itself that carries the backfill's graph |
 | operations | [operations/observability.md](operations/observability.md) | how observability is deployed, instrumented, queried and recovered |
 | operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos and Keto surfaces the managed identity backend runs against |
 | operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews, media and portal downloads |
