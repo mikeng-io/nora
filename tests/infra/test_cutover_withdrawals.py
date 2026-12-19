@@ -26,11 +26,15 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.schema import (
+    FETCHED_PAGES,
     MESSAGE_DELETE,
     MESSAGE_EDIT,
     MESSAGES,
     PROFILE_DISPUTE,
     ROW_HISTORY,
+    SOCIAL_ITEM,
+    SOCIAL_ITEM_COUNT,
+    SOCIAL_ITEM_STATE,
 )
 from nora.memory.adapters import cutover_import_io
 from nora.memory.adapters.cutover_import import import_graph
@@ -259,8 +263,9 @@ async def world(cutover_dbs) -> World:
 
 async def _settle(world: World, rulings: Rulings | None = None, **options):
     return await settle_withdrawals(
-        world.source, world.target, rulings=rulings, translations=world.translations,
-        **{"stop": STOP, "horizon_days": HORIZON, "scopes": SCOPES, **options},
+        world.source, world.target, rulings=rulings,
+        **{"stop": STOP, "horizon_days": HORIZON, "scopes": SCOPES,
+           "translations": world.translations, **options},
     )
 
 
@@ -473,3 +478,120 @@ async def test_settling_refuses_a_database_behind_the_schema(world) -> None:
     with pytest.raises(GraphImportError) as refused:
         await _settle(world)
     assert refused.value.code == "source_not_at_head"
+
+
+POST, COUNT, STATE = (f"70000000-0000-0000-0000-00000000000{n}" for n in (1, 2, 3))
+
+
+async def _post(conn: AsyncConnection, *, copy: str = POST) -> tuple[str, str]:
+    """One registered post with its counts. The two sides may have given its row another id."""
+    ids = []
+    for table, key, values in (
+        (SOCIAL_ITEM, copy, {
+            "person": PERSON_A, "account": "generated", "source_kind": "post", "taken_at": YOUNG,
+            "caption": "Generated caption", "seen_at": YOUNG, "origin": "poll",
+        }),
+        (SOCIAL_ITEM_COUNT, COUNT, {"likes": 2, "likes_hidden": False}),
+    ):
+        graph_id = item_graph_id(table.name, (key,), UNIT_A)
+        await _reg(conn, graph_id, UNIT_A, "item", table.name, YOUNG)
+        await conn.execute(sa.insert(table).values(
+            id=key, network="instagram", item_id="post-withdrawn", graph_id=graph_id, **values,
+            **_plane(UNIT_A, "item", "observed", "live", "SqlSocialStreamStore", YOUNG,
+                     exposure="external", identities=[PERSON_A]),
+        ))
+        ids.append(graph_id)
+    return ids[0], ids[1]
+
+
+@pytest.mark.parametrize(("state", "pruned", "paired"), [
+    ("gone", (), False),
+    ("hidden", (SOCIAL_ITEM_STATE,), False),
+    ("gone", (SOCIAL_ITEM_STATE, SOCIAL_ITEM), False),
+    ("gone", (), True),
+    ("place", (), False),
+])
+async def test_a_post_taken_down_by_a_later_state_is_withdrawn(
+    world, state, pruned, paired,
+) -> None:
+    """The post's own row doesn't change, and the finished copy never saw the new state."""
+    async with world.source.begin() as conn:
+        old, _ = await _post(conn)
+    async with world.target.begin() as conn:
+        post, count = await _post(conn, copy="70000000-0000-0000-0000-000000000009" if paired
+                                  else POST)
+        await _claim(conn, "claim:post", cites=[post])
+        await _claim(conn, "claim:count", cites=[count])
+        await conn.execute(sa.insert(SOCIAL_ITEM_STATE).values(
+            id=STATE, network="instagram", item_id="post-withdrawn", source_state=state,
+        ))
+        for table in pruned:
+            await conn.execute(sa.delete(table).where(table.c.item_id == "post-withdrawn"))
+    report = await _settle(world, translations=world.translations | (
+        {(UNIT_A, old)} if paired else set()
+    ))
+    assert ListedItem("lost_row", UNIT_A, old) not in report.listed
+    readable = await _readable_claims(world.target)
+    assert readable == KEPT_CLAIMS | ({"claim:post", "claim:count"} if state == "place" else set())
+
+
+@pytest.mark.parametrize(("expires", "removed", "expired"), [
+    (YOUNG + DAY, None, True),
+    (YOUNG + DAY, YOUNG + 2 * DAY, True),
+    (YOUNG + 3 * DAY, YOUNG + 2 * DAY, False),
+    (STOP + DAY, None, False),
+])
+async def test_a_page_expires_at_its_own_time(world, expires, removed, expired) -> None:
+    url = "https://example.invalid/page"
+    page = item_graph_id("fetched_pages", (ROOM_A, url), UNIT_A)
+    async with world.source.begin() as conn:
+        await _reg(conn, page, UNIT_A, "item", "fetched_pages", YOUNG)
+        await conn.execute(sa.insert(FETCHED_PAGES).values(
+            conversation_id=ROOM_A, url=url, blob_key="generated", fetched_at=YOUNG,
+            expires_at=expires, graph_id=page,
+            **_plane(UNIT_A, "item", "observed", "live", "SqlFetchedPageStore", YOUNG,
+                     exposure="external"),
+        ))
+    async with world.target.begin() as conn:
+        await _reg(conn, page, UNIT_A, "item", "fetched_pages", YOUNG)
+        await _claim(conn, "claim:page", cites=[page])
+        if removed is not None:
+            await conn.execute(sa.insert(FETCHED_PAGES).values(
+                conversation_id=ROOM_A, url=url, blob_key="generated", fetched_at=YOUNG,
+                expires_at=expires,
+            ))
+            await conn.execute(sa.delete(FETCHED_PAGES).where(FETCHED_PAGES.c.url == url))
+            await conn.execute(sa.update(ROW_HISTORY).where(
+                ROW_HISTORY.c.table_name == "fetched_pages", ROW_HISTORY.c.op == "delete",
+            ).values(recorded_at=removed))
+    report = await _settle(world)
+    assert (ListedItem("lost_row", UNIT_A, page) in report.listed) is not expired
+    assert ("claim:page" in await _readable_claims(world.target)) is expired
+
+
+async def test_a_unit_that_holds_only_topics_is_settled(world) -> None:
+    unit = "generated-unit-topics"
+    number = 250
+    for engine in (world.source, world.target):
+        async with engine.begin() as conn:
+            message = await _insert_message(conn, number, unit, "Generated words", number, YOUNG)
+    async with world.target.begin() as conn:
+        for graph_id, kind, table in (
+            ("topic:only", "entity", "entity"), ("edge:only", "edge", "edge"),
+        ):
+            await _reg(conn, graph_id, unit, kind, table, T0)
+        detail = {"reasoning": "told", "confidence": "high"}
+        await conn.execute(sa.insert(ENTITY).values(id="topic:only", name="Generated", **_plane(
+            unit, "entity", "inferred", "admitted", "Admission", T0, **detail,
+        )))
+        await conn.execute(sa.insert(EDGE).values(
+            id="edge:only", type="cites", src_id="topic:only", dst_id=message,
+            **_plane(unit, "edge", "inferred", "live", "Admission", T0, **detail),
+        ))
+        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == number).values(hidden_at=1))
+    report = await _settle(world)
+    assert ListedItem("topic", unit, "topic:only") in report.unruled
+    async with world.target.connect() as conn:
+        assert (await conn.execute(sa.select(ENTITY.c.state, ENTITY.c.name).where(
+            ENTITY.c.id == "topic:only",
+        ))).one() == ("tombstoned", None)

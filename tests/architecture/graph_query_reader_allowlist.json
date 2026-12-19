@@ -7276,9 +7276,9 @@
   {
     "module": "nora.memory.adapters.cutover_evidence",
     "symbol": "_readable",
-    "fingerprint": "8986314403318244ea7c",
+    "fingerprint": "e7f5882fff7f124968c2",
     "count": 1,
-    "owner": "636cf084bb4fd4287bd9",
+    "owner": "7c0e1dc0f79e736efe9d",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
@@ -7305,6 +7305,17 @@
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
     "proof": "Reads the ids of messages someone deleted on their platform, from the history of the deletion records; returns ids only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_evidence",
+    "symbol": "_withdrawn_posts",
+    "fingerprint": "7eaf0d591026c81263e9",
+    "count": 1,
+    "owner": "381d52a6fce7a745ddf2",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads which posts were taken down or hidden, from the history of their state rows; returns network and item ids only."
   },
   {
     "module": "nora.memory.adapters.cutover_import",
@@ -7751,7 +7762,7 @@
     "symbol": "settle_withdrawals",
     "fingerprint": "2181e1e575950ff15156",
     "count": 1,
-    "owner": "5da98958f415e58122c7",
+    "owner": "d66f7c3f21dcff13850a",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
@@ -7762,7 +7773,7 @@
     "symbol": "settle_withdrawals",
     "fingerprint": "d4dfa5ef58bae2a7e0b9",
     "count": 1,
-    "owner": "5da98958f415e58122c7",
+    "owner": "d66f7c3f21dcff13850a",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
@@ -7778,5 +7789,16 @@
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
     "proof": "Reads the ids at both ends of live `about` edges to topics a model named, to judge whether anything readable is left about a topic; returns ids only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_withdrawals",
+    "symbol": "settle_withdrawals",
+    "fingerprint": "a520433b237067cf7ba1",
+    "count": 1,
+    "owner": "d66f7c3f21dcff13850a",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists the units that hold topics, to settle them one by one; returns unit names only."
   }
 ]

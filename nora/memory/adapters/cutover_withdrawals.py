@@ -114,7 +114,7 @@ async def settle_withdrawals(
             listed.update(disputes)
             reached = _disputed_claims(disputes, rulings)
             units = await target.scalars(sa.union(
-                sa.select(CLAIM.c.unit), sa.select(INTENTION.c.unit),
+                sa.select(CLAIM.c.unit), sa.select(INTENTION.c.unit), sa.select(ENTITY.c.unit),
             ).order_by("unit"))
             for unit in list(units):
                 await lock_claim_unit(target, unit)
