@@ -1,0 +1,110 @@
+"""Route declaration for the `system` `health` collection on Nora's API."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from pydantic import BaseModel
+
+from nora.domain.api import (
+    CallerKind,
+    ContractName,
+    Page,
+    Read,
+    ReadOutcome,
+    ReadRequest,
+    Scope,
+    ScopeKind,
+)
+from nora.obs.health import HealthMeasurement, PartState, measure_health
+from nora.web.v1 import CollectionRoute
+
+_INSTALLATION_SCOPE = Scope(kind=ScopeKind.INSTALLATION)
+_HEALTH_SOURCE = "obs.health"
+
+
+class HealthPart(BaseModel):
+    """Sanitized status of one installation part: no account, handle, path or free text."""
+
+    id: str
+    state: PartState
+    last_event_age_seconds: float | None = None
+
+
+def _parts_from_measurement(measurement: HealthMeasurement) -> tuple[HealthPart, ...]:
+    """Project measured installation parts into sorted sanitized HealthPart items."""
+    parts = [
+        HealthPart(
+            id=f"platform.{plat.name}",
+            state=plat.part_state,
+            last_event_age_seconds=plat.last_event_age_seconds,
+        )
+        for plat in measurement.platforms
+    ]
+    parts.append(HealthPart(id="store", state=measurement.store.part_state))
+    parts.append(HealthPart(id="doctrine", state=measurement.doctrine.part_state))
+    parts.sort(key=lambda item: item.id)
+    return tuple(parts)
+
+
+def health_route(
+    *,
+    adapters: Mapping[str, Any],
+    store: Any,
+    doctrine_store: Any,
+    registry: Any = None,
+    clock: Callable[[], float] = time.time,
+) -> CollectionRoute[HealthPart]:
+    """Declare the `system` `health` collection and one-item read route."""
+
+    async def _measure() -> tuple[HealthMeasurement, tuple[HealthPart, ...]]:
+        measurement = await measure_health(
+            adapters=adapters,
+            registry=registry,
+            store=store,
+            doctrine_store=doctrine_store,
+            clock=clock,
+            include_accounts=False,
+        )
+        return measurement, _parts_from_measurement(measurement)
+
+    async def _list_health(_request: ReadRequest) -> Read[Page[HealthPart]]:
+        measurement, parts = await _measure()
+        return Read(
+            outcome=ReadOutcome.OK,
+            payload=Page(items=parts, order="id", next_cursor=None, complete=True),
+            observed_at=measurement.observed_at,
+            source=_HEALTH_SOURCE,
+            scope=_INSTALLATION_SCOPE,
+        )
+
+    async def _get_health(request: ReadRequest) -> Read[HealthPart]:
+        measurement, parts = await _measure()
+        matched = next((part for part in parts if part.id == request.item_id), None)
+        if matched is None:
+            return Read(
+                outcome=ReadOutcome.NOTHING_FOUND,
+                payload=None,
+                observed_at=measurement.observed_at,
+                source=_HEALTH_SOURCE,
+                scope=_INSTALLATION_SCOPE,
+            )
+        return Read(
+            outcome=ReadOutcome.OK,
+            payload=matched,
+            observed_at=measurement.observed_at,
+            source=_HEALTH_SOURCE,
+            scope=_INSTALLATION_SCOPE,
+        )
+
+    return CollectionRoute(
+        contract=ContractName.SYSTEM,
+        collection="health",
+        stable_name="health",
+        item_type=HealthPart,
+        callers=frozenset({CallerKind.OPERATOR}),
+        list_handler=_list_health,
+        item_handler=_get_health,
+    )

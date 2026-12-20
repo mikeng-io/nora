@@ -19,6 +19,7 @@ from aiohttp.web import AppRunner
 from . import config
 from .agent.telemetry import setup_agent_tracing
 from .app import adoption, cli, lifecycle, runtime
+from .app.api import open_private_door
 from .app.composition import Dependencies, build_dependencies
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
@@ -110,6 +111,7 @@ class App:
         # loop, and no maintenance worker that writes on its own clock.
         self.driven = driven
         self._health_runner: AppRunner | None = None
+        self._api_runner: AppRunner | None = None
 
     # Convenience accessors: tests and the health app read these directly
     # rather than reaching into `deps`.
@@ -205,6 +207,7 @@ class App:
         if deps.bridge_runtime is not None:
             register_bridge_routes(health_app, runtime=deps.bridge_runtime)
         self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
+        self._api_runner = await open_private_door(deps)
 
         self._start_clocks()
         # The deploy and every doctrine and Dreamer load, for `nora snapshot
@@ -363,7 +366,9 @@ class App:
         await recorder.watch()
 
     async def shutdown(self) -> None:
-        await lifecycle.close_dependencies(self.deps, health_runner=self._health_runner)
+        await lifecycle.close_dependencies(
+            self.deps, health_runner=self._health_runner, api_runner=self._api_runner,
+        )
 
 
 async def _listen_when_live(registry: Any, adapter: Any, kwargs: dict[str, Any]) -> None:
