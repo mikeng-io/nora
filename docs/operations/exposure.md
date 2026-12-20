@@ -19,6 +19,7 @@ The ports, networks and entry points behind the trust boundaries in the
 - **Web content Nora reads:** search results, fetched pages, browsed pages, Google Drive files, MCP server responses: indirect prompt-injection input into tool-using turns.
 - **Private Docker network `nora` (co-networked containers):** `/app/v1/*` reads on `nora:9100` have **no caller authentication** (they trust the portal proxy, `nora/web/otp.py` docstring); OTP routes and voice routes require bearer tokens; bridges require `NORA_BRIDGE_TOKEN`; signal-cli JSON-RPC has no auth (relies on unpublished network).
 - **Host loopback (published by `docker-compose.yml`):** :9100 health/metrics/app API, :3400 portal, :5435 Postgres, :9101/:9103 presence/analytics, :8092 embedder. The observability backend's listeners are installation-specific and outside this repo ([observability](observability.md#accepted-direction-self-hosted-signoz)).
+- **Container loopback (`nora` only, unpublished):** `127.0.0.1:9110` serves Nora's private API door (`/v1/*` and `/v1/contract`), opened only when `NORA_OPERATOR_TOKEN` is set and authenticated on every path with that bearer; unreachable from the host and from other containers.
 - **Operator:** the four settings files ([configuration](configuration.md)), doctrine bind mounts, `.env`.
 
 

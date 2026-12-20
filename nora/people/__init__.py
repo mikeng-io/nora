@@ -1,4 +1,13 @@
 from nora.people import wire as wire
+from nora.people.adapters.operator_auth import (
+    OPERATOR_TOKEN_ENV as OPERATOR_TOKEN_ENV,
+)
+from nora.people.adapters.operator_auth import (
+    identify_operator as identify_operator,
+)
+from nora.people.adapters.operator_auth import (
+    operator_token as operator_token,
+)
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.holder_link import (
     HolderLinkService as HolderLinkService,

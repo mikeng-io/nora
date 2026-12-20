@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from nora.domain.api import CONTRACT_NAMES, READ_OUTCOMES
 from nora.domain.assess import DQ_CHECKS
 from nora.domain.config_reload import RELOAD_OUTCOMES
 from nora.domain.cues import CUES
@@ -1139,6 +1140,15 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "the read failed, and every gauge above is then ABSENT rather than "
         "a fabricated zero.",
         ("platform", "result"),
+    ),
+    _CounterSpec(
+        "nora_api_reads_total",
+        "API reads by declared contract ("
+        + "/".join(CONTRACT_NAMES)
+        + "), declared collection and outcome ("
+        + "/".join(READ_OUTCOMES)
+        + ").",
+        ("contract", "collection", "outcome"),
     ),
 )
 
