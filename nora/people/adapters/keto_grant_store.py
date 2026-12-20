@@ -209,11 +209,12 @@ class KetoGrantStore(GrantStore):
             inserts=sorted(to_insert, key=_tuple_sort_key),
             deletes=sorted(to_delete, key=_tuple_sort_key),
         )
+        # From here the store may have changed, so a failure is owed a retry, never «nothing done».
         if applied.status is not OutcomeStatus.COMPLETE:
-            return applied
+            return incomplete(applied.detail)
         after = await self._client.all_tuples()
         if isinstance(after, CheckResult):
-            return unavailable(after.detail)
+            return incomplete(after.detail)
         if after != desired:
             return incomplete("readback-mismatch")
         return complete()

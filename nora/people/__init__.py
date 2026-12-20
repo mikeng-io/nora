@@ -1,5 +1,4 @@
 from nora.people import wire as wire
-from nora.people.adapters.keto_grant_store import KetoGrantStore as KetoGrantStore
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.holder_link import (
     HolderLinkService as HolderLinkService,

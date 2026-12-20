@@ -371,10 +371,13 @@ async def test_batch_item_error_missing_extra_malformed_and_readback_mismatch() 
             if kind == "redirect":
                 return web.Response(status=302, headers={"Location": "http://127.0.0.1/elsewhere"})
         if request.path == "/relation-tuples" and request.method == "GET":
+            if mode["kind"] == "readback_fails" and mode["patched"]:
+                return web.Response(status=503)
             # Always returns empty so read-back after PATCH disagrees with desired state.
             return web.json_response({"relation_tuples": [], "next_page_token": ""})
         if request.path == "/admin/relation-tuples" and request.method == "PATCH":
-            return web.Response(status=204)
+            mode["patched"] = "yes"
+            return web.Response(status=503 if mode["kind"] == "patch_fails" else 204)
         return web.Response(status=500)
 
     pair = [ask(ID_A, Action.MANAGE_GRANTS, R), ask(ID_B, Action.MANAGE_GRANTS, R)]
@@ -404,6 +407,12 @@ async def test_batch_item_error_missing_extra_malformed_and_readback_mismatch() 
         # Read-back disagrees after a 204 PATCH -> incomplete.
         outcome = await store.rebuild(TREE, (allow(ID_A, Action.SPEAK, R),))
         assert outcome.status is OutcomeStatus.INCOMPLETE
+
+        # Once the write was sent, a failure is never reported as nothing done.
+        for fault in ("patch_fails", "readback_fails"):
+            mode.update(kind=fault, patched="")
+            outcome = await store.rebuild(TREE, (allow(ID_A, Action.SPEAK, R),))
+            assert outcome.status is OutcomeStatus.INCOMPLETE, fault
 
 
 @pytest.mark.parametrize("kind", ["fake", "keto"])
