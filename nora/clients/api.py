@@ -36,7 +36,10 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 def _validated_origin(base_url: str) -> tuple[str, str] | None:
     """Return `(scheme, netloc)` for a valid http/https address, else None."""
-    parsed = urllib.parse.urlsplit(base_url)
+    try:
+        parsed = urllib.parse.urlsplit(base_url)
+    except ValueError:
+        return None
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return None
     if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:

@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence
-from pathlib import Path
+from collections.abc import Sequence
 from typing import Any
 
 from aiohttp import web
@@ -14,7 +13,7 @@ from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
-from nora.people import OPERATOR_TOKEN_ENV, identify_operator, operator_token
+from nora.people import OPERATOR_TOKEN_ENV, identify_operator
 from nora.web.v1 import CollectionRoute, build_door
 
 log = logging.getLogger("nora.app.api")
@@ -28,17 +27,12 @@ def build_private_door(
     *,
     routes: Sequence[CollectionRoute[Any]],
     metrics: Metrics,
-    secret_path: Path = Path("secret.toml"),
-    environ: Mapping[str, str] | None = None,
+    token: str,
 ) -> web.Application:
     """Build the instrumented private door over the routes it is given."""
 
     def _identify(authorization: str | None) -> Caller | None:
-        return identify_operator(
-            authorization,
-            secret_path=secret_path,
-            environ=environ,
-        )
+        return identify_operator(authorization, token=token)
 
     def _record(contract: str, collection: str, outcome: str) -> None:
         metrics.inc(
@@ -73,22 +67,24 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
 async def open_private_door(
     deps: Any,
     *,
-    host: str = PRIVATE_API_HOST,
+    token: str,
     port: int = PRIVATE_API_PORT,
-    secret_path: Path = Path("secret.toml"),
-    environ: Mapping[str, str] | None = None,
 ) -> web.AppRunner | None:
-    """Open the loopback private API door when the operator token is set, else stay closed."""
-    if not operator_token(secret_path, environ):
+    """Open the private door when there is an operator token. A port it cannot have leaves the
+    door closed and Nora running: nobody's conversation depends on it."""
+    if not token:
         log.info("private api door not opened: %s is unset", OPERATOR_TOKEN_ENV)
         return None
     app = build_private_door(
         routes=private_routes(deps),
         metrics=deps.metrics,
-        secret_path=secret_path,
-        environ=environ,
+        token=token,
     )
-    runner = await serve(app, port, host=host)
+    try:
+        runner = await serve(app, port, host=PRIVATE_API_HOST)
+    except OSError as exc:
+        log.error("private api door not opened on port %s: %s", port, exc.strerror)
+        return None
     bound_port = runner.addresses[0][1] if runner.addresses else port
-    log.info("private api door listening on %s:%s", host, bound_port)
+    log.info("private api door listening on %s:%s", PRIVATE_API_HOST, bound_port)
     return runner

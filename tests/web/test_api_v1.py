@@ -22,6 +22,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import BaseModel
 
+import nora.__main__ as main_module
 from nora.__main__ import build_parser
 from nora.app import cli, lifecycle
 from nora.app.api import build_private_door, open_private_door, private_routes
@@ -33,6 +34,7 @@ from nora.clients import (
     EXIT_WRONG_USE,
     run_get,
 )
+from nora.config import load
 from nora.domain.api import (
     Caller,
     CallerKind,
@@ -185,7 +187,6 @@ def _sample_door(
         },
     )
     metrics = Metrics()
-    env = {OPERATOR_TOKEN_ENV: OP_TOKEN, "NORA_BRIDGE_TOKEN": BRIDGE_TOKEN}
     app = build_private_door(
         routes=(*private_routes(SimpleNamespace(
             registry=registry,
@@ -193,8 +194,7 @@ def _sample_door(
             doctrine_store=_FixedDoctrineStore("c" * 64),
         )), *extra_routes),
         metrics=metrics,
-        secret_path=tmp_path / "secret.toml",
-        environ=env,
+        token=OP_TOKEN,
     )
     return app, metrics
 
@@ -311,6 +311,13 @@ async def test_client_discovers_custom_collection_and_maps_exit_codes(tmp_path: 
         assert rc_miss == EXIT_NOTHING_FOUND
         assert out_miss.getvalue() == ""
 
+        rc_bad_address = await asyncio.to_thread(
+            run_get,
+            base_url="http://[::1", token=OP_TOKEN, collection="gadgets",
+            stdout=io.StringIO(), stderr=io.StringIO(),
+        )
+        assert rc_bad_address == EXIT_WRONG_USE
+
         rc_unknown = await asyncio.to_thread(
             run_get,
             base_url=base_url, token=OP_TOKEN, collection="unknown-col",
@@ -426,9 +433,10 @@ async def test_auth_middleware_enforces_401_and_503_on_every_path(
         trace_id=lambda: None,
     )
     broken_client = await aiohttp_client(broken_app)
-    resp_503 = await broken_client.get(path, headers=OP_HEADERS)
-    assert resp_503.status == 503
-    assert await resp_503.json() == {"error": "unavailable"}
+    for asked in (path, "/v1/documents/widgets", "/v1/documents/widgets/w-1"):
+        resp_503 = await broken_client.get(asked, headers=OP_HEADERS)
+        assert resp_503.status == 503
+        assert await resp_503.json() == {"error": "unavailable"}
 
 
 async def test_route_excluding_operator_is_indistinguishable_from_unknown_path(
@@ -616,6 +624,12 @@ async def test_contract_document_matches_router_both_ways_and_every_path_answers
     schemas = doc["components"]["schemas"]
     assert set(schemas["ReadOutcome"]["enum"]) == {"ok", "nothing_found", "unavailable"}
 
+    # The answers given before any read runs are described on every path.
+    assert all(
+        {"401", "503"} <= set(method["responses"])
+        for methods in doc["paths"].values() for method in methods.values()
+    )
+
     # Request every documented path, including one item and a missing item.
     for path in doc["paths"]:
         concrete = path.replace("{id}", "store")
@@ -657,13 +671,11 @@ async def test_private_door_binds_loopback_closes_on_shutdown_and_sets_trace_id(
         background=None,
         subagent_backend=None,
     )
-    env = {OPERATOR_TOKEN_ENV: OP_TOKEN}
-    secret_path = tmp_path / "secret.toml"
 
     # Without a recording TracerProvider, `trace` is null.
     noop_provider = trace.NoOpTracerProvider()
     monkeypatch.setattr(trace, "_TRACER_PROVIDER", noop_provider)
-    runner = await open_private_door(deps, port=0, secret_path=secret_path, environ=env)
+    runner = await open_private_door(deps, port=0, token=OP_TOKEN)
     assert runner is not None
     host, port = runner.addresses[0][0], runner.addresses[0][1]
     assert host == "127.0.0.1"
@@ -690,7 +702,7 @@ async def test_private_door_binds_loopback_closes_on_shutdown_and_sets_trace_id(
     provider.add_span_processor(SimpleSpanProcessor(exporter))
     monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
     traced_runner = await open_private_door(
-        deps, port=0, secret_path=secret_path, environ=env,
+        deps, port=0, token=OP_TOKEN,
     )
     assert traced_runner is not None
     try:
@@ -725,7 +737,49 @@ async def test_nora_starts_without_operator_token_and_opens_no_door(
     )
     with caplog.at_level(logging.INFO, logger="nora.app.api"):
         runner = await open_private_door(
-            deps, port=0, secret_path=tmp_path / "secret.toml", environ={},
+            deps, port=0, token="",
         )
     assert runner is None
     assert OPERATOR_TOKEN_ENV in caplog.text
+
+
+async def test_a_taken_port_leaves_the_door_closed_and_nora_running(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    deps = SimpleNamespace(
+        registry=AdapterRegistry(adapters={}, identities={}),
+        audit=FakeRecordStore(),
+        doctrine_store=_FixedDoctrineStore(),
+        metrics=Metrics(),
+    )
+    holder = await open_private_door(deps, port=0, token=OP_TOKEN)
+    assert holder is not None
+    try:
+        with caplog.at_level(logging.ERROR, logger="nora.app.api"):
+            taken = holder.addresses[0][1]
+            assert await open_private_door(deps, port=taken, token=OP_TOKEN) is None
+        assert "not opened" in caplog.text
+    finally:
+        await holder.cleanup()
+
+
+def test_the_door_uses_the_credential_beside_the_config_it_was_started_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, example_config_path: Path,
+) -> None:
+    monkeypatch.delenv(OPERATOR_TOKEN_ENV, raising=False)
+    (tmp_path / "config.toml").write_text(example_config_path.read_text("utf-8"), "utf-8")
+    (tmp_path / "secret.toml").write_text(
+        f'[credentials]\n{OPERATOR_TOKEN_ENV} = "{OP_TOKEN}"\n', "utf-8")
+    opened: list[str] = []
+
+    async def _open(_deps: Any, *, token: str) -> None:
+        opened.append(token)
+
+    async def _serve(_app: Any, _port: int) -> None:
+        return None
+
+    monkeypatch.setattr(main_module, "open_private_door", _open)
+    monkeypatch.setattr(main_module, "serve", _serve)
+    cfg = load(tmp_path / "config.toml", require_secrets=False)
+    asyncio.run(main_module.App(cfg=cfg, deps=SimpleNamespace())._serve_http(object()))  # type: ignore[arg-type]
+    assert opened == [OP_TOKEN]

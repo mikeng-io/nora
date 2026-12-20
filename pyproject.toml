@@ -289,8 +289,8 @@ type = "forbidden"
 # PR 648, 2026-10-01). Every other top-level name is forbidden here instead.
 source_modules = ["nora.documents.check"]
 forbidden_modules = [
-    "nora.access", "nora.agent", "nora.analytics", "nora.app", "nora.config",
-    "nora.config_google_cloud", "nora.config_identity", "nora.config_social_actions",
+    "nora.access", "nora.agent", "nora.analytics", "nora.app", "nora.clients",
+    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_social_actions",
     "nora.config_wake",
     "nora.doctrine", "nora.domain", "nora.prompts", "nora.engagement", "nora.infra",
     "nora.ingest", "nora.instructions", "nora.language", "nora.obs", "nora.persons",
@@ -485,46 +485,14 @@ allowed_importers = ["nora.voice"]
 name = "nora.web.v1 imports only nora.domain from Nora"
 type = "forbidden"
 source_modules = ["nora.web.v1"]
-forbidden_modules = [
-    "nora._file_access", "nora._policy_listings", "nora.__main__",
-    "nora.access", "nora.agenda", "nora.agent", "nora.analytics", "nora.app",
-    "nora.clients", "nora.computer", "nora.config", "nora.config_google_cloud",
-    "nora.config_identity", "nora.config_reload", "nora.config_social_actions",
-    "nora.config_wake", "nora.conversation", "nora.doctrine", "nora.documents",
-    "nora.engagement", "nora.infra", "nora.ingest", "nora.instructions",
-    "nora.language", "nora.location", "nora.media", "nora.memory", "nora.obs",
-    "nora.people", "nora.persons", "nora.persons_file", "nora.platform",
-    "nora.policy", "nora.presence", "nora.prompts", "nora.secret", "nora.skills",
-    "nora.social", "nora.subagent", "nora.subagents", "nora.subject", "nora.tag",
-    "nora.testing", "nora.voice",
-    "nora.web.api", "nora.web.artifacts", "nora.web.bridge", "nora.web.data_context",
-    "nora.web.doctrine", "nora.web.document_history", "nora.web.documents",
-    "nora.web.holder_links", "nora.web.holder_profile", "nora.web.managed_scope",
-    "nora.web.managed_viewer", "nora.web.management_api", "nora.web.management_auth",
-    "nora.web.management_request", "nora.web.management_roster_request",
-    "nora.web.management_sessions", "nora.web.memory", "nora.web.otp",
-    "nora.web.persons", "nora.web.presence", "nora.web.skills", "nora.web.status",
-    "nora.web.tools", "nora.web.voice",
-]
+forbidden_modules = ["nora.*", "nora.web.*"]
+ignore_imports = ["nora.web.v1.* -> nora.domain.*"]
 
 [[tool.importlinter.contracts]]
 name = "nora.clients imports nothing of Nora nor aiohttp, pydantic or sqlalchemy"
 type = "forbidden"
 source_modules = ["nora.clients"]
-forbidden_modules = [
-    "nora._file_access", "nora._policy_listings", "nora.__main__",
-    "nora.access", "nora.agenda", "nora.agent", "nora.analytics", "nora.app",
-    "nora.computer", "nora.config", "nora.config_google_cloud",
-    "nora.config_identity", "nora.config_reload", "nora.config_social_actions",
-    "nora.config_wake", "nora.conversation", "nora.doctrine", "nora.documents",
-    "nora.domain", "nora.engagement", "nora.infra", "nora.ingest", "nora.instructions",
-    "nora.language", "nora.location", "nora.media", "nora.memory", "nora.obs",
-    "nora.people", "nora.persons", "nora.persons_file", "nora.platform",
-    "nora.policy", "nora.presence", "nora.prompts", "nora.secret", "nora.skills",
-    "nora.social", "nora.subagent", "nora.subagents", "nora.subject", "nora.tag",
-    "nora.testing", "nora.voice", "nora.web",
-    "aiohttp", "pydantic", "sqlalchemy",
-]
+forbidden_modules = ["nora.*", "aiohttp", "pydantic", "sqlalchemy"]
 
 [dependency-groups]
 dev = [

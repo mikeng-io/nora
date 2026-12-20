@@ -127,42 +127,27 @@ def test_read_request_requires_caller_and_page_requires_order() -> None:
         Page(items=(), order="  ")
 
 
-def test_operator_credential_rejects_unset_wrong_and_bridge_token(tmp_path: Path) -> None:
-    secret_file = tmp_path / "secret.toml"
-    env_unset: dict[str, str] = {"NORA_BRIDGE_TOKEN": "bridge-secret-val"}
-    assert operator_token(secret_file, env_unset) == ""
-    assert identify_operator(None, secret_path=secret_file, environ=env_unset) is None
-    assert (
-        identify_operator(
-            "Bearer bridge-secret-val", secret_path=secret_file, environ=env_unset,
-        )
-        is None
-    )
-
-    env_set = {
-        "NORA_BRIDGE_TOKEN": "bridge-secret-val",
-        OPERATOR_TOKEN_ENV: "operator-secret-val",
-    }
-    assert (
-        identify_operator(
-            "Bearer bridge-secret-val", secret_path=secret_file, environ=env_set,
-        )
-        is None
-    )
-    assert (
-        identify_operator("Bearer wrong", secret_path=secret_file, environ=env_set) is None
-    )
-    caller = identify_operator(
-        "Bearer operator-secret-val", secret_path=secret_file, environ=env_set,
-    )
-    assert caller == Caller(kind=CallerKind.OPERATOR)
+def test_operator_credential_rejects_unset_wrong_and_bridge_token() -> None:
+    secret = "operator-secret-val"  # noqa: S105
+    assert identify_operator("Bearer ", token="") is None
+    for wrong in (None, "", "Bearer bridge-secret-val", "Bearer wrong", "operator-secret-val"):
+        assert identify_operator(wrong, token=secret) is None
+    assert identify_operator(f"Bearer {secret}", token=secret) == Caller(
+        kind=CallerKind.OPERATOR)
 
 
-def test_operator_credential_raises_on_unreadable_secret_file(tmp_path: Path) -> None:
-    bad_secret = tmp_path / "secret.toml"
-    bad_secret.write_text("not valid toml = [", encoding="utf-8")
+def test_operator_token_reads_its_own_name_and_raises_on_an_unreadable_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(OPERATOR_TOKEN_ENV, raising=False)
+    secrets = tmp_path / "secret.toml"
+    secrets.write_text('[credentials]\nNORA_BRIDGE_TOKEN = "bridge"\n', encoding="utf-8")
+    assert operator_token(secrets) == ""
+    secrets.write_text(f'[credentials]\n{OPERATOR_TOKEN_ENV} = "operator"\n', encoding="utf-8")
+    assert operator_token(secrets) == "operator"
+    secrets.write_text("not valid toml = [", encoding="utf-8")
     with pytest.raises(SecretError):
-        identify_operator("Bearer any", secret_path=bad_secret, environ={})
+        operator_token(secrets)
 
 
 def test_operator_token_redacted_and_migrated(example_config_path: Path, tmp_path: Path) -> None:

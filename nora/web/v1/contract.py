@@ -31,6 +31,17 @@ def _register_envelope_schema(
     return {"$ref": f"#/components/schemas/{name}"}
 
 
+_UNIDENTIFIED: dict[str, Any] = {
+    "type": "object",
+    "properties": {"error": {"type": "string"}},
+    "required": ["error"],
+}
+_UNAUTHORIZED: dict[str, Any] = {
+    "description": "No known caller.",
+    "content": {"application/json": {"schema": _UNIDENTIFIED}},
+}
+
+
 def _read_responses(schema_ref: dict[str, str]) -> dict[str, Any]:
     """Build the standard 200, 503 and 401 response entries for a read operation."""
     content = {"application/json": {"schema": schema_ref}}
@@ -40,10 +51,12 @@ def _read_responses(schema_ref: dict[str, str]) -> dict[str, Any]:
             "content": content,
         },
         "503": {
-            "description": "Read unavailable (outcome is unavailable).",
-            "content": content,
+            "description": "Unavailable: the read, or the check of who is calling.",
+            "content": {
+                "application/json": {"schema": {"anyOf": [schema_ref, _UNIDENTIFIED]}},
+            },
         },
-        "401": {"description": "Unauthorized."},
+        "401": _UNAUTHORIZED,
     }
 
 
@@ -60,7 +73,11 @@ def build_contract_document(routes: Sequence[CollectionRoute[Any]]) -> dict[str,
                         "description": "OpenAPI 3.1 contract document.",
                         "content": {"application/json": {"schema": {"type": "object"}}},
                     },
-                    "401": {"description": "Unauthorized."},
+                    "401": _UNAUTHORIZED,
+                    "503": {
+                        "description": "The check of who is calling could not be made.",
+                        "content": {"application/json": {"schema": _UNIDENTIFIED}},
+                    },
                 },
             },
         },

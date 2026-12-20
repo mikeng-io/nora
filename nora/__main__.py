@@ -29,6 +29,7 @@ from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
 from .obs.tracing import build_sampler
+from .people import OPERATOR_TOKEN_ENV
 from .skills.loader import skill_variants_for
 from .web.api import register_web_routes
 from .web.bridge import register_bridge_routes
@@ -316,7 +317,8 @@ class App:
     async def _serve_http(self, health_app: Any) -> None:
         """Start the health listener and, when configured, the loopback private API door."""
         self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
-        self._api_runner = await open_private_door(self.deps)
+        self._api_runner = await open_private_door(
+            self.deps, token=self.cfg.credentials.get(OPERATOR_TOKEN_ENV, ""))
 
     def _start_clocks(self) -> None:
         deps = self.deps
