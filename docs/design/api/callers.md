@@ -2,9 +2,10 @@
 class: design
 subject: "the callers of Nora's API: how each proves who it is, the two doors, and the portal client, command line and MCP server derived from the contract document"
 owns:
-  - API caller: "the authenticated party behind a request: a signed-in person, one of Nora's own services, or the operator at the host"
-  - API doors: "the public door, which serves people only, and the private door, which serves Nora's own network"
+  - API caller: "the authenticated party behind a request: a signed-in person, an MCP client a person allowed, one of Nora's own services, or the operator at the host"
+  - API doors: "the public door, which serves people and the MCP clients they allowed, and the private door, which serves Nora's own network"
   - command line: "the `nora` command: a caller of Nora's API whose commands come from the contract document, with a few for when she is not running"
+  - MCP grant: "a person's permission for one outside client to call Nora's API for them, naming the operation kinds allowed, with a credential of its own"
   - MCP server: "an entry point that offers parts of Nora's API to an outside model as tools, on behalf of one person"
 area: web
 links:
@@ -23,8 +24,9 @@ headers may name another.
 | caller | proves itself by | acts as |
 |---|---|---|
 | **a person** | a live [session](../web/sign-in.md), from a browser or from the command line | themselves, with what [access](../identity/access.md) allows them now |
-| **a service** | the credential its deployment gave it | itself, within the sources and contracts it is registered for |
-| **the operator at the host** | the operator credential, on the private door | the installation |
+| **an MCP client** | the credential of its [grant](#mcp), never the person's session | the person who gave the grant, within what they are allowed now, the kinds the grant names and the limits on [what leaves](#mcp) |
+| **a service** | its own credential, shared with no other service | itself, within the sources and contracts it is registered for |
+| **the operator at the host** | the operator credential, on the private door | the installation: [management](../identity/access.md#scoped-authority) at installation level, and `operations` |
 
 An unknown caller is told only that it is not signed in. A check that cannot be made is
 unavailable, never a refusal and never a pass.
@@ -33,10 +35,12 @@ unavailable, never a refusal and never a pass.
 
 Both doors serve the same routes from the same code. They differ in who is let through.
 
-- **The public door** faces the internet. It accepts a person's session and nothing
-  else, and serves only the contracts [people may call](contracts.md). A service or
-  operator credential is refused there, so one that leaks is useless from outside.
-- **The private door** is on Nora's own network. Her services and the operator use it.
+- **The public door** faces the internet. It accepts a person's session or an MCP
+  grant and nothing else, and serves only the contracts [each may call](contracts.md).
+  A service or operator credential is refused there, so one that leaks is useless from
+  outside.
+- **The private door** is on Nora's own network. Her services and the operator use it,
+  and every call on it is authenticated: being on the network proves nothing.
 - An operation that changes a running process is served on the private door only.
 
 The browser is bound more tightly than other clients, because it sends its session by
@@ -77,13 +81,18 @@ addition to a contract is a command without a change to the command line.
 The MCP server offers reads, and the operations a person allowed it, as tools generated
 from the contract document. It adds no route and no rule.
 
-- It acts for the one person who connected it, never for the installation, and never
-  with more than that person may do.
+- A person connects it by giving it an **MCP grant**, with fresh proof. The grant is
+  bound to that person and that client, is listed with their devices, and ends when they
+  end it or are suspended. It is never the person's session and cannot become one.
+- It acts for that person only, never for the installation, and never with more than
+  they may do at that moment.
 - **What it returns leaves Nora**, to a model someone else runs. So it is
-  [egress](../cognition/boundaries.md#egress): it receives no internal row, nothing
-  from a direct room, and no coordinate, whatever the person themselves could see.
-- It offers no operation until its person allows that kind, and none that needs fresh
-  proof.
+  [egress](../cognition/boundaries.md#egress): it receives no internal or location row,
+  nothing from a direct room, and no coordinate, whatever the person themselves could see.
+- It may submit an operation only of a kind the grant names, and never one that needs
+  fresh proof.
+- Nora applies these limits to every answer and change notice, by the credential that
+  asked. The MCP server is not trusted to have done it.
 
 ## Why this shape
 

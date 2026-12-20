@@ -20,10 +20,10 @@
 | aggregate | a computed row derived over items, such as a computed episode, rollup, count, baseline, verdict or track record, recomputed and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | ambient | an unaddressed message in a room with the ambient grant, recorded as an item for reflection without opening an engagement pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | anchor | the real platform, room and instant whose restored production state grounds a case |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
-| API caller | the authenticated party behind a request: a signed-in person, one of Nora's own services, or the operator at the host |  | [design/api/callers.md](design/api/callers.md) |
+| API caller | the authenticated party behind a request: a signed-in person, an MCP client a person allowed, one of Nora's own services, or the operator at the host |  | [design/api/callers.md](design/api/callers.md) |
 | API contracts |  |  | [design/api/contracts.md](design/api/contracts.md) |
 | API conventions |  |  | [design/api/conventions.md](design/api/conventions.md) |
-| API doors | the public door, which serves people only, and the private door, which serves Nora's own network |  | [design/api/callers.md](design/api/callers.md) |
+| API doors | the public door, which serves people and the MCP clients they allowed, and the private door, which serves Nora's own network |  | [design/api/callers.md](design/api/callers.md) |
 | API operation | a typed request to change something, with an identity that makes sending it twice harmless and a record that can be read back |  | [design/api/conventions.md](design/api/conventions.md) |
 | approval | the operator's host-local authorization of a run plan or judge lock, held outside every agent worktree |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | asked about | the thread, person, place, document or row a portal message was opened from, carried with the message as a reference and never as text |  | [design/web/chat.md](design/web/chat.md) |
@@ -172,6 +172,7 @@
 | management operation |  |  | [design/identity/access.md](design/identity/access.md) |
 | many accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | map time | the one moment the whole map shows: now, a minute of a past day, or a day ahead |  | [design/web/map.md](design/web/map.md) |
+| MCP grant | a person's permission for one outside client to call Nora's API for them, naming the operation kinds allowed, with a credential of its own |  | [design/api/callers.md](design/api/callers.md) |
 | MCP server | an entry point that offers parts of Nora's API to an outside model as tools, on behalf of one person |  | [design/api/callers.md](design/api/callers.md) |
 | mechanics check | a deterministic check of a loop's plumbing that replays a recorded run's model outputs and calls no live model |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | media for her, not an inventory | shared media is not retold to the person who shared it |  | [design/media/presentation.md](design/media/presentation.md) |

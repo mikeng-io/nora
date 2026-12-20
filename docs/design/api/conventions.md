@@ -26,6 +26,7 @@ cannot is a fault in the route, never an exception to the rule.
 | `POST /v1/{contract}/operations` | every change |
 | `GET /v1/{contract}/operations/{id}` | what became of a change |
 | `PUT`, `GET /v1/{contract}/blobs/{key}` | the bytes of a file, under an opaque key and their hash |
+| an operation, then its stream | live sound; its frames are not answers |
 | `GET /v1/changes` | [live changes](#live-changes) |
 | `GET /v1/contract` | the contract document |
 
@@ -101,8 +102,14 @@ held.
 - The connection runs one way. What a caller does is an ordinary request.
 - A notice is not a delivery. One that is lost is covered by the next read: a caller
   that reconnects reads again, and one that cannot hold a connection asks at intervals.
-- A notice about a row the caller may not see is not sent, so its timing reveals
+- A change to something the caller may not see sends no notice, so its timing reveals
   nothing.
+- **Losing access is itself a change.** When something a caller could see stops being
+  visible to them, because someone stopped sharing, a roster changed or access ended, the
+  caller is sent a notice that access to that collection changed. It hides what it shows
+  from that collection at once and shows again only what the next read returns. What
+  happens there afterwards is silent.
+- A connection whose own session or grant ends is closed.
 
 ## Versions
 

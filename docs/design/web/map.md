@@ -49,7 +49,8 @@ Everyone's routes are never drawn together.
 - A past day is read through the audience [recorded for that time](../presence/README.md#using-presence)
   as well as the one now. Where no audience was recorded, the day is unavailable.
 - Someone not sharing is listed as not sharing, without a last position. Someone
-  who stops sharing leaves the open map at once, with their route.
+  who stops sharing leaves the open map at once, with their route: losing access is
+  [itself a change](../api/conventions.md#live-changes), and it clears before the next read.
 - Being together is shown only among people the viewer may see. That someone else was
   there is not said.
 - A coordinate reaches only a signed-in viewer's own client, through the

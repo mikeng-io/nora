@@ -27,8 +27,8 @@ vulnerability reporting is in the repository's security policy.
 
 | part | boundary |
 |---|---|
-| **portal** | the internet reaches the public door of Nora's API and the sign-in steps it exposes; that door accepts only a person's session, established on every request, and serves only what people may call ([callers](../api/callers.md#two-doors-one-api)) |
-| **messaging ingress** | any member of a room Nora is in, and any DM sender, reaches her: roster or not. Admission decides whether a turn runs, and recording is wider than answering. Bridges prove themselves to her with a shared secret ([platform](../platform/README.md), [identity](../identity/README.md)) |
+| **portal** | the internet reaches the public door of Nora's API and the sign-in steps it exposes; that door accepts only a person's session or an MCP grant they gave, checked on every request, and serves only what each may call ([callers](../api/callers.md#two-doors-one-api)) |
+| **messaging ingress** | any member of a room Nora is in, and any DM sender, reaches her: roster or not. Admission decides whether a turn runs, and recording is wider than answering. Each bridge proves itself to her with a credential of its own ([platform](../platform/README.md), [identity](../identity/README.md)) |
 | **agent runtime** | untrusted message and web text reaches a model that makes tool calls with side effects; what may leave is bounded by [boundaries](../cognition/boundaries.md) |
 | **computer sandbox** | Nora reaches a sandbox host with a token; the sandbox's own egress to private ranges is denied and credentials reach it only through a fill broker ([computer](../computer/README.md)) |
 | **data stores** | the record, the graph, held media and the embedder are reachable only from the host and the private network |
@@ -68,8 +68,9 @@ The operator rules all five in scope, none out.
   results, fetched or browsed pages, files and tool servers, including into a
   [card](../web/cards.md) that asks for a careless tap; reaching private
   ranges from the sandbox or a server-side fetch.
-- **A5, a compromised co-networked container or bridge:** reaching the internal
-  API, which has no caller authentication, the chat transport's unauthenticated
+- **A5, a compromised co-networked container or bridge:** using its own
+  credential on the private door of Nora's API, within that service's scope
+  ([callers](../api/callers.md)), the chat transport's unauthenticated
   control interface, and anything else that trusts the private network.
 
 ## Controls, by owner

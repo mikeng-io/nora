@@ -117,8 +117,9 @@ subject; this bundle owns only the handoff.
 
 ## Trust boundary
 
-Bridges and the app talk over a private network with a shared bearer
-credential; no bridge publishes a port. A bridge sees the queue, its own
+Bridges and the app talk over a private network. Each service proves itself with a
+credential of its own ([callers](../api/callers.md#who-is-asking)), so a bridge is known
+as that bridge and reaches only its own account's scope; no bridge publishes a port. A bridge sees the queue, its own
 session state and its own journal, never the app's database or model
 configuration, and the app never holds a platform credential.
 
