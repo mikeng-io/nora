@@ -1,7 +1,7 @@
 ---
 class: design
 subject: presence sources, the spatial collector, its episodes and the shared presence head
-owns: [spatial collector, episode emission]
+owns: [spatial collector, episode emission, travel mode]
 area: presence
 links:
   - {to: docs/design/presence/digital-activity.md, rel: uses}
@@ -102,6 +102,27 @@ unreconstructable, never admitted and never dropped unseen.
   episodes are the read surface; the one exception is the portal's [map](../web/map.md#who-sees-whom),
   which draws a current position and a trip's line for a viewer it is shared with. Neither carries a coordinate into model prose or an
   outside query ([boundaries](../cognition/boundaries.md#egress)).
+
+## How someone travelled
+
+A computed trip says how the person travelled: **driving**, **by train**, or **unknown**.
+It is an aggregate over the same fixes, recomputed by a rebuild, and keeps what it rests
+on.
+
+- Driving is the provider's own flag on the fixes.
+- **A train ride is inferred, and is always marked as inferred.** It needs a position
+  near one station, a later one near another on the same line or a line it connects to,
+  an elapsed time that fits the running time between them, and no driving flag between.
+  If any of them is missing the trip is unknown, never a best guess.
+- A ride carries its line, the stations where it began and ended, and the stations where
+  the phone was seen. A ride with too few positions to be an ordinary trip is still a
+  ride if it meets the rule above.
+- **A rough position may name a station and nothing else.** Underground a phone often
+  reports only a wide area. Such a fix may support a ride; it never begins or ends a
+  stay and is never shown as where someone is.
+- Stations, the shape of each line and running times are static reference data from the
+  operator and open map data, held by Nora and refreshed on a slow schedule. Nothing is
+  asked of the operator because someone is travelling.
 
 ## Digital activity
 

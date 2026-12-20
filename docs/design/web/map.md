@@ -3,6 +3,7 @@ class: design
 subject: "the map: where the people you share with are now, where a day went, and where what is coming will be"
 owns:
   - map time: "the one moment the whole map shows: now, a minute of a past day, or a day ahead"
+  - train ride on the map: "a ride worked out from stations, drawn along the rail line and never past the next station"
   - live movement: "a moving person drawn from received positions, always between two that arrived and never past the last"
 area: web
 links:
@@ -25,7 +26,7 @@ code from [position reads](../location/README.md#position-reads) and
 |---|---|---|
 | **people now** | the current position of each person sharing with the viewer | their picture, with the age of the position |
 | **stays** | computed stays | a place, from when to when, and who of those visible was there too |
-| **trips** | computed trips | one line in the person's colour |
+| **trips** | computed trips | one line in the person's colour; a [train ride](#trains) is dotted along the rail line |
 | **together** | computed co-locations and outings | who, where and when |
 | **what is coming** | open threads with a place and a time | a pin that opens the thread; a place not settled yet shows each candidate as one |
 | **a guess** | a forecast from routine | words marked as a guess, never a pin or a line |
@@ -65,7 +66,8 @@ When someone is moving, the map moves with them.
 - **The picture travels between received positions.** It runs one position behind the
   newest, so it glides through where the person was and never has to guess or jump back.
 - **It stops where knowledge stops.** With no new position the picture rests at the last
-  one, loses its pulse, and says how old it is. It is never driven on along the road.
+  one, loses its pulse, and says how old it is. It is never driven on along the road; a
+  [train](#trains) is the one exception, and goes no further than the next station.
 - **After a gap it goes to the new position**, and the stretch nobody observed is left
   undrawn.
 - **Only an open map asks for this.** With the page hidden the connection closes.
@@ -75,6 +77,23 @@ When someone is moving, the map moves with them.
 
 How often a position arrives is set by the person's phone and its provider. The map
 shows that age; it does not hide it.
+
+## Trains
+
+A phone underground has no satellite position, so a train ride is
+[worked out](../presence/README.md#how-someone-travelled), not seen.
+
+- **It is drawn as a train.** The person moves along the rail line, runs between
+  stations and stands at each one, with a train badge, a broken ring and a dotted line.
+- **It always says probably**: «Probably on the train, seen at» a station, and how long
+  ago. The row of a finished ride says the same.
+- **It waits at the next station.** Between two stations the picture is an estimate from
+  the line's running time. It goes no further than the next station until the phone is
+  seen again, and after the longest normal gap it rests like any other lost position.
+- **The direction is said once two stations in a row show it**, never from where the
+  person usually goes.
+- **A real position always wins.** When one arrives the picture goes to it, and if it
+  does not fit the ride, the ride and its dotted line are withdrawn.
 
 ## When it cannot be read
 
