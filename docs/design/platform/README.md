@@ -43,7 +43,7 @@ adds a bridge and its fixtures, never another reply workflow.
 ## Inbound
 
 1. **Admission before capture.** The bridge reads an admission projection,
-   generated from the selected backend's [access](../identity/access.md) and the
+   generated from [access](../identity/access.md) and the
    resource registry by the same code the app uses to judge them, and
    limited to the registered group rooms with who may speak in each, the senders
    allowed a direct room, the account's own aliases and deterministic trigger
@@ -73,7 +73,9 @@ adds a bridge and its fixtures, never another reply workflow.
    durable owner. A swallowed failure is a typed outcome (done, intentionally
    skipped, retryable, retained, uncertain), never a silent success. Policy
    and identity are checked again when the backlog is consumed and before every
-   effect; a revoked grant cancels the work.
+   effect; a revoked grant cancels the work. Where they cannot be checked, the event
+   waits its turn for as long as that lasts. Waiting is not a failed attempt, and no
+   number of them gives the event up.
 
 Events from different conversations run in parallel. Within a conversation,
 ingest keeps arrival order, so an edit cannot be recorded before the message it
@@ -117,8 +119,9 @@ subject; this bundle owns only the handoff.
 
 ## Trust boundary
 
-Bridges and the app talk over a private network with a shared bearer
-credential; no bridge publishes a port. A bridge sees the queue, its own
+Bridges and the app talk over a private network. Each service proves itself with a
+credential of its own ([callers](../api/callers.md#who-is-asking)), so a bridge is known
+as that bridge and reaches only its own account's scope; no bridge publishes a port. A bridge sees the queue, its own
 session state and its own journal, never the app's database or model
 configuration, and the app never holds a platform credential.
 

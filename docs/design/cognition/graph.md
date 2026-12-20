@@ -218,7 +218,7 @@ form decides the witness and who writes the ending:
 |---|---|---|---|
 | Nora's own work done | event match on her act | the act's outcome item reporting done | observe's compute |
 | a person's response, such as accepting a suggestion | a named item of theirs | the person's explicit item: the acceptance, the pick, the confirmation | observe's compute, once a pass names the item |
-| a state reached | predicate over an aggregate or current head, such as a poll having a winner | the aggregate revision that meets it | observe's compute |
+| a state reached | predicate over an aggregate or current head, such as a poll having a winner or an [offer](../web/cards.md#offers) being answered by everyone asked | the aggregate revision that meets it | observe's compute |
 | time passing | deadline | the clock instant, with the health of the sources it depended on | study's verify; no closed-by edge |
 | nothing code can evaluate | untyped | none | study's verify, at its deadline |
 
@@ -233,6 +233,11 @@ intention carries a deadline, and one nobody answers leaks like any other.
 
 **The reading that would reopen this**: sampled closes whose named item does not
 say yes; then an independent judge confirms the answer before the verdict counts.
+
+**A person may stop what is owed to them.** Whatever its drop-when says, an
+intention owed to one person, achieve or maintain, also drops on that person's explicit
+[stop](../web/threads.md#what-a-person-can-do), an item of theirs that names it.
+Nothing about it is read for meaning, so observe's compute writes the ending.
 
 **A deadline never achieves.** Time passing is not the promised thing done: a
 deadline may be a drop-when or the end of an intention's window, never its

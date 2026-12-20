@@ -6,6 +6,7 @@
 |---|---|---|---|
 | [agenda](agenda/README.md) | the agenda: schedules, due deliveries and the kinds a due delivery becomes | agenda |  |
 | [agent](agent/README.md) | the agent, one fresh model run per pass, built from a declared occasion | agent |  |
+| [api](api/README.md) | Nora's API: the one interface everything outside a process uses to read her or to tell her something | web |  |
 | [appearance](appearance/README.md) | appearance, the visual system every surface of Nora is drawn in | appearance |  |
 | [cognition](cognition/README.md) | how Nora holds and works what she knows: one Cognitive Graph worked by two loops | cognition |  |
 | [computer](computer/README.md) | the computer, Nora's untrusted place for commands, files and a browser, owned by a scope | computer |  |
@@ -21,4 +22,4 @@
 | [social](social/README.md) | how Nora reads social networks, acts on them and answers public summons: the router, link owners, read planes and shared rules | social |  |
 | [subagents](subagents/README.md) | a sub-agent takes a long job in the background and reports its result once | subagents |  |
 | [voice](voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room | voice |  |
-| [web](web/README.md) | the portal, the signed-in place where people see what Nora holds about them | web |  |
+| [web](web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her | web |  |

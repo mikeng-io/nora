@@ -1,7 +1,7 @@
 ---
 class: design
 subject: presence sources, the spatial collector, its episodes and the shared presence head
-owns: [spatial collector, episode emission]
+owns: [spatial collector, episode emission, travel mode]
 area: presence
 links:
   - {to: docs/design/presence/digital-activity.md, rel: uses}
@@ -43,8 +43,7 @@ else, so either can be down without the other.
   A running collector that has never succeeded reports a climbing age so it
   can be distinguished from a stopped collector.
 - **Circles are selected explicitly** in deployment configuration. Each fix resolves
-  its provider account to an identity under the active backend, and managed
-  collection does so under the mutation boundary ([identity](../identity/identity.md)).
+  its provider account to an identity, under the mutation boundary ([identity](../identity/identity.md)).
   An account that does not resolve is uncollected. A provider observation never
   registers an identity or grants access.
 - **Current roster observations are volatile.** They expire and vanish on a source
@@ -99,9 +98,34 @@ unreconstructable, never admitted and never dropped unseen.
 - Routines, co-locations and baselines are aggregates computed over episodes
   ([observation](../cognition/observation.md#aggregates)); where a person is going is
   a guess she writes from their routines, never presence.
-- Raw fixes are never indexed, rendered or disclosed. Presence events and computed
-  episodes are the read surface; neither carries a coordinate into model prose or an
+- Raw fixes are never indexed, rendered to her or disclosed. Presence events and computed
+  episodes are the read surface; the one exception is the portal's [map](../web/map.md#who-sees-whom),
+  which draws an admitted current position and a trip's line through the
+  [map read](../location/README.md#the-map-read). Neither carries a coordinate into model prose or an
   outside query ([boundaries](../cognition/boundaries.md#egress)).
+
+## How someone travelled
+
+A computed trip says how the person travelled: **driving**, **by train**, or **unknown**.
+It is a property of a trip that episode emission already found, so it never begins, ends
+or creates one. It is recomputed by a rebuild and keeps what it rests on.
+
+- **A train ride is inferred, and is always marked as inferred.** Its positions lie along
+  one line's track, they pass that line's stations in order, and the time between them
+  fits the line's running time. If any of these fails it is not a ride.
+- **The provider's driving flag does not decide it.** Providers flag many train rides as
+  driving, so the track is tested first. Driving is that flag on a trip that is not a
+  ride; without it the trip is unknown, never a best guess.
+- A road beside a line passes the same stations. The distance from the track tells the
+  two apart; where it cannot, the trip is unknown.
+- A ride carries its line, the stations where it began and ended, and the stations where
+  the phone was seen. A station passed unseen is not listed as seen.
+- **A rough position may name a station and nothing else.** One the fold
+  does not admit may say which station a trip passed; it never bounds a stay or a trip and
+  is never shown as where someone is.
+- Stations, the shape of each line and running times are static reference data from the
+  operator and open map data, held by Nora and refreshed on a slow schedule. Nothing is
+  asked of the operator because someone is travelling.
 
 ## Digital activity
 
@@ -125,10 +149,10 @@ roster and the location-sharing circles ([boundaries](../cognition/boundaries.md
 That audience is recorded as it changes, so a past time can be read through it
 ([past time](../cognition/query-engine.md#past-time)).
 
-- **The audience is the agent's, recorded before it is served.** The agent records
-  each policy and identity it serves, at boot and on every reload, before serving
-  it: the room settings and the identity file's circles. A load refused, or whose
-  record fails, is not served and is retried; a roster read whose record fails is
+- **The audience is the agent's, recorded before it is served.** Before serving
+  them, the agent records the room settings it loads and who shares each selected
+  circle, as the provider reports it and bindings resolve it, whenever either
+  changes. One that is refused, or whose record fails, is not served and is retried; a roster read whose record fails is
   served as unavailable.
 - The collector, analytics and the platform bridges load the same files but decide
   no audience, so their loads are not this record.
@@ -139,8 +163,7 @@ That audience is recorded as it changes, so a past time can be read through it
   record as it stood at its clock; a room with no record by then is unavailable.
   For an eval database, the time before a room's first recorded roster is filled once
   from its speakers and marked rebuilt in the record; the block she reads is the same.
-- A past-time read takes circles only from a recorded source: where the identity
-  backend in force at τ keeps its circles outside this record, they are
-  unavailable.
+- A past-time read takes circles only from a recorded source: where the circles
+  in force at τ were kept outside this record, they are unavailable.
 - The record holds membership and settings only: never message content, and never a
   position.

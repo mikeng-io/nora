@@ -15,7 +15,7 @@ links:
 ## Account and service boundary
 
 The WhatsApp bridge is a small service speaking the companion-device protocol.
-It publishes no public listener and uses the shared service credential. Only
+It publishes no public listener and uses its own service credential. Only
 its own session state and its capture stores are visible to it, never Nora's
 database or model configuration.
 
