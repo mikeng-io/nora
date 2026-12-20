@@ -64,7 +64,10 @@ async def run(
         access=access, allow_missing_sender=True,
     )
     if match == "unavailable":
-        return EditTargetResult(message=message, original=original, ending="sender_unavailable")
+        # An older revision changes nothing whoever wrote it, so it never holds the room up.
+        stale = _is_stale(message, target, original)
+        return EditTargetResult(message=message, original=original,
+                                ending="edit_stale" if stale else "sender_unavailable")
     if match != "same":
         return EditTargetResult(message=message, original=original, ending="edit_refused")
 

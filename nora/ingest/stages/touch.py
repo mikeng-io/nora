@@ -67,17 +67,20 @@ async def run(
     if target is None:
         return TouchResult(ending=orphaned, message=message)
 
+    author_only = touch.kind == "delete" and message.platform in _AUTHOR_ONLY_DELETES
     try:
         person = (
             await access.resolve_ref(message.platform, message.sender_id)
             if message.sender_id else None
         )
     except Exception:
-        log.exception("%s actor lookup failed; treating as unavailable", touch.kind)
+        log.exception("%s actor lookup failed", touch.kind)
         metrics.inc("nora_errors_total", stage="touch_identity", platform=message.platform)
-        return TouchResult(ending="sender_unavailable", message=message, target=target)
+        # Only a withdrawal turns on who sent it, so only it waits; the rest retry and give up.
+        return TouchResult(ending="sender_unavailable" if author_only else "audit_refused",
+                           message=message, target=target)
     person_id = person.person_id if person is not None else None
-    if touch.kind == "delete" and message.platform in _AUTHOR_ONLY_DELETES:
+    if author_only:
         match = await same_author(
             platform=message.platform, sender_id=message.sender_id, original=target,
             access=access, allow_missing_sender=False,

@@ -320,6 +320,10 @@ async def test_edit_turn_payload_matches_without_and_with_crash(bridge, harness)
     await runner._execute(retry)
     assert await _work_rows(store, event_id=quiet_edit.event_id, kind="turn") == []
     assert await _pending(redis, stream) == 0
+    async with store._engine.connect() as conn:
+        kept = (await conn.execute(
+            sa.select(MESSAGE_EDIT.c.body).where(MESSAGE_EDIT.c.ts == 2010))).scalars().all()
+    assert kept == ["just a typo fix"]
 
 
 async def test_edit_and_withdrawal_wait_during_identity_hold_then_succeed(bridge, harness):
@@ -398,6 +402,115 @@ async def test_edit_and_withdrawal_wait_during_identity_hold_then_succeed(bridge
         )).scalar_one()
     assert hidden is not None
     assert await _work_rows(store, event_id=delete_env.event_id, kind="turn") == []
+    assert await _pending(redis, stream) == 0
+
+
+async def _run_next(store, runner) -> Any:
+    work = await store.claim_next(owner="w-test", lease_seconds=60, kinds=frozenset({"ingest"}))
+    assert work is not None
+    await runner._execute(work)
+    return work
+
+
+@pytest.mark.parametrize("sender_id", [SENDER, ALT_SENDER])
+async def test_an_edit_outlasts_a_sender_lookup_that_keeps_failing(bridge, harness, sender_id):
+    """The author matches and only the sender's name cannot be read: the edit waits without
+    spending attempts, however long that lasts, then is recorded with its turn."""
+    store, redis, stream = bridge
+    access, _ = await _managed_access()
+    harness.handler._dispatcher._ingest._access = access
+    runner = _runner(store, redis, harness, access=access)
+    await _register_event(store, redis, stream, _envelope("original text", 3000))
+    await _run_next(store, runner)
+
+    real_resolve = access.resolve_ref
+
+    async def fail_resolve(*_a: Any, **_kw: Any) -> Any:
+        raise RuntimeError("identity store is down")
+
+    access.resolve_ref = fail_resolve  # type: ignore[method-assign]
+    edit = _envelope("nora please answer", 3005, sender_id=sender_id,
+                     dedupe_suffix="edit-no-name", edit_of=EditTarget(sent_ts=3000))
+    await _register_event(store, redis, stream, edit)
+    for _ in range(7):
+        work = await _run_next(store, runner)
+        rows = await _work_rows(store, event_id=edit.event_id, kind="ingest")
+        assert (rows[0]["state"], rows[0]["attempts"]) == ("pending", 0)
+        await _make_due(store, work.id)
+
+    access.resolve_ref = real_resolve  # type: ignore[method-assign]
+    await _run_next(store, runner)
+    async with store._engine.connect() as conn:
+        bodies = (await conn.execute(sa.select(MESSAGE_EDIT.c.body))).scalars().all()
+    assert bodies == ["nora please answer"]
+    assert len(await _work_rows(store, event_id=edit.event_id, kind="turn")) == 1
+    assert await _pending(redis, stream) == 0
+
+
+async def test_an_older_edit_never_holds_the_room_up_while_its_sender_is_held(bridge, harness):
+    """A newer revision is on record, so an older one is stale whoever wrote it: it ends at once
+    and the next message runs."""
+    store, redis, stream = bridge
+    access, bindings = await _managed_access()
+    harness.handler._dispatcher._ingest._access = access
+    runner = _runner(store, redis, harness, access=access)
+    newer = _envelope("newer", 3005, dedupe_suffix="edit-newer",
+                      edit_of=EditTarget(message_id="m3000"))
+    for env in (_envelope("original text", 3000), newer):
+        await _register_event(store, redis, stream, env)
+        await _run_next(store, runner)
+
+    await bindings.hold_identity(person_id="person_sender", operation_id="op-republish")
+    older = _envelope("older", 3003, sender_id=ALT_SENDER, dedupe_suffix="edit-older",
+                      edit_of=EditTarget(message_id="m3000"))
+    after = _envelope("a later message", 3010)
+    for env in (older, after):
+        await _register_event(store, redis, stream, env)
+    await _run_next(store, runner)
+    rows = await _work_rows(store, event_id=older.event_id, kind="ingest")
+    assert (rows[0]["result"] or {}).get("outcome") == "edit_stale"
+    await _run_next(store, runner)
+    rows = await _work_rows(store, event_id=after.event_id, kind="ingest")
+    assert rows[0]["state"] == "done"
+
+
+async def test_a_reaction_whose_sender_cannot_be_read_gives_up_and_lets_the_room_go_on(
+    bridge, harness,
+):
+    """A reaction needs no author check, so a lookup that keeps failing spends its attempts as any
+    failure does; the next message then runs."""
+    store, redis, stream = bridge
+    access, _ = await _managed_access()
+    harness.handler._dispatcher._ingest._access = access
+    runner = _runner(store, redis, harness, access=access)
+    await _register_event(store, redis, stream, _envelope("original text", 3000))
+    await _run_next(store, runner)
+
+    real_resolve = access.resolve_ref
+
+    async def fail_resolve(*_a: Any, **_kw: Any) -> Any:
+        raise RuntimeError("identity store is down")
+
+    access.resolve_ref = fail_resolve  # type: ignore[method-assign]
+    react = _envelope("", 3010, dedupe_suffix="react-no-name", kind="reaction",
+                      touch=Touch(kind="reaction", target=EditTarget(sent_ts=3000), emoji="👍"))
+    after = _envelope("a later message", 3020)
+    for env in (react, after):
+        await _register_event(store, redis, stream, env)
+    for _ in range(6):
+        work = await _run_next(store, runner)
+        rows = await _work_rows(store, event_id=react.event_id, kind="ingest")
+        assert work.id == rows[0]["id"]
+        if rows[0]["state"] == "failed_retained":
+            break
+        assert rows[0]["state"] == "retryable_failure"
+        await _make_due(store, work.id)
+    assert rows[0]["state"] == "failed_retained"
+
+    access.resolve_ref = real_resolve  # type: ignore[method-assign]
+    await _run_next(store, runner)
+    rows = await _work_rows(store, event_id=after.event_id, kind="ingest")
+    assert rows[0]["state"] == "done"
     assert await _pending(redis, stream) == 0
 
 

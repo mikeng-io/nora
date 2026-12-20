@@ -366,9 +366,17 @@ class IngestPipeline:
         """Answer newly addressed edits on the original handle without counting a new message."""
         m = self._metrics
         with span("ingest.identity"):
-            person = await identity_stage.run(
-                message=message, access=self._access, metrics=m
-            )
+            try:
+                person = await identity_stage.run(
+                    message=message, access=self._access, metrics=m
+                )
+            except Exception:
+                if not durable:
+                    raise
+                log.exception("edit sender lookup failed; the edit waits")
+                m.inc("nora_errors_total", stage="edit_identity", platform=message.platform)
+                _outcome(m, message, "sender_unavailable")
+                return IngestResult(message=None, decision=None, outcome="sender_unavailable")
         annotate(**{"nora.person_known": person is not None})
         if waited and await self._access_is_out(message, person):
             _outcome(m, message, "sender_unavailable")
