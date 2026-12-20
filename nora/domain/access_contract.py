@@ -136,6 +136,8 @@ class ResourceRegistry(Protocol):
 
     def lookup(self, address: ResourceAddress) -> RegisteredResource | None: ...
 
+    def registered(self) -> tuple[RegisteredResource, ...]: ...
+
     def workspaces(self) -> frozenset[ResourceAddress]: ...
 
     def primary_unit(self) -> ResourceAddress | None: ...
@@ -209,81 +211,92 @@ class Question:
             raise ValueError("only a resolved identity can be suspended")
 
 
+@dataclass(frozen=True)
+class EffectiveQuestion:
+    """A question reduced against the registry: active, non-retired, well-formed lineage,
+    with any direct room rewritten to its identity asking `direct` on the primary unit."""
+
+    sender: Identity | None
+    action: Action
+    resource: ResourceAddress
+    reach: frozenset[ResourceAddress]
+
+
+def resolve_question(
+    question: Question, registry: ResourceRegistry
+) -> EffectiveQuestion | None:
+    """Reduce `question` against `registry`, or `None` when the registry alone denies it."""
+    if question.sender is not None and question.suspended:
+        return None
+    held = registry.lookup(question.resource)
+    if held is None or held.retired:
+        return None
+    sender = question.sender
+    action = question.action
+    if held.address.kind is ResourceKind.DIRECT_ROOM:
+        owner = registry.direct_room_identity(question.resource)
+        primary = registry.primary_unit()
+        if (
+            owner is None
+            or sender != owner
+            or primary is None
+            or held.parent != primary
+            or action not in ANYONE_ACTIONS
+        ):
+            return None
+        held = registry.lookup(primary)
+        if held is None or held.retired:
+            return None
+        action = Action.DIRECT
+    elif action is Action.DIRECT:
+        if sender is None or held.address != registry.primary_unit():
+            return None
+    elif sender is None and action not in ANYONE_ACTIONS:
+        return None
+    reach = _live_lineage(held, registry)
+    if reach is None:
+        return None
+    return EffectiveQuestion(sender=sender, action=action, resource=held.address, reach=reach)
+
+
 def evaluate(
     question: Question, statements: Iterable[Statement], registry: ResourceRegistry
 ) -> Verdict:
     """The contract's verdict: suspension first, then deny by default, deny wins.
     A direct room is answered by its identity's `direct` alone, never by the tree."""
-    if question.sender is not None and question.suspended:
-        return Verdict.DENIED
-    held = registry.lookup(question.resource)
-    if held is None or held.retired:
+    effective = resolve_question(question, registry)
+    if effective is None:
         return Verdict.DENIED
     statements = tuple(statements)
-    if held.address.kind is ResourceKind.DIRECT_ROOM:
-        return _direct_room_verdict(question, held, statements, registry)
-    if question.action is Action.DIRECT:
-        if held.address != registry.primary_unit():
-            return Verdict.DENIED
-        return _direct_verdict(question.sender, statements, registry)
-    return _tree_verdict(question.sender, question.action, held, statements, registry)
-
-
-def _direct_room_verdict(
-    question: Question,
-    held: RegisteredResource,
-    statements: tuple[Statement, ...],
-    registry: ResourceRegistry,
-) -> Verdict:
-    """Only a direct room registered under the primary unit can admit its identity."""
-    owner = registry.direct_room_identity(question.resource)
-    if owner is None or question.sender != owner:
-        return Verdict.DENIED
-    if held.parent is None or held.parent != registry.primary_unit():
-        return Verdict.DENIED
-    if question.action not in ANYONE_ACTIONS:
-        return Verdict.DENIED
-    return _direct_verdict(owner, statements, registry)
+    if effective.action is Action.DIRECT:
+        return _direct_verdict(effective, statements, registry)
+    return _tree_verdict(effective, statements)
 
 
 def _direct_verdict(
-    sender: Identity | None, statements: tuple[Statement, ...], registry: ResourceRegistry
+    effective: EffectiveQuestion, statements: tuple[Statement, ...], registry: ResourceRegistry
 ) -> Verdict:
     """`direct` on the primary unit: allowed there only, denied there or on its workspace."""
-    primary = registry.primary_unit()
-    held = registry.lookup(primary) if primary is not None else None
-    if sender is None or primary is None or held is None:
-        return Verdict.DENIED
-    live = _live_lineage(held, registry)
-    if live is None:
-        return Verdict.DENIED
-    deny_places = _direct_deny_places(registry) & live
+    deny_places = _direct_deny_places(registry) & effective.reach
     allowed = False
     for statement in statements:
-        if statement.action is not Action.DIRECT or statement.subject != sender:
+        if statement.action is not Action.DIRECT or statement.subject != effective.sender:
             continue
         if statement.effect is Effect.DENY and statement.resource in deny_places:
             return Verdict.DENIED
-        if statement.effect is Effect.ALLOW and statement.resource == primary:
-            allowed = primary in live
+        if statement.effect is Effect.ALLOW and statement.resource == effective.resource:
+            allowed = True
     return Verdict.ALLOWED if allowed else Verdict.DENIED
 
 
 def _tree_verdict(
-    sender: Identity | None,
-    action: Action,
-    held: RegisteredResource,
-    statements: tuple[Statement, ...],
-    registry: ResourceRegistry,
+    effective: EffectiveQuestion, statements: tuple[Statement, ...]
 ) -> Verdict:
-    reach = _live_lineage(held, registry)
-    if reach is None:
-        return Verdict.DENIED
     allowed = False
     for statement in statements:
-        if statement.action is not action or statement.resource not in reach:
+        if statement.action is not effective.action or statement.resource not in effective.reach:
             continue
-        if not _covers(statement, sender):
+        if not _covers(statement, effective.sender):
             continue
         if statement.effect is Effect.DENY:
             return Verdict.DENIED

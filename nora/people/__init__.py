@@ -1,4 +1,5 @@
 from nora.people import wire as wire
+from nora.people.adapters.keto_grant_store import KetoGrantStore as KetoGrantStore
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.holder_link import (
     HolderLinkService as HolderLinkService,
@@ -32,4 +33,5 @@ from nora.people.app.room_invocation import (
     parse_room_command as parse_room_command,
 )
 from nora.people.app.roster_provisioning import RosterProvisioning as RosterProvisioning
+from nora.people.domain.grant_store import GrantStore as GrantStore
 from nora.people.wire import managed_services as managed_services

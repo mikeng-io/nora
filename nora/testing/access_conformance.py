@@ -47,6 +47,9 @@ class RegistryDescription:
     def lookup(self, address: ResourceAddress) -> RegisteredResource | None:
         return self._index.get(address)
 
+    def registered(self) -> tuple[RegisteredResource, ...]:
+        return self.resources
+
     def workspaces(self) -> frozenset[ResourceAddress]:
         return frozenset(a for a in self._index if a.kind is ResourceKind.WORKSPACE)
 
