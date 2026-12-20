@@ -92,14 +92,17 @@ def test_a_document_write_is_counted_once_under_what_was_done(tool: str | None, 
     assert deed.text == f"Called pass: {said}; ended failed."
 
 
-async def test_a_lost_handoff_note_marks_the_record_and_never_fails_the_settled_send() -> None:
+async def test_a_lost_handoff_note_marks_the_record_and_never_fails_the_settled_send(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     class Envelope:
         async def record_handoff_note(self, *args: object, **kwargs: object) -> None:
-            raise RuntimeError("store down")
+            raise RuntimeError(f"store down {args}")
 
     with act_event("trigger", ActAuthority(UNIT, None), Envelope()) as active:  # type: ignore[arg-type]
         assert await record_pass_handoff_note("Decided to wait for Friday") is False
         assert active.lost_tool_records == 1
+    assert "RuntimeError" in caplog.text and "Friday" not in caplog.text
 
 
 def test_tool_deed_hides_arguments_queries_and_results_and_rebuilds_identically() -> None:

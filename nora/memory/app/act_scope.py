@@ -145,9 +145,12 @@ async def record_pass_handoff_note(text: str) -> bool:
             active.authority, text,
             do_not_share=active.saw_do_not_share, started_by=started_by,
         )
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 - its traceback would carry the note
         # The act it rides on has already settled; failing here would invite a second send.
-        logging.getLogger(__name__).exception("Pass handoff note write unavailable")
+        # A database error quotes its parameters, and the note is never logged.
+        logging.getLogger(__name__).error(
+            "Pass handoff note write unavailable (%s)", type(exc).__name__,
+        )
         active.lost_tool_records += 1
         return False
     return True
