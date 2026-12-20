@@ -24,15 +24,20 @@ from there. Who asked for it, and who wrote each revision, is history and gives 
 
 - Access is evaluated from current policy on every read, so a revocation takes effect
   without a process restart.
-- A wildcard room names nobody. What is made there is read and changed by the person who
-  asked for it and by no one else, and it is not shared.
+- **A room open to anyone names nobody.** What is made there is read and changed only by the
+  registered person who asked for it, for as long as they may use that room, and it is
+  not shared. Nothing is made there for someone Nora does not know. A room whose
+  people could not be read is unavailable, never taken for an open one.
+- **It stays with the unit it was made in.** A room that moves to another unit or is retired
+  takes no document with it: its documents are unavailable and their sharing has ended, and only
+  the same room back in the same unit opens them again, unshared.
 - **A person shares it, Nora never does unasked.** Someone its room names asks for it, and Nora
   says who will then be able to read it. Taking it back works the same way and holds from
   the next read.
 - Sharing shows the whole history, not only the latest text. The person who asks may open what
-  their room said. What rests on a direct room, a location or a source marked with a tighter
-  limit is not theirs to open: sharing is refused, and Nora may make another document
-  without it.
+  their room said. What rests on another room, a direct room, a location or a source marked with a
+  tighter limit is not theirs to open, nor is a revision whose sources are not known: sharing is
+  refused, and Nora may make another document without it.
 - **Reading is not changing.** From another room a shared document is found, read and
   linked. Work built on it there is a new document of that room.
 - A document made in a [direct room](../identity/direct-messages.md) stays sealed there and is
@@ -49,13 +54,19 @@ Rooms are kept apart where the text is written, not where it is read.
 
 - Reflection reads the whole unit and writes no document. It commits an intention, which shows
   only [where all its evidence may show](../cognition/boundaries.md#scope).
-- The pass that writes works in the owning room, from that room's context. Once it has looked into
-  another room, it may write here only if everyone who may read the document was party to
-  what it read there. Otherwise the write is refused, whoever asked.
+- The pass that writes works in the owning room, from that room's context. **Each revision keeps the
+  other rooms its pass looked into**, and those a job's launching pass had looked into come with
+  its brief. It is written only if each of those rooms names everyone the document's room names
+  now, the same test a [message's row](../cognition/boundaries.md#scope) passes.
+- **The test is made again on every read**, for the current text, its history, search and media alike. Someone who joins the
+  room later, or reads after an old revision is restored, never opens another room's words that
+  way: a revision they may not read makes the document one they may not read. A check that cannot
+  be made is unavailable.
 - Evidence with a tighter limit than the document's audience is left out of the text, its
-  revisions, its summary and its reasons for a change.
-- Code checks the sources a row names and the rooms a pass opened. It cannot see a source that was
-  reworded and not named; not doing that is doctrine, not a code guarantee.
+  revisions, its summary and its reasons for a change. Wording Nora was shown as not to be shared, a
+  private chat's included, is refused there by code when it is repeated as written.
+- What code cannot see is a source that was reworded and not named. Not doing that is doctrine, not a
+  code guarantee.
 
 ## Unasked work
 
@@ -117,6 +128,10 @@ Restoration publishes an earlier spec as a new revision and rechecks it. It
 cannot bypass a stale base, archive, deletion or a visibility refusal. Earlier
 content is not redacted by editing it out of the current revision; hiding or
 forgetting governs the whole document and its history.
+
+A request to [forget](../cognition/storage.md#retention-and-forgetting) reaches a document through what it
+holds, not through who asked for it. One that rests in any revision on what is to be forgotten is out
+of every read, search and restoration. Other work of the room stays.
 
 The portal changes a document only for someone who may change it from its room; a reader it was
 shared with sees no such control and is answered as if it did not exist. A delete from
