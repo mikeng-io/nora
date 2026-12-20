@@ -37,6 +37,8 @@ WORK_KINDS = frozenset({
 SPEAK_LOCK_NS = "nora-bridge-speak"
 WORK_TERMINAL = frozenset({"done", "intentional_skip", "failed_retained",
                            "uncertain", "cancelled"})
+#: Named positively so the claim reads the state index, never the finished history.
+WORK_UNFINISHED = ("pending", "running", "retryable_failure")
 EVENT_TERMINAL = frozenset({"done", "intentional_skip", "failed_retained",
                             "uncertain"})
 
@@ -208,8 +210,20 @@ class SqlBridgeStore:
         """Claim the earliest unlocked due work. Carry its generation through completions and
         actions because a reclaimed lease invalidates its prior owner.
         """
+        earlier = sa.alias(BRIDGE_WORK, name="earlier_work")
         cond = [BRIDGE_WORK.c.state.in_(("pending", "retryable_failure")),
-                BRIDGE_WORK.c.due_at <= sa.func.now()]
+                BRIDGE_WORK.c.due_at <= sa.func.now(),
+                # Arrivals of one conversation are taken in order: a later one waits, unclaimed
+                # and with no attempt spent, until every earlier one has ended.
+                ~sa.exists(sa.select(sa.literal(1)).where(
+                    BRIDGE_WORK.c.kind == "ingest",
+                    earlier.c.kind == "ingest",
+                    earlier.c.platform == BRIDGE_WORK.c.platform,
+                    earlier.c.account_key == BRIDGE_WORK.c.account_key,
+                    earlier.c.conversation_id == BRIDGE_WORK.c.conversation_id,
+                    earlier.c.id < BRIDGE_WORK.c.id,
+                    earlier.c.state.in_(WORK_UNFINISHED),
+                ))]
         if platforms is not None:
             # Only LIVE platforms' rows (platform-liveness.md): a degraded
             # platform's work waits, pending, for its promotion.
@@ -236,6 +250,29 @@ class SqlBridgeStore:
                     f"interval '{int(lease_seconds)} seconds'"),
                 updated_at=sql_clock(conn, sa.func.now())))
             return _work({**row, "generation": new_generation})
+
+    async def repark_work(self, work_id: int, *, generation: int,
+                          seconds: float | None, waiting_for: str | None = None) -> None:
+        """Advance the generation when requeuing so stale attempts cannot finish. `seconds=None`
+        hands the claim's attempt back and waits half the row's age, 1 to 60 seconds; the row keeps
+        `waiting_for` for its next claim."""
+        async with self._engine.begin() as conn:
+            await conn.execute(sa.text(
+                "UPDATE bridge_work SET state='pending',"
+                " generation = generation + 1,"
+                " attempts = attempts - CAST(:waiting AS int),"
+                " due_at = now() + make_interval(secs => coalesce(CAST(:s AS float8),"
+                "  least(60, greatest(1, extract(epoch FROM now() - created_at) / 2)))),"
+                " lease_owner=NULL, leased_until=NULL,"
+                " result = CASE WHEN CAST(:waiting_for AS text) IS NULL THEN result"
+                "  ELSE coalesce(result, '{}'::jsonb)"
+                "   || jsonb_build_object('waiting_for', CAST(:waiting_for AS text)) END,"
+                " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
+                " WHERE id = :id AND generation = :g"
+                " AND state = 'running'"),
+                {"s": seconds, "id": work_id, "g": generation,
+                 "waiting": int(seconds is None), "waiting_for": waiting_for,
+                 "observed_at": sql_clock(conn, None)})
 
     async def finish_work(self, conn: AsyncConnection, work_id: int, *,
                           generation: int, state: str,

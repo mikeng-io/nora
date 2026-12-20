@@ -4,7 +4,7 @@ counts."""
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Callable, Mapping
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
@@ -64,7 +64,8 @@ class Metrics:
         # Raw observations, kept so tests can read back exact recorded values
         # (p95 assertions, elapsed-time comparisons); prometheus-client's
         # Histogram only tracks bucket counts + sum. Never rendered by `render()`.
-        self._observations: dict[tuple, list[float]] = defaultdict(list)
+        self._observations: dict[tuple, deque[float]] = defaultdict(
+            lambda: deque(maxlen=10_000))  # bounded: a periodic sampler never stops
 
     def inc(self, name: str, value: float = 1.0, **labels: object) -> None:
         if name in self._counters:
@@ -116,7 +117,7 @@ class Metrics:
         self._observations[_obs_key(name, labels)].append(value)
 
     def observations(self, name: str, **labels: object) -> list[float]:
-        """Every recorded sample whose labels match every kwarg given.
+        """The latest samples whose labels match every kwarg given.
 
         PARTIAL matching, exactly as `get` does it: a caller that names no
         label sees every sample regardless of which labels the series carry.

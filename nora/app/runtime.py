@@ -47,6 +47,18 @@ class BackgroundTasks:
             self._tasks.discard(task)
 
 
+async def event_loop_lag_loop(
+    metrics: Metrics, *, interval_seconds: float = 0.25,
+) -> None:
+    """Sample how late the main asyncio loop wakes past its scheduled tick."""
+    loop = asyncio.get_running_loop()
+    while True:
+        expected = loop.time() + interval_seconds
+        await asyncio.sleep(interval_seconds)
+        lag = max(0.0, loop.time() - expected)
+        metrics.observe("nora_event_loop_lag_seconds", lag)
+
+
 class _PrunableStore(Protocol):
     """Keep retention separate from the domain record interface."""
 
