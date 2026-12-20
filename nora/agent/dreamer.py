@@ -90,7 +90,8 @@ class DreamToolSource(Protocol):
     ) -> list[Any]: ...
 
     async def proactive_room_tools(
-        self, *, platform: str, conversation_id: str, proactive: bool, now: datetime,
+        self, *, platform: str, conversation_id: str, conversation_type: str,
+        proactive: bool, now: datetime,
     ) -> tuple[str, ...]: ...
 
     def tool_param_names(self) -> Mapping[str, frozenset[str]]: ...
@@ -195,11 +196,13 @@ class RegistryToolSource:
         ).tools
 
     async def proactive_room_tools(
-        self, *, platform: str, conversation_id: str, proactive: bool, now: datetime,
+        self, *, platform: str, conversation_id: str, conversation_type: str,
+        proactive: bool, now: datetime,
     ) -> tuple[str, ...]:
         """Resolve proactive-only acts for one room from the registry's wiring and permits."""
         return await self._registry.proactive_room_tools(
-            platform=platform, conversation_id=conversation_id, proactive=proactive, now=now,
+            platform=platform, conversation_id=conversation_id,
+            conversation_type=conversation_type, proactive=proactive, now=now,
         )
 
 

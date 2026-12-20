@@ -19,7 +19,6 @@ from nora.config_identity import ManagedOryConfig
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
-    CheckResult,
     ManagedAccount,
     ManagedPerson,
     OperationJournalState,
@@ -34,7 +33,7 @@ from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.schema_managed import MANAGED_OPERATION
-from nora.people.adapters.keto_authority import KetoAuthorityBackend
+from nora.people.adapters.keto_grant_store import KetoGrantStore
 from nora.people.app.managed import ManagedServices
 from nora.people.app.managed_ops import _op_snapshot
 from nora.people.wire import managed_services
@@ -89,13 +88,8 @@ class BootstrapTarget:
                 sa.select(MANAGED_OPERATION).order_by(MANAGED_OPERATION.c.operation_id),
             )).mappings().all()
 
-    async def relations(self):
-        rows = {}
-        for scope in (UNIT, ROOM, SIBLING, WORKSPACE):
-            result = await self.services.backend.scope_relations_on(scope=scope)
-            assert not isinstance(result, CheckResult)
-            rows[scope] = result
-        return rows
+    async def statements(self):
+        return await self.services.statements.all_statements()
 
 
 @pytest.fixture
@@ -141,9 +135,6 @@ persons = ["{person_id}"]
                     account=account, membership=None,
                 )
                 assert registered.status is OutcomeStatus.COMPLETE
-                for scope, parent in ((ROOM, UNIT), (SIBLING, WORKSPACE)):
-                    seeded = await services.backend.publish_containment(scope=scope, parent=parent)
-                    assert seeded.status is OutcomeStatus.COMPLETE
                 yield BootstrapTarget(person_id, policy, clean_pg_url, ory, services, engine)
             finally:
                 await services.aclose()
@@ -160,13 +151,12 @@ async def _assert_admin_scope(target, *, expected=Verdict.ALLOWED):
             assert result.verdict is verdict, (scope, permit, result)
 
 
-async def test_plan_leaves_journal_and_relations_unchanged(target):
-    before = await target.relations()
-    assert before[ROOM]  # Read the seeded containment from Keto.
+async def test_plan_leaves_journal_and_statements_unchanged(target):
+    before = await target.statements()
     assert await target.journal() == []
     assert await target.cli("plan") == (0, "plan: delegate-management\n", "")
     assert await target.journal() == []
-    assert await target.relations() == before
+    assert await target.statements() == before
 
 
 async def test_apply_grants_admin_on_the_unit_and_its_rooms_and_not_a_sibling(target):
@@ -175,50 +165,48 @@ async def test_apply_grants_admin_on_the_unit_and_its_rooms_and_not_a_sibling(ta
     await _assert_admin_scope(target)
     journal, = await target.journal()
     assert journal["state"] == OperationJournalState.COMPLETE.value
-    assert journal["steps"]["readback"] == "done"
+    assert journal["steps"]["publish"] == "done"
 
 
 async def test_unknown_delegatee_is_refused_and_writes_nothing(target):
-    before = await target.relations()
+    before = await target.statements()
     assert await target.services.bindings.person(target.person) is not None
     assert await target.cli("apply", delegatee=f"unknown-{uuid4()}") == (
         2, "refused: unknown-person\n", "",
     )
     assert await target.journal() == []
-    assert await target.relations() == before
+    assert await target.statements() == before
 
 
 async def test_completed_apply_rerun_has_no_second_effect(target):
     assert await target.cli("apply") == (0, "complete: complete\n", "")
-    before = await target.relations()
+    before = await target.statements()
     journal, = await target.journal()
-    assert journal["steps"]["readback"] == "done"
+    assert journal["steps"]["publish"] == "done"
     # Only the recorded receipt can succeed when no Keto write listener is available.
     assert await target.cli("apply", write_url="http://127.0.0.1:1") == (
         0, "complete: replayed\n", "",
     )
     assert await target.journal() == [journal]
-    assert await target.relations() == before
+    assert await target.statements() == before
 
 
 def _interrupt_main():
-    async def unavailable_grant(self, **kwargs):
+    async def unavailable_rebuild(self, *args, **kwargs):
         return unavailable("transport: injected interruption")
 
-    # Containment completes against Keto before the first grant is interrupted.
-    with patch.object(KetoAuthorityBackend, "put_relation", unavailable_grant):
+    # Statements commit to Postgres before publish is interrupted.
+    with patch.object(KetoGrantStore, "rebuild", unavailable_rebuild):
         main()
 
 
 async def _interrupt(target):
     assert await target.cli("apply", driver="_interrupt_main") == (
-        3, "unavailable: remote-unavailable\n", "",
+        3, "incomplete: remote-unavailable\n", "",
     )
     journal, = await target.journal()
     assert journal["state"] == OperationJournalState.INCOMPLETE.value
-    assert journal["steps"] == {
-        "containment": "done", "authority": "pending", "readback": "pending",
-    }
+    assert journal["steps"] == {"record": "done", "publish": "pending"}
     await _assert_admin_scope(target, expected=Verdict.DENIED)
     return journal["operation_id"]
 
@@ -229,7 +217,7 @@ async def test_interrupted_apply_resumes_on_rerun(target):
     journal, = await target.journal()
     assert journal["operation_id"] == operation_id
     assert journal["state"] == OperationJournalState.COMPLETE.value
-    assert journal["steps"]["readback"] == "done"
+    assert journal["steps"]["publish"] == "done"
     await _assert_admin_scope(target)
 
 
@@ -238,16 +226,16 @@ async def test_rerun_refuses_a_recorded_operation_with_a_different_effect(target
     other = _delegation(SIBLING, target.person)
     foreign = OperationRecord(
         wanted.operation_id, other.kind, OperationJournalState.INCOMPLETE,
-        MappingProxyType({"containment": "done", "authority": "pending", "readback": "pending"}),
+        MappingProxyType({"record": "done", "publish": "pending"}),
         snapshot=_op_snapshot(other),
     )
     recorded = await target.services.bindings.record_operation(foreign)
     assert recorded.status is OutcomeStatus.COMPLETE
-    before = await target.relations()
+    before = await target.statements()
     journal, = await target.journal()
     assert await target.cli("apply") == (2, "refused: operation-conflict\n", "")
     assert await target.journal() == [journal]
-    assert await target.relations() == before
+    assert await target.statements() == before
 
 
 def _store_failure_main():

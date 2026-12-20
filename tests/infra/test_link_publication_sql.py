@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.account_linking import ConsentProof, ConsentSurface, LinkState, PendingLink
 from nora.domain.authentication import AccountAuthentication
 from nora.domain.identity import Identifier
@@ -39,10 +40,12 @@ from nora.domain.management import (
 from nora.infra.sql.account_links import SqlLinkRequests
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people import AccountSessions
 from nora.people.app.link_publication import LinkPublicationService, _journal_id
+from nora.people.app.managed_authority import AuthorityService
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeIdentityRegistry,
     FakeTopologySource,
 )
@@ -133,23 +136,35 @@ async def _approved(svc, links):
 
 async def _world(store_tuple):
     store, links, engine = store_tuple
-    backend = FakeAuthorityBackend()
+    statements = SqlStatementRecord(engine)
+    grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False)}, units={UNIT.id: WS.id},
         workspaces={WS.id},
     )
+    authority = AuthorityService(store, statements, grants, topology)
     registry = FakeIdentityRegistry()
-    svc = LinkPublicationService(store, backend, topology, registry, links)
+    svc = LinkPublicationService(store, statements, authority, registry, links)
     await _person(store, registry, PERSON_A, ACCT_I)
     await _person(store, registry, PERSON_B, ACCT_R)
-    return store, backend, topology, registry, links, svc, engine
+    return store, statements, grants, authority, topology, registry, links, svc, engine
 
 
 async def test_sql_consolidation_is_atomic_alias_and_support_merging(store):
-    store, backend, _topology, _registry, links, svc, engine = await _world(store)
+    store, statements, _grants, authority, topology, _registry, links, svc, engine = (
+        await _world(store)
+    )
     await store.set_membership(person_id=PERSON_B, scope=ROOM, member=True, source="sync")
-    await backend.put_relation(scope=ROOM, relation="member", person_id=PERSON_B)
-    await backend.put_relation(scope=ROOM, relation="grant_view", person_id=PERSON_B)
+    room_addr = await topology.address_of(ROOM)
+    assert room_addr is not None
+    await statements.change(
+        add=(
+            Statement(Identity(PERSON_B), Action.SPEAK, room_addr, Effect.ALLOW, authored()),
+            Statement(Identity(PERSON_B), Action.VIEW, room_addr, Effect.ALLOW, authored()),
+        ),
+        operation_id="seed-person-b",
+    )
+    await authority.publish()
     await _approved(svc, links)
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.COMPLETE
@@ -166,15 +181,26 @@ async def test_sql_consolidation_is_atomic_alias_and_support_merging(store):
         room = {m for m in memberships if m.scope == ROOM}
         assert {frozenset(m.sources) for m in room} == {frozenset({"sync"})}
         assert await readback.memberships_for(PERSON_B) == memberships
+        recorded = await SqlStatementRecord(other).all_statements()
+        assert (
+            Statement(Identity(PERSON_A), Action.SPEAK, room_addr, Effect.ALLOW, authored())
+            in recorded
+        )
+        assert (
+            Statement(Identity(PERSON_A), Action.VIEW, room_addr, Effect.ALLOW, authored())
+            in recorded
+        )
+        assert not any(st.subject == Identity(PERSON_B) for st in recorded)
     finally:
         await other.dispose()
-    rows = await backend.relations_on(scope=ROOM)
-    assert ("member", PERSON_A) in rows and ("grant_view", PERSON_A) in rows
-    assert not any(s == PERSON_B for _, s in rows)
+    assert (await authority.check(scope=ROOM, person_id=PERSON_A, permit=Action.SPEAK)).allowed
+    assert (await authority.check(scope=ROOM, person_id=PERSON_A, permit=Action.VIEW)).allowed
 
 
 async def test_sql_restart_resumes_the_incomplete_commit_under_new_engines(store):
-    store, backend, topology, registry, links, svc, engine = await _world(store)
+    store, _statements, grants, _authority, topology, registry, links, svc, engine = (
+        await _world(store)
+    )
     await _approved(svc, links)
     # Kill the effect mid-flight: consolidate done, Kratos unreachable.
     class _DeadRegistry:
@@ -192,8 +218,13 @@ async def test_sql_restart_resumes_the_incomplete_commit_under_new_engines(store
     # A wholly new stack — the restart case — resumes and finishes.
     new_engine = create_sql_engine(engine.url.render_as_string(hide_password=False))
     try:
-        new_store, new_links = SqlBindingStore(new_engine), SqlLinkRequests(new_engine)
-        recovered = LinkPublicationService(new_store, backend, topology, registry, new_links)
+        new_store = SqlBindingStore(new_engine)
+        new_statements = SqlStatementRecord(new_engine)
+        new_links = SqlLinkRequests(new_engine)
+        new_authority = AuthorityService(new_store, new_statements, grants, topology)
+        recovered = LinkPublicationService(
+            new_store, new_statements, new_authority, registry, new_links
+        )
         finished = await recovered.reconcile()
         assert [r.operation_id for r in finished] == [_journal_id("synthetic-request")]
         assert not await new_store.identity_held(PERSON_A)
@@ -205,7 +236,7 @@ async def test_sql_restart_resumes_the_incomplete_commit_under_new_engines(store
 
 
 async def test_sql_concurrent_link_attempts_serialize_on_one_winner(store):
-    store, _backend, _topology, _registry, links, svc, engine = await _world(store)
+    store, _st, _g, _a, _topology, _registry, links, svc, engine = await _world(store)
     await _approved(svc, links)
     import asyncio
     outcomes = await asyncio.gather(
@@ -223,7 +254,7 @@ async def test_sql_concurrent_link_attempts_serialize_on_one_winner(store):
 
 
 async def test_sql_supports_survive_consolidation_for_both_people(store):
-    store, _backend, _topology, _registry, links, svc, _engine = await _world(store)
+    store, _st, _g, _a, _topology, _registry, links, svc, _engine = await _world(store)
     # BOTH people independently support the same room membership.
     await store.set_membership(person_id=PERSON_A, scope=ROOM, member=True, source="delegation")
     await store.set_membership(person_id=PERSON_B, scope=ROOM, member=True, source="sync")
@@ -246,7 +277,7 @@ async def test_sql_supports_survive_consolidation_for_both_people(store):
 
 
 async def test_publication_invalidates_sessions_without_refreshing_login_replays(store):
-    bindings, _, _, registry, links, publication, engine = await _world(store)
+    bindings, _, _, _, _, registry, links, publication, engine = await _world(store)
     await _approved(publication, links)
     sessions = AccountSessions(bindings, registry)
     signed_in = []

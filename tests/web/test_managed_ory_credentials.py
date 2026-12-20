@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from aiohttp import web
 
 from nora.config_identity import ManagedOryConfig
+from nora.domain.access_contract import Action, Identity, Question
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -19,6 +20,7 @@ from nora.domain.managed import (
     PersonLifecycle,
 )
 from nora.domain.management import Actor, ActorKind, Scope, ScopeKind
+from nora.domain.resource_registry import room_address
 from nora.obs.metrics import Metrics
 from nora.people import AccountSessions
 from nora.people.adapters.tools import _make_member_update
@@ -26,6 +28,7 @@ from nora.people.app.managed import ManagedServices
 from nora.people.wire import managed_services
 from nora.policy import load_policy
 from nora.testing.managed import FakeBindingStore
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.management_api import ProvisioningCredential, register_management_routes
 from nora.web.management_auth import AuthenticationVerifier
 from nora.web.management_sessions import register_session_routes
@@ -109,8 +112,11 @@ async def _surface(aiohttp_client, session, tmp_path):
     # fake store every web test uses.
     services = ManagedServices(
         bindings=(store := FakeBindingStore()),
-        backend=wired.backend, topology=wired.topology,
-        registry=wired.registry, links=wired.links,
+        statements=FakeStatementRecord(),
+        grants=wired.grants,
+        topology=wired.topology,
+        registry=wired.registry,
+        links=wired.links,
         freshness=wired.freshness,
     )
     account = Identifier(platform="discord", kind="user_id", value="generated-account")
@@ -140,11 +146,14 @@ async def _surface(aiohttp_client, session, tmp_path):
 async def test_ory_admin_keys_ride_only_their_private_calls(tmp_path):
     """Positive control: each admin key reaches its own Ory listener as a
     private `Authorization` header — and nothing carries it in a URL."""
-    session = _OrySession(body=b'{"relation_tuples": []}')
+    session = _OrySession(body=b'{"results": [{"allowed": false}]}')
     services = _managed(session, tmp_path)
-    assert (await services.backend.put_relation(
-        scope=ROOM, relation="member", person_id="generated-person")
-    ).status is OutcomeStatus.COMPLETE
+    registry = await services.topology.registry()
+    await services.grants.ask(
+        (Question(Identity("generated-person"), False, Action.SPEAK,
+                  room_address("signal", "generated-room-a")),),
+        registry,
+    )
     await services.registry.identity_state(external_id="generated-person")
     assert len(session.seen) == 2
     for _method, url, headers in session.seen:
@@ -159,14 +168,18 @@ async def test_ory_admin_keys_never_reach_an_outcome(tmp_path):
     values a reply or a model-facing diagnostic serializes — carries an
     admin key."""
     for session in (
-        _OrySession(body=b'{"relation_tuples": []}'),
+        _OrySession(body=b'{"results": [{"allowed": false}], "relation_tuples": []}'),
         _OrySession(error=OSError("generated-outage")),
     ):
         services = _managed(session, tmp_path)
+        registry = await services.topology.registry()
         results = [
-            await services.backend.scope_relations_on(scope=ROOM),
-            await services.backend.put_relation(
-                scope=ROOM, relation="member", person_id="generated-person"),
+            await services.grants.ask(
+                (Question(Identity("generated-person"), False, Action.SPEAK,
+                          room_address("signal", "generated-room-a")),),
+                registry,
+            ),
+            await services.grants.rebuild(registry, ()),
             await services.registry.identity_state(external_id="generated-person"),
         ]
         for result in results:
@@ -197,7 +210,7 @@ async def test_ory_admin_keys_never_reach_a_reply_body(tmp_path, aiohttp_client)
         "/app/v1/management/operations",
         headers={"Authorization": f"Bearer {PROVISION}"}, json=sync)
     body = await response.json()
-    assert response.status == 503
+    assert response.status == 409
     assert body["detail"] == "transport:OSError"
     # Resolve and the session check emit a status shape alone.
     resolve = await client.post(
@@ -233,8 +246,7 @@ async def test_ory_admin_keys_never_reach_a_tool_result(tmp_path):
     the member tool's result dict carries the fixed outage label, never
     the credential the failed call was authenticated with."""
     services = _managed(_OrySession(error=OSError("generated-outage")), tmp_path)
-    outcome = await services.backend.put_relation(
-        scope=ROOM, relation="member", person_id="generated-person")
+    outcome = await services.grants.rebuild(await services.topology.registry(), ())
     assert outcome.status is OutcomeStatus.UNAVAILABLE
     assert outcome.detail == "transport:OSError"
     deps = SimpleNamespace(

@@ -9,13 +9,14 @@ from nora.domain.managed import OperationJournalState, OutcomeStatus
 from nora.domain.management import Actor, ActorKind, Scope, ScopeKind
 from nora.people.app.managed import ManagedServices, RegistrationService
 from nora.people.app.management_invocation import HumanManagement
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from tests.unit.test_managed_registration import ACCT, ACCT_2, PERSON, _register_op
 
 
@@ -41,8 +42,10 @@ async def test_exception_recovery_attributes_only_the_exact_recorded_effect(
 
     store = FailedGate()
     registry = FakeIdentityRegistry()
-    services = ManagedServices(store, FakeAuthorityBackend(), FakeTopologySource(),
-                               registry, FakeLinkRequests())
+    services = ManagedServices(
+        store, FakeStatementRecord(), FakeGrantStore(), FakeTopologySource(),
+        registry, FakeLinkRequests(),
+    )
     registration = RegistrationService(store, registry)
     original = _register_op("op-recovery")
     assert (await registration.apply(original)).status is OutcomeStatus.COMPLETE

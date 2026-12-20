@@ -40,6 +40,11 @@ from nora.obs.tracing import current_span_ids
 log = logging.getLogger("nora.tools")
 
 
+def computer_is_ready(scope: str, computer: Any, events: Any, blobs: Any) -> bool:
+    """Whether a room with this scope can use the computer at all."""
+    return bool(scope) and None not in (computer, events, blobs)
+
+
 def _cctx__resolve_scope(c):
     c.computer_bounds = c.computer_settings or ComputerToolSettings()
     c.computer_platform = c.room.platform if c.room is not None else ""
@@ -70,11 +75,8 @@ def _cctx__resolve_scope(c):
         if c.fire_turn
         else "tag"
     )
-    c.computer_ready = (
-        bool(c.bound_computer_scope)
-        and c.computer is not None
-        and (c.computer_events is not None)
-        and (c.blob_store is not None)
+    c.computer_ready = computer_is_ready(
+        c.bound_computer_scope, c.computer, c.computer_events, c.blob_store,
     )
 
     def _computer_requester() -> str | None:

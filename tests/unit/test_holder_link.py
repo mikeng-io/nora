@@ -27,14 +27,15 @@ from nora.domain.management import LinkSide, Scope, ScopeKind
 from nora.people.adapters.file_backend import FileLinkRequests
 from nora.people.app.holder_link import HolderLinkService, HolderLinkView
 from nora.people.app.managed import ManagedServices
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.link_delivery import FakeLinkChallengeDelivery as FakeDelivery
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 PERSON_A = "synthetic-person-a"
@@ -68,7 +69,8 @@ class World:
 
 def _world(*, signal_delivery=None, clock=lambda: NOW, links=None):
     store = FakeBindingStore()
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False)},
         units={UNIT.id: WS.id},
@@ -76,7 +78,7 @@ def _world(*, signal_delivery=None, clock=lambda: NOW, links=None):
     )
     registry = FakeIdentityRegistry()
     links = links if links is not None else FakeLinkRequests()
-    services = ManagedServices(store, backend, topology, registry, links)
+    services = ManagedServices(store, statements, grants, topology, registry, links)
     holder = HolderLinkService(
         store, registry, links, services.publication, services.registration,
         signal_delivery=signal_delivery, clock=clock)

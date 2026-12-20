@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.authentication import AccountAuthentication, SessionBinding
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -41,13 +42,14 @@ from nora.domain.management import Scope, ScopeKind
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed import ManagedServices
 from nora.people.app.managed_profile import ProfileService
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 
 PERSON = "generated-person-a"
 OTHER = "generated-person-b"
@@ -100,14 +102,15 @@ def _service(
     registry: FakeIdentityRegistry | None = None,
 ) -> tuple[FakeBindingStore, FakeIdentityRegistry, ManagedServices]:
     store = store or FakeBindingStore()
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM.id: ("generated-unit", False)},
         units={"generated-unit": "generated-workspace"},
         workspaces={"generated-workspace"})
     registry = registry or FakeIdentityRegistry()
     services = ManagedServices(
-        store, backend, topology, registry, FakeLinkRequests())
+        store, statements, grants, topology, registry, FakeLinkRequests())
     return store, registry, services
 
 
@@ -266,7 +269,7 @@ async def test_a_profile_write_refuses_revocation_after_initial_authentication()
     await _enrolled(store, registry)
     authentication = await _authentication(store)
     publication = _RevokingPublication(
-        store, services.backend, services.topology, registry, services.links
+        store, services.statements, services.authority, registry, services.links
     )
     profile = ProfileService(store, registry, publication)
     outcome = await profile.update_display_name(
@@ -489,9 +492,12 @@ async def test_an_older_replay_never_writes_over_a_later_journaled_intent():
 
 async def test_preferences_bindings_memberships_and_grants_survive_a_rename():
     store, registry, services = _service()
-    backend = services.backend
     await _enrolled(store, registry)
-    await backend.put_relation(scope=ROOM, relation="grant_manage", person_id=PERSON)
+    addr = await services.topology.address_of(ROOM)
+    assert addr is not None
+    grant = Statement(Identity(PERSON), Action.MANAGE_MEMBERS, addr, Effect.ALLOW, authored())
+    await services.statements.change(add=(grant,), operation_id="seed-grant")
+    await services.authority.publish()
     authentication = await _authentication(store)
     outcome = await services.profile.update_display_name(
         authentication, operation_id="generated-op-1", display_name=NEW_NAME)
@@ -503,8 +509,9 @@ async def test_preferences_bindings_memberships_and_grants_survive_a_rename():
     memberships = await store.memberships_for(PERSON)
     assert [m.scope for m in memberships] == [ROOM]
     assert memberships[0].state is MembershipState.MEMBER
-    rows = await backend.relations_on(scope=ROOM)
-    assert ("grant_manage", PERSON) in rows
+    assert grant in await services.statements.all_statements()
+    assert (await services.authority.check(
+        scope=ROOM, person_id=PERSON, permit=Action.MANAGE_MEMBERS)).allowed
     person = await store.person(PERSON)
     assert person is not None and person.kratos_identity_id is not None
     assert person.lifecycle is PersonLifecycle.ACTIVE
@@ -536,7 +543,7 @@ async def test_the_file_backend_refuses_authoritatively():
             person_id=PERSON, name=OLDER_NAME)},
         index={})
     services = ManagedServices(
-        FileBindingStore(persons), FakeAuthorityBackend(),
+        FileBindingStore(persons), FakeStatementRecord(), FakeGrantStore(),
         FakeTopologySource(), FileIdentityRegistry(), FakeLinkRequests())
     authentication = await _authentication(
         FakeBindingStore(), account=ACCT,

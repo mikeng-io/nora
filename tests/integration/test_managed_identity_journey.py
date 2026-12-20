@@ -35,6 +35,14 @@ from aiohttp import web
 from nora.app.documents_service import rooms_named
 from nora.app.otp import OtpService
 from nora.config_identity import ManagedOryConfig
+from nora.domain.access_contract import (
+    MANAGEMENT_ACTIONS,
+    Action,
+    Effect,
+    Identity,
+    Statement,
+    authored,
+)
 from nora.domain.documents import RevisionIn
 from nora.domain.identity import Identifier
 from nora.domain.managed import Verdict, room_scope_id
@@ -66,23 +74,16 @@ from tests.doctrine_helpers import build_test_doctrine_store
 from tests.integration.managed_ory import ory as ory
 from tests.web.test_api import NO_SKILLS_DIR
 
-EXCHANGE = "/app/v1/management/auth/exchange"
-CHECK = "/app/v1/management/auth/check"
-OPERATIONS = "/app/v1/management/operations"
-ROSTERS = "/app/v1/management/rosters"
-REQUESTS = "/app/v1/holder/link-requests"
-UNLINK = "/app/v1/holder/unlink"
+EXCHANGE, CHECK = "/app/v1/management/auth/exchange", "/app/v1/management/auth/check"
+OPERATIONS, ROSTERS = "/app/v1/management/operations", "/app/v1/management/rosters"
+REQUESTS, UNLINK = "/app/v1/holder/link-requests", "/app/v1/holder/unlink"
 DOCUMENTS = "/app/v1/documents"
-OTP_REQUEST = "/app/v1/otp/request"
-OTP_VERIFY = "/app/v1/otp/verify"
+OTP_REQUEST, OTP_VERIFY = "/app/v1/otp/request", "/app/v1/otp/verify"
 
 KEY = b"generated-journey-gateway-key-with-32bytes"
-# The generated gateway keeps proof issuers bound to their authentication method.
 GATEWAY = AuthenticationIssuer("generated-gateway", KEY, {
-    "discord_oauth": "generated-discord-client",
-    "telegram_oidc": "generated-telegram-client",
-    "signal_code": "nora-otp",
-    "whatsapp_code": "nora-otp",
+    "discord_oauth": "generated-discord-client", "telegram_oidc": "generated-telegram-client",
+    "signal_code": "nora-otp", "whatsapp_code": "nora-otp",
 })
 
 SERVICE_NUMBER = "+85290000099"
@@ -91,8 +92,7 @@ BRIDGE_TOKEN = "generated-bridge-token"  # noqa: S105 -- generated fixture crede
 BEARER = {"Authorization": f"Bearer {BRIDGE_TOKEN}"}
 OTP_AUTH = {"Authorization": f"Bearer {OTP_TOKEN}"}
 
-UNIT_A = "generated-unit-a"
-UNIT_B = "generated-unit-b"
+UNIT_A, UNIT_B = "generated-unit-a", "generated-unit-b"
 UNIT_SCOPE_A = Scope(ScopeKind.UNIT, UNIT_A)
 ROOM_A = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room-a"))
 ROOM_B = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room-b"))
@@ -111,27 +111,22 @@ RECEIPT = Path("/tmp/nora-managed-intake/nor5-journey-proof/receipt.json")  # no
 def _write_receipt(evidence: list[dict[str, object]]) -> None:
     RECEIPT.parent.mkdir(parents=True, exist_ok=True)
     RECEIPT.write_text(json.dumps(
-        {"journey": "managed-identity-integration", "evidence": evidence},
-        indent=2))
+        {"journey": "managed-identity-integration", "evidence": evidence}, indent=2))
 
-# Topology stays Nora configuration (`authorization.md`): a generated policy
-# names the rooms and their units; `load_policy` builds the Policy the
-# FileTopologySource reads.
-POLICY_TOML = """
+
+POLICY_TOML = """\
 [[conversations]]
 platform = "signal"
 id = "generated-room-a"
 unit = "generated-unit-a"
 label = "Room A"
 persons = ["generated-member"]
-
 [[conversations]]
 platform = "signal"
 id = "generated-room-c"
 unit = "generated-unit-a"
 label = "Room C"
 persons = ["generated-member"]
-
 [[conversations]]
 platform = "signal"
 id = "generated-room-b"
@@ -143,15 +138,8 @@ persons = ["generated-member"]
 CREDENTIAL = ProvisioningCredential(
     Actor(ActorKind.SERVICE, service_id="generated-bridge",
           sources={"signal", "discord", "telegram"}),
-    BRIDGE_TOKEN,
-    frozenset({ROOM_A, ROOM_B, ROOM_C}),
-)
-
-
-#: Each platform's sign-in method — an assertion naming another platform's
-#: method is refused before it can bind the account.
-METHOD = {"signal": "signal_code", "discord": "discord_oauth",
-          "telegram": "telegram_oidc"}
+    BRIDGE_TOKEN, frozenset({ROOM_A, ROOM_B, ROOM_C}))
+METHOD = {"signal": "signal_code", "discord": "discord_oauth", "telegram": "telegram_oidc"}
 
 
 def claims(*, account: Identifier, purpose: str, method="discord_oauth",
@@ -459,19 +447,24 @@ async def _refuse_changed_request(world, request_id, survivor):
         headers=world.session_headers(SIG_A1, path=REQUESTS, body=changed))
     assert refused.status == 403, await refused.text()
 
+async def _seed_bootstrap(services, op, loser):
+    unit_addr = await services.topology.address_of(UNIT_SCOPE_A)
+    room_c_addr = await services.topology.address_of(ROOM_C)
+    assert unit_addr is not None and room_c_addr is not None
+    await services.statements.change(
+        add=(*(Statement(Identity(op), a, unit_addr, Effect.ALLOW, authored())
+               for a in MANAGEMENT_ACTIONS),
+             Statement(Identity(loser), Action.SPEAK, room_c_addr, Effect.DENY, authored()),
+             Statement(Identity(loser), Action.VIEW, room_c_addr, Effect.DENY, authored())),
+        operation_id="seed-journey-bootstrap")
+    await services.authority.publish()
+    return room_c_addr
 
 
 async def _link_first_pair(world, a1, a2, disc, tg, op):
     client, services = world.client, world.services
     survivor, loser = a1, disc
-
-    # Private bilateral consent collapses only the named pair.
-    # Out-of-band installation bootstrap: the operator's unit delegation and
-    # the loser's restriction on ROOM_C — fixture setup, not admission power.
-    await services.backend.put_relation(
-        scope=UNIT_SCOPE_A, relation="admin", person_id=op)
-    await services.backend.put_relation(
-        scope=ROOM_C, relation="restricted", person_id=loser)
+    room_c_addr = await _seed_bootstrap(services, op, loser)
 
     # Real Signal code sign-in through the OTP routes — authentication, not
     # consent; the receipt feeds a signal_code assertion into exchange.
@@ -597,13 +590,13 @@ async def _link_first_pair(world, a1, a2, disc, tg, op):
     assert await services.bindings.canonical_person(loser) == survivor
     retired = await services.registry.identity_state(external_id=loser)
     assert retired.verdict is Verdict.DENIED
-    relations = await services.backend.scope_relations_on(scope=ROOM_C)
-    member_of_c = {r.subject for r in relations if r.relation == "member"}
-    restricted_c = {r.subject for r in relations if r.relation == "restricted"}
-    assert survivor in member_of_c and loser not in member_of_c
-    # The restriction moved with the person and still wins over the grant.
-    assert survivor in restricted_c and loser not in restricted_c
-    assert all(r.subject != loser for r in relations)
+    recorded = await services.statements.all_statements()
+    room_c_stmts = {
+        (st.subject, st.effect, st.action) for st in recorded if st.resource == room_c_addr
+    }
+    assert (Identity(survivor), Effect.ALLOW, Action.VIEW) in room_c_stmts
+    assert (Identity(survivor), Effect.DENY, Action.VIEW) in room_c_stmts
+    assert not any(st.subject == Identity(loser) for st in recorded)
     assert not (await services.authority.check(
         scope=ROOM_C, person_id=survivor, permit="view")).allowed
     # Both retained sessions become stale after the ownership commit.
@@ -660,44 +653,47 @@ async def _manage_portal(world, a1, a2, disc, tg, op):
 
     await world.otp_sign_in(SIG_A2)
 
-    def membership_op(person_id, scope, member):
-        return json.dumps({"operation_id": f"op-{uuid4()}",
-            "kind": "set_membership",
-            "target": {"kind": "membership", "person_id": person_id,
-                       "scope": {"kind": "room", "id": scope.id}},
-            "payload": {"member": member},
+    def access_op(person_id, scope, allow):
+        return json.dumps({
+            "operation_id": f"op-{uuid4()}",
+            "kind": "grant_access" if allow else "revoke_access",
+            "target": {"kind": "scope", "scope": {"kind": "room", "id": scope.id}},
+            "payload": {"effect": "allow", "subject": {"id": person_id},
+                        "actions": ["speak", "view"]},
             "observed_revisions": {"authority": "observed"}}).encode()
 
-    # Delegated membership changes preserve roster support; sibling scope
+    # Delegated access changes preserve roster support; sibling scope
     # and service-bearer operator requests refuse.
-    body = membership_op(tg, ROOM_A, True)
+    body = access_op(tg, ROOM_A, True)
     assert (await client.post(
         OPERATIONS, data=body,
         headers=world.session_headers(OP, path=OPERATIONS, body=body))).status == 200
-    assert tg in {m.person_id for m in await services.bindings.members_of(ROOM_A)}
     assert (await services.authority.check(
         scope=ROOM_A, person_id=tg, permit="view")).allowed
-    body = membership_op(tg, ROOM_A, False)
+    body = access_op(tg, ROOM_A, False)
     assert (await client.post(
         OPERATIONS, data=body,
         headers=world.session_headers(OP, path=OPERATIONS, body=body))).status == 200
-    assert tg not in {
-        m.person_id for m in await services.bindings.members_of(ROOM_A)}
     assert not (await services.authority.check(
         scope=ROOM_A, person_id=tg, permit="view")).allowed
-    denied = membership_op(tg, ROOM_B, False)
+    denied = access_op(tg, ROOM_B, False)
     assert (await client.post(
         OPERATIONS, data=denied,
         headers=world.session_headers(OP, path=OPERATIONS, body=denied))).status == 403
     # A service bearer cannot mint a scoped human operation: the closed
-    # vocabulary refuses a service-actor `set_membership` at decode.
+    # vocabulary refuses a service-actor `revoke_access` at decode.
     assert (await client.post(OPERATIONS, data=denied, headers=BEARER)).status == 400
 
     # Current revocation: drop the delegation and the SAME kind of operation
     # refuses, even though the operator's session remains valid.
-    await services.backend.drop_relation(
-        scope=UNIT_SCOPE_A, relation="admin", person_id=op)
-    body = membership_op(a1, ROOM_A, False)
+    unit_addr = await services.topology.address_of(UNIT_SCOPE_A)
+    assert unit_addr is not None
+    await services.statements.change(
+        release=tuple(Statement(Identity(op), a, unit_addr, Effect.ALLOW, authored())
+                      for a in MANAGEMENT_ACTIONS),
+        operation_id="revoke-journey-op")
+    await services.authority.publish()
+    body = access_op(a1, ROOM_A, False)
     assert (await client.post(
         OPERATIONS, data=body,
         headers=world.session_headers(OP, path=OPERATIONS, body=body))).status == 403

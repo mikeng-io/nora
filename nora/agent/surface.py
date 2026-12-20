@@ -12,6 +12,7 @@ from typing import Any, Literal
 from opentelemetry import baggage
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.agent.catalog.groups import COMPUTER_TOOLS
 from nora.agent.catalog.model import ToolClass
 from nora.obs.tracing import record_eval_event
 
@@ -36,17 +37,11 @@ DISCORD_ONLY_TOOLS: frozenset[str] = frozenset({
     "music_play", "music_cancel", "music_update", "music_read",
 })
 
-#: Tools used by the Cognition session.
-#:
-DREAMER_LOOP_TOOLS: frozenset[str] = frozenset({"social_read"})
-TAG_READABLE_LOOP_TOOLS: frozenset[str] = frozenset()
-
+#: Tools a reply does without inside a class it holds: the floor already lists a room's
+#: documents, and live social reads stand in for the recorded stream.
 DREAMER_ONLY_TOOLS: frozenset[str] = frozenset(
-    {"document_list", "document_revise"}
-) | (DREAMER_LOOP_TOOLS - TAG_READABLE_LOOP_TOOLS)
-
-#: The sub-agent worker's own tools: offered to a worker and to nothing else.
-WORKER_ONLY_TOOLS: frozenset[str] = frozenset({"checkpoint_update"})
+    {"document_list", "document_revise", "social_read"}
+)
 
 
 @dataclass(frozen=True)
@@ -80,8 +75,6 @@ class ToolScope:
         kind = self.pass_kind
         if spec.tool_class not in PASS_CLASSES[kind]:
             return False
-        if name in WORKER_ONLY_TOOLS and not self.worker:
-            return False
         if name == "social_engage":
             if kind not in ("called", "proactive"):
                 return False
@@ -97,8 +90,6 @@ class ToolScope:
             return False
         if name == "document_list" and kind == "proactive" and self.engagement:
             return True
-        if name in TAG_READABLE_LOOP_TOOLS:
-            return self.dreamer or (self.tag_turn and not self.worker)
         return not (name in DREAMER_ONLY_TOOLS and not self.dreamer)
 
 
@@ -125,7 +116,7 @@ def withheld_social_actions(
 async def proactive_room_tools(
     *, platform: str, conversation_id: str, proactive: bool, now: Any,
     withheld: frozenset[str], social_actions: Any, social_action_tools: frozenset[str],
-    image_generator: Any,
+    image_generator: Any, computer_ready: bool,
 ) -> tuple[str, ...]:
     """Return proactive-only acts available in one room from PASS_CLASSES, permits and budgets."""
     if not proactive:
@@ -141,6 +132,8 @@ async def proactive_room_tools(
     } - withheld
     if image_generator is None:
         candidates.discard("image_create")
+    if not computer_ready:
+        candidates -= COMPUTER_TOOLS
     candidates -= withheld_social_actions(
         social_actions, subagent_job="", dream_adaptor="", fire_turn=True,
         conversation_id=conversation_id, room=None, names=social_action_tools,

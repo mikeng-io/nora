@@ -12,6 +12,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
+from nora.domain.access_contract import Action, Identity, Question
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -26,18 +27,21 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.resource_registry import room_address
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.schema_managed import (
     MANAGED_IDENTITY_HOLD,
     MANAGED_OPERATION,
 )
+from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.adapters.managed_handoff import SqlAdmissionProbe
 from nora.people.app.managed_admission import FileAdmission, plan
 from nora.people.app.managed_authority import AuthorityService
 from nora.policy import load_policy
-from nora.testing.managed import FakeAuthorityBackend, FakeIdentityRegistry
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import FakeIdentityRegistry
 from tests.fakes import FakeAdmissionKratos
 
 IDENTITY = """\
@@ -104,28 +108,28 @@ def sources(tmp_path):
     return identity_path, policy_path
 
 
-def admission(engine, backend=None, kratos=None):
+def admission(engine, grants=None, kratos=None):
     return FileAdmission(
         bindings=SqlBindingStore(engine),
-        backend=backend or FakeAuthorityBackend(),
+        statements=SqlStatementRecord(engine),
+        grants=grants or FakeGrantStore(),
         kratos=kratos or FakeAdmissionKratos(),
         probe=SqlAdmissionProbe(engine),
     )
 
 
-class _NoWrites(FakeAuthorityBackend):
-    """Reads answer; relation writes report an outage — the authority step
+class _NoWrites(FakeGrantStore):
+    """Reads answer; rebuild reports an outage — the authority step
     fails mid-journal while the claim probe still passes."""
 
     def __init__(self) -> None:
         super().__init__()
         self.writes_ok = False
 
-    async def put_relation(self, *, scope, relation, person_id):
+    async def rebuild(self, registry, statements):
         if not self.writes_ok:
             return unavailable("outage")
-        return await super().put_relation(
-            scope=scope, relation=relation, person_id=person_id)
+        return await super().rebuild(registry, statements)
 
 
 async def _foreign_account(store):
@@ -177,7 +181,7 @@ async def test_apply_persists_people_accounts_aliases_and_memberships(
     members = await store.members_of(
         Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room-a")))
     assert len(members) == 1 and members[0].person_id == "miles"
-    assert members[0].sources == {"admission"}
+    assert members[0].sources == {"authored"}
     assert not await store.identity_held("miles")
     journal = await store.operation(plan(identity_path, policy_path).import_id)
     assert journal is not None and journal.state is OperationJournalState.COMPLETE
@@ -243,12 +247,16 @@ async def test_fresh_engine_recovers_an_owned_create_after_process_loss(
     correlation. A new engine, store and seam read the durable marker,
     adopt exactly that record and finish — one identity, no rewrite."""
     store = SqlBindingStore(engine)
-    backend = FakeAuthorityBackend()
+    grants = FakeGrantStore()
     identities: dict = {}
     identity_path, policy_path = sources
     service = FileAdmission(
-        bindings=_DropFirstCorrelate(store), backend=backend,
-        kratos=FakeAdmissionKratos(identities), probe=SqlAdmissionProbe(engine))
+        bindings=_DropFirstCorrelate(store),
+        statements=SqlStatementRecord(engine),
+        grants=grants,
+        kratos=FakeAdmissionKratos(identities),
+        probe=SqlAdmissionProbe(engine),
+    )
     first = await service.apply(identity_path, policy_path)
     assert first.status is OutcomeStatus.UNAVAILABLE
     created = identities["ada"]
@@ -258,9 +266,12 @@ async def test_fresh_engine_recovers_an_owned_create_after_process_loss(
     restarted = create_sql_engine(database)
     try:
         resumed = FileAdmission(
-            bindings=SqlBindingStore(restarted), backend=backend,
+            bindings=SqlBindingStore(restarted),
+            statements=SqlStatementRecord(restarted),
+            grants=grants,
             kratos=FakeAdmissionKratos(identities),
-            probe=SqlAdmissionProbe(restarted))
+            probe=SqlAdmissionProbe(restarted),
+        )
         outcome = await resumed.apply(identity_path, policy_path)
         assert outcome.status is OutcomeStatus.COMPLETE, outcome.detail
         store = SqlBindingStore(restarted)
@@ -383,10 +394,12 @@ async def test_complete_and_release_become_visible_together(
                 await conn.execute(sa.text(
                     f"SELECT pg_advisory_lock({_COMPLETE_LOCK})"))
                 identity_path, policy_path = sources
-                backend = FakeAuthorityBackend()
-                service = admission(engine, backend)
-                access = _reader_access(reader, backend, policy_path)
+                grants = FakeGrantStore()
+                service = admission(engine, grants)
+                policy = load_policy(policy_path)
+                access = _reader_access(reader, grants, policy_path)
                 room = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room-a"))
+                room_addr = room_address("signal", "generated-room-a")
                 writer = asyncio.ensure_future(
                     service.apply(identity_path, policy_path))
                 await _blocked_on_advisory(reader, _COMPLETE_LOCK)
@@ -396,8 +409,10 @@ async def test_complete_and_release_become_visible_together(
                 assert journal is not None
                 assert journal.state is OperationJournalState.INCOMPLETE
                 assert await store.person("miles") is not None
-                assert (await backend.check(
-                    scope=room, person_id="miles", permit="view")).verdict is Verdict.ALLOWED
+                assert (await grants.ask(
+                    (Question(Identity("miles"), False, Action.VIEW, room_addr),),
+                    policy.registry,
+                ))[0].verdict is Verdict.ALLOWED
                 protected = await access.check(scope=room, person_id="miles", permit="view")
                 assert protected.verdict is Verdict.UNAVAILABLE
                 assert protected.detail == "identity-publication-pending"
@@ -437,15 +452,19 @@ async def test_a_completion_commit_failure_leaves_incomplete_and_held(
         body="RAISE EXCEPTION 'injected hold-delete failure';")
     try:
         identity_path, policy_path = sources
-        backend = FakeAuthorityBackend()
-        service = admission(engine, backend)
+        grants = FakeGrantStore()
+        service = admission(engine, grants)
         outcome = await service.apply(identity_path, policy_path)
         assert outcome.status is OutcomeStatus.UNAVAILABLE
         store = SqlBindingStore(engine)
-        access = _reader_access(engine, backend, policy_path)
+        policy = load_policy(policy_path)
+        access = _reader_access(engine, grants, policy_path)
         room = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room-a"))
-        assert (await backend.check(
-            scope=room, person_id="miles", permit="view")).verdict is Verdict.ALLOWED
+        room_addr = room_address("signal", "generated-room-a")
+        assert (await grants.ask(
+            (Question(Identity("miles"), False, Action.VIEW, room_addr),),
+            policy.registry,
+        ))[0].verdict is Verdict.ALLOWED
         assert (await access.check(
             scope=room, person_id="miles", permit="view")).verdict is Verdict.UNAVAILABLE
         journal = await store.operation(
@@ -470,12 +489,16 @@ async def test_a_completion_commit_failure_leaves_incomplete_and_held(
     ])
 
 
-def _reader_access(engine, backend, policy_path):
+def _reader_access(engine, grants, policy_path):
     store = SqlBindingStore(engine)
+    statements = SqlStatementRecord(engine)
     topology = FileTopologySource(load_policy(policy_path))
     return IdentityAccess(
-        bindings=store, authority=AuthorityService(store, backend, topology),
-        topology=topology, registry=FakeIdentityRegistry())
+        bindings=store,
+        authority=AuthorityService(store, statements, grants, topology),
+        topology=topology,
+        registry=FakeIdentityRegistry(),
+    )
 
 
 async def test_a_hold_insert_failure_never_publishes_the_person(engine, database, sources):
@@ -528,8 +551,12 @@ async def test_a_journal_rebound_under_completion_never_completes(engine, source
     import_id = plan(identity_path, policy_path).import_id
     store = SqlBindingStore(engine)
     swapped = FileAdmission(
-        bindings=SqlBindingStore(engine), backend=FakeAuthorityBackend(),
-        kratos=FakeAdmissionKratos(), probe=_SwapJournal(engine)) if changed else admission(engine)
+        bindings=SqlBindingStore(engine),
+        statements=SqlStatementRecord(engine),
+        grants=FakeGrantStore(),
+        kratos=FakeAdmissionKratos(),
+        probe=_SwapJournal(engine),
+    ) if changed else admission(engine)
     outcome = await swapped.apply(identity_path, policy_path)
     if not changed:
         assert outcome.status is OutcomeStatus.COMPLETE, outcome.detail

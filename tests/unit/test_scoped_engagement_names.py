@@ -21,13 +21,14 @@ from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
 from nora.persons import Persons
 from nora.testing import FakeRecordStore
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from tests.unit.test_engagement_context import _request
 
 _M_ROOM = Scope(ScopeKind.ROOM, room_scope_id("signal", "g1"))
@@ -46,7 +47,7 @@ def _managed():
         units={_M_UNIT.id: _M_WS.id},
         workspaces={_M_WS.id})
     services = ManagedServices(
-        bindings, FakeAuthorityBackend(), topology,
+        bindings, FakeStatementRecord(), FakeGrantStore(), topology,
         FakeIdentityRegistry(), FakeLinkRequests())
     return bindings, services.access
 

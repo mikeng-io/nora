@@ -7,6 +7,15 @@ from types import MappingProxyType
 
 import pytest
 
+from nora.domain.access_contract import (
+    Action,
+    Effect,
+    Identity,
+    ResourceAddress,
+    ResourceKind,
+    Statement,
+    authored,
+)
 from nora.domain.managed import (
     OperationJournalState,
     OperationRecord,
@@ -15,17 +24,17 @@ from nora.domain.managed import (
     PersonLifecycle,
     room_scope_id,
 )
-from nora.domain.management import Scope, ScopeKind
 from nora.people.app.managed_admission import (
     IMPORT_KIND,
     FileAdmission,
     prepare,
 )
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import FakeAdmissionKratos, FakeAdmissionProbe
 from tests.unit.test_managed_admission import _sources
 
@@ -33,22 +42,22 @@ from tests.unit.test_managed_admission import _sources
 @pytest.fixture
 def graph():
     store = FakeBindingStore()
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     registry = FakeIdentityRegistry()
-    return store, backend, registry, FileAdmission(
-        bindings=store, backend=backend,
-        kratos=FakeAdmissionKratos(registry.identities), probe=FakeAdmissionProbe(store),
+    return store, statements, grants, registry, FileAdmission(
+        bindings=store,
+        statements=statements,
+        grants=grants,
+        kratos=FakeAdmissionKratos(registry.identities),
+        probe=FakeAdmissionProbe(store, statements),
     )
 
 
 async def test_a_completed_replay_is_a_historical_receipt_with_no_effects(
     tmp_path, graph,
 ):
-    """Kind + full snapshot + COMPLETE is a historical receipt: the retry
-    returns the recorded outcome AS-IS after later legitimate management
-    changes and unrelated journals — revalidating nothing, reasserting no
-    hold, calling no remote write, restoring no old traits or grants."""
-    store, backend, registry, admission = graph
+    store, statements, _grants, registry, admission = graph
     identity_path, policy_path = _sources(tmp_path)
     prepared = prepare(identity_path, policy_path)
     assert not isinstance(prepared, Outcome)
@@ -56,33 +65,32 @@ async def test_a_completed_replay_is_a_historical_receipt_with_no_effects(
     assert outcome.status is OutcomeStatus.COMPLETE, outcome.detail
     recorded = store.operations[prepared.import_id]
 
-    # Legitimate later changes an authorized operation may leave.
-    await store.set_lifecycle(
-        person_id="ada", lifecycle=PersonLifecycle.SUSPENDED)
+    await store.set_lifecycle(person_id="ada", lifecycle=PersonLifecycle.SUSPENDED)
     await store.hold_identity(person_id="miles", operation_id="op-9")
     await store.record_operation(OperationRecord(
         "grant-9", "grant_access", OperationJournalState.COMPLETE,
         MappingProxyType({}), snapshot=MappingProxyType({"kind": "grant_access"})))
     registry.identities["miles"]["traits"]["display_name"] = "Changed Later"
-    room_a = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room-a"))
-    await backend.put_relation(
-        scope=room_a, relation="member", person_id="late-joiner")
+    room_a = ResourceAddress(ResourceKind.GROUP_ROOM, room_scope_id("signal", "generated-room-a"))
+    await statements.change(
+        add=(Statement(Identity("late-joiner"), Action.SPEAK, room_a, Effect.ALLOW, authored()),),
+        operation_id="late-op",
+    )
     before = (
         dict(store.people), dict(store.accounts), set(store.owners),
         dict(store.aliases), dict(store.memberships), dict(store.supports),
         set(store.identity_holds), dict(store.operations),
-        set(backend.tuples), copy.deepcopy(registry.identities),
+        set(statements.statements), copy.deepcopy(registry.identities),
     )
     receipt = await admission.apply_prepared(prepared)
     assert receipt.status is OutcomeStatus.COMPLETE
     assert receipt.detail == recorded.detail
-    # Nothing was written: the later changes stand — no holds re-asserted,
-    # no grants re-applied, no traits restored, the journal untouched.
-    assert (dict(store.people), dict(store.accounts), set(store.owners),
-            dict(store.aliases), dict(store.memberships), dict(store.supports),
-            set(store.identity_holds), dict(store.operations),
-            set(backend.tuples), registry.identities) == before
-    # Read-only assess attributes the same way.
+    assert (
+        dict(store.people), dict(store.accounts), set(store.owners),
+        dict(store.aliases), dict(store.memberships), dict(store.supports),
+        set(store.identity_holds), dict(store.operations),
+        set(statements.statements), registry.identities,
+    ) == before
     assessed = await admission.assess_prepared(prepared)
     assert assessed.status is OutcomeStatus.COMPLETE
     assert assessed.detail == recorded.detail
@@ -94,10 +102,7 @@ async def test_a_completed_replay_is_a_historical_receipt_with_no_effects(
 async def test_the_same_import_id_with_a_different_snapshot_refuses(
     tmp_path, graph, journal_state,
 ):
-    """Same operation id, a different journaled effect — a CONFLICT on
-    apply and assess alike: never the old complete, never new work, and
-    the row and every hold left untouched."""
-    store, backend, registry, admission = graph
+    store, statements, _grants, registry, admission = graph
     identity_path, policy_path = _sources(tmp_path)
     prepared = prepare(identity_path, policy_path)
     assert not isinstance(prepared, Outcome)
@@ -111,10 +116,8 @@ async def test_the_same_import_id_with_a_different_snapshot_refuses(
         assert outcome.status is OutcomeStatus.DENIED
         assert outcome.detail == "effect-conflict"
     assert not store.people and not store.accounts and not store.identity_holds
-    assert not registry.identities and not backend.tuples
+    assert not registry.identities and not statements.statements
     assert store.operations[prepared.import_id].snapshot == tampered
-    # Positive control: the exact durable record attributes honestly —
-    # even with nothing on the target, its own receipt answers.
     store.operations[prepared.import_id] = OperationRecord(
         operation_id=prepared.import_id, kind=IMPORT_KIND,
         state=OperationJournalState.COMPLETE, steps=MappingProxyType({}),
@@ -127,9 +130,7 @@ async def test_the_same_import_id_with_a_different_snapshot_refuses(
 
 
 async def test_the_same_import_id_with_a_foreign_kind_refuses(tmp_path, graph):
-    """A durable journal under this import's id but another operation kind
-    is foreign — refused before any write, never adopted or replayed."""
-    store, _, registry, admission = graph
+    store, _, _, registry, admission = graph
     identity_path, policy_path = _sources(tmp_path)
     prepared = prepare(identity_path, policy_path)
     assert not isinstance(prepared, Outcome)
@@ -159,18 +160,20 @@ class _PhantomJournal(FakeAdmissionProbe):
 
 
 async def test_a_journal_row_the_store_cannot_read_back_is_unavailable(tmp_path):
-    """`facts` names the journal, `operation()` returns nothing — the import
-    reports unavailable, never a fabricated replay or a fresh claim."""
     store = FakeBindingStore()
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     registry = FakeIdentityRegistry()
     identity_path, policy_path = _sources(tmp_path)
     prepared = prepare(identity_path, policy_path)
     assert not isinstance(prepared, Outcome)
     admission = FileAdmission(
-        bindings=store, backend=backend,
+        bindings=store,
+        statements=statements,
+        grants=grants,
         kratos=FakeAdmissionKratos(registry.identities),
-        probe=_PhantomJournal(store, prepared.import_id))
+        probe=_PhantomJournal(store, prepared.import_id),
+    )
     outcome = await admission.apply_prepared(prepared)
     assert outcome.status is OutcomeStatus.UNAVAILABLE
     assert outcome.detail == "journal-missing"
@@ -180,9 +183,7 @@ async def test_a_journal_row_the_store_cannot_read_back_is_unavailable(tmp_path)
 
 
 async def test_a_journal_read_failure_is_unavailable(tmp_path, graph):
-    """A store that cannot answer the journal read is unavailable — the
-    import never guesses completed or fresh."""
-    store, _, _, admission = graph
+    store, _, _, _, admission = graph
     identity_path, policy_path = _sources(tmp_path)
     prepared = prepare(identity_path, policy_path)
     assert not isinstance(prepared, Outcome)
@@ -196,7 +197,7 @@ async def test_a_journal_read_failure_is_unavailable(tmp_path, graph):
 async def test_a_completed_record_without_an_explicit_valid_outcome_is_unavailable(
     tmp_path, graph, outcome,
 ):
-    store, _, _, admission = graph
+    store, _, _, _, admission = graph
     prepared = prepare(*_sources(tmp_path))
     assert not isinstance(prepared, Outcome)
     store.operations[prepared.import_id] = OperationRecord(
@@ -212,7 +213,7 @@ async def test_a_completed_record_without_an_explicit_valid_outcome_is_unavailab
 
 
 async def test_capture_cannot_be_rewritten_through_nested_views_or_loader_indexes(tmp_path, graph):
-    store, _, _, admission = graph
+    store, _, _, _, admission = graph
     prepared = prepare(*_sources(tmp_path))
     assert not isinstance(prepared, Outcome)
     expected = copy.deepcopy(dict(prepared.snapshot))
@@ -239,7 +240,7 @@ async def test_capture_cannot_be_rewritten_through_nested_views_or_loader_indexe
 
 
 async def test_assess_reports_an_unreadable_store_as_unavailable(tmp_path, graph):
-    store, _, _, admission = graph
+    store, _, _, _, admission = graph
     prepared = prepare(*_sources(tmp_path))
     assert not isinstance(prepared, Outcome)
     store.down = True
@@ -256,13 +257,13 @@ class _UnreadableTarget(FakeAdmissionProbe):
 
 
 async def test_an_exact_receipt_does_not_require_the_current_target_inventory(tmp_path, graph):
-    store, backend, registry, admission = graph
+    store, _statements, grants, registry, admission = graph
     prepared = prepare(*_sources(tmp_path))
     assert not isinstance(prepared, Outcome)
     assert (await admission.apply_prepared(prepared)).status is OutcomeStatus.COMPLETE
     record = store.operations[prepared.import_id]
     replay = replace(admission, probe=_UnreadableTarget(store))
-    backend.down = True
+    grants.down = True
     registry.down = True
     for attempt in (replay.apply_prepared, replay.assess_prepared):
         result = await attempt(prepared)

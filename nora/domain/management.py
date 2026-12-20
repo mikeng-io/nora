@@ -8,6 +8,15 @@ from enum import Enum
 from types import MappingProxyType
 from typing import cast
 
+from nora.domain.access_contract import (
+    ACCESS_ACTIONS,
+    MANAGEMENT_ACTIONS,
+    Action,
+    Anyone,
+    Effect,
+    Identity,
+    Subject,
+)
 from nora.domain.identity import Identifier
 
 
@@ -24,25 +33,30 @@ class ActorKind(Enum):
 
 class TargetKind(Enum):
     """What an operation names. `ACCOUNT` is one exact platform account —
-    the unit a control proof binds. `SCOPE` is a workspace, unit or room."""
+    the unit a control proof binds. `SCOPE` is a workspace, unit, space or room."""
 
     ACCOUNT = "account"
     PERSON = "person"
-    MEMBERSHIP = "membership"
     SCOPE = "scope"
 
 
 class ScopeKind(Enum):
-    """The topology's three levels
-    (`docs/design/people/authority.md`), ordered by containment."""
+    """The topology's four levels
+    (`docs/design/identity/resources.md`), ordered by containment."""
 
     WORKSPACE = "workspace"
     UNIT = "unit"
+    SPACE = "space"
     ROOM = "room"
 
 
 _SCOPE_DEPTH: MappingProxyType[ScopeKind, int] = MappingProxyType(
-    {ScopeKind.WORKSPACE: 0, ScopeKind.UNIT: 1, ScopeKind.ROOM: 2}
+    {
+        ScopeKind.WORKSPACE: 0,
+        ScopeKind.UNIT: 1,
+        ScopeKind.SPACE: 2,
+        ScopeKind.ROOM: 3,
+    }
 )
 
 
@@ -52,21 +66,6 @@ class LinkSide(Enum):
     INITIATING = "initiating"
     RECEIVING = "receiving"
 
-
-class AccessDirection(Enum):
-    """A positive grant or an explicit restriction — deny always wins."""
-
-    GRANT = "grant"
-    RESTRICT = "restrict"
-
-
-#: The permits the shared permission model declares
-#: (`deploy/ory/keto/namespaces.ts`): room access and scoped management.
-ACCESS_PERMITS: frozenset[str] = frozenset({"speak", "view"})
-MANAGEMENT_PERMITS: frozenset[str] = frozenset(
-    {"manage_members", "manage_grants", "delegate"}
-)
-PERMITS: frozenset[str] = ACCESS_PERMITS | MANAGEMENT_PERMITS
 
 #: Denied is an authoritative refusal; unavailable means no effect could be applied.
 #: Incomplete means a committed partial effect still owes reconciliation.
@@ -178,17 +177,9 @@ class Target:
         elif self.kind is TargetKind.PERSON:
             _nonblank("person target", self.person_id)
             self._forbid(account=self.account, scope=self.scope)
-        elif self.kind is TargetKind.MEMBERSHIP:
-            _nonblank("membership person", self.person_id)
-            if self.scope is None:
-                raise OperationError(
-                    "a membership target names a person inside a scope — "
-                    "both are required"
-                )
-            self._forbid(account=self.account)
         else:
             if self.scope is None:
-                raise OperationError("a scope target names a workspace, unit or room")
+                raise OperationError("a scope target names a workspace, unit, space or room")
             self._forbid(account=self.account, person_id=self.person_id)
 
     def _forbid(self, **fields: object) -> None:
@@ -259,54 +250,58 @@ class RosterSync:
 
 
 @dataclass(frozen=True)
-class MembershipStanding:
-    """`set_membership`: the standing the (person, scope) target is set to."""
-
-    member: bool
-
-
-@dataclass(frozen=True)
 class AccessChange:
-    """Explicit restrictions override matching grants because a grant cannot cancel a deny."""
+    """Allow or deny a subject access actions (`speak`, `view`, `direct`)."""
 
-    direction: AccessDirection
-    grantee: str
-    permits: frozenset[str]
+    effect: Effect
+    subject: Subject
+    actions: frozenset[Action]
 
     def __post_init__(self) -> None:
-        _nonblank("grantee", self.grantee)
-        typed = frozenset(self.permits)
+        if not isinstance(self.effect, Effect):
+            raise OperationError("an access change carries an Effect")
+        if not isinstance(self.subject, (Identity, Anyone)):
+            raise OperationError("an access change names an Identity or ANYONE")
+        typed = frozenset(self.actions)
         if not typed:
-            raise OperationError("an access change names at least one permit")
-        unknown = typed - ACCESS_PERMITS
+            raise OperationError("an access change names at least one action")
+        if any(not isinstance(action, Action) for action in typed):
+            raise OperationError("an access change carries Action values")
+        unknown = typed - ACCESS_ACTIONS
         if unknown:
             raise OperationError(
-                f"{sorted(unknown)} are not access permits — management "
-                "permits move through delegation, not grant_access"
+                f"{sorted(a.value for a in unknown)} are not access actions — "
+                "management actions move through delegation, not grant_access"
             )
-        object.__setattr__(self, "permits", typed)
+        object.__setattr__(self, "actions", typed)
 
 
 @dataclass(frozen=True)
 class Delegation:
-    """`delegate` and `revoke_delegation`: which person's which management
-    permits are delegated or withdrawn inside the target scope."""
+    """`delegate` and `revoke_delegation`: which subject's management actions
+    are allowed, denied or retracted inside the target scope."""
 
-    delegatee: str
-    permits: frozenset[str]
+    subject: Subject
+    actions: frozenset[Action]
+    effect: Effect = Effect.ALLOW
 
     def __post_init__(self) -> None:
-        _nonblank("delegatee", self.delegatee)
-        typed = frozenset(self.permits)
+        if not isinstance(self.subject, (Identity, Anyone)):
+            raise OperationError("a delegation names an Identity or ANYONE")
+        if not isinstance(self.effect, Effect):
+            raise OperationError("a delegation carries an Effect")
+        typed = frozenset(self.actions)
         if not typed:
-            raise OperationError("a delegation names at least one permit")
-        unknown = typed - MANAGEMENT_PERMITS
+            raise OperationError("a delegation names at least one action")
+        if any(not isinstance(action, Action) for action in typed):
+            raise OperationError("a delegation carries Action values")
+        unknown = typed - MANAGEMENT_ACTIONS
         if unknown:
             raise OperationError(
-                f"{sorted(unknown)} are not management permits — access "
-                "permits move through grant_access, not delegation"
+                f"{sorted(a.value for a in unknown)} are not management actions — "
+                "access actions move through grant_access, not delegation"
             )
-        object.__setattr__(self, "permits", typed)
+        object.__setattr__(self, "actions", typed)
 
 
 @dataclass(frozen=True)
@@ -449,13 +444,7 @@ OPERATIONS: MappingProxyType[str, OperationSpec] = MappingProxyType(
             revisions=frozenset({"authority"}),
             payload=RosterSync,
         ),
-        # Membership and grant changes are scoped delegated operations.
-        "set_membership": OperationSpec(
-            actors=frozenset({ActorKind.OPERATOR}),
-            target=TargetKind.MEMBERSHIP,
-            revisions=frozenset({"authority"}),
-            payload=MembershipStanding,
-        ),
+        # Grant changes are scoped delegated operations.
         "grant_access": OperationSpec(
             actors=frozenset({ActorKind.OPERATOR}),
             target=TargetKind.SCOPE,
@@ -585,8 +574,6 @@ def _cross_check(op: Operation) -> None:
                 f"sync_membership: roster platforms {sorted(outside)} are "
                 "outside the service's approved sources"
             )
-    elif op.kind == "set_membership":
-        _scoped(actor, cast(Scope, target.scope), op.kind)
     elif op.kind in ("grant_access", "revoke_access", "delegate",
                      "revoke_delegation"):
         if actor.kind is ActorKind.OPERATOR:

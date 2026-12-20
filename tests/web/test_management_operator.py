@@ -8,10 +8,10 @@ from uuid import uuid4
 import pytest
 from aiohttp import web
 
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
-    AuthorityBlock,
     ManagedAccount,
     ManagedPerson,
     OutcomeStatus,
@@ -22,13 +22,14 @@ from nora.domain.management import Actor, ActorKind, Scope, ScopeKind
 from nora.domain.models import NormalizedMessage
 from nora.people import AccountSessions, RoomManagement, RoomRequest
 from nora.people.app.managed import ManagedServices
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.management_api import register_management_routes
 from nora.web.management_auth import AuthenticationVerifier
 from nora.web.management_sessions import register_session_routes
@@ -43,10 +44,17 @@ ACCOUNT = Identifier("discord", "user_id", "generated-account")
 
 
 def operation(scope=ROOM):
-    return {"operation_id": str(uuid4()), "kind": "set_membership",
-        "target": {"kind": "membership", "person_id": "generated-member",
+    return {
+        "operation_id": str(uuid4()), "kind": "grant_access",
+        "target": {"kind": "scope",
                    "scope": {"kind": scope.kind.value, "id": scope.id}},
-        "payload": {"member": True}, "observed_revisions": {"authority": "observed"}}
+        "payload": {
+            "effect": "allow",
+            "subject": {"id": "generated-member"},
+            "actions": ["speak", "view"],
+        },
+        "observed_revisions": {"authority": "observed"},
+    }
 
 
 def headers(value, body, path=PATH):
@@ -54,11 +62,24 @@ def headers(value, body, path=PATH):
         "body_sha256": hashlib.sha256(body).hexdigest()})}
 
 
+async def _grant_operator(services, person_id, scope):
+    addr = await services.topology.address_of(scope)
+    assert addr is not None
+    await services.statements.change(
+        add=(
+            Statement(Identity(person_id), Action.MANAGE_MEMBERS, addr, Effect.ALLOW, authored()),
+            Statement(Identity(person_id), Action.MANAGE_GRANTS, addr, Effect.ALLOW, authored()),
+        ),
+        operation_id=f"seed-op-{person_id}-{scope.id}",
+    )
+    await services.authority.publish()
+
+
 @pytest.fixture
 async def surface(aiohttp_client, request):
     mode = getattr(request, "param", None)
     store = FakeBindingStore() if mode is None else _ScopedReadFault(mode)
-    services = ManagedServices(store, FakeAuthorityBackend(),
+    services = ManagedServices(store, FakeStatementRecord(), FakeGrantStore(),
         FakeTopologySource(rooms={ROOM.id: ("generated-unit", False),
                                   OTHER.id: ("generated-other-unit", False)},
                            units={"generated-unit": "generated-workspace",
@@ -72,8 +93,7 @@ async def surface(aiohttp_client, request):
             account=ManagedAccount("binding-" + person, person, "discord",
                                    frozenset({identifier}), AccountState.BOUND))
         await services.registry.ensure_identity(external_id=person, traits={})
-    await services.backend.put_relation(scope=ROOM, relation="admin",
-                                        person_id="generated-operator")
+    await _grant_operator(services, "generated-operator", ROOM)
     app = web.Application()
     verifier = AuthenticationVerifier([ISSUER])
     register_session_routes(app, sessions=AccountSessions(services.bindings, services.registry),
@@ -99,10 +119,11 @@ async def test_scoped_operator_can_update_membership_and_retry_the_exact_effect(
     body = operation()
     assert (await send(surface, body)).status == 200
     assert (await send(surface, body)).status == 200
-    members = await services.bindings.members_of(ROOM)
-    assert {member.person_id for member in members} == {"generated-member"}
+    assert (await services.authority.check(
+        scope=ROOM, person_id="generated-member", permit=Action.SPEAK)).allowed
     assert (await send(surface, operation(OTHER))).status == 403
-    assert await services.bindings.members_of(OTHER) == ()
+    assert not (await services.authority.check(
+        scope=OTHER, person_id="generated-member", permit=Action.SPEAK)).allowed
 
 
 @pytest.mark.parametrize("failure,expected", [
@@ -114,10 +135,19 @@ async def test_privileged_request_revalidates_live_session_and_authority(
 ):
     _, services, _ = surface
     if failure == "permission-revoked":
-        await services.backend.drop_relation(scope=ROOM, relation="admin",
-                                             person_id="generated-operator")
+        addr = await services.topology.address_of(ROOM)
+        await services.statements.change(
+            release=(
+                Statement(Identity("generated-operator"), Action.MANAGE_MEMBERS,
+                          addr, Effect.ALLOW, authored()),
+                Statement(Identity("generated-operator"), Action.MANAGE_GRANTS,
+                          addr, Effect.ALLOW, authored()),
+            ),
+            operation_id="revoke-op",
+        )
+        await services.authority.publish()
     elif failure == "authority-down":
-        services.backend.down = True
+        services.grants.down = True
     elif failure == "identity-held":
         await services.bindings.hold_identity(person_id="generated-operator",
                                               operation_id="generated-publication")
@@ -128,10 +158,13 @@ async def test_privileged_request_revalidates_live_session_and_authority(
     elif failure == "identity-disabled":
         await services.registry.set_state(external_id="generated-operator", active=False)
     else:
-        await services.bindings.block_authority(AuthorityBlock(
-            "generated-operator", ROOM, "incomplete-revocation", "generated-revocation"))
+        await services.statements.change(
+            narrow=(Identity("generated-operator"),), operation_id="generated-revocation")
     assert (await send(surface)).status == expected
-    assert await services.bindings.members_of(ROOM) == ()
+    assert not any(
+        st.subject == Identity("generated-member")
+        for st in await services.statements.all_statements()
+    )
 
 
 async def test_request_body_cannot_nominate_an_actor_or_convert_login_into_management(surface):
@@ -184,7 +217,10 @@ async def test_session_change_while_waiting_for_the_write_gate_prevents_a_privil
             account, revision=account.revision + 1)
     result = await asyncio.wait_for(waiting, timeout=2)
     assert result.status is OutcomeStatus.DENIED
-    assert await services.bindings.members_of(ROOM) == ()
+    assert not any(
+        st.subject == Identity("generated-member")
+        for st in await services.statements.all_statements()
+    )
 
 
 def profile_operation(scope=ROOM, *, person_id="generated-member",
@@ -228,10 +264,19 @@ async def test_profile_update_revalidates_the_same_boundaries(
     _, services, _ = surface
     body = profile_operation()
     if failure == "permission-revoked":
-        await services.backend.drop_relation(
-            scope=ROOM, relation="admin", person_id="generated-operator")
+        addr = await services.topology.address_of(ROOM)
+        await services.statements.change(
+            release=(
+                Statement(Identity("generated-operator"), Action.MANAGE_MEMBERS,
+                          addr, Effect.ALLOW, authored()),
+                Statement(Identity("generated-operator"), Action.MANAGE_GRANTS,
+                          addr, Effect.ALLOW, authored()),
+            ),
+            operation_id="revoke-op-profile",
+        )
+        await services.authority.publish()
     elif failure == "authority-down":
-        services.backend.down = True
+        services.grants.down = True
     elif failure == "identity-held":
         await services.bindings.hold_identity(
             person_id="generated-member",
@@ -304,8 +349,7 @@ async def test_in_room_and_web_app_share_one_typed_actor_and_scope(surface):
     person = proof["binding"]["person_id"]  # generated-operator
     room = Scope(ScopeKind.ROOM, room_scope_id("discord", "generated-conv"))
     services.topology.rooms[room.id] = ("generated-unit", False)
-    await services.backend.put_relation(
-        scope=room, relation="admin", person_id=person)
+    await _grant_operator(services, person, room)
 
     # Record the exact `Operation` each real request hands the shared gate.
     committed = []
@@ -346,7 +390,7 @@ async def test_in_room_and_web_app_share_one_typed_actor_and_scope(surface):
     room_record = await services.bindings.operation(
         "room:discord:generated-conv:generated-shared-msg")
     assert web_record is not None and room_record is not None
-    assert web_record.kind == room_record.kind == "set_membership"
+    assert web_record.kind == room_record.kind == "grant_access"
     assert dict(web_record.snapshot) == dict(room_record.snapshot)
 
     # Discriminating negative: the same body under a second bound person's
@@ -359,8 +403,7 @@ async def test_in_room_and_web_app_share_one_typed_actor_and_scope(surface):
             frozenset({Identifier("discord", "user_id", "generated-account-2")}),
             AccountState.BOUND))
     await services.registry.ensure_identity(external_id=second, traits={})
-    await services.backend.put_relation(
-        scope=room, relation="admin", person_id=second)
+    await _grant_operator(services, second, room)
     login2 = claims(account={"platform": "discord", "kind": "user_id",
                              "value": "generated-account-2"})
     empty = b"{}"

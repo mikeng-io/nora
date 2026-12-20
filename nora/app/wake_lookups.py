@@ -14,6 +14,7 @@ from nora.agent.catalog.groups import tools_in_classes
 from nora.agent.dreamer import AdaptorGrant, DreamToolSource
 from nora.agent.ports import adapt
 from nora.agent.room_routing import CheckedTool, route_by_room
+from nora.agent.surface import PASS_CLASSES
 from nora.domain.computer_events import COGNITION_ADAPTOR
 from nora.domain.documents import DocumentAuthority
 from nora.domain.identity import room_handle
@@ -33,11 +34,9 @@ SAME_FROM_ANY_ROOM = frozenset({
 
 def _wake_lookup_names(*, allow_workspace: bool, replaying: bool) -> frozenset[str]:
     """Derive reflection lookup names from tool classes, replay support and subject-notice flags."""
-    classes = (
-        frozenset({"look", "workspace"})
-        if allow_workspace and not replaying
-        else frozenset({"look"})
-    )
+    classes = PASS_CLASSES["wake"] - {"graph"}  # the graph tools are bound by the wake itself
+    if replaying or not allow_workspace:
+        classes -= {"workspace"}
     return frozenset(
         name
         for name, spec in NATIVE_TOOLS.items()
@@ -135,6 +134,7 @@ class WakeLookups:
             tools = await self._source.proactive_room_tools(
                 platform=room.platform,
                 conversation_id=room.primary_id,
+                conversation_type="group" if scope.room.whole_unit else "dm",
                 proactive=room.proactive,
                 now=now,
             )

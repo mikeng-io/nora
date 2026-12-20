@@ -21,6 +21,7 @@ from nora.domain.documents import DocumentAuthority
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.identity import room_handle
 from nora.domain.lineage import LiveRoom, room_key, split_room
+from nora.domain.managed import Verdict
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus
@@ -124,6 +125,8 @@ class WakeRoomFloor:
         direct_verdict = await self._access.check(
             scope=Scope(ScopeKind.UNIT, scope.unit), person_id=holder, permit="direct",
         )
+        if Verdict.UNAVAILABLE in (room_verdict.verdict, direct_verdict.verdict):
+            raise LookupError("Private room access could not be checked")
         if not (room_verdict.allowed and direct_verdict.allowed):
             return None, {}
         readable: dict[str, Conversation] = {

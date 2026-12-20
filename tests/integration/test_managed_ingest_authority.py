@@ -14,10 +14,10 @@ from nora.app.bridge_queue import (
     WorkRunner,
     stream_name,
 )
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
-    AuthorityBlock,
     ManagedAccount,
     ManagedPerson,
     OutcomeStatus,
@@ -32,6 +32,7 @@ from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
+from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.ingest.pipeline import IngestPipeline
 from nora.ingest.policy import TriggerTextPolicy
 from nora.obs.metrics import Metrics
@@ -42,8 +43,8 @@ from nora.platform.bridge.rehydrate import message_to_dict
 from nora.platform.registry import MediaSourceRegistry
 from nora.policy import Conversation, Policy
 from nora.testing import FakeBlobStore, FakeMediaSource
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeIdentityRegistry,
     FakeTopologySource,
 )
@@ -76,7 +77,8 @@ async def engine(clean_pg_url):
 
 async def _pipeline(engine):
     bindings = SqlBindingStore(engine)
-    backend = FakeAuthorityBackend()
+    statements = SqlStatementRecord(engine)
+    grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM.id: ("generated-unit", False),
                SIBLING_ROOM.id: ("generated-sibling-unit", False)},
@@ -92,11 +94,19 @@ async def _pipeline(engine):
                 str(uuid4()), person, "signal", frozenset({account}), AccountState.BOUND
             ), membership=None,
         )).status is OutcomeStatus.COMPLETE
-        assert (await backend.put_relation(
-            scope=member_scope, relation="member", person_id=person)
-        ).status is OutcomeStatus.COMPLETE
+        addr = await topology.address_of(member_scope)
+        assert addr is not None
+        assert (await statements.change(
+            add=(
+                Statement(Identity(person), Action.SPEAK, addr, Effect.ALLOW, authored()),
+                Statement(Identity(person), Action.VIEW, addr, Effect.ALLOW, authored()),
+            ),
+            operation_id=f"seed-{person}",
+        )).status is OutcomeStatus.COMPLETE
+    authority = AuthorityService(bindings, statements, grants, topology)
+    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     access = IdentityAccess(
-        bindings=bindings, authority=AuthorityService(bindings, backend, topology),
+        bindings=bindings, authority=authority,
         topology=topology, registry=FakeIdentityRegistry(),
     )
     room = Conversation("signal", frozenset({ROOM_ID}), frozenset(), unit="generated-unit")
@@ -106,7 +116,7 @@ async def _pipeline(engine):
         policy=TriggerTextPolicy("nora.000"),
         allowlist=policy, access=access, metrics=Metrics(), spawn=lambda task: task.close(),
     )
-    return pipeline, backend
+    return pipeline, grants, statements, authority, topology
 
 
 async def _message_count(engine):
@@ -115,7 +125,7 @@ async def _message_count(engine):
 
 
 async def test_durable_authority_outage_leaves_no_committed_handoff_and_recovers_once(engine):
-    pipeline, backend = await _pipeline(engine)
+    pipeline, backend, _, _, _ = await _pipeline(engine)
     handoffs = []
 
     async def handoff(_conn, row_id, context):
@@ -136,7 +146,7 @@ async def test_durable_authority_outage_leaves_no_committed_handoff_and_recovers
 
 
 async def test_inline_authority_outage_is_unavailable_instead_of_recorded_silence(engine):
-    pipeline, backend = await _pipeline(engine)
+    pipeline, backend, _, _, _ = await _pipeline(engine)
     backend.down = True
     result = await pipeline.run(message=MESSAGE)
     assert result.outcome == "sender_unavailable"
@@ -150,7 +160,7 @@ async def test_a_member_only_of_a_sibling_unit_is_refused_at_the_same_entry(engi
     on its own Room scope alone, so the sender bound to a real sibling-unit
     membership is refused at the same ingest entry that admits this room's
     member — and no handoff commits."""
-    pipeline, _ = await _pipeline(engine)
+    pipeline, _, _, _, _ = await _pipeline(engine)
     handoffs = []
 
     async def handoff(_conn, row_id, context):
@@ -192,7 +202,7 @@ async def _pending_count(redis_client, stream: str) -> int:
 async def test_bridge_access_outage_reparks_in_order_without_spending_attempts(
     engine, redis_client,
 ):
-    pipeline, backend = await _pipeline(engine)
+    pipeline, backend, _, _, _ = await _pipeline(engine)
     store = SqlBridgeStore(engine)
     account_key = "+00000000001"
     stream = stream_name("signal", account_key)
@@ -288,7 +298,7 @@ async def test_bridge_access_outage_reparks_in_order_without_spending_attempts(
 
 
 async def test_waiting_out_an_outage_fetches_an_attachment_only_once(engine):
-    pipeline, backend = await _pipeline(engine)
+    pipeline, backend, _, _, _ = await _pipeline(engine)
     source = FakeMediaSource({"a1": b"generated bytes"})
     pipeline._media_sources = MediaSourceRegistry([source])
     pipeline._blobs = FakeBlobStore()
@@ -308,11 +318,10 @@ async def test_waiting_out_an_outage_fetches_an_attachment_only_once(engine):
 
 
 async def test_a_person_blocked_until_a_change_is_confirmed_is_recorded_not_waited_for(engine):
-    pipeline, _backend = await _pipeline(engine)
-    assert (await SqlBindingStore(engine).block_authority(AuthorityBlock(
-        person_id=PERSON, scope=ROOM, reason="sync-departure-unconfirmed",
-        operation_id="generated-operation",
-    ))).status is OutcomeStatus.COMPLETE
+    pipeline, _backend, statements, _, _ = await _pipeline(engine)
+    assert (await statements.change(
+        narrow=(Identity(PERSON),), operation_id="generated-operation",
+    )).status is OutcomeStatus.COMPLETE
 
     result = await pipeline.run(message=MESSAGE, durable=True)
     assert result.outcome == "recorded"
@@ -321,7 +330,7 @@ async def test_a_person_blocked_until_a_change_is_confirmed_is_recorded_not_wait
 
 
 async def test_a_busy_conversation_lock_spends_no_attempt(engine, redis_client):
-    pipeline, backend = await _pipeline(engine)
+    pipeline, backend, _, _, _ = await _pipeline(engine)
     store = SqlBridgeStore(engine)
     reader = StreamReader(
         platform="signal", account_key="+00000000001", redis=redis_client, store=store,
@@ -360,7 +369,7 @@ async def test_a_busy_conversation_lock_spends_no_attempt(engine, redis_client):
 
 
 async def test_durable_edit_authority_outage_leaves_edit_unrecorded_until_recovery(engine):
-    pipeline, backend = await _pipeline(engine)
+    pipeline, backend, _, _, _ = await _pipeline(engine)
     initial = NormalizedMessage(
         "signal", ROOM_ID, "group", ACCOUNT.value, "Generated person",
         1_790_000_010_000, "hello", {}, message_id="m-orig",
@@ -385,11 +394,19 @@ async def test_durable_edit_authority_outage_leaves_edit_unrecorded_until_recove
 
 
 async def test_current_revocation_refuses_managed_ingest_after_a_positive_admission(engine):
-    pipeline, backend = await _pipeline(engine)
+    pipeline, _grants, statements, authority, topology = await _pipeline(engine)
     admitted = await pipeline.run(message=MESSAGE, durable=True)
     assert admitted.decision.engage
-    assert (await backend.drop_relation(scope=ROOM, relation="member", person_id=PERSON)
-            ).status is OutcomeStatus.COMPLETE
+    assert (await statements.change(
+        release=(
+            Statement(Identity(PERSON), Action.SPEAK, await topology.address_of(ROOM),
+                      Effect.ALLOW, authored()),
+            Statement(Identity(PERSON), Action.VIEW, await topology.address_of(ROOM),
+                      Effect.ALLOW, authored()),
+        ),
+        operation_id="revoke-person",
+    )).status is OutcomeStatus.COMPLETE
+    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     refused = await pipeline.run(message=MESSAGE, durable=True)
     assert not refused.decision.engage
     assert refused.decision.reason == "sender_not_allowed"

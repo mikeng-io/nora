@@ -25,33 +25,35 @@ where they already live; the command prints counts and digests only.
 the exact intended effect: every person (stable `person_id`s, including
 policy-listed people with no account yet), every account with all its
 typed identifiers and its non-matchable `label`, former-person aliases,
-descriptive names, explicit social opt-outs, and the effective room
-`member` grants at their declared scopes. Both files' SHA-256 digests and
-the effect digest bind a durable import identity
-(`file-admission:<digest>`); the same bytes always name the same import.
-The loaders parse private temporary copies of those exact bytes. The import's
-private journal retains the original source text, including authored metadata
-and workspace bindings.
+descriptive names, explicit social opt-outs, room membership rows, and the
+authored access statements expanded from `policy.toml` (`policy.statements`).
+Both files' SHA-256 digests and the effect digest bind a durable import
+identity (`file-admission:<digest>`); the same bytes always name the same
+import. The loaders parse private temporary copies of those exact bytes. The
+import's private journal retains the original source text, including authored
+metadata and workspace bindings.
 
 `apply` then, under the shared mutation gate (`bindings.mutation()`):
 
 1. **Claims the target** — a direct read of every managed table, not the
    active-only `persons()` view. Anything managed already present —
-   suspended people, revoked accounts, aliases, memberships, holds,
-   authority blocks, link rows, or any foreign journal — refuses the
-   claim, as does an existing Kratos identity already correlated to an
-   imported person.
+   suspended people, revoked accounts, aliases, memberships, access
+   statements, holds, authority blocks, link rows, or any foreign journal —
+   refuses the claim, as does an existing Kratos identity already correlated
+   to an imported person. Keto is not read before the import because
+   publishing replaces whatever tuples Keto holds.
 2. **Journals the effect** before any write (`file_admission` operation
    row), then runs journaled steps: people → identity holds → Kratos
-   identities + correlation → aliases → memberships → containment +
-   `member` relations → read-back. Each person commits WITH this
-   import's identity hold in one transaction — never readable
-   unprotected — and holds keep every imported person `unavailable` to
-   dependent managed access until the read-back proves bindings,
-   Kratos, memberships, Keto facts, and the full person×room verdict
-   matrix agree with the file predicate. The `complete` journal outcome
-   and the release of all and only this import's holds then commit
-   together: an outside reader sees complete-plus-unheld or keeps
+   identities + correlation → aliases → memberships → access statements in
+   `access_statement` → `GrantStore.rebuild` → read-back. Each person
+   commits WITH this import's identity hold in one transaction — never
+   readable unprotected — and holds keep every imported person `unavailable`
+   to dependent managed access until the read-back proves bindings, Kratos,
+   memberships, stored statements, and the full
+   `(person | retired id | unknown id | unresolved sender) × registered resource × Action`
+   verdict matrix agree with the file's own `evaluate`. The `complete`
+   journal outcome and the release of all and only this import's holds then
+   commit together: an outside reader sees complete-plus-unheld or keeps
    incomplete-plus-held, never one without the other.
 3. **Reports** `complete` only after that read-back. A crash or outage
    leaves an `incomplete` journal and re-running the *same* command with
@@ -127,7 +129,7 @@ refused, and `3` means unavailable or incomplete. Repeat the same `apply`
 after an interruption to resume its journal. A completed retry returns the
 recorded result.
 
-## What is preserved — and what is not yet representable
+## What is preserved — and what is refused
 
 Preserved exactly: stable `person_id`s, multiple same-platform accounts
 per person, all typed identifiers per account, account `label`s,
@@ -137,22 +139,21 @@ home — `aliases` names, Instagram/Life360 metadata, Honcho workspace
 bindings — remains in the journal's private source snapshot; it is
 never treated as ownership evidence.
 
-Published: the effective file `speak`/`view` grants as room `member`
-relations for explicit person lists, plus
-Nora-validated room→unit→workspace containment. Nothing is granted at
-unit or workspace level, and no management permit is inferred.
+Published: every authored access statement expanded from `policy.toml` —
+room listings (explicit lists and open rooms with `persons = "*"`), server
+(`guild`) space listings, private-chat `[dm]` `direct` statements on the
+primary unit, and `[admin]` statements — recorded in `access_statement` with
+`authored` provenance and published to Keto via `GrantStore.rebuild` alongside
+the current resource registry's containment.
 
 Refused before any write — the whole plan fails, naming the limit:
 
-- a `server`/`guild` conversation (dynamic channel sets have no exact
-  scoped representation),
-- a `persons = "*"` conversation (enumerating today's people would change
-  the dynamic grant for people registered later),
-- a non-empty `[dm]` admission list,
 - any file the loaders reject (invalid shapes, ambiguous identifier
-  ownership), or a changed source on retry,
+  ownership), or a changed source on retry (`different-import`),
 - a durable journal under the same import id with a different operation
   kind or effect snapshot (`effect-conflict`),
-- a target that holds anything the import does not own.
+- a managed target (PostgreSQL tables including `access_statement`, or
+  Kratos `external_id`s) that holds anything the import does not own.
 
-Initial administrative delegation is a separate unit and is not performed here.
+Additional out-of-band administrative delegation can still be granted with
+`scripts/managed_operator_bootstrap.py`.

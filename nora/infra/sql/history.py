@@ -46,8 +46,11 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "managed_alias": ("former_person_id",),
     "managed_membership": ("person_id", "scope_kind", "scope_id"),
     "managed_membership_support": ("person_id", "scope_kind", "scope_id", "source"),
+    "access_statement": (
+        "subject_id", "action", "resource_kind", "resource_key", "effect", "source",
+    ),
     "managed_operation": ("operation_id",),
-    "managed_authority_block": ("person_id", "scope_kind", "scope_id"),
+    "managed_authority_block": ("subject_id",),
     "managed_identity_hold": ("person_id", "operation_id"),
     "managed_link_request": ("request_id",),
     "managed_observation": ("service", "collection", "scope_kind", "scope_id"),

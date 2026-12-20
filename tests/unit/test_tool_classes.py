@@ -25,12 +25,14 @@ from nora.app.composition_readers import scope_home_rooms
 from nora.app.documents_service import DocumentService, rooms_named
 from nora.app.wake_floor import WakeRoomFloor
 from nora.app.wake_lookups import WakeLookups
+from nora.computer.wire import _computer_scope_resolver
 from nora.doctrine.loader import DoctrineStore
 from nora.documents.wire import shared_document_room
 from nora.domain.computer import ComputerToolSettings
 from nora.domain.computer_leases import ComputerLeases
 from nora.domain.identity import room_handle
 from nora.domain.lineage import room_key
+from nora.domain.managed import check_unavailable
 from nora.domain.models import PersonRef
 from nora.domain.social_actions import WriteCap
 from nora.memory import (
@@ -104,6 +106,16 @@ def _surface_names(
     ).admitted
 
 
+def _wired_registry(**extra: Any) -> ToolRegistry:
+    return ToolRegistry(
+        computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(),
+        computer_events=FakeComputerEventStore(), computer_settings=ComputerToolSettings(),
+        computer_sessions=FakeComputerSessionStore(), computer_leases=ComputerLeases(),
+        computer_exports=FakeComputerExportStore(), computer_admission=object(),
+        browser_manager=object(), blobs=FakeBlobStore(), **extra,
+    )
+
+
 def test_every_tool_declares_a_valid_class_and_omission_fails() -> None:
     """Every catalog tool declares one valid class; omitting or misusing it fails construction."""
     for name, spec in (*NATIVE_TOOLS.items(), *WAKE_VERB_NAMES.items()):
@@ -166,6 +178,32 @@ def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
     assert "document_read" in pro_docs and "document_list" in pro_docs
 
 
+@pytest.mark.parametrize(("scope", "withheld"), [
+    (ToolScope(platform="discord"), {
+        "checkpoint_update", "document_list", "document_revise", "skills", "social_read",
+        "tool_load",
+    }),
+    (ToolScope(platform="discord", tag_turn=False, worker=True), {
+        "computer_cancel", "document_list", "document_revise", "graph_commit", "graph_dispute",
+        "graph_read", "graph_search", "member_update", "social_engage", "social_read",
+        "social_relation", "subagent_cancel", "subagent_create", "subagent_list",
+        "subagent_read", "video_create",
+    }),
+    (ToolScope(platform="discord", tag_turn=False, engagement=True), {
+        "checkpoint_update", "computer_cancel", "document_publish", "document_revise",
+        "document_set_status", "graph_dispute", "member_update", "music_cancel", "music_play",
+        "music_read", "music_update", "skills", "social_engage", "social_read",
+        "social_relation", "subagent_cancel", "subagent_create", "subagent_list",
+        "subagent_read", "tool_load", "video_create",
+    }),
+], ids=["called", "worker", "proactive, relay and finished job"])
+def test_each_engagement_pass_holds_the_whole_catalogue_but_these(
+    scope: ToolScope, withheld: set[str],
+) -> None:
+    """A new tool joins a pass by its class, and this names every tool a pass goes without."""
+    assert {name for name in NATIVE_TOOLS if not scope.admits(name)} == withheld
+
+
 async def test_replayed_wake_binds_only_graph_and_as_of_looks_and_blocks_fake_side_effect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -186,6 +224,10 @@ async def test_replayed_wake_binds_only_graph_and_as_of_looks_and_blocks_fake_si
             2, tool_class="look", read_only=True, side_effect_state="none",
             idempotency="idempotent", retry="safe",
         ),
+        "fake_as_of_look": NativeTool(
+            2, tool_class="look", as_of=True, read_only=True, side_effect_state="none",
+            idempotency="idempotent", retry="safe",
+        ),
     }
     monkeypatch.setattr(wake_lookups_mod, "NATIVE_TOOLS", fake_table)
 
@@ -195,18 +237,21 @@ async def test_replayed_wake_binds_only_graph_and_as_of_looks_and_blocks_fake_si
     )
     policy = Policy((room,), _by_id={("signal", SHARED_ALICE): room})
     persons = Persons({ALICE: PersonRef(ALICE, "Alice")}, {})
-    registry = ToolRegistry(
-        computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(),
-        computer_events=FakeComputerEventStore(), computer_settings=ComputerToolSettings(),
-        computer_sessions=FakeComputerSessionStore(), computer_leases=ComputerLeases(),
-        computer_exports=FakeComputerExportStore(), computer_admission=object(),
-        browser_manager=object(), blobs=FakeBlobStore(),
-    )
+    registry = _wired_registry()
     source = RegistryToolSource(
         registry=registry, store=None, persons=persons, metrics=Metrics(),
         scope_rooms=scope_home_rooms(policy),
         rosters={"signal": FakeRosterSource(groups={SHARED_ALICE: (frozenset({ALICE}),)})},
     )
+
+    asked: set[str] = set()
+    build = source.build
+
+    def recording(**kwargs: Any) -> list[Any]:
+        asked.update(kwargs["names"])
+        return build(**kwargs)
+
+    monkeypatch.setattr(source, "build", recording)
 
     async def _rooms(_unit: str) -> dict[str, Conversation]:
         return {room_handle(room_key("signal", SHARED_ALICE)): room}
@@ -224,12 +269,12 @@ async def test_replayed_wake_binds_only_graph_and_as_of_looks_and_blocks_fake_si
     assert names <= as_of_looks
     assert not {name for name in names if name.startswith("computer_")}
     assert "web_browse" not in names
-    assert {"fake_side_effect", "fake_workspace", "fake_live_look"}.isdisjoint(names)
+    # The registry drops names it cannot build, so the synthetic tools show in what was asked.
+    assert {name for name in asked if name.startswith("fake_")} == {"fake_as_of_look"}
 
 
-async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_or_computer(
-) -> None:
-    """Direct wake reads own and permitted unit docs, gets web looks, no computer or reported."""
+async def _two_people_with_documents() -> SimpleNamespace:
+    """Two people, each with a private room and a shared room, and one document in every room."""
     people = {ALICE: PersonRef(ALICE, "Alice"), BOB: PersonRef(BOB, "Bob")}
     rooms = (
         Conversation("signal", frozenset({ALICE_DM}), frozenset({ALICE}),
@@ -246,7 +291,6 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
         dm_persons=frozenset({ALICE, BOB}), _primary=UNIT,
     )
     persons = Persons(people, {("signal", ALICE_DM): ALICE, ("signal", BOB_DM): BOB})
-    access = IdentityAccess(file_persons=persons, file_policy=policy)
 
     doc_store = FakeDocumentStore()
     doc_service = DocumentService(
@@ -272,31 +316,30 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
             },
         }
 
-    own_doc = await doc_service.publish(
-        platform="signal", conversation_id=ALICE_DM, person_id=ALICE, raw=_spec("Alice DM"),
-        written_by="tag:1",
-    )
-    unit_doc = await doc_service.publish(
-        platform="signal", conversation_id=SHARED_ALICE, person_id=ALICE, raw=_spec("Alice Shared"),
-        written_by="tag:2",
-    )
-    bob_shared = await doc_service.publish(
-        platform="signal", conversation_id=SHARED_BOB, person_id=BOB, raw=_spec("Bob Shared"),
-        written_by="tag:3",
-    )
-    bob_dm = await doc_service.publish(
-        platform="signal", conversation_id=BOB_DM, person_id=BOB, raw=_spec("Bob DM"),
-        written_by="tag:4",
-    )
-    assert all(r.status == "ok" for r in (own_doc, unit_doc, bob_shared, bob_dm))
+    async def _publish(room_id: str, person_id: str, title: str) -> Any:
+        published = await doc_service.publish(
+            platform="signal", conversation_id=room_id, person_id=person_id, raw=_spec(title),
+            written_by="tag:1",
+        )
+        assert published.status == "ok"
+        return published.document_id
 
-    registry = ToolRegistry(
-        computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(),
-        computer_events=FakeComputerEventStore(), computer_settings=ComputerToolSettings(),
-        computer_sessions=FakeComputerSessionStore(), computer_leases=ComputerLeases(),
-        computer_exports=FakeComputerExportStore(), computer_admission=object(),
-        browser_manager=object(), blobs=FakeBlobStore(), documents=doc_service,
+    return SimpleNamespace(
+        policy=policy, persons=persons, rooms=rooms, service=doc_service,
+        own=await _publish(ALICE_DM, ALICE, "Alice DM"),
+        shared=await _publish(SHARED_ALICE, ALICE, "Alice Shared"),
+        bob_shared=await _publish(SHARED_BOB, BOB, "Bob Shared"),
+        bob_dm=await _publish(BOB_DM, BOB, "Bob DM"),
     )
+
+
+async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_or_computer(
+) -> None:
+    """Direct wake reads own and permitted unit docs, gets web looks, no computer or reported."""
+    world = await _two_people_with_documents()
+    policy, persons = world.policy, world.persons
+    access = IdentityAccess(file_persons=persons, file_policy=policy)
+    registry = _wired_registry(documents=world.service)
     source = RegistryToolSource(
         registry=registry, store=FakeRecordStore(), persons=persons, metrics=Metrics(),
         access=access, scope_rooms=scope_home_rooms(policy),
@@ -309,7 +352,7 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
         return await current.direct_rooms(scope)
 
     lookups = WakeLookups(
-        source, floor.shared_rooms, documents=doc_service, direct_rooms=direct_rooms,
+        source, floor.shared_rooms, documents=world.service, direct_rooms=direct_rooms,
     )
     scope = PassScope(ReadingRoom("signal", ALICE_DM), UNIT)
     bound = {tool.tool_name: tool for tool in await lookups.bind(scope, NOW)}
@@ -330,32 +373,33 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
         result = events[-1].get("toolResult") or events[-1]["tool_result"]
         return json.loads(result["content"][0]["text"])
 
-    own_res = await _call_doc(own_doc.document_id, ALICE_DM)
+    own_res = await _call_doc(world.own, ALICE_DM)
     assert own_res["status"] == "ok" and "Alice DM" in own_res["text"]
 
-    shared_res = await _call_doc(unit_doc.document_id, SHARED_ALICE)
+    shared_res = await _call_doc(world.shared, SHARED_ALICE)
     assert shared_res["status"] == "ok" and "Alice Shared" in shared_res["text"]
 
-    bob_shared_res = await _call_doc(bob_shared.document_id, SHARED_BOB)
+    bob_shared_res = await _call_doc(world.bob_shared, SHARED_BOB)
     assert bob_shared_res["status"] == "refused"
 
-    bob_dm_res = await _call_doc(bob_dm.document_id, BOB_DM)
+    bob_dm_res = await _call_doc(world.bob_dm, BOB_DM)
     assert bob_dm_res["status"] == "refused"
 
     # Cross-room doc ID passed to Alice's room answers nothing_found.
-    leak_attempt = await _call_doc(bob_dm.document_id, ALICE_DM)
+    leak_attempt = await _call_doc(world.bob_dm, ALICE_DM)
     assert leak_attempt["status"] == "nothing_found"
 
     # Leaving the shared room midway stops its documents and nothing else.
     left = tuple(
-        replace(r, persons=frozenset({BOB})) if r.primary_id == SHARED_ALICE else r for r in rooms
+        replace(r, persons=frozenset({BOB})) if r.primary_id == SHARED_ALICE else r
+        for r in world.rooms
     )
     current = _floor(Policy(
         left, _by_id={("signal", r.primary_id): r for r in left},
         dm_persons=frozenset({ALICE}), _primary=UNIT,
     ), persons)
-    assert (await _call_doc(unit_doc.document_id, SHARED_ALICE))["status"] == "refused"
-    assert (await _call_doc(own_doc.document_id, ALICE_DM))["status"] == "ok"
+    assert (await _call_doc(world.shared, SHARED_ALICE))["status"] == "refused"
+    assert (await _call_doc(world.own, ALICE_DM))["status"] == "ok"
 
     async def _clock() -> str:
         use = {"toolUseId": "t2", "name": "clock_read", "input": {}}
@@ -367,7 +411,7 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
     assert '"status"' not in await _clock()
     current = _floor(replace(policy, dm_persons=frozenset({BOB})), persons)
     assert '"status": "refused"' in await _clock()
-    assert (await _call_doc(own_doc.document_id, ALICE_DM))["status"] == "refused"
+    assert (await _call_doc(world.own, ALICE_DM))["status"] == "refused"
 
     async def broken(_scope: PassScope):
         raise RuntimeError("access backend down")
@@ -405,6 +449,65 @@ async def test_a_direct_rooms_reflection_needs_its_holder_listed_and_granted_dir
         PassScope(ReadingRoom("signal", ALICE_DM), UNIT),
     )
     assert (found is not None, bool(documents)) == (readable, readable)
+
+
+async def test_an_access_check_that_cannot_answer_is_unavailable_and_never_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = await _two_people_with_documents()
+    floor = _floor(world.policy, world.persons)
+    source = RegistryToolSource(
+        registry=_wired_registry(), store=FakeRecordStore(), persons=world.persons,
+        metrics=Metrics(), scope_rooms=scope_home_rooms(world.policy),
+        rosters={"signal": FakeRosterSource(groups={ALICE_DM: (frozenset({ALICE}),)})},
+    )
+    bound = await WakeLookups(
+        source, floor.shared_rooms, direct_rooms=floor.direct_rooms,
+    ).bind(PassScope(ReadingRoom("signal", ALICE_DM), UNIT), NOW)
+    clock = next(tool for tool in bound if tool.tool_name == "clock_read")
+
+    async def _no_answer(**_question: Any) -> Any:
+        return check_unavailable("authority down")
+
+    monkeypatch.setattr(floor._access, "check", _no_answer)
+    use = {"toolUseId": "t1", "name": "clock_read", "input": {}}
+    events = [event async for event in clock.stream(use, {})]
+    result = events[-1].get("toolResult") or events[-1]["tool_result"]
+    assert json.loads(result["content"][0]["text"])["status"] == "unavailable"
+
+
+@pytest.mark.parametrize(("holders", "conversation", "listed"), [
+    (frozenset({ALICE}), "private", True),
+    (frozenset({ALICE, BOB}), "private", False),
+    (None, "private", False),
+    (frozenset({ALICE, BOB}), "shared", True),
+])
+async def test_the_summary_offers_a_file_only_where_the_room_has_a_computer(
+    holders: frozenset[str] | None, conversation: str, listed: bool,
+) -> None:
+    """A private room with several holders has no computer, so nothing can be exported there."""
+    room = Conversation(
+        "signal", frozenset({ALICE_DM}), holders, primary_id=ALICE_DM, unit=UNIT, proactive=True,
+    )
+    policy = Policy((room,), _by_id={("signal", ALICE_DM): room}, _primary=UNIT)
+    source = RegistryToolSource(
+        registry=_wired_registry(computer_scope_for=_computer_scope_resolver(policy, None)),
+        store=None, persons=None, metrics=Metrics(),
+    )
+
+    async def _rooms(_unit: str) -> dict[str, Conversation]:
+        return {"room": room}
+
+    async def _direct(_scope: PassScope) -> tuple[Conversation, dict[str, Conversation]]:
+        return room, {}
+
+    reading = (ReadingRoom("", "", expected_unit=UNIT, whole_unit=True)
+               if conversation == "shared" else ReadingRoom("signal", ALICE_DM))
+    summary = await WakeLookups(source, _rooms, direct_rooms=_direct).proactive_summary(
+        PassScope(reading, UNIT), NOW,
+    )
+    assert "message_send" in summary
+    assert ("computer_export" in summary) is listed
 
 
 async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> None:

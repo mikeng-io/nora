@@ -1,0 +1,81 @@
+"""In-memory `StatementRecord` test double bound to the same contract as `SqlStatementRecord`."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from nora.domain.access_contract import (
+    ANYONE,
+    ANYONE_ACTIONS,
+    Action,
+    Effect,
+    ResourceKind,
+    Statement,
+    Subject,
+    statement_row,
+)
+from nora.domain.managed import Outcome, complete, denied
+
+
+def _check_statement(statement: Statement) -> bool:
+    """Mirror `access_statement`'s database CHECK constraints."""
+    if statement.resource.kind is ResourceKind.DIRECT_ROOM:
+        return False
+    if statement.subject is ANYONE and (
+        statement.effect is not Effect.ALLOW or statement.action not in ANYONE_ACTIONS
+    ):
+        return False
+    if statement.action is Action.DIRECT:
+        if statement.effect is Effect.ALLOW and statement.resource.kind is not ResourceKind.UNIT:
+            return False
+        if statement.effect is Effect.DENY and statement.resource.kind not in (
+            ResourceKind.UNIT,
+            ResourceKind.WORKSPACE,
+        ):
+            return False
+    return True
+
+
+class FakeStatementRecord:
+    """Contract-bound in-memory `StatementRecord` with switchable outages."""
+
+    def __init__(self) -> None:
+        self.statements: set[Statement] = set()
+        self.blocks: dict[Subject, str] = {}
+        self.down: bool = False
+
+    def _up(self) -> None:
+        if self.down:
+            raise RuntimeError("fake statement record is down")
+
+    async def all_statements(self) -> tuple[Statement, ...]:
+        self._up()
+        return tuple(sorted(self.statements, key=statement_row))
+
+    async def change(
+        self,
+        *,
+        add: Iterable[Statement] = (),
+        release: Iterable[Statement] = (),
+        narrow: Iterable[Subject] = (),
+        operation_id: str,
+    ) -> Outcome:
+        self._up()
+        to_add = tuple(add)
+        for statement in to_add:
+            if not _check_statement(statement):
+                return denied("invalid-statement")
+        self.statements.difference_update(release)
+        self.statements.update(to_add)
+        for subject in narrow:
+            self.blocks.setdefault(subject, operation_id)
+        return complete()
+
+    async def blocked_subjects(self) -> frozenset[Subject]:
+        self._up()
+        return frozenset(self.blocks)
+
+    async def clear_blocks(self) -> Outcome:
+        self._up()
+        self.blocks.clear()
+        return complete()

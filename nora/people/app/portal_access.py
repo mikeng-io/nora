@@ -4,7 +4,9 @@ import logging
 from dataclasses import dataclass
 from types import MappingProxyType
 
+from nora.domain.access_contract import Action
 from nora.domain.managed import (
+    AccessQuestion,
     CheckResult,
     PersonLifecycle,
     Verdict,
@@ -45,11 +47,16 @@ class PortalScopes:
         units: dict[str, str] = {}
         visible: set[Scope] = set()
         parents: dict[Scope, Scope | None] = {}
-        for scope in scopes:
-            if scope.kind is ScopeKind.WORKSPACE:
-                continue
+        checkable = [
+            scope for scope in scopes
+            if scope.kind in {ScopeKind.UNIT, ScopeKind.ROOM}
+        ]
+        for scope in checkable:
             parents[scope] = await self._topology.parent_of(scope)
-            result = await self._authority.check(scope=scope, person_id=viewer, permit="view")
+        results = await self._authority.check_many(
+            tuple(AccessQuestion(scope, viewer, Action.VIEW) for scope in checkable)
+        )
+        for scope, result in zip(checkable, results, strict=True):
             if result.verdict not in {Verdict.ALLOWED, Verdict.DENIED}:
                 raise ValueError("scope authority is unavailable")
             if not result.allowed:

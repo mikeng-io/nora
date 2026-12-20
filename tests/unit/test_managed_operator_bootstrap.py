@@ -6,17 +6,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from nora.domain.access_contract import MANAGEMENT_ACTIONS, Identity
 from nora.domain.managed import ManagedPerson, PersonLifecycle
 from nora.domain.management import ActorKind, Delegation, Scope, ScopeKind, TargetKind
 from nora.people import wire
 from nora.people.app.managed import ManagedServices
-from nora.testing.managed import FakeAuthorityBackend, FakeBindingStore, FakeTopologySource
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.managed_registry import FakeIdentityRegistry, FakeLinkRequests
+from nora.testing.statement_record import FakeStatementRecord
 from scripts.managed_operator_bootstrap import run
 
 PERSON = "generated-bootstrap-person"
 UNIT = "generated-bootstrap-unit"
-PERMITS = frozenset({"manage_members", "manage_grants", "delegate"})
 
 
 @pytest.fixture
@@ -32,9 +34,11 @@ persons = ["{PERSON}"]
 """)
     bindings = FakeBindingStore()
     bindings.people[PERSON] = ManagedPerson(PERSON, PersonLifecycle.ACTIVE)
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     services = ManagedServices(
-        bindings, backend, FakeTopologySource(units={UNIT: "default"}, workspaces={"default"}),
+        bindings, statements, grants,
+        FakeTopologySource(units={UNIT: "default"}, workspaces={"default"}),
         FakeIdentityRegistry(), FakeLinkRequests(),
     )
     submit = AsyncMock(wraps=services.authority.apply)
@@ -49,7 +53,7 @@ persons = ["{PERSON}"]
             "--keto-read-url", "http://127.0.0.1:2", "--keto-write-url", "http://127.0.0.1:3",
         ]
 
-    return arguments, submit, backend
+    return arguments, submit, grants
 
 
 @pytest.mark.parametrize(("kind", "scope_id"), [("unit", UNIT), ("workspace", "default")])
@@ -62,7 +66,7 @@ async def test_apply_submits_one_installation_delegate(command, capsys, kind, sc
     assert op.actor.kind is ActorKind.INSTALLATION
     assert op.target.kind is TargetKind.SCOPE
     assert op.target.scope == Scope(ScopeKind(kind), scope_id)
-    assert op.payload == Delegation(PERSON, PERMITS)
+    assert op.payload == Delegation(subject=Identity(PERSON), actions=MANAGEMENT_ACTIONS)
     assert capsys.readouterr().out == "complete: complete\n"
 
 
@@ -81,13 +85,13 @@ async def test_plan_submits_nothing(command, capsys):
 
 
 async def test_unreachable_keto_exits_3_and_reports_nothing_complete(command, capsys):
-    arguments, submit, backend = command
-    backend.down = True
+    arguments, submit, grants = command
+    grants.down = True
     assert await run(arguments("apply")) == 3
     submit.assert_awaited_once()
     captured = capsys.readouterr()
-    assert captured.out.startswith("unavailable: ")
-    assert "complete" not in captured.out
+    assert captured.out.startswith(("unavailable: ", "incomplete: "))
+    assert not captured.out.startswith("complete:")
     assert captured.err == ""
 
 

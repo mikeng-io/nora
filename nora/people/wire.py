@@ -106,17 +106,19 @@ def file_services(persons, policy):
     reads answer, every managed mutator refuses (`denied`)."""
     from nora.access import IdentityAccess
     from nora.people.adapters.file_backend import (
-        FileAuthorityBackend,
         FileBindingStore,
+        FileGrantStore,
         FileIdentityRegistry,
         FileLinkRequests,
+        FileStatementRecord,
         FileTopologySource,
     )
     from nora.people.app.managed import ManagedServices
 
     return ManagedServices(
         bindings=FileBindingStore(persons),
-        backend=FileAuthorityBackend(policy),
+        statements=FileStatementRecord(policy),
+        grants=FileGrantStore(policy),
         topology=FileTopologySource(policy),
         registry=FileIdentityRegistry(),
         links=FileLinkRequests(),
@@ -138,8 +140,9 @@ def managed_services(
     from nora.infra.ory import KetoClient, KratosClient
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
+    from nora.infra.sql.statement_record import SqlStatementRecord
     from nora.people.adapters.file_backend import FileTopologySource
-    from nora.people.adapters.keto_authority import KetoAuthorityBackend
+    from nora.people.adapters.keto_grant_store import KetoGrantStore
     from nora.people.adapters.kratos_registry import KratosIdentityRegistry
     from nora.people.app.managed import ManagedServices
 
@@ -166,7 +169,8 @@ def managed_services(
     )
     return ManagedServices(
         bindings=SqlBindingStore(engine=engine),
-        backend=KetoAuthorityBackend(keto_client),
+        statements=SqlStatementRecord(engine=engine),
+        grants=KetoGrantStore(keto_client),
         topology=FileTopologySource(policy),
         registry=KratosIdentityRegistry(kratos_client),
         links=SqlLinkRequests(engine=engine),

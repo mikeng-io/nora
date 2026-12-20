@@ -6,14 +6,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
+from nora.domain.access_contract import ResourceAddress, ResourceRegistry
 from nora.domain.account_linking import ConsentProof, PendingLink
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
-    AuthorityBlock,
     CheckResult,
     CollectionSnapshot,
     DiscoveryCapabilities,
@@ -260,22 +259,6 @@ class BindingStore(PersonDirectory, Protocol):
         is the durable half of that decision."""
         ...
 
-    # --- revocation-first authority blocks -------------------------------------
-
-    async def block_authority(self, block: AuthorityBlock) -> Outcome:
-        """Raise a local block on (person, scope) — persists across restart
-        until reconciliation clears it."""
-        ...
-
-    async def authority_blocks(self) -> tuple[AuthorityBlock, ...]:
-        """Every standing block — check() consults this first."""
-        ...
-
-    async def clear_block(self, *, person_id: str, scope: Scope) -> Outcome:
-        """Remove the block once reconciliation confirms the revocation —
-        not before."""
-        ...
-
 
 @runtime_checkable
 class TopologySource(Protocol):
@@ -283,81 +266,27 @@ class TopologySource(Protocol):
     topology cannot prove that a scope is absent.
     """
 
+    async def registry(self) -> ResourceRegistry:
+        """The current resource registry snapshot for evaluation and publishing."""
+        ...
+
+    async def address_of(self, scope: Scope) -> ResourceAddress | None:
+        """Convert `scope` to its one canonical `ResourceAddress`, or `None` when unknown.
+        Every id a room carries maps to the room's one address."""
+        ...
+
     async def scope_exists(self, scope: Scope) -> bool:
-        """The scope is a real workspace, unit or room in the topology."""
+        """The scope is a real workspace, unit, space or room in the topology."""
         ...
 
     async def parent_of(self, scope: Scope) -> Scope | None:
-        """The one parent this scope sits inside — a room's declared unit, a
-        unit's workspace; `None` for a workspace and for an unknown scope."""
-        ...
-
-    async def is_open_room(self, scope: Scope) -> bool:
-        """The room's explicit open-admission flag (file mode's `persons =
-        "*"`). `False` for non-room scopes and unknown rooms."""
+        """A room's unit, a space's unit, a unit's workspace; `None` for a workspace or unknown."""
         ...
 
     async def scopes(self) -> tuple[Scope, ...]:
         """Enumerate canonical scopes from Nora's topology because a Keto object alone cannot
         establish a scope.
         """
-        ...
-
-
-@dataclass(frozen=True)
-class ScopedRelation:
-    """One asserted relation on a scope with its TYPED subject — a
-    `person_id` string, or the parent `Scope` a containment subject-set
-    names. The complete shape `scope_relations_on` returns."""
-
-    relation: str
-    subject: str | Scope
-
-
-@runtime_checkable
-class AuthorityBackend(Protocol):
-    """Denies override inherited grants. Room membership grants speech and viewing only there.
-    Management permits inherit, bare permit tuples grant nothing and an unreadable verdict is
-    unavailable.
-    """
-
-    async def check(
-        self, *, scope: Scope, person_id: str, permit: str
-    ) -> CheckResult:
-        ...
-
-    async def put_relation(
-        self, *, scope: Scope, relation: str, person_id: str
-    ) -> Outcome:
-        ...
-
-    async def drop_relation(
-        self, *, scope: Scope, relation: str, person_id: str
-    ) -> Outcome:
-        ...
-
-    async def publish_containment(self, *, scope: Scope, parent: Scope) -> Outcome:
-        """Write `parent` as this scope's containment link — only called
-        after the topology source verified the pairing is real."""
-        ...
-
-    async def relations_on(
-        self, *, scope: Scope
-    ) -> CheckResult | frozenset[tuple[str, str]]:
-        """The (relation, person_id) pairs currently asserted on the scope —
-        the mutation read-back. `CheckResult` carries `unavailable` when the
-        read itself cannot answer."""
-        ...
-
-    async def scope_relations_on(
-        self, *, scope: Scope
-    ) -> CheckResult | frozenset[ScopedRelation]:
-        """Include subject sets because a person-only read can miss a foreign parent and falsely
-        establish exclusive ownership.
-        """
-        ...
-
-    async def aclose(self) -> None:
         ...
 
 

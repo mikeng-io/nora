@@ -21,7 +21,6 @@ from nora.agent.catalog.groups import (
 from nora.agent.guards import Deliverer, ReplyGuard
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.agent.surface import WORKER_ONLY_TOOLS
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget
 from nora.obs.metrics import Metrics
@@ -322,13 +321,13 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
     assert set(agent.tool_names) == (
         set(ToolRegistry().tool_names())
         - {LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
-           *WORKER_ONLY_TOOLS, *GRAPH_TOOLS, "graph_commit",
+           "checkpoint_update", *GRAPH_TOOLS, "graph_commit",
            "poll_list", "poll_read", "observation_query",
            "document_list", "document_revise", "social_read"}
     )
     assert set(agent.tool_names) == set(NATIVE_TOOL_BUDGETS) - {
         "skills", LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
-        *WORKER_ONLY_TOOLS, *GRAPH_TOOLS, "graph_commit",
+        "checkpoint_update", *GRAPH_TOOLS, "graph_commit",
         "poll_list", "poll_read", "observation_query",
         "document_list", "document_revise", "social_read",
     }

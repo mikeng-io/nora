@@ -72,13 +72,14 @@ async def _background_identity_case():
     )
     from nora.domain.management import Scope, ScopeKind
     from nora.people.app.managed import ManagedServices
+    from nora.testing.grant_store import FakeGrantStore
     from nora.testing.managed import (
-        FakeAuthorityBackend,
         FakeBindingStore,
         FakeIdentityRegistry,
         FakeLinkRequests,
         FakeTopologySource,
     )
+    from nora.testing.statement_record import FakeStatementRecord
 
     bindings, registry = FakeBindingStore(), FakeIdentityRegistry()
     other_unit = Scope(ScopeKind.UNIT, "generated-profile-other")
@@ -103,7 +104,7 @@ async def _background_identity_case():
                other_room.id: (other_unit.id, False)},
         units={_M_UNIT.id: "generated-workspace", other_unit.id: "generated-workspace"},
         workspaces={"generated-workspace"})
-    access = ManagedServices(bindings, FakeAuthorityBackend(), topology,
+    access = ManagedServices(bindings, FakeStatementRecord(), FakeGrantStore(), topology,
                              registry, FakeLinkRequests()).access
     return SimpleNamespace(bindings=bindings, registry=registry, access=access,
                            people=people, topology=topology)

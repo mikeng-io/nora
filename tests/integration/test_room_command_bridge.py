@@ -95,7 +95,7 @@ async def test_a_durable_room_command_dispatches_exactly_one_queued_turn(
     finally:
         harness._engagement.run_durable = real_durable
     assert [text for _, text in harness.sink.sent] == [
-        "registered — they're a member of this room now",
+        "registered — they don't have access to this room yet",
         "reply-to-nora first", "reply-to-nora second"]
     assert not slots.held(key) and slots.depth(key) == 0
 

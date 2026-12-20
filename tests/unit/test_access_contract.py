@@ -92,6 +92,8 @@ def test_the_vocabulary_is_closed() -> None:
     assert derived_from("roster-1").roster == "roster-1"
     with pytest.raises(ValueError, match="names its roster"):
         derived_from(" ")
+    with pytest.raises(ValueError):
+        derived_from("authored")
     source = Path(access_contract.__file__).read_text(encoding="utf-8")
     imported = {
         name

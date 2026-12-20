@@ -21,7 +21,6 @@ from nora.config_reload import FileReload, LivePolicy, ReloadFiles, RestartRequi
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveMapping, LiveSequence
 from nora.domain.managed import Verdict
-from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql import create_sql_engine, run_migrations
 from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
@@ -301,9 +300,10 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
                 services = managed_services(managed=cfg.identity.managed, session=session,
                     policy=policy, engine=engine, credentials=cfg.credentials)
                 state = await services.registry.identity_state(external_id="boot-probe")
-                relations = await services.backend.relations_on(
-                    scope=Scope(ScopeKind.WORKSPACE, "boot-probe"))
-                if state.verdict is Verdict.UNAVAILABLE or not isinstance(relations, frozenset):
+                if (
+                    state.verdict is Verdict.UNAVAILABLE
+                    or not await services.grants_reachable()
+                ):
                     raise AnalyticsStartupError("managed services are unavailable")
                 deps = build_rollup(cfg, access=services.access, policy=policy, engine=engine)
                 if deps.refresh_identity is not None:

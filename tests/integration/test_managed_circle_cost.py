@@ -15,6 +15,7 @@ from aiohttp.test_utils import TestServer
 
 from nora.agent.room import Room
 from nora.config_identity import ManagedOryConfig
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
 from nora.domain.presence_circles import CircleUnavailableError
@@ -35,6 +36,9 @@ from tests.integration.test_managed_presence import location as location
 async def _seed(case, location, services, population):
     ids, provider_rows = [], []
     now = int(time.time() * 1000)
+    room_addr = await services.topology.address_of(location.room_scope)
+    assert room_addr is not None
+    to_add = []
     for index in range(population):
         person = PERSON if index == 0 else f"generated-cost-{population}-{index}"
         member = MEMBER if index == 0 else f"generated-cost-member-{population}-{index}"
@@ -52,9 +56,17 @@ async def _seed(case, location, services, population):
         await case.bindings.correlate_kratos(person_id=person, kratos_identity_id=remote)
         await case.bindings.set_membership(person_id=person, scope=location.room_scope,
             member=True, source="generated-cost")
-        assert (await services.backend.put_relation(scope=location.room_scope,
-            relation="member", person_id=person)).status.value == "complete"
+        to_add.append(
+            Statement(Identity(person), Action.SPEAK, room_addr, Effect.ALLOW, authored())
+        )
+        to_add.append(
+            Statement(Identity(person), Action.VIEW, room_addr, Effect.ALLOW, authored())
+        )
         provider_rows.append(_row(member, ts=now))
+    assert (await services.statements.change(
+        add=to_add, operation_id=f"seed-cost-{population}",
+    )).status.value == "complete"
+    assert (await services.authority.publish()).status.value == "complete"
     case.body = {"members": provider_rows}
     await case.collector.collect_once(case.circle, now_ms=now)
     return ids
@@ -122,7 +134,7 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
                 (location.room_scope,)))
             assert snapshot.members[location.room_scope.id] == frozenset(ids)
             assert snapshot.circles == (frozenset(ids),)
-            assert measurements["lineage"]["ory_http"].get("keto:GET", 0) > 0
+            assert measurements["lineage"]["ory_http"].get("keto:POST", 0) > 0
             assert measurements["first-scoped-read"]["ory_http"].get("kratos:GET", 0) > 0
             room = Room(platform="signal", conversation_id="generated-location-room",
                 access=services.access, roster_source=FakeRosterSource(groups={
@@ -142,7 +154,7 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
                         ("first-scoped-read", "kratos:GET", 128),
                         ("lineage", "SELECT", 2051),
                         ("lineage", "kratos:GET", 128),
-                        ("lineage", "keto:GET", 128),
+                        ("lineage", "keto:POST", 128),
                         ("where-is-tool", "SELECT", 6678),
                         ("where-is-tool", "kratos:GET", 512)):
                     bucket = "sql" if key == "SELECT" else "ory_http"

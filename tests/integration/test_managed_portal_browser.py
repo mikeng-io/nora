@@ -520,8 +520,8 @@ async def _signal_portal(browser, world, base, person_a, person_b):
     binding = await world.binding(SIG_A)
     assert managed["binding"] == binding
     assert await services.bindings.canonical_person(person_a) == person_a
-    relations = await services.backend.scope_relations_on(scope=ROOM_A)
-    assert person_a in {r.subject for r in relations if r.relation == "member"}
+    assert (await services.authority.check(
+        scope=ROOM_A, person_id=person_a, permit="view")).allowed
     operation_id = "authentication:" + hashlib.sha256(json.dumps(
         ["portal", managed["authentication"]["sessionId"]]).encode()).hexdigest()
     recorded = await services.bindings.operation(operation_id)
@@ -546,14 +546,17 @@ async def _signal_portal(browser, world, base, person_a, person_b):
     assert (await browser.cmd(cmd="api", name="a", method="POST",
                               url=f"{base}/api/v1/documents",
                               body="{}"))["status"] == 405
-    membership = json.dumps({
-        "operation_id": f"op-{uuid4()}", "kind": "set_membership",
-        "target": {"kind": "membership", "person_id": person_b,
-                   "scope": {"kind": "room", "id": ROOM_W.id}},
-        "payload": {"member": True},
+    access_grant = json.dumps({
+        "operation_id": f"op-{uuid4()}", "kind": "grant_access",
+        "target": {"kind": "scope", "scope": {"kind": "room", "id": ROOM_W.id}},
+        "payload": {
+            "effect": "allow",
+            "subject": {"id": person_b},
+            "actions": ["speak", "view"],
+        },
         "observed_revisions": {"authority": "observed"}})
     denied_op = await browser.cmd(cmd="api", name="a", method="POST",
-        url=f"{base}/api/v1/management/operations", body=membership,
+        url=f"{base}/api/v1/management/operations", body=access_grant,
         headers={"Origin": base, "Content-Type": "application/json"})
     assert denied_op["status"] == 403, denied_op["body"]
     assert (await browser.cmd(cmd="api", name="a",
