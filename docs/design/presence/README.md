@@ -98,8 +98,9 @@ unreconstructable, never admitted and never dropped unseen.
 - Routines, co-locations and baselines are aggregates computed over episodes
   ([observation](../cognition/observation.md#aggregates)); where a person is going is
   a guess she writes from their routines, never presence.
-- Raw fixes are never indexed, rendered or disclosed. Presence events and computed
-  episodes are the read surface; neither carries a coordinate into model prose or an
+- Raw fixes are never indexed, rendered to her or disclosed. Presence events and computed
+  episodes are the read surface; the one exception is the portal's [map](../web/map.md#who-sees-whom),
+  which draws a current position and a trip's line for a viewer it is shared with. Neither carries a coordinate into model prose or an
   outside query ([boundaries](../cognition/boundaries.md#egress)).
 
 ## Digital activity

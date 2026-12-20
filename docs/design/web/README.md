@@ -41,7 +41,7 @@ what a person does in it is that person's own recorded act. Its look is
 | place | shows |
 |---|---|
 | **Threads**, the home | what is going on for you and the people you share rooms with, and what Nora will do about it ([threads](threads.md)) |
-| **Circle** | the people, rooms and places you share: who is around and where, as the [location](../location/README.md) rules allow; a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
+| **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went and what is coming; a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
 | **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading, your signed-in devices |
 | **Manage** | for those allowed a management action, the people, rooms and access within their reach, and whether Nora's parts are healthy |
 
@@ -74,7 +74,9 @@ The browser calls the app API directly, on the portal's own origin.
 **Live, without a second read path.** An open portal is told *that* something it
 may see has changed, never *what*. It then asks again through the ordinary read,
 which checks access again. A revoked person therefore learns nothing from a
-connection that was already open.
+connection that was already open. The connection runs one way, from Nora to the
+page: what a person does is an ordinary request. Where it cannot be held open, the
+page asks at intervals instead, and shows the same.
 
 ## Nothing reloads
 
@@ -139,5 +141,6 @@ saying so.
 | [threads](threads.md) | what a thread is, who sees it, what a person can do to it |
 | [chat](chat.md) | the conversation in the portal, asking about what is on screen, progress, notifications |
 | [cards](cards.md) | the interactive part of a message: cards, offers, picks and drafts |
+| [map](map.md) | where people are now, a past day's stays and trips, what is coming, live movement, who sees whom |
 | [sign-in](sign-in.md) | ways in, the session, fresh proof, what happens when sign-in is down |
 | [world](world.md), [venue](venue.md) | the shared 3D place and its first building |
