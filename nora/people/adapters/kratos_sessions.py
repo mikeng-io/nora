@@ -1,11 +1,11 @@
-"""Kratos adapter implementing `SessionAuthority` over public and admin listeners."""
+"""Kratos adapters implementing `SessionAuthority` and `SessionOpener`."""
 
 from __future__ import annotations
 
-from nora.domain.authentication import PersonSession
-from nora.domain.managed import Outcome, OutcomeStatus, complete, unavailable
+from nora.domain.authentication import OpenedSession, PersonSession
+from nora.domain.managed import Outcome, OutcomeStatus, complete, denied, unavailable
 from nora.infra.ory import KratosClient, KratosPublicClient, KratosSession
-from nora.people.domain.sessions import SessionAuthority
+from nora.people.domain.sessions import SessionAuthority, SessionOpener
 
 
 def _to_person_session(session: KratosSession) -> PersonSession:
@@ -54,3 +54,50 @@ class KratosSessionAuthority(SessionAuthority):
         if any(item.identity.external_id != external_id for item in sessions):
             return unavailable("session-owner-mismatch"), None
         return complete(), tuple(_to_person_session(item) for item in sessions)
+
+
+class KratosSessionOpener(SessionOpener):
+    """Opens a session for one active identity via Kratos admin recovery code and ends
+    sessions by token via Kratos public logout."""
+
+    def __init__(
+        self,
+        *,
+        public: KratosPublicClient,
+        admin: KratosClient,
+    ) -> None:
+        self._public = public
+        self._admin = admin
+
+    async def open_session(
+        self, *, external_id: str
+    ) -> tuple[Outcome, OpenedSession | None]:
+        if not external_id or not external_id.strip():
+            return denied("invalid-external-id"), None
+        id_outcome, identity = await self._admin.get_by_external_id(external_id)
+        if id_outcome.status is not OutcomeStatus.COMPLETE or identity is None:
+            return id_outcome, None
+        if identity.state != "active":
+            return denied("inactive"), None
+        code_outcome, recovery = await self._admin.create_recovery_code(
+            kratos_identity_id=identity.kratos_identity_id,
+        )
+        if code_outcome.status is not OutcomeStatus.COMPLETE or recovery is None:
+            return code_outcome, None
+        redeem_outcome, token = await self._public.complete_recovery_code(
+            flow_id=recovery.flow_id,
+            code=recovery.code,
+        )
+        if redeem_outcome.status is not OutcomeStatus.COMPLETE or token is None:
+            return redeem_outcome, None
+        who_outcome, session = await self._public.whoami(token)
+        if who_outcome.status is not OutcomeStatus.COMPLETE or session is None:
+            await self._public.logout(token)
+            return who_outcome, None
+        if session.identity.external_id != external_id:
+            await self._public.logout(token)
+            return unavailable("session-owner-mismatch"), None
+        return complete(), OpenedSession(token=token, session=_to_person_session(session))
+
+    async def end_session(self, session_token: str) -> Outcome:
+        return await self._public.logout(session_token)

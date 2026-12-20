@@ -21,3 +21,6 @@ from .routes import CONTRACT_PATH as CONTRACT_PATH
 from .routes import CollectionRoute as CollectionRoute
 from .routes import ItemHandler as ItemHandler
 from .routes import ListHandler as ListHandler
+from .routes import SignInHandler as SignInHandler
+from .routes import SignInStep as SignInStep
+from .routes import SignInStepResult as SignInStepResult

@@ -8,10 +8,10 @@ resolves by read-back (`GET /admin/identities/by/external/{id}`).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 import aiohttp
 from yarl import URL
@@ -140,6 +140,48 @@ def _parse_session(body: Any) -> KratosSession | None:
         methods=methods,
         identity=identity,
     )
+
+
+@dataclass(frozen=True)
+class KratosRecoveryCode:
+    """One short-lived recovery flow and code issued by Kratos admin (omitted from repr)."""
+
+    flow_id: str = field(repr=False)
+    code: str = field(repr=False)
+
+
+def _valid_token_text(value: str) -> bool:
+    return bool(value and value.strip()) and not any(
+        ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value
+    )
+
+
+def _parse_recovery_code(body: Any) -> KratosRecoveryCode | None:
+    if not isinstance(body, dict):
+        return None
+    link = body.get("recovery_link")
+    code = body.get("recovery_code")
+    if not isinstance(link, str) or not isinstance(code, str) or not _valid_token_text(code):
+        return None
+    flows = parse_qs(urlsplit(link).query).get("flow")
+    if not flows or len(flows) != 1 or not _valid_token_text(flows[0]):
+        return None
+    return KratosRecoveryCode(flow_id=flows[0], code=code)
+
+
+def _parse_session_token(body: Any) -> str | None:
+    if not isinstance(body, dict):
+        return None
+    transitions = body.get("continue_with")
+    if not isinstance(transitions, list):
+        return None
+    for entry in transitions:
+        if isinstance(entry, dict) and entry.get("action") == "set_ory_session_token":
+            token = entry.get("ory_session_token")
+            if isinstance(token, str) and _valid_token_text(token):
+                return token
+            return None
+    return None
 
 
 def _path(base: str, *segments: str) -> URL:
@@ -363,10 +405,45 @@ class KratosClient:
             return unavailable("session-revocation-unconfirmed")
         return unavailable(result.detail)
 
+    async def create_recovery_code(
+        self, *, kratos_identity_id: str, expires_in: str = "1m",
+    ) -> tuple[Outcome, KratosRecoveryCode | None]:
+        """`POST /admin/recovery/code` with `flow_type: "api"`.
+        The recovery code never enters a log, error, metric or trace."""
+        result = await request(
+            self.session,
+            "POST",
+            _path(self.admin_url, "admin", "recovery", "code"),
+            json_body={
+                "identity_id": kratos_identity_id,
+                "expires_in": expires_in,
+                "flow_type": "api",
+            },
+            api_key=self.api_key,
+            timeout_seconds=self.timeout_seconds,
+            expected={
+                201: HttpStatus.OK,
+                400: HttpStatus.DENIED,
+                401: HttpStatus.DENIED,
+                403: HttpStatus.DENIED,
+                404: HttpStatus.ABSENT,
+            },
+        )
+        if result.status is HttpStatus.OK:
+            parsed = _parse_recovery_code(result.body)
+            if parsed is None:
+                return unavailable("malformed-body"), None
+            return complete(), parsed
+        if result.status is HttpStatus.ABSENT:
+            return denied("absent"), None
+        if result.status is HttpStatus.DENIED:
+            return denied("refused"), None
+        return unavailable(result.detail), None
+
 
 @dataclass(frozen=True)
 class KratosPublicClient:
-    """Public listener client — validates one session token via `/sessions/whoami`."""
+    """Public listener client — validates, opens and ends session tokens."""
 
     session: aiohttp.ClientSession
     public_url: str
@@ -405,3 +482,61 @@ class KratosPublicClient:
         if result.status is HttpStatus.DENIED:
             return denied("unauthenticated"), None
         return unavailable(result.detail), None
+
+    async def complete_recovery_code(
+        self, *, flow_id: str, code: str,
+    ) -> tuple[Outcome, str | None]:
+        """`POST /self-service/recovery?flow=...` with `method: code`.
+        400, 401, 403 and 410 are denied; anything else is unavailable.
+        Neither the recovery code nor the returned token enters a log, error, metric or trace.
+        """
+        if not _valid_token_text(flow_id) or not _valid_token_text(code):
+            return denied("invalid-code"), None
+        result = await request(
+            self.session,
+            "POST",
+            _path(self.public_url, "self-service", "recovery"),
+            params={"flow": flow_id},
+            json_body={"method": "code", "code": code},
+            timeout_seconds=self.timeout_seconds,
+            expected={
+                200: HttpStatus.OK,
+                400: HttpStatus.DENIED,
+                401: HttpStatus.DENIED,
+                403: HttpStatus.DENIED,
+                410: HttpStatus.DENIED,
+            },
+        )
+        if result.status is HttpStatus.OK:
+            token = _parse_session_token(result.body)
+            if token is None:
+                return unavailable("missing-session-token"), None
+            return complete(), token
+        if result.status is HttpStatus.DENIED:
+            return denied("refused"), None
+        return unavailable(result.detail), None
+
+    async def logout(self, session_token: str) -> Outcome:
+        """`DELETE /self-service/logout/api` with `session_token`.
+        204 is complete, 401/403 is denied, anything else is unavailable.
+        The token never enters a log, error, metric or trace.
+        """
+        if not _valid_token_text(session_token):
+            return denied("invalid-token")
+        result = await request(
+            self.session,
+            "DELETE",
+            _path(self.public_url, "self-service", "logout", "api"),
+            json_body={"session_token": session_token},
+            timeout_seconds=self.timeout_seconds,
+            expected={
+                204: HttpStatus.OK,
+                401: HttpStatus.DENIED,
+                403: HttpStatus.DENIED,
+            },
+        )
+        if result.status is HttpStatus.OK:
+            return complete()
+        if result.status is HttpStatus.DENIED:
+            return denied("unauthenticated")
+        return unavailable(result.detail)

@@ -339,3 +339,100 @@ async def test_admin_list_sessions_parses_identically_and_refuses_foreign_identi
     state["sessions"] = [foreign]
     bad, none_sessions = await client.list_sessions(kratos_identity_id=state["identity"])
     assert bad.status is OutcomeStatus.UNAVAILABLE and none_sessions is None
+
+
+async def test_opener_refuses_foreign_session_and_hides_recovery_code_and_token(
+    aiohttp_server,
+) -> None:
+    from nora.people import KratosSessionOpener
+
+    recovery_canary = "847291"
+    token_canary = "ory_st_canary_open_secret_9a8b"  # noqa: S105 — synthetic test canary
+    identity_id = str(uuid4())
+    state: dict = {
+        "external_id": "person-expected",
+        "whoami_external_id": "person-expected",
+        "recovery_status": 200,
+        "recovery_body": {
+            "continue_with": [
+                {"action": "set_ory_session_token", "ory_session_token": token_canary},
+            ],
+        },
+        "logged_out": [],
+    }
+
+    async def handler(request):
+        if (
+            request.method == "GET"
+            and request.path == "/admin/identities/by/external/person-expected"
+        ):
+            return web.json_response({
+                "id": identity_id,
+                "external_id": state["external_id"],
+                "state": "active",
+                "traits": {"display_name": "Expected"},
+            })
+        if request.method == "POST" and request.path == "/admin/recovery/code":
+            return web.json_response(
+                {
+                    "recovery_link": "http://127.0.0.1:4455/recovery?flow=flow-123",
+                    "recovery_code": recovery_canary,
+                },
+                status=201,
+            )
+        if request.method == "POST" and request.path == "/self-service/recovery":
+            return web.json_response(state["recovery_body"], status=state["recovery_status"])
+        if request.method == "GET" and request.path == "/sessions/whoami":
+            return web.json_response(
+                _session_payload(
+                    session_id="sess-opened",
+                    identity_id=identity_id,
+                    external_id=state["whoami_external_id"],
+                )
+            )
+        if request.method == "DELETE" and request.path == "/self-service/logout/api":
+            body = await request.json()
+            state["logged_out"].append(body.get("session_token"))
+            return web.Response(status=204)
+        return web.Response(status=404)
+
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", handler)
+    server = await aiohttp_server(app)
+    base = str(server.make_url("")).rstrip("/")
+    async with aiohttp.ClientSession() as http:
+        opener = KratosSessionOpener(
+            public=KratosPublicClient(http, base),
+            admin=KratosClient(http, base),
+        )
+        # Positive control: matching external_id succeeds and repr omits token.
+        ok_out, opened = await opener.open_session(external_id="person-expected")
+        assert ok_out.status is OutcomeStatus.COMPLETE and opened is not None
+        assert opened.token == token_canary
+        assert token_canary not in repr(opened)
+        assert recovery_canary not in repr(opened)
+
+        # Foreign external_id on whoami fails closed as unavailable and ends the session.
+        state["whoami_external_id"] = "person-foreign"
+        bad_out, none_opened = await opener.open_session(external_id="person-expected")
+        assert bad_out.status is OutcomeStatus.UNAVAILABLE and none_opened is None
+        assert state["logged_out"] == [token_canary]
+        assert token_canary not in bad_out.detail
+        assert recovery_canary not in bad_out.detail
+
+        # Kratos refusal (400/401/403/410) is denied; 500 or missing token is unavailable.
+        state["whoami_external_id"] = "person-expected"
+        for status in (400, 401, 403, 410):
+            state["recovery_status"] = status
+            out, none_s = await opener.open_session(external_id="person-expected")
+            assert out.status is OutcomeStatus.DENIED and none_s is None
+            assert recovery_canary not in out.detail
+            assert token_canary not in out.detail
+
+        for status, body in ((500, {"error": "boom"}), (200, {"continue_with": []})):
+            state["recovery_status"] = status
+            state["recovery_body"] = body
+            out, none_s = await opener.open_session(external_id="person-expected")
+            assert out.status is OutcomeStatus.UNAVAILABLE and none_s is None
+            assert recovery_canary not in out.detail
+            assert token_canary not in out.detail

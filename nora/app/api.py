@@ -8,7 +8,7 @@ from typing import Any
 
 from aiohttp import web
 
-from nora.domain.api import Caller, CallerKind
+from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
 from nora.domain.managed_ports import BindingStore
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
@@ -16,12 +16,15 @@ from nora.obs.metrics import Metrics
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.people import (
     OPERATOR_TOKEN_ENV,
+    CodeSignIn,
     SessionAuthority,
     identify_operator,
     identify_person,
+    identify_person_token,
     sessions_route,
+    sign_in_steps,
 )
-from nora.web.v1 import CollectionRoute, build_door
+from nora.web.v1 import CollectionRoute, SignInStep, build_door
 
 log = logging.getLogger("nora.app.api")
 
@@ -47,8 +50,12 @@ def build_private_door(
     routes: Sequence[CollectionRoute[Any]],
     metrics: Metrics,
     token: str,
+    sign_in_steps: Sequence[SignInStep[Any, Any]] = (),
 ) -> web.Application:
-    """Build the instrumented private door over the routes it is given."""
+    """Build the instrumented private door over the routes it is given.
+    Refuses sign-in steps and ignores browser cookies."""
+    if sign_in_steps:
+        raise ValueError("private door refuses sign-in steps")
 
     def _identify(authorization: str | None) -> Caller | None:
         return identify_operator(authorization, token=token)
@@ -69,8 +76,11 @@ def build_public_door(
     metrics: Metrics,
     bindings: BindingStore,
     sessions: SessionAuthority,
+    sign_in: CodeSignIn | None = None,
+    portal_origin: str | None = None,
 ) -> web.Application:
-    """Build the instrumented public door; accepts a person's session and person routes only."""
+    """Build the instrumented public door; accepts a person's session (cookie or bearer,
+    never both) and person routes only, plus optional sign-in steps bound to `portal_origin`."""
     for route in routes:
         if CallerKind.PERSON not in route.callers:
             raise ValueError(
@@ -84,11 +94,26 @@ def build_public_door(
             sessions=sessions,
         )
 
+    async def _identify_cookie(cookie_value: str | None) -> Caller | None:
+        return await identify_person_token(
+            cookie_value,
+            bindings=bindings,
+            sessions=sessions,
+        )
+
+    steps = sign_in_steps(sign_in) if sign_in is not None else ()
+    close_hooks = (sign_in.close,) if sign_in is not None else ()
+
     app = build_door(
         routes=routes,
         identify=_identify,
         record=_make_recorder(metrics),
         trace_id=current_trace_id,
+        sign_in_steps=steps,
+        portal_origin=portal_origin,
+        session_cookie=SESSION_COOKIE_NAME,
+        identify_cookie=_identify_cookie,
+        on_close=close_hooks,
     )
     instrument_aiohttp_app(app)
     return app

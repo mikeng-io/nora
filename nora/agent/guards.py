@@ -475,25 +475,23 @@ class Deliverer:
         except ActRefused as refusal:
             act_refusal = str(refusal)
             result = SendResult(ok=False)
-        except Exception:
-            log.exception("send raised (tag=%s)", self._tag_id)
+        except Exception as error:
+            if self._audience == ONE_TIME_CODE:
+                log.error("one-time code send failed: %s", type(error).__name__)
+            else:
+                log.exception("send raised (tag=%s)", self._tag_id)
             result = SendResult(ok=False)
 
         try:
             await self._store.set_delivery_outcome(
                 row_id=row_id,
-                status=(DeliveryStatus.SENT if result.ok
-                        else DeliveryStatus.UNCERTAIN
-                        if getattr(result, "uncertain", False)
-                        else DeliveryStatus.FAILED),
+                status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
+                        if getattr(result, "uncertain", False) else DeliveryStatus.FAILED),
                 ts=result.timestamp,          # the platform's stamp, not ours
                 # Save a handle for edits, reactions and quotes only on confirmed sends because
                 # failures and uncertain sends cannot establish an ID.
-                platform_message_id=(
-                    result.platform_message_id if result.ok else None),
-                platform_message_ids=(
-                    tuple(result.platform_message_ids)
-                    if result.ok else None),
+                platform_message_id=result.platform_message_id if result.ok else None,
+                platform_message_ids=tuple(result.platform_message_ids) if result.ok else None,
             )
         except Exception:
             log.exception("delivery_status update failed (tag=%s)", self._tag_id)
