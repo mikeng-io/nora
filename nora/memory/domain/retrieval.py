@@ -138,6 +138,7 @@ class RetrievedReference:
     content: object = None
     withheld: bool = False
     exposure: str = "internal"
+    source_rooms: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,6 +178,7 @@ class RetrievedRow:
     pointer_ref: str | None = None
     room_id: str | None = None
     occurrence_delivery: OccurrenceDelivery | None = None
+    source_rooms: frozenset[str] = frozenset()
 
     def shown_ids(self) -> tuple[str, ...]:
         own = (self.graph_id,) if self.unavailable is None else ()

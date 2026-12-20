@@ -99,8 +99,10 @@ from nora.policy import Policy
 """Compose this area's tool adapters from shared dependencies."""
 
 
-def subject_claims(engine: AsyncEngine) -> SqlSubjectClaims:
-    return SqlSubjectClaims(engine)
+def subject_claims(
+    engine: AsyncEngine, access: IdentityAccess | None = None,
+) -> SqlSubjectClaims:
+    return SqlSubjectClaims(engine, access=access)
 
 
 def graph_query_engine(

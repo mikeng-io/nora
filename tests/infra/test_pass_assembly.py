@@ -385,7 +385,7 @@ async def test_room_list_culture_skips_an_uncited_dm_claim_and_marks_a_cited_one
     await write_edge(scenario, "dm-cited", "shared-evidence", "cites")
     assert here(await _room_list(scenario)()) == {
         "status": "ok", "part": "trait",
-        "summary": "Told in a direct chat. (From a private conversation)",
+        "summary": "Told in a direct chat. (From a private conversation. Do not share)",
     }
 
 
