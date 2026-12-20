@@ -67,7 +67,7 @@ operator retired is not relearned from evidence no newer than that retirement.
 
 | level | means | used for |
 |---|---|---|
-| **delivered** | the act's outcome item reports it done | delivery accounting |
+| **delivered** | the act's outcome item reports it done; a document saved is delivered, never beneficial | delivery accounting |
 | **acknowledged** | any response | reception counts only |
 | **accepted** | an explicit pick, agreement or acceptance | the usual done-when of a suggestion |
 | **beneficial** | what it was for happened: they played it, they went | what learning ultimately grades, where it can be observed |
@@ -91,6 +91,7 @@ understanding.
 | measure | is | from | produced by |
 |---|---|---|---|
 | **verdict coverage** | the share of achieve intentions that close with a known verdict | intentions and verdicts | a read over the graph |
+| **follow-through** | the share of deeds holding a handoff note, a failure or unfinished work that a wake answered within a day | deeds and their answers | a read over the graph |
 | **loose share** | the share of intentions with untyped conditions | intentions | a read over the graph |
 | **declared dependence** | the share of decisions resting on a lesson or track record | rests-on edges | a read over the graph |
 | **use** | the share of sampled decisions an independent judge finds were changed by what they rest on | sampled passes' inputs, decisions and acts | evaluation, by a judge |

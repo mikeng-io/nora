@@ -250,7 +250,7 @@ A condition in none of these forms is **untyped** and cannot close
 mechanically. An untyped achieve intention must carry a deadline; when it
 passes, the intention ends unknown, never leaked. An untyped maintain intention
 must carry a deadline in its drop-when; each review keeps or drops it
-explicitly, and at the deadline it ends dropped. Untyped conditions are counted
+explicitly, and at the deadline it ends dropped; a typed one carries such a deadline too. Untyped conditions are counted
 as loose.
 
 An intention has at most one scheduled delivery at a time, and every delivery

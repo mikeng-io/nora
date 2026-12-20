@@ -31,12 +31,14 @@ audience is the same. Missing authority makes the operation unavailable.
   people the room names may read it. A wildcard room names nobody, so nothing
   is made there unasked.
 - **A change cites what it rests on**: the message, page or claim that made the
-  earlier text wrong.
+  earlier text wrong. A page alone never causes one: the intention behind unasked
+  work rests on something a member of the room said or did.
 - **Archive before delete.** Unasked, Nora deletes only a duplicate, a document
   another has replaced, or one a person asked her to remove. Each is
   restorable.
-- **A change people rely on is mentioned** when it next comes up, by an
-  intention of its own.
+- **No silent surprise.** Reflection, answering the deed of an unasked change,
+  opens the intention to mention it when it next comes up. A document's own
+  history shows that Nora made the change, and why.
 
 An unknown document, a document in another room and a document the viewer may
 not read share one not-found answer. Room names are shown only to viewers who

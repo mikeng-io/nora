@@ -78,6 +78,8 @@ the tool is, never which store or legacy subsystem serves it.
 
 A tool declares one class, by the most visible thing it can do, and each pass
 declares the classes it holds. A tool without a class is offered to no pass.
+The class is the one place that decides this; no list of tools per pass stands
+beside it.
 
 | class | touches | called | proactive | wake |
 |---|---|---|---|---|

@@ -131,7 +131,8 @@ message read as two pieces of evidence.
   the model is called.
 - The tools block of a wake names, after its own tools, what a
   [proactive pass](surface.md#tool-classes) could do in each of the unit's
-  rooms, so reflection commits only work that a later pass can carry out.
+  rooms as they stand: the tools left after the room's settings, its named
+  audience and spent budgets. Reflection commits only work a later pass can do.
 - Lesson evidence repeats the corrections it is about, and an attachment's
   `changes` row repeats the reading its message shows, because each is cited by
   its own ID.

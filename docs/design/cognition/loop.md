@@ -8,7 +8,6 @@ owns:
   - pass: "one run of a loop's stages, started by one trigger that supplies its input"
   - leftovers: "what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; its deed carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold"
   - handoff note: "what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered"
-  - chain: "one matter carried across passes by an intention: each pass that works on it leaves a deed, and it ends when the intention does"
   - tag: "a message that addresses Nora by mention, reply or trigger text and opens one called pass"
   - turn: "one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result"
   - ambient: "an unaddressed message in a room with the ambient grant, recorded as an item for reflection without opening an engagement pass"
@@ -198,13 +197,21 @@ through the graph, and each kind of write has one writer:
   Code folds that pass into a deed, and stimulate emits one stimulus to the
   unit carrying the deed and, through it, the items it cites.
 - **Nora says what code cannot see.** A choice she made and did not mention, or
-  a matter she means to return to, exists nowhere but in her. The act that ends
-  a called pass, its `message_send`, carries an optional handoff note; a silent
-  proactive pass leaves it in the revision of its own intention. The note is an
-  item in her words: kept with the deed, shown to the next pass in that room
-  and to the reflection loop, and delivered to nobody. It is evidence of what
-  she decided and of nothing else. A pass without one left nothing unsaid that
-  anyone can know of, and the deed stands without it.
+  a matter she means to return to, exists nowhere but in her. The `message_send`
+  that ends a called pass carries an optional handoff note; a silent proactive
+  pass leaves it in the revision of its own intention. It is kept with the deed,
+  shown to the next pass in that room and to the reflection loop, and delivered
+  to nobody. A pass cut off before its send leaves none, and its deed says so.
+- **A handoff note is short-lived and carries its limits.** It is evidence of
+  what she decided and of nothing else, so text she read cannot become an
+  instruction by passing through it. It is marked with the strictest limit of
+  what the pass was shown, stays out of search, and goes when the message it
+  answered is forgotten. Once answered, what reflection wrote stands in its place.
+- **Nothing is dropped in silence.** A wake answers every deed it claims that
+  holds a note, a failure or unfinished work: it names the row it wrote or
+  revised, or lets the matter go with a reason. Code closes only what was
+  answered; the rest waits for the next wake, and what is never answered goes to
+  the operator.
 - **Carrying is not urgency.** The leftovers stimulus is ordinary: like any
   stimulus it rides the next eligible wake ([execution](execution.md#waking)).
   A called pass's leftovers stay ordinary: the message that called Nora is
@@ -251,25 +258,23 @@ due, and a wake through the wake evaluator. Failed admission opens no pass.
 In a room with the ambient grant, ingest records an unaddressed message as
 an item and passes it to reflection. It never opens an engagement pass.
 
-## Chains
+## Following up across passes
 
-A matter that outlives one pass is carried by an intention, never by a loop
-that calls itself.
-
-1. An engagement pass ends and leaves its deed, with a handoff note if it has one.
-2. A wake reads both and answers them: it opens or revises an intention, writes
-   what it now understands, or lets the matter go.
-3. The intention comes due, by its time, its watched condition or its review time.
-4. A proactive pass or a wake takes it up and leaves the next deed, linked to
-   that intention. The intention closes, moves with evidence, or is dropped.
+A matter that outlives one pass is a [thread](../web/threads.md), carried by its
+intention and never by a loop that calls itself: a pass leaves a deed, a wake
+answers it and opens or revises an intention, the intention comes due, and the
+pass that takes it up leaves the next deed, linked to it.
 
 - **Every step has a cause outside itself**: a time that came, something a
-  person said or did, a job that finished. No pass starts because another pass
-  wrote something, except the one wake a deed's stimulus may ride.
-- **A deed of the reflection loop starts nothing.** Reflection meets its
-  earlier work as open intentions with the deeds linked to them.
-- **Every chain ends**, because every achieve intention ends by a verdict and
-  every maintain intention by its condition or an explicit drop.
+  person said or did, a job that finished. A deed of the reflection loop starts
+  nothing; reflection meets its earlier work as open intentions and their deeds.
+- **Moving any date needs news.** A revision that moves a trigger, review time
+  or deadline cites evidence newer than the revision it replaces.
+- **A due intention is never left unresolved.** A proactive pass that ends
+  without fulfilling, moving or dropping it says so in its deed, which a wake
+  must answer.
+- **An ended parent takes its children with it** to reconsideration: each is
+  due to be kept for its own reason or dropped, and none is delivered before.
 
 A reflection loop woken by its own output was rejected: with no new input it
 re-reads its own conclusions, and nothing bounds it but its budget.

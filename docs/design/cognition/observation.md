@@ -170,7 +170,8 @@ ends, so the next pass already has it.
   item it folds. A reader opens a link for detail; a deed copies no query,
   argument, result, document text or private look.
 - **One pass and room, one deed.** A pass that only answered leaves none,
-  because the exchange holds it. A reflection pass leaves one only when it
+  because the exchange holds it. One that failed, was cut off or stayed silent
+  when a reply was owed always leaves one, and never reads as chosen silence. A reflection pass leaves one only when it
   worked outside the graph; its claims and intentions already carry the pass.
   Code never merges deeds: three attempts are three deeds, and telling them as
   one story is the reflection loop's.
@@ -201,7 +202,8 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 | an intention due, a review time, a valid-to time ending, a deadline passing | the clock |
 | a verdict written | study's verify |
 | a person's correction aimed at Nora, or a person's statement about themselves | record |
-| an engagement pass that left [leftovers](loop.md#what-a-pass-leaves) | stimulate, once per pass, carrying its deed; a deed refolded later is not a new one |
+| an engagement pass that left [leftovers](loop.md#what-a-pass-leaves) | stimulate, once per pass, carrying its deed |
+| delegated work that ended, done or failed, after its pass did | record, once per job: it names the job's outcome and the refolded deed |
 | a row revised, retired or contradicted that others draw on or rest on | admission; names the row, its new revision and the dependents |
 
 **Rules**
@@ -212,8 +214,9 @@ time it becomes eligible. It is not a conclusion and not an instruction.
   locatable across the event's proof interval; a co-location or other computed
   episode is context, never a stimulus.
 - Nora's own acts never stimulate by themselves; what people do next does.
-  Two stimuli are the exception, because each names work her own run made
-  due: a revision's dependency stimulus, and a pass's leftovers.
+  Three stimuli are the exception, because each names work her own run made
+  due: a revision's dependency stimulus, a pass's leftovers, and delegated work
+  that ended after its pass.
 - Every source's intake disposition and wake cadence follow the canonical
   [wake policy](wake-policy.md); an aggregate crossing carries the `ride_along`
   disposition so it rides with a wake started for any reason and never forces
