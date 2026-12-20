@@ -472,6 +472,9 @@ services:
       # it, so an upgrade that forgets it fails loudly rather than serving
       # account routes unauthenticated.
       - NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}
+      # Operator bearer for Nora's private API door on 127.0.0.1:9110 (nora service only).
+      # Optional: empty leaves the door closed. Distinct from NORA_BRIDGE_TOKEN.
+      - NORA_OPERATOR_TOKEN=${NORA_OPERATOR_TOKEN:-}
       # The durable inbox the bridge reader claims from ([bridges]
       # redis_url_env — nora.platform.bridge.inspection shares the client for
       # backlog/heartbeat telemetry). Scoped to the consumer role: claim/ack/
