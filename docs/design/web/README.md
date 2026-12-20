@@ -76,6 +76,26 @@ may see has changed, never *what*. It then asks again through the ordinary read,
 which checks access again. A revoked person therefore learns nothing from a
 connection that was already open.
 
+## Nothing reloads
+
+The portal is one page that changes, never a series of pages that load.
+
+- **Moving between places** keeps the frame, the conversation and each place's
+  scroll position. What both views show, such as a thread's title, travels from one
+  to the other.
+- **A change arrives in place.** Only what changed is redrawn. While a page asks
+  again, what it showed stays; it is never blanked, and no loading screen replaces it.
+- **Nothing moves under a hand.** A change that would reorder a list, or push what
+  the person is reading, is announced and waits until they ask for it or leave. What
+  they are typing, their focus and their selection survive every change.
+- **A person's own act shows at once** as being sent, and as recorded when it is. A
+  refusal returns it to what it was, with the reason.
+- **What they may no longer see goes at once.** Continuity never keeps it on screen.
+- **A new version of the app** is taken up the next time it is opened, never in the
+  middle of use.
+
+How it moves is [desk motion](../appearance/motion.md).
+
 ## What stays on the device
 
 The device keeps the app itself and what the person has typed but not sent. It
