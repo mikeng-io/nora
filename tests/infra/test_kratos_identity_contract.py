@@ -1,5 +1,6 @@
 """Real HTTP preserves opaque correlation keys and refuses foreign identities."""
 
+import asyncio
 from urllib.parse import unquote
 from uuid import uuid4
 
@@ -8,7 +9,7 @@ import pytest
 from aiohttp import web
 
 from nora.domain.managed import OutcomeStatus
-from nora.infra.ory.kratos import KratosClient
+from nora.infra.ory.kratos import KratosClient, KratosPublicClient
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.people.adapters.managed_handoff import KratosAdmission
 
@@ -192,3 +193,145 @@ async def test_registry_never_reports_a_missing_identity_readback_as_revocation_
     state["identity_get"] = 404
     assert (await registry.drop_sessions(external_id=state["external"])
             ).status is OutcomeStatus.DENIED
+
+
+def _session_payload(
+    *,
+    session_id: str = "sess-1",
+    identity_id: str = "ident-1",
+    external_id: str | None = "person-1",
+    active: bool = True,
+    state: str = "active",
+) -> dict:
+    return {
+        "id": session_id,
+        "active": active,
+        "authenticated_at": "2026-12-20T12:00:00.123456789Z",
+        "expires_at": "2026-12-21T12:00:00.123456789Z",
+        "authentication_methods": [{"method": "code", "aal": "aal1"}],
+        "identity": {
+            "id": identity_id,
+            "external_id": external_id,
+            "state": state,
+            "traits": {"display_name": "Generated"},
+        },
+        "devices": [
+            {"id": "dev-1", "ip_address": "198.51.100.7", "user_agent": "UA/1.0"},
+        ],
+    }
+
+
+async def test_public_whoami_maps_statuses_and_omits_devices_and_token(aiohttp_server):
+    expected_token = "synthetic-session-token-canary-77"  # noqa: S105
+    state: dict = {"status": 200, "body": _session_payload(), "seen_token": None}
+
+    async def handler(request):
+        if request.path != "/sessions/whoami":
+            return web.Response(status=404)
+        state["seen_token"] = request.headers.get("X-Session-Token")
+        if state["status"] == 302:
+            raise web.HTTPFound("/elsewhere")
+        if isinstance(state["body"], str):
+            return web.Response(text=state["body"], status=state["status"])
+        return web.json_response(state["body"], status=state["status"])
+
+    app = web.Application()
+    app.router.add_get("/sessions/whoami", handler)
+    server = await aiohttp_server(app)
+    base = str(server.make_url("")).rstrip("/")
+    async with aiohttp.ClientSession() as http:
+        client = KratosPublicClient(http, base)
+
+        outcome, sess = await client.whoami(expected_token)
+        assert outcome.status is OutcomeStatus.COMPLETE
+        assert state["seen_token"] == expected_token
+        assert sess is not None
+        assert sess.session_id == "sess-1"
+        assert sess.identity.external_id == "person-1"
+        assert sess.methods == ("code",)
+        assert "198.51.100.7" not in repr(sess)
+        assert expected_token not in repr(sess)
+
+        for denied_status in (401, 403):
+            state["status"] = denied_status
+            state["body"] = {"error": {"code": denied_status}}
+            out, s = await client.whoami(expected_token)
+            assert out.status is OutcomeStatus.DENIED and s is None
+            assert expected_token not in out.detail
+
+        for bad_status, bad_body in (
+            (302, {}),
+            (500, {"error": "boom"}),
+            (200, "not-json"),
+            (200, {"id": "sess-1"}),
+        ):
+            state["status"] = bad_status
+            state["body"] = bad_body
+            out, s = await client.whoami(expected_token)
+            assert out.status is OutcomeStatus.UNAVAILABLE and s is None
+            assert expected_token not in out.detail
+
+        # Inactive session or identity in a 200 response is still denied.
+        state["status"] = 200
+        state["body"] = _session_payload(active=False)
+        out, s = await client.whoami(expected_token)
+        assert out.status is OutcomeStatus.DENIED and s is None
+
+        state["body"] = _session_payload(state="inactive")
+        out, s = await client.whoami(expected_token)
+        assert out.status is OutcomeStatus.DENIED and s is None
+
+        # Blank or control-character token is denied before touching HTTP.
+        for invalid in ("", "   ", f"{expected_token}\r\nX-Injected: 1"):
+            out, s = await client.whoami(invalid)
+            assert out.status is OutcomeStatus.DENIED and s is None
+            assert expected_token not in out.detail
+
+
+async def test_public_whoami_timeout_is_unavailable_without_token_in_detail(aiohttp_server):
+    release = asyncio.Event()
+    canary = "synthetic-timeout-token-canary-88"
+
+    async def slow_handler(_request):
+        await release.wait()
+        return web.json_response(_session_payload())
+
+    app = web.Application()
+    app.router.add_get("/sessions/whoami", slow_handler)
+    server = await aiohttp_server(app)
+    base = str(server.make_url("")).rstrip("/")
+    try:
+        async with aiohttp.ClientSession() as http:
+            client = KratosPublicClient(http, base, timeout_seconds=0.05)
+            out, sess = await client.whoami(canary)
+        assert out.status is OutcomeStatus.UNAVAILABLE and sess is None
+        assert canary not in out.detail
+    finally:
+        release.set()
+
+
+async def test_admin_list_sessions_parses_identically_and_refuses_foreign_identity(api):
+    client, state = api
+    own = _session_payload(
+        session_id="sess-own",
+        identity_id=state["identity"],
+        external_id=state["external"],
+    )
+    state["sessions"] = [own]
+    outcome, sessions = await client.list_sessions(
+        kratos_identity_id=state["identity"], active=True,
+    )
+    assert outcome.status is OutcomeStatus.COMPLETE
+    assert sessions is not None and len(sessions) == 1
+    assert sessions[0].session_id == "sess-own"
+    assert sessions[0].methods == ("code",)
+
+    # Foreign identity in the list fails closed as unavailable.
+    foreign = _session_payload(
+        session_id="sess-foreign",
+        identity_id=str(uuid4()),
+        external_id="other-person",
+    )
+    state["sessions"] = [foreign]
+    bad, none_sessions = await client.list_sessions(kratos_identity_id=state["identity"])
+    assert bad.status is OutcomeStatus.UNAVAILABLE and none_sessions is None

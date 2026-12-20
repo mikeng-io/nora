@@ -6,6 +6,7 @@ import logging
 from dataclasses import asdict
 from types import MappingProxyType
 
+from nora.domain.api import Caller, CallerKind
 from nora.domain.authentication import (
     AccountAuthentication,
     AuthenticatedPrincipal,
@@ -14,15 +15,101 @@ from nora.domain.authentication import (
     SessionBinding,
 )
 from nora.domain.managed import (
+    ManagedPerson,
     OperationJournalState,
     OperationRecord,
+    Outcome,
     OutcomeStatus,
     PersonLifecycle,
     Verdict,
+    complete,
+    unavailable,
 )
 from nora.domain.managed_ports import BindingStore, IdentityRegistry
+from nora.people.domain.sessions import PersonSession, SessionAuthority
 
 log = logging.getLogger("nora.people.authentication")
+
+
+class PersonAuthenticationError(RuntimeError):
+    """Raised when a person's session or binding state cannot be checked."""
+
+
+async def active_canonical_person(
+    bindings: BindingStore, person_id: str
+) -> tuple[Verdict, ManagedPerson | None]:
+    """Verify `person_id` is canonical, unheld and active in the binding store."""
+    canonical = await bindings.canonical_person(person_id)
+    if canonical is None or canonical != person_id:
+        return Verdict.UNAVAILABLE, None
+    if await bindings.identity_held(canonical) is not False:
+        return Verdict.UNAVAILABLE, None
+    person = await bindings.person(canonical)
+    if person is None:
+        return Verdict.UNAVAILABLE, None
+    if person.lifecycle is not PersonLifecycle.ACTIVE:
+        return Verdict.DENIED, None
+    return Verdict.ALLOWED, person
+
+
+def _bearer_token(authorization: str | None) -> str | None:
+    """Extract a non-empty bearer token with no whitespace or control characters."""
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    token = authorization[len("Bearer ") :]
+    if not token or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in token):
+        return None
+    return token
+
+
+async def identify_person(
+    authorization: str | None,
+    *,
+    bindings: BindingStore,
+    sessions: SessionAuthority,
+) -> Caller | None:
+    """Identify an active canonical person from a bearer session credential.
+    Not signed in or suspended returns `None`; anything that could not be checked
+    raises so the door answers unavailable rather than refused.
+    """
+    token = _bearer_token(authorization)
+    if token is None:
+        return None
+    outcome, session = await sessions.whoami(token)
+    if outcome.status is OutcomeStatus.DENIED:
+        return None
+    if outcome.status is not OutcomeStatus.COMPLETE or session is None:
+        raise PersonAuthenticationError("session check unavailable")
+    if not session.active:
+        return None
+    if not session.external_id or not session.external_id.strip():
+        raise PersonAuthenticationError("session identity missing external_id")
+    verdict, person = await active_canonical_person(bindings, session.external_id)
+    if verdict is Verdict.DENIED:
+        return None
+    if verdict is not Verdict.ALLOWED or person is None:
+        raise PersonAuthenticationError("person binding check unavailable")
+    return Caller(
+        kind=CallerKind.PERSON,
+        person_id=person.person_id,
+        session_id=session.session_id,
+    )
+
+
+async def list_own_sessions(
+    caller: Caller,
+    *,
+    sessions: SessionAuthority,
+) -> tuple[Outcome, tuple[PersonSession, ...] | None]:
+    """List active sessions belonging only to the authenticated person caller."""
+    if caller.kind is not CallerKind.PERSON or caller.person_id is None:
+        return unavailable("non-person-caller"), None
+    outcome, found = await sessions.list_sessions(external_id=caller.person_id)
+    if outcome.status is not OutcomeStatus.COMPLETE or found is None:
+        return unavailable(outcome.detail or "sessions-unavailable"), None
+    if any(item.external_id != caller.person_id for item in found):
+        return unavailable("session-owner-mismatch"), None
+    return complete(), tuple(item for item in found if item.active)
 
 
 class AccountSessions:
@@ -48,16 +135,10 @@ class AccountSessions:
         account = await self._bindings.record_for(account=authentication.account)
         if account is None:
             return AuthenticationResult(Verdict.DENIED)
-        canonical = await self._bindings.canonical_person(account.person_id)
-        if canonical is None or canonical != account.person_id:
-            return AuthenticationResult(Verdict.UNAVAILABLE)
-        if await self._bindings.identity_held(canonical) is not False:
-            return AuthenticationResult(Verdict.UNAVAILABLE)
-        person = await self._bindings.person(canonical)
-        if person is None:
-            return AuthenticationResult(Verdict.UNAVAILABLE)
-        if person.lifecycle is not PersonLifecycle.ACTIVE:
-            return AuthenticationResult(Verdict.DENIED)
+        verdict, person = await active_canonical_person(self._bindings, account.person_id)
+        if verdict is not Verdict.ALLOWED or person is None:
+            return AuthenticationResult(verdict)
+        canonical = person.person_id
         identity = await self._registry.identity_state(external_id=canonical)
         if identity.verdict is not Verdict.ALLOWED:
             return AuthenticationResult(Verdict.DENIED if identity.verdict is Verdict.DENIED

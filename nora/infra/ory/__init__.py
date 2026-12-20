@@ -4,7 +4,12 @@ transport or decoding failures.
 
 from nora.infra.ory.http import HttpResult, HttpStatus, OryTransportError, request
 from nora.infra.ory.keto import DEFAULT_MAX_BATCH_CHECK_SIZE, KetoClient, RelationTuple
-from nora.infra.ory.kratos import KratosClient, KratosIdentity
+from nora.infra.ory.kratos import (
+    KratosClient,
+    KratosIdentity,
+    KratosPublicClient,
+    KratosSession,
+)
 
 __all__ = [
     "DEFAULT_MAX_BATCH_CHECK_SIZE",
@@ -13,6 +18,8 @@ __all__ = [
     "KetoClient",
     "KratosClient",
     "KratosIdentity",
+    "KratosPublicClient",
+    "KratosSession",
     "OryTransportError",
     "RelationTuple",
     "request",
