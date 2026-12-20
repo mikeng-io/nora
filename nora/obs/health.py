@@ -5,8 +5,10 @@ from __future__ import annotations
 import importlib.metadata
 import os
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from aiohttp import web
 
@@ -70,6 +72,7 @@ def build_health_app(
     registry=None,
     identity_file: str | Path | None = None, policy_file: str | Path | None = None,
     config_reload=None, computer_health=None,
+    clock: Callable[[], float] = time.time,
 ) -> web.Application:
     app = web.Application()
     # Trace application requests while excluding routine health and metrics polls.
@@ -160,7 +163,7 @@ def build_health_app(
             "store": store,
             "omniroute": {"last_success_at": a["llm_state"].last_success_at},
             "errors_since_restart": _sum_series(a["metrics"], "nora_errors_total"),
-            "uptime_seconds": time.time() - a["started_at"],
+            "uptime_seconds": clock() - a["started_at"],
             "doctrine_sha256": doctrine_sha256,
             "strands_version": _strands_version(),
         }
