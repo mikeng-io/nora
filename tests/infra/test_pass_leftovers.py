@@ -210,6 +210,7 @@ async def test_called_outcome_survives_cancelled_settlement(scenario, reply):
 
     _, store = wiring(scenario, clock=lambda: AT)
     envelope = ActEnvelope(store)
+    await envelope.record_started(AUTHORITY, None)
     if reply == "failed_send":
         await send(store, verdict="failed")
     else:
@@ -237,7 +238,7 @@ async def test_called_outcome_survives_cancelled_settlement(scenario, reply):
             GRAPH_DEED.c.unit == UNIT, GRAPH_DEED.c.pass_id == CONTEXT.pass_id,
         ))
         assert row.graph_id == deed_id
-        assert list(row.dependents) == [item.id for item in items]
+        assert list(row.dependents) == [item.id for item in items if item.kind != "started"]
         assert not await conn.scalar(sa.select(PENDING_PASS_STIMULUS.c.pass_id))
 
 
@@ -252,6 +253,7 @@ async def test_recovery_waits_for_the_last_called_item_even_if_settlement_never_
     claims = claim_store(scenario, running_called=delivery.running_called)
     ctx = SimpleNamespace(message=MESSAGE, tag_id=CONTEXT.pass_id, tagger=None)
     with delivery.pass_scope(ctx, "called", "", ""):
+        await envelope.record_started(AUTHORITY, None)
         await envelope.record_tool(AUTHORITY, 0, tool_use("graph_read"), "ok", {})
         await send(store)
         await claims.recover(AT, timedelta(minutes=1), unit=UNIT)
@@ -269,6 +271,7 @@ async def test_a_failed_append_is_recovered_from_the_recorded_pass(scenario):
     from tests.infra.test_wake_claims import claim_store
 
     store = await _pass(scenario, extra=True)
+    await ActEnvelope(store).record_started(AUTHORITY, None)
     with refuse_count(scenario.engine, "INSERT INTO graph_stimulus "):
         await store.settle_pass(AUTHORITY)
     assert not await stimuli(scenario)

@@ -152,7 +152,7 @@ class ActEnvelope:
             "ordinal": ordinal,
         }, ordinal=ordinal)
 
-    async def record_started(self, authority: ActAuthority, graph_id: str) -> None:
+    async def record_started(self, authority: ActAuthority, graph_id: str | None) -> None:
         await self._store.append_pass(authority, "started", {"by": graph_id})
 
     async def record_lost_tool(self, authority: ActAuthority, count: int = 1) -> None:

@@ -42,7 +42,7 @@ from nora.memory import (
     settle_pass,
     wire,
 )
-from nora.memory.adapters.act_store import rebuild_deed
+from nora.memory.adapters.act_store import rebuild_deed, recover_pass_stimuli
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
@@ -729,5 +729,20 @@ async def test_a_deed_is_never_published_without_the_trigger_its_pass_had(
             await record_pass_started_by("trigger-msg")
         await envelope.record_tool(auth, 0, tool_use("web_search"), "ok", {}, native=True)
         await settle_pass()
+    async with scenario.engine.begin() as conn:
+        await recover_pass_stimuli(conn, AT + timedelta(days=1), UNIT, set())
     deeds = await _all_deeds(scenario)
     assert [deed["started_by"] for deed in deeds] == (["trigger-msg"] if failures == 1 else [])
+
+
+async def test_recovery_still_publishes_a_pass_whose_trigger_was_never_known(scenario):
+    """Only a lost trigger withholds a deed; one the pass never had is stored as none."""
+    _, store = wiring(scenario, clock=lambda: AT)
+    envelope = ActEnvelope(store)
+    auth = _pass_authority("pass-no-trigger")
+    with act_pass(auth, envelope):
+        await record_pass_started_by(None)
+        await envelope.record_tool(auth, 0, tool_use("web_search"), "ok", {}, native=True)
+    async with scenario.engine.begin() as conn:
+        await recover_pass_stimuli(conn, AT + timedelta(days=1), UNIT, set())
+    assert [deed["started_by"] for deed in await _all_deeds(scenario)] == [None]

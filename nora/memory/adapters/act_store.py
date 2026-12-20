@@ -497,6 +497,12 @@ async def recover_pass_stimuli(
         sa.tuple_(pending.unit, pending.pass_id).not_in(sorted(running)),
     ).returning(*pending))
     for row in rows:
+        items = await read_deed_items(conn, row.unit, row.pass_id)
+        if any(item.occasion == "called" for item in items) and not any(
+            item.kind == "started" for item in items
+        ):
+            logging.getLogger(__name__).error("Pass deed withheld; what started it was lost")
+            continue
         await publish_pass(conn, row.unit, row.pass_id, row.proactive, row.eligible_at)
 
 

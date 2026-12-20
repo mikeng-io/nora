@@ -122,7 +122,7 @@ def mark_pass_do_not_share() -> None:
 async def record_pass_started_by(graph_id: str | None) -> None:
     """Store the message that called this pass, so forgetting it also reaches the deed."""
     active = _active_pass.get()
-    if active is None or not graph_id:
+    if active is None:
         return
     active.started_by = graph_id
     try:
@@ -132,7 +132,11 @@ async def record_pass_started_by(graph_id: str | None) -> None:
 
 
 async def _store_started_by(active: ActPass) -> None:
-    if active.envelope is None or active.started_by is None or active.started_stored:
+    """A called pass stores its trigger even when it has none, so recovery can tell a lost one."""
+    if active.envelope is None or active.started_stored:
+        return
+    context = active.authority.pass_context
+    if active.started_by is None and (context is None or context.occasion != "called"):
         return
     await active.envelope.record_started(active.authority, active.started_by)
     active.started_stored = True
@@ -351,8 +355,8 @@ async def settle_pass() -> None:
     if active is None or active.envelope is None:
         return
     try:
-        # A deed that lost its trigger would outlive a request to forget that message, so the
-        # pass stays pending instead. A crash after both writes failed is the gap that remains.
+        # A deed that lost its trigger would outlive a request to forget that message, so it is
+        # not published here, and recovery skips a called pass with no stored trigger.
         await _store_started_by(active)
     except (Exception, asyncio.CancelledError):
         logging.getLogger(__name__).exception("Pass left unsettled; its start was not stored")
