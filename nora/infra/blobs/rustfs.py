@@ -54,23 +54,20 @@ class RustfsBlobStore:
         """Return the plaintext digest so deduplication and verification remain independent of
         storage backend.
         """
+        return await asyncio.to_thread(self._put_object, data)
+
+    def _put_object(self, data: bytes) -> str:
         key = hashlib.sha256(data).hexdigest()
         sealed = self._cipher.seal(data)
-        await asyncio.to_thread(self._put_object, key, sealed)
-        return key
-
-    def _put_object(self, key: str, sealed: bytes) -> None:
         self._s3.put_object(Bucket=self._bucket, Key=key, Body=sealed)
+        return key
 
     async def get(self, *, key: str) -> bytes | None:
         """Only a missing object yields None. Propagate transport and authentication errors
         because they cannot establish absence.
         """
         _validate_key(key)
-        sealed = await asyncio.to_thread(self._get_object, key)
-        if sealed is None:
-            return None
-        return self._cipher.open(sealed)
+        return await asyncio.to_thread(self._get_object, key)
 
     def _get_object(self, key: str) -> bytes | None:
         try:
@@ -82,7 +79,7 @@ class RustfsBlobStore:
             if code in ("NoSuchKey", "404"):
                 return None
             raise
-        return response["Body"].read()
+        return self._cipher.open(response["Body"].read())
 
     async def delete(self, *, key: str, idle_seconds: float) -> BlobDeletion:
         """Delete idle objects conditionally on the observed ETag because a concurrent put
