@@ -628,16 +628,14 @@ def _make_auth_middleware(
         request: web.Request,
         handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
     ) -> web.StreamResponse:
+        auth_headers = request.headers.getall("Authorization", [])
+        cookie_value = None if session_cookie is None else request.cookies.get(session_cookie)
+        if len(auth_headers) > 1 or (cookie_value is not None and auth_headers):
+            return _unauthorized()  # the public door never takes both, even to sign in
         if request.method == "POST" and request.path in sign_in_paths:
             return await handler(request)
-        auth_headers = request.headers.getall("Authorization", [])
-        if len(auth_headers) > 1:
-            return _unauthorized()
         authorization = auth_headers[0] if auth_headers else None
         if session_cookie is not None and identify_cookie is not None:
-            cookie_value = request.cookies.get(session_cookie)
-            if cookie_value is not None and auth_headers:
-                return _unauthorized()
             if cookie_value is not None:
                 authenticator = identify_cookie
                 presented: str | None = cookie_value

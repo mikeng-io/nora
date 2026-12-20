@@ -429,7 +429,11 @@ class KratosClient:
                 return unavailable("malformed-body"), None
             return complete(), parsed
         if result.status is HttpStatus.ABSENT:
-            return denied("absent"), None
+            # A 404 from a gateway is not Kratos refusing: only a read-back of no identity is.
+            found, identity = await self.get_identity(kratos_identity_id)
+            if identity is None:
+                return found, None
+            return unavailable("recovery-code-unconfirmed"), None
         return unavailable(result.detail), None
 
 

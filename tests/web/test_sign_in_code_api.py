@@ -7,7 +7,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -36,8 +36,6 @@ from nora.domain.managed import (
     PersonLifecycle,
     unavailable,
 )
-from nora.domain.otp import OtpUnavailableError
-from nora.domain.otp_account import VerifiedAccountCode
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import (
@@ -50,9 +48,9 @@ from nora.testing.managed import FakeBindingStore
 from nora.testing.managed_registry import FakeIdentityRegistry
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.session_opener import FakeSessionOpener
+from nora.testing.sign_in_codes import FakeSignInCodes
 
 PORTAL_ORIGIN = "https://portal.example"
-NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 OP_TOKEN = "synthetic-operator-token-sign-in-001"  # noqa: S105 — synthetic test fixture
 PHONE = Identifier("signal", "phone", "+15550101111")
 ACCOUNT_ID = "acct-person-a"
@@ -68,27 +66,21 @@ class _FixedDoctrineStore:
         return _FixedDoctrine()
 
 
-class _StubSignInCodes:
-    """In-memory SignInCodes double for fast HTTP tests (real OtpService runs in Ory tests)."""
+class _StubSignInCodes(FakeSignInCodes):
+    """The shared fake with one twist: a delivery that can hang, be watched or raise."""
 
     def __init__(self, *, managed: bool = True) -> None:
-        self._managed = managed
-        self.deliveries: list[tuple[uuid.UUID, str, str, str]] = []
-        self.valid_codes: dict[tuple[str, str], VerifiedAccountCode] = {}
-        self.unavailable = False
+        super().__init__(managed=managed)
         self.block_event: asyncio.Event | None = None
         self.started_event: asyncio.Event | None = None
         self.cancelled = 0
         self.raise_on_deliver = False
 
-    @property
-    def managed(self) -> bool:
-        return self._managed
-
     async def deliver_request(
         self, *, challenge_id: uuid.UUID, identifier: str, platform: str, purpose: str,
     ) -> None:
-        self.deliveries.append((challenge_id, identifier, platform, purpose))
+        await super().deliver_request(
+            challenge_id=challenge_id, identifier=identifier, platform=platform, purpose=purpose)
         if self.started_event is not None:
             self.started_event.set()
         if self.block_event is not None:
@@ -99,15 +91,6 @@ class _StubSignInCodes:
                 raise
         if self.raise_on_deliver:
             raise RuntimeError(f"send failed for {identifier} challenge {challenge_id}")
-
-    async def verify_account(
-        self, *, challenge_id: str, code: str, purpose: str,
-    ) -> VerifiedAccountCode | None:
-        if self.unavailable:
-            raise OtpUnavailableError("otp store down")
-        if purpose != "sign_in":
-            return None
-        return self.valid_codes.pop((challenge_id, code), None)
 
 
 class _FailingRecordBindingStore(FakeBindingStore):
@@ -174,13 +157,7 @@ async def _make_world(
 
 
 def _seed_code(codes: _StubSignInCodes, challenge_id: str, code: str = "654321") -> None:
-    codes.valid_codes[(challenge_id, code)] = VerifiedAccountCode(
-        challenge_id=challenge_id,
-        person_id="person-a",
-        account=PHONE,
-        binding=SessionBinding("person-a", "0", ACCOUNT_ID, "0"),
-        verified_at=NOW,
-    )
+    codes.seed(challenge_id, code, PHONE, SessionBinding("person-a", "0", ACCOUNT_ID, "0"))
 
 
 async def test_origin_enforcement_refuses_bad_origins_before_anything_happens(
@@ -384,6 +361,22 @@ async def test_cookie_attributes_header_conflict_and_private_door_cookie_isolati
     )
     assert both.status == 401
     assert await both.json() == {"error": "unauthorized"}
+
+    # Both together are refused on the sign-in steps too, before a code is sent or spent.
+    _seed_code(codes, "chal-both", "445566")
+    deliveries = len(codes.deliveries)
+    for path, body in (
+        ("/v1/sign-in/code", {"platform": "signal", "account": PHONE.value}),
+        ("/v1/sign-in/session", {"challenge_id": "chal-both", "code": "445566"}),
+    ):
+        refused = await client.post(path, json=body, headers={
+            "Origin": PORTAL_ORIGIN, "Authorization": f"Bearer {token}",
+            "Cookie": f"{SESSION_COOKIE_NAME}={token}",
+        })
+        assert refused.status == 401, path
+        assert "Set-Cookie" not in refused.headers
+    assert len(codes.deliveries) == deliveries
+    assert ("chal-both", "445566") in codes.valid_codes
 
     # Every other unauthenticated path (including wrong methods on sign-in paths) stays 401.
     for method, path in (
@@ -646,7 +639,7 @@ async def test_secrets_never_appear_in_logs_metrics_traces_or_wrong_answers(
             sess_text = await r_sess.text()
 
             # Unavailable check
-            codes.unavailable = True
+            codes.down = True
             r_down = await client.post(
                 "/v1/sign-in/session",
                 json={"challenge_id": challenge_canary, "code": code_canary},
