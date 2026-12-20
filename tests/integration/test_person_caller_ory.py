@@ -32,6 +32,7 @@ _TEST_PASSWORD = "synthetic-kratos-test-pass-987!"  # noqa: S105 — synthetic t
 
 def _write_test_kratos_config(cfg_dir: Path) -> None:
     cfg_dir.mkdir(parents=True, exist_ok=True)
+    cfg_dir.chmod(0o755)  # Kratos runs as its own user, and pytest's own folders are private
     schema = {
         "$id": "https://schema.nora.local/test-person-caller/identity.schema.json",
         "$schema": "http://json-schema.org/draft-07/schema#",
