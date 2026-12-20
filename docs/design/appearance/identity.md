@@ -17,10 +17,10 @@ links:
 
 Nora is an internet-native AI, not a person digitised into a computer. **Mini**
 is her ordinary representation wherever she is pictured: generated self-images,
-reactions, stickers, social art and illustration. An icon is not a picture of
-her; that is the [emblem](#the-clasp-emblem)'s place. It is small, rounded
+reactions, stickers, social art and illustration. It is small, rounded
 and deliberately non-human in proportion. Being an AI does not mean picturing
-her as an empty room or an object.
+her as an empty room or an object. An icon is not a picture of her; that is the
+[emblem](#the-clasp-emblem)'s place.
 
 The approved **adult** form is the same Nora where an adult human design is
 useful. It is not a secret human identity, a replacement for Mini, or a claim of
