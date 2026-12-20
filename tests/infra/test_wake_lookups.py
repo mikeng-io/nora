@@ -198,6 +198,16 @@ async def test_the_catalogue_lists_what_she_must_load_first(scenario):
     assert f'<rm id="{SECOND}"' in model.prompt()
 
 
+async def test_a_replayed_wake_is_not_shown_what_a_proactive_pass_can_do_today(scenario):
+    await scenario.item("claimed-row")
+    model = WakeModel([])
+    assert isinstance(await runner(
+        scenario, model, lookup_source=Rig(scenario).source, replaying=True,
+    ).run(claim(observation("claimed-row"))), WakeClosed)
+    assert "<tool_catalogue" in model.prompt()
+    assert "Proactive acts per room:" not in model.prompt()
+
+
 async def test_a_computer_result_comes_back_to_the_pass_and_to_no_room(scenario):
     await scenario.item("claimed-row")
     rig = Rig(scenario)

@@ -116,6 +116,11 @@ class WakeRoomFloor:
         holder = await self._access.direct_holder(platform, id_)
         if holder is None:
             return None, {}
+        verdict = await self._access.permitted(
+            platform=platform, conversation_id=id_, person_id=holder,
+        )
+        if not verdict.allowed:
+            return None, {}
         readable: dict[str, Conversation] = {
             room_handle(room_key(room.platform, room.primary_id)): room,
         }

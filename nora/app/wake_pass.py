@@ -164,7 +164,7 @@ class WakePassRunner:
             )
             proactive = (
                 await self._lookups.proactive_summary(scope, now)
-                if self._lookups is not None else ""
+                if self._lookups is not None and not self._replaying else ""
             )
             catalogue = "\n\n".join(filter(None, (surface.catalogue, proactive)))
             blocks = (*assembled.blocks, render_tool_catalogue(catalogue))

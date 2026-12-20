@@ -105,7 +105,7 @@ TOOLS = {
     ),
     "computer_cancel": NativeTool(
         4,
-        tool_class="workspace",
+        tool_class="delegation",
         read_only=False,
         side_effect_state="confirmed",
         idempotency="idempotent",

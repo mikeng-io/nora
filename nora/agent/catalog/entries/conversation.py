@@ -39,7 +39,6 @@ TOOLS = {
     "room_list": NativeTool(
         4,
         tool_class="look",
-        as_of=True,
         time_shiftable=False,
         source_tier="confirmed",
         read_only=True,

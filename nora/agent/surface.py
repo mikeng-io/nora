@@ -122,17 +122,14 @@ def withheld_social_actions(
     )
 
 
-_ROOM_DELIVERY_TOOLS: frozenset[str] = frozenset({
-    "message_send", "image_create", "computer_export",
-})
-
-
 async def proactive_room_tools(
     *, platform: str, conversation_id: str, proactive: bool, now: Any,
     withheld: frozenset[str], social_actions: Any, social_action_tools: frozenset[str],
     image_generator: Any,
 ) -> tuple[str, ...]:
     """Return proactive-only acts available in one room from PASS_CLASSES, permits and budgets."""
+    if not proactive:
+        return ()
     extra_classes = PASS_CLASSES["proactive"] - PASS_CLASSES["wake"]
     scope = ToolScope(
         platform=platform, dreamer=False, tag_turn=False, worker=False, engagement=True,
@@ -144,8 +141,6 @@ async def proactive_room_tools(
     } - withheld
     if image_generator is None:
         candidates.discard("image_create")
-    if not proactive:
-        candidates -= _ROOM_DELIVERY_TOOLS
     candidates -= withheld_social_actions(
         social_actions, subagent_job="", dream_adaptor="", fire_turn=True,
         conversation_id=conversation_id, room=None, names=social_action_tools,

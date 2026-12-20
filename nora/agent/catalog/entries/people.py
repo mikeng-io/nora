@@ -33,7 +33,6 @@ TOOLS = {
     "member_list": NativeTool(
         2,
         tool_class="look",
-        as_of=True,
         source_tier="confirmed",
         read_only=True,
         side_effect_state="none",
@@ -45,7 +44,6 @@ TOOLS = {
     "member_search": NativeTool(
         8,
         tool_class="look",
-        as_of=True,
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",

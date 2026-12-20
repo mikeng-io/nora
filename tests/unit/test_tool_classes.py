@@ -150,8 +150,12 @@ def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
     proactive = ToolScope(platform="signal", tag_turn=False, engagement=True)
     assert {n for n in tools_in_classes("workspace") if proactive.admits(n)} == {
         "computer_read", "computer_session_list", "computer_write", "computer_edit",
-        "computer_import", "computer_cancel", "computer_run", "computer_capture", "web_browse",
+        "computer_import", "computer_run", "computer_capture", "web_browse",
     }
+
+    # Cancelling stops work a person asked for, so only a called turn holds it.
+    assert ToolScope(platform="signal", tag_turn=True).admits("computer_cancel")
+    assert not proactive.admits("computer_cancel")
 
     # Document writes stay off proactive passes even when documents are wired.
     with_docs = ToolRegistry(documents=object())
@@ -338,6 +342,29 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
     assert leak_attempt["status"] == "nothing_found"
 
 
+async def test_a_direct_room_whose_holder_is_no_longer_allowed_gives_reflection_nothing() -> None:
+    """The holder passes the same access check an inbound message does, or no look is bound."""
+    persons = Persons({ALICE: PersonRef(ALICE, "Alice")}, {("signal", ALICE_DM): ALICE})
+
+    async def direct_rooms(allowed: frozenset[str]):
+        room = Conversation(
+            "signal", frozenset({ALICE_DM}), allowed, primary_id=ALICE_DM, unit=UNIT,
+        )
+        policy = Policy((room,), _by_id={("signal", ALICE_DM): room})
+        access = IdentityAccess(file_persons=persons, file_policy=policy)
+        floor = WakeRoomFloor(
+            policy, access,
+            lambda p, cid: Room(platform=p, conversation_id=cid, roster_source=None, access=access),
+            None, None, None, None, lambda _text: None,  # type: ignore[arg-type]
+            display_name="Nora", record_chars=4000, prompt_window=20,
+        )
+        return await floor.direct_rooms(PassScope(ReadingRoom("signal", ALICE_DM), UNIT))
+
+    room, readable = await direct_rooms(frozenset({ALICE}))
+    assert room is not None and readable
+    assert await direct_rooms(frozenset({BOB})) == (None, {})
+
+
 async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> None:
     """No doctrine capability section; wake lists proactive acts after permits and budgets."""
     doctrine = DoctrineStore(
@@ -353,7 +380,7 @@ async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> Non
         subjects=None, accounts=None, envelope=envelope, signing_secret=b"test-secret",
         enabled_tiers={"instagram": frozenset({1})},
         proactive_like_enabled=True, proactive_like_daily_budget=1,
-        permitted_rooms=frozenset({"room-1", "room-2"}),
+        permitted_rooms=frozenset({"room-1", "room-2", "room-4"}),
         permitted_callers=frozenset({ALICE}), clock=lambda: NOW,
     )
     registry = ToolRegistry(
@@ -394,7 +421,7 @@ async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> Non
     assert "social_engage" in lines[r1]
     assert "social_engage" in lines[r2]
     assert "social_engage" not in lines[r3]  # not in permitted_rooms
-    assert lines[r4] == "none"  # proactive=False and not in permitted_rooms
+    assert lines[r4] == "none"  # permitted, but proactive=False
     assert "music_" not in before_spend
     assert "document_publish" not in before_spend and "document_revise" not in before_spend
 
