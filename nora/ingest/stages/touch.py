@@ -1,8 +1,8 @@
 """Attach reactions and withdrawals to existing messages without starting a turn. For Signal
 timestamp ties prefer the target author over the reactor. Reject mismatched authors on author-only
 deletes to prevent forgery. Leave unknown actors empty. Withdrawal hides the target from future
-transcripts and memory feeds without revisiting derived data. A touch of an unrecorded message or
-a failed write is dropped and counted, never raised."""
+transcripts and memory feeds without revisiting derived data. A touch of an unrecorded message is
+dropped. A failed read or write ends as `audit_refused`. Both are counted, never raised."""
 
 from __future__ import annotations
 
@@ -97,7 +97,7 @@ async def run(
                 message_id=target.id, message=message, person_id=person_id,
             )
     except Exception:
-        log.exception("%s append failed; dropping it", touch.kind)
+        log.exception("%s append failed", touch.kind)
         metrics.inc("nora_errors_total", stage="touch_record", platform=message.platform)
         return TouchResult(ending="audit_refused", message=message, target=target)
     if touch.kind == "delete":

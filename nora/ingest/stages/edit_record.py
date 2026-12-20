@@ -1,6 +1,6 @@
 """Compare after custody so both versions contain handles. A newer edit with unchanged text is still
 written, because Signal addresses the next edit by its timestamp; only a true duplicate writes
-nothing. Changed mentions alone count as a change. A failed write drops the edit, never raises."""
+nothing. Changed mentions alone count as a change. A failed write ends as `audit_refused`, never raises."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ async def run(
     try:
         await audit.append_edit(message_id=original.id, message=message, tx_hook=inner)
     except Exception:
-        log.exception("edit append failed; dropping the edit")
+        log.exception("edit append failed")
         metrics.inc("nora_errors_total", stage="edit_record", platform=message.platform)
         return "audit_refused"
     return "recorded_unchanged" if unchanged else "recorded"
