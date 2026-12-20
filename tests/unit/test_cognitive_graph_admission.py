@@ -7,6 +7,7 @@ from typing import cast, get_args
 import pytest
 
 from nora.agent.lineage import section_permits
+from nora.domain.graph_registration import Exposure
 from nora.domain.lineage import ROW, Lineage, LiveRoom, RenderRoom, message, unresolved
 from nora.domain.lineage import RoomFacts as ReadingRoomFacts
 from nora.memory.domain.admission import (
@@ -310,6 +311,33 @@ def test_scope_narrows_exposure_and_retains_lineage() -> None:
         "scope_widening",
         "exposure",
     )
+
+
+@pytest.mark.parametrize("is_dm", [False, True])
+@pytest.mark.parametrize("source", ["external", "location", "internal", "operator"])
+@pytest.mark.parametrize("pointer", ["identity", "room", "unit", "nora"])
+def test_a_claim_about_a_pointer_takes_its_exposure_from_its_evidence(
+    pointer: str, source: Exposure, is_dm: bool,
+) -> None:
+    subject = RowFacts("subject", "entity", "computed", "admitted", "primary",
+                       pointer_kind=pointer, exposure="internal")
+    item = replace(ITEM, exposure=source, origin_room="dm" if is_dm else "group", room_is_dm=is_dm)
+    about = Link(type="about", basis="inferred", source=NEW_CLAIM.id, target=subject.id,
+                 reasoning="deduced", confidence="high")
+    claim = replace(NEW_CLAIM, scope=replace(SCOPE, exposure=None), links=(about,))
+    decision = _one(claim, extra=(subject, item), context=replace(PASS, room=None))
+    assert isinstance(decision, Admitted)
+    row = decision.row
+    assert (row.exposure, row.origin_room, row.room_is_dm) == (source, item.origin_room, is_dm)
+
+
+@pytest.mark.parametrize("premise", ["external", "internal"])
+def test_a_claim_keeps_the_exposure_of_the_claim_it_draws_on(premise: Exposure) -> None:
+    link = Link(type="draws_on", basis="inferred", source=NEW_CLAIM.id, target=CLAIM.id,
+                reasoning="deduced", confidence="high")
+    claim = replace(NEW_CLAIM, scope=replace(SCOPE, exposure=None), links=(link,))
+    decision = _one(claim, extra=(replace(CLAIM, exposure=premise),))
+    assert isinstance(decision, Admitted) and decision.row.exposure == premise
 
 
 def test_dm_citation_marks_origin_and_refuses_affiliate_unit() -> None:

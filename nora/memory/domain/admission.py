@@ -333,7 +333,11 @@ class _Admission:
             not evidence or not any(link.type != "cites" for link in links)
         ):
             raise _RefusalError("orphan_entity", "links")
-        inputs = (*grounding, *endpoints, *((base,) if base is not None else ()))
+        # A pointer entity names what the row is about; it is no evidence, so it restricts nothing.
+        inputs = (
+            *grounding, *(row for row in endpoints if row.pointer_kind is None),
+            *((base,) if base is not None else ()),
+        )
         if not sourced_row:
             sources = tuple(row for row in inputs if row.pointer_kind is None)
         row = self._scope(data, kind, state, inputs, sources, base)
