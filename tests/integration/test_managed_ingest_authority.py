@@ -6,7 +6,13 @@ import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.app.bridge_queue import DbSpeakingLocks, StreamReader, WorkRunner, stream_name
+from nora.app.bridge_queue import (
+    INGEST_NS,
+    DbSpeakingLocks,
+    StreamReader,
+    WorkRunner,
+    stream_name,
+)
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -276,24 +282,35 @@ async def test_bridge_access_outage_reparks_in_order_without_spending_attempts(
     assert bodies == ["nora.000 first", "second ambient"]
 
 
-async def test_a_first_attempt_still_running_holds_back_no_later_arrival(engine, redis_client):
+async def test_a_busy_conversation_lock_spends_no_attempt(engine, redis_client):
+    pipeline, _backend = await _pipeline(engine)
     store = SqlBridgeStore(engine)
     reader = StreamReader(
         platform="signal", account_key="+00000000001", redis=redis_client, store=store,
     )
-    slow = _bridge_envelope("a slow photo", 1_790_000_001_000)
-    later = _bridge_envelope("stop", 1_790_000_002_000)
-    producer = StreamProducer(redis_client, reader.stream)
     await ensure_group(redis_client, reader.stream)
-    for env in (slow, later):
-        sid, _ = await producer.enqueue(env)
-        [(_, fields)] = await redis_client.xrange(reader.stream, sid, sid)
-        await reader._register(sid, fields)
+    sid, _ = await StreamProducer(redis_client, reader.stream).enqueue(
+        _bridge_envelope("hello", 1_790_000_001_000))
+    [(_, fields)] = await redis_client.xrange(reader.stream, sid, sid)
+    await reader._register(sid, fields)
+    runner = WorkRunner(
+        store=store, redis=redis_client, ingest=pipeline, engagement=None,
+        slots=ConversationSlots(maxlen=8, spawn=lambda task: task.close()),
+        db_locks=DbSpeakingLocks(store),
+        adapters={}, metrics=Metrics(), allowlist=pipeline._allowlist,
+    )
 
-    claimed = [
-        await store.claim_next(owner="w-test", kinds=frozenset({"ingest"})) for _ in range(2)
-    ]
-    assert [work.event_id for work in claimed if work] == [slow.event_id, later.event_id]
+    async with store.advisory_lock(INGEST_NS, "signal", "+00000000001", ROOM_ID) as held:
+        assert held
+        for _ in range(6):
+            work = await store.claim_next(owner="w-test", kinds=frozenset({"ingest"}))
+            assert work is not None
+            await runner._execute(work)
+            async with engine.begin() as conn:
+                await conn.execute(sa.update(BRIDGE_WORK).values(due_at=sa.func.now()))
+    async with engine.connect() as conn:
+        row = (await conn.execute(sa.select(BRIDGE_WORK))).mappings().one()
+    assert (row["state"], row["attempts"], row["generation"]) == ("pending", 0, 12)
 
 
 async def test_durable_edit_authority_outage_leaves_edit_unrecorded_until_recovery(engine):

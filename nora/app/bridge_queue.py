@@ -659,7 +659,7 @@ class WorkRunner:
                 INGEST_NS, work.platform, work.account_key,
                 work.conversation_id) as held:
             if not held:
-                await self._repark(work, seconds=1)
+                await self._repark(work, seconds=None, reason="conversation_busy")
                 return
             event = await self._store.event(envelope.event_id)
             payload = event["payload"] if event is not None else {}

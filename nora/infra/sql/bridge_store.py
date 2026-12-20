@@ -211,9 +211,8 @@ class SqlBridgeStore:
         earlier = sa.alias(BRIDGE_WORK, name="earlier_work")
         cond = [BRIDGE_WORK.c.state.in_(("pending", "retryable_failure")),
                 BRIDGE_WORK.c.due_at <= sa.func.now(),
-                # An arrival that was put back (its generation moved past the first claim)
-                # keeps its place: later arrivals of its conversation wait for it. A first
-                # attempt holds nobody, so one slow photo cannot delay a "stop".
+                # Arrivals of one conversation are taken in order: a later one waits, unclaimed
+                # and with no attempt spent, until every earlier one has ended.
                 ~sa.exists(sa.select(sa.literal(1)).where(
                     BRIDGE_WORK.c.kind == "ingest",
                     earlier.c.kind == "ingest",
@@ -221,8 +220,7 @@ class SqlBridgeStore:
                     earlier.c.account_key == BRIDGE_WORK.c.account_key,
                     earlier.c.conversation_id == BRIDGE_WORK.c.conversation_id,
                     earlier.c.id < BRIDGE_WORK.c.id,
-                    earlier.c.state.in_(("pending", "running")),
-                    earlier.c.generation > 1,
+                    ~earlier.c.state.in_(tuple(WORK_TERMINAL)),
                 ))]
         if platforms is not None:
             # Only LIVE platforms' rows (platform-liveness.md): a degraded
@@ -254,7 +252,7 @@ class SqlBridgeStore:
     async def repark_work(self, work_id: int, *, generation: int,
                           seconds: float | None) -> None:
         """Advance the generation when requeuing so stale attempts cannot finish.
-        `seconds=None` is a wait for an outage: the claim's attempt is handed back, and the
+        `seconds=None` is a wait on something else: the claim's attempt is handed back, and the
         delay is half the row's age within 1 to 60 seconds, so it grows and survives a restart."""
         async with self._engine.begin() as conn:
             await conn.execute(sa.text(
