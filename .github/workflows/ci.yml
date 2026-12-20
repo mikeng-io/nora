@@ -613,7 +613,6 @@ jobs:
         run: >-
           uv run python -m scripts.pytest_gate
           --junit-dir backend-results
-          tests/integration/test_managed_export_ory.py
           tests/integration/test_managed_identity_restore.py
           tests/integration/test_managed_analytics.py
           tests/integration/test_managed_circle_cost.py

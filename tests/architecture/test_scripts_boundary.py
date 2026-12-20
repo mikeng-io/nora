@@ -30,7 +30,6 @@ _SCRIPTS_MAY_IMPORT: frozenset[str] = frozenset(
         "gen_pg_baseline.py",
         "google_auth.py",
         "ingest_self_asset.py",
-        "managed_identity_export.py",
         "managed_identity_handoff.py",
         "managed_operator_bootstrap.py",
         "measure_voice_tool_calls.py",

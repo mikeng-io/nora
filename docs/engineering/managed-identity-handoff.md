@@ -31,7 +31,7 @@ the effect digest bind a durable import identity
 (`file-admission:<digest>`); the same bytes always name the same import.
 The loaders parse private temporary copies of those exact bytes. The import's
 private journal retains the original source text, including authored metadata
-and workspace bindings, for faithful export after the source paths change.
+and workspace bindings.
 
 `apply` then, under the shared mutation gate (`bindings.mutation()`):
 
@@ -134,7 +134,7 @@ per person, all typed identifiers per account, account `label`s,
 `former_person_ids` aliases, descriptive names, and the per-person social
 opt-out (Kratos trait `social`). Descriptive metadata with no managed
 home — `aliases` names, Instagram/Life360 metadata, Honcho workspace
-bindings — remains in the journal's private source snapshot for faithful export; it is
+bindings — remains in the journal's private source snapshot; it is
 never treated as ownership evidence.
 
 Published: the effective file `speak`/`view` grants as room `member`
@@ -155,5 +155,4 @@ Refused before any write — the whole plan fails, naming the limit:
   kind or effect snapshot (`effect-conflict`),
 - a target that holds anything the import does not own.
 
-Managed-to-file export and initial administrative delegation are separate
-units and are not performed here.
+Initial administrative delegation is a separate unit and is not performed here.
