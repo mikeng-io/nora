@@ -4,14 +4,24 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from typing import Generic, TypeVar
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel
 
-from nora.domain.api import CallerKind, ContractName, Page, Read, ReadRequest
+from nora.domain.api import (
+    CallerKind,
+    ContractName,
+    Page,
+    Read,
+    ReadRequest,
+    SignInStepName,
+)
 
 ItemT = TypeVar("ItemT", bound=BaseModel)
+ReqT = TypeVar("ReqT", bound=BaseModel)
+RespT = TypeVar("RespT", bound=BaseModel)
 
 CONTRACT_PATH = "/v1/contract"
 
@@ -20,6 +30,65 @@ _STABLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_.-]*$")
 
 ListHandler = Callable[[ReadRequest], Awaitable[Read[Page[ItemT]]]]
 ItemHandler = Callable[[ReadRequest], Awaitable[Read[ItemT]]]
+
+
+@dataclass(frozen=True)
+class SignInStepResult:
+    """Typed outcome of one unauthenticated sign-in step handler."""
+
+    status: Literal[200, 202, 401, 503]
+    payload: BaseModel | None = None
+    session_token: str | None = field(default=None, repr=False)
+    session_expires_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.status in (200, 202):
+            if self.payload is None:
+                raise ValueError(f"status {self.status} requires a response payload")
+        else:
+            if self.payload is not None:
+                raise ValueError(f"status {self.status} must not carry a response payload")
+            if self.session_token is not None or self.session_expires_at is not None:
+                raise ValueError(f"status {self.status} must not set a session cookie")
+        if (self.session_token is None) != (self.session_expires_at is None):
+            raise ValueError("session_token and session_expires_at must be set together")
+        if self.session_expires_at is not None and (
+            self.session_expires_at.tzinfo is None
+            or self.session_expires_at.utcoffset() is None
+        ):
+            raise ValueError("session_expires_at must be timezone-aware")
+
+
+SignInHandler = Callable[[ReqT], Awaitable[SignInStepResult]]
+
+
+@dataclass(frozen=True)
+class SignInStep(Generic[ReqT, RespT]):
+    """One declared unauthenticated sign-in step, apart from the contracts."""
+
+    step: SignInStepName
+    request_type: type[ReqT]
+    response_type: type[RespT]
+    success_status: Literal[200, 202]
+    handler: SignInHandler[ReqT]
+    sets_session_cookie: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.step, SignInStepName):
+            raise ValueError(f"unknown sign-in step: {self.step!r}")
+        if not (isinstance(self.request_type, type) and issubclass(self.request_type, BaseModel)):
+            raise TypeError("SignInStep.request_type must be a Pydantic BaseModel subclass")
+        if not (isinstance(self.response_type, type) and issubclass(self.response_type, BaseModel)):
+            raise TypeError("SignInStep.response_type must be a Pydantic BaseModel subclass")
+        if self.success_status not in (200, 202):
+            raise ValueError(f"unsupported sign-in success status: {self.success_status!r}")
+        if not callable(self.handler):
+            raise TypeError("SignInStep.handler must be callable")
+
+    @property
+    def path(self) -> str:
+        """Canonical sign-in step path."""
+        return f"/v1/sign-in/{self.step.value}"
 
 
 @dataclass(frozen=True)

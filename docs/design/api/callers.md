@@ -30,7 +30,9 @@ headers may name another.
 
 **The door asks, not the route.** Every route behind a door has a caller established before
 it runs, and none has a wider view to fall back on when that is missing. So a new route
-cannot forget the check.
+cannot forget the check. The [sign-in steps](../web/sign-in.md#what-people-can-reach-of-it) are the
+one closed set with no caller, since they are how a person becomes one. They are declared apart
+from the contracts, and no collection or operation can be added among them.
 
 An unknown caller is told only that it is not signed in. A check that cannot be made is
 unavailable, never a refusal and never a pass.

@@ -380,7 +380,7 @@ async def test_sessions_collection_returns_only_own_active_sessions_with_current
             external_id="person-a",
             authenticated_at=NOW,
             expires_at=EXPIRES,
-            methods=("code",),
+            methods=("code_recovery",),
         ),
     )
     sessions.mint(
@@ -434,7 +434,7 @@ async def test_sessions_collection_returns_only_own_active_sessions_with_current
     for item in items:
         assert set(item) == {"id", "opened_at", "expires_at", "method", "current"}
     assert items[0]["current"] is True and items[0]["method"] == "code"
-    assert items[1]["current"] is False and items[1]["method"] == "webauthn"
+    assert items[1]["current"] is False and items[1]["method"] == "other"
 
     # Reading one's own session by id succeeds; reading another person's is nothing_found.
     own_resp = await client.get("/v1/management/sessions/sess-a-1", headers=headers_a)

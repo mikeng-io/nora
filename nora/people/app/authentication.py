@@ -57,30 +57,34 @@ async def active_canonical_person(
     return Verdict.ALLOWED, person
 
 
-def _bearer_token(authorization: str | None) -> str | None:
-    """Extract a non-empty bearer token with no whitespace or control characters."""
-    if not authorization or not authorization.startswith("Bearer "):
-        return None
-    token = authorization[len("Bearer ") :]
+def _valid_session_token(token: str | None) -> str | None:
+    """Return a non-empty session token with no whitespace or control characters, else None."""
     if not token or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in token):
         return None
     return token
 
 
-async def identify_person(
-    authorization: str | None,
+def _bearer_token(authorization: str | None) -> str | None:
+    """Extract a non-empty bearer token with no whitespace or control characters."""
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    return _valid_session_token(authorization[len("Bearer ") :])
+
+
+async def identify_person_token(
+    token: str | None,
     *,
     bindings: BindingStore,
     sessions: SessionAuthority,
 ) -> Caller | None:
-    """Identify an active canonical person from a bearer session credential.
+    """Identify an active canonical person from a raw session token (cookie or bearer).
     Not signed in, suspended or not a person Nora holds returns `None`; anything that could
     not be checked raises so the door answers unavailable rather than refused.
     """
-    token = _bearer_token(authorization)
-    if token is None:
+    valid = _valid_session_token(token)
+    if valid is None:
         return None
-    outcome, session = await sessions.whoami(token)
+    outcome, session = await sessions.whoami(valid)
     if outcome.status is OutcomeStatus.DENIED:
         return None
     if outcome.status is not OutcomeStatus.COMPLETE or session is None:
@@ -98,6 +102,20 @@ async def identify_person(
         kind=CallerKind.PERSON,
         person_id=person.person_id,
         session_id=session.session_id,
+    )
+
+
+async def identify_person(
+    authorization: str | None,
+    *,
+    bindings: BindingStore,
+    sessions: SessionAuthority,
+) -> Caller | None:
+    """Identify an active canonical person from a bearer session credential."""
+    return await identify_person_token(
+        _bearer_token(authorization),
+        bindings=bindings,
+        sessions=sessions,
     )
 
 

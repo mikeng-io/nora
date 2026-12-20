@@ -8,6 +8,7 @@ from nora.infra.ory.kratos import (
     KratosClient,
     KratosIdentity,
     KratosPublicClient,
+    KratosRecoveryCode,
     KratosSession,
 )
 
@@ -19,6 +20,7 @@ __all__ = [
     "KratosClient",
     "KratosIdentity",
     "KratosPublicClient",
+    "KratosRecoveryCode",
     "KratosSession",
     "OryTransportError",
     "RelationTuple",
