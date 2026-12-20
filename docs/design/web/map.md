@@ -80,8 +80,9 @@ shows that age; it does not hide it.
 
 ## Trains
 
-A phone underground has no satellite position, so a train ride is
-[worked out](../presence/README.md#how-someone-travelled), not seen.
+A phone in a tunnel has no satellite position, but it still finds itself by the mobile
+and wireless networks of the stations it passes. So a ride is seen at most of its
+stations and [worked out](../presence/README.md#how-someone-travelled) between them.
 
 - **It is drawn as a train.** The person moves along the rail line, runs between
   stations and stands at each one, with a train badge, a broken ring and a dotted line.

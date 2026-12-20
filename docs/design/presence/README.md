@@ -109,17 +109,19 @@ A computed trip says how the person travelled: **driving**, **by train**, or **u
 It is an aggregate over the same fixes, recomputed by a rebuild, and keeps what it rests
 on.
 
-- Driving is the provider's own flag on the fixes.
-- **A train ride is inferred, and is always marked as inferred.** It needs a position
-  near one station, a later one near another on the same line or a line it connects to,
-  an elapsed time that fits the running time between them, and no driving flag between.
-  If any of them is missing the trip is unknown, never a best guess.
+- **A train ride is inferred, and is always marked as inferred.** Its positions lie along
+  one line's track, they pass that line's stations in order, and the time between them
+  fits the line's running time. If any of these fails it is not a ride.
+- **The provider's driving flag does not decide it.** Providers flag many train rides as
+  driving, so the track is tested first. Driving is that flag on a trip that is not a
+  ride; without it the trip is unknown, never a best guess.
+- A road beside a line passes the same stations. The distance from the track tells the
+  two apart; where it cannot, the trip is unknown.
 - A ride carries its line, the stations where it began and ended, and the stations where
-  the phone was seen. A ride with too few positions to be an ordinary trip is still a
-  ride if it meets the rule above.
-- **A rough position may name a station and nothing else.** Underground a phone often
-  reports only a wide area. Such a fix may support a ride; it never begins or ends a
-  stay and is never shown as where someone is.
+  the phone was seen. A station passed unseen is not listed as seen. A ride with too few
+  positions to be an ordinary trip is still a ride if it meets the rule above.
+- **A rough position may name a station and nothing else.** One too rough for a stay may
+  support a ride; it never begins or ends a stay and is never shown as where someone is.
 - Stations, the shape of each line and running times are static reference data from the
   operator and open map data, held by Nora and refreshed on a slow schedule. Nothing is
   asked of the operator because someone is travelling.
