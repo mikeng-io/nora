@@ -313,7 +313,10 @@ class DocumentReads:
             )
             rooms = await self._rooms(viewer)
             kept = tuple(item for item in sliced.items if may_read(item, viewer, rooms))
-            if not rooms <= rooms_before or (sliced.has_more and not (kept and sliced.next)):
+            # The cursor names the page's last row; it may only name a row this answer releases.
+            ends_kept = bool(kept) and sliced.next is not None and (
+                kept[-1].id == sliced.next.document_id)
+            if not rooms <= rooms_before or (sliced.has_more and not ends_kept):
                 raise _Unsettled
             return Page(
                 items=tuple(self._shown(item, item, creators, rooms) for item in kept),

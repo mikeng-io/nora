@@ -518,6 +518,21 @@ async def test_losing_access_between_first_question_and_release_never_leaks(
             assert body["payload"] is None
 
 
+async def test_a_page_whose_last_row_is_lost_gives_no_cursor_naming_it(aiohttp_client: Any) -> None:
+    grants = _RevokeOnSecondAskGrantStore()
+    app, store, *_ = await _setup_world(grant_store=grants)
+    client = await aiohttp_client(app)
+    bobs = uuid4()
+    for doc_id, by in ((uuid4(), "alice"), (bobs, "bob"), (uuid4(), "alice")):
+        await store.create(document_id=doc_id, platform=ROOM_A[0], conversation_id=ROOM_A[1],
+                           created_by=by, revision=_rev(f"by {by}"))
+    grants.arm = True  # Alice loses Room A between the first check and release
+    resp = await client.get("/v1/documents/documents?limit=2", headers=HEADERS_A)
+    body = await resp.json()
+    assert resp.status == 503 and body["outcome"] == "unavailable"
+    assert str(bobs) not in json.dumps(body)
+
+
 @pytest.mark.parametrize("method,path,payload", [
     ("GET", "/v1/documents/documents", None),
     ("POST", "/v1/documents/queries", {"collection": "documents", "query": "Shared"}),
