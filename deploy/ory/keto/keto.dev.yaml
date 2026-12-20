@@ -13,6 +13,7 @@ serve:
     port: 4467
 limit:
   max_read_depth: 16
+  max_batch_check_size: 256
 namespaces:
   location: file:///etc/keto/namespaces.ts
   experimental_strict_mode: true

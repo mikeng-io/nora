@@ -53,6 +53,7 @@ def classify(
         ))) or path in {
             "pyproject.toml", "uv.lock",
             "tests/contract/test_authority_backend_contract.py",
+            "tests/contract/test_grant_store_contract.py",
             "tests/contract/test_admission_identity_contract.py",
             "tests/contract/test_admission_probe_contract.py",
             "tests/contract/test_binding_store_contract.py",

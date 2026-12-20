@@ -198,8 +198,8 @@ def snapshot_ory(stack: _Ory, directory: Path) -> None:
         _docker("cp", f"{container}:/home/ory/data/.", str(target))
 
 
-@pytest.fixture
-def keto() -> Iterator[tuple[str, str]]:
+@contextmanager
+def keto_service() -> Iterator[tuple[str, str]]:
     """The pinned Keto half of `ory` alone — adapter/tuple reads that need
     the real service but not Kratos. Yields (read_url, write_url)."""
     tag = f"nora-mit-{uuid.uuid4().hex[:10]}"
@@ -232,3 +232,15 @@ def keto() -> Iterator[tuple[str, str]]:
             ["docker", "rm", "-f", name], capture_output=True, timeout=60)
         subprocess.run(  # noqa: S603 — the journey's own volume name
             ["docker", "volume", "rm", name], capture_output=True, timeout=60)
+
+
+@pytest.fixture
+def keto() -> Iterator[tuple[str, str]]:
+    with keto_service() as urls:
+        yield urls
+
+
+@pytest.fixture(scope="module")
+def keto_module() -> Iterator[tuple[str, str]]:
+    with keto_service() as urls:
+        yield urls

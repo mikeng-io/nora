@@ -241,6 +241,9 @@ class PolicyRegistry:
     def workspaces(self) -> frozenset[ResourceAddress]:
         return self._workspace_addresses
 
+    def registered(self) -> tuple[RegisteredResource, ...]:
+        return (*self._resources.values(), *(held for held, _ in self._read_rooms()))
+
     def lookup(self, address: ResourceAddress) -> RegisteredResource | None:
         declared = self._resources.get(address)
         if declared is not None or address.kind is not ResourceKind.GROUP_ROOM:
