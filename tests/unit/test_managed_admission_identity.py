@@ -41,10 +41,10 @@ class _ForeignOnCreate(FakeAdmissionKratos):
             "traits": {"display_name": "Generated", "social": True},
         }
 
-    async def create(self, *, external_id, traits, owner):
+    async def create(self, *, external_id, traits, owner, active=True):
         self.identities.setdefault(external_id, dict(self.foreign))
         return await super().create(
-            external_id=external_id, traits=traits, owner=owner)
+            external_id=external_id, traits=traits, owner=owner, active=active)
 
 
 class _DropFirstCorrelate(FakeBindingStore):
@@ -245,9 +245,9 @@ async def test_a_create_response_without_the_marker_fails_closed(tmp_path):
     fails closed instead of correlating a record it cannot later prove."""
 
     class _DropMarkerEcho(FakeAdmissionKratos):
-        async def create(self, *, external_id, traits, owner):
+        async def create(self, *, external_id, traits, owner, active=True):
             outcome, view = await super().create(
-                external_id=external_id, traits=traits, owner=owner)
+                external_id=external_id, traits=traits, owner=owner, active=active)
             if view is not None:
                 view = AdmissionIdentity(
                     kratos_identity_id=view.kratos_identity_id, external_id=view.external_id,

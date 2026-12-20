@@ -29,7 +29,8 @@ class AdmissionKratos(Protocol):
     by `external_id`. Values only; every remote answer is an `Outcome`."""
 
     async def create(
-        self, *, external_id: str, traits: dict[str, Any], owner: dict[str, Any]
+        self, *, external_id: str, traits: dict[str, Any], owner: dict[str, Any],
+        active: bool = True,
     ) -> tuple[Outcome, AdmissionIdentity | None]:
         """Write the identity with `owner` as its admin metadata.
         `denied("external-id-conflict")` when another record already holds
@@ -67,18 +68,22 @@ def identity_owned(view: AdmissionIdentity, marker: dict[str, Any]) -> bool:
     )
 
 
+def identity_state(active: bool) -> str:
+    return "active" if active else "inactive"
+
+
 async def ensure_owned(
     kratos: AdmissionKratos, *, external_id: str, traits: dict[str, Any],
-    marker: dict[str, Any],
+    marker: dict[str, Any], active: bool = True,
 ) -> tuple[Outcome, str | None]:
     """Create the identity carrying `marker`, or recover the SAME owned
     record a crash left un-correlated. A collision whose read-back lacks
     this import's marker is foreign: refused, never adopted or altered."""
     outcome, view = await kratos.create(
-        external_id=external_id, traits=traits, owner=marker)
+        external_id=external_id, traits=traits, owner=marker, active=active)
     if view is not None:
         if (view.external_id != external_id or not identity_owned(view, marker)
-                or view.state != "active"):
+                or view.state != identity_state(active)):
             return unavailable("owner-evidence-mismatch"), None
         return complete(), view.kratos_identity_id
     if outcome.detail != "external-id-conflict":
@@ -93,7 +98,7 @@ async def ensure_owned(
         return outcome, None
     if view.external_id != external_id or not identity_owned(view, marker):
         return denied("kratos-foreign-identity"), None
-    if view.state != "active":
+    if view.state != identity_state(active):
         return unavailable(f"identity-state:{view.state}"), None
     return complete("read-back"), view.kratos_identity_id
 

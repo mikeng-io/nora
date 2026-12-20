@@ -19,6 +19,7 @@ class _PersonPlan:
     person_id: str
     display_name: str
     social: bool
+    suspended: bool
 
 
 @dataclass(frozen=True)

@@ -88,7 +88,7 @@ class KratosClient:
 
     async def create_identity(
         self, *, external_id: str, traits: dict[str, Any],
-        metadata_admin: dict[str, Any] | None = None,
+        metadata_admin: dict[str, Any] | None = None, active: bool = True,
     ) -> tuple[Outcome, KratosIdentity | None]:
         """Report creation conflicts for caller read-back. Include administrative metadata at
         creation because holder-editable traits cannot establish it.
@@ -97,7 +97,7 @@ class KratosClient:
             "schema_id": self.schema_id,
             "traits": traits,
             "external_id": external_id,
-            "state": "active",
+            "state": "active" if active else "inactive",
         }
         if metadata_admin is not None:
             body["metadata_admin"] = metadata_admin

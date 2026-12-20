@@ -149,6 +149,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if op.get_bind().scalar(sa.text("SELECT count(*) FROM managed_authority_block")):
+        raise RuntimeError("pending authority blocks must be reconciled before downgrade")
     for table, name in _SCOPE_CHECK_TABLES:
         op.drop_constraint(name, table, type_="check")
         op.create_check_constraint(name, table, "scope_kind IN ('workspace','unit','room')")

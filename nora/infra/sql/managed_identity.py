@@ -698,7 +698,7 @@ class SqlBindingStore:
                                 OperationJournalState.BLOCKED.value,
                             ]
                         )
-                    )
+                    ).order_by(MANAGED_OPERATION.c.created_at, MANAGED_OPERATION.c.operation_id)
                 )
             ).fetchall()
             return tuple(_operation_from(r) for r in rows)

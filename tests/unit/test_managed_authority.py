@@ -82,9 +82,9 @@ class _RebuildFails(FakeGrantStore):
 
 
 def _service(
-    grants: FakeGrantStore | None = None,
+    grants: FakeGrantStore | None = None, store: FakeBindingStore | None = None,
 ) -> tuple[FakeBindingStore, FakeStatementRecord, FakeGrantStore, AuthorityService]:
-    store = FakeBindingStore()
+    store = store or FakeBindingStore()
     statements = FakeStatementRecord()
     grants = grants or FakeGrantStore()
     topology = FakeTopologySource(

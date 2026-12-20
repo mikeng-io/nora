@@ -309,7 +309,8 @@ class FakeAdmissionKratos:
         )
 
     async def create(
-        self, *, external_id: str, traits: dict[str, Any], owner: dict[str, Any]
+        self, *, external_id: str, traits: dict[str, Any], owner: dict[str, Any],
+        active: bool = True,
     ) -> tuple[Outcome, AdmissionIdentity | None]:
         if self.down:
             return unavailable("down"), None
@@ -317,7 +318,7 @@ class FakeAdmissionKratos:
             return denied("external-id-conflict"), None
         self.identities[external_id] = {
             "id": f"kratos-admission-{len(self.identities) + 1}",
-            "state": "active",
+            "state": "active" if active else "inactive",
             "traits": dict(traits),
             "metadata_admin": copy.deepcopy(owner),
         }

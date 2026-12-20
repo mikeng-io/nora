@@ -50,6 +50,7 @@ from nora.people.app.managed_admission_identity import (
     admission_marker,
     ensure_owned,
     identity_owned,
+    identity_state,
     initial_traits_match,
 )
 from nora.people.app.managed_admission_probe import (
@@ -132,6 +133,10 @@ def _read_sources(
     return persons, policy, identity_source, policy_source
 
 
+def _lifecycle(plan: _PersonPlan) -> PersonLifecycle:
+    return PersonLifecycle.SUSPENDED if plan.suspended else PersonLifecycle.ACTIVE
+
+
 def prepare(identity_path: Path, policy_path: Path) -> PreparedImport | Outcome:
     """Load + validate the sources and compute the effect — refusals end here, pre-write."""
     sources = _read_sources(identity_path, policy_path)
@@ -156,6 +161,7 @@ def prepare(identity_path: Path, policy_path: Path) -> PreparedImport | Outcome:
             person_id=person_id,
             display_name=ref.name if ref is not None else "",
             social=not persons.social_off(person_id),
+            suspended=persons.is_suspended(person_id),
         )
         accounts[person_id] = persons.accounts_for(person_id)
         aliases[person_id] = persons.former_ids_for(person_id)
@@ -222,7 +228,7 @@ def _snapshot(
     """The durable effect: journaled rows digested, plus the bounded counts the plan reports."""
     rows: list[list[Any]] = []
     for person_id, plan in sorted(people.items()):
-        rows.append(["person", person_id, plan.display_name, plan.social])
+        rows.append(["person", person_id, plan.display_name, plan.social, plan.suspended])
     account_rows = [
         account for person_id in sorted(accounts) for account in accounts[person_id]
     ]
@@ -430,8 +436,8 @@ class FileAdmission:
         self, facts: AdmissionFacts, prepared: PreparedImport
     ) -> Outcome | None:
         """On resume every managed row must be a subset of this import's intended effect."""
-        people = set(prepared.people)
-        if any(pid not in people or lifecycle != "active"
+        people = prepared.people
+        if any(pid not in people or lifecycle != _lifecycle(people[pid]).value
                for pid, lifecycle, _ in facts.persons):
             return denied("foreign-target-state:person")
         intended_accounts = {
@@ -515,7 +521,7 @@ class FileAdmission:
             outcome = await self.probe.publish_held_person(
                 person=ManagedPerson(
                     person_id=person_id,
-                    lifecycle=PersonLifecycle.ACTIVE,
+                    lifecycle=_lifecycle(plan),
                     display_name=plan.display_name,
                 ),
                 accounts=tuple(
@@ -555,6 +561,7 @@ class FileAdmission:
                 self.kratos,
                 external_id=person_id,
                 traits={"display_name": plan.display_name, "social": plan.social},
+                active=not plan.suspended,
                 marker=marker,
             )
             if kratos_identity_id is None:
@@ -604,7 +611,7 @@ class FileAdmission:
         for person_id in sorted(prepared.people):
             plan = prepared.people[person_id]
             person = await self.bindings.person(person_id)
-            if (person is None or person.lifecycle is not PersonLifecycle.ACTIVE
+            if (person is None or person.lifecycle is not _lifecycle(plan)
                     or person.kratos_identity_id is None):
                 return unavailable("read-back-mismatch")
             outcome, view = await self.kratos.read(external_id=person_id)
@@ -614,7 +621,7 @@ class FileAdmission:
                 return unavailable(outcome.detail)
             if (view.external_id != person_id
                     or view.kratos_identity_id != person.kratos_identity_id
-                    or view.state != "active"
+                    or view.state != identity_state(not plan.suspended)
                     or not identity_owned(view, marker)
                     or not initial_traits_match(
                         view,

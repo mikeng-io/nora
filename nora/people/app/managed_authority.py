@@ -99,6 +99,11 @@ _AUTHORITY_KINDS = frozenset(
 )
 
 
+def _unrecorded(record: OperationRecord) -> bool:
+    """Whether a step that writes Nora's own record is still open; a publish repeats freely."""
+    return any(_pending(record, step) for step in record.steps if step != "publish")
+
+
 class AuthorityService:
     """Scoped grants, delegation, roster statement sync, publishing and batched `check_many`."""
 
@@ -246,6 +251,9 @@ class AuthorityService:
         replay = await _recorded_replay(self._bindings, op)
         if replay is not None:
             return replay
+        overtaken = await self._finish_earlier(op)
+        if overtaken is not None:
+            return overtaken
         scope = op.target.scope
         address = None if scope is None else await self._topology.address_of(scope)
         if scope is None or address is None:
@@ -263,6 +271,25 @@ class AuthorityService:
         if observation is not None:
             return observation
         return await self._run(op, None)
+
+    async def _finish_earlier(self, op: Operation) -> Outcome | None:
+        """Finish every unrecorded earlier change first: replayed after `op`, it would undo it."""
+        for record, outcome in await self._replay_open(unrecorded_only=True):
+            if outcome.status in (OutcomeStatus.COMPLETE, OutcomeStatus.DENIED):
+                continue
+            current = await self._bindings.operation(record.operation_id)
+            if current is not None and not _unrecorded(current):
+                continue
+            earlier = _rebuild(record)
+            if (
+                earlier is not None
+                and isinstance(earlier.payload, (AccessChange, Delegation))
+                and isinstance(op.payload, (AccessChange, Delegation))
+                and await self._canonical_subject(earlier.payload.subject)
+                == await self._canonical_subject(op.payload.subject)
+            ):
+                return unavailable("earlier-change-unfinished")
+        return None
 
     async def _validate_statements(
         self, op: Operation, address: ResourceAddress
@@ -713,10 +740,13 @@ class AuthorityService:
         async with self._bindings.mutation():
             return await self._reconcile()
 
-    async def _reconcile(self) -> tuple[OperationRecord, ...]:
-        finished: list[OperationRecord] = []
+    async def _replay_open(
+        self, *, unrecorded_only: bool
+    ) -> list[tuple[OperationRecord, Outcome]]:
+        """Replay the open authority operations, oldest first."""
+        replayed: list[tuple[OperationRecord, Outcome]] = []
         for record in await self._bindings.incomplete_operations():
-            if record.kind not in _AUTHORITY_KINDS:
+            if record.kind not in _AUTHORITY_KINDS or (unrecorded_only and not _unrecorded(record)):
                 continue
             try:
                 outcome = await self._replay_current(record)
@@ -725,6 +755,12 @@ class AuthorityService:
             except Exception:
                 log.exception("authority replay failed")
                 outcome = unavailable("store-failure")
+            replayed.append((record, outcome))
+        return replayed
+
+    async def _reconcile(self) -> tuple[OperationRecord, ...]:
+        finished: list[OperationRecord] = []
+        for record, outcome in await self._replay_open(unrecorded_only=False):
             if outcome.status is OutcomeStatus.COMPLETE:
                 current = await self._bindings.operation(record.operation_id)
                 if current is not None and current.state is OperationJournalState.COMPLETE:
