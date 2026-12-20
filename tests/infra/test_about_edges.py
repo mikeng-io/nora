@@ -11,7 +11,7 @@ from nora.memory.adapters.graph_store import SqlCognitiveGraph
 from nora.memory.app.admission import AdmissionService, Stored
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import AddEdge, Link, Revise, Scope
-from nora.memory.wire import admission
+from nora.memory.wire import admission, subject_claims
 from nora.testing.room_slots import FakeRoomSlots
 from tests.infra.test_cognitive_graph_admission import (
     CLAIM_PROPOSAL,
@@ -76,6 +76,24 @@ async def test_admitted_claim_derives_one_edge_per_person(engine: AsyncEngine) -
     assert await _about(engine) == {
         (proposal.id, first, "computed"), (proposal.id, second, "computed"),
     }
+
+
+async def test_a_claim_about_a_person_is_shown_to_that_person(engine: AsyncEngine) -> None:
+    pointer = await _pointer(engine, PERSON)
+    link = Link(
+        type="about", source=CLAIM_PROPOSAL.id, target=pointer, basis="inferred",
+        reasoning="deduced", confidence="high",
+    )
+    claim = replace(CLAIM_PROPOSAL, part="trait", links=(link,), scope=Scope(
+        PASS.unit, identities=(PERSON.person_id,), exposure=None,
+    ))
+    context = replace(PASS, room=None)
+    result = await _service(engine).admit((claim,), context, (*claim.citations, pointer))
+    assert result.outcomes == (Stored(claim.id),)
+    shown = await subject_claims(engine).read(
+        unit=PASS.unit, viewer=PERSON.person_id, viewer_rooms=(),
+    )
+    assert [row["id"] for row in shown] == [claim.id]
 
 
 async def test_claim_revision_rederives_about_from_its_own_persons(engine: AsyncEngine) -> None:

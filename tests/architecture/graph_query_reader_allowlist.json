@@ -5777,9 +5777,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "fa64f39ca018afb6918f",
-    "replaces": "e3322a60e116459cd937",
-    "replacement_reason": "The claim heads no longer filter on excluded persons.",
+    "fingerprint": "60f40eda2ac88b51f12f",
+    "replaces": "fa64f39ca018afb6918f",
+    "replacement_reason": "The claim heads also read lineage and the unit's room kinds to exclude other direct rooms.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",
@@ -5863,24 +5863,14 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "_is_dm_origin",
-    "fingerprint": "21edaab65b289f763626",
+    "fingerprint": "6cba305067df34541f08",
     "count": 1,
     "tables": "claim, messages",
-    "purpose": "DM origin confirmation scoped to viewer's own rooms",
+    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
     "guard": "guarded",
-    "proof": "A private claim has a DM origin cue only if a currently visible message establishes it.",
-    "replaces": "511613780f2acf5fa703"
-  },
-  {
-    "module": "nora.memory.adapters.subject_claims",
-    "symbol": "_is_dm_origin",
-    "fingerprint": "a09de449f28c7366a52a",
-    "count": 1,
-    "tables": "claim, messages",
-    "purpose": "DM origin confirmation scoped to viewer's own rooms",
-    "guard": "guarded",
-    "proof": "A private claim has a DM origin cue only if a currently visible message establishes it.",
-    "replaces": "67f0c3313fe47efa87dc"
+    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded.",
+    "replaces": "a09de449f28c7366a52a",
+    "replacement_reason": "Read the unit's room kinds once to check both origin_room and lineage."
   },
   {
     "module": "nora.memory.adapters.verify",
