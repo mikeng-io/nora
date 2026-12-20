@@ -120,6 +120,9 @@ Nora's record holds every statement with its sources. The **grant store**, Ory K
 holds the declared permission model and evaluates it; Nora publishes to it the
 statements in force and the registry's containment.
 
+- **The grant store can be rebuilt.** Emptied, it is filled again from Nora's record and
+  checked against the conformance set below. So it is never repaired by hand, and a
+  restored copy of it never brings back a withdrawn grant.
 - **The grant store holds no provenance.** Nora publishes one grant per statement in
   force, and withdraws a grant only when its last source lets go.
 - **Every consumer asks the grant store's evaluator**: admission, tools, delivery, the

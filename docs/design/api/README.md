@@ -38,6 +38,8 @@ rules. None of them has an interface of its own, and none reads Nora's stores.
   nothing.
 - **The unit is the read boundary.** A request names its unit and is answered inside
   it ([boundaries](../cognition/boundaries.md)).
+- **One owner.** Each collection and each kind of change belongs to one area, which
+  decides what it says and who sees it. The API carries it and adds no rule.
 - **One way in.** What happened reaches Nora only through `intake`. The graph has no
   write route: understanding is written by the loops.
 - **Absence and failure never look alike.** A read that cannot be made is
@@ -46,6 +48,20 @@ rules. None of them has an interface of its own, and none reads Nora's stores.
   so a drift fails the build.
 - **No private shortcut.** Something a caller needs and cannot get is an addition to a
   contract, available to every caller allowed to call it.
+
+## Where it lives in the code
+
+Areas and layers are [ADR 0037](../../adr/0037-code-is-grouped-by-area-and-depends-inward.md)'s.
+
+| part | owner |
+|---|---|
+| outcomes, and what an operation is and how it moves | `domain/`, the shared kernel, which knows nothing of HTTP |
+| the shape of requests and answers, the doors, change notices, the contract document | `web/`, which is given its handlers and builds none |
+| a collection or an operation kind | its area: rules in `domain/`, the use case in `app/`, the route and its types in `adapters/`, put together in `wire.py` |
+| who a caller is, sessions, grants and proof | `people/` |
+| gathering the areas' routes and opening the doors | `app/`, the composition root |
+| the command line's generated commands, and other clients | `clients/`, which imports nothing of Nora's |
+| the command line's own commands for the host | `app/` |
 
 ## Why this shape
 

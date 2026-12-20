@@ -21,6 +21,7 @@
 | ambient | an unaddressed message in a room with the ambient grant, recorded as an item for reflection without opening an engagement pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | anchor | the real platform, room and instant whose restored production state grounds a case |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | API caller | the authenticated party behind a request: a signed-in person, an MCP client a person allowed, one of Nora's own services, or the operator at the host |  | [design/api/callers.md](design/api/callers.md) |
+| API collection | one named set of resources in a contract, owned by one area, which alone decides what a resource in it says |  | [design/api/contracts.md](design/api/contracts.md) |
 | API contracts |  |  | [design/api/contracts.md](design/api/contracts.md) |
 | API conventions |  |  | [design/api/conventions.md](design/api/conventions.md) |
 | API doors | the public door, which serves people and the MCP clients they allowed, and the private door, which serves Nora's own network |  | [design/api/callers.md](design/api/callers.md) |
@@ -196,6 +197,7 @@
 | offer | a fixed set of options Nora puts to named people about one intention |  | [design/web/cards.md](design/web/cards.md) |
 | one identity |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | OODAS | the stage model both loops run: observe, orient, decide, act, study |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| operation kind | one named change a contract offers, owned by one area, which alone carries it out |  | [design/api/contracts.md](design/api/contracts.md) |
 | operation outcomes | the closed set of ways a request to change something ends |  | [design/api/conventions.md](design/api/conventions.md) |
 | orchestrator |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
 | Ory pinned surface |  |  | [operations/ory.md](operations/ory.md) |

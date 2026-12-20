@@ -25,16 +25,19 @@ dedicated to the web app. A command line is generated from it.
 
 ## Decision
 
-1. **One API, in contracts named for what they hold.** No route belongs to one caller.
+1. **One API, in contracts named for what they hold.** No route belongs to one caller. Each
+   collection and each kind of change has one owning area; a contract owns no rule.
 2. **One contract document, generated from the types Nora serves.** The portal's client, the
    command line and the MCP tools are generated from it; a bridge in another language is checked
    against it.
-3. **Two doors over the same routes.** The public one accepts only a person's session, or
-   the grant a person gave an MCP client. Services
-   and the operator use the private one.
+3. **Two doors over the same routes.** The public one accepts only a person's session, or the
+   grant a person gave an MCP client. Services and the operator use the private one. A door
+   establishes the caller for every route behind it.
 4. **Every change is an operation with one closed set of outcomes; every event enters through
    intake.** The graph has no write route.
-5. **No gateway.** The process that does the work serves the contract.
+5. **No gateway.** The process that does the work serves the contract. The API starts beside
+   the loops and can become its own process, if measurement shows pages waiting on her thinking.
+6. **An old route goes when its last caller has moved**, never by date.
 
 ## Consequences
 

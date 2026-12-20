@@ -12,7 +12,7 @@
 | design | [design/agent/version.md](design/agent/version.md) | how Nora answers what version she is, and what has been released |
 | design | [design/api/README.md](design/api/README.md) | Nora's API: the one interface everything outside a process uses to read her or to tell her something |
 | design | [design/api/callers.md](design/api/callers.md) | the callers of Nora's API: how each proves who it is, the two doors, and the portal client, command line and MCP server derived from the contract document |
-| design | [design/api/contracts.md](design/api/contracts.md) | the contracts of Nora's API: what each holds, who serves it and who may call it |
+| design | [design/api/contracts.md](design/api/contracts.md) | the contracts of Nora's API: what each holds, who owns and serves it and who may call it |
 | design | [design/api/conventions.md](design/api/conventions.md) | the rules every route of Nora's API follows: paths, methods, answers, outcomes, operations, paging, live changes and versions |
 | design | [design/appearance/README.md](design/appearance/README.md) | appearance, the visual system every surface of Nora is drawn in |
 | design | [design/appearance/colour.md](design/appearance/colour.md) | the colour system, Paper and Thread, its scales, roles and rules |

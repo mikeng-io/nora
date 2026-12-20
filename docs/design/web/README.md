@@ -45,6 +45,10 @@ what a person does in it is that person's own recorded act. Its look is
 | **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading, your signed-in devices and the outside clients you allowed |
 | **Manage** | for those allowed a management action, the people, rooms and access within their reach, and whether Nora's parts are healthy |
 
+A document and a file keep the address Nora gave for them, for as long as they are held: links
+to them are already in people's chats. The privacy and terms pages are fixed text that anyone
+can read without signing in.
+
 The [conversation](chat.md) with Nora is not a place. It opens over any of them
 and knows which one it was opened from. [Documents](../documents/README.md) are
 found from a thread, a room, a search or her message.
@@ -123,7 +127,7 @@ saying so.
 - **Pages from code.** A page that rearranges itself cannot be learned, waits on a
   model and costs a call per visit. Composition belongs where the content is new
   each time: her answer.
-- **No server between the browser and Nora.** Everything is behind sign-in, so
+- **No server between the browser and Nora.** Everything but fixed legal text is behind sign-in, so
   there is no page to render for strangers, and a middle server would be a second
   place that decides who is asking.
 

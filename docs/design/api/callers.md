@@ -25,8 +25,12 @@ headers may name another.
 |---|---|---|
 | **a person** | a live [session](../web/sign-in.md), from a browser or from the command line | themselves, with what [access](../identity/access.md) allows them now |
 | **an MCP client** | the credential of its [grant](#mcp), never the person's session | the person who gave the grant, within what they are allowed now, the kinds the grant names and the limits on [what leaves](#mcp) |
-| **a service** | its own credential, shared with no other service | itself, within the sources and contracts it is registered for |
-| **the operator at the host** | the operator credential, on the private door | the installation: [management](../identity/access.md#scoped-authority) at installation level, and `operations` |
+| **a service** | its own credential, shared with no other service | itself, within the contracts, kinds, sources and platform account it is registered for; one bridge can never submit for another |
+| **the operator at the host** | the operator credential, on the private door | the installation: [management](../identity/access.md#scoped-authority) at installation level, `system`, and corrections through `intake` |
+
+**The door asks, not the route.** Every route behind a door has a caller established before
+it runs, and none has a wider view to fall back on when that is missing. So a new route
+cannot forget the check.
 
 An unknown caller is told only that it is not signed in. A check that cannot be made is
 unavailable, never a refusal and never a pass.
@@ -44,8 +48,8 @@ Both doors serve the same routes from the same code. They differ in who is let t
 - An operation that changes a running process is served on the private door only.
 
 The browser is bound more tightly than other clients, because it sends its session by
-itself: an operation is accepted from a browser only when it comes from the portal's own
-pages.
+itself: an operation or an upload is accepted from a browser only when the request names the
+portal's own configured origin. One that names another, or none, changes nothing.
 
 ## The portal
 
@@ -62,15 +66,21 @@ addition to a contract is a command without a change to the command line.
 | `nora get {collection} [id]` | a read; `--watch` follows [live changes](conventions.md#live-changes) |
 | `nora do {contract}.{kind}` | an operation; it waits for the outcome and exits by it |
 | `nora login`, `nora logout` | a person's session for this device |
-| `nora init`, `up`, `down`, `pair`, `doctor` | for when Nora is not running: written by hand, at the host |
+| `nora init`, `up`, `down`, `pair`, `doctor`, `config`, `auth`, `db` | for when Nora is not running or must not be needed: setting her up, her configuration, her own logins at providers, her database. Written by hand, at the host |
 
 - **Names are part of the contract.** Each collection and each operation kind has one
   stable name in the contract document. Renaming one is a breaking change.
+- **It is only a caller.** The commands that come from the contract reach Nora through a door
+  and hold none of her code. Work on what she holds is an operation, never a command that
+  opens her database.
 - **Signing in** happens in the browser, by any [way in](../web/sign-in.md) the person
   has. The command line then holds a session of its own, kept where only that user can
   read it, listed under the person's devices and ended from there. It never sees a
-  password, code or passkey.
-- **Fresh proof** is asked for in the browser in the same way, for the same acts.
+  password, code or passkey. The browser approves one waiting request, named by a challenge
+  that is short-lived and used once, so two sign-ins at the same time cannot take each
+  other's session.
+- **Fresh proof** is asked for in the browser in the same way, for the same acts. It is proof
+  for the one operation shown there, and for no other.
 - Output is for people by default and the contract's own shape on request, so a script
   reads the same thing the portal does.
 - At the host it may use the operator credential instead of a person's session. It says
@@ -91,7 +101,9 @@ from the contract document. It adds no route and no rule.
   nothing from a direct room, and no coordinate, whatever the person themselves could see.
 - It may submit an operation only of a kind the grant names, and never one that needs
   fresh proof.
-- Nora applies these limits to every answer and change notice, by the credential that
+- **Closed unless opened.** Each part of an answer states whether an MCP client may receive
+  it, and one that says nothing is withheld, so an addition never leaves by accident.
+- Nora applies these limits to every answer, file and change notice, by the credential that
   asked. The MCP server is not trusted to have done it.
 
 ## Why this shape

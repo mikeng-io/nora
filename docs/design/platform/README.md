@@ -73,7 +73,9 @@ adds a bridge and its fixtures, never another reply workflow.
    durable owner. A swallowed failure is a typed outcome (done, intentionally
    skipped, retryable, retained, uncertain), never a silent success. Policy
    and identity are checked again when the backlog is consumed and before every
-   effect; a revoked grant cancels the work.
+   effect; a revoked grant cancels the work. Where they cannot be checked, the event
+   waits its turn for as long as that lasts. Waiting is not a failed attempt, and no
+   number of them gives the event up.
 
 Events from different conversations run in parallel. Within a conversation,
 ingest keeps arrival order, so an edit cannot be recorded before the message it

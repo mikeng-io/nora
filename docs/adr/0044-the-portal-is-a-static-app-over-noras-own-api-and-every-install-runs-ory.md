@@ -21,8 +21,8 @@ pages show things that no longer exist, and none shows what she holds open.
 The old portal is a Next.js server that decides who is signed in, then calls an internal Nora API
 on that person's behalf. With files, that API believes the person it is told. With Ory, the server
 signs each request and Nora verifies it, so identity is settled twice and the signing key sits in
-the process that faces the internet. Everything in the portal is behind sign-in, so server
-rendering serves no visitor.
+the process that faces the internet. Everything but the privacy and terms pages is behind sign-in,
+and those two are fixed text, so server rendering serves no visitor.
 
 Identity has two backends, files or Ory, each with its own sign-in, management and evaluator, and
 a contract suite that holds the two to the same answers. The operator ruled on 2026-12-20 that the
@@ -41,7 +41,9 @@ required for every installation.
    catalogue and `@json-render/core` and `/react`. The app's controls start from shadcn source,
    owned and themed in this repository. `@json-render/shadcn` stays rejected, for 0020's reasons.
 4. **Every installation runs Ory.** Kratos holds identity, credentials and sessions, Keto the
-   grants. The file backend and Auth.js go. An installation on files is converted once.
+   grants. Auth.js goes. An installation on files is converted once, after every question of who
+   may do what has been asked before and after and answered the same. The file backend goes in a
+   later release than the conversion, when the evals and the import no longer run on it.
 5. **Nora's words are not streamed.** The portal shows which step she is at, then the whole
    guarded message.
 
@@ -53,9 +55,12 @@ required for every installation.
 
 **Worse**
 
-- **A small installation runs two more services**, with their database, backups and upgrades.
+- **A small installation runs two more services**, with their databases and upgrades. Kratos must be
+  backed up with Nora, because a passkey is held nowhere else; Keto is rebuilt from her record.
+- **Until the file backend goes, both are kept working**, so that there is a way back.
 - **An Ory outage reaches further than sign-in.** Access checks become unavailable, so Nora
   stops acting wherever she must check one, rooms included. With files she kept answering.
+  What arrives meanwhile waits and is recorded late.
 - **Nora's process faces the internet** through the new listener, where the old portal stood in
   front. Its size and its tests are what limit a fault there.
 - **A long reply feels slower** than in an assistant that streams.

@@ -39,6 +39,14 @@ cannot is a fault in the route, never an exception to the rule.
 - Liveness, readiness and metrics sit at the root of every process, outside the
   contracts.
 
+## Shapes
+
+- **What crosses is the contract's own type.** The owning area translates into it. A stored
+  row or one of Nora's domain values is never sent as it is, so either can change without
+  the other.
+- A route is declared once, with its types, its callers and its stable name. Serving it and
+  describing it come from that one declaration.
+
 ## Answers
 
 Every answer has the same parts: the **outcome**, the **payload**, **when** it was
@@ -69,6 +77,9 @@ A read ends in one of three outcomes:
   the current one if that has moved.
 - A caller whose answer was lost reads the record back.
 
+- The operation, what it changed and who asked are recorded together, by the area that
+  owns the kind. There is no second record of it in front.
+
 An operation ends in one of these outcomes:
 
 | outcome | means |
@@ -96,13 +107,15 @@ is absent.
 A caller may hold one connection open and be sent **change notices**. A notice says
 that something this caller may see changed in a collection of a contract. It never says
 what, for whom or where. It is one of two kinds: **content changed**, where what is on
-screen stays until the new answer arrives, or **access changed**, where it does not. The caller then reads again through the ordinary route, which
-checks access again, so a revoked caller learns nothing from a connection it already
-held.
+screen stays until the new answer arrives, or **access changed**, where it does not. The
+caller then reads again through the ordinary route, which checks access again, so a
+revoked caller learns nothing from a connection it already held.
 
 - The connection runs one way. What a caller does is an ordinary request.
 - A notice is not a delivery. One that is lost is covered by the next read: a caller
   that reconnects reads again, and one that cannot hold a connection asks at intervals.
+- A notice is published with the change that caused it, so a caller that reads again never
+  finds the state from before.
 - A change to something the caller may not see sends no notice, so its timing reveals
   nothing.
 - **Losing access is itself a change.** When something a caller could see stops being
@@ -111,6 +124,19 @@ held.
   from that collection at once and shows again only what the next read returns. What
   happens there afterwards is silent.
 - A connection whose own session or grant ends is closed.
+
+## What a request may cost
+
+People talking with Nora come first, so a page never makes her slower to answer.
+
+- **Access is asked once**, for all the scopes the request needs, never for each row or
+  room in turn.
+- **A read waits for no writer.** It takes no lock a change holds, and holds nothing in
+  the database while it asks another service.
+- **The public door has its own small share** of the database, with a time limit on each
+  read.
+- **The API can be moved out.** It runs beside the loops, and needs nothing that only
+  their memory holds, so it can become a process of its own from the same image.
 
 ## Versions
 
