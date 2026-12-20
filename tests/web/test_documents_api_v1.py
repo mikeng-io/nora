@@ -89,8 +89,8 @@ def _rev(
     )
 
 
-def _place(at: str) -> str:
-    return encode_cursor({"v": 1, "t": at, "id": str(UUID(int=1))})
+def _place(at: str, *, walk_start: str | None = None, version: object = 1) -> str:
+    return encode_cursor({"v": version, "s": walk_start or at, "t": at, "id": str(UUID(int=1))})
 
 
 def _strip_volatile(body: dict[str, Any]) -> dict[str, Any]:
@@ -236,6 +236,8 @@ async def test_contract_document_matches_router_and_rejects_malformed_inputs(
         f"?cursor={_place('0001-01-01T00:00:00+14:00')}",
         f"?cursor={_place('9999-12-31T23:59:59-14:00')}",
         f"?cursor={_place('2026-12-20T00:00:00')}",
+        f"?cursor={_place('2026-12-21T00:00:00Z', walk_start='2026-12-20T00:00:00Z')}",
+        f"?cursor={_place('2026-12-20T00:00:00Z', version=True)}",
     ):
         bad = await client.get(f"/v1/documents/documents{bad_qs}", headers=HEADERS_A)
         assert bad.status == 400, bad_qs
@@ -411,7 +413,8 @@ async def test_revisions_list_and_single_revision_show_writer_and_spec(
         f"{base}?limit=1&cursor={page1['next_cursor']}", headers=HEADERS_A)).json())["payload"]
     assert [r["revision"] for r in page2["items"]] == [1] and page2["complete"] is True
     assert page2["next_cursor"] is None
-    for bad in ("?limit=0", f"?cursor={_place('2026-12-20T00:00:00Z')}"):
+    for bad in ("?limit=0", f"?cursor={_place('2026-12-20T00:00:00Z')}",
+                f"?cursor={encode_cursor({'v': True, 'r': 2})}"):
         assert (await client.get(f"{base}{bad}", headers=HEADERS_A)).status == 400
     rev1_resp = await client.get(
         f"/v1/documents/documents/{doc_own}/revisions/1", headers=HEADERS_A,

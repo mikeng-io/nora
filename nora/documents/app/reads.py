@@ -79,38 +79,46 @@ def _parse_revision_number(raw: str) -> int | None:
     return value if 1 <= value <= _MAX_REVISION else None
 
 
-def encode_document_cursor(summary: DocumentSummary) -> str:
-    """Encode a document's place in `(created_at desc, id asc)` with no name or access grant."""
-    ts = summary.created_at.astimezone(UTC).isoformat().replace("+00:00", "Z")
-    return encode_cursor({"v": 1, "t": ts, "id": str(summary.id)})
+def _stamp(at: datetime) -> str:
+    return at.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _instant(raw: object) -> datetime:
+    if not isinstance(raw, str):
+        raise InvalidCursorError("invalid document cursor")
+    try:
+        parsed = datetime.fromisoformat(raw)
+        if parsed.utcoffset() is None:
+            raise InvalidCursorError("invalid document cursor")
+        return parsed.astimezone(UTC)
+    except (ValueError, OverflowError) as exc:
+        raise InvalidCursorError("invalid document cursor") from exc
+
+
+def encode_document_cursor(place: DocumentCursor) -> str:
+    """Encode a place in a walk (its start, a time and an id) with no name or access grant."""
+    return encode_cursor({
+        "v": 1, "s": _stamp(place.as_of), "t": _stamp(place.updated_at),
+        "id": str(place.document_id),
+    })
 
 
 def decode_document_cursor(token: str) -> DocumentCursor:
-    """Decode an opaque document cursor into `(created_at, document_id)` or raise."""
+    """Decode an opaque document cursor into its place in a walk or raise."""
     data = decode_cursor(token)
-    if set(data) != {"v", "t", "id"}:
+    if set(data) != {"v", "s", "t", "id"} or type(data["v"]) is not int or data["v"] != 1:
         raise InvalidCursorError("invalid document cursor")
-    version = data["v"]
-    raw_ts = data["t"]
     raw_id = data["id"]
-    if isinstance(version, bool) or version != 1:
-        raise InvalidCursorError("invalid document cursor")
-    if not isinstance(raw_ts, str) or not isinstance(raw_id, str):
-        raise InvalidCursorError("invalid document cursor")
     try:
-        parsed_ts = datetime.fromisoformat(raw_ts)
-        if parsed_ts.utcoffset() is None:
-            raise InvalidCursorError("invalid document cursor")
-        created_at = parsed_ts.astimezone(UTC)
-    except (ValueError, OverflowError) as exc:
-        raise InvalidCursorError("invalid document cursor") from exc
-    try:
-        parsed_id = UUID(raw_id)
+        parsed_id = UUID(raw_id) if isinstance(raw_id, str) else None
     except ValueError as exc:
         raise InvalidCursorError("invalid document cursor") from exc
-    if str(parsed_id) != raw_id:
+    if parsed_id is None or str(parsed_id) != raw_id:
         raise InvalidCursorError("invalid document cursor")
-    return DocumentCursor(created_at=created_at, document_id=parsed_id)
+    as_of, updated_at = _instant(data["s"]), _instant(data["t"])
+    if updated_at > as_of:
+        raise InvalidCursorError("invalid document cursor")
+    return DocumentCursor(as_of=as_of, updated_at=updated_at, document_id=parsed_id)
 
 
 def encode_revision_cursor(revision: int) -> str:
@@ -121,8 +129,9 @@ def encode_revision_cursor(revision: int) -> str:
 def decode_revision_cursor(token: str) -> int:
     """Decode an opaque revision cursor into a revision number or raise."""
     data = decode_cursor(token)
-    number = data.get("r") if set(data) == {"v", "r"} and data.get("v") == 1 else None
-    if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= _MAX_REVISION:
+    valid = set(data) == {"v", "r"} and type(data["v"]) is int and data["v"] == 1
+    number = data["r"] if valid else None
+    if type(number) is not int or not 1 <= number <= _MAX_REVISION:
         raise InvalidCursorError("invalid revision cursor")
     return number
 
@@ -304,12 +313,12 @@ class DocumentReads:
             )
             rooms = await self._rooms(viewer)
             kept = tuple(item for item in sliced.items if may_read(item, viewer, rooms))
-            if not rooms <= rooms_before or (sliced.has_more and not kept):
+            if not rooms <= rooms_before or (sliced.has_more and not (kept and sliced.next)):
                 raise _Unsettled
             return Page(
                 items=tuple(self._shown(item, item, creators, rooms) for item in kept),
-                order="created_at desc,id",
-                next_cursor=encode_document_cursor(kept[-1]) if sliced.has_more else None,
+                order="updated_at desc,id",
+                next_cursor=encode_document_cursor(sliced.next) if sliced.next else None,
                 complete=not sliced.has_more,
             )
 

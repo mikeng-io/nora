@@ -182,17 +182,16 @@ class VisiblePage:
 
 @dataclass(frozen=True, slots=True)
 class DocumentCursor:
-    """One place in the `(created_at desc, id asc)` order: a revision never moves a document."""
+    """One place in a walk of `(updated_at desc, id asc)` as the documents stood at `as_of`, the
+    walk's start: a revision made since never moves a document within the walk."""
 
-    created_at: datetime
+    as_of: datetime
+    updated_at: datetime
     document_id: UUID
 
     def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "created_at",
-            ensure_utc_document(self.created_at, field="created_at"),
-        )
+        for name in ("as_of", "updated_at"):
+            object.__setattr__(self, name, ensure_utc_document(getattr(self, name), field=name))
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +200,7 @@ class VisibleSlice:
 
     items: tuple[DocumentSummary, ...]
     has_more: bool
+    next: DocumentCursor | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,9 +287,8 @@ class DocumentStore(Protocol):
         state: ListedState = "active",
         query: str = "",
     ) -> VisibleSlice:
-        """Page visible documents by place in `(created_at desc, id asc)` order without counting
-        the total set.
-        """
+        """Page visible documents by place in `(updated_at desc, id asc)` as they stood when the
+        walk began, without counting the total set; `next` continues the same walk."""
         ...
 
     async def list_room(

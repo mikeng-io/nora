@@ -139,12 +139,14 @@ async def test_page_visible_walks_once_with_time_ties_revision_and_archive(
         assert revised.status == "ok"
     assert await store.set_state(document_id=id_hidden, state="archived", set_by="person_a")
 
-    cursor_1 = DocumentCursor(page_1.items[-1].created_at, page_1.items[-1].id)
+    cursor_1 = page_1.next
+    assert cursor_1 is not None
     page_2 = await store.page_visible(person_id="person_a", rooms=rooms, limit=2, after=cursor_1)
     assert [d.id for d in page_2.items] == [id_tie_2, id_tie_3]
     assert page_2.has_more is True
 
-    cursor_2 = DocumentCursor(page_2.items[-1].created_at, page_2.items[-1].id)
+    cursor_2 = page_2.next
+    assert cursor_2 is not None
     page_3 = await store.page_visible(person_id="person_a", rooms=rooms, limit=2, after=cursor_2)
     assert [d.id for d in page_3.items] == [id_oldest]
     assert page_3.has_more is False
@@ -152,6 +154,10 @@ async def test_page_visible_walks_once_with_time_ties_revision_and_archive(
     seen: list[DocumentSummary] = [*page_1.items, *page_2.items, *page_3.items]
     assert [d.id for d in seen] == [id_newest, id_tie_1, id_tie_2, id_tie_3, id_oldest]
     assert id_hidden not in {d.id for d in seen}
+
+    # A new walk sees the newest revisions first.
+    fresh = await store.page_visible(person_id="person_a", rooms=rooms, limit=2)
+    assert [d.id for d in fresh.items] == [id_tie_3, id_newest]
 
 
 async def test_page_visible_enforces_visibility_state_and_literal_search(
@@ -209,7 +215,8 @@ async def test_page_visible_enforces_visibility_state_and_literal_search(
         person_id="person_b", rooms=frozenset({ROOM_B}), limit=1,
     )
     assert [d.id for d in b_page.items] == [doc_b]
-    foreign_cursor = DocumentCursor(b_page.items[0].created_at, b_page.items[0].id)
+    b_doc = b_page.items[0]
+    foreign_cursor = DocumentCursor(b_doc.updated_at, b_doc.updated_at, b_doc.id)
     a_with_b_cursor = await store.page_visible(
         person_id="person_a",
         rooms=frozenset({ROOM_A}),

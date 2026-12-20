@@ -372,26 +372,35 @@ class SqlDocumentStore:
         needle = normalize_query(query)
         if needle:
             where = sa.and_(where, _matches(needle))
-        if after is not None:
-            where = sa.and_(
-                where,
-                sa.or_(
-                    _D.recorded_at < after.created_at,
-                    sa.and_(_D.recorded_at == after.created_at, _D.id > after.document_id),
-                ),
-            )
         limit = min(max(limit, 0), _MAX_LIMIT)
-        stmt = (
-            _current()
-            .where(where)
-            .order_by(_D.recorded_at.desc(), _D.id)
-            .limit(limit + 1)
-        )
         async with self._engine.connect() as conn:
+            # The walk keeps each document where its last revision put it when the walk began.
+            started = after.as_of if after is not None else await conn.scalar(
+                sa.select(sa.func.clock_timestamp()))
+            if not isinstance(started, datetime):
+                raise RuntimeError("the database gave no clock reading")
+            as_of = ensure_utc_document(started, field="as_of")
+            placed = (
+                sa.select(_R.document_id.label("doc"), sa.func.max(_R.recorded_at).label("at"))
+                .where(_R.recorded_at <= as_of).group_by(_R.document_id).subquery()
+            )
+            if after is not None:
+                where = sa.and_(where, sa.or_(
+                    placed.c.at < after.updated_at,
+                    sa.and_(placed.c.at == after.updated_at, _D.id > after.document_id),
+                ))
+            stmt = (
+                sa.select(*_current().selected_columns, placed.c.at.label("placed_at"))
+                .select_from(_current_join().join(placed, placed.c.doc == _D.id))
+                .where(where).order_by(placed.c.at.desc(), _D.id).limit(limit + 1)
+            )
             rows = (await conn.execute(stmt)).all()
+        last = rows[limit - 1] if len(rows) > limit and limit > 0 else None
         return VisibleSlice(
             items=tuple(_summary(r, r.created_at) for r in rows[:limit]),
             has_more=len(rows) > limit,
+            next=None if last is None else DocumentCursor(
+                as_of, ensure_utc_document(last.placed_at, field="placed_at"), last.id),
         )
 
     async def list_room(
