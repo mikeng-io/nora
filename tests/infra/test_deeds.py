@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -700,3 +702,32 @@ async def test_forgetting_what_a_deed_came_from_withholds_it_everywhere(scenario
 def _graph_access(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     return scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access)
+
+
+@pytest.mark.parametrize(("failures", "fault"), [
+    (1, RuntimeError), (1, asyncio.CancelledError), (2, RuntimeError),
+])
+async def test_a_deed_is_never_published_without_the_trigger_its_pass_had(
+    scenario, monkeypatch, failures: int, fault: type[BaseException],
+):
+    _, store = wiring(scenario, clock=lambda: AT)
+    envelope = ActEnvelope(store)
+    await scenario.item("trigger-msg", body="Please look into this")
+    stored = envelope.record_started
+    left = [failures]
+
+    async def flaky(authority, graph_id):
+        if left[0]:
+            left[0] -= 1
+            raise fault("write lost")
+        await stored(authority, graph_id)
+
+    monkeypatch.setattr(envelope, "record_started", flaky)
+    auth = _pass_authority("pass-lost-start")
+    with act_pass(auth, envelope):
+        with suppress(asyncio.CancelledError):
+            await record_pass_started_by("trigger-msg")
+        await envelope.record_tool(auth, 0, tool_use("web_search"), "ok", {}, native=True)
+        await settle_pass()
+    deeds = await _all_deeds(scenario)
+    assert [deed["started_by"] for deed in deeds] == (["trigger-msg"] if failures == 1 else [])

@@ -86,6 +86,7 @@ class ActPass:
     vetoed: bool = False
     running_tools: dict[str, tuple[dict[str, Any], bool]] = field(default_factory=dict)
     started_by: str | None = None
+    started_stored: bool = False
     saw_do_not_share: bool = False
     lost_tool_records: int = 0
     deed_revisions: dict[str, int] = field(default_factory=dict)
@@ -124,13 +125,17 @@ async def record_pass_started_by(graph_id: str | None) -> None:
     if active is None or not graph_id:
         return
     active.started_by = graph_id
-    if active.envelope is None:
-        return
     try:
-        await active.envelope.record_started(active.authority, graph_id)
+        await _store_started_by(active)
     except Exception:
-        logging.getLogger(__name__).exception("Pass start write unavailable")
-        active.lost_tool_records += 1
+        logging.getLogger(__name__).exception("Pass start write unavailable; settlement retries it")
+
+
+async def _store_started_by(active: ActPass) -> None:
+    if active.envelope is None or active.started_by is None or active.started_stored:
+        return
+    await active.envelope.record_started(active.authority, active.started_by)
+    active.started_stored = True
 
 
 def remember_deed_revision(deed_id: str, revision: int) -> None:
@@ -344,6 +349,13 @@ async def record_pass_failure(
 async def settle_pass() -> None:
     active = _active_pass.get()
     if active is None or active.envelope is None:
+        return
+    try:
+        # A deed that lost its trigger would outlive a request to forget that message, so the
+        # pass stays pending instead. A crash after both writes failed is the gap that remains.
+        await _store_started_by(active)
+    except (Exception, asyncio.CancelledError):
+        logging.getLogger(__name__).exception("Pass left unsettled; its start was not stored")
         return
     if active.lost_tool_records:
         try:
