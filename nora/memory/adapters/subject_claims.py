@@ -45,7 +45,7 @@ class SqlSubjectClaims:
                 CLAIM.c.id, CLAIM.c.part, CLAIM.c.content, CLAIM.c.reasoning,
                 CLAIM.c.origin_room, CLAIM.c.lineage, CLAIM.c.state, CLAIM.c.asserted_at,
                 CLAIM.c.prediction, CLAIM.c.window_end, CLAIM.c.grade,
-                _is_dm_origin().label("dm_rooms"),
+                _dm_rooms().label("dm_rooms"),
             ).where(
                 CLAIM.c.unit == unit, sa.any_(CLAIM.c.identities) == viewer,
                 CLAIM.c.exposure == "external",
@@ -117,7 +117,7 @@ def _content_text(value: object) -> str:
     return text if isinstance(text, str) else render_graph_content(value)
 
 
-def _is_dm_origin() -> sa.ColumnElement[Any]:
+def _dm_rooms() -> sa.ColumnElement[Any]:
     msg = MESSAGES.c
     return sa.select(
         sa.func.array_agg(sa.distinct(msg.platform + ":" + msg.conversation_id)),

@@ -5777,7 +5777,7 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "9245bce102159c02eb78",
+    "fingerprint": "a463434226fef0d2afa9",
     "replaces": "fa64f39ca018afb6918f",
     "replacement_reason": "The claim heads also read lineage and unit DM rooms to exclude other direct rooms.",
     "count": 1,
@@ -5862,7 +5862,7 @@
   },
   {
     "module": "nora.memory.adapters.subject_claims",
-    "symbol": "_is_dm_origin",
+    "symbol": "_dm_rooms",
     "fingerprint": "3012840caf3c09c1b852",
     "count": 1,
     "tables": "claim, messages",
