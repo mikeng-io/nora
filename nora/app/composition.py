@@ -966,7 +966,7 @@ async def _compose_dependencies(
         engagement=engagement,
         resolve_voice_room=_voice_room_of(allowlist),
         workspaces_of=functools.partial(workspaces_of_person, allowlist),
-        profile_portal=_memory_wire.subject_claims(engine).read,
+        profile_portal=_memory_wire.subject_claims(engine, access=access).read,
         profile_screen=cognition_context_screen,
         profile_scopes_of=functools.partial(profile_scopes_of_person, allowlist),
         documents=documents_store,

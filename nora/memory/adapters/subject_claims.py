@@ -7,7 +7,8 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.lineage import split_room
+from nora.access import IdentityAccess
+from nora.domain.lineage import Lineage, split_room
 from nora.infra.sql.audit import transcript_select
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
@@ -17,8 +18,22 @@ from nora.memory.adapters.graph_row_render import render_graph_content
 
 
 class SqlSubjectClaims:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, access: IdentityAccess | None = None) -> None:
         self._engine = engine
+        self._access = access
+
+    async def _dm_holder(
+        self, origin: str, cache: dict[str, str | None],
+    ) -> str | None:
+        if self._access is None:
+            return None
+        if origin not in cache:
+            platform, conversation = split_room(origin)
+            cache[origin] = (
+                await self._access.direct_holder(platform, conversation)
+                if platform is not None else None
+            )
+        return cache[origin]
 
     async def read(
         self, *, unit: str, viewer: str, viewer_rooms: Collection[tuple[str, str]],
@@ -28,9 +43,9 @@ class SqlSubjectClaims:
             conn = await raw.execution_options(isolation_level="REPEATABLE READ")
             claims = (await conn.execute(sa.select(
                 CLAIM.c.id, CLAIM.c.part, CLAIM.c.content, CLAIM.c.reasoning,
-                CLAIM.c.origin_room, CLAIM.c.state, CLAIM.c.asserted_at,
+                CLAIM.c.origin_room, CLAIM.c.lineage, CLAIM.c.state, CLAIM.c.asserted_at,
                 CLAIM.c.prediction, CLAIM.c.window_end, CLAIM.c.grade,
-                _is_dm_origin().label("dm_origin"),
+                _is_dm_origin().label("dm_rooms"),
             ).where(
                 CLAIM.c.unit == unit, sa.any_(CLAIM.c.identities) == viewer,
                 CLAIM.c.exposure == "external",
@@ -38,7 +53,27 @@ class SqlSubjectClaims:
             ).order_by(CLAIM.c.asserted_at, CLAIM.c.id))).mappings().all()
             if not claims:
                 return ()
-            ids = tuple(claim["id"] for claim in claims)
+            dm_rooms = frozenset(claims[0]["dm_rooms"] or ())
+            holders: dict[str, str | None] = {}
+            visible: list[tuple[sa.RowMapping, bool]] = []
+            for claim in claims:
+                origin = claim["origin_room"]
+                excluded = False
+                origin_is_dm = False
+                for ref in _claim_rooms(origin, claim["lineage"]):
+                    holder = await self._dm_holder(ref, holders)
+                    is_dm = ref in dm_rooms or holder is not None
+                    if ref == origin:
+                        origin_is_dm = is_dm
+                    if is_dm and holder != viewer:
+                        excluded = True
+                        break
+                if not excluded:
+                    visible.append((claim, origin_is_dm))
+            if not visible:
+                return ()
+            kept = tuple(claim for claim, _ in visible)
+            ids = tuple(claim["id"] for claim in kept)
             citations = (await conn.execute(_citations(unit, ids, viewer_rooms))).mappings()
             by_claim: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
             for citation in citations:
@@ -52,17 +87,29 @@ class SqlSubjectClaims:
             ).where(
                 DISPUTE.c.unit == unit, DISPUTE.c.claim_id.in_(ids), visible_to_reads(DISPUTE),
             ).group_by(DISPUTE.c.claim_id))).tuples().all())
-            grades = await _guess_grades(conn, unit, claims)
+            grades = await _guess_grades(conn, unit, kept)
             return tuple({
-                **claim, "evidence": by_claim.get(claim["id"], []),
+                **{k: v for k, v in claim.items() if k not in ("dm_rooms", "lineage")},
+                "dm_origin": origin_is_dm,
+                "evidence": by_claim.get(claim["id"], []),
                 "content": _content_text(claim["content"]),
                 "grade": grades.get(claim["id"], claim["grade"]),
                 "disputed_at": (
                     dispute_times.get(claim["id"])
                     if claim["state"] == "awaiting_weighing" else None
                 ),
-                "origin_room": _origin(claim["origin_room"], claim["dm_origin"], viewer_rooms),
-            } for claim in claims)
+                "origin_room": _origin(claim["origin_room"], origin_is_dm, viewer_rooms),
+            } for claim, origin_is_dm in visible)
+
+
+def _claim_rooms(origin: str | None, raw_lineage: Any) -> tuple[str, ...]:
+    rooms: list[str] = []
+    if origin is not None:
+        rooms.append(origin)
+    for entry in Lineage.from_json(raw_lineage, origin=origin).entries():
+        if entry.origin is not None:
+            rooms.append(entry.origin)
+    return tuple(dict.fromkeys(rooms))
 
 
 def _content_text(value: object) -> str:
@@ -70,12 +117,13 @@ def _content_text(value: object) -> str:
     return text if isinstance(text, str) else render_graph_content(value)
 
 
-def _is_dm_origin() -> sa.ColumnElement[bool]:
+def _is_dm_origin() -> sa.ColumnElement[Any]:
     msg = MESSAGES.c
-    return sa.exists(sa.select(msg.graph_id).where(
+    return sa.select(
+        sa.func.array_agg(sa.distinct(msg.platform + ":" + msg.conversation_id)),
+    ).where(
         msg.unit == CLAIM.c.unit, msg.conversation_type == "dm", visible_message_parent(),
-        (msg.platform + ":" + msg.conversation_id) == CLAIM.c.origin_room,
-    ))
+    ).scalar_subquery()
 
 
 def _origin(ref: str | None, is_dm: bool, rooms: Collection[tuple[str, str]]) -> str | None:

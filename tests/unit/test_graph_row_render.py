@@ -142,6 +142,23 @@ def test_dm_origin_renders_only_outside_that_dm() -> None:
     )
 
 
+def test_external_dm_row_keeps_do_not_share_mark_only_outside_its_dm() -> None:
+    claim = replace(
+        CLAIM, exposure="external", origin_room="signal:dm-alias",
+        content="Generated private preference",
+    )
+    with act_event("generated-other-room", ActAuthority(GROUP.unit)):
+        other_room = render_graph_row(claim, **RENDER)
+        assert "From a private conversation." in other_room
+        assert "Do not share." in other_room
+        assert claim.content in internal_corpus()
+    with act_event("generated-same-dm", ActAuthority(DM.unit)):
+        same_dm = render_graph_row(claim, now=NOW, reading_room=DM, dm_rooms=DM_ROOMS)
+        assert "From a private conversation" not in same_dm
+        assert "Do not share" not in same_dm
+        assert claim.content not in internal_corpus()
+
+
 def test_deleted_evidence_renders_as_a_deleted_source() -> None:
     claim = replace(CLAIM, evidence=(EvidenceHandle("removed", deleted_source=True),))
     assert "Cites [removed] (deleted source)" in render_graph_row(claim, **RENDER)

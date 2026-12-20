@@ -27,6 +27,7 @@ from nora.domain.lineage import (
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
+    DISPUTE,
     EDGE,
     ENTITY,
     FORGET_REQUEST,
@@ -502,14 +503,15 @@ async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonme
     }
     for ref, options in restricted.items():
         await scenario.item(ref, f"body of {ref}", room=DM, dm=True, person=OTHER, **options)
-    await scenario.claim("own-derived-claim", identities=[PERSON], origin_room=origin,
+    await scenario.claim("own-derived-claim", identities=[OTHER], origin_room=origin,
                          exposure="external",
                          lineage=Lineage.of({ROW: (message(origin),)}).to_json())
-    await scenario.claim("foreign-subject", identities=[OTHER], origin_room=origin,
+    await scenario.claim("other-dm-about-person", identities=[PERSON], origin_room=origin,
+                         exposure="external",
+                         lineage=Lineage.of({ROW: (message(origin),)}).to_json())
+    await scenario.claim("withdrawn-own", identities=[OTHER], state="hidden", origin_room=origin,
                          exposure="external")
-    await scenario.claim("withdrawn-own", identities=[PERSON], state="hidden", origin_room=origin,
-                         exposure="external")
-    await scenario.claim("own-claim-in-another-unit", unit="another-unit", identities=[PERSON],
+    await scenario.claim("own-claim-in-another-unit", unit="another-unit", identities=[OTHER],
                          origin_room=origin, exposure="external")
     for ref in (private, *restricted):
         await write_edge(scenario, "own-derived-claim", ref, "cites")
@@ -531,13 +533,18 @@ async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonme
             graph_id="generated-forget", unit=UNIT, author=OTHER, targets=[forgotten],
             delete_now=False, asserted_at=AT,
         ))
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     common = {
-        "persons": scenario.persons, "person_id": PERSON, "screen": scan_reply,
-        "profile": wire.subject_claims(scenario.engine).read,
+        "persons": scenario.persons, "screen": scan_reply,
+        "profile": wire.subject_claims(scenario.engine, access=access).read,
         "profile_scopes_of": lambda _: ((UNIT, "generated-workspace"),),
     }
+    assert await build_memory_payload(
+        **common, person_id=PERSON, rooms_of=lambda _: frozenset({("signal", DM)}),
+    ) == []
     [other_room] = await build_memory_payload(
-        **common, rooms_of=lambda _: frozenset({("discord", DM), ("signal", ROOM)}),
+        **common, person_id=OTHER,
+        rooms_of=lambda _: frozenset({("discord", DM), ("signal", ROOM)}),
     )
     assert [line["id"] for line in other_room["lines"]] == ["own-derived-claim"]
     [line] = other_room["lines"]
@@ -550,7 +557,7 @@ async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonme
     }
     assert {entry["ref"]: entry for entry in line["evidence"]} == bare
     [same_room] = await build_memory_payload(
-        **common, rooms_of=lambda _: frozenset({("signal", DM)}),
+        **common, person_id=OTHER, rooms_of=lambda _: frozenset({("signal", DM)}),
     )
     assert same_room["lines"][0]["origin"] == origin
     by_ref = {entry["ref"]: entry for entry in same_room["lines"][0]["evidence"]}
@@ -561,13 +568,17 @@ async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonme
     assert evidence["by"] == scenario.persons.by_person[OTHER].name
 
 
-@pytest.mark.parametrize(("viewer_in_origin", "visible_dm", "after_origin"), [
-    (False, False, "private room"),
-    (False, True, "direct message"),
-    (True, False, f"signal:{DM}"),
-])
+@pytest.mark.parametrize(
+    ("origin_room", "viewer", "viewer_in_origin", "visible_dm", "after_origin"),
+    [
+        (OTHER_ROOM, PERSON, False, False, "private room"),
+        (DM, OTHER, False, True, "direct message"),
+        (DM, OTHER, True, False, f"signal:{DM}"),
+    ],
+)
 async def test_portal_memory_omits_revoked_citations_and_uses_visible_origin(
-    scenario, aiohttp_client, tmp_path, viewer_in_origin, visible_dm, after_origin,
+    scenario, aiohttp_client, tmp_path, origin_room, viewer, viewer_in_origin, visible_dm,
+    after_origin,
 ):
     from aiohttp import web
 
@@ -586,12 +597,13 @@ async def test_portal_memory_omits_revoked_citations_and_uses_visible_origin(
     deleted = "portal-deleted-message"
     expired = "portal-expired-source"
     claim = "portal-visible-claim"
-    await scenario.item(forgotten, "Generated DM to forget", room=DM, dm=True, person=OTHER,
-                        exposure="external")
+    is_dm = origin_room == DM
+    await scenario.item(forgotten, "Generated DM to forget", room=origin_room, dm=is_dm,
+                        person=OTHER, exposure="external")
     if visible_dm:
-        await scenario.item("portal-other-visible-dm", room=DM, dm=True)
+        await scenario.item("portal-other-visible-dm", room=DM, dm=True, person=OTHER)
     await scenario.item(inaccessible, room=OTHER_ROOM, exposure="external")
-    viewer_room = DM if viewer_in_origin else ROOM
+    viewer_room = origin_room if viewer_in_origin else ROOM
     await scenario.item(deleted, "Generated removed body", room=viewer_room, exposure="external")
     registration = SqlItemRegistration(
         RegistrationScope(scenario.policy, scenario.persons),
@@ -611,7 +623,7 @@ async def test_portal_memory_omits_revoked_citations_and_uses_visible_origin(
             **marker,
         ))
     await scenario.claim(
-        claim, identities=[PERSON], origin_room=f"signal:{DM}", exposure="external",
+        claim, identities=[viewer], origin_room=f"signal:{origin_room}", exposure="external",
     )
     for cited in (forgotten, inaccessible, deleted, expired):
         await write_edge(scenario, claim, cited, "cites")
@@ -620,19 +632,20 @@ async def test_portal_memory_omits_revoked_citations_and_uses_visible_origin(
             REGISTRY.c.id == expired, REGISTRY.c.unit == UNIT,
         ).values(state="tombstoned", tombstoned_at=AT, content_hash="generated-retained-hash"))
 
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     app = web.Application()
     register_web_routes(
         app, store=SqlRecordStore(scenario.engine), persons=scenario.persons, started_at=0.0,
         presence=None, presence_circles=(), skills_dir=tmp_path,
         doctrine_store=build_test_doctrine_store(),
-        profile=wire.subject_claims(scenario.engine).read,
+        profile=wire.subject_claims(scenario.engine, access=access).read,
         profile_scopes_of=lambda _: ((UNIT, "generated-workspace"),),
         rooms_of=lambda _: frozenset({("signal", viewer_room)}),
     )
     client = await aiohttp_client(app)
 
     async def visible_line():
-        response = await client.get("/app/v1/memory", params={"personId": PERSON})
+        response = await client.get("/app/v1/memory", params={"personId": viewer})
         assert response.status == 200
         [account] = await response.json()
         [line] = account["lines"]
@@ -640,7 +653,7 @@ async def test_portal_memory_omits_revoked_citations_and_uses_visible_origin(
         return line
 
     before = await visible_line()
-    assert before["origin"] == (f"signal:{DM}" if viewer_in_origin else "direct message")
+    assert before["origin"] == (f"signal:{origin_room}" if viewer_in_origin else after_origin)
     before_refs = {entry["ref"]: entry for entry in before["evidence"]}
     assert set(before_refs) == {forgotten, inaccessible, deleted, expired}
     for ref in (inaccessible, deleted, expired):
@@ -654,6 +667,60 @@ async def test_portal_memory_omits_revoked_citations_and_uses_visible_origin(
     assert (after["origin"], after["evidence"]) == (after_origin, retained)
     assert forgotten not in str(after) and "Generated DM to forget" not in str(after)
     assert marker["graph_id"] not in str(after) and "Generated removed body" not in str(after)
+
+
+async def test_portal_shows_own_dm_and_group_claims_but_hides_other_and_unknown_dms(scenario):
+    from nora.agent.egress import scan_reply
+    from nora.memory import wire
+    from nora.web.memory import build_memory_payload
+
+    person_dm = str(uuid5(NAMESPACE_DNS, "retrieval.direct.person"))
+    unknown_dm = str(uuid5(NAMESPACE_DNS, "retrieval.direct.unknown"))
+    persons = replace(
+        scenario.persons, index={**scenario.persons.index, ("signal", person_dm): PERSON},
+    )
+    access = IdentityAccess(file_persons=persons, file_policy=scenario.policy)
+
+    for gid, rm, who in (
+        ("person-dm-msg", person_dm, PERSON), ("other-dm-msg", DM, OTHER),
+        ("unknown-dm-msg", unknown_dm, OTHER),
+    ):
+        await scenario.item(gid, room=rm, dm=True, person=who, exposure="external")
+    for gid, rm, extra in (
+        ("own-dm-claim", f"signal:{person_dm}", {}),
+        ("group-claim", f"signal:{ROOM}", {}),
+        ("group-guess", f"signal:{ROOM}", {"part": "guess", "prediction": "Observed later",
+                                           "window_end": AT}),
+        ("other-dm-claim", f"signal:{DM}", {}),
+        ("other-dm-grade", f"signal:{DM}", {"part": "grade", "grade": "refuted"}),
+        ("other-dm-disputed", f"signal:{DM}", {"state": "awaiting_weighing"}),
+        ("lineage-other-dm", f"signal:{ROOM}", {
+            "lineage": Lineage.of({ROW: (unresolved(f"signal:{DM}"),)}).to_json(),
+        }),
+        ("unknown-dm-claim", f"signal:{unknown_dm}", {}),
+    ):
+        await scenario.claim(gid, identities=[PERSON], origin_room=rm, exposure="external", **extra)
+    await write_edge(scenario, "other-dm-grade", "group-guess", "grades")
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(id="disp-1", unit=UNIT, kind="item"))
+        await conn.execute(sa.insert(DISPUTE).values(
+            graph_id="disp-1", unit=UNIT, author=OTHER, claim_id="other-dm-disputed",
+            asserted_at=AT,
+        ))
+
+    [account] = await build_memory_payload(
+        persons=persons, person_id=PERSON, screen=scan_reply,
+        profile=wire.subject_claims(scenario.engine, access=access).read,
+        profile_scopes_of=lambda _: ((UNIT, "generated-workspace"),),
+        rooms_of=lambda _: frozenset({("signal", ROOM)}),
+    )
+    assert set(account) == {"unit", "lines", "disputes"}
+    assert account["disputes"] == []
+    by_id = {line["id"]: line for line in account["lines"]}
+    assert set(by_id) == {"own-dm-claim", "group-claim", "group-guess"}
+    assert by_id["own-dm-claim"]["origin"] == "direct message"
+    assert by_id["group-claim"]["origin"] == f"signal:{ROOM}"
+    assert by_id["group-guess"]["verdict"] is None
 
 
 async def test_portal_subject_page_withholds_internal_and_operator_claims(scenario):

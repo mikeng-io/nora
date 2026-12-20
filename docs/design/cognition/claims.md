@@ -68,8 +68,10 @@ connected records.
 
 ## Disputes, deletion and decay
 
-- Every claim about a person is visible to that person on the portal, and
-  anyone may dispute it. A dispute is an item and a stimulus.
+- Every external claim about a person is visible to that person on the portal,
+  except claims drawn from another person's direct room or a direct room whose
+  owner cannot be established; anyone may dispute a claim. A dispute is an item
+  and a stimulus.
 - A dispute or forget request from the claim's subject hides it from rendering
   and retrieval at once; a later revision renders only if it no longer makes
   the disputed claim. Another person's dispute marks it awaiting weighing.

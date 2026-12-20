@@ -335,8 +335,9 @@ def _line(
     else:
         main = {"claim": _claim, "entity": _entity, "aggregate": _aggregate,
                 "item": _item}[row.kind](row, now)
-    internal = not may_disclose(row.exposure, room.location)
-    parts = [origin_marker(row, room, dm_rooms), "Do not share" if internal else ""]
+    private = origin_marker(row, room, dm_rooms)
+    internal = bool(private) or not may_disclose(row.exposure, room.location)
+    parts = [private, "Do not share" if internal else ""]
     if row.room_id and row.origin_room not in dm_rooms:
         parts.append(f"Room {room_handle(row.room_id)}")
     for identity in sorted(row.identities, key=lambda i: (i.role, i.id or "")):
