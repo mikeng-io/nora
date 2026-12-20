@@ -50,9 +50,10 @@ lifecycle](lifecycle.md).
   was saved. Only code can supply the link to a verified publication.
 - Every stored form is the form that was checked. Canonicalization cannot change
   a valid document into a different valid document or into an invalid one.
-- A document is readable by its creator and the people a shared room of its unit
-  names at read time; one made in a direct room stays there. Other viewers and
-  other units get the same not-found answer as an unknown id, never an existence
+- A document is readable by its creator and, at read time, the people its unit's
+  shared rooms name, or only those of the room it is kept to; one made in a
+  direct room stays there. The index, search, links and media follow the same
+  audience. Every other viewer gets the same not-found answer as an unknown id, never an existence
   oracle.
 - Revisions are append-only and edits name their base. Restoration creates a
   new revision; it never rewrites what an earlier reader saw.

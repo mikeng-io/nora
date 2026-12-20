@@ -31,7 +31,7 @@ recorded, and able to close an intention the same way.
 - An act's outcome is an item, recorded by observe; the act counts only once it
   is recorded, and it counts as done only when that item reports done.
 - A document's first successful write outcome anchors one search entry for
-  its unit, or for its direct room alone. It projects the active revision's identity, title,
+  exactly the people who may read the document: its unit, or the room it is kept to. It projects the active revision's identity, title,
   headings and bounded summary. Revision refreshes that entry and putting the
   document away retires it, leaving the observed acts intact. The entry is
   Nora's own output and cannot support a claim. The pass receipt

@@ -206,8 +206,8 @@ through the graph, and each kind of write has one writer:
   what she decided and of nothing else, so text she read cannot become an
   instruction by passing through it. It is marked with the strictest limit of
   what the pass was shown, stays out of search and of every member's view, and
-  goes when the message or request that started the pass is forgotten. Once
-  answered, what reflection wrote stands in its place.
+  goes when what started the pass is forgotten: its message, or anything its
+  intention rests on. Once answered, what reflection wrote stands in its place.
 - **Nothing is dropped in silence.** A wake owes an **answer** to every deed it
   claims that holds a note, a failure or unfinished work: the row it wrote or
   revised for it, or a recorded dismissal with its reason. An answer names the

@@ -147,9 +147,10 @@ writes are admitted to the copy as usual; outside the graph it holds only the
 - **While a room's slot is held, the engagement loop wins**: a reflection write
   to an intention of that room is refused as room-busy and retried after the
   slot is released, against the then-current revision.
-- A wake that ends with a deed unanswered closes everything else it claimed and
-  releases that deed, in one step. A deed released unanswered at the bound is
-  parked for the operator alone, never with the rest of its batch.
+- A wake that closes with a deed unanswered consumes everything else it claimed
+  and releases that deed, in one step. A failed or bounded wake releases all it
+  claimed, and the answers it gave still stand. A deed that a set number of
+  wakes left unanswered is parked for the operator alone, never with its batch.
 - A proactive pass that ends in recorded silence settles its occurrence, not its
   intention: the intention closes only on the act its condition names.
 - A late pass cannot close over work a later one has claimed.

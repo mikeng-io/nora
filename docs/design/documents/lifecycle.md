@@ -15,8 +15,8 @@ links:
 ## Unit scope
 
 A document belongs to its unit and remembers the room and person it was made
-for. What is made in one shared room can be read and worked on from any other
-shared room of the same unit, and from no other unit. Read access is evaluated
+for. Unless it is kept to its room, what is made in one shared room can be read
+and worked on from any other shared room of the same unit, and from no other unit. Read access is evaluated
 from current policy: the creator and the people any shared room of the unit
 names may read it. A wildcard room names nobody. Policy revocation takes effect
 without a process restart.

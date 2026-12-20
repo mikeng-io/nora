@@ -107,14 +107,16 @@ beside it.
 | pass | reads | graph_propose | graph_commit | message_send |
 |---|---|---|---|---|
 | called | yes | no | only what the reply promises | yes |
-| proactive | yes | no | only revising or closing the intention it delivers | yes |
-| wake | yes, and her own computer and browser | yes | yes | no |
+| proactive | yes | no | only revising, closing or dropping the intention it delivers | yes |
+| wake | yes, and her own computer and browser | yes | yes, and the [answers](loop.md#what-a-pass-leaves) it owes | no |
 | review (the judge) | the graded rows and their later evidence | grades only | no | no |
 
 The engagement loop never proposes understanding; the reflection loop writes
 it from the recorded passes and their [leftovers](loop.md#what-a-pass-leaves).
-A proactive pass may revise, move or close only the intention being
-delivered, so a delivery never creates another delivery.
+A proactive pass may revise, move, close or drop only the intention being
+delivered, so a delivery never creates another delivery. A wake's answer names
+the rows written for the deed or dismisses it with a reason; a dismissal is an
+item of the wake's pass and changes no claim or intention.
 
 ## Admission
 

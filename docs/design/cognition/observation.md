@@ -176,8 +176,9 @@ ends, so the next pass already has it.
   Code never merges deeds: three attempts are three deeds, and telling them as
   one story is the reflection loop's.
 - **It follows its work.** A job that outlives the pass reads as started, and
-  its outcome refolds the deed into a new revision. Only the new outcome is then
-  owed an answer.
+  its outcome refolds the deed into a new revision. The new outcome is owed an
+  answer, beside whatever the earlier revision is still owed; what was answered
+  stays answered.
 - **It never claims more than was recorded.** An act whose outcome is uncertain
   reads as uncertain. A pass that lost the record of a call leaves a deed
   marked incomplete, never one that looks whole.
@@ -205,7 +206,7 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 | a verdict written | study's verify |
 | a person's correction aimed at Nora, or a person's statement about themselves | record |
 | an engagement pass that left [leftovers](loop.md#what-a-pass-leaves) | stimulate, once per pass, carrying its deed |
-| delegated work that ended, done or failed, after its pass did | record, once per job: it names the job's outcome and the refolded deed |
+| delegated work that ended, done, failed or cancelled, after its pass did | record, once per job: it names the job's outcome and the refolded deed |
 | a row revised, retired or contradicted that others draw on or rest on | admission; names the row, its new revision and the dependents |
 
 **Rules**
