@@ -1,12 +1,3 @@
 # [entries."tests/path/test_file.py::test_name"] (one table per pytest node ID)
 # kind, signatures (["ExceptionType repo/file.py:line"]), cause, owner
 # added and expires (TOML dates, at most 14 days apart), source_run (CI run ID)
-
-[entries."tests/integration/test_latency.py::test_overhead_stays_within_the_budget"]
-kind = "red"
-signatures = ["AssertionError tests/integration/test_latency.py:39"]
-cause = "hosted median overhead often exceeds 300 ms (0.316 s on master run 47744690308 at e0e9e82; also 47674407655, 47697183115 and 47610833898); a complete run cannot rerun one test, so a flaky entry turns master red on every miss"
-owner = "https://linear.app/mikeng-io/issue/NOR-131"
-added = 2026-12-07
-expires = 2026-12-21
-source_run = 47697183115
