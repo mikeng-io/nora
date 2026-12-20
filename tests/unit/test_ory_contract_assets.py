@@ -133,15 +133,13 @@ def test_opl_scope_relations_are_declared_on_every_scope():
         "grant_manage_grants", "deny_manage_grants",
         "grant_delegate", "deny_delegate",
     )
-    for scope in ("Workspace", "Unit", "Room"):
+    for scope in ("Workspace", "Unit", "Space", "Room"):
         body = _opl_class_body(scope)
-        for rel in ("member", "admin", "restricted", *shared):
+        for rel in shared:
             assert re.search(rf"{rel}: Identity\[\]", body), f"{scope}.{rel}"
-    space_body = _opl_class_body("Space")
-    for rel in shared:
-        assert re.search(rf"{rel}: Identity\[\]", space_body), f"Space.{rel}"
-    for absent in ("member", "admin", "restricted", "grant_direct", "deny_direct"):
-        assert not re.search(rf"{absent}: Identity\[\]", space_body), f"Space.{absent}"
+        for retired in ("member", "admin", "restricted"):
+            assert not re.search(rf"{retired}: Identity\[\]", body), f"{scope}.{retired}"
+    assert not re.search(r"(grant|deny)_direct: Identity\[\]", _opl_class_body("Space"))
     assert re.search(r"grant_direct: Identity\[\]", _opl_class_body("Unit"))
     assert re.search(r"deny_direct: Identity\[\]", _opl_class_body("Unit"))
     assert re.search(r"deny_direct: Identity\[\]", _opl_class_body("Workspace"))
@@ -216,13 +214,12 @@ def test_opl_inheritance_flows_downward_through_containment():
     assert "traverse" not in _opl_class_body("Workspace")
 
 
-def test_opl_membership_confers_no_management_permit():
-    """`member` participates only in Room speak/view — the roster fact
-    and delegated authority stay distinct."""
-    assert _opl_class_body("Room").count(
-        "related.member.includes(ctx.subject)") == 2
-    assert "member.includes" not in _opl_class_body("Unit")
-    assert "member.includes" not in _opl_class_body("Workspace")
+def test_opl_has_no_legacy_role_relations():
+    """The old role relations (`member`, `admin`, `restricted`) are gone from every namespace."""
+    for scope in ("Workspace", "Unit", "Space", "Room"):
+        body = _opl_class_body(scope)
+        for retired in ("member.includes", "admin.includes", "restricted.includes"):
+            assert retired not in body, f"{scope}: {retired}"
 
 
 def test_keto_dev_config_pins_the_v26_keys():
@@ -259,11 +256,9 @@ def test_kratos_dev_config_binds_the_committed_schema():
 
 
 def test_domain_permit_vocabulary_matches_the_opl_model():
-    """`nora.domain.access_contract`'s `Action` set and `nora.domain.management`'s
-    tree permits match the OPL source — the typed contract and the permission
-    model cannot drift apart."""
+    """`nora.domain.access_contract`'s `Action` set matches the OPL source —
+    the typed contract and the permission model cannot drift apart."""
     from nora.domain.access_contract import Action
-    from nora.domain.management import ACCESS_PERMITS, MANAGEMENT_PERMITS
 
     declared = (
         _permits_of("Room")
@@ -277,4 +272,4 @@ def test_domain_permit_vocabulary_matches_the_opl_model():
         _permits_of("Room") | _permits_of("Space") | _permits_of("Workspace")
     )
     tree_declared = {p for p in tree_declared if not p.startswith("blocked_")}
-    assert tree_declared == ACCESS_PERMITS | MANAGEMENT_PERMITS
+    assert tree_declared == {a.value for a in Action if a is not Action.DIRECT}

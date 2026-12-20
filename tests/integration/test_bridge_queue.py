@@ -21,6 +21,7 @@ from redis.backoff import NoBackoff
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.bridge_queue import DbSpeakingLocks, StreamReader, WorkRunner, stream_name
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -40,13 +41,14 @@ from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_
 from nora.platform.bridge.queue import CONSUMER_GROUP, StreamProducer, ensure_group
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.testing import ScriptedTurn
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 
 pytestmark = pytest.mark.integration
 
@@ -631,15 +633,18 @@ CMD_ROOM = Scope(ScopeKind.ROOM, room_scope_id(PLATFORM, CONV))
 async def _managed_room() -> tuple[RoomManagement, FakeBindingStore]:
     """Real `RoomManagement` over the managed fakes; the sender is the room's operator."""
     bindings = FakeBindingStore()
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={room_scope_id(PLATFORM, CONV): ("unit-a", False)},
         units={"unit-a": "ws-main"},
         workspaces={"ws-main"},
     )
     registry = FakeIdentityRegistry()
-    management = RoomManagement(ManagedServices(
-        bindings, backend, topology, registry, FakeLinkRequests()))
+    services = ManagedServices(
+        bindings, statements, grants, topology, registry, FakeLinkRequests()
+    )
+    management = RoomManagement(services)
     await bindings.register(
         person=ManagedPerson(
             person_id="person_op", lifecycle=PersonLifecycle.ACTIVE),
@@ -651,8 +656,16 @@ async def _managed_room() -> tuple[RoomManagement, FakeBindingStore]:
         ))
     registry.identities["person_op"] = {
         "id": "kratos-op", "state": "active", "traits": {}}
-    await backend.put_relation(
-        scope=CMD_ROOM, relation="grant_manage_members", person_id="person_op")
+    addr = await topology.address_of(CMD_ROOM)
+    assert addr is not None
+    await statements.change(
+        add=(
+            Statement(Identity("person_op"), Action.MANAGE_MEMBERS, addr, Effect.ALLOW, authored()),
+            Statement(Identity("person_op"), Action.MANAGE_GRANTS, addr, Effect.ALLOW, authored()),
+        ),
+        operation_id="seed-op",
+    )
+    await services.authority.publish()
     return management, bindings
 
 
@@ -713,7 +726,7 @@ async def test_a_bare_room_command_is_bridged_as_command_work_and_replies(
     assert row["state"] == "done"
     assert row["result"]["disposition"] == "message_send"
     assert [text for _, text in harness.sink.sent] == [
-        "registered — they're a member of this room now"]
+        "registered — they don't have access to this room yet"]
     # The explicit occasion is model-free, and the effect really applied.
     assert harness.agents_constructed == 0
     assert any(m.state is MembershipState.MEMBER

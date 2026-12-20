@@ -295,13 +295,13 @@ def _without_handoff_note(tool_use: dict[str, Any]) -> dict[str, Any]:
 
 
 async def record_pass_tool(
-    tool_use: dict[str, Any], status: str, result: object, *, native: bool = False,
+    tool_use: dict[str, Any], status: str, result: object,
 ) -> None:
     active = _active_pass.get()
     if active is None or active.envelope is None:
         return
     active.vetoed = status == "cancelled"
-    active.running_tools.pop(tool_use.get("toolUseId", ""), None)
+    _, native = active.running_tools.pop(tool_use.get("toolUseId", ""), (None, False))
     ordinal = active.ordinals["tool_call"]
     active.ordinals["tool_call"] += 1
     try:
@@ -317,8 +317,8 @@ async def record_pass_tool(
 async def record_interrupted_pass_tools() -> None:
     active = _active_pass.get()
     if active is not None:
-        for tool_use, native in tuple(active.running_tools.values()):
-            await record_pass_tool(tool_use, "cancelled", None, native=native)
+        for tool_use, _ in tuple(active.running_tools.values()):
+            await record_pass_tool(tool_use, "cancelled", None)
 
 
 async def record_pass_expression(raw: object) -> None:

@@ -28,7 +28,6 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.infra.sql.social_item_writes import held_place
-from nora.memory.adapters.query_engine_rows import deed_revoked
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import IdentityAuthor, RowFacts, SourceReference
@@ -87,7 +86,9 @@ class SqlAdmissionRows:
         deed = GRAPH_DEED.c
         revoked_deed = sa.exists(sa.select(deed.graph_id).where(
             deed.unit == unit, deed.graph_id == REGISTRY.c.id,
-            deed_revoked(unit, deed.started_by, deed.intention_id, sa.func.to_jsonb(deed["items"])),
+            sa.func.nora_deed_revoked(
+                unit, deed.started_by, deed.intention_id, sa.func.to_jsonb(deed["items"]),
+            ),
         ))
         registry = dict(
             (

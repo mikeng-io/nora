@@ -203,76 +203,9 @@ def handoff_note_revoked(
 ) -> sa.ColumnElement[bool]:
     """A handoff note stops being readable when what started its pass is forgotten."""
     started = content.op("->>")(sa.literal_column("'started_by'"))
-    reg = REGISTRY.alias("handoff_reg").c
-    msg = MESSAGES.alias("handoff_msg").c
-    edge_tbl = EDGE.alias("handoff_edge")
-    edge = edge_tbl.c
-    dep_reg_tbl = REGISTRY.alias("handoff_dep_reg")
-    dep_reg = dep_reg_tbl.c
-    started_gone = sa.and_(
-        started.is_not(None),
-        sa.or_(
-            sa.func.nora_graph_revoked(unit, started),
-            sa.exists(sa.select(1).where(
-                reg.unit == unit, reg.id == started, reg.state == "tombstoned",
-            )),
-            sa.exists(sa.select(1).where(
-                msg.unit == unit, msg.graph_id == started,
-                ~sa.and_(msg.hidden_at.is_(None), ~sa.func.nora_graph_revoked(
-                    msg.unit, msg.graph_id, "messages", sa.cast(msg.id, sa.Text),
-                )),
-            )),
-        ),
-    )
-    intention_gone = sa.and_(
-        authority_intention.is_not(None),
-        sa.or_(
-            sa.func.nora_graph_revoked(unit, authority_intention),
-            sa.exists(sa.select(1).where(
-                reg.unit == unit, reg.id == authority_intention, reg.state == "tombstoned",
-            )),
-            sa.exists(sa.select(1).select_from(
-                edge_tbl.outerjoin(
-                    dep_reg_tbl,
-                    (dep_reg.unit == edge.unit) & (dep_reg.id == edge.dst_id),
-                ),
-            ).where(
-                edge.unit == unit, edge.src_id == authority_intention,
-                edge.type.in_(("rests_on", "cites")), edge.state == "live",
-                sa.or_(
-                    sa.func.nora_graph_revoked(edge.unit, edge.dst_id),
-                    dep_reg.state == "tombstoned",
-                ),
-            )),
-        ),
-    )
     return sa.and_(
         output_kind == "handoff_note",
-        sa.or_(started_gone, intention_gone),
-    )
-
-
-def deed_revoked(
-    unit: Any, started: Any, intention: Any, items: Any,
-) -> sa.ColumnElement[bool]:
-    """A deed is withheld when what started it, or a row it was folded from, is forgotten.
-
-    Retention alone never withholds it: an expired message leaves a tombstone, and what Nora
-    did stays on record."""
-    edge = EDGE.alias("deed_rests_on").c
-    item = sa.func.jsonb_array_elements_text(items).table_valued("id").render_derived(
-        name="deed_item",
-    )
-    return sa.or_(
-        sa.func.nora_graph_revoked(unit, started),
-        sa.func.nora_graph_revoked(unit, intention),
-        sa.exists(sa.select(1).where(
-            edge.unit == unit, edge.src_id == intention, edge.type.in_(("rests_on", "cites")),
-            edge.state == "live", sa.func.nora_graph_revoked(edge.unit, edge.dst_id),
-        )),
-        sa.exists(sa.select(1).select_from(item).where(
-            sa.func.nora_graph_revoked(unit, item.c.id),
-        )),
+        sa.func.nora_handoff_note_revoked(unit, started, authority_intention),
     )
 
 
@@ -288,7 +221,7 @@ def _row_revoked(
     if source == "nora_pass_output" and output_kind is not None and content is not None:
         revoked |= handoff_note_revoked(unit, output_kind, content, authority_intention)
     if source == "graph_deed" and deed is not None:
-        revoked |= deed_revoked(unit, *deed)
+        revoked |= sa.func.nora_deed_revoked(unit, *deed)
     if source == "media_item":
         revoked |= sa.func.nora_media_revoked(unit, digest)
     if source == "media_item" or (source in _TOUCHES and replay is not True):

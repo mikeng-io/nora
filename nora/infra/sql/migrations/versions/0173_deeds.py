@@ -4,8 +4,8 @@ from pathlib import Path
 
 from alembic import op
 
-revision = "0172_deeds"
-down_revision = "0171_digital_activity"
+revision = "0173_deeds"
+down_revision = "0172_access_statement"
 branch_labels = None
 depends_on = None
 
@@ -54,6 +54,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     if op.get_bind().exec_driver_sql("SELECT EXISTS (SELECT FROM graph_deed)").scalar_one():
         raise RuntimeError("Restore the pre-deeds backup to preserve registered deeds")
+    op.execute("DROP FUNCTION nora_handoff_note_revoked(text, text, text)")
+    op.execute("DROP FUNCTION nora_deed_revoked(text, text, text, jsonb)")
     op.drop_table("graph_deed")
     _search(upgrade=False)
     op.get_bind().exec_driver_sql(

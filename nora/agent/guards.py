@@ -21,7 +21,7 @@ from strands.hooks import (
     HookRegistry,
 )
 
-from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.agent.catalog.entries import NATIVE_TOOLS, is_own_tool
 from nora.agent.catalog.entries.conversation import MESSAGE_MODE_BUDGETS
 from nora.agent.toolkit.clock import utc_now
 from nora.domain.blocks import graph_result_status
@@ -592,10 +592,6 @@ def _unwrap_tool_status(result: Any, name: str = "") -> str | None:
     return payload.get("status") if isinstance(payload, dict) else None
 
 
-#: Names Nora's own code chose. `graph_propose` is a wake's, declared outside the catalog.
-_OWN_TOOLS = frozenset(NATIVE_TOOLS) | {"graph_propose"}
-
-
 class ToolCallLog(HookProvider):
     """Cache successful recallable tools and retain every in-pass call."""
 
@@ -613,7 +609,7 @@ class ToolCallLog(HookProvider):
         self._clock = clock
 
     def _before_pass_tool(self, event: BeforeToolCallEvent) -> None:
-        begin_pass_tool(dict(event.tool_use), native=event.tool_use["name"] in _OWN_TOOLS)
+        begin_pass_tool(dict(event.tool_use), native=is_own_tool(event.tool_use["name"]))
 
     async def _record_pass_tool(self, event: AfterToolCallEvent) -> None:
         try:
@@ -622,10 +618,7 @@ class ToolCallLog(HookProvider):
                 "cancelled" if getattr(event, "cancel_message", None) is not None else
                 _unwrap_tool_status(result, event.tool_use["name"]) or result["status"]
             )
-            await record_pass_tool(
-                dict(event.tool_use), status, result.get("content", ()),
-                native=event.tool_use["name"] in _OWN_TOOLS,
-            )
+            await record_pass_tool(dict(event.tool_use), status, result.get("content", ()))
         except Exception:
             log.exception("Pass tool evidence write failed")
 

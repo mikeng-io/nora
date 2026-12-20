@@ -807,7 +807,7 @@ def test_a_test_that_imports_another_test_module_is_selected_with_it(tmp_path):
 
 def test_the_real_importer_of_a_test_module_is_selected():
     selected = select(["tests/unit/test_managed_admission.py"])
-    assert "tests/contract/test_authority_backend_contract.py" in selected
+    assert "tests/integration/test_managed_admission_ory.py" in selected
 
 
 def test_a_helper_passes_through_an_import_of_a_test_module(tmp_path):

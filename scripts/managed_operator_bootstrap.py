@@ -17,17 +17,22 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+from nora.domain.access_contract import (
+    MANAGEMENT_ACTIONS,
+    Action,
+    Identity,
+    Question,
+)
 from nora.domain.managed import (
-    CheckResult,
     OperationJournalState,
     Outcome,
     OutcomeStatus,
+    Verdict,
     complete,
     denied,
     unavailable,
 )
 from nora.domain.management import (
-    MANAGEMENT_PERMITS,
     Actor,
     ActorKind,
     Delegation,
@@ -47,8 +52,8 @@ _REASONS = frozenset({
     "complete", "replayed", "invalid-arguments", "unknown-person",
     "unknown-scope", "operation-conflict", "journal-conflict",
     "invalid-journal-effect", "identity-publication-pending",
-    "store-failure", "read-back-mismatch", "remote-unavailable",
-    "target-failure", "interrupted",
+    "store-failure", "read-back-mismatch", "readback-mismatch", "remote-unavailable",
+    "target-failure", "interrupted", "invalid-statement",
 })
 
 
@@ -84,7 +89,7 @@ def _delegation(scope: Scope, delegatee: str) -> Operation:
         # of the person receiving management authority.
         actor=Actor(ActorKind.INSTALLATION, person_id="installation:local"),
         target=Target(TargetKind.SCOPE, scope=scope),
-        payload=Delegation(delegatee=delegatee, permits=MANAGEMENT_PERMITS),
+        payload=Delegation(subject=Identity(delegatee), actions=MANAGEMENT_ACTIONS),
         observed_revisions={"authority": "unversioned"},
     )
     return replace(operation, operation_id="bootstrap:" + _effect_digest(_op_snapshot(operation)))
@@ -129,12 +134,27 @@ async def _delegate(
     person = await services.bindings.person(delegatee)
     if person is None or person.person_id != delegatee:
         return denied("unknown-person")
-    if not await services.topology.scope_exists(scope):
+    address = await services.topology.address_of(scope)
+    if address is None:
         return denied("unknown-scope")
     if command == "plan":
         if await services.bindings.identity_held(delegatee):
             return unavailable("identity-publication-pending")
-        if isinstance(await services.backend.relations_on(scope=scope), CheckResult):
+        registry = await services.topology.registry()
+        probe = (
+            await services.grants.ask(
+                (
+                    Question(
+                        sender=Identity(delegatee),
+                        suspended=False,
+                        action=Action.DELEGATE,
+                        resource=address,
+                    ),
+                ),
+                registry,
+            )
+        )[0]
+        if probe.verdict is Verdict.UNAVAILABLE:
             return unavailable("remote-unavailable")
         if record is None:
             return complete("delegate-management")

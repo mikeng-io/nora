@@ -122,6 +122,7 @@ SEARCHABLE_SOURCES = MappingProxyType({
 })
 
 NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
+    "access_statement": "operational",
     "activity_head": "operational",
     "activity_admission": "operational",
     "analytics_watermark": "operational",

@@ -23,7 +23,6 @@ from nora.domain.management import Scope
 from nora.infra.sql.schema_managed import (
     MANAGED_ACCOUNT,
     MANAGED_ALIAS,
-    MANAGED_AUTHORITY_BLOCK,
     MANAGED_IDENTITY_HOLD,
     MANAGED_MEMBERSHIP,
     MANAGED_MEMBERSHIP_SUPPORT,
@@ -222,22 +221,6 @@ async def consolidate_people(
         revision=MANAGED_ACCOUNT.c.revision + 1,
     ))
     await _merge_membership_rows(conn, survivor, former)
-    await conn.execute(
-        pg_insert(MANAGED_AUTHORITY_BLOCK)
-        .from_select(
-            ["person_id", "scope_kind", "scope_id", "reason", "operation_id"],
-            sa.select(
-                sa.literal(survivor), MANAGED_AUTHORITY_BLOCK.c.scope_kind,
-                MANAGED_AUTHORITY_BLOCK.c.scope_id,
-                MANAGED_AUTHORITY_BLOCK.c.reason,
-                MANAGED_AUTHORITY_BLOCK.c.operation_id,
-            ).where(MANAGED_AUTHORITY_BLOCK.c.person_id == former),
-        )
-        .on_conflict_do_nothing()
-    )
-    await conn.execute(sa.delete(MANAGED_AUTHORITY_BLOCK).where(
-        MANAGED_AUTHORITY_BLOCK.c.person_id == former,
-    ))
     # Holds are FK-CASCADE on person: another operation's hold on the
     # former must survive the retirement, re-expressed on the survivor.
     await conn.execute(

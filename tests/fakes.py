@@ -192,13 +192,20 @@ class FakeAdmissionProbe:
     behind, exactly like the SQL rollback. `fail_hold`/`fail_finish`
     inject those pre-commit failures."""
 
-    def __init__(self, store: FakeBindingStore) -> None:
+    def __init__(
+        self, store: FakeBindingStore, statements: Any = None
+    ) -> None:
         self._store = store
+        self._statements = statements
         self.fail_hold = False
         self.fail_finish = False
 
     async def facts(self) -> AdmissionFacts:
+        from nora.domain.access_contract import statement_row
+
         store = self._store
+        held_statements = frozenset(map(
+            statement_row, self._statements.statements if self._statements is not None else ()))
         return AdmissionFacts(
             persons=frozenset(
                 (p.person_id, p.lifecycle.value, p.kratos_identity_id is not None)
@@ -226,9 +233,10 @@ class FakeAdmissionProbe:
                 for r in store.operations.values()
             ),
             holds=frozenset(store.identity_holds),
-            blocks=len(store.blocks),
+            blocks=len(self._statements.blocks) if self._statements is not None else 0,
             link_rows=0,
             scoped_names=len(store.scoped_names),
+            statements=held_statements,
         )
 
     async def publish_held_person(
@@ -301,7 +309,8 @@ class FakeAdmissionKratos:
         )
 
     async def create(
-        self, *, external_id: str, traits: dict[str, Any], owner: dict[str, Any]
+        self, *, external_id: str, traits: dict[str, Any], owner: dict[str, Any],
+        active: bool = True,
     ) -> tuple[Outcome, AdmissionIdentity | None]:
         if self.down:
             return unavailable("down"), None
@@ -309,7 +318,7 @@ class FakeAdmissionKratos:
             return denied("external-id-conflict"), None
         self.identities[external_id] = {
             "id": f"kratos-admission-{len(self.identities) + 1}",
-            "state": "active",
+            "state": "active" if active else "inactive",
             "traits": dict(traits),
             "metadata_admin": copy.deepcopy(owner),
         }

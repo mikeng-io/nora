@@ -1,0 +1,101 @@
+"""PostgreSQL `StatementRecord`: access statements and the blocks of unpublished narrowings."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from nora.domain.access_contract import (
+    ANYONE,
+    Action,
+    Effect,
+    Identity,
+    ResourceAddress,
+    ResourceKind,
+    Statement,
+    Subject,
+    authored,
+    derived_from,
+    statement_row,
+)
+from nora.domain.managed import Outcome, complete, denied
+from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_AUTHORITY_BLOCK
+
+_COLUMNS = ("subject_id", "resource_kind", "resource_key", "action", "effect", "source")
+
+
+def _values(statement: Statement) -> dict[str, str | None]:
+    """The row's columns; the null subject is *anyone*."""
+    subject, *rest = statement_row(statement)
+    return dict(zip(_COLUMNS, (subject or None, *rest), strict=True))
+
+
+def _subject(subject_id: str | None) -> Subject:
+    return ANYONE if subject_id is None else Identity(subject_id)
+
+
+class SqlStatementRecord:
+    """PostgreSQL `StatementRecord`; `FakeStatementRecord` is its contract-bound test double."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def all_statements(self) -> tuple[Statement, ...]:
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(sa.select(*(ACCESS_STATEMENT.c[c] for c in _COLUMNS)))).all()
+        held = (
+            Statement(
+                subject=_subject(r.subject_id),
+                action=Action(r.action),
+                resource=ResourceAddress(ResourceKind(r.resource_kind), r.resource_key),
+                effect=Effect(r.effect),
+                source=authored() if r.source == "authored" else derived_from(r.source),
+            )
+            for r in rows
+        )
+        return tuple(sorted(held, key=statement_row))
+
+    async def change(
+        self,
+        *,
+        add: Iterable[Statement] = (),
+        release: Iterable[Statement] = (),
+        narrow: Iterable[Subject] = (),
+        operation_id: str,
+    ) -> Outcome:
+        try:
+            async with self._engine.begin() as conn:
+                for statement in release:
+                    await conn.execute(sa.delete(ACCESS_STATEMENT).where(*(
+                        ACCESS_STATEMENT.c[column].is_not_distinct_from(value)
+                        for column, value in _values(statement).items()
+                    )))
+                for statement in add:
+                    await conn.execute(
+                        pg_insert(ACCESS_STATEMENT)
+                        .values(**_values(statement), operation_id=operation_id)
+                        .on_conflict_do_nothing(constraint="uq_access_statement"))
+                for subject in narrow:
+                    await conn.execute(
+                        pg_insert(MANAGED_AUTHORITY_BLOCK)
+                        .values(
+                            subject_id=subject.id if isinstance(subject, Identity) else None,
+                            operation_id=operation_id)
+                        .on_conflict_do_nothing(constraint="uq_managed_authority_block_subject"))
+        except IntegrityError:
+            return denied("invalid-statement")
+        return complete()
+
+    async def blocked_subjects(self) -> frozenset[Subject]:
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(sa.select(MANAGED_AUTHORITY_BLOCK.c.subject_id))).all()
+        return frozenset(_subject(r.subject_id) for r in rows)
+
+    async def clear_blocks(self) -> Outcome:
+        async with self._engine.begin() as conn:
+            await conn.execute(sa.delete(MANAGED_AUTHORITY_BLOCK))
+        return complete()

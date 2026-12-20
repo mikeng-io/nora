@@ -139,9 +139,11 @@ def _semantic(
     rooms = sorted(
         {cid for convo in policy.rooms() if convo.platform == platform for cid in convo.ids}
     )
-    dm_senders = sorted(
-        {i for pid in policy.dm_persons for i in persons.platform_ids(platform, pid)}
-    )
+    dm_senders = sorted({
+        i for pid in persons.by_person
+        if policy.may_direct(pid, suspended=persons.is_suspended(pid))
+        for i in persons.platform_ids(platform, pid)
+    })
     # Use the shared grant predicate so receipt and engagement checks agree with room admission.
     room_receipt_senders: dict[str, Any] = {}
     for convo in policy.rooms():

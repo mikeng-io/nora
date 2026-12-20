@@ -12,6 +12,7 @@ from typing import cast
 from uuid import uuid4
 
 from nora.access import IdentityAccess
+from nora.domain.access_contract import Action, Identity, Question
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -28,12 +29,12 @@ from nora.domain.managed import (
     Outcome,
     OutcomeStatus,
     PersonLifecycle,
+    Verdict,
     complete,
     denied,
     unavailable,
 )
 from nora.domain.managed_ports import (
-    AuthorityBackend,
     BindingStore,
     IdentityRegistry,
     LinkRequestStore,
@@ -49,7 +50,7 @@ from nora.domain.presence_circles import CircleObservations
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.managed_ops import (
-    Effect,
+    StepEffect,
     _fail,
     _finish,
     _journal_after_failure,
@@ -66,6 +67,8 @@ from nora.people.app.managed_profile import (
     ScopedProfileService,
 )
 from nora.people.app.presence_identity import ManagedPresenceAccounts
+from nora.people.domain.grant_store import GrantStore
+from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.managed")
 
@@ -78,7 +81,8 @@ class ManagedServices:
     def __init__(
         self,
         bindings: BindingStore,
-        backend: AuthorityBackend,
+        statements: StatementRecord,
+        grants: GrantStore,
         topology: TopologySource,
         registry: IdentityRegistry,
         links: LinkRequestStore,
@@ -88,16 +92,18 @@ class ManagedServices:
         circle_observations: CircleObservations | None = None,
     ) -> None:
         self.bindings = bindings
-        self.backend = backend
+        self.statements = statements
+        self.grants = grants
         self.topology = topology
         self.registry = registry
         self.links = links
         self.freshness = freshness or ObservationFreshness()
         self.registration = RegistrationService(bindings, registry)
         self.authority = AuthorityService(
-            bindings, backend, topology, self.freshness)
+            bindings, statements, grants, topology, self.freshness
+        )
         self.publication = LinkPublicationService(
-            bindings, backend, topology, registry, links,
+            bindings, statements, self.authority, registry, links,
         )
         self.profile = ProfileService(bindings, registry, self.publication)
         self.scoped_profile = ScopedProfileService(bindings, self.authority)
@@ -107,6 +113,15 @@ class ManagedServices:
             registry=registry, presence_accounts=ManagedPresenceAccounts(
                 bindings, registry, circle_observations),
         )
+
+    async def grants_reachable(self) -> bool:
+        """Whether the grant store can answer: one real question, whatever the verdict."""
+        registry = await self.topology.registry()
+        question = Question(
+            Identity("boot-probe"), False, Action.MANAGE_MEMBERS, min(
+                registry.workspaces(), key=lambda workspace: workspace.key))
+        answer, = await self.grants.ask((question,), registry)
+        return answer.verdict is not Verdict.UNAVAILABLE
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
         """Resume each journal owner independently; an outage leaves its holds intact."""
@@ -128,7 +143,6 @@ class ManagedServices:
 
     async def aclose(self) -> None:
         await self.bindings.aclose()
-        await self.backend.aclose()
         await self.registry.aclose()
         await self.links.aclose()
 
@@ -364,7 +378,7 @@ class RegistrationService:
         *,
         person: ManagedPerson,
         membership: ManagedMembership | None,
-        binding: Effect,
+        binding: StepEffect,
     ) -> Outcome:
         record = await _record(self._bindings, op, steps)
         if isinstance(record, Outcome):
@@ -377,7 +391,7 @@ class RegistrationService:
         record: OperationRecord,
         *,
         person: ManagedPerson,
-        binding: Effect,
+        binding: StepEffect,
         membership: ManagedMembership | None,
     ) -> Outcome:
         outcome = await self._run_binding(record, "binding", binding)
@@ -410,7 +424,7 @@ class RegistrationService:
         return complete(person.person_id)
 
     async def _run_binding(
-        self, record: OperationRecord, step: str, effect: Effect
+        self, record: OperationRecord, step: str, effect: StepEffect
     ) -> Outcome:
         """Run one journaled store effect, skipping it when the journal marks it done."""
         if not _pending(record, step):

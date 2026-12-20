@@ -118,7 +118,7 @@ MANAGED_MEMBERSHIP = sa.Table(
         ["person_id"], ["managed_person.person_id"],
         name="managed_membership_person_fkey", ondelete="RESTRICT"),
     sa.CheckConstraint(
-        "scope_kind IN ('workspace','unit','room')",
+        "scope_kind IN ('workspace','unit','space','room')",
         name="ck_managed_membership_scope_kind"),
     sa.CheckConstraint(
         "state IN ('member','left')",
@@ -179,20 +179,72 @@ IDX_MANAGED_OPERATION_STATE = sa.Index(
     "idx_managed_operation_state", MANAGED_OPERATION.c.state,
 )
 
-MANAGED_AUTHORITY_BLOCK = sa.Table(
-    "managed_authority_block", METADATA,
-    # A failed revocation blocks the affected (person, scope) authority
-    # locally until reconciliation confirms it — persisted across restarts
-    # and consulted FIRST on check, so a stale grant can never serve.
-    sa.Column("person_id", sa.Text, nullable=False),
-    sa.Column("scope_kind", sa.Text, nullable=False),
-    sa.Column("scope_id", sa.Text, nullable=False),
-    sa.Column("reason", sa.Text, nullable=False),
+ACCESS_STATEMENT = sa.Table(
+    "access_statement", METADATA,
+    # One row per statement and source. `subject_id` is NULL for *anyone*.
+    sa.Column("subject_id", sa.Text, nullable=True),
+    sa.Column("action", sa.Text, nullable=False),
+    sa.Column("resource_kind", sa.Text, nullable=False),
+    sa.Column("resource_key", sa.Text, nullable=False),
+    sa.Column("effect", sa.Text, nullable=False),
+    sa.Column("source", sa.Text, nullable=False),
     sa.Column("operation_id", sa.Text, nullable=False),
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.func.now()),
-    sa.PrimaryKeyConstraint("person_id", "scope_kind", "scope_id",
-                            name="pk_managed_authority_block"),
+    sa.UniqueConstraint(
+        "subject_id", "action", "resource_kind", "resource_key", "effect", "source",
+        name="uq_access_statement",
+        postgresql_nulls_not_distinct=True,
+    ),
+    sa.CheckConstraint(
+        "action IN ('speak','view','direct','manage_members','manage_grants','delegate')",
+        name="ck_access_statement_action"),
+    sa.CheckConstraint(
+        "resource_kind IN ('workspace','unit','space','group_room')",
+        name="ck_access_statement_resource_kind"),
+    sa.CheckConstraint(
+        "effect IN ('allow','deny')",
+        name="ck_access_statement_effect"),
+    sa.CheckConstraint(
+        "subject_id IS NOT NULL OR (effect = 'allow' AND action IN ('speak','view'))",
+        name="ck_access_statement_anyone"),
+    sa.CheckConstraint(
+        "action <> 'direct' OR (effect = 'allow' AND resource_kind = 'unit') "
+        "OR (effect = 'deny' AND resource_kind IN ('unit','workspace'))",
+        name="ck_access_statement_direct_resource"),
+    sa.CheckConstraint(
+        "subject_id IS NULL OR (length(btrim(subject_id)) > 0 AND subject_id = btrim(subject_id))",
+        name="ck_access_statement_subject_id"),
+    sa.CheckConstraint(
+        "length(btrim(resource_key)) > 0 AND resource_key = btrim(resource_key)",
+        name="ck_access_statement_resource_key"),
+    sa.CheckConstraint(
+        "length(btrim(source)) > 0",
+        name="ck_access_statement_source"),
+    sa.CheckConstraint(
+        "length(btrim(operation_id)) > 0",
+        name="ck_access_statement_operation_id"),
+)
+
+MANAGED_AUTHORITY_BLOCK = sa.Table(
+    "managed_authority_block", METADATA,
+    # A narrowing change blocks the whole subject (`subject_id` NULL for *anyone*)
+    # in the same transaction until a publish completes and clears it.
+    sa.Column("subject_id", sa.Text, nullable=True),
+    sa.Column("operation_id", sa.Text, nullable=False),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False,
+              server_default=sa.func.now()),
+    sa.UniqueConstraint(
+        "subject_id",
+        name="uq_managed_authority_block_subject",
+        postgresql_nulls_not_distinct=True,
+    ),
+    sa.CheckConstraint(
+        "subject_id IS NULL OR (length(btrim(subject_id)) > 0 AND subject_id = btrim(subject_id))",
+        name="ck_managed_authority_block_subject_id"),
+    sa.CheckConstraint(
+        "length(btrim(operation_id)) > 0",
+        name="ck_managed_authority_block_operation_id"),
 )
 
 # Pending bilateral consent is separate from published account ownership.
@@ -256,7 +308,7 @@ MANAGED_OBSERVATION = sa.Table(
     sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.func.now()),
     sa.CheckConstraint(
-        "scope_kind IN ('workspace','unit','room')",
+        "scope_kind IN ('workspace','unit','space','room')",
         name="ck_managed_observation_scope_kind"),
 )
 
@@ -281,7 +333,7 @@ MANAGED_SCOPED_NAME = sa.Table(
         ["operation_id"], ["managed_operation.operation_id"],
         name="managed_scoped_name_operation_fkey", ondelete="RESTRICT"),
     sa.CheckConstraint(
-        "scope_kind IN ('workspace','unit','room')",
+        "scope_kind IN ('workspace','unit','space','room')",
         name="ck_managed_scoped_name_scope_kind"),
 )
 

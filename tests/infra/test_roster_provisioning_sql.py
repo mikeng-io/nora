@@ -31,10 +31,12 @@ from nora.domain.management import (
 from nora.infra.sql.account_links import SqlLinkRequests
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people import RosterProvisioning
 from nora.people.app.managed import ManagedServices
 from nora.people.app.managed_authority import AuthorityService
-from nora.testing.managed import FakeAuthorityBackend, FakeIdentityRegistry, FakeTopologySource
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import FakeIdentityRegistry, FakeTopologySource
 
 UNIT = Scope(ScopeKind.UNIT, "generated-unit")
 ACTOR = Actor(ActorKind.SERVICE, service_id="generated-bridge", sources={"discord"})
@@ -53,8 +55,8 @@ async def engine(database):
     await engine.dispose()
 
 
-def services(engine, registry, backend):
-    graph = ManagedServices(SqlBindingStore(engine), backend,
+def services(engine, registry, grants):
+    graph = ManagedServices(SqlBindingStore(engine), SqlStatementRecord(engine), grants,
         FakeTopologySource(units={UNIT.id: "generated-workspace"},
                            workspaces={"generated-workspace"}),
         registry, SqlLinkRequests(engine))
@@ -66,8 +68,8 @@ def services(engine, registry, backend):
 async def test_fresh_engine_resumes_bulk_registration_without_duplicate_or_registration_grants(
     engine, database, classification,
 ):
-    registry, backend = FakeIdentityRegistry(), FakeAuthorityBackend()
-    graph, application = services(engine, registry, backend)
+    registry, grants = FakeIdentityRegistry(), FakeGrantStore()
+    graph, application = services(engine, registry, grants)
     account = Identifier("discord", "user_id", "generated-account")
     request = {"operation_id": "generated-snapshot", "actor": ACTOR, "scope": UNIT,
                "collection": "generated-guild",
@@ -81,7 +83,7 @@ async def test_fresh_engine_resumes_bulk_registration_without_duplicate_or_regis
     assert not await graph.bindings.members_of(UNIT)
     restarted = create_sql_engine(database)
     try:
-        fresh_graph, fresh = services(restarted, registry, backend)
+        fresh_graph, fresh = services(restarted, registry, grants)
         registry.down = False
         assert (await fresh.apply(**request)).status is OutcomeStatus.COMPLETE
         after = await fresh_graph.bindings.record_for(account=account)
@@ -131,7 +133,7 @@ async def test_the_observation_mark_orders_across_a_fresh_engine(engine, databas
     service graph read the same mark, so an older complete roster cannot
     depart after a process restart — and concurrent submissions serialize
     to exactly one accepted instant."""
-    graph, _ = services(engine, FakeIdentityRegistry(), FakeAuthorityBackend())
+    graph, _ = services(engine, FakeIdentityRegistry(), FakeGrantStore())
     person_id = await _seed_member(graph)
     now = int(time.time() * 1000)
     assert (await graph.authority.apply(
@@ -139,7 +141,7 @@ async def test_the_observation_mark_orders_across_a_fresh_engine(engine, databas
     restarted = create_sql_engine(database)
     try:
         fresh, _ = services(restarted, FakeIdentityRegistry(),
-                            FakeAuthorityBackend())
+                            FakeGrantStore())
         older = await fresh.authority.apply(
             _sync("generated-older", now - 1_000))
         assert older.status is OutcomeStatus.UNAVAILABLE
@@ -177,11 +179,11 @@ async def test_independent_stores_arbitrate_observations_with_the_postgres_lock(
             await release.wait()
             return result
 
-    graph, _ = services(engine, FakeIdentityRegistry(), FakeAuthorityBackend())
+    graph, _ = services(engine, FakeIdentityRegistry(), FakeGrantStore())
     person_id = await _seed_member(graph)
-    newer = AuthorityService(PausedMark(engine), graph.backend, graph.topology)
+    newer = AuthorityService(PausedMark(engine), graph.statements, graph.grants, graph.topology)
     other_engine = create_sql_engine(database)
-    older, _ = services(other_engine, FakeIdentityRegistry(), graph.backend)
+    older, _ = services(other_engine, FakeIdentityRegistry(), graph.grants)
     waiter_pids = []
 
     def before_execute(connection, cursor, statement, parameters, context, executemany):
@@ -231,11 +233,11 @@ async def test_independent_stores_arbitrate_observations_with_the_postgres_lock(
 
 
 async def test_concurrent_roster_and_sender_observations_keep_one_sql_binding(engine, database):
-    registry, backend = FakeIdentityRegistry(), FakeAuthorityBackend()
-    graph, provisioning = services(engine, registry, backend)
+    registry, grants = FakeIdentityRegistry(), FakeGrantStore()
+    graph, provisioning = services(engine, registry, grants)
     other_engine = create_sql_engine(database)
     try:
-        other, _ = services(other_engine, registry, backend)
+        other, _ = services(other_engine, registry, grants)
         sender = Operation("generated-concurrent-sender", "observe_account", ACTOR,
             Target(TargetKind.ACCOUNT, account=MEMBER),
             AccountObservation(frozenset({MEMBER})), {"ownership": "0"})

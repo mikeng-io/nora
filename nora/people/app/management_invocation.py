@@ -3,6 +3,7 @@
 import logging
 from dataclasses import dataclass
 
+from nora.domain.access_contract import Identity
 from nora.domain.authentication import (
     AccountAuthentication,
     AuthenticationResult,
@@ -18,8 +19,10 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore, IdentityRegistry
 from nora.domain.management import (
+    AccessChange,
     AccountRegistration,
     ActorKind,
+    Delegation,
     Operation,
     ProfileEdit,
 )
@@ -31,7 +34,7 @@ from nora.people.app.managed_profile import ScopedProfileService
 
 log = logging.getLogger("nora.people.management_invocation")
 SCOPED_HUMAN_OPERATIONS = frozenset({
-    "register_account", "set_membership", "grant_access", "revoke_access",
+    "register_account", "grant_access", "revoke_access",
     "delegate", "revoke_delegation", "update_profile",
 })
 
@@ -122,6 +125,13 @@ class HumanManagement:
         self, operation: Operation, target: ResolvedTarget
     ) -> Outcome | None:
         """`None` while every resolved reference still names the operation's canonical person."""
+        expected = operation.target.person_id
+        if (
+            expected is None
+            and isinstance(operation.payload, (AccessChange, Delegation))
+            and isinstance(operation.payload.subject, Identity)
+        ):
+            expected = operation.payload.subject.id
         for platform, value in sorted(target.refs):
             bound = await self._bindings.resolve(platform, value)
             canonical = (
@@ -129,6 +139,6 @@ class HumanManagement:
                 if bound is not None
                 else None
             )
-            if canonical != operation.target.person_id:
+            if canonical != expected:
                 return denied("target-binding-changed")
         return None

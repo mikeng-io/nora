@@ -502,6 +502,9 @@ def test_every_source_without_a_room_has_a_known_answer() -> None:
         )
         proposal = replace(NEW_CLAIM, citations=(source.id,))
         result = _one(proposal, extra=(source,), context=replace(PASS, room=None))
+        if table == "graph_deed":  # it grounds only a claim about Nora's own acts
+            assert result == Refusal("echo", "citations", source.id)
+            continue
         assert isinstance(result, Admitted), (table, result)
         entries = (unresolved(None),) if table in _ROOMLESS_ITEMS | _ROOMLESS_AGGREGATES else ()
         assert result.row.lineage.section(ROW) == entries, table

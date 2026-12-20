@@ -58,6 +58,13 @@ def check_file_room(
     return _check_question(policy, resource, person_id, permit, suspended=suspended)
 
 
+def check_file_direct(policy: Policy, person_id: str, *, suspended: bool) -> bool:
+    primary = policy.registry.primary_unit()
+    return primary is not None and _check_question(
+        policy, primary, person_id, Action.DIRECT.value, suspended=suspended,
+    ).allowed
+
+
 def _check_question(
     policy: Policy, resource: ResourceAddress, person_id: str | None, permit: str, *,
     suspended: bool,

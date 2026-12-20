@@ -93,7 +93,9 @@ _REASONS = frozenset({
     "foreign-target-state", "foreign-target-state:person",
     "foreign-target-state:account", "foreign-target-state:identifier",
     "foreign-target-state:alias", "foreign-target-state:membership",
-    "foreign-target-state:membership-support", "foreign-target-state:hold",
+    "foreign-target-state:membership-support", "foreign-target-state:statement",
+    "foreign-target-state:hold",
+    "readback-mismatch", "invalid-statement",
 })
 
 _PREFIX_REASONS = {
@@ -206,7 +208,8 @@ async def _target_services(
             try:
                 yield FileAdmission(
                     bindings=services.bindings,
-                    backend=services.backend,
+                    statements=services.statements,
+                    grants=services.grants,
                     kratos=KratosAdmission(KratosClient(
                         session=session,
                         admin_url=args.kratos_admin_url,

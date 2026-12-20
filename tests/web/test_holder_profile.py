@@ -22,13 +22,14 @@ from nora.domain.managed import (
     PersonLifecycle,
 )
 from nora.people.app.managed import ManagedServices
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.holder_profile import register_profile_routes
 from nora.web.management_auth import AuthenticationVerifier
 from tests.unit.test_management_authentication import ISSUER, claims, signed
@@ -64,7 +65,7 @@ async def surface(aiohttp_client):
     store = FakeBindingStore()
     registry = FakeIdentityRegistry()
     services = ManagedServices(
-        store, FakeAuthorityBackend(), FakeTopologySource(), registry,
+        store, FakeStatementRecord(), FakeGrantStore(), FakeTopologySource(), registry,
         FakeLinkRequests())
     for person, account_id, ident in (
             (PERSON, "generated-binding-a", ACCT),

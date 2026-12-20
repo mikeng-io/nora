@@ -92,6 +92,11 @@ def _describe_inputs(name: str, schema: dict) -> None:
         definitions["Recurrence"]["description"] = "How often the delivery repeats."
 
 
+def _pass_context() -> PassContext | None:
+    authority = active_act_authority()
+    return authority.pass_context if authority is not None else None
+
+
 class WakeToolSurface:
     def __init__(
         self, admission: AdmissionService, graph: GraphReadTools,
@@ -121,8 +126,7 @@ class WakeToolSurface:
         room = (None if reading.whole_unit
                 else self._room_for(reading.platform, reading.conversation_id))
         def read_now() -> datetime:
-            authority = active_act_authority()
-            context = authority.pass_context if authority is not None else None
+            context = _pass_context()
             if context is not None and context.ceiling is not None:
                 return context.ceiling
             return max(now, self._clock())
@@ -209,8 +213,7 @@ class WakeToolSurface:
             Args:
                 operations: Grade proposals with evidence rows shown in this pass.
             """
-            authority = active_act_authority()
-            context = authority.pass_context if authority is not None else None
+            context = _pass_context()
             shown = pass_shown()
             if stage is None or context is None or shown is None:
                 _record(self._metrics, "graph_propose", "unavailable")
