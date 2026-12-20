@@ -31,7 +31,7 @@ thread is the anchor and what its edges reach, within the read's bounds.
 | **what it rests on** | the rows it rests on, draws on or cites: what was said, seen or counted, each with who and when |
 | **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for |
 | **what comes next** | the child intentions that serve it, and when the next delivery is due |
-| **what happened** | closed children, with how they ended and what closed them, and the [deeds](../cognition/observation.md#deeds) of the passes that worked on it |
+| **what happened** | closed children, with how they ended and what closed them, and the [deeds](../cognition/observation.md#deeds) of the passes that worked on it, never their handoff notes |
 
 - A thread keeps its address when its anchor is revised; it follows the revision
   chain. When an anchor ends, its thread is settled and stays readable.

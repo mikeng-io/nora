@@ -169,14 +169,15 @@ ends, so the next pass already has it.
   intention it served, the room and people concerned, what it made, and every
   item it folds. A reader opens a link for detail; a deed copies no query,
   argument, result, document text or private look.
-- **One pass and room, one deed.** A pass that only answered leaves none,
-  because the exchange holds it. One that failed, was cut off or stayed silent
+- **One pass and room, one deed.** A pass that only answered, with no handoff
+  note, leaves none, because the exchange holds it. One that failed, was cut off or stayed silent
   when a reply was owed always leaves one, and never reads as chosen silence. A reflection pass leaves one only when it
   worked outside the graph; its claims and intentions already carry the pass.
   Code never merges deeds: three attempts are three deeds, and telling them as
   one story is the reflection loop's.
 - **It follows its work.** A job that outlives the pass reads as started, and
-  its outcome refolds the deed.
+  its outcome refolds the deed into a new revision. Only the new outcome is then
+  owed an answer.
 - **It never claims more than was recorded.** An act whose outcome is uncertain
   reads as uncertain. A pass that lost the record of a call leaves a deed
   marked incomplete, never one that looks whole.
@@ -184,7 +185,8 @@ ends, so the next pass already has it.
   and no claim about a person, a place or the world; those cite the message,
   page or event itself.
 - **Scope is its room's.** It inherits every limit of the items it folds, and a
-  direct room's deed stays in that room.
+  direct room's deed stays in that room. A reflection pass that worked for the
+  whole unit has no room, and neither has its deed: only reflection reads it.
 
 ## Stimuli
 

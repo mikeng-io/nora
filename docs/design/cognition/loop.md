@@ -61,8 +61,7 @@ poller. Every other stage runs inside a pass.
 | observe | **receive** | code | accepts an input: a platform event, a watch result, a tool outcome, Nora's own act, a clock edge |
 | | **resolve** | code | binds accounts to persons, rooms to units, and references with a stable source key (a game's or track's id on its platform) to their entity |
 | | **record** | code | writes the item |
-| | **compute** | code | recomputes affected aggregates and baselines; matches the item against open intentions' conditions and writes closed-by |
-| | **fold** | code | when a pass ends, folds its items into its [deed](observation.md#deeds) |
+| | **compute** | code | recomputes affected aggregates and baselines, an ended pass's [deed](observation.md#deeds) among them; matches the item against open intentions' conditions and writes closed-by |
 | | **stimulate** | code | makes the change a durable stimulus, urgent or not by its structure ([observation](observation.md#stimuli)); after an engagement pass that left a deed, one stimulus carrying it |
 | orient | **prefetch** | code | walks the graph from the pass's anchors and pushes that neighbourhood |
 | | **discover** | model | reads further through its read tools |
@@ -197,21 +196,24 @@ through the graph, and each kind of write has one writer:
   Code folds that pass into a deed, and stimulate emits one stimulus to the
   unit carrying the deed and, through it, the items it cites.
 - **Nora says what code cannot see.** A choice she made and did not mention, or
-  a matter she means to return to, exists nowhere but in her. The `message_send`
-  that ends a called pass carries an optional handoff note; a silent proactive
-  pass leaves it in the revision of its own intention. It is kept with the deed,
-  shown to the next pass in that room and to the reflection loop, and delivered
-  to nobody. A pass cut off before its send leaves none, and its deed says so.
+  a matter she means to return to, exists nowhere but in her. The call that ends
+  a pass carries an optional handoff note: a `message_send`, or a silent
+  proactive pass's commit that moves, closes or drops its intention. The note is
+  an item of the pass, so the pass always has a deed. It is shown to the next
+  pass in that room and to the reflection loop, and delivered to nobody. A pass
+  cut off before that call leaves none, and its deed says so.
 - **A handoff note is short-lived and carries its limits.** It is evidence of
   what she decided and of nothing else, so text she read cannot become an
   instruction by passing through it. It is marked with the strictest limit of
-  what the pass was shown, stays out of search, and goes when the message it
-  answered is forgotten. Once answered, what reflection wrote stands in its place.
-- **Nothing is dropped in silence.** A wake answers every deed it claims that
-  holds a note, a failure or unfinished work: it names the row it wrote or
-  revised, or lets the matter go with a reason. Code closes only what was
-  answered; the rest waits for the next wake, and what is never answered goes to
-  the operator.
+  what the pass was shown, stays out of search and of every member's view, and
+  goes when the message or request that started the pass is forgotten. Once
+  answered, what reflection wrote stands in its place.
+- **Nothing is dropped in silence.** A wake owes an **answer** to every deed it
+  claims that holds a note, a failure or unfinished work: the row it wrote or
+  revised for it, or a recorded dismissal with its reason. An answer names the
+  deed's revision and stands once admitted, so a retry never asks for it again.
+  Code checks that an answer exists, never that it is right. Deeds left
+  unanswered wait for the next wake ([execution](execution.md#settlement-and-failure)).
 - **Carrying is not urgency.** The leftovers stimulus is ordinary: like any
   stimulus it rides the next eligible wake ([execution](execution.md#waking)).
   A called pass's leftovers stay ordinary: the message that called Nora is
@@ -239,19 +241,18 @@ The pass commits only what its reply promises, and promises only what
 admission confirmed, so the reply never claims what was not written. On a
 refusal it repairs the commit or withholds the promise; a commit whose state is
 uncertain is read back before anything retries it ([surface](surface.md#admission)).
-Nothing after the pass gives it a second chance. The reflection loop never
-repeats what the pass committed.
-The pass settles on its reply outcome, and nothing it left waits on another
-model call inside the room's slot ([execution](execution.md#settlement-and-failure)).
+The reflection loop never repeats what the pass committed. The pass settles on
+its reply outcome, and nothing it left waits on another model call inside the
+room's slot ([execution](execution.md#settlement-and-failure)).
 
 A second, tools-less model reviewing each pass before the slot is released
 was rejected: it re-judged intentions the reflection loop also re-judges, two
 writers for one judgement, and saw neither the unit's other rooms nor its
 tools. Asking Nora to report what she did was rejected too: she may forget or
 misreport, and code already holds the proof. So code writes what was done and
-she writes only what no item shows. The leftovers stimulus brings the reflection loop to the pass at its
-next eligible wake, under its ordinary brakes, and promptly when a pass nobody
-called ended on what it could not hold.
+she writes only what no item shows. The leftovers stimulus brings the reflection
+loop to the pass at its next eligible wake, under its ordinary brakes, and
+promptly when a pass nobody called ended on what it could not hold.
 
 Code admits a call deterministically, a proactive pass when its intention is
 due, and a wake through the wake evaluator. Failed admission opens no pass.
@@ -268,16 +269,19 @@ pass that takes it up leaves the next deed, linked to it.
 - **Every step has a cause outside itself**: a time that came, something a
   person said or did, a job that finished. A deed of the reflection loop starts
   nothing; reflection meets its earlier work as open intentions and their deeds.
-- **Moving any date needs news.** A revision that moves a trigger, review time
-  or deadline cites evidence newer than the revision it replaces.
+- **Moving a date without news is counted and bounded.** News is an item from a
+  person, a source or a finished job, recorded after the revision being
+  replaced; her own attempts, failures and deeds are not news. News resets the
+  count. At the bound the intention ends, or asks the person it is owed to.
 - **A due intention is never left unresolved.** A proactive pass that ends
   without fulfilling, moving or dropping it says so in its deed, which a wake
   must answer.
 - **An ended parent takes its children with it** to reconsideration: each is
-  due to be kept for its own reason or dropped, and none is delivered before.
+  due to be kept for its own reason or dropped, and none is delivered before. A
+  child whose trigger is the parent's own outcome, such as a job's report, goes
+  ahead instead, whatever that outcome was.
 
-A reflection loop woken by its own output was rejected: with no new input it
-re-reads its own conclusions, and nothing bounds it but its budget.
+A reflection loop woken by its own output was rejected: it re-reads its own conclusions.
 
 ## Open loops
 

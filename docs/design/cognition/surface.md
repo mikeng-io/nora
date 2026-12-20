@@ -54,8 +54,8 @@ the engagement loop, and reflection reaches them by committing an intention.
 - The graph tools are loaded from the start; the rest are listed in the
   catalogue and loaded when she wants them.
 - A direct room's reflection holds the same looks, within what that room may
-  read: its own documents and the unit's, the public web, and nothing its
-  subject would notice. An outside query from it carries only the minimum public
+  read: its own documents, the unit's while its person may read them, the public
+  web, and no lookup reported to its subject. An outside query from it carries only the minimum public
   question ([boundaries](boundaries.md#egress)). It holds no workspace, because
   the unit's computer is shared.
 
@@ -87,7 +87,7 @@ beside it.
 
 | class | touches | called | proactive | wake |
 |---|---|---|---|---|
-| **look** | nothing; a look its subject would notice is refused unless a person asked | yes | yes | yes |
+| **look** | nothing; a lookup its platform reports to its subject is declared so by its adapter and refused unless a person asked | yes | yes | yes |
 | **workspace** | her own computer, browser and files | yes | yes | yes |
 | **shared work** | what a room keeps: creating, revising, archiving, restoring and removing [documents](../documents/lifecycle.md) | yes | yes | no |
 | **noticed** | people, at once: a message, reaction, image, exported file, music, a social action | yes | as each tool's permits allow unasked; music never | no |
@@ -98,9 +98,9 @@ beside it.
 - A class says what a pass may hold. A tool's own permits still apply inside
   it, so holding a tool never grants what its area refuses.
 - A review pass holds only looks at its graded rows and its grades.
-- A replayed pass holds only looks that can answer as of the replayed instant.
-  Every other tool is absent by its class, so a new tool is never replayed by
-  omission.
+- A replayed pass holds the graph, whose writes land on the copy, and the looks
+  that can answer as of the replayed instant. Every other tool is absent by its
+  class, so a new tool is never replayed by omission.
 
 ## Surface per pass
 

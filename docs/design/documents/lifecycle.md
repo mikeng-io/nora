@@ -21,8 +21,16 @@ from current policy: the creator and the people any shared room of the unit
 names may read it. A wildcard room names nobody. Policy revocation takes effect
 without a process restart.
 
+**Publishing is what shares it.** What people say in a room stays in that room
+([boundaries](../cognition/boundaries.md#scope)); a document is written for the
+unit, so it holds only what may show to all of it. Evidence with a tighter
+limit, from a direct room, a location or a source marked so, is left out of the
+text, its revisions, its summary and its reasons for a change, or the document
+is kept to the room it was made in. The person asking may keep it to that room
+too, and Nora says who will be able to read it.
+
 A document made in a [direct room](../identity/direct-messages.md) stays sealed
-there. From a direct room Nora reads the unit's documents too, but changes only
+there. From a direct room Nora reads the unit's documents its person may read, but changes only
 that room's own: a change asked for in private would put private words before
 the unit.
 
