@@ -235,7 +235,7 @@ intention carries a deadline, and one nobody answers leaks like any other.
 say yes; then an independent judge confirms the answer before the verdict counts.
 
 **A person may stop what is owed to them.** Whatever its drop-when says, an
-achieve intention owed to one person also drops on that person's explicit
+intention owed to one person, achieve or maintain, also drops on that person's explicit
 [stop](../web/threads.md#what-a-person-can-do), an item of theirs that names it.
 Nothing about it is read for meaning, so observe's compute writes the ending.
 

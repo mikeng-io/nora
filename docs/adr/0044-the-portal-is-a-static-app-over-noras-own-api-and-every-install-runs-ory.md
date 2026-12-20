@@ -18,10 +18,11 @@ The portal was made when Nora held transcripts and a few kinds of note. She now 
 intentions, situations and claims with their sources, and only engagement speaks. Most of the old
 pages show things that no longer exist, and none shows what she holds open.
 
-The old portal is a Next.js server. It decides who is signed in, then calls an internal Nora API
-that has no caller authentication and believes the person it is told. Everything in it is behind
-sign-in, so server rendering serves no visitor, and that trust is the largest single thing a fault
-in it can reach.
+The old portal is a Next.js server that decides who is signed in, then calls an internal Nora API
+on that person's behalf. With files, that API believes the person it is told. With Ory, the server
+signs each request and Nora verifies it, so identity is settled twice and the signing key sits in
+the process that faces the internet. Everything in the portal is behind sign-in, so server
+rendering serves no visitor.
 
 Identity has two backends, files or Ory, each with its own sign-in, management and evaluator, and
 a contract suite that holds the two to the same answers. The operator ruled on 2026-12-20 that the
@@ -63,8 +64,8 @@ required for every installation.
 
 ## Rejected
 
-- **Keep Next.js and replace the pages.** It keeps the second place that decides identity and the
-  internal API that believes it, for rendering nobody needs.
+- **Keep Next.js and replace the pages.** It keeps a second place that settles identity, and a key
+  that can speak for anyone, for rendering nobody needs.
 - **A server between browser and Nora, on Cloudflare Workers.** It would hold a credential for
   Nora and repeat each access decision, away from the stores that answer it.
 - **Let Nora compose whole pages.** Each visit would wait on a model and cost a call, and a page

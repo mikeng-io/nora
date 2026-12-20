@@ -42,7 +42,7 @@ what a person does in it is that person's own recorded act. Its look is
 |---|---|
 | **Threads**, the home | what is going on for you and the people you share rooms with, and what Nora will do about it ([threads](threads.md)) |
 | **Circle** | the people, rooms and places you share: who is around and where, as the [location](../location/README.md) rules allow; a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
-| **You** | what Nora believes about you, with its sources; your accounts, your choices about social reading, your signed-in devices |
+| **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading, your signed-in devices |
 | **Manage** | for those allowed a management action, the people, rooms and access within their reach, and whether Nora's parts are healthy |
 
 The [conversation](chat.md) with Nora is not a place. It opens over any of them
@@ -80,7 +80,10 @@ connection that was already open.
 
 The device keeps the app itself and what the person has typed but not sent. It
 keeps nothing Nora holds: offline, the portal says so rather than showing an old
-copy as if it were current. A message written offline waits and is sent once.
+copy as if it were current. A message written offline waits and is sent once, and
+only by its author: what someone typed is held under their identity, and is neither
+shown nor sent while anyone else is signed in. Signing out discards it, after
+saying so.
 
 ## Invariants
 

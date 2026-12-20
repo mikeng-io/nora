@@ -83,9 +83,11 @@ chose it.
   follows: a pick on an open intention is an
   [urgent](../cognition/observation.md#stimuli) stimulus, and a due intention
   fires as any does.
-- An answer given in chat, *let's do Harbour*, remains an answer. It closes the
-  intention as [a named item](../cognition/graph.md#intentions) does, and the offer
-  closes with it.
+- An answer given in chat, *let's do Harbour*, counts as that person's and nobody
+  else's. The pass that reads it proposes the item as their choice of one option;
+  code admits it only if they wrote it in the matter's room after the offer was
+  made, and folds it into the same head as a pick. So one person's answer never
+  settles what several were asked.
 
 ## Drafts
 

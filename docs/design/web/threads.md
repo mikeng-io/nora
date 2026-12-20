@@ -42,6 +42,12 @@ thread is the anchor and what its edges reach, within the read's bounds.
 
 ## Who sees a thread
 
+**Disclosure comes first.** Everything about a thread is computed from the rows and
+edges its viewer may see, and from nothing else: which row is the anchor, what
+hangs from it, counts, whose answer is awaited, the order, and whether something
+changed. Two people may therefore see one matter under different anchors, and a
+private plan never removes or moves a shared one.
+
 A row is shown to a person when one room they may view could be shown it by
 itself, under [that room's rules](../cognition/boundaries.md#scope), or when it
 comes from their own direct room. This is the
@@ -61,12 +67,13 @@ comes from their own direct room. This is the
 | act | who may | effect |
 |---|---|---|
 | **pick** | whoever the offer is put to | answers it ([cards](cards.md#offers)) |
-| **stop** | the person the intention is owed to | ends it: the delivery is withdrawn when the act is recorded, and the intention ends dropped with that act as its witness |
+| **stop** | the one person the intention is owed to | ends it: its deliveries are withdrawn and its watches end when the act is recorded, and the intention ends dropped with that act as its witness |
 | **ask to change** | anyone allowed to speak in the matter's room | a message to Nora about this thread; she revises the intention, citing it |
 | **dispute**, **forget** | as [claims](../cognition/claims.md#disputes-deletion-and-decay) rules | the claim is hidden or marked at once |
 
 Stopping needs no judgement, so code does it: a person need not wait for a model
-to be left alone. Anything that needs meaning, such as *a bit later* or *only if
+to be left alone. What is owed to several people is not one person's to end; they
+ask to change it. Anything that needs meaning, such as *a bit later* or *only if
 Theo comes*, is said to Nora. The portal shows it as asked, never as done, until
 she has revised the intention.
 

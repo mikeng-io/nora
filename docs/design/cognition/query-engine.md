@@ -40,7 +40,7 @@ chooses or widens its authority.
 |---|---|---|
 | **audience** | what one room may see | engagement passes and their read tools |
 | **unit** | every room of one unit, except what is sealed in a direct room | the reflection loop: the wake, the review and their read tools |
-| **subject** | what is held about one person, for that person | the portal and the service API |
+| **subject** | what is held about one person, for that person, less what another person's direct room contributed | the portal and the service API |
 | **member** | for one signed-in person, each row that a room they may view could be shown by itself, and what comes from their own direct room; never what another person's direct room contributed, and never another person's facts, traits or guesses | the portal |
 | **mechanical** | across the rooms of one unit | verify, condition matching, admission, delivery arbitration, waking and the clock |
 | **operator** | what the operator may inspect | operator tooling and evals |

@@ -129,10 +129,11 @@ statements in force and the registry's containment.
 - **One conformance set fixes the meaning.** Unresolved senders, *anyone*, denies,
   direct rooms and unregistered addresses, each with its expected verdict, run against
   the evaluator. A model that answers differently fails the build.
-- **The first administrator is made out of band**, by the operator at the host, as
-  ordinary statements: speak, view and the management actions on every workspace, and
-  `direct` on the primary unit. Everyone after that is admitted through the
-  [management boundary](#one-management-boundary).
+- **The first administrator is made out of band**, by the operator at the host:
+  ordinary statements for the management actions, at the one workspace or unit the
+  operator names. They carry no speak, view or `direct`; those are separate
+  statements, given through the [management boundary](#one-management-boundary) like
+  everyone else's.
 - An installation that held people and grants in files is converted once into
   identities, bindings and statements. The same questions are asked before and after,
   and a different answer stops the conversion. There is no compatibility layer.
