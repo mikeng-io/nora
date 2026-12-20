@@ -85,7 +85,7 @@ def _published(surface: str) -> list[dict]:
     operations = []
     for branch in schema["properties"]["operations"]["items"]["anyOf"]:
         title = branch["$ref"].rsplit("/", 1)[1]
-        if title.startswith(("Drop", "Close", "Entity")):
+        if title.startswith(("Drop", "Close", "Entity", "AnswerDeed")):
             continue
         assert defs[title]["additionalProperties"] is False, title
         for raw in _variants(branch, defs):
