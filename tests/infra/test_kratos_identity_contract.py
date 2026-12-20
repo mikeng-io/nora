@@ -355,6 +355,7 @@ async def stub_opener(aiohttp_server):
         "external_id": "person-expected",
         "whoami_external_id": "person-expected",
         "issue_status": 201,
+        "identity_present": True,
         "whoami_gate": None,
         "recovery_status": 200,
         "recovery_body": {
@@ -375,6 +376,13 @@ async def stub_opener(aiohttp_server):
                 "external_id": state["external_id"],
                 "state": "active",
                 "traits": {"display_name": "Expected"},
+            })
+        if request.method == "GET" and request.path == f"/admin/identities/{_OPENER_IDENTITY}":
+            if not state["identity_present"]:
+                return web.Response(status=404)
+            return web.json_response({
+                "id": _OPENER_IDENTITY, "external_id": state["external_id"],
+                "state": "active", "traits": {"display_name": "Expected"},
             })
         if request.method == "POST" and request.path == "/admin/recovery/code":
             return web.json_response(
@@ -449,12 +457,16 @@ async def test_only_a_refusal_of_the_person_is_denied_and_the_rest_is_unavailabl
     stub_opener,
 ) -> None:
     opener, state = stub_opener
-    # Refusing Nora's own call to issue a code is an outage, never a wrong code.
-    for status in (400, 401, 403):
+    # Refusing Nora's own call to issue a code is an outage, never a wrong code; so is a 404
+    # while the identity still reads back.
+    for status in (400, 401, 403, 404):
         state["issue_status"] = status
         out, none_s = await opener.open_session(external_id="person-expected")
         assert out.status is OutcomeStatus.UNAVAILABLE and none_s is None
-    state["issue_status"] = 201
+    state["identity_present"] = False
+    out, none_s = await opener.open_session(external_id="person-expected")
+    assert out.status is OutcomeStatus.DENIED and none_s is None
+    state["issue_status"], state["identity_present"] = 201, True
 
     # Only 401/403 refuse the person; any other answer is unavailable.
     for status in (401, 403):
