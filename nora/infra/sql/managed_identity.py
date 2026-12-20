@@ -20,7 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
     AccountState,
-    AuthorityBlock,
     ManagedAccount,
     ManagedError,
     ManagedMembership,
@@ -53,7 +52,6 @@ from nora.infra.sql.managed_registration import (
     bind_identifiers,
 )
 from nora.infra.sql.managed_rows import (
-    _block_from,
     _membership_from,
     _operation_from,
     _person_from,
@@ -61,7 +59,6 @@ from nora.infra.sql.managed_rows import (
 from nora.infra.sql.schema_managed import (
     MANAGED_ACCOUNT,
     MANAGED_ALIAS,
-    MANAGED_AUTHORITY_BLOCK,
     MANAGED_IDENTIFIER,
     MANAGED_IDENTITY_HOLD,
     MANAGED_MEMBERSHIP,
@@ -749,42 +746,3 @@ class SqlBindingStore:
 
     async def record_observation(self, observation: SourceObservation) -> Outcome:
         return await managed_observations.record_observation(self._engine, observation)
-
-    # ------------------------------------------------------------------
-    # revocation-first authority blocks
-    # ------------------------------------------------------------------
-
-    async def block_authority(self, block: AuthorityBlock) -> Outcome:
-        async with self._engine.begin() as conn:
-            await conn.execute(
-                pg_insert(MANAGED_AUTHORITY_BLOCK)
-                .values(
-                    person_id=block.person_id,
-                    scope_kind=block.scope.kind.value,
-                    scope_id=block.scope.id,
-                    reason=block.reason,
-                    operation_id=block.operation_id,
-                )
-                .on_conflict_do_nothing(
-                    index_elements=["person_id", "scope_kind", "scope_id"]
-                )
-            )
-            return complete()
-
-    async def authority_blocks(self) -> tuple[AuthorityBlock, ...]:
-        async with self._engine.connect() as conn:
-            rows = (
-                await conn.execute(sa.select(MANAGED_AUTHORITY_BLOCK))
-            ).fetchall()
-            return tuple(_block_from(r) for r in rows)
-
-    async def clear_block(self, *, person_id: str, scope: Scope) -> Outcome:
-        async with self._engine.begin() as conn:
-            result = await conn.execute(
-                sa.delete(MANAGED_AUTHORITY_BLOCK).where(
-                    MANAGED_AUTHORITY_BLOCK.c.person_id == person_id,
-                    MANAGED_AUTHORITY_BLOCK.c.scope_kind == scope.kind.value,
-                    MANAGED_AUTHORITY_BLOCK.c.scope_id == scope.id,
-                )
-            )
-            return complete() if result.rowcount else denied("no-block")

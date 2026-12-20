@@ -1,4 +1,5 @@
 from nora.people import wire as wire
+from nora.people.adapters.keto_grant_store import KetoGrantStore as KetoGrantStore
 from nora.people.adapters.operator_auth import (
     OPERATOR_TOKEN_ENV as OPERATOR_TOKEN_ENV,
 )
@@ -42,4 +43,6 @@ from nora.people.app.room_invocation import (
 )
 from nora.people.app.roster_provisioning import RosterProvisioning as RosterProvisioning
 from nora.people.domain.grant_store import GrantStore as GrantStore
+from nora.people.domain.grant_store import probe_grant_store as probe_grant_store
+from nora.people.domain.statement_record import StatementRecord as StatementRecord
 from nora.people.wire import managed_services as managed_services

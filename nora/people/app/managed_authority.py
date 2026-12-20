@@ -1,16 +1,31 @@
-"""Check revocation blocks before topology, live person state and grants. Missing live answers are
-unavailable. Journal effects first and block the affected person and scope on unconfirmed
-revocation so outages cannot leave stale grants usable."""
+"""Record access statements in Nora's store and publish statements in force to the grant store.
+Narrowing writes a subject-wide block in the same transaction as the record change; only a
+completed publish clears standing blocks. Missing live answers stay unavailable."""
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import replace
 from types import MappingProxyType
 
+from nora.domain.access_contract import (
+    ANYONE,
+    Action,
+    Effect,
+    Identity,
+    Question,
+    ResourceAddress,
+    Source,
+    Statement,
+    Subject,
+    authored,
+    derived_from,
+    refusal,
+)
 from nora.domain.managed import (
     AUTHORITY_BLOCKED,
-    AuthorityBlock,
+    AccessQuestion,
     CheckResult,
     ManagedError,
     MembershipState,
@@ -27,25 +42,23 @@ from nora.domain.managed import (
     check_unavailable,
     complete,
     denied,
-    relation_for,
     unavailable,
     unknown_scope,
 )
-from nora.domain.managed_ports import AuthorityBackend, BindingStore, TopologySource
+from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.management import (
     AccessChange,
-    AccessDirection,
     ActorKind,
     Delegation,
-    MembershipStanding,
     Operation,
     RosterSync,
     Scope,
 )
 from nora.people.app.managed_ops import (
-    Effect,
-    Effects,
+    StepEffect,
+    StepEffects,
     _effect_digest,
+    _fail,
     _finish,
     _op_snapshot,
     _pending,
@@ -57,76 +70,195 @@ from nora.people.app.managed_ops import (
     _revisions_fresh,
     _step_done,
 )
+from nora.people.domain.grant_store import GrantStore
+from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.managed")
 
-#: The management permit a scoped operation requires of an OPERATOR actor,
-#: revalidated live at commitment against the TARGET scope (a parent-scope
-#: delegation reaches the target through the OPL traversal itself).
-_REQUIRED_PERMIT: MappingProxyType[str, str] = MappingProxyType(
+#: The management action a scoped operation requires of an OPERATOR actor,
+#: revalidated live at commitment against the target scope.
+_REQUIRED_PERMIT: MappingProxyType[str, Action] = MappingProxyType(
     {
-        "set_membership": "manage_members",
-        "grant_access": "manage_grants",
-        "revoke_access": "manage_grants",
-        "delegate": "delegate",
-        "revoke_delegation": "delegate",
-        "register_account": "manage_members",
-        "update_profile": "manage_members",
+        "grant_access": Action.MANAGE_GRANTS,
+        "revoke_access": Action.MANAGE_GRANTS,
+        "delegate": Action.DELEGATE,
+        "revoke_delegation": Action.DELEGATE,
+        "register_account": Action.MANAGE_MEMBERS,
+        "update_profile": Action.MANAGE_MEMBERS,
     }
 )
 
 #: The kinds `AuthorityService` owns — reconcile routes on this.
 _AUTHORITY_KINDS = frozenset(
-    {"set_membership", "grant_access", "revoke_access",
-     "delegate", "revoke_delegation", "sync_membership"}
+    {"grant_access", "revoke_access", "delegate", "revoke_delegation", "sync_membership"}
 )
+
+
+def _as_action(permit: Action | str) -> Action:
+    if isinstance(permit, Action):
+        return permit
+    try:
+        return Action(permit)
+    except ValueError as exc:
+        raise ManagedError(f"{permit!r} is not a declared action") from exc
+
+
 class AuthorityService:
-    """Scoped membership, grants and delegation plus the authoritative
-    `check` (`authorization.md`)."""
+    """Scoped grants, delegation, roster statement sync, publishing and batched `check_many`."""
 
     def __init__(
         self,
         bindings: BindingStore,
-        backend: AuthorityBackend,
+        statements: StatementRecord,
+        grants: GrantStore,
         topology: TopologySource,
         freshness: ObservationFreshness | None = None,
     ) -> None:
         self._bindings = bindings
-        self._backend = backend
+        self._statements = statements
+        self._grants = grants
         self._topology = topology
         self._freshness = freshness or ObservationFreshness()
 
-    async def check(
-        self, *, scope: Scope, person_id: str, permit: str
-    ) -> CheckResult:
-        """Check blocks, topology, person and grants in order. Missing live answers are unavailable
-        with no snapshot or file fallback."""
+    async def publish(self) -> Outcome:
+        """Read the statement record and rebuild the grant store under `bindings.mutation()`."""
         try:
-            return await self._check(scope=scope, person_id=person_id, permit=permit)
+            async with self._bindings.mutation():
+                return await self._publish()
+        except ManagedError:
+            raise
+        except Exception:
+            log.exception("authority publish failed")
+            return unavailable("store-failure")
+
+    async def _publish(self) -> Outcome:
+        """Must run inside `bindings.mutation()` from reading the record through read-back."""
+        registry = await self._topology.registry()
+        held = await self._statements.all_statements()
+        publishable: list[Statement] = []
+        skipped = 0
+        for statement in held:
+            if refusal(statement, registry) is not None:
+                skipped += 1
+            else:
+                publishable.append(statement)
+        if skipped:
+            log.warning(
+                "authority publish skipped %d statement(s) refused by current registry",
+                skipped,
+            )
+        outcome = await self._grants.rebuild(registry, publishable)
+        if outcome.status is not OutcomeStatus.COMPLETE:
+            return outcome
+        cleared = await self._statements.clear_blocks()
+        if cleared.status is not OutcomeStatus.COMPLETE:
+            return cleared
+        return complete()
+
+    async def check(
+        self, *, scope: Scope, person_id: str | None, permit: Action | str
+    ) -> CheckResult:
+        """One question of `check_many`."""
+        action = _as_action(permit)
+        return (await self.check_many((AccessQuestion(scope, person_id, action),)))[0]
+
+    async def check_many(
+        self, questions: Sequence[AccessQuestion]
+    ) -> tuple[CheckResult, ...]:
+        """Check holds, blocks, known scopes and lifecycles once per person, then one
+        `GrantStore.ask`. Missing live answers stay unavailable."""
+        if not questions:
+            return ()
+        try:
+            return await self._check_many(questions)
+        except ManagedError:
+            raise
         except Exception:
             log.exception("authority check failed")
-            return check_unavailable("store-failure")
+            return tuple(check_unavailable("store-failure") for _ in questions)
 
-    async def _check(
-        self, *, scope: Scope, person_id: str, permit: str
-    ) -> CheckResult:
-        canonical = await self._bindings.canonical_person(person_id)
-        if await self._bindings.identity_held(canonical or person_id) is not False:
-            return check_unavailable("identity-publication-pending")
-        for block in await self._bindings.authority_blocks():
-            if block.person_id in {person_id, canonical} and block.scope == scope:
-                return check_unavailable(AUTHORITY_BLOCKED)
-        if not await self._topology.scope_exists(scope):
-            return unknown_scope("scope-not-in-topology")
-        if canonical is None:
-            return check_denied("unknown-person")
-        lifecycle = await self._bindings.person_lifecycle(canonical)
-        if lifecycle is None:
-            return check_denied("unknown-person")
-        if lifecycle is PersonLifecycle.SUSPENDED:
-            return check_denied("person-suspended")
-        return await self._backend.check(
-            scope=scope, person_id=canonical, permit=permit
+    async def _check_many(
+        self, questions: Sequence[AccessQuestion]
+    ) -> tuple[CheckResult, ...]:
+        blocked = await self._statements.blocked_subjects()
+        # Narrowing *anyone* blocks every question until a publish completes.
+        if ANYONE in blocked:
+            return tuple(check_unavailable(AUTHORITY_BLOCKED) for _ in questions)
+
+        # Resolve per-person holds, blocks and lifecycle once per distinct person id.
+        person_state: dict[str, tuple[str | None, CheckResult | None]] = {}
+        for person_id in dict.fromkeys(
+            q.person_id for q in questions if q.person_id is not None
+        ):
+            canonical = await self._bindings.canonical_person(person_id)
+            if await self._bindings.identity_held(canonical or person_id) is not False:
+                person_state[person_id] = (
+                    canonical,
+                    check_unavailable("identity-publication-pending"),
+                )
+                continue
+            if Identity(person_id) in blocked or (
+                canonical is not None and Identity(canonical) in blocked
+            ):
+                person_state[person_id] = (canonical, check_unavailable(AUTHORITY_BLOCKED))
+                continue
+            person_state[person_id] = (canonical, None)
+
+        # Resolve scopes once for questions not already stopped by hold/block.
+        scope_addrs: dict[Scope, ResourceAddress | None] = {}
+        for q in questions:
+            if q.person_id is not None and person_state[q.person_id][1] is not None:
+                continue
+            if q.scope not in scope_addrs:
+                scope_addrs[q.scope] = await self._topology.address_of(q.scope)
+
+        # Lifecycle check once per canonical person that reached a known scope.
+        lifecycles: dict[str, PersonLifecycle | None] = {}
+        results: list[CheckResult | None] = [None] * len(questions)
+        batch: list[Question] = []
+        batch_positions: list[int] = []
+
+        for idx, q in enumerate(questions):
+            if q.person_id is not None:
+                canonical, early = person_state[q.person_id]
+                if early is not None:
+                    results[idx] = early
+                    continue
+            else:
+                canonical = None
+            address = scope_addrs[q.scope]
+            if address is None:
+                results[idx] = unknown_scope("scope-not-in-topology")
+                continue
+            if q.person_id is not None:
+                if canonical is None:
+                    results[idx] = check_denied("unknown-person")
+                    continue
+                if canonical not in lifecycles:
+                    lifecycles[canonical] = await self._bindings.person_lifecycle(canonical)
+                lifecycle = lifecycles[canonical]
+                if lifecycle is None:
+                    results[idx] = check_denied("unknown-person")
+                    continue
+                if lifecycle is PersonLifecycle.SUSPENDED:
+                    results[idx] = check_denied("person-suspended")
+                    continue
+                sender: Identity | None = Identity(canonical)
+            else:
+                sender = None
+            batch_positions.append(idx)
+            batch.append(
+                Question(sender=sender, suspended=False, action=q.action, resource=address)
+            )
+
+        if batch:
+            registry = await self._topology.registry()
+            answers = await self._grants.ask(batch, registry)
+            for pos, answer in zip(batch_positions, answers, strict=True):
+                results[pos] = answer
+
+        return tuple(
+            r if r is not None else check_unavailable("missing-verdict") for r in results
         )
 
     async def apply(self, op: Operation) -> Outcome:
@@ -134,21 +266,23 @@ class AuthorityService:
             async with self._bindings.mutation():
                 return await self._apply(op)
         except OperationConflictError:
-            # Two first-commitments raced one operation_id and the journal
-            # recorded the other effect.
             return denied("operation-conflict")
         except ManagedError:
-            raise  # a violated invariant is a bug, not an outage
+            raise
         except Exception:
             log.exception("authority store failed")
             return unavailable("store-failure")
 
     async def _apply(self, op: Operation) -> Outcome:
-        refusal = await _publication_refusal(self._bindings,
-            people=(op.actor.person_id, op.target.person_id), payload=op.payload,
-            account=op.target.account, scope=op.target.scope)
-        if refusal is not None:
-            return refusal
+        refusal_out = await _publication_refusal(
+            self._bindings,
+            people=(op.actor.person_id, op.target.person_id),
+            payload=op.payload,
+            account=op.target.account,
+            scope=op.target.scope,
+        )
+        if refusal_out is not None:
+            return refusal_out
         stale = await _revisions_fresh(self._bindings, op)
         if stale is not None:
             return stale
@@ -156,7 +290,8 @@ class AuthorityService:
         if replay is not None:
             return replay
         scope = op.target.scope
-        if scope is None or not await self._topology.scope_exists(scope):
+        address = None if scope is None else await self._topology.address_of(scope)
+        if scope is None or address is None:
             return denied("unknown-scope")
         refuse = await self._actor_allowed(op, scope)
         if refuse is not None:
@@ -164,16 +299,35 @@ class AuthorityService:
         promotion = await self._self_promotion(op)
         if promotion is not None:
             return promotion
-        if op.kind == "set_membership":
-            lifecycle = await self._bindings.person_lifecycle(
-                op.target.person_id or ""
-            )
-            if lifecycle is not PersonLifecycle.ACTIVE:
-                return denied("target-person-inactive")
+        invalid = await self._validate_statements(op, address)
+        if invalid is not None:
+            return invalid
         observation = await self._admit_observation(op)
         if observation is not None:
             return observation
         return await self._run(op, None)
+
+    async def _validate_statements(
+        self, op: Operation, address: ResourceAddress
+    ) -> Outcome | None:
+        """`refusal()` decides whether every statement is well formed, before journaling."""
+        payload = op.payload
+        if not isinstance(payload, (AccessChange, Delegation)):
+            return None
+        registry = await self._topology.registry()
+        subject = await self._canonical_subject(payload.subject)
+        for action in sorted(payload.actions, key=lambda a: a.value):
+            statement = Statement(
+                subject=subject,
+                action=action,
+                resource=address,
+                effect=payload.effect,
+                source=authored(),
+            )
+            reason = refusal(statement, registry)
+            if reason is not None:
+                return denied(reason.value)
+        return None
 
     async def _admit_observation(self, op: Operation) -> Outcome | None:
         """Pre-journal admission: one freshness policy, one durable mark."""
@@ -182,24 +336,31 @@ class AuthorityService:
         payload = op.payload
         if not isinstance(payload, RosterSync) or op.target.scope is None:
             raise ManagedError("sync_membership names a scope and a RosterSync")
-        refusal = self._observation_refusal(payload)
-        if refusal is not None:
-            return refusal
+        refuse = self._observation_refusal(payload)
+        if refuse is not None:
+            return refuse
         service = str(op.actor.service_id or "")
         effect = _effect_digest(_op_snapshot(op))
         mark = await self._bindings.observation_for(
-            service=service, collection=payload.collection,
-            scope=op.target.scope)
+            service=service, collection=payload.collection, scope=op.target.scope
+        )
         if mark is not None:
             if mark.observed_ms > payload.observed_ms:
                 return unavailable("observation-superseded")
-            if (mark.observed_ms == payload.observed_ms
-                    and (mark.operation_id != op.operation_id or mark.effect != effect)):
+            if mark.observed_ms == payload.observed_ms and (
+                mark.operation_id != op.operation_id or mark.effect != effect
+            ):
                 return unavailable("observation-conflict")
-        recorded = await self._bindings.record_observation(SourceObservation(
-            service=service, collection=payload.collection,
-            scope=op.target.scope, observed_ms=payload.observed_ms,
-            operation_id=op.operation_id, effect=effect))
+        recorded = await self._bindings.record_observation(
+            SourceObservation(
+                service=service,
+                collection=payload.collection,
+                scope=op.target.scope,
+                observed_ms=payload.observed_ms,
+                operation_id=op.operation_id,
+                effect=effect,
+            )
+        )
         if recorded.status is not OutcomeStatus.COMPLETE:
             return recorded
         return None
@@ -207,25 +368,26 @@ class AuthorityService:
     def _observation_refusal(self, payload: RosterSync) -> Outcome | None:
         if not self._freshness.instant(payload.observed_ms):
             return unavailable(
-                "observation-future" if isinstance(payload.observed_ms, int)
-                and payload.observed_ms > 0 else "observation-undated")
-        if payload.complete and not self._freshness.departure(
-                payload.observed_ms):
+                "observation-future"
+                if isinstance(payload.observed_ms, int) and payload.observed_ms > 0
+                else "observation-undated"
+            )
+        if payload.complete and not self._freshness.departure(payload.observed_ms):
             return unavailable("observation-stale")
         return None
 
     async def _sync_superseded(self, effect: _ReplayOp) -> bool:
         """Whether a journaled roster's warrant died: newer evidence accepted, or never dated."""
-        if (effect.kind != "sync_membership"
-                or not isinstance(effect.payload, RosterSync)):
+        if effect.kind != "sync_membership" or not isinstance(effect.payload, RosterSync):
             return False
         if not effect.service or effect.payload.observed_ms <= 0:
             return True
         mark = await self._bindings.observation_for(
-            service=effect.service, collection=effect.payload.collection,
-            scope=effect.scope)
-        return (mark is not None
-                and mark.observed_ms > effect.payload.observed_ms)
+            service=effect.service,
+            collection=effect.payload.collection,
+            scope=effect.scope,
+        )
+        return mark is not None and mark.observed_ms > effect.payload.observed_ms
 
     async def apply_replay(self, record: OperationRecord) -> Outcome:
         """Resume pending steps on the existing journal. Authority was checked at commitment, so
@@ -241,43 +403,43 @@ class AuthorityService:
 
     async def _replay_current(self, record: OperationRecord) -> Outcome:
         current = await self._bindings.operation(record.operation_id)
-        if (current is None or current.kind != record.kind
-                or current.snapshot != record.snapshot):
+        if (
+            current is None
+            or current.kind != record.kind
+            or current.snapshot != record.snapshot
+        ):
             return denied("journal-conflict")
         effect = _rebuild(current)
         if effect is None:
             return denied("invalid-journal-effect")
         effect = await self._canonicalize_effect(effect)
-        refusal = await _publication_refusal(self._bindings,
-            people=(effect.person_id,), payload=effect.payload, scope=effect.scope)
-        if refusal is not None:
-            return refusal
+        refusal_out = await _publication_refusal(
+            self._bindings,
+            people=(effect.person_id,),
+            payload=effect.payload,
+            scope=effect.scope,
+        )
+        if refusal_out is not None:
+            return refusal_out
         if current.state is OperationJournalState.COMPLETE:
             return complete("replayed")
         if await self._sync_superseded(effect):
-            # Nothing applies: the journal closes as superseded and the
-            # op's own unconfirmed-departure blocks die with their warrant
-            # — the member it failed to remove never left.
-            for block in await self._bindings.authority_blocks():
-                if block.operation_id == current.operation_id:
-                    await self._bindings.clear_block(
-                        person_id=block.person_id, scope=block.scope
-                    )
-            await _finish(self._bindings, current, OperationJournalState.COMPLETE,
-                          "superseded", "newer-observation-accepted")
+            await _finish(
+                self._bindings,
+                current,
+                OperationJournalState.COMPLETE,
+                "superseded",
+                "newer-observation-accepted",
+            )
             return complete("superseded")
-        return await self._replay(current)
+        return await self._run(None, current)
 
     async def _canonicalize_effect(self, effect: _ReplayOp) -> _ReplayOp:
         """A journaled effect's subjects resolve through stable aliases."""
         payload = effect.payload
-        if isinstance(payload, AccessChange):
+        if isinstance(payload, (AccessChange, Delegation)):
             payload = replace(
-                payload, grantee=await self._canonical(payload.grantee)
-            )
-        elif isinstance(payload, Delegation):
-            payload = replace(
-                payload, delegatee=await self._canonical(payload.delegatee)
+                payload, subject=await self._canonical_subject(payload.subject)
             )
         person_id = effect.person_id
         if person_id is not None:
@@ -287,99 +449,73 @@ class AuthorityService:
     async def _canonical(self, person_id: str) -> str:
         return (await self._bindings.canonical_person(person_id)) or person_id
 
-    async def _replay(self, record: OperationRecord) -> Outcome:
-        outcome = await self._run(None, record)
-        if outcome.status is OutcomeStatus.COMPLETE:
-            # The operation's own blocks clear — whoever it blocked (the
-            # revoked grantee, every unconfirmed departure) is covered by
-            # the read-back the replay just passed.
-            for block in await self._bindings.authority_blocks():
-                if block.operation_id == record.operation_id:
-                    await self._bindings.clear_block(
-                        person_id=block.person_id, scope=block.scope
-                    )
-        return outcome
+    async def _canonical_subject(self, subject: Subject) -> Subject:
+        if subject is ANYONE:
+            return ANYONE
+        return Identity(await self._canonical(subject.id))
 
     async def _actor_allowed(self, op: Operation, scope: Scope) -> Outcome | None:
         """`None` when the actor's standing holds at commitment; an `Outcome` is the refusal."""
         actor = op.actor
         if actor.kind is ActorKind.INSTALLATION:
-            return None  # established out of band; the boundary proved it
+            return None
         if actor.kind is ActorKind.SERVICE:
-            return None  # approved sources were enforced at construction
+            return None
         if actor.person_id is None:
             return denied("actor-carries-no-person")
         lifecycle = await self._bindings.person_lifecycle(actor.person_id)
         if lifecycle is not PersonLifecycle.ACTIVE:
             return denied("actor-suspended")
         if actor.kind is ActorKind.OPERATOR:
-            permit = _REQUIRED_PERMIT[op.kind]
-            verdict = await self._backend.check(
-                scope=scope, person_id=actor.person_id, permit=permit
+            action = _REQUIRED_PERMIT[op.kind]
+            verdict = await self.check(
+                scope=scope, person_id=actor.person_id, permit=action
             )
             if verdict.verdict is Verdict.UNAVAILABLE:
-                # The actor's standing could not be read — that is an
-                # outage, not an authoritative refusal.
                 return unavailable("actor-check-unavailable")
             if not verdict.allowed:
                 return denied(
-                    f"actor-lacks-{permit}:{verdict.detail or verdict.verdict.value}"
+                    f"actor-lacks-{action.value}:{verdict.detail or verdict.verdict.value}"
                 )
         elif actor.kind is ActorKind.HOLDER:
-            account = await self._bindings.account_for(
-                actor.account.platform,
-                actor.account.kind,
-                actor.account.value,
-            ) if actor.account else None
+            account = (
+                await self._bindings.account_for(
+                    actor.account.platform,
+                    actor.account.kind,
+                    actor.account.value,
+                )
+                if actor.account
+                else None
+            )
             if account is None or account.person_id != actor.person_id:
                 return denied("holder-binding-absent")
         return None
 
     async def _self_promotion(self, op: Operation) -> Outcome | None:
         """Fold aliases before checking self-delegation. None means no refusal."""
-        if (op.kind != "delegate"
-                or op.actor.kind is not ActorKind.OPERATOR
-                or op.actor.person_id is None
-                or not isinstance(op.payload, Delegation)):
+        if (
+            op.kind != "delegate"
+            or op.actor.kind is not ActorKind.OPERATOR
+            or op.actor.person_id is None
+            or not isinstance(op.payload, Delegation)
+            or not isinstance(op.payload.subject, Identity)
+        ):
             return None
-        if (await self._canonical(op.payload.delegatee)
-                == await self._canonical(op.actor.person_id)):
+        if await self._canonical(op.payload.subject.id) == await self._canonical(
+            op.actor.person_id
+        ):
             return denied("operator-self-promotion")
         return None
-
-    async def _publish_containment(self, scope: Scope) -> Outcome:
-        """Publish the real topology parents — a caller's containment claim is never written."""
-        cursor = scope
-        while True:
-            parent = await self._topology.parent_of(cursor)
-            if parent is None:
-                return complete()
-            outcome = await self._backend.publish_containment(
-                scope=cursor, parent=parent
-            )
-            if outcome.status is not OutcomeStatus.COMPLETE:
-                return outcome
-            cursor = parent
-
-    async def _readback(
-        self, scope: Scope, want: set[tuple[str, str]], unwant: set[tuple[str, str]]
-    ) -> Outcome:
-        rows = await self._backend.relations_on(scope=scope)
-        if isinstance(rows, CheckResult):
-            return unavailable(rows.detail)
-        have = set(rows)
-        if not want <= have or unwant & have:
-            return unavailable("read-back-mismatch")
-        return complete()
 
     async def _run(
         self, op: Operation | None, replay: OperationRecord | None
     ) -> Outcome:
-        """Apply a journaled authority effect — first pass journals, replay rebuilds and resumes."""
+        """Apply a journaled authority effect — first pass journals, replay resumes."""
         if replay is not None:
             effect = _rebuild(replay)
             if effect is None:
                 return unavailable("journal-unreplayable")
+            effect = await self._canonicalize_effect(effect)
             record = replay
         else:
             if op is None or op.target.scope is None:
@@ -397,38 +533,22 @@ class AuthorityService:
                 sync_source=str(record.snapshot.get("sync_source", "sync")),
                 service=str(record.snapshot.get("service") or ""),
             )
-        scope = effect.scope
-        outcome = await self._run_step(
-            record, "containment", lambda: self._publish_containment(scope)
-        )
-        if outcome.status is OutcomeStatus.COMPLETE:
-            outcome = await self._effects(effect, record, scope)
-        if outcome.status is OutcomeStatus.COMPLETE:
-            want, unwant = await self._readback_terms(effect)
-            outcome = await self._run_step(
-                record, "readback", lambda: self._readback(scope, want, unwant)
-            )
+            effect = await self._canonicalize_effect(effect)
+
+        if effect.kind == "sync_membership":
+            outcome = await self._sync_effects(effect, record)
+        else:
+            outcome = await self._statement_effects(effect, record)
+
         if outcome.status is not OutcomeStatus.COMPLETE:
-            person_id = self._affected_person(effect)
-            # Revocation-first: a remove-side effect that could not confirm
-            # raises a durable block so the stale grant stops answering NOW.
-            if person_id is not None:
-                await self._bindings.block_authority(
-                    AuthorityBlock(
-                        person_id=person_id, scope=scope,
-                        reason=f"{effect.kind}-unconfirmed",
-                        operation_id=effect.operation_id,
-                    )
-                )
-            await _finish(self._bindings, record, OperationJournalState.INCOMPLETE,
-                          outcome.status.value, outcome.detail)
-            return outcome
-        await _finish(self._bindings, record, OperationJournalState.COMPLETE,
-                      "complete")
+            return await _fail(self._bindings, record, outcome)
+        await _finish(
+            self._bindings, record, OperationJournalState.COMPLETE, "complete"
+        )
         return complete()
 
     async def _run_step(
-        self, record: OperationRecord, step: str, effect: Effect
+        self, record: OperationRecord, step: str, effect: StepEffect
     ) -> Outcome:
         if not _pending(record, step):
             return complete()
@@ -438,7 +558,7 @@ class AuthorityService:
         return outcome
 
     async def _run_batch(
-        self, record: OperationRecord, step: str, effects: Effects
+        self, record: OperationRecord, step: str, effects: StepEffects
     ) -> Outcome:
         """One journaled step of several idempotent calls — done only after ALL apply."""
         if not _pending(record, step):
@@ -451,151 +571,68 @@ class AuthorityService:
         return complete()
 
     def _steps_for(self, op: Operation) -> tuple[str, ...]:
-        if op.kind in ("set_membership", "sync_membership"):
-            return ("containment", "authority", "binding", "readback")
-        return ("containment", "authority", "readback")
+        if op.kind == "sync_membership":
+            return ("record", "binding", "publish")
+        return ("record", "publish")
 
-    def _affected_person(self, effect: _ReplayOp) -> str | None:
-        """Who a failed remove-side effect must block — grants that fail block nobody."""
-        payload = effect.payload
-        if effect.kind == "set_membership":
-            return (
-                effect.person_id
-                if isinstance(payload, MembershipStanding) and not payload.member
-                else None
-            )
-        if effect.kind == "revoke_access" and isinstance(payload, AccessChange):
-            return payload.grantee
-        if effect.kind == "revoke_delegation" and isinstance(payload, Delegation):
-            return payload.delegatee
-        if effect.kind == "sync_membership":
-            # A departure set may be mixed; block the affected person the
-            # op names when the remove half failed — the joined gain no
-            # stale authority either way.
-            return effect.person_id
-        return None
-
-    async def _effects(
-        self, effect: _ReplayOp, record: OperationRecord, scope: Scope
+    async def _statement_effects(
+        self, effect: _ReplayOp, record: OperationRecord
     ) -> Outcome:
-        """The `authority` + `binding` steps for each kind."""
-        kind = effect.kind
-        if kind == "set_membership":
-            return await self._membership_effects(effect, record, scope)
-        if kind in ("grant_access", "revoke_access"):
-            return await self._access_effects(effect, record, scope)
-        if kind in ("delegate", "revoke_delegation"):
-            return await self._delegation_effects(effect, record, scope)
-        return await self._sync_effects(effect, record, scope)
-
-    async def _membership_effects(
-        self, effect: _ReplayOp, record: OperationRecord, scope: Scope
-    ) -> Outcome:
-        """set_membership's relation write, then its binding row."""
         payload = effect.payload
-        kind = effect.kind
-        if not isinstance(payload, MembershipStanding):
-            raise ManagedError(f"{kind} payload is {type(payload).__name__}")
-        person_id = effect.person_id or ""
-        member = await self._membership_after_direct(effect)
+        if not isinstance(payload, (AccessChange, Delegation)):
+            raise ManagedError(f"{effect.kind} payload is {type(payload).__name__}")
         outcome = await self._run_step(
-            record, "authority",
-            lambda: (
-                self._backend.put_relation(
-                    scope=scope, relation="member", person_id=person_id
-                )
-                if member
-                else self._backend.drop_relation(
-                    scope=scope, relation="member", person_id=person_id
-                )
-            ),
+            record,
+            "record",
+            lambda: self._record_statement_change(effect, payload),
         )
         if outcome.status is not OutcomeStatus.COMPLETE:
             return outcome
-        return await self._run_step(
-            record, "binding",
-            lambda: (
-                self._bindings.set_membership(
-                    person_id=person_id, scope=scope, member=True, source="delegation"
-                ) if payload.member else self._bindings.drop_membership_support(
-                    person_id=person_id, scope=scope, source="delegation"
-                )
-            ),
-        )
+        return await self._run_step(record, "publish", self._publish)
 
-    async def _membership_after_direct(self, effect: _ReplayOp) -> bool:
-        if isinstance(effect.payload, MembershipStanding) and effect.payload.member:
-            return True
-        return any(
-            row.scope == effect.scope and row.state is MembershipState.MEMBER
-            and bool(row.sources - {"delegation"})
-            for row in await self._bindings.memberships_for(effect.person_id or "")
-        )
-
-    async def _access_effects(
-        self, effect: _ReplayOp, record: OperationRecord, scope: Scope
+    async def _record_statement_change(
+        self, effect: _ReplayOp, payload: AccessChange | Delegation
     ) -> Outcome:
-        """grant_access/revoke_access: one relation call per permit."""
-        payload = effect.payload
-        kind = effect.kind
-        if not isinstance(payload, AccessChange):
-            raise ManagedError(f"{kind} payload is {type(payload).__name__}")
-        direction = (
-            "grant" if payload.direction is AccessDirection.GRANT else "deny"
+        address = await self._topology.address_of(effect.scope)
+        if address is None:
+            return denied("unknown-scope")
+        subject = await self._canonical_subject(payload.subject)
+        stmts = tuple(
+            Statement(
+                subject=subject,
+                action=action,
+                resource=address,
+                effect=payload.effect,
+                source=authored(),
+            )
+            for action in sorted(payload.actions, key=lambda a: a.value)
         )
-        return await self._run_batch(
-            record, "authority",
-            lambda: (
-                self._backend.put_relation(
-                    scope=scope,
-                    relation=relation_for(direction, permit),
-                    person_id=payload.grantee,
-                )
-                if kind == "grant_access"
-                else self._backend.drop_relation(
-                    scope=scope,
-                    relation=relation_for(direction, permit),
-                    person_id=payload.grantee,
-                )
-                for permit in sorted(payload.permits)
-            ),
+        adding = effect.kind in ("grant_access", "delegate")
+        add = stmts if adding else ()
+        release = () if adding else stmts
+        narrow: tuple[Subject, ...] = (
+            (subject,)
+            if (adding and payload.effect is Effect.DENY)
+            or (not adding and payload.effect is Effect.ALLOW)
+            else ()
         )
-
-    async def _delegation_effects(
-        self, effect: _ReplayOp, record: OperationRecord, scope: Scope
-    ) -> Outcome:
-        """delegate/revoke_delegation: one relation call per permit."""
-        payload = effect.payload
-        kind = effect.kind
-        if not isinstance(payload, Delegation):
-            raise ManagedError(f"{kind} payload is {type(payload).__name__}")
-        return await self._run_batch(
-            record, "authority",
-            lambda: (
-                self._backend.put_relation(
-                    scope=scope, relation=relation_for("grant", permit),
-                    person_id=payload.delegatee,
-                )
-                if kind == "delegate"
-                else self._backend.drop_relation(
-                    scope=scope, relation=relation_for("grant", permit),
-                    person_id=payload.delegatee,
-                )
-                for permit in sorted(payload.permits)
-            ),
+        return await self._statements.change(
+            add=add,
+            release=release,
+            narrow=narrow,
+            operation_id=effect.operation_id,
         )
 
     async def _sync_effects(
-        self, effect: _ReplayOp, record: OperationRecord, scope: Scope
+        self, effect: _ReplayOp, record: OperationRecord
     ) -> Outcome:
-        """sync_membership's removes BEFORE adds, then the binding rows."""
         payload = effect.payload
-        kind = effect.kind
         if not isinstance(payload, RosterSync):
-            raise ManagedError(f"{kind} payload is {type(payload).__name__}")
-        refusal = self._observation_refusal(payload)
-        if refusal is not None:
-            return refusal
+            raise ManagedError(f"{effect.kind} payload is {type(payload).__name__}")
+        if _pending(record, "record"):
+            refuse = self._observation_refusal(payload)
+            if refuse is not None:
+                return refuse
         joined: set[str] = set()
         for ident in payload.members:
             account = await self._bindings.account_for(
@@ -603,12 +640,19 @@ class AuthorityService:
             )
             if account is not None:
                 joined.add(account.person_id)
-        # A complete roster retracts only the sync support; the membership
-        # ends when sync was its sole support — an independently granted
-        # standing is not a roster's to erase.
-        departed: set[str] = set()
+        scope = effect.scope
+        source = derived_from(effect.sync_source)
+
+        outcome = await self._run_step(
+            record,
+            "record",
+            lambda: self._record_sync_change(effect, payload, joined, source),
+        )
+        if outcome.status is not OutcomeStatus.COMPLETE:
+            return outcome
+
         retracted: set[str] = set()
-        if payload.complete:
+        if payload.complete and _pending(record, "binding"):
             for m in await self._bindings.members_of(scope):
                 if (
                     m.state is MembershipState.MEMBER
@@ -616,43 +660,9 @@ class AuthorityService:
                     and m.person_id not in joined
                 ):
                     retracted.add(m.person_id)
-                    if m.sources <= {effect.sync_source}:
-                        departed.add(m.person_id)
         outcome = await self._run_batch(
-            record, "authority",
-            lambda: [
-                *(
-                    self._backend.drop_relation(
-                        scope=scope, relation="member", person_id=p
-                    )
-                    for p in sorted(departed)
-                ),
-                *(
-                    self._backend.put_relation(
-                        scope=scope, relation="member", person_id=p
-                    )
-                    for p in sorted(joined)
-                ),
-            ],
-        )
-        if outcome.status is OutcomeStatus.COMPLETE:
-            outcome = await self._readback(scope, {("member", p) for p in joined},
-                                           {("member", p) for p in departed})
-        if outcome.status is not OutcomeStatus.COMPLETE:
-            # Revocation-first here too: a departed member whose drop could
-            # not confirm is blocked until reconciliation clears it — a
-            # stale `member` still grants real speak+view.
-            for blocked in sorted(departed):
-                await self._bindings.block_authority(
-                    AuthorityBlock(
-                        person_id=blocked, scope=scope,
-                        reason="sync-departure-unconfirmed",
-                        operation_id=effect.operation_id,
-                    )
-                )
-            return outcome
-        return await self._run_batch(
-            record, "binding",
+            record,
+            "binding",
             lambda: [
                 *(
                     self._bindings.drop_membership_support(
@@ -662,51 +672,63 @@ class AuthorityService:
                 ),
                 *(
                     self._bindings.set_membership(
-                        person_id=p, scope=scope, member=True, source=effect.sync_source
+                        person_id=p,
+                        scope=scope,
+                        member=True,
+                        source=effect.sync_source,
                     )
                     for p in sorted(joined)
                 ),
             ],
         )
+        if outcome.status is not OutcomeStatus.COMPLETE:
+            return outcome
+        return await self._run_step(record, "publish", self._publish)
 
-    async def _readback_terms(
-        self, effect: _ReplayOp
-    ) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
-        """The (relation, person) pairs that must be present and absent after the effect."""
-        payload = effect.payload
-        kind = effect.kind
-        if kind == "set_membership":
-            pair = ("member", effect.person_id or "")
-            if not isinstance(payload, MembershipStanding):
-                raise ManagedError(f"{kind} payload is {type(payload).__name__}")
-            member = await self._membership_after_direct(effect)
-            return ({pair} if member else set(), set() if member else {pair})
-        if kind in ("grant_access", "revoke_access"):
-            if not isinstance(payload, AccessChange):
-                raise ManagedError(f"{kind} payload is {type(payload).__name__}")
-            direction = (
-                "grant" if payload.direction is AccessDirection.GRANT else "deny"
+    async def _record_sync_change(
+        self,
+        effect: _ReplayOp,
+        payload: RosterSync,
+        joined: set[str],
+        source: Source,
+    ) -> Outcome:
+        address = await self._topology.address_of(effect.scope)
+        if address is None:
+            return denied("unknown-scope")
+        add = tuple(
+            Statement(
+                subject=Identity(person_id),
+                action=action,
+                resource=address,
+                effect=Effect.ALLOW,
+                source=source,
             )
-            pairs = {(relation_for(direction, p), payload.grantee)
-                     for p in payload.permits}
-            return (pairs if kind == "grant_access" else set(),
-                    set() if kind == "grant_access" else pairs)
-        if kind in ("delegate", "revoke_delegation"):
-            if not isinstance(payload, Delegation):
-                raise ManagedError(f"{kind} payload is {type(payload).__name__}")
-            pairs = {(relation_for("grant", p), payload.delegatee)
-                     for p in payload.permits}
-            return (pairs if kind == "delegate" else set(),
-                    set() if kind == "delegate" else pairs)
-        # sync_membership's readback is membership-presence for joined;
-        # departures on an incomplete roster are never written, so nothing
-        # is required absent there.
-        return (set(), set())
+            for person_id in sorted(joined)
+            for action in (Action.SPEAK, Action.VIEW)
+        )
+        release: list[Statement] = []
+        if payload.complete:
+            for statement in await self._statements.all_statements():
+                if (
+                    statement.resource == address
+                    and statement.source == source
+                    and statement.effect is Effect.ALLOW
+                    and statement.action in (Action.SPEAK, Action.VIEW)
+                    and isinstance(statement.subject, Identity)
+                    and statement.subject.id not in joined
+                ):
+                    release.append(statement)
+        narrow = tuple(dict.fromkeys(s.subject for s in release))
+        return await self._statements.change(
+            add=add,
+            release=release,
+            narrow=narrow,
+            operation_id=effect.operation_id,
+        )
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
-        """Resume every journaled-but-unfinished operation — restart recovery
-        and outage recovery are the same path: replay the pending steps,
-        re-read back, then clear the blocks the operation raised."""
+        """Resume every journaled-but-unfinished authority operation, then publish so an
+        emptied grant store or an added/moved room is put right."""
         async with self._bindings.mutation():
             return await self._reconcile()
 
@@ -726,4 +748,17 @@ class AuthorityService:
                 current = await self._bindings.operation(record.operation_id)
                 if current is not None and current.state is OperationJournalState.COMPLETE:
                     finished.append(current)
+        # ponytail: an emptied grant store or an added/moved room waits up to one reconciliation
+        # interval; trigger publish on reload or discovery if immediate sync is needed.
+        try:
+            published = await self._publish()
+            if published.status is not OutcomeStatus.COMPLETE:
+                log.warning(
+                    "authority reconcile publish incomplete (%s)",
+                    published.detail or published.status.value,
+                )
+        except ManagedError:
+            raise
+        except Exception:
+            log.exception("authority reconcile publish failed")
         return tuple(finished)

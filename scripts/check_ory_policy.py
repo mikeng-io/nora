@@ -1,22 +1,70 @@
-"""Check the committed permission contract against a disposable local Keto.
+"""Check the committed permission contract against a disposable local Keto via `KetoGrantStore`.
 
-Pass its read/write URLs explicitly. This writes generated relationships and
+Pass its read/write URLs explicitly. This writes generated statements and containment and
 removes them afterwards; it never provisions a service or uses live identities.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
-from http.client import HTTPConnection
-from typing import Any, cast
-from urllib.parse import urlencode, urlsplit
+import asyncio
+from collections.abc import Sequence
+from urllib.parse import urlsplit
 from uuid import uuid4
 
-from nora.domain.management import ACCESS_PERMITS, MANAGEMENT_PERMITS
+import aiohttp
+
+from nora.domain.access_contract import (
+    ANYONE,
+    Action,
+    Effect,
+    Identity,
+    Question,
+    RegisteredResource,
+    ResourceAddress,
+    ResourceKind,
+    Statement,
+    authored,
+    evaluate,
+)
+from nora.domain.access_contract import Verdict as ContractVerdict
+from nora.domain.managed import OutcomeStatus, Verdict
+from nora.infra.ory import KetoClient
+from nora.people import KetoGrantStore
 
 
-def check_policy(read_url: str, write_url: str) -> int:
+class _ContractRegistry:
+    def __init__(
+        self,
+        resources: Sequence[RegisteredResource],
+        *,
+        primary: ResourceAddress | None = None,
+        direct_owners: dict[ResourceAddress, Identity] | None = None,
+    ) -> None:
+        self._by_addr = {r.address: r for r in resources}
+        self._ordered = tuple(resources)
+        self._primary = primary
+        self._direct_owners = direct_owners or {}
+
+    def lookup(self, address: ResourceAddress) -> RegisteredResource | None:
+        return self._by_addr.get(address)
+
+    def registered(self) -> tuple[RegisteredResource, ...]:
+        return self._ordered
+
+    def primary_unit(self) -> ResourceAddress | None:
+        return self._primary
+
+    def workspaces(self) -> frozenset[ResourceAddress]:
+        return frozenset(
+            r.address for r in self._ordered if r.address.kind is ResourceKind.WORKSPACE
+        )
+
+    def direct_room_identity(self, address: ResourceAddress) -> Identity | None:
+        return self._direct_owners.get(address)
+
+
+async def _check_policy_async(read_url: str, write_url: str) -> int:
     for url in (read_url, write_url):
         if urlsplit(url).scheme != "http" or urlsplit(url).hostname not in {
             "127.0.0.1",
@@ -24,83 +72,92 @@ def check_policy(read_url: str, write_url: str) -> int:
             "::1",
         }:
             raise ValueError("the contract check requires a disposable local Keto")
+
     prefix = f"contract-{uuid4().hex}"
-    person = f"{prefix}-person"
-    tuples: list[dict[str, Any]] = []
+    alice = Identity(f"{prefix}-alice")
+    bob = Identity(f"{prefix}-bob")
+    ws = ResourceAddress(ResourceKind.WORKSPACE, f"{prefix}-w")
+    unit = ResourceAddress(ResourceKind.UNIT, f"{prefix}-u")
+    space = ResourceAddress(ResourceKind.SPACE, f"{prefix}-s")
+    room_u = ResourceAddress(ResourceKind.GROUP_ROOM, f"{prefix}-ru")
+    room_s = ResourceAddress(ResourceKind.GROUP_ROOM, f"{prefix}-rs")
+    direct_alice = ResourceAddress(ResourceKind.DIRECT_ROOM, alice.id)
+
+    registry = _ContractRegistry(
+        (
+            RegisteredResource(ws, None),
+            RegisteredResource(unit, ws),
+            RegisteredResource(space, unit),
+            RegisteredResource(room_u, unit),
+            RegisteredResource(room_s, space),
+            RegisteredResource(direct_alice, unit),
+        ),
+        primary=unit,
+        direct_owners={direct_alice: alice},
+    )
+    empty_registry = _ContractRegistry(())
+
+    senders: tuple[Identity | None, ...] = (alice, bob, None)
+    resources = tuple(r.address for r in registry.registered())
+    matrix = tuple(
+        Question(sender=sender, suspended=False, action=action, resource=resource)
+        for sender in senders
+        for resource in resources
+        for action in Action
+    )
+
+    scenarios: tuple[tuple[Statement, ...], ...] = (
+        (),
+        # Downward inheritance + direct + open space
+        (
+            Statement(alice, Action.SPEAK, ws, Effect.ALLOW, authored()),
+            Statement(alice, Action.VIEW, ws, Effect.ALLOW, authored()),
+            Statement(alice, Action.MANAGE_MEMBERS, ws, Effect.ALLOW, authored()),
+            Statement(alice, Action.MANAGE_GRANTS, unit, Effect.ALLOW, authored()),
+            Statement(alice, Action.DELEGATE, space, Effect.ALLOW, authored()),
+            Statement(alice, Action.DIRECT, unit, Effect.ALLOW, authored()),
+            Statement(ANYONE, Action.SPEAK, space, Effect.ALLOW, authored()),
+            Statement(ANYONE, Action.VIEW, room_u, Effect.ALLOW, authored()),
+        ),
+        # Per-action deny wins without disturbing sibling permits or other subjects
+        (
+            Statement(alice, Action.SPEAK, ws, Effect.ALLOW, authored()),
+            Statement(alice, Action.VIEW, ws, Effect.ALLOW, authored()),
+            Statement(alice, Action.SPEAK, unit, Effect.DENY, authored()),
+            Statement(alice, Action.DIRECT, unit, Effect.ALLOW, authored()),
+            Statement(alice, Action.DIRECT, ws, Effect.DENY, authored()),
+            Statement(ANYONE, Action.SPEAK, space, Effect.ALLOW, authored()),
+            Statement(bob, Action.SPEAK, room_s, Effect.DENY, authored()),
+        ),
+    )
+
     checks = 0
-
-    def call(base: str, path: str, method: str = "GET", body=None):
-        data = None if body is None else json.dumps(body).encode()
-        address = urlsplit(base)
-        connection = HTTPConnection(cast(str, address.hostname), address.port, timeout=10)
+    async with aiohttp.ClientSession() as session:
+        store = KetoGrantStore(KetoClient(session, read_url, write_url))
         try:
-            connection.request(
-                method, path, body=data, headers={"Content-Type": "application/json"}
-            )
-            response = connection.getresponse()
-            raw = response.read()
-            return response.status, json.loads(raw) if raw else None
+            for statements in scenarios:
+                outcome = await store.rebuild(registry, statements)
+                if outcome.status is not OutcomeStatus.COMPLETE:
+                    raise AssertionError(("rebuild", outcome))
+                answers = await store.ask(matrix, registry)
+                for question, actual in zip(matrix, answers, strict=True):
+                    expected = evaluate(question, statements, registry)
+                    if actual.verdict is Verdict.UNAVAILABLE:
+                        raise AssertionError(("unavailable", question, actual))
+                    if (actual.verdict is Verdict.ALLOWED) != (
+                        expected is ContractVerdict.ALLOWED
+                    ):
+                        raise AssertionError((question, expected, actual))
+                    checks += 1
+            return checks
         finally:
-            connection.close()
+            cleaned = await store.rebuild(empty_registry, ())
+            if cleaned.status is not OutcomeStatus.COMPLETE:
+                raise AssertionError(("cleanup", cleaned))
 
-    def put(namespace: str, obj: str, relation: str, **subject):
-        row = dict(namespace=namespace, object=obj, relation=relation, **subject)
-        status, body = call(write_url, "/admin/relation-tuples", "PUT", row)
-        if status != 201:
-            raise AssertionError((row, status, body))
-        tuples.append(row)
 
-    def expect(namespace: str, obj: str, permit: str, allowed: bool):
-        nonlocal checks
-        query = {"namespace": namespace, "object": obj, "relation": permit, "subject_id": person}
-        status, body = call(read_url, "/relation-tuples/check?" + urlencode(query))
-        if (status, body.get("allowed")) != (200 if allowed else 403, allowed):
-            raise AssertionError((namespace, permit, allowed, status, body))
-        checks += 1
-
-    permits = sorted(ACCESS_PERMITS | MANAGEMENT_PERMITS)
-    try:
-        for namespace in ("Workspace", "Unit", "Room"):
-            # All accepted scope/permit pairs exist. Each deny affects only its
-            # own permit; a direct computed-permit tuple cannot bypass it.
-            for permit in permits:
-                obj = f"{prefix}-{namespace}-{permit}"
-                for granted in permits:
-                    put(namespace, obj, f"grant_{granted}", subject_id=person)
-                expect(namespace, obj, permit, True)
-                put(namespace, obj, f"deny_{permit}", subject_id=person)
-                put(namespace, obj, permit, subject_id=person)
-                expect(namespace, obj, permit, False)
-                for other in permits:
-                    if other != permit:
-                        expect(namespace, obj, other, True)
-                put(namespace, obj, "restricted", subject_id=person)
-                for other in permits:
-                    expect(namespace, obj, other, False)
-        workspace, unit, room = (f"{prefix}-{kind}" for kind in ("w", "u", "r"))
-        put(
-            "Unit",
-            unit,
-            "workspace",
-            subject_set={"namespace": "Workspace", "object": workspace, "relation": ""},
-        )
-        put("Room", room, "unit", subject_set={"namespace": "Unit", "object": unit, "relation": ""})
-        for permit in ("speak", "view"):
-            put("Workspace", workspace, f"grant_{permit}", subject_id=person)
-            expect("Room", room, permit, True)
-        put("Workspace", workspace, "deny_speak", subject_id=person)
-        expect("Room", room, "speak", False)
-        expect("Room", room, "view", True)
-        return checks
-    finally:
-        for row in reversed(tuples):
-            query = dict(row)
-            subject = query.pop("subject_set", None)
-            if subject:
-                query.update({f"subject_set.{key}": value for key, value in subject.items()})
-            status, body = call(write_url, "/admin/relation-tuples?" + urlencode(query), "DELETE")
-            if status != 204:
-                raise AssertionError(("cleanup", status, body))
+def check_policy(read_url: str, write_url: str) -> int:
+    return asyncio.run(_check_policy_async(read_url, write_url))
 
 
 if __name__ == "__main__":

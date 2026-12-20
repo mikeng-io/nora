@@ -9,19 +9,18 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from nora._file_access import check_file_scope
+from nora.domain.access_contract import Action
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.lineage import LineageSnapshot
 from nora.domain.managed import (
+    AccessQuestion,
     CheckResult,
     ManagedMembership,
     ManagedPerson,
     MembershipState,
     OutcomeStatus,
     PersonLifecycle,
-    allowed,
-    check_denied,
     room_scope_id,
-    unknown_scope,
 )
 from nora.domain.managed_ports import (
     BindingStore,
@@ -495,14 +494,16 @@ class IdentityAccess:
     # ------------------------------------------------------------------
 
     async def check(
-        self, *, scope: Scope, person_id: str, permit: str
+        self, *, scope: Scope, person_id: str, permit: Action | str
     ) -> CheckResult:
         """Ask the selected backend about a resolved identity at this scope."""
         if self._policy is not None:
             persons = cast(Persons, self._persons)
             person_id = persons.subject_id_for(person_id)
+            permit_name = permit.value if isinstance(permit, Action) else permit
             return check_file_scope(
-                self._policy, scope, person_id, permit, suspended=persons.is_suspended(person_id),
+                self._policy, scope, person_id, permit_name,
+                suspended=persons.is_suspended(person_id),
             )
         return await self._authority.check(
             scope=scope, person_id=person_id, permit=permit
@@ -510,25 +511,20 @@ class IdentityAccess:
 
     async def permitted(
         self, *, platform: str, conversation_id: str,
-        person_id: str | None, permit: str = "speak",
+        person_id: str | None, permit: Action | str = "speak",
     ) -> CheckResult:
-        """Require open admission for unmapped senders. Check mapped grants against current
-        suspension and revocation."""
+        """Check room access for both resolved and unresolved senders against the selected
+        backend."""
         await self.refresh_aliases()
         if self._policy is not None:
             persons = cast(Persons, self._persons)
             canonical = persons.subject_id_for(person_id) if person_id is not None else None
+            permit_name = permit.value if isinstance(permit, Action) else permit
             return self._policy.check_room(
-                platform, conversation_id, canonical, permit,
+                platform, conversation_id, canonical, permit_name,
                 suspended=canonical is not None and persons.is_suspended(canonical),
             )
         scope = Scope(ScopeKind.ROOM, room_scope_id(platform, conversation_id))
-        if person_id is None:
-            if not await self._topology.scope_exists(scope):
-                return unknown_scope("scope-not-in-topology")
-            if await self._topology.is_open_room(scope):
-                return allowed()
-            return check_denied("unmapped-sender")
         return await self._authority.check(
             scope=scope, person_id=person_id, permit=permit
         )
@@ -668,21 +664,31 @@ class IdentityAccess:
             except Exception:  # noqa: BLE001 — unavailable circles do not authorize presence
                 circle_rows = ()
                 await stack.enter_async_context(self._bindings.mutation())
-            members: dict[str, frozenset[str] | None] = {}
+            questions: list[AccessQuestion] = []
+            positions: list[tuple[str, str]] = []
             for scope in scopes:
-                eligible = set()
-                members[scope.id] = None
                 for row in await self._bindings.members_of(scope):
                     person = await self._bindings.canonical_person(row.person_id)
                     if person is None:
                         continue
-                    verdict = await self.check(scope=scope, person_id=person, permit="view")
-                    if verdict.verdict is Verdict.UNAVAILABLE:
-                        break
-                    if verdict.allowed:
-                        eligible.add(person)
-                else:
-                    members[scope.id] = frozenset(eligible)
+                    questions.append(AccessQuestion(scope, person, Action.VIEW))
+                    positions.append((scope.id, person))
+            verdicts = await self._authority.check_many(questions)
+            eligible_by_scope: dict[str, set[str]] = {scope.id: set() for scope in scopes}
+            unavailable_scopes: set[str] = set()
+            for (scope_id, person), verdict in zip(positions, verdicts, strict=True):
+                if verdict.verdict is Verdict.UNAVAILABLE:
+                    unavailable_scopes.add(scope_id)
+                elif verdict.allowed:
+                    eligible_by_scope[scope_id].add(person)
+            members: dict[str, frozenset[str] | None] = {
+                scope.id: (
+                    None
+                    if scope.id in unavailable_scopes
+                    else frozenset(eligible_by_scope[scope.id])
+                )
+                for scope in scopes
+            }
             aliases = {}
             for identity in await self._bindings.persons():
                 for former in await self._bindings.former_persons(identity.person_id):

@@ -1,6 +1,5 @@
-"""Keto v26.2.0 mirrors allowed in HTTP status. Require agreement between status and body
-because disagreement cannot establish authority. Empty relations deny access while topology
-validation determines whether the scope exists.
+"""Keto v26.2.0 client over `POST /relation-tuples/batch/check`, `PATCH /admin/relation-tuples`
+and paginated `GET /relation-tuples`. Transport errors and malformed answers stay unavailable.
 """
 
 from __future__ import annotations
@@ -14,17 +13,13 @@ import aiohttp
 from nora.domain.managed import (
     CheckResult,
     Outcome,
-    Verdict,
     allowed,
     check_denied,
     check_unavailable,
     complete,
-    denied,
-    keto_namespace,
     unavailable,
 )
-from nora.domain.management import Scope
-from nora.infra.ory.http import HttpResult, HttpStatus, request
+from nora.infra.ory.http import HttpStatus, request
 
 #: Matches `limit.max_batch_check_size` in dev and release Keto configs (v26.2.0 default is 10).
 DEFAULT_MAX_BATCH_CHECK_SIZE = 256
@@ -62,23 +57,8 @@ class RelationTuple:
             body["subject_id"] = self.subject_id
         return body
 
-    def query_params(self) -> dict[str, str]:
-        params = {
-            "namespace": self.namespace,
-            "object": self.object,
-            "relation": self.relation,
-        }
-        if self.subject_set is not None:
-            params["subject_set.namespace"] = self.subject_set[0]
-            params["subject_set.object"] = self.subject_set[1]
-            if self.subject_set_relation:
-                params["subject_set.relation"] = self.subject_set_relation
-        else:
-            params["subject_id"] = self.subject_id or ""
-        return params
 
-
-def _parse_tuple_row(row: Any, *, allow_userset: bool) -> RelationTuple | None:
+def _parse_tuple_row(row: Any) -> RelationTuple | None:
     """Strict shape validation for one Keto relation-tuple row; malformed rows fail closed."""
     if not isinstance(row, dict):
         return None
@@ -108,13 +88,7 @@ def _parse_tuple_row(row: Any, *, allow_userset: bool) -> RelationTuple | None:
         ):
             return None
         sub_rel = subject_set.get("relation")
-        if not allow_userset:
-            if sub_rel not in (None, ""):
-                # A userset `subject_set` is a shape `AuthorityBackend` cannot
-                # represent — dropping it reads foreign authority as own.
-                return None
-            sub_rel_str = ""
-        elif sub_rel is None:
+        if sub_rel is None:
             sub_rel_str = ""
         elif isinstance(sub_rel, str):
             sub_rel_str = sub_rel
@@ -165,90 +139,6 @@ class KetoClient:
     def __post_init__(self) -> None:
         if self.max_batch_size < 1:
             raise ValueError("max_batch_size must be at least 1")
-
-    async def check(
-        self, *, scope: Scope, relation: str, person_id: str
-    ) -> CheckResult:
-        """`GET /relation-tuples/check` — the mirror, not `/check/openapi`
-        (which answers 200 either way and cannot be trusted for a verdict)."""
-        result = await request(
-            self.session,
-            "GET",
-            f"{self.read_url}/relation-tuples/check",
-            params={
-                "namespace": keto_namespace(scope.kind),
-                "object": scope.id,
-                "relation": relation,
-                "subject_id": person_id,
-            },
-            api_key=self.api_key,
-            timeout_seconds=self.timeout_seconds,
-            expected={200: HttpStatus.OK, 403: HttpStatus.DENIED},
-        )
-        if result.status is HttpStatus.OK:
-            if (
-                isinstance(result.body, dict)
-                and result.body.get("allowed") is True
-            ):
-                return CheckResult(Verdict.ALLOWED)
-            # status/body disagreement: a 200 that does not affirm allow is
-            # not a denial — the answer is untrustworthy.
-            return check_unavailable("status-body-disagree")
-        if result.status is HttpStatus.DENIED:
-            if (
-                isinstance(result.body, dict)
-                and result.body.get("allowed") is False
-            ):
-                return check_denied()
-            return check_unavailable("status-body-disagree")
-        return check_unavailable(result.detail)
-
-    async def put_tuple(self, tuple_: RelationTuple) -> Outcome:
-        """`PUT /admin/relation-tuples` — 201 on create. Keto accepts the
-        same tuple twice and stores both, so idempotence is the service's
-        job: verify with `tuples_on` before/after, don't replay blindly."""
-        result = await request(
-            self.session,
-            "PUT",
-            f"{self.write_url}/admin/relation-tuples",
-            json_body=tuple_.write_body(),
-            api_key=self.api_key,
-            timeout_seconds=self.timeout_seconds,
-            expected={201: HttpStatus.OK},
-        )
-        if result.status is HttpStatus.OK:
-            return complete()
-        if result.detail == "status:400":
-            # Keto answered the request was malformed — an authoritative
-            # refusal of THIS write, not a service failure.
-            return denied("malformed-tuple")
-        return unavailable(result.detail)
-
-    async def drop_tuple(self, tuple_: RelationTuple) -> Outcome:
-        """`DELETE /admin/relation-tuples` — 204 whether the tuple existed
-        or not (absent is indistinguishable from deleted at this endpoint;
-        `tuples_on` is the read-back that proves absence)."""
-        result = await request(
-            self.session,
-            "DELETE",
-            f"{self.write_url}/admin/relation-tuples",
-            params=tuple_.query_params(),
-            api_key=self.api_key,
-            timeout_seconds=self.timeout_seconds,
-            expected={204: HttpStatus.OK},
-        )
-        if result.status is HttpStatus.OK:
-            return complete()
-        return unavailable(result.detail)
-
-    def _tuple_row(
-        self, row: Any, *, namespace: str, object_id: str
-    ) -> RelationTuple | None:
-        """Strict shape+identity validation — an unplaceable row fails closed."""
-        parsed = _parse_tuple_row(row, allow_userset=False)
-        if parsed is None or parsed.namespace != namespace or parsed.object != object_id:
-            return None
-        return parsed
 
     async def batch_check(self, tuples: Sequence[RelationTuple]) -> tuple[CheckResult, ...]:
         """`POST /relation-tuples/batch/check` — chunked to `max_batch_size`, preserving order.
@@ -336,7 +226,7 @@ class KetoClient:
             if not isinstance(rows, list):
                 return check_unavailable("malformed-body")
             for row in rows:
-                parsed = _parse_tuple_row(row, allow_userset=True)
+                parsed = _parse_tuple_row(row)
                 if parsed is None:
                     return check_unavailable("malformed-row")
                 out.add(parsed)
@@ -350,54 +240,3 @@ class KetoClient:
             seen_tokens.add(next_token)
             page_token = next_token
         return check_unavailable("pagination-exceeded")
-
-    async def tuples_on(
-        self, *, namespace: str, object_id: str
-    ) -> CheckResult | frozenset[RelationTuple]:
-        """Follow all pages before verifying a mutation because the first page can omit
-        conflicting tuples.
-        """
-        out: set[RelationTuple] = set()
-        page_token: str | None = None
-        for _ in range(64):  # a page cap that bounds a looping server
-            params: dict[str, Any] = {"namespace": namespace, "object": object_id}
-            if page_token:
-                params["page_token"] = page_token
-            result = await request(
-                self.session,
-                "GET",
-                f"{self.read_url}/relation-tuples",
-                params=params,
-                api_key=self.api_key,
-                timeout_seconds=self.timeout_seconds,
-                expected={200: HttpStatus.OK},
-            )
-            if result.status is not HttpStatus.OK:
-                return check_unavailable(result.detail)
-            body = result.body if isinstance(result.body, dict) else {}
-            rows = body.get("relation_tuples")
-            if not isinstance(rows, list):
-                return check_unavailable("malformed-body")
-            for row in rows:
-                parsed = self._tuple_row(row, namespace=namespace, object_id=object_id)
-                if parsed is None:
-                    return check_unavailable("malformed-row")
-                out.add(parsed)
-            next_token = body.get("next_page_token")
-            if next_token in (None, ""):
-                return frozenset(out)
-            if not isinstance(next_token, str):
-                return check_unavailable("malformed-body")
-            page_token = next_token
-        return check_unavailable("pagination-exceeded")
-
-    async def namespaces(self) -> HttpResult:
-        """`GET /namespaces` — what the service actually loaded."""
-        return await request(
-            self.session,
-            "GET",
-            f"{self.read_url}/namespaces",
-            api_key=self.api_key,
-            timeout_seconds=self.timeout_seconds,
-            expected={200: HttpStatus.OK},
-        )

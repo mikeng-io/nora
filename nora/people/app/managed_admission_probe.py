@@ -31,6 +31,7 @@ class AdmissionFacts:
     blocks: int
     link_rows: int
     scoped_names: int   # an import writes none — any row is foreign state
+    statements: frozenset[tuple[str | None, str, str, str, str, str]] = frozenset()
 
 
 class AdmissionProbe(Protocol):

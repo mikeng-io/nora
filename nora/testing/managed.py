@@ -1,19 +1,22 @@
-"""Managed-port contract fakes; authority follows deploy/ory/keto/namespaces.ts."""
+"""Managed-port contract fakes."""
 
 from __future__ import annotations
 
 import asyncio
 from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
-from typing import Any
+from urllib.parse import quote
 
+from nora.domain.access_contract import (
+    Identity,
+    RegisteredResource,
+    ResourceAddress,
+    ResourceKind,
+    ResourceRegistry,
+)
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
-    CONTAINMENT_RELATIONS,
-    KETO_NAMESPACES,
     AccountState,
-    AuthorityBlock,
-    CheckResult,
     IdentifierConflictError,
     ManagedAccount,
     ManagedError,
@@ -26,31 +29,29 @@ from nora.domain.managed import (
     Outcome,
     PersonLifecycle,
     SourceObservation,
-    allowed,
-    check_denied,
     check_unavailable,
     complete,
     denied,
-    keto_namespace,
 )
 from nora.domain.managed_ports import (
-    AuthorityBackend,
     BindingStore,
-    ScopedRelation,
     TopologySource,
 )
 from nora.domain.management import (
     Scope,
     ScopeKind,
 )
+from nora.domain.resource_registry import (
+    room_address,
+    space_address,
+    unit_address,
+    workspace_address,
+)
 from nora.testing.managed_registry import (
     FakeIdentityRegistry as FakeIdentityRegistry,
 )
 from nora.testing.managed_registry import (
     FakeLinkRequests as FakeLinkRequests,
-)
-from nora.testing.managed_registry import (
-    unavailable_outcome,
 )
 
 
@@ -67,7 +68,6 @@ class FakeBindingStore(BindingStore):
         self.supports: dict[tuple[str, Scope], set[str]] = {}
         self.aliases: dict[str, str] = {}
         self.operations: dict[str, OperationRecord] = {}
-        self.blocks: dict[tuple[str, Scope], AuthorityBlock] = {}
         self.scoped_names: dict[tuple[str, Scope], tuple[str, str]] = {}
         self.observations: dict[tuple[str, str, Scope], SourceObservation] = {}
         self.down = False
@@ -474,11 +474,6 @@ class FakeBindingStore(BindingStore):
                     fallen_m.revision if fallen_m is not None else 0,
                 ) + 1,
             )
-        for (pid, scope), block in list(self.blocks.items()):
-            if pid == former and (survivor, scope) not in self.blocks:
-                self.blocks[(survivor, scope)] = replace(block, person_id=survivor)
-            if pid == former:
-                del self.blocks[(pid, scope)]
         # The survivor's own same-scope nickname wins on a collision.
         for (pid, scope), row in list(self.scoped_names.items()):
             if pid == former:
@@ -567,215 +562,152 @@ class FakeBindingStore(BindingStore):
         self.observations[(o.service, o.collection, o.scope)] = o
         return complete()
 
-    async def block_authority(self, block: AuthorityBlock) -> Outcome:
-        self._up()
-        self.blocks[(block.person_id, block.scope)] = block
-        return complete()
-
-    async def authority_blocks(self) -> tuple[AuthorityBlock, ...]:
-        self._up()
-        return tuple(self.blocks.values())
-
-    async def clear_block(self, *, person_id: str, scope: Scope) -> Outcome:
-        self._up()
-        self.blocks.pop((person_id, scope), None)
-        return complete()
-
     async def aclose(self) -> None:
         ...
 
 
-class FakeAuthorityBackend(AuthorityBackend):
-    """In-memory relation tuples with the committed OPL's evaluator —
-    containment-aware, deny-wins, member confers only on Room. `down=True`
-    answers every call `unavailable`, the shape a real Keto outage takes."""
+def _fake_space_address(space_id: str) -> ResourceAddress:
+    platform, sep, guild_id = space_id.partition("/")
+    if sep and platform.strip() and guild_id.strip():
+        return space_address(platform, guild_id)
+    return ResourceAddress(ResourceKind.SPACE, quote(space_id, safe=""))
 
-    def __init__(self) -> None:
-        # (namespace, object, relation, subject) — subject is a person_id,
-        # or ("subjectset", ns, obj) for containment links.
-        self.tuples: set[tuple[str, str, str, Any]] = set()
-        self.down = False
 
-    def _ancestors(self, namespace: str, obj: str) -> list[tuple[str, str]]:
-        """The containment chain above (ns, obj) — Room→unit→workspace tuples."""
-        chain: list[tuple[str, str]] = []
-        ns_kind = {
-            "Workspace": ScopeKind.WORKSPACE,
-            "Unit": ScopeKind.UNIT,
-            "Room": ScopeKind.ROOM,
-        }[namespace]
-        relation = CONTAINMENT_RELATIONS.get(ns_kind)
-        cursor = (namespace, obj)
-        while relation is not None:
-            parent = next(
-                (s for (ns_, ob, rel, s) in self.tuples
-                 if (ns_, ob, rel) == (*cursor, relation)
-                 and isinstance(s, tuple)),
-                None,
-            )
-            if parent is None:
-                break
-            chain.append((parent[1], parent[2]))
-            parent_kind = {"Workspace": ScopeKind.WORKSPACE,
-                           "Unit": ScopeKind.UNIT,
-                           "Room": ScopeKind.ROOM}[parent[1]]
-            relation = CONTAINMENT_RELATIONS.get(parent_kind)
-            cursor = (parent[1], parent[2])
-        return chain
+def _fake_room_address(room_id: str) -> ResourceAddress:
+    platform, sep, cid = room_id.partition("/")
+    if sep and platform.strip() and cid.strip():
+        return room_address(platform, cid)
+    return ResourceAddress(ResourceKind.GROUP_ROOM, quote(room_id, safe=""))
 
-    def _eval(self, namespace: str, obj: str, permit: str, person: str) -> bool:
-        chain = [(namespace, obj), *self._ancestors(namespace, obj)]
-        for ns, ob in chain:
-            if (ns, ob, "restricted", person) in self.tuples or (
-                ns, ob, f"deny_{permit}", person
-            ) in self.tuples:
-                return False
-        for ns, ob in chain:
-            if (ns, ob, f"grant_{permit}", person) in self.tuples or (
-                ns, ob, "admin", person
-            ) in self.tuples:
-                return True
-        # member confers speak+view on a Room alone — never on its parents.
-        return (
-            namespace == "Room"
-            and permit in ("speak", "view")
-            and (namespace, obj, "member", person) in self.tuples
-        )
 
-    async def check(
-        self, *, scope: Scope, person_id: str, permit: str
-    ) -> CheckResult:
-        if self.down:
-            return check_unavailable("down")
-        return (
-            allowed()
-            if self._eval(keto_namespace(scope.kind), scope.id, permit, person_id)
-            else check_denied()
-        )
+class _FakeRegistry:
+    """Point-in-time `ResourceRegistry` snapshot built from `FakeTopologySource`."""
 
-    async def put_relation(
-        self, *, scope: Scope, relation: str, person_id: str
-    ) -> Outcome:
-        if self.down:
-            return unavailable_outcome()
-        self.tuples.add(
-            (keto_namespace(scope.kind), scope.id, relation, person_id)
-        )
-        return complete()
+    def __init__(
+        self,
+        resources: dict[ResourceAddress, RegisteredResource],
+        workspaces: frozenset[ResourceAddress],
+        primary: ResourceAddress | None,
+    ) -> None:
+        self._resources = resources
+        self._workspaces = workspaces
+        self._primary = primary
 
-    async def drop_relation(
-        self, *, scope: Scope, relation: str, person_id: str
-    ) -> Outcome:
-        if self.down:
-            return unavailable_outcome()
-        self.tuples.discard(
-            (keto_namespace(scope.kind), scope.id, relation, person_id)
-        )
-        return complete()
+    def lookup(self, address: ResourceAddress) -> RegisteredResource | None:
+        return self._resources.get(address)
 
-    async def publish_containment(self, *, scope: Scope, parent: Scope) -> Outcome:
-        if self.down:
-            return unavailable_outcome()
-        relation = CONTAINMENT_RELATIONS.get(scope.kind)
-        if relation is None:
-            return denied("workspace has no parent")
-        self.tuples.add(
-            (
-                keto_namespace(scope.kind),
-                scope.id,
-                relation,
-                ("subjectset", keto_namespace(parent.kind), parent.id),
-            )
-        )
-        return complete()
+    def registered(self) -> tuple[RegisteredResource, ...]:
+        return tuple(self._resources.values())
 
-    async def relations_on(
-        self, *, scope: Scope
-    ) -> CheckResult | frozenset[tuple[str, str]]:
-        if self.down:
-            return check_unavailable("down")
-        ns = keto_namespace(scope.kind)
-        return frozenset(
-            (rel, s) for (ns_, ob, rel, s) in self.tuples
-            if ns_ == ns and ob == scope.id and isinstance(s, str)
-        )
+    def workspaces(self) -> frozenset[ResourceAddress]:
+        return self._workspaces
 
-    async def scope_relations_on(
-        self, *, scope: Scope
-    ) -> CheckResult | frozenset[ScopedRelation]:
-        if self.down:
-            return check_unavailable("down")
-        ns = keto_namespace(scope.kind)
-        kinds = {name: kind for kind, name in KETO_NAMESPACES.items()}
-        out: set[ScopedRelation] = set()
-        for ns_, ob, rel, subject in self.tuples:
-            if (ns_, ob) != (ns, scope.id):
-                continue
-            if isinstance(subject, str):
-                out.add(ScopedRelation(rel, subject))
-                continue
-            if (
-                isinstance(subject, tuple) and len(subject) == 3
-                and subject[0] == "subjectset" and subject[1] in kinds
-            ):
-                out.add(ScopedRelation(
-                    rel, Scope(kinds[subject[1]], subject[2])))
-                continue
-            return check_unavailable("unsupported subject shape")
-        return frozenset(out)
+    def primary_unit(self) -> ResourceAddress | None:
+        return self._primary
 
-    async def aclose(self) -> None:
-        ...
+    def direct_room_identity(self, address: ResourceAddress) -> Identity | None:
+        if address.kind is ResourceKind.DIRECT_ROOM and address in self._resources:
+            return Identity(address.key)
+        return None
 
 
 class FakeTopologySource(TopologySource):
-    """Declared scopes + parents. `down=True` raises like a real read
-    failure; an undeclared scope answers `False`, distinctly."""
+    """Declared scopes + parents + ResourceRegistry. `down=True` raises like a real read
+    failure; an undeclared scope answers `False`/`None`, distinctly."""
 
     def __init__(
         self,
         *,
-        rooms: dict[str, tuple[str, bool]] | None = None,
+        rooms: dict[str, tuple[str, bool] | str] | None = None,
         units: dict[str, str] | None = None,
         workspaces: set[str] | None = None,
+        spaces: dict[str, str] | None = None,
+        room_spaces: dict[str, str] | None = None,
+        room_aliases: dict[str, str] | None = None,
+        primary_unit: str | None = None,
     ) -> None:
-        # rooms: room_scope_id -> (unit, open); units: unit -> workspace
-        self.rooms = dict(rooms or {})
-        self.units = dict(units or {})
-        self.workspaces = set(workspaces or set())
+        # rooms: room_scope_id -> (unit, open) or unit; spaces: space_scope_id -> unit
+        # room_spaces: room_scope_id -> space_scope_id; room_aliases: alt_id -> canonical_id
+        self.rooms: dict[str, tuple[str, bool] | str] = dict(rooms or {})
+        self.units: dict[str, str] = dict(units or {})
+        self.workspaces: set[str] = set(workspaces or set())
+        self.spaces: dict[str, str] = dict(spaces or {})
+        self.room_spaces: dict[str, str] = dict(room_spaces or {})
+        self.room_aliases: dict[str, str] = dict(room_aliases or {})
+        self.primary_unit: str | None = primary_unit
         self.down = False
 
-    async def scope_exists(self, scope: Scope) -> bool:
+    def _room_unit(self, room_id: str) -> str | None:
+        canonical = self.room_aliases.get(room_id, room_id)
+        entry = self.rooms.get(canonical)
+        if entry is None:
+            return None
+        return entry[0] if isinstance(entry, tuple) else entry
+
+    async def registry(self) -> ResourceRegistry:
+        if self.down:
+            raise RuntimeError("fake topology is down")
+        resources: dict[ResourceAddress, RegisteredResource] = {}
+        ws_addrs = frozenset(workspace_address(w) for w in self.workspaces)
+        for ws in ws_addrs:
+            resources[ws] = RegisteredResource(ws, None)
+        for u, w in self.units.items():
+            addr = unit_address(u)
+            resources[addr] = RegisteredResource(addr, workspace_address(w))
+        for s, u in self.spaces.items():
+            addr = _fake_space_address(s)
+            resources[addr] = RegisteredResource(addr, unit_address(u))
+        for r in self.rooms:
+            unit = self._room_unit(r)
+            if unit is None:
+                continue
+            addr = _fake_room_address(r)
+            space_id = self.room_spaces.get(r)
+            parent = _fake_space_address(space_id) if space_id is not None else unit_address(unit)
+            resources[addr] = RegisteredResource(addr, parent)
+        primary = (
+            unit_address(self.primary_unit)
+            if self.primary_unit is not None and self.primary_unit in self.units
+            else None
+        )
+        return _FakeRegistry(resources, ws_addrs, primary)
+
+    async def address_of(self, scope: Scope) -> ResourceAddress | None:
         if self.down:
             raise RuntimeError("fake topology is down")
         if scope.kind is ScopeKind.WORKSPACE:
-            return scope.id in self.workspaces
+            return workspace_address(scope.id) if scope.id in self.workspaces else None
         if scope.kind is ScopeKind.UNIT:
-            return scope.id in self.units
-        return scope.id in self.rooms
+            return unit_address(scope.id) if scope.id in self.units else None
+        if scope.kind is ScopeKind.SPACE:
+            return _fake_space_address(scope.id) if scope.id in self.spaces else None
+        canonical = self.room_aliases.get(scope.id, scope.id)
+        return _fake_room_address(canonical) if canonical in self.rooms else None
+
+    async def scope_exists(self, scope: Scope) -> bool:
+        return await self.address_of(scope) is not None
 
     async def parent_of(self, scope: Scope) -> Scope | None:
         if self.down:
             raise RuntimeError("fake topology is down")
         if scope.kind is ScopeKind.ROOM:
-            unit = self.rooms.get(scope.id)
-            return Scope(ScopeKind.UNIT, unit[0]) if unit else None
+            unit = self._room_unit(scope.id)
+            return Scope(ScopeKind.UNIT, unit) if unit is not None else None
+        if scope.kind is ScopeKind.SPACE:
+            unit = self.spaces.get(scope.id)
+            return Scope(ScopeKind.UNIT, unit) if unit is not None else None
         if scope.kind is ScopeKind.UNIT:
             ws = self.units.get(scope.id)
-            return Scope(ScopeKind.WORKSPACE, ws) if ws else None
+            return Scope(ScopeKind.WORKSPACE, ws) if ws is not None else None
         return None
-
-    async def is_open_room(self, scope: Scope) -> bool:
-        if self.down:
-            raise RuntimeError("fake topology is down")
-        entry = self.rooms.get(scope.id)
-        return bool(entry and entry[1]) if scope.kind is ScopeKind.ROOM else False
 
     async def scopes(self) -> tuple[Scope, ...]:
         if self.down:
             raise RuntimeError("fake topology is down")
         return tuple(sorted(
             {Scope(ScopeKind.ROOM, r) for r in self.rooms}
+            | {Scope(ScopeKind.ROOM, alias) for alias in self.room_aliases}
+            | {Scope(ScopeKind.SPACE, s) for s in self.spaces}
             | {Scope(ScopeKind.UNIT, u) for u in self.units}
             | {Scope(ScopeKind.WORKSPACE, w) for w in self.workspaces},
             key=lambda s: (s.kind.value, s.id),

@@ -28,6 +28,7 @@ async def check_clients(kratos_url: str, keto_read: str, keto_write: str) -> Non
             raise ValueError("client contracts require a disposable loopback Ory stack")
     external = "generated-contract-" + uuid4().hex
     scope = Scope(ScopeKind.ROOM, external)
+    query = RelationTuple("Room", scope.id, "view", subject_id=external)
     grant = RelationTuple("Room", scope.id, "grant_view", subject_id=external)
     restriction = RelationTuple("Room", scope.id, "deny_view", subject_id=external)
     async with aiohttp.ClientSession() as session:
@@ -77,39 +78,37 @@ async def check_clients(kratos_url: str, keto_read: str, keto_write: str) -> Non
                 "revoke sessions",
             )
             require(
-                (await keto.check(scope=scope, relation="view", person_id=external)).verdict
-                is Verdict.DENIED,
+                (await keto.batch_check([query]))[0].verdict is Verdict.DENIED,
                 "check deny",
             )
             require(
-                (await keto.put_tuple(grant)).status is OutcomeStatus.COMPLETE,
+                (await keto.patch_tuples(inserts=[grant])).status is OutcomeStatus.COMPLETE,
                 "write tuple",
             )
             require(
-                (await keto.check(scope=scope, relation="view", person_id=external)).verdict
-                is Verdict.ALLOWED,
+                (await keto.batch_check([query]))[0].verdict is Verdict.ALLOWED,
                 "check allow",
             )
             require(
-                (await keto.put_tuple(restriction)).status is OutcomeStatus.COMPLETE,
+                (await keto.patch_tuples(inserts=[restriction])).status
+                is OutcomeStatus.COMPLETE,
                 "write tuple",
             )
             require(
-                (await keto.check(scope=scope, relation="view", person_id=external)).verdict
-                is Verdict.DENIED,
+                (await keto.batch_check([query]))[0].verdict is Verdict.DENIED,
                 "check deny",
             )
-            rows = await keto.tuples_on(namespace="Room", object_id=scope.id)
+            rows = await keto.all_tuples()
             require(
-                rows == frozenset({grant, restriction}),
+                isinstance(rows, frozenset) and {grant, restriction} <= rows,
                 "read relationships",
             )
         finally:
-            for row in (restriction, grant):
-                require(
-                    (await keto.drop_tuple(row)).status is OutcomeStatus.COMPLETE,
-                    "remove tuple",
-                )
+            require(
+                (await keto.patch_tuples(deletes=[restriction, grant])).status
+                is OutcomeStatus.COMPLETE,
+                "remove tuples",
+            )
             deleted = await request(
                 session,
                 "DELETE",
@@ -125,8 +124,9 @@ async def check_clients(kratos_url: str, keto_read: str, keto_write: str) -> Non
             absent.status is OutcomeStatus.DENIED and found is None,
             "read absence",
         )
+        after = await keto.all_tuples()
         require(
-            await keto.tuples_on(namespace="Room", object_id=scope.id) == frozenset(),
+            isinstance(after, frozenset) and grant not in after and restriction not in after,
             "read absence",
         )
 

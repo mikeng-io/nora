@@ -41,6 +41,7 @@ class SqlAdmissionProbe:
             blocks=rows["blocks"],
             link_rows=rows["link_rows"],
             scoped_names=rows["scoped_names"],
+            statements=rows["statements"],
         )
 
     async def publish_held_person(

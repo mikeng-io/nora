@@ -10,6 +10,15 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+from nora.domain.access_contract import (
+    ANYONE,
+    Action,
+    Effect,
+    Identity,
+    SourceKind,
+    Statement,
+    Subject,
+)
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     CheckResult,
@@ -23,17 +32,14 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.managed_ports import (
-    AuthorityBackend,
     BindingStore,
     TopologySource,
 )
 from nora.domain.management import (
     AccessChange,
-    AccessDirection,
     AccountObservation,
     AccountRegistration,
     Delegation,
-    MembershipStanding,
     Operation,
     ProfileEdit,
     RosterSync,
@@ -41,12 +47,13 @@ from nora.domain.management import (
     ScopeKind,
     Unlink,
 )
+from nora.people.domain.statement_record import StatementRecord
 
 #: A journaled store effect, produced LAZILY: a step replayed as already
 #: done never builds the call it skips, so no coroutine is ever created
 #: un-awaited.
-Effect = Callable[[], Awaitable[Outcome]]
-Effects = Callable[[], Iterable[Awaitable[Outcome]]]
+StepEffect = Callable[[], Awaitable[Outcome]]
+StepEffects = Callable[[], Iterable[Awaitable[Outcome]]]
 
 
 async def _publication_refusal(
@@ -57,10 +64,9 @@ async def _publication_refusal(
     accounts = set() if account is None else {account}
     if isinstance(payload, AccountRegistration):
         subjects.add(payload.person_id)
-    elif isinstance(payload, AccessChange):
-        subjects.add(payload.grantee)
-    elif isinstance(payload, Delegation):
-        subjects.add(payload.delegatee)
+    elif isinstance(payload, (AccessChange, Delegation)):
+        if isinstance(payload.subject, Identity):
+            subjects.add(payload.subject.id)
     elif isinstance(payload, Unlink):
         subjects.add(payload.expected_person)
     elif isinstance(payload, AccountObservation):
@@ -80,6 +86,7 @@ async def _publication_refusal(
             return unavailable("identity-publication-pending")
     return None
 
+
 def _scope_snapshot(scope: Scope) -> dict[str, str]:
     return {"kind": scope.kind.value, "id": scope.id}
 
@@ -96,6 +103,18 @@ def _ident_from(snapshot: dict[str, str]) -> Identifier:
     return Identifier(
         platform=snapshot["platform"], kind=snapshot["kind"], value=snapshot["value"]
     )
+
+
+def _subject_snapshot(subject: Subject) -> str | None:
+    return None if subject is ANYONE else subject.id
+
+
+def _subject_from(value: Any) -> Subject:
+    if value is None:
+        return ANYONE
+    if isinstance(value, str):
+        return Identity(value)
+    raise ValueError("invalid subject snapshot")
 
 
 def _op_snapshot(op: Operation) -> MappingProxyType[str, Any]:
@@ -119,15 +138,10 @@ def _op_snapshot(op: Operation) -> MappingProxyType[str, Any]:
         snap["service"] = op.actor.service_id
         snap["sync_source"] = "sync:" + json.dumps(
             [op.actor.service_id, payload.collection], separators=(",", ":"))
-    elif isinstance(payload, MembershipStanding):
-        snap["member"] = payload.member
-    elif isinstance(payload, AccessChange):
-        snap["direction"] = payload.direction.value
-        snap["grantee"] = payload.grantee
-        snap["permits"] = sorted(payload.permits)
-    elif isinstance(payload, Delegation):
-        snap["delegatee"] = payload.delegatee
-        snap["permits"] = sorted(payload.permits)
+    elif isinstance(payload, (AccessChange, Delegation)):
+        snap["effect"] = payload.effect.value
+        snap["subject"] = _subject_snapshot(payload.subject)
+        snap["actions"] = sorted(a.value for a in payload.actions)
     elif isinstance(payload, Unlink):
         snap["expected_person"] = payload.expected_person
     elif isinstance(payload, ProfileEdit):
@@ -248,7 +262,15 @@ async def _revisions_fresh(store: BindingStore, op: Operation) -> Outcome | None
     """Revalidate the revisions the submitter observed, at commitment, before ANY effect."""
     for name, observed in op.observed_revisions.items():
         if name == "identity":
-            person_id = op.target.person_id or op.actor.person_id
+            person_id = op.target.person_id
+            if (
+                person_id is None
+                and isinstance(op.payload, (AccessChange, Delegation))
+                and isinstance(op.payload.subject, Identity)
+            ):
+                person_id = op.payload.subject.id
+            if person_id is None:
+                person_id = op.actor.person_id
             if person_id is None:
                 continue
             person = await store.person(person_id)
@@ -260,9 +282,7 @@ async def _revisions_fresh(store: BindingStore, op: Operation) -> Outcome | None
             record = await store.record_for(account=op.target.account)
             if record is not None and str(record.revision) != observed:
                 return denied("stale-ownership-revision")
-            # No binding yet: nothing to be stale about — discovery's own
-            # conflict path decides.
-        # "authority": unversioned — read-back is the write-path proof.
+        # "authority": unversioned — statement-record publish is the write-path proof.
     return None
 
 
@@ -278,52 +298,63 @@ def _effect_digest(snapshot: MappingProxyType[str, Any]) -> str:
     ).hexdigest()
 
 
+def _statement_line(statement: Statement) -> str:
+    subject = "anyone" if statement.subject is ANYONE else f"id:{statement.subject.id}"
+    src = (
+        "authored"
+        if statement.source.kind is SourceKind.AUTHORED
+        else f"derived:{statement.source.roster}"
+    )
+    return (
+        f"{statement.resource.kind.value}:{statement.resource.key}:"
+        f"{statement.action.value}:{statement.effect.value}:{subject}:{src}"
+    )
+
+
 async def _scope_authority(
-    backend: AuthorityBackend, scope: Scope
+    statements: StatementRecord, topology: TopologySource, scope: Scope
 ) -> CheckResult | str:
     """The digest an `authority` observed-revision compares against for one scope."""
-    rows = await backend.relations_on(scope=scope)
-    if isinstance(rows, CheckResult):
-        return check_unavailable(rows.detail)
-    return _digest_lines(
-        f"{scope.kind.value}:{scope.id}:{relation}:{person}"
-        for relation, person in rows
-    )
+    try:
+        address = await topology.address_of(scope)
+    except Exception:  # noqa: BLE001 — broken topology is unavailable, never a digest
+        return check_unavailable("topology-unavailable")
+    if address is None:
+        return check_unavailable("unknown-scope")
+    try:
+        held = await statements.all_statements()
+    except Exception:  # noqa: BLE001 — broken record is unavailable, never a digest
+        return check_unavailable("authority-unavailable")
+    return _digest_lines(_statement_line(s) for s in held if s.resource == address)
 
 
 async def _person_authority(
     store: BindingStore,
-    backend: AuthorityBackend,
-    topology: TopologySource,
+    statements: StatementRecord,
     persons: frozenset[str],
 ) -> CheckResult | str:
     """The digest an `authority` observed-revision compares against for a person set."""
     try:
-        scopes = await topology.scopes()
-    except Exception:  # noqa: BLE001 — a broken topology adapter means unavailable, never a digest
-        return check_unavailable("topology-unavailable")
-    lines: list[str] = []
-    for scope in scopes:
-        rows = await backend.relations_on(scope=scope)
-        if isinstance(rows, CheckResult):
-            return check_unavailable(rows.detail)
-        lines += [
-            f"{scope.kind.value}:{scope.id}:{relation}:{subject}"
-            for relation, subject in rows
-            if subject in persons
-        ]
+        held = await statements.all_statements()
+        blocked = await statements.blocked_subjects()
+    except Exception:  # noqa: BLE001 — broken record is unavailable, never a digest
+        return check_unavailable("authority-unavailable")
+    lines = [
+        _statement_line(statement)
+        for statement in held
+        if isinstance(statement.subject, Identity) and statement.subject.id in persons
+    ]
     for person in persons:
         for membership in await store.memberships_for(person):
             lines.append(
                 f"membership:{membership.scope.kind.value}:{membership.scope.id}:"
                 f"{membership.state.value}:{','.join(sorted(membership.sources))}"
             )
-    for block in await store.authority_blocks():
-        if block.person_id in persons:
-            lines.append(
-                f"block:{block.person_id}:{block.scope.kind.value}:"
-                f"{block.scope.id}:{block.reason}"
-            )
+    for subject in blocked:
+        if subject is ANYONE:
+            lines.append("block:anyone")
+        elif subject.id in persons:
+            lines.append(f"block:{subject.id}")
     return _digest_lines(lines)
 
 
@@ -350,18 +381,17 @@ def _rebuild(record: OperationRecord) -> _ReplayOp | None:
     try:
         scope = _scope_from(snap["target_scope"])
         payload: object
-        if kind == "set_membership":
-            payload = MembershipStanding(member=bool(snap["member"]))
-        elif kind in ("grant_access", "revoke_access"):
+        if kind in ("grant_access", "revoke_access"):
             payload = AccessChange(
-                direction=AccessDirection(snap["direction"]),
-                grantee=snap["grantee"],
-                permits=frozenset(snap["permits"]),
+                effect=Effect(snap["effect"]),
+                subject=_subject_from(snap["subject"]),
+                actions=frozenset(Action(a) for a in snap["actions"]),
             )
         elif kind in ("delegate", "revoke_delegation"):
             payload = Delegation(
-                delegatee=snap["delegatee"],
-                permits=frozenset(snap["permits"]),
+                subject=_subject_from(snap["subject"]),
+                actions=frozenset(Action(a) for a in snap["actions"]),
+                effect=Effect(snap.get("effect", Effect.ALLOW.value)),
             )
         elif kind == "sync_membership":
             payload = RosterSync(

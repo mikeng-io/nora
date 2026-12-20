@@ -16,11 +16,19 @@ from tempfile import TemporaryDirectory
 from types import MappingProxyType
 from typing import Any
 
+from nora.domain.access_contract import (
+    ANYONE,
+    Action,
+    Identity,
+    Question,
+    SourceKind,
+    Statement,
+    evaluate,
+)
+from nora.domain.access_contract import Verdict as ContractVerdict
 from nora.domain.identity import BoundAccount
 from nora.domain.managed import (
-    CONTAINMENT_RELATIONS,
     AccountState,
-    CheckResult,
     ManagedAccount,
     ManagedPerson,
     MembershipState,
@@ -35,12 +43,8 @@ from nora.domain.managed import (
     room_scope_id,
     unavailable,
 )
-from nora.domain.managed_ports import (
-    AuthorityBackend,
-    BindingStore,
-    ScopedRelation,
-)
-from nora.domain.management import MANAGEMENT_PERMITS, Scope, ScopeKind
+from nora.domain.managed_ports import BindingStore
+from nora.domain.management import Scope, ScopeKind
 from nora.people.app.managed_admission_capture import PreparedImport, _PersonPlan
 from nora.people.app.managed_admission_identity import (
     AdmissionKratos,
@@ -54,8 +58,10 @@ from nora.people.app.managed_admission_probe import (
     AdmissionProbe,
 )
 from nora.people.app.managed_ops import _finish, _pending, _step_done
+from nora.people.domain.grant_store import GrantStore
+from nora.people.domain.statement_record import StatementRecord
 from nora.persons import Persons, PersonsError, load_persons
-from nora.policy import DEFAULT_WORKSPACE, Policy, PolicyError, load_policy
+from nora.policy import Policy, PolicyError, load_policy
 
 log = logging.getLogger("nora.people.managed")
 
@@ -130,15 +136,34 @@ def _read_sources(
     return persons, policy, identity_source, policy_source
 
 
+def _statement_row(statement: Statement) -> tuple[str | None, str, str, str, str, str]:
+    subject = None if statement.subject is ANYONE else statement.subject.id
+    src = (
+        "authored"
+        if statement.source.kind is SourceKind.AUTHORED
+        else (statement.source.roster or "")
+    )
+    return (
+        subject,
+        statement.action.value,
+        statement.resource.kind.value,
+        statement.resource.key,
+        statement.effect.value,
+        src,
+    )
+
+
+def _statement_sort_key(statement: Statement) -> tuple[str, str, str, str, str, str]:
+    subject, action, rkind, rkey, effect, src = _statement_row(statement)
+    return (subject or "", rkind, rkey, action, effect, src)
+
+
 def prepare(identity_path: Path, policy_path: Path) -> PreparedImport | Outcome:
     """Load + validate the sources and compute the effect — refusals end here, pre-write."""
     sources = _read_sources(identity_path, policy_path)
     if isinstance(sources, Outcome):
         return sources
     persons, policy, identity_source, policy_source = sources
-    refused = _unsupported(policy)
-    if refused:
-        return denied(";".join(refused))
     identity_sha = _digest(identity_source)
     policy_sha = _digest(policy_source)
 
@@ -146,6 +171,8 @@ def prepare(identity_path: Path, policy_path: Path) -> PreparedImport | Outcome:
     for convo in policy.conversations:
         if convo.persons is not None:
             listed |= {persons.subject_id_for(pid) for pid in convo.persons}
+    listed |= {persons.subject_id_for(pid) for pid in policy.dm_persons}
+    listed |= {persons.subject_id_for(pid) for pid in policy._admin_persons}
     people: dict[str, _PersonPlan] = {}
     accounts: dict[str, tuple[BoundAccount, ...]] = {}
     aliases: dict[str, tuple[str, ...]] = {}
@@ -165,20 +192,9 @@ def prepare(identity_path: Path, policy_path: Path) -> PreparedImport | Outcome:
         for cid in convo.ids:
             scope = Scope(ScopeKind.ROOM, room_scope_id(convo.platform, cid))
             room_scopes[scope] = (convo.platform, cid)
-        admitted = (
-            set(people) if convo.persons is None
-            else {
-                # The file predicate answers on the CHECKED person's
-                # canonical id against the AUTHORED list — a retired-only
-                # entry therefore denies the survivor, never grants it.
-                pid for pid in people
-                if policy.is_allowed(
-                    platform=convo.platform,
-                    conversation_id=sorted(convo.ids)[0],
-                    person_id=pid,
-                )
-            }
-        )
+        if convo.persons is None:
+            continue
+        admitted = {pid for pid in people if pid in convo.persons}
         for person_id in admitted:
             for cid in convo.ids:
                 pairs.add((person_id, Scope(
@@ -197,9 +213,10 @@ def prepare(identity_path: Path, policy_path: Path) -> PreparedImport | Outcome:
                 Scope(ScopeKind.UNIT, unit), Scope(ScopeKind.WORKSPACE, workspace),
             ))
 
+    statements = policy.statements
     snapshot = _snapshot(
         identity_sha, policy_sha, people, accounts, aliases,
-        pairs, room_scopes, containment,
+        pairs, statements, room_scopes, containment,
         identity_source=identity_source.decode("utf-8"),
         policy_source=policy_source.decode("utf-8"),
     )
@@ -212,24 +229,10 @@ def prepare(identity_path: Path, policy_path: Path) -> PreparedImport | Outcome:
         accounts=MappingProxyType(accounts),
         aliases=MappingProxyType(aliases),
         memberships=frozenset(pairs),
+        statements=statements,
         room_scopes=MappingProxyType(room_scopes),
         containment=frozenset(containment),
     )
-
-
-def _unsupported(policy: Policy) -> list[str]:
-    """Unrepresentable inputs, named by class — never a room/guild label or id."""
-    refused: list[str] = []
-    for convo in policy.conversations:
-        if convo.persons is None and not convo.guild:
-            refused.append("unsupported-input:dynamic-membership")
-        if convo.guild:
-            refused.append("unsupported-input:guild")
-    if policy.dm_persons:
-        refused.append(
-            f"unsupported-input:dm-admission:{len(policy.dm_persons)}-persons"
-        )
-    return list(dict.fromkeys(refused))
 
 
 def _snapshot(
@@ -237,6 +240,7 @@ def _snapshot(
     people: dict[str, _PersonPlan], accounts: dict[str, tuple[BoundAccount, ...]],
     aliases: dict[str, tuple[str, ...]],
     memberships: set[tuple[str, Scope]] | frozenset[tuple[str, Scope]],
+    statements: frozenset[Statement],
     room_scopes: dict[Scope, tuple[str, str]],
     containment: set[tuple[Scope, Scope]] | frozenset[tuple[Scope, Scope]],
     *, identity_source: str, policy_source: str,
@@ -261,6 +265,8 @@ def _snapshot(
         memberships, key=lambda m: (m[0], _scope_key(m[1]))
     ):
         rows.append(["member", person_id, _scope_key(scope)])
+    for statement in sorted(statements, key=_statement_sort_key):
+        rows.append(["statement", *_statement_row(statement)])
     for child, parent in sorted(
         containment, key=lambda pair: (_scope_key(pair[0]), _scope_key(pair[1]))
     ):
@@ -278,6 +284,7 @@ def _snapshot(
             "identifiers": sum(len(a.identifiers) for a in account_rows),
             "aliases": sum(len(a) for a in aliases.values()),
             "memberships": len(memberships),
+            "statements": len(statements),
             "room_scopes": len(room_scopes),
             "containment": len(containment),
         },
@@ -313,7 +320,8 @@ class FileAdmission:
     """Use the managed ports for installation admission, Kratos for marked creation and readback,
     and the SQL probe for target ownership."""
     bindings: BindingStore
-    backend: AuthorityBackend
+    statements: StatementRecord
+    grants: GrantStore
     kratos: AdmissionKratos
     probe: AdmissionProbe
 
@@ -343,10 +351,6 @@ class FileAdmission:
         claim = self._claim(facts, prepared, record)
         if isinstance(claim, Outcome):
             return claim
-        residual = await self._authority_residual(
-            prepared, fresh=(claim == "fresh"))
-        if residual is not None:
-            return residual
         if record is None and claim == "fresh":
             collision = await self._kratos_fresh(prepared)
             if collision is not None:
@@ -378,10 +382,6 @@ class FileAdmission:
         claim = self._claim(facts, prepared, record)
         if isinstance(claim, Outcome):
             return claim
-        authority = await self._authority_residual(
-            prepared, fresh=(claim == "fresh"))
-        if authority is not None:
-            return authority
         if record is None:
             if claim == "fresh":
                 collision = await self._kratos_fresh(prepared)
@@ -447,8 +447,8 @@ class FileAdmission:
         if record is None:
             if (facts.persons or facts.accounts or facts.identifiers
                     or facts.aliases or facts.memberships or facts.supports
-                    or facts.holds or facts.blocks or facts.link_rows
-                    or facts.scoped_names):
+                    or facts.statements or facts.holds or facts.blocks
+                    or facts.link_rows or facts.scoped_names):
                 return denied("foreign-target-state")
             return "fresh"
         return self._residual(facts, prepared) or "resume"
@@ -495,6 +495,9 @@ class FileAdmission:
         }
         if not facts.supports <= intended_supports:
             return denied("foreign-target-state:membership-support")
+        intended_statements = {_statement_row(s) for s in prepared.statements}
+        if not facts.statements <= intended_statements:
+            return denied("foreign-target-state:statement")
         if any(operation_id != prepared.import_id or pid not in people
                for pid, operation_id in facts.holds):
             return denied("foreign-target-state:hold")
@@ -502,35 +505,6 @@ class FileAdmission:
             # An import never writes scoped names — a row present on
             # resume is foreign state, not this import's own effect.
             return denied("foreign-target-state")
-        return None
-
-    def _authority_allowed(
-        self, prepared: PreparedImport
-    ) -> dict[Scope, set[ScopedRelation]]:
-        """This import's own authority rows per scope: members + containment."""
-        wanted: dict[Scope, set[ScopedRelation]] = {
-            Scope(ScopeKind.WORKSPACE, DEFAULT_WORKSPACE): set()}
-        for person_id, scope in prepared.memberships:
-            wanted.setdefault(scope, set()).add(ScopedRelation("member", person_id))
-        for child, parent in prepared.containment:
-            wanted.setdefault(child, set()).add(
-                ScopedRelation(CONTAINMENT_RELATIONS[child.kind], parent))
-            wanted.setdefault(parent, set())
-        for scope in prepared.room_scopes:
-            wanted.setdefault(scope, set())
-        return wanted
-
-    async def _authority_residual(
-        self, prepared: PreparedImport, *, fresh: bool
-    ) -> Outcome | None:
-        """Fresh claims need empty scopes; resume allows only this import's own rows."""
-        wanted = self._authority_allowed(prepared)
-        for scope in sorted(wanted, key=_scope_key):
-            rows = await self.backend.scope_relations_on(scope=scope)
-            if isinstance(rows, CheckResult):
-                return unavailable(rows.detail)
-            if (fresh and rows) or not set(rows) <= wanted[scope]:
-                return denied("foreign-authority-state")
         return None
 
     async def _kratos_fresh(self, prepared: PreparedImport) -> Outcome | None:
@@ -639,32 +613,17 @@ class FileAdmission:
         return complete()
 
     async def _authority_step(self, prepared: PreparedImport) -> Outcome:
-        """Containment first, then room `member` facts — the file's speak/view grants."""
-        for child, parent in sorted(
-            prepared.containment,
-            key=lambda pair: (_scope_key(pair[0]), _scope_key(pair[1])),
-        ):
-            outcome = await self.backend.publish_containment(
-                scope=child, parent=parent)
-            if outcome.status is not OutcomeStatus.COMPLETE:
-                return outcome
-        wanted: dict[Scope, set[str]] = {}
-        for person_id, scope in prepared.memberships:
-            wanted.setdefault(scope, set()).add(person_id)
-        for scope, members in sorted(wanted.items(), key=lambda kv: _scope_key(kv[0])):
-            rows = await self.backend.relations_on(scope=scope)
-            if isinstance(rows, CheckResult):
-                return unavailable(rows.detail)
-            have = {subject for relation, subject in rows if relation == "member"}
-            for person_id in sorted(members - have):
-                outcome = await self.backend.put_relation(
-                    scope=scope, relation="member", person_id=person_id)
-                if outcome.status is not OutcomeStatus.COMPLETE:
-                    return outcome
-        return complete()
+        """Write authored statements to the record, then rebuild the grant store."""
+        recorded = await self.statements.change(
+            add=prepared.statements,
+            operation_id=prepared.import_id,
+        )
+        if recorded.status is not OutcomeStatus.COMPLETE:
+            return recorded
+        return await self.grants.rebuild(prepared.policy.registry, prepared.statements)
 
     async def _readback_step(self, prepared: PreparedImport) -> Outcome:
-        """Fail-closed agreement: bindings, owned Kratos records, memberships, Keto."""
+        """Fail-closed agreement: bindings, Kratos, memberships, statements, grants."""
         marker = admission_marker(
             import_id=prepared.import_id,
             effect_sha256=prepared.snapshot["effect_sha256"],
@@ -712,44 +671,33 @@ class FileAdmission:
             for former in prepared.aliases[person_id]:
                 if await self.bindings.canonical_person(former) != person_id:
                     return unavailable("read-back-mismatch")
-        wanted = self._authority_allowed(prepared)
-        for scope in sorted(wanted, key=_scope_key):
-            rows = await self.backend.scope_relations_on(scope=scope)
-            if isinstance(rows, CheckResult):
-                return unavailable(rows.detail)
-            if set(rows) != wanted[scope]:
-                return unavailable("read-back-mismatch")
-        # The verdict matrix must equal the FILE predicate — canonicalize the
-        # checked id (retired ids fold through the binding alias map), then
-        # `is_allowed` on the authored list. Anything else is self-agreement.
-        checked = set(prepared.people)
+        held_statements = await self.statements.all_statements()
+        if set(held_statements) != set(prepared.statements):
+            return unavailable("read-back-mismatch")
+        checked: set[str] = set(prepared.people)
         for formers in prepared.aliases.values():
             checked.update(formers)
         unknown = f"{prepared.import_id}:unknown"
         while unknown in checked:
             unknown += ":unknown"
         checked.add(unknown)
-        for checked_id in sorted(checked):
-            person_id = prepared.persons.subject_id_for(checked_id)
-            for scope in sorted(wanted, key=_scope_key):
-                room = prepared.room_scopes.get(scope)
-                expected = room is not None and prepared.policy.is_allowed(
-                    platform=room[0], conversation_id=room[1], person_id=person_id)
-                for permit in ("speak", "view"):
-                    verdict = await self.backend.check(
-                        scope=scope, person_id=person_id, permit=permit)
-                    if verdict.verdict is Verdict.UNAVAILABLE:
-                        return unavailable(verdict.detail)
-                    if (verdict.verdict is Verdict.ALLOWED) != expected:
-                        return unavailable("read-back-mismatch")
-            for scope in sorted(wanted, key=_scope_key):
-                for permit in MANAGEMENT_PERMITS:
-                    verdict = await self.backend.check(
-                        scope=scope, person_id=person_id, permit=permit)
-                    if verdict.verdict is Verdict.UNAVAILABLE:
-                        return unavailable(verdict.detail)
-                    if verdict.verdict is Verdict.ALLOWED:
-                        # File mode delegates no management — a grant here is
-                        # authority the source never authorized.
-                        return unavailable("read-back-mismatch")
+        senders: list[Identity | None] = [None, *(Identity(pid) for pid in sorted(checked))]
+        registry = prepared.policy.registry
+        resources = sorted(
+            registry.registered(),
+            key=lambda r: (r.address.kind.value, r.address.key),
+        )
+        questions = [
+            Question(sender=sender, suspended=False, action=action, resource=resource.address)
+            for sender in senders
+            for resource in resources
+            for action in Action
+        ]
+        answers = await self.grants.ask(questions, registry)
+        for question, verdict in zip(questions, answers, strict=True):
+            if verdict.verdict is Verdict.UNAVAILABLE:
+                return unavailable(verdict.detail)
+            expected = evaluate(question, prepared.policy.statements, registry)
+            if (verdict.verdict is Verdict.ALLOWED) != (expected is ContractVerdict.ALLOWED):
+                return unavailable("read-back-mismatch")
         return complete()

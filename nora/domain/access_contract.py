@@ -45,6 +45,7 @@ class Action(Enum):
     DELEGATE = "delegate"
 
 
+ACCESS_ACTIONS: frozenset[Action] = frozenset({Action.SPEAK, Action.VIEW, Action.DIRECT})
 MANAGEMENT_ACTIONS: frozenset[Action] = frozenset(
     {Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE}
 )

@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import Any
 
+from nora.domain.access_contract import Statement
 from nora.domain.identity import BoundAccount
 from nora.domain.management import Scope
 from nora.persons import Persons
@@ -32,6 +33,7 @@ class PreparedImport:
     accounts: MappingProxyType[str, tuple[BoundAccount, ...]]   # person_id -> accounts
     aliases: MappingProxyType[str, tuple[str, ...]]            # person_id -> former ids
     memberships: frozenset[tuple[str, Scope]]         # (person_id, room scope)
+    statements: frozenset[Statement]                  # authored policy statements
     room_scopes: MappingProxyType[Scope, tuple[str, str]]       # scope -> (platform, conv_id)
     containment: frozenset[tuple[Scope, Scope]]       # (child, parent)
 

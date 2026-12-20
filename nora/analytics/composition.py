@@ -21,7 +21,6 @@ from nora.config_reload import FileReload, LivePolicy, ReloadFiles, RestartRequi
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveMapping, LiveSequence
 from nora.domain.managed import Verdict
-from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql import create_sql_engine, run_migrations
 from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
@@ -275,7 +274,7 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
             if deps.engine is not None:
                 await deps.engine.dispose()
         return
-    from nora.people import managed_services
+    from nora.people import managed_services, probe_grant_store
 
     database_url = cfg.credentials.get(cfg.store.database_url_env, "")
     if not database_url:
@@ -301,9 +300,11 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
                 services = managed_services(managed=cfg.identity.managed, session=session,
                     policy=policy, engine=engine, credentials=cfg.credentials)
                 state = await services.registry.identity_state(external_id="boot-probe")
-                relations = await services.backend.relations_on(
-                    scope=Scope(ScopeKind.WORKSPACE, "boot-probe"))
-                if state.verdict is Verdict.UNAVAILABLE or not isinstance(relations, frozenset):
+                grant_probe = await probe_grant_store(services.grants)
+                if (
+                    state.verdict is Verdict.UNAVAILABLE
+                    or grant_probe.verdict is Verdict.UNAVAILABLE
+                ):
                     raise AnalyticsStartupError("managed services are unavailable")
                 deps = build_rollup(cfg, access=services.access, policy=policy, engine=engine)
                 if deps.refresh_identity is not None:
