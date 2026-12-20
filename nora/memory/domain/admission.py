@@ -333,11 +333,10 @@ class _Admission:
             not evidence or not any(link.type != "cites" for link in links)
         ):
             raise _RefusalError("orphan_entity", "links")
-        # A pointer entity names what the row is about; it is no evidence, so it restricts nothing.
-        inputs = (
-            *grounding, *(row for row in endpoints if row.pointer_kind is None),
-            *((base,) if base is not None else ()),
-        )
+        inputs = (*grounding, *endpoints, *((base,) if base is not None else ()))
+        # A pointer entity names what the row is about; it is no evidence, so it restricts
+        # nothing, unless the row has nothing else to take its exposure from.
+        inputs = tuple(row for row in inputs if row.pointer_kind is None) or inputs
         if not sourced_row:
             sources = tuple(row for row in inputs if row.pointer_kind is None)
         row = self._scope(data, kind, state, inputs, sources, base)
@@ -754,6 +753,12 @@ class _Admission:
             ):
                 raise _RefusalError("scope_widening", "source")
             evidence = (target,)
+        # A link inside a new row restricts it in `_scope`; a later edge leaves its source as it is.
+        if isinstance(data, AddEdge) and link.type in _SOURCE_LINKS and (
+            ExposureOrder.index(source.exposure) < ExposureOrder.index(target.exposure)
+            or (target.room_is_dm and source.origin_room != target.origin_room)
+        ):
+            raise _RefusalError("scope_widening", "source")
         if link.type == "rests_on" and not graph.rests_on_legal(
             source.basis, graph.Cited(target.kind, target.basis)
         ):

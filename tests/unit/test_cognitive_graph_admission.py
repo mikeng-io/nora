@@ -315,7 +315,7 @@ def test_scope_narrows_exposure_and_retains_lineage() -> None:
 
 @pytest.mark.parametrize("is_dm", [False, True])
 @pytest.mark.parametrize("source", ["external", "location", "internal", "operator"])
-@pytest.mark.parametrize("pointer", ["identity", "room", "unit", "nora"])
+@pytest.mark.parametrize("pointer", ["identity", "room", "unit", "nora", "source"])
 def test_a_claim_about_a_pointer_takes_its_exposure_from_its_evidence(
     pointer: str, source: Exposure, is_dm: bool,
 ) -> None:
@@ -338,6 +338,47 @@ def test_a_claim_keeps_the_exposure_of_the_claim_it_draws_on(premise: Exposure) 
     claim = replace(NEW_CLAIM, scope=replace(SCOPE, exposure=None), links=(link,))
     decision = _one(claim, extra=(replace(CLAIM, exposure=premise),))
     assert isinstance(decision, Admitted) and decision.row.exposure == premise
+
+
+def test_a_row_with_only_pointers_to_go_on_stays_internal() -> None:
+    subject, other = (
+        RowFacts(ref, "entity", "computed", "admitted", "primary",
+                 pointer_kind="identity", exposure="internal")
+        for ref in ("subject", "other")
+    )
+    open_scope = replace(SCOPE, exposure=None)
+    edge = AddEdge(id="new", basis="inferred", scope=open_scope, reasoning="deduced",
+                   confidence="high", type="cites", source=subject.id, target=other.id)
+    about = Link(type="about", basis="inferred", source=NEW_INTENTION.id, target=subject.id,
+                 reasoning="deduced", confidence="high")
+    intention = replace(NEW_INTENTION, scope=open_scope, links=(about,))
+    for proposal in (edge, intention):
+        decision = _one(proposal, extra=(subject, other))
+        assert isinstance(decision, Admitted), decision
+        assert decision.row.exposure == "internal"
+
+
+@pytest.mark.parametrize(("source", "target", "admitted"), [
+    ({}, {}, True),
+    ({"exposure": "internal"}, {"exposure": "internal"}, True),
+    ({}, {"exposure": "location"}, False),
+    ({}, {"exposure": "internal"}, False),
+    ({"origin_room": "group"}, {"origin_room": "dm", "room_is_dm": True}, False),
+    ({"origin_room": "dm", "room_is_dm": True}, {"origin_room": "dm", "room_is_dm": True}, True),
+])
+def test_a_later_premise_cannot_be_stricter_than_the_claim_it_supports(
+    source: dict[str, object], target: dict[str, object], admitted: bool,
+) -> None:
+    edge = AddEdge(id="new", basis="inferred", scope=replace(SCOPE, exposure=None),
+                   reasoning="deduced", confidence="high",
+                   type="draws_on", source="conclusion", target="premise")
+    decision = _one(edge, extra=(
+        replace(CLAIM, id="conclusion", **source), replace(CLAIM, id="premise", **target),
+    ), context=replace(PASS, room=None))
+    if admitted:
+        assert isinstance(decision, Admitted), decision
+    else:
+        assert decision == Refusal("scope_widening", "source")
 
 
 def test_dm_citation_marks_origin_and_refuses_affiliate_unit() -> None:
@@ -560,7 +601,7 @@ def test_named_origin_must_resolve_and_unknown_person_stays_unresolved() -> None
     )
 
 
-@pytest.mark.parametrize("pointer", ["identity", "room", "unit", "nora"])
+@pytest.mark.parametrize("pointer", ["identity", "room", "unit", "nora", "source"])
 def test_model_cannot_create_revise_merge_or_retire_pointer_entities(pointer: str) -> None:
     pointer_row = replace(ENTITY, pointer_kind=pointer, basis="computed")
     create = replace(NEW_ENTITY, pointer_kind=pointer, pointer_ref="identity")
