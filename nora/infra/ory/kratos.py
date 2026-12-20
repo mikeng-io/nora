@@ -9,6 +9,7 @@ resolves by read-back (`GET /admin/identities/by/external/{id}`).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -18,6 +19,7 @@ from yarl import URL
 from nora.domain.managed import (
     CheckResult,
     Outcome,
+    OutcomeStatus,
     Verdict,
     check_denied,
     check_unavailable,
@@ -64,6 +66,79 @@ def _parse_identity(body: Any) -> KratosIdentity | None:
         state=state,
         traits=traits,
         metadata_admin=metadata_admin if isinstance(metadata_admin, dict) else None,
+    )
+
+
+@dataclass(frozen=True)
+class KratosSession:
+    """The parts of a Kratos session Nora reads — id, active state, timestamps,
+    methods and identity. Device details, addresses and tokens are omitted."""
+
+    session_id: str
+    active: bool
+    authenticated_at: datetime
+    expires_at: datetime
+    methods: tuple[str, ...]
+    identity: KratosIdentity
+
+
+def _parse_timestamp(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed
+
+
+def _parse_methods(raw: Any) -> tuple[str, ...] | None:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        return None
+    methods: list[str] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            return None
+        method = entry.get("method")
+        if not isinstance(method, str) or not method.strip():
+            return None
+        methods.append(method)
+    return tuple(methods)
+
+
+def _parse_session(body: Any) -> KratosSession | None:
+    if not isinstance(body, dict):
+        return None
+    session_id = body.get("id")
+    active = body.get("active")
+    if (
+        not isinstance(session_id, str)
+        or not session_id.strip()
+        or not isinstance(active, bool)
+    ):
+        return None
+    authenticated_at = _parse_timestamp(body.get("authenticated_at"))
+    expires_at = _parse_timestamp(body.get("expires_at"))
+    methods = _parse_methods(body.get("authentication_methods"))
+    identity = _parse_identity(body.get("identity"))
+    if (
+        authenticated_at is None
+        or expires_at is None
+        or methods is None
+        or identity is None
+    ):
+        return None
+    return KratosSession(
+        session_id=session_id,
+        active=active,
+        authenticated_at=authenticated_at,
+        expires_at=expires_at,
+        methods=methods,
+        identity=identity,
     )
 
 
@@ -233,6 +308,37 @@ class KratosClient:
             return denied("absent")
         return unavailable(result.detail)
 
+    async def list_sessions(
+        self,
+        *,
+        kratos_identity_id: str,
+        active: bool | None = None,
+    ) -> tuple[Outcome, tuple[KratosSession, ...] | None]:
+        """`GET /admin/identities/{id}/sessions` — parsed identically to `whoami`."""
+        params = {"active": "true" if active else "false"} if active is not None else None
+        result = await request(
+            self.session,
+            "GET",
+            _path(self.admin_url, "admin", "identities", kratos_identity_id, "sessions"),
+            params=params,
+            api_key=self.api_key,
+            timeout_seconds=self.timeout_seconds,
+            expected={200: HttpStatus.OK, 404: HttpStatus.ABSENT},
+        )
+        if result.status is HttpStatus.OK:
+            if not isinstance(result.body, list):
+                return unavailable("malformed-body"), None
+            parsed: list[KratosSession] = []
+            for item in result.body:
+                sess = _parse_session(item)
+                if sess is None or sess.identity.kratos_identity_id != kratos_identity_id:
+                    return unavailable("malformed-body"), None
+                parsed.append(sess)
+            return complete(), tuple(parsed)
+        if result.status is HttpStatus.ABSENT:
+            return denied("absent"), None
+        return unavailable(result.detail), None
+
     async def drop_sessions(self, *, kratos_identity_id: str) -> Outcome:
         """Delete sessions; a zero-row 404 requires an empty-list read-back."""
         result = await request(
@@ -249,13 +355,53 @@ class KratosClient:
             found, identity = await self.get_identity(kratos_identity_id)
             if identity is None:
                 return found
-            sessions = await request(
-                self.session, "GET",
-                _path(self.admin_url, "admin", "identities", kratos_identity_id, "sessions"),
-                api_key=self.api_key, timeout_seconds=self.timeout_seconds,
-                expected={200: HttpStatus.OK},
+            outcome, sessions = await self.list_sessions(
+                kratos_identity_id=kratos_identity_id,
             )
-            if sessions.status is HttpStatus.OK and sessions.body == []:
+            if outcome.status is OutcomeStatus.COMPLETE and sessions == ():
                 return complete("sessions-already-absent")
             return unavailable("session-revocation-unconfirmed")
         return unavailable(result.detail)
+
+
+@dataclass(frozen=True)
+class KratosPublicClient:
+    """Public listener client — validates one session token via `/sessions/whoami`."""
+
+    session: aiohttp.ClientSession
+    public_url: str
+    timeout_seconds: float = 5.0
+
+    async def whoami(
+        self, session_token: str
+    ) -> tuple[Outcome, KratosSession | None]:
+        """`GET /sessions/whoami` with `X-Session-Token`.
+        401 and 403 are denied; timeouts, redirects, other statuses and malformed
+        bodies are unavailable. The token never enters a log, error, metric or trace.
+        """
+        if not session_token or not session_token.strip() or any(
+            ord(ch) < 0x20 or ord(ch) == 0x7F for ch in session_token
+        ):
+            return denied("invalid-token"), None
+        result = await request(
+            self.session,
+            "GET",
+            _path(self.public_url, "sessions", "whoami"),
+            headers={"X-Session-Token": session_token},
+            timeout_seconds=self.timeout_seconds,
+            expected={
+                200: HttpStatus.OK,
+                401: HttpStatus.DENIED,
+                403: HttpStatus.DENIED,
+            },
+        )
+        if result.status is HttpStatus.OK:
+            parsed = _parse_session(result.body)
+            if parsed is None:
+                return unavailable("malformed-body"), None
+            if not parsed.active or parsed.identity.state != "active":
+                return denied("inactive"), None
+            return complete(), parsed
+        if result.status is HttpStatus.DENIED:
+            return denied("unauthenticated"), None
+        return unavailable(result.detail), None

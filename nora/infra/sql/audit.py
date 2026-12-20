@@ -22,7 +22,6 @@ from nora.domain.models import (
     EditTarget,
     NormalizedMessage,
     ReactionRow,
-    RowEdit,
     RowReactions,
     TranscriptRow,
     UnattributedRow,
@@ -60,6 +59,15 @@ from nora.infra.sql.schema import (
     PLATFORM_OBJECT_STATE,
     PLATFORM_OBSERVATION,
     TAG_TRACE,
+)
+from nora.infra.sql.transcript_rows import (
+    _stored_from_json as _stored_from_json,
+)
+from nora.infra.sql.transcript_rows import (
+    transcript_row as transcript_row,
+)
+from nora.infra.sql.transcript_rows import (
+    with_reactions as with_reactions,
 )
 
 DEFAULT_MAX_PER_CONVERSATION = 500
@@ -318,52 +326,6 @@ async def reaction_states(
         if tr is not None:
             out[mid] = to_row_reactions(tr)
     return out
-
-
-def _stored_from_json(d: dict[str, Any]) -> StoredObservation | None:
-    """Flag unreadable observations as partial because skipping them overstates coverage."""
-    from nora.infra.sql.observations import _row_to_stored
-    try:
-        return _row_to_stored(d)
-    except (ValueError, TypeError, KeyError):
-        return None
-
-
-def with_reactions(
-    rows: Sequence[TranscriptRow], states: Mapping[int, RowReactions],
-) -> list[TranscriptRow]:
-    """Attach the grouped reaction fold after transcript selection because counts depend on
-    multiple rows.
-    """
-    return [
-        dataclasses.replace(r, reactions=states.get(r.id)) if r.id in states else r
-        for r in rows
-    ]
-
-
-def transcript_row(r: Any) -> TranscriptRow:
-    """Pair the newest body with its edit metadata while retaining the original envelope for
-    message provenance.
-    """
-    edited = r.edit_ts is not None
-    return TranscriptRow(
-        id=r.id,
-        sender_id=r.sender_id,
-        sender_name=r.sender_name,
-        ts=r.ts,
-        body=r.edit_body if edited else r.body,
-        is_nora=bool(r.is_nora),
-        delivery_status=DeliveryStatus(r.delivery_status),
-        raw_json=r.raw_json,
-        quoted_ts=r.quoted_ts,
-        media_json=r.media_json,
-        unit=getattr(r, "unit", None),
-        external_files_json=r.external_files_json,
-        person_id=r.person_id,
-        turn_id=r.turn_id,
-        mention_persons=tuple(json.loads(r.mention_persons_json or "[]")),
-        edit=(RowEdit(ts=r.edit_ts, was=r.body, raw_json=r.edit_raw_json) if edited else None),
-    )
 
 
 class SqlRecordStore:
@@ -724,7 +686,9 @@ class SqlRecordStore:
             row = (await conn.execute(via_edit)).first()
         return int(row.ts) if row is not None and row.ts is not None else ts
 
-    async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
+    async def append_edit(
+        self, *, message_id: int, message: NormalizedMessage, tx_hook: Any = None,
+    ) -> None:
         """See `nora.domain.ports.RecordStore.append_edit`. One INSERT; the
         edited row is never touched."""
         raw_mentions = edit_mentions_json(message)
@@ -769,6 +733,8 @@ class SqlRecordStore:
                     conversation_id=original.conversation_id),
                 platform_message_id=None, sent_ts=message.timestamp,
                 sender_id=original.sender_id)
+            if tx_hook is not None:
+                await tx_hook(conn, message_id)
 
     async def append_reaction(
         self, *, message_id: int, message: NormalizedMessage, person_id: str | None,

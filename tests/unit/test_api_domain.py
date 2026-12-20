@@ -42,7 +42,27 @@ def test_contract_and_outcome_vocabularies_match_design() -> None:
         "computer",
     }
     assert set(READ_OUTCOMES) == {"ok", "nothing_found", "unavailable"}
-    assert [c.value for c in CallerKind] == ["operator"]
+    assert [c.value for c in CallerKind] == ["operator", "person"]
+    assert [s.value for s in ScopeKind] == ["installation", "self"]
+
+
+def test_caller_carries_person_id_exact_to_person_kind() -> None:
+    person = Caller(kind=CallerKind.PERSON, person_id="person_a", session_id="sess-1")
+    assert person.person_id == "person_a"
+    assert person.session_id == "sess-1"
+    assert Caller(kind=CallerKind.PERSON, person_id="person_a").session_id is None
+    assert Caller(kind=CallerKind.OPERATOR).person_id is None
+
+    with pytest.raises(ValueError, match="person_id"):
+        Caller(kind=CallerKind.PERSON)
+    with pytest.raises(ValueError, match="person_id"):
+        Caller(kind=CallerKind.PERSON, person_id="  ")
+    with pytest.raises(ValueError, match="session_id"):
+        Caller(kind=CallerKind.PERSON, person_id="person_a", session_id=" ")
+    with pytest.raises(ValueError, match="person_id"):
+        Caller(kind=CallerKind.OPERATOR, person_id="person_a")
+    with pytest.raises(ValueError, match="session_id"):
+        Caller(kind=CallerKind.OPERATOR, session_id="sess-1")
 
 
 def test_read_invariants_require_payload_iff_ok_and_failed_sources_for_unavailable() -> None:

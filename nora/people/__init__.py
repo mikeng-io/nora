@@ -1,5 +1,8 @@
 from nora.people import wire as wire
 from nora.people.adapters.keto_grant_store import KetoGrantStore as KetoGrantStore
+from nora.people.adapters.kratos_sessions import (
+    KratosSessionAuthority as KratosSessionAuthority,
+)
 from nora.people.adapters.operator_auth import (
     OPERATOR_TOKEN_ENV as OPERATOR_TOKEN_ENV,
 )
@@ -9,7 +12,13 @@ from nora.people.adapters.operator_auth import (
 from nora.people.adapters.operator_auth import (
     operator_token as operator_token,
 )
+from nora.people.adapters.sessions_api import SessionItem as SessionItem
+from nora.people.adapters.sessions_api import sessions_route as sessions_route
 from nora.people.app.authentication import AccountSessions as AccountSessions
+from nora.people.app.authentication import (
+    PersonAuthenticationError as PersonAuthenticationError,
+)
+from nora.people.app.authentication import identify_person as identify_person
 from nora.people.app.holder_link import (
     HolderLinkService as HolderLinkService,
 )
@@ -43,5 +52,6 @@ from nora.people.app.room_invocation import (
 )
 from nora.people.app.roster_provisioning import RosterProvisioning as RosterProvisioning
 from nora.people.domain.grant_store import GrantStore as GrantStore
+from nora.people.domain.sessions import SessionAuthority as SessionAuthority
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
 from nora.people.wire import managed_services as managed_services
