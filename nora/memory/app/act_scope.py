@@ -135,21 +135,21 @@ def pass_deed_revision(deed_id: str) -> int | None:
     return active.deed_revisions.get(deed_id) if active is not None else None
 
 
-def mark_tool_record_lost() -> None:
-    active = _active_pass.get()
-    if active is not None:
-        active.lost_tool_records += 1
-
-
 async def record_pass_handoff_note(text: str) -> bool:
     active = _active_pass.get()
     if active is None or active.envelope is None:
         return False
     started_by = active.started_by or active.authority.intention
-    await active.envelope.record_handoff_note(
-        active.authority, text,
-        do_not_share=active.saw_do_not_share, started_by=started_by,
-    )
+    try:
+        await active.envelope.record_handoff_note(
+            active.authority, text,
+            do_not_share=active.saw_do_not_share, started_by=started_by,
+        )
+    except Exception:
+        # The act it rides on has already settled; failing here would invite a second send.
+        logging.getLogger(__name__).exception("Pass handoff note write unavailable")
+        active.lost_tool_records += 1
+        return False
     return True
 
 

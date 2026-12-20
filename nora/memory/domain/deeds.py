@@ -25,6 +25,7 @@ _URGENT_SILENCE_REASONS = frozenset({
 })
 _URGENT_FAILURE_REASONS = frozenset({"timeout", "veto", "refused_commit"})
 _FAILED_TOOL_STATUSES = frozenset({"error", "failed", "refused", "unavailable", "cancelled"})
+_DOCUMENT_WRITES = frozenset({"document_publish", "document_revise", "document_set_status"})
 _KNOWN_END_REASONS = (
     _CUT_OFF_REASONS
     | _VETO_SILENCE_REASONS
@@ -116,27 +117,6 @@ def _act_label(act_kind: str, executor: str) -> str:
     if act_kind == "delegation":
         return "delegated job"
     return executor.replace(".", " ") or act_kind
-
-
-def _document_made(tool_calls: list[dict[str, Any]], acts: dict[str, dict[str, Any]],
-                   latest_outcomes: dict[str, tuple[str, object]]) -> int:
-    docs: set[str] = set()
-    for act_id, info in acts.items():
-        if info["executor"] == "document.write":
-            verdict, _ = latest_outcomes.get(act_id, ("uncertain", None))
-            if verdict == "done":
-                docs.add(info["destination"])
-    for call in tool_calls:
-        if call.get("tool") == "document_create" and call.get("status") in ("ok", "success"):
-            for entry in call.get("result") or ():
-                if isinstance(entry, str):
-                    try:
-                        parsed = json.loads(entry)
-                    except ValueError:
-                        continue
-                    if isinstance(parsed, dict) and isinstance(parsed.get("document_id"), str):
-                        docs.add(parsed["document_id"])
-    return len(docs)
 
 
 def is_self_act_record(row: RowFacts) -> bool:
@@ -399,6 +379,8 @@ def _render_deed_text(
 
     act_counts: Counter[tuple[str, str]] = Counter()
     executors_present: set[str] = set()
+    # A document tool names what happened to the document; its act says only that it was written.
+    wrote_document = any(call.get("tool") in _DOCUMENT_WRITES for call in non_reply_tools)
     for act_id, info in acts.items():
         if info["kind"] == "delivery":
             verdict, _ = latest_outcomes[act_id]
@@ -406,6 +388,8 @@ def _render_deed_text(
                 act_counts[("delivery", verdict)] += 1
             continue
         executors_present.add(info["executor"])
+        if info["executor"] == "document.write" and wrote_document:
+            continue
         verdict, result = latest_outcomes[act_id]
         label = _act_label(info["kind"], info["executor"])
         act_counts[(label, _act_outcome_label(info["kind"], verdict, result))] += 1
@@ -415,19 +399,12 @@ def _render_deed_text(
         status = str(call.get("status") or "unknown")
         if tool == "subagent_create" and "subagent.launch" in executors_present:
             continue
-        if tool in ("document_create", "document_edit") and "document.write" in executors_present:
-            continue
         act_counts[(tool.replace("_", " "), status)] += 1
 
     clauses = [
         f"{count} {label} ({status})"
         for (label, status), count in sorted(act_counts.items())
     ]
-
-    made_docs = _document_made(non_reply_tools, acts, latest_outcomes)
-    if made_docs:
-        noun = "document" if made_docs == 1 else "documents"
-        clauses.append(f"made {made_docs} {noun}")
 
     end_label = "cut off" if outcome == "cut_off" else outcome
     if end_reason and end_reason in _KNOWN_END_REASONS and outcome in ("failed", "cut_off"):

@@ -277,29 +277,31 @@ def _make_message_send(deps):
         heads_up: bool | None = False,
         handoff_note: str | None = None,
     ) -> dict:
-        """Send a message when you have an answer or need to relay to another room.
-        Omit room to answer here and end your turn.
+        """Send a message when you have an answer or someone asks you to tell another room.
+        Leave room out to answer here and end your turn.
 
         You MUST call this tool to answer. Choose one of text, media or
-        reaction. Set room only to relay text someone asked you to pass on (use
-        room_list if several fit); it arrives under their name and leaves an
-        answer owed here. Set more=true when work follows a complete answer;
-        heads_up=true only while an answer is still owed. On a turn-ending local
-        send you may add a short private handoff_note (never sent).
+        reaction. Set room only to relay text someone asked you to pass on. Use
+        room_list and ask if several rooms fit. The text arrives under the asker's
+        name. A relay leaves you owing an answer here. Set more=true when work
+        follows a complete answer. Use heads_up=true only when the answer is
+        still owed.
 
         Returns `status`: `ok`, `held_for_review`, `refused`, `ambiguous`,
-        `nothing_found` or `unavailable`, with a `note`.
+        `nothing_found` or `unavailable`, with a note on how to report a failure.
 
         Args:
-            text: Text to send. Tag with "@Jordan ...".
+            text: Text to send. To tag someone in this conversation,
+                write "@Jordan are you coming?".
             room: Destination room ID from room_list. Omit to send here.
-            reply_to: Visible transcript message number. Required for reaction.
-            media: Handle from media_search or candidate id from gif_search.
-            reaction: Emoji for the message at reply_to.
-            caption: Optional text for media.
+            reply_to: Visible transcript message number. Required for a reaction.
+            media: Library handle from media_search or candidate id from gif_search.
+            reaction: Emoji to attach to the message at reply_to.
+            caption: Optional text for the media attachment.
             more: True if another action follows this complete answer.
-            heads_up: True only for local text that is not the answer.
-            handoff_note: Optional short private note for your next pass; never sent.
+            heads_up: True only for text sent here that is not the answer.
+            handoff_note: Private note to your next pass here: what you decided or left
+                open and did not say. Never sent. Only on the send that ends your turn.
         """
         note_text: str | None = None
         if handoff_note is not None:

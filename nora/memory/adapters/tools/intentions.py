@@ -138,28 +138,33 @@ def _make_graph_commit(deps):
         """Commit intentions and return a result for each operation. Call this
         when an intention needs to be opened, revised, dropped or closed.
 
-        On a call or offered floor, commit only what your reply promises.
-        Without a due intention, record only when_it_comes_up intentions or
-        revise those opened this turn.
-        Content says what you intend and why. Revise restates every field with
-        base and takes no rooms.
-        Awaiting a person's answer (achieve, with deadline):
-        {form: identity_event, value: {identity_id, platform, room}}; their
-        answer is closing_evidence.
+        On a call or an offered floor, commit only what your reply promises.
+        When acting on your own initiative without an intention to deliver,
+        you can record intentions for when the subject comes up and revise
+        those you recorded during this turn.
+        Content says what you intend and why. A revise restates every field
+        with base and takes no rooms.
+        Condition, awaiting a person's answer (achieve, with a deadline):
+        {form: identity_event, value: {identity_id, platform, room}}. Their
+        answer is the closing_evidence.
         For choose_moment, give a trigger; with rooms, a condition's room is
-        that room. Time trigger: {kind: time, at, zone}. Speech trigger:
-        {kind: condition, form: identity_event, value: {identity_id, platform,
-        room, text}}. Recurrence takes every, optional interval, and until or count.
-        A reminder or recurring achieve uses act_event {own_delivery: true}.
-        For a request, cite the ask and any detail message. Put message items
-        in citations, shown claims/aggregates in rests_on, parent intentions in serves.
-        Proactive moves, closes or drops may include a private handoff_note (never sent).
+        that room. Trigger, at a time: {kind: time, at, zone}. Trigger, when a
+        person says something: {kind: condition, form: identity_event, value:
+        {identity_id, platform, room, text}}, text being their exact message.
+        For recurrence, give every, optional interval, and inclusive until or count.
+        A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
+        Opening or revising for a request, cite the person's ask and any message adding a detail.
+        Put message items in citations. Use rests_on only for shown claims or aggregates
+        and serves only for parent intentions.
         Returns `status`: ok, refused or unavailable, with a `note`.
 
         Args:
-            operations: Intention operations in order. Use nora, an identity ID
-                or shown handles/graph IDs for references.
-            handoff_note: Optional short private note on a proactive move/close/drop.
+            operations: Intention operations in order. For owner and owed_to use nora,
+                an identity ID or a shown person's entity handle or full ID.
+                Use exact shown handles or full graph IDs for references.
+            handoff_note: Private note to your next pass, never sent: what you decided
+                or left open. Only when a proactive pass moves, closes or drops the
+                intention it is delivering.
         """
         note_text: str | None = None
         if handoff_note is not None:

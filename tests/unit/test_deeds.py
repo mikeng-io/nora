@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from nora.domain.lineage import Lineage
+from nora.memory import ActAuthority, record_pass_handoff_note
+from nora.memory.app.act_scope import act_event
 from nora.memory.domain.admission import Admitted, Refusal, decide_admission
 from nora.memory.domain.admission_proposals import (
     Condition,
@@ -69,6 +71,35 @@ def test_answer_only_leaves_no_deed_but_handoff_note_does() -> None:
     assert deed.handoff_note_id == "note-1"
     assert "Private reminder" not in deed.text
     assert "note-1" not in deed.stimulus_items
+
+
+@pytest.mark.parametrize(("tool", "said"), [
+    ("document_publish", "1 document publish (ok)"),
+    ("document_set_status", "1 document set status (ok)"),
+    (None, "1 document write (done)"),
+])
+def test_a_document_write_is_counted_once_under_what_was_done(tool: str | None, said: str) -> None:
+    items = [
+        DeedItem("act-d", "effect", AT, ROOM, "called",
+                 {"act": "d1", "executor": "document.write", "destination": "document:1"}),
+        DeedItem("out-d", "outcome", AT, ROOM, "called", {"act": "d1", "outcome": "done"},
+                 outcome_seq=1),
+    ]
+    if tool is not None:
+        items.append(_tool_item("tc-d", tool))
+    deed = fold_deed(UNIT, "pass-1", False, AT, tuple(items))
+    assert deed is not None
+    assert deed.text == f"Called pass: {said}; ended failed."
+
+
+async def test_a_lost_handoff_note_marks_the_record_and_never_fails_the_settled_send() -> None:
+    class Envelope:
+        async def record_handoff_note(self, *args: object, **kwargs: object) -> None:
+            raise RuntimeError("store down")
+
+    with act_event("trigger", ActAuthority(UNIT, None), Envelope()) as active:  # type: ignore[arg-type]
+        assert await record_pass_handoff_note("Decided to wait for Friday") is False
+        assert active.lost_tool_records == 1
 
 
 def test_tool_deed_hides_arguments_queries_and_results_and_rebuilds_identically() -> None:
