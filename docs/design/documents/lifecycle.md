@@ -15,7 +15,8 @@ links:
 ## Owner and audience
 
 **The room owns a document.** It belongs to the room it was made in and is changed only
-from there. Who asked for it, and who wrote each revision, is history and gives no access.
+from there. Who asked for it, and who wrote each revision, is history and gives no access,
+except in a room that names nobody.
 
 | audience | who may read it |
 |---|---|
@@ -56,8 +57,9 @@ Rooms are kept apart where the text is written, not where it is read.
   only [where all its evidence may show](../cognition/boundaries.md#scope).
 - The pass that writes works in the owning room, from that room's context. **Each revision keeps the
   other rooms its pass looked into**, and those a job's launching pass had looked into come with
-  its brief. It is written only if each of those rooms names everyone the document's room names
-  now, the same test a [message's row](../cognition/boundaries.md#scope) passes.
+  its brief. It is written only if each of those rooms names everyone who may read the document
+  now: its room's people, the rest of the unit if it is shared, or the one person who
+  keeps it in an open room. It is the test a [message's row](../cognition/boundaries.md#scope) passes.
 - **The test is made again on every read**, for the current text, its history, search and media alike. Someone who joins the
   room later, or reads after an old revision is restored, never opens another room's words that
   way: a revision they may not read makes the document one they may not read. A check that cannot
