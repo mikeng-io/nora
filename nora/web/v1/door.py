@@ -500,11 +500,10 @@ def _make_query_view(
         cursor: str | None = None
         limit: int | None = None
         if target.paged:
-            raw_limit = parsed.pop("limit", None)
-            if raw_limit is None:
+            if "limit" not in parsed:  # absent is the default; an explicit null is refused
                 limit = DEFAULT_PAGE_LIMIT
             else:
-                limit = _parse_limit_json(raw_limit)
+                limit = _parse_limit_json(parsed.pop("limit"))
                 if limit is None:
                     return _bad_request()
             raw_cursor = parsed.pop("cursor", None)

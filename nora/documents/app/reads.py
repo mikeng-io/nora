@@ -26,6 +26,7 @@ from nora.domain.documents import (
     DocumentSummary,
     ListedState,
     RevisionRecord,
+    RevisionSlice,
     RoomKey,
     StoredDocument,
     StoredRevision,
@@ -40,6 +41,7 @@ from nora.domain.management import ScopeKind as ManagedScopeKind
 log = logging.getLogger("nora.documents.reads")
 
 T = TypeVar("T")
+S = TypeVar("S")
 
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _DOCS_SOURCE = "documents.documents"
@@ -48,6 +50,13 @@ _MAX_REVISION = 2**31 - 1
 
 RoomLabel = Callable[[str, str], str]
 NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
+
+
+def _scopes(rooms: frozenset[RoomKey]) -> frozenset[ManagedScope]:
+    return frozenset(
+        ManagedScope(ManagedScopeKind.ROOM, room_scope_id(platform, conv_id))
+        for platform, conv_id in rooms
+    )
 
 
 def _now_utc() -> datetime:
@@ -71,13 +80,13 @@ def _parse_revision_number(raw: str) -> int | None:
 
 
 def encode_document_cursor(summary: DocumentSummary) -> str:
-    """Encode a document's place in `(recorded_at desc, id asc)` with no name or access grant."""
-    ts = summary.updated_at.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    """Encode a document's place in `(created_at desc, id asc)` with no name or access grant."""
+    ts = summary.created_at.astimezone(UTC).isoformat().replace("+00:00", "Z")
     return encode_cursor({"v": 1, "t": ts, "id": str(summary.id)})
 
 
 def decode_document_cursor(token: str) -> DocumentCursor:
-    """Decode an opaque document cursor into `(recorded_at, document_id)` or raise."""
+    """Decode an opaque document cursor into `(created_at, document_id)` or raise."""
     data = decode_cursor(token)
     if set(data) != {"v", "t", "id"}:
         raise InvalidCursorError("invalid document cursor")
@@ -92,7 +101,7 @@ def decode_document_cursor(token: str) -> DocumentCursor:
         parsed_ts = datetime.fromisoformat(raw_ts)
         if parsed_ts.utcoffset() is None:
             raise InvalidCursorError("invalid document cursor")
-        recorded_at = parsed_ts.astimezone(UTC)
+        created_at = parsed_ts.astimezone(UTC)
     except (ValueError, OverflowError) as exc:
         raise InvalidCursorError("invalid document cursor") from exc
     try:
@@ -101,7 +110,21 @@ def decode_document_cursor(token: str) -> DocumentCursor:
         raise InvalidCursorError("invalid document cursor") from exc
     if str(parsed_id) != raw_id:
         raise InvalidCursorError("invalid document cursor")
-    return DocumentCursor(recorded_at=recorded_at, document_id=parsed_id)
+    return DocumentCursor(created_at=created_at, document_id=parsed_id)
+
+
+def encode_revision_cursor(revision: int) -> str:
+    """Encode a place in `revision desc`: the revision number the next page goes below."""
+    return encode_cursor({"v": 1, "r": revision})
+
+
+def decode_revision_cursor(token: str) -> int:
+    """Decode an opaque revision cursor into a revision number or raise."""
+    data = decode_cursor(token)
+    number = data.get("r") if set(data) == {"v", "r"} and data.get("v") == 1 else None
+    if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= _MAX_REVISION:
+        raise InvalidCursorError("invalid revision cursor")
+    return number
 
 
 @dataclass(frozen=True)
@@ -110,6 +133,12 @@ class CreatorView:
 
     id: str
     name: str
+
+
+@dataclass(frozen=True)
+class _Creator:
+    view: CreatorView
+    via: frozenset[ManagedScope] | None  # None: the viewer themself
 
 
 @dataclass(frozen=True)
@@ -176,18 +205,29 @@ class DocumentReads:
         )
 
     async def _opened(
-        self, viewer: str, ref: str, load: Callable[[StoredDocument], Awaitable[T | None]],
+        self, viewer: str, ref: str,
+        load: Callable[[StoredDocument, frozenset[RoomKey]], Awaitable[T | None]],
     ) -> tuple[T, frozenset[RoomKey]]:
         """Load from one document the viewer may read, asking for access again before release."""
         before = await self._rooms(viewer)
         stored = await self._fetch_visible(viewer, ref, before)
-        found = await load(stored) if stored is not None else None
+        found = await load(stored, before) if stored is not None else None
         after = await self._rooms(viewer)
         if stored is None and not after <= before:
             raise _Unsettled
         if stored is None or found is None or not may_read(stored.summary, viewer, after):
             raise _NotVisible
         return found, after
+
+    def _shown(
+        self, stored: S, summary: DocumentSummary, creators: dict[str, _Creator],
+        rooms: frozenset[RoomKey],
+    ) -> Shown[S]:
+        """Release against the rooms asked last: a name seen via a lost room stays hidden."""
+        creator = creators.get(summary.created_by)
+        if creator is not None and creator.via is not None and not creator.via & _scopes(rooms):
+            creator = None
+        return Shown(stored, creator.view if creator else None, self._room_name(rooms, summary))
 
     def _room_name(self, rooms: frozenset[RoomKey], summary: DocumentSummary) -> str | None:
         if self._room_label is None or (summary.platform, summary.conversation_id) not in rooms:
@@ -199,35 +239,32 @@ class DocumentReads:
         viewer: str,
         rooms: frozenset[RoomKey],
         creator_ids: set[str],
-    ) -> dict[str, CreatorView]:
-        """Resolve only the distinct creators named on this answer whom `viewer` may already see."""
-        visible_scopes = frozenset(
-            ManagedScope(ManagedScopeKind.ROOM, room_scope_id(platform, conv_id))
-            for platform, conv_id in rooms
-        )
-        creators: dict[str, CreatorView] = {}
+    ) -> dict[str, _Creator]:
+        """Resolve the creators on this answer whom `viewer` may see, and through which rooms."""
+        visible_scopes = _scopes(rooms)
+        creators: dict[str, _Creator] = {}
         for raw_id in creator_ids:
             if not raw_id:
                 continue
             canonical = await self._bindings.canonical_person(raw_id)
             if canonical is None:
                 continue
+            via: frozenset[ManagedScope] | None = None
             if canonical != viewer:
-                if not visible_scopes:
-                    continue
                 memberships = await self._bindings.memberships_for(canonical)
-                if not any(
-                    m.state is MembershipState.MEMBER and m.scope in visible_scopes
-                    for m in memberships
-                ):
+                via = frozenset(
+                    m.scope for m in memberships
+                    if m.state is MembershipState.MEMBER and m.scope in visible_scopes
+                )
+                if not via:
                     continue
             person = await self._bindings.person(canonical)
             if person is None or person.lifecycle is not PersonLifecycle.ACTIVE:
                 continue
             if await self._bindings.identity_held(canonical) is not False:
                 continue
-            creators[raw_id] = CreatorView(
-                id=canonical, name=person.display_name or canonical,
+            creators[raw_id] = _Creator(
+                CreatorView(id=canonical, name=person.display_name or canonical), via,
             )
         return creators
 
@@ -262,19 +299,16 @@ class DocumentReads:
                 person_id=viewer, rooms=rooms_before, limit=limit,
                 after=after, state=state, query=query,
             )
+            creators = await self._visible_creators(
+                viewer, rooms_before, {item.created_by for item in sliced.items},
+            )
             rooms = await self._rooms(viewer)
             kept = tuple(item for item in sliced.items if may_read(item, viewer, rooms))
             if not rooms <= rooms_before or (sliced.has_more and not kept):
                 raise _Unsettled
-            creators = await self._visible_creators(
-                viewer, rooms, {item.created_by for item in kept},
-            )
             return Page(
-                items=tuple(
-                    Shown(item, creators.get(item.created_by), self._room_name(rooms, item))
-                    for item in kept
-                ),
-                order="updated_at desc,id",
+                items=tuple(self._shown(item, item, creators, rooms) for item in kept),
+                order="created_at desc,id",
                 next_cursor=encode_document_cursor(kept[-1]) if sliced.has_more else None,
                 complete=not sliced.has_more,
             )
@@ -282,25 +316,37 @@ class DocumentReads:
         return await self._answer(_DOCS_SOURCE, _work)
 
     async def get_document(self, viewer: str, *, ref: str) -> Read[Shown[StoredDocument]]:
-        async def _whole(stored: StoredDocument) -> StoredDocument:
-            return stored
+        async def _whole(
+            stored: StoredDocument, rooms: frozenset[RoomKey],
+        ) -> tuple[StoredDocument, dict[str, _Creator]]:
+            return stored, await self._visible_creators(
+                viewer, rooms, {stored.summary.created_by})
 
         async def _work() -> Shown[StoredDocument]:
-            stored, rooms = await self._opened(viewer, ref, _whole)
-            creator = stored.summary.created_by
-            creators = await self._visible_creators(viewer, rooms, {creator})
-            return Shown(stored, creators.get(creator), self._room_name(rooms, stored.summary))
+            (stored, creators), rooms = await self._opened(viewer, ref, _whole)
+            return self._shown(stored, stored.summary, creators, rooms)
 
         return await self._answer(_DOCS_SOURCE, _work)
 
-    async def list_revisions(self, viewer: str, *, ref: str) -> Read[Page[RevisionRecord]]:
-        async def _history(stored: StoredDocument) -> tuple[RevisionRecord, ...]:
-            return await self._store.history(document_id=stored.summary.id)
+    async def list_revisions(
+        self, viewer: str, *, ref: str, cursor: str | None = None, limit: int = DEFAULT_PAGE_LIMIT,
+    ) -> Read[Page[RevisionRecord]]:
+        before = decode_revision_cursor(cursor) if cursor is not None else None
+
+        async def _history(stored: StoredDocument, _rooms: frozenset[RoomKey]) -> RevisionSlice:
+            return await self._store.page_history(
+                document_id=stored.summary.id, before=before, limit=limit)
 
         async def _work() -> Page[RevisionRecord]:
-            history, _ = await self._opened(viewer, ref, _history)
-            newest_first = sorted(history, key=lambda entry: entry.revision, reverse=True)
-            return Page(items=tuple(newest_first), order="revision desc")
+            sliced, _ = await self._opened(viewer, ref, _history)
+            if sliced.has_more and not sliced.items:
+                raise _Unsettled
+            return Page(
+                items=sliced.items, order="revision desc",
+                next_cursor=(encode_revision_cursor(sliced.items[-1].revision)
+                             if sliced.has_more else None),
+                complete=not sliced.has_more,
+            )
 
         return await self._answer(_REVISIONS_SOURCE, _work)
 
@@ -309,7 +355,7 @@ class DocumentReads:
     ) -> Read[StoredRevision]:
         number = _parse_revision_number(revision_ref)
 
-        async def _one(stored: StoredDocument) -> StoredRevision | None:
+        async def _one(stored: StoredDocument, _rooms: frozenset[RoomKey]) -> StoredRevision | None:
             if number is None:
                 return None
             return await self._store.revision(document_id=stored.summary.id, revision=number)

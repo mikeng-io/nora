@@ -13,7 +13,7 @@ from nora.domain.documents import DocumentCursor, DocumentSummary, RevisionIn
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
-from nora.infra.sql.schema import DOCUMENT_REVISION
+from nora.infra.sql.schema import DOCUMENT_REVISION, DOCUMENTS
 from nora.testing import FakeDocumentStore
 
 SHA_A = "a" * 64
@@ -42,6 +42,8 @@ async def store_and_clock(_pg_engine_scope: Any, request: pytest.FixtureRequest)
             revs = store._revisions[doc_id]
             rev_in, _ = revs[rev_num - 1]
             revs[rev_num - 1] = (rev_in, at)
+            if rev_num == 1:  # the first revision's time is the document's creation time
+                store._rooms[doc_id] = (*store._rooms[doc_id][:3], at)
 
         yield store, _set_time
         await store.aclose()
@@ -61,6 +63,10 @@ async def store_and_clock(_pg_engine_scope: Any, request: pytest.FixtureRequest)
                     )
                     .values(recorded_at=at)
                 )
+                if rev_num == 1:
+                    await conn.execute(
+                        sa.update(DOCUMENTS).where(DOCUMENTS.c.id == doc_id).values(recorded_at=at)
+                    )
 
         yield store, _set_time
         await store.aclose()
@@ -124,19 +130,21 @@ async def test_page_visible_walks_once_with_time_ties_revision_and_archive(
     assert [d.id for d in page_1.items] == [id_newest, id_tie_1]
     assert page_1.has_more is True
 
-    # Mid-walk: revise a document already returned (moves it even newer) and archive a later one.
-    revised = await store.add_revision(
-        document_id=id_newest, base_revision=1, revision=_rev("newest-v2", SHA_B),
-    )
-    assert revised.status == "ok"
+    # Mid-walk: revise a document already returned and one not yet returned (a revision never
+    # moves a document in the walk), and archive a later one.
+    for doc_id in (id_newest, id_tie_3):
+        revised = await store.add_revision(
+            document_id=doc_id, base_revision=1, revision=_rev("revised", SHA_B),
+        )
+        assert revised.status == "ok"
     assert await store.set_state(document_id=id_hidden, state="archived", set_by="person_a")
 
-    cursor_1 = DocumentCursor(page_1.items[-1].updated_at, page_1.items[-1].id)
+    cursor_1 = DocumentCursor(page_1.items[-1].created_at, page_1.items[-1].id)
     page_2 = await store.page_visible(person_id="person_a", rooms=rooms, limit=2, after=cursor_1)
     assert [d.id for d in page_2.items] == [id_tie_2, id_tie_3]
     assert page_2.has_more is True
 
-    cursor_2 = DocumentCursor(page_2.items[-1].updated_at, page_2.items[-1].id)
+    cursor_2 = DocumentCursor(page_2.items[-1].created_at, page_2.items[-1].id)
     page_3 = await store.page_visible(person_id="person_a", rooms=rooms, limit=2, after=cursor_2)
     assert [d.id for d in page_3.items] == [id_oldest]
     assert page_3.has_more is False
@@ -201,7 +209,7 @@ async def test_page_visible_enforces_visibility_state_and_literal_search(
         person_id="person_b", rooms=frozenset({ROOM_B}), limit=1,
     )
     assert [d.id for d in b_page.items] == [doc_b]
-    foreign_cursor = DocumentCursor(b_page.items[0].updated_at, b_page.items[0].id)
+    foreign_cursor = DocumentCursor(b_page.items[0].created_at, b_page.items[0].id)
     a_with_b_cursor = await store.page_visible(
         person_id="person_a",
         rooms=frozenset({ROOM_A}),
@@ -210,3 +218,20 @@ async def test_page_visible_enforces_visibility_state_and_literal_search(
     )
     assert doc_b not in {d.id for d in a_with_b_cursor.items}
     assert doc_deleted not in {d.id for d in a_with_b_cursor.items}
+
+
+async def test_page_history_walks_revisions_newest_first(store_and_clock: Any) -> None:
+    store, _set_time = store_and_clock
+    doc = await _create(store, title="v1")
+    for n in range(2, 6):
+        outcome = await store.add_revision(
+            document_id=doc, base_revision=n - 1, revision=_rev(f"v{n}", SHA_A if n % 2 else SHA_B),
+        )
+        assert outcome.status == "ok"
+    first = await store.page_history(document_id=doc, before=None, limit=2)
+    assert [r.revision for r in first.items] == [5, 4] and first.has_more is True
+    second = await store.page_history(document_id=doc, before=4, limit=2)
+    assert [r.revision for r in second.items] == [3, 2] and second.has_more is True
+    last = await store.page_history(document_id=doc, before=2, limit=2)
+    assert [r.revision for r in last.items] == [1] and last.has_more is False
+    assert (await store.page_history(document_id=uuid4(), before=None, limit=2)).items == ()

@@ -25,6 +25,7 @@ from nora.domain.documents import (
     RevisionIn,
     RevisionOutcome,
     RevisionRecord,
+    RevisionSlice,
     RoomKey,
     StoredDocument,
     StoredRevision,
@@ -112,6 +113,13 @@ def _current_join() -> sa.Join:
     return DOCUMENTS.join(top, top.c.document_id == _D.id).join(
         DOCUMENT_REVISION,
         sa.and_(_R.document_id == top.c.document_id, _R.revision == top.c.top),
+    )
+
+
+def _record(r: Any) -> RevisionRecord:
+    return RevisionRecord(
+        revision=r.revision, title=r.title, sha256=r.sha256, written_by=r.written_by,
+        recorded_at=ensure_utc_document(r.recorded_at, field="recorded_at"), media=tuple(r.media),
     )
 
 
@@ -271,17 +279,23 @@ class SqlDocumentStore:
         )
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
-        return tuple(
-            RevisionRecord(
-                revision=r.revision,
-                title=r.title,
-                sha256=r.sha256,
-                written_by=r.written_by,
-                recorded_at=ensure_utc_document(r.recorded_at, field="recorded_at"),
-                media=tuple(r.media),
-            )
-            for r in rows
+        return tuple(_record(r) for r in rows)
+
+    async def page_history(
+        self, *, document_id: UUID, before: int | None, limit: int,
+    ) -> RevisionSlice:
+        limit = min(max(limit, 0), _MAX_LIMIT)
+        where = _R.document_id == document_id
+        if before is not None:
+            where = sa.and_(where, _R.revision < before)
+        stmt = (
+            sa.select(_R.revision, _R.title, _R.sha256, _R.written_by, _R.recorded_at, _R.media)
+            .where(where).order_by(_R.revision.desc()).limit(limit + 1)
         )
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(stmt)).all()
+        return RevisionSlice(items=tuple(_record(r) for r in rows[:limit]),
+                             has_more=len(rows) > limit)
 
     async def revision(self, *, document_id: UUID, revision: int) -> StoredRevision | None:
         stmt = sa.select(
@@ -362,15 +376,15 @@ class SqlDocumentStore:
             where = sa.and_(
                 where,
                 sa.or_(
-                    _R.recorded_at < after.recorded_at,
-                    sa.and_(_R.recorded_at == after.recorded_at, _D.id > after.document_id),
+                    _D.recorded_at < after.created_at,
+                    sa.and_(_D.recorded_at == after.created_at, _D.id > after.document_id),
                 ),
             )
         limit = min(max(limit, 0), _MAX_LIMIT)
         stmt = (
             _current()
             .where(where)
-            .order_by(_R.recorded_at.desc(), _D.id)
+            .order_by(_D.recorded_at.desc(), _D.id)
             .limit(limit + 1)
         )
         async with self._engine.connect() as conn:

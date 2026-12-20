@@ -182,16 +182,16 @@ class VisiblePage:
 
 @dataclass(frozen=True, slots=True)
 class DocumentCursor:
-    """One place in the `(recorded_at desc, id asc)` order."""
+    """One place in the `(created_at desc, id asc)` order: a revision never moves a document."""
 
-    recorded_at: datetime
+    created_at: datetime
     document_id: UUID
 
     def __post_init__(self) -> None:
         object.__setattr__(
             self,
-            "recorded_at",
-            ensure_utc_document(self.recorded_at, field="recorded_at"),
+            "created_at",
+            ensure_utc_document(self.created_at, field="created_at"),
         )
 
 
@@ -200,6 +200,14 @@ class VisibleSlice:
     """One keyset-paged slice of visible documents, with no total count."""
 
     items: tuple[DocumentSummary, ...]
+    has_more: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RevisionSlice:
+    """One slice of a document's revisions, newest first, with no total count."""
+
+    items: tuple[RevisionRecord, ...]
     has_more: bool
 
 
@@ -243,6 +251,12 @@ class DocumentStore(Protocol):
         """Every revision, oldest first."""
         ...
 
+    async def page_history(
+        self, *, document_id: UUID, before: int | None, limit: int,
+    ) -> RevisionSlice:
+        """At most `limit` revisions numbered below `before`, newest first."""
+        ...
+
     async def revision(self, *, document_id: UUID, revision: int) -> StoredRevision | None:
         """Revision `revision` of a document in ANY state, or `None` when there is no such
         revision. NO visibility check: the caller gates on `get_visible` first."""
@@ -273,7 +287,7 @@ class DocumentStore(Protocol):
         state: ListedState = "active",
         query: str = "",
     ) -> VisibleSlice:
-        """Page visible documents by place in `(recorded_at desc, id asc)` order without counting
+        """Page visible documents by place in `(created_at desc, id asc)` order without counting
         the total set.
         """
         ...

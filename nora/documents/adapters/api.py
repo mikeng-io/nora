@@ -231,7 +231,10 @@ def documents_route(
     async def _list_revisions(request: ReadRequest) -> Read[Page[DocumentRevisionItem]]:
         if request.item_id is None:
             raise ValueError("list_revisions requires item_id")
-        result = await reads.list_revisions(_viewer_id(request), ref=request.item_id)
+        result = await reads.list_revisions(
+            _viewer_id(request), ref=request.item_id, cursor=request.cursor,
+            limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
+        )
         return _map_page_read(result, _to_revision_item)
 
     async def _get_revision(request: ReadRequest) -> Read[DocumentRevisionDetail]:
@@ -251,6 +254,7 @@ def documents_route(
         detail_type=DocumentRevisionDetail,
         list_handler=_list_revisions,
         item_handler=_get_revision,
+        paged=True,
         item_param="n",
     )
 

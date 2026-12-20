@@ -264,6 +264,7 @@ async def test_contract_document_matches_router_and_rejects_malformed_inputs(
         {"collection": "documents", "query": "hi", "extra": True},
         {"collection": "documents", "query": "hi", "limit": 51},
         {"collection": "documents", "query": "hi", "limit": True},
+        {"collection": "documents", "query": "hi", "limit": None},
         {"collection": "documents", "query": "hi", "cursor": "%%%"},
     ):
         r = await client.post("/v1/documents/queries", json=payload, headers=HEADERS_A)
@@ -402,6 +403,16 @@ async def test_revisions_list_and_single_revision_show_writer_and_spec(
         (2, "Alice v2", "person"),
         (1, "Alice v1", "nora"),
     ]
+    # The history is paged like any list: one revision a page, newest first.
+    base = f"/v1/documents/documents/{doc_own}/revisions"
+    page1 = (await (await client.get(f"{base}?limit=1", headers=HEADERS_A)).json())["payload"]
+    assert [r["revision"] for r in page1["items"]] == [2] and page1["complete"] is False
+    page2 = (await (await client.get(
+        f"{base}?limit=1&cursor={page1['next_cursor']}", headers=HEADERS_A)).json())["payload"]
+    assert [r["revision"] for r in page2["items"]] == [1] and page2["complete"] is True
+    assert page2["next_cursor"] is None
+    for bad in ("?limit=0", f"?cursor={_place('2026-12-20T00:00:00Z')}"):
+        assert (await client.get(f"{base}{bad}", headers=HEADERS_A)).status == 400
     rev1_resp = await client.get(
         f"/v1/documents/documents/{doc_own}/revisions/1", headers=HEADERS_A,
     )
@@ -504,6 +515,40 @@ async def test_losing_access_between_first_question_and_release_never_leaks(
             assert body["payload"] is None
 
 
+@pytest.mark.parametrize("method,path,payload", [
+    ("GET", "/v1/documents/documents", None),
+    ("POST", "/v1/documents/queries", {"collection": "documents", "query": "Shared"}),
+    ("GET", "/v1/documents/documents/{doc}", None),
+])
+async def test_losing_access_while_creators_are_looked_up_never_leaks(
+    aiohttp_client: Any, monkeypatch: pytest.MonkeyPatch,
+    method: str, path: str, payload: dict[str, Any] | None,
+) -> None:
+    app, store, bindings, _statements, grants, _authority, _metrics = await _setup_world()
+    client = await aiohttp_client(app)
+    doc_id = uuid4()
+    await store.create(
+        document_id=doc_id, platform=ROOM_A[0], conversation_id=ROOM_A[1],
+        created_by="bob", revision=_rev("Shared secret"),
+    )
+    url = path.format(doc=doc_id)
+    assert (await (await client.request(method, url, json=payload, headers=HEADERS_A)).json())[
+        "outcome"] == "ok"
+    real = bindings.memberships_for
+
+    async def revoke_then_read(person_id: str) -> Any:
+        grants._statements = frozenset(st for st in grants._statements if st.resource != ADDR_A)
+        return await real(person_id)
+
+    monkeypatch.setattr(bindings, "memberships_for", revoke_then_read)
+    body = await (await client.request(method, url, json=payload, headers=HEADERS_A)).json()
+    assert "Shared secret" not in json.dumps(body)
+    if path.endswith("{doc}"):
+        assert body["outcome"] == "nothing_found"
+    else:
+        assert body["outcome"] == "ok" and body["payload"]["items"] == []
+
+
 async def test_anyone_viewable_room_gives_nobody_its_documents_except_creator(
     aiohttp_client: Any,
 ) -> None:
@@ -569,7 +614,7 @@ async def test_walking_pages_handles_ties_revision_hiding_and_foreign_cursor(
             created_by="alice",
             revision=_rev(f"Doc-{idx}"),
         )
-    # Tie ids[1] and ids[2] on exact recorded_at (earlier than FakeDocumentStore._now()).
+    # Tie ids[1] and ids[2] on exact creation time (earlier than FakeDocumentStore._now()).
     tied = datetime(2026, 9, 1, 10, 0, 5, 111222, tzinfo=UTC)
     times = [
         datetime(2026, 9, 1, 10, 0, 9, 0, tzinfo=UTC),
@@ -581,6 +626,7 @@ async def test_walking_pages_handles_ties_revision_hiding_and_foreign_cursor(
     for doc_id, at in zip(ids, times, strict=True):
         rev_in, _ = store._revisions[doc_id][0]
         store._revisions[doc_id][0] = (rev_in, at)
+        store._rooms[doc_id] = (*store._rooms[doc_id][:3], at)
 
     p1 = await (await client.get("/v1/documents/documents?limit=2", headers=HEADERS_A)).json()
     assert [i["id"] for i in p1["payload"]["items"]] == [str(ids[0]), str(ids[1])]
@@ -600,10 +646,12 @@ async def test_walking_pages_handles_ties_revision_hiding_and_foreign_cursor(
     ).json()
     assert bob_with_cursor["payload"]["items"] == []
 
-    # Mid-walk: revise ids[0] (already walked) and archive ids[3] (not yet walked).
-    await store.add_revision(
-        document_id=ids[0], base_revision=1, revision=_rev("Doc-0 v2", sha=SHA_2),
-    )
+    # Mid-walk: revise ids[0] (walked) and ids[2] (not yet: a revision never moves it out of
+    # the walk), and archive ids[3] (not yet walked).
+    for revised in (ids[0], ids[2]):
+        await store.add_revision(
+            document_id=revised, base_revision=1, revision=_rev("revised", sha=SHA_2),
+        )
     await store.set_state(document_id=ids[3], state="archived", set_by="alice")
 
     p2 = await (

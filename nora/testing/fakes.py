@@ -61,6 +61,7 @@ from nora.domain.documents import (
     RevisionIn,
     RevisionOutcome,
     RevisionRecord,
+    RevisionSlice,
     RoomKey,
     StoredDocument,
     StoredRevision,
@@ -2033,6 +2034,14 @@ class FakeDocumentStore:
             for i, (r, at) in enumerate(self._revisions.get(document_id, []), start=1)
         )
 
+    async def page_history(
+        self, *, document_id: UUID, before: int | None, limit: int,
+    ) -> RevisionSlice:
+        newest = [r for r in reversed(await self.history(document_id=document_id))
+                  if before is None or r.revision < before]
+        limit = min(max(limit, 0), 1_000)
+        return RevisionSlice(items=tuple(newest[:limit]), has_more=len(newest) > limit)
+
     async def revision(self, *, document_id: UUID, revision: int) -> StoredRevision | None:
         revisions = self._revisions.get(document_id, [])
         if not 1 <= revision <= len(revisions):
@@ -2085,12 +2094,12 @@ class FakeDocumentStore:
                  or needle in normalize_query(d.text).lower())
             and (
                 after is None
-                or d.summary.updated_at < after.recorded_at
-                or (d.summary.updated_at == after.recorded_at and d.summary.id > after.document_id)
+                or d.summary.created_at < after.created_at
+                or (d.summary.created_at == after.created_at and d.summary.id > after.document_id)
             )
         ]
         seen.sort(key=lambda s: s.id)
-        seen.sort(key=lambda s: s.updated_at, reverse=True)
+        seen.sort(key=lambda s: s.created_at, reverse=True)
         limit = min(max(limit, 0), 1_000)
         return VisibleSlice(items=tuple(seen[:limit]), has_more=len(seen) > limit)
 

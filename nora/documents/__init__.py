@@ -8,42 +8,10 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from nora.documents import wire as wire
     from nora.documents.adapters.api import (
-        DocumentCreator as DocumentCreator,
-    )
-    from nora.documents.adapters.api import (
-        DocumentDetail as DocumentDetail,
-    )
-    from nora.documents.adapters.api import (
-        DocumentItem as DocumentItem,
-    )
-    from nora.documents.adapters.api import (
-        DocumentListParams as DocumentListParams,
-    )
-    from nora.documents.adapters.api import (
-        DocumentQueryParams as DocumentQueryParams,
-    )
-    from nora.documents.adapters.api import (
-        DocumentRevisionDetail as DocumentRevisionDetail,
-    )
-    from nora.documents.adapters.api import (
-        DocumentRevisionItem as DocumentRevisionItem,
-    )
-    from nora.documents.adapters.api import (
         documents_route as documents_route,
     )
 
-_API_EXPORTS = frozenset(
-    {
-        "DocumentCreator",
-        "DocumentDetail",
-        "DocumentItem",
-        "DocumentListParams",
-        "DocumentQueryParams",
-        "DocumentRevisionDetail",
-        "DocumentRevisionItem",
-        "documents_route",
-    }
-)
+_API_EXPORTS = frozenset({"documents_route"})
 
 
 def __getattr__(name: str) -> Any:
