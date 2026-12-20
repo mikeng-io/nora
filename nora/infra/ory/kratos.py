@@ -421,13 +421,7 @@ class KratosClient:
             },
             api_key=self.api_key,
             timeout_seconds=self.timeout_seconds,
-            expected={
-                201: HttpStatus.OK,
-                400: HttpStatus.DENIED,
-                401: HttpStatus.DENIED,
-                403: HttpStatus.DENIED,
-                404: HttpStatus.ABSENT,
-            },
+            expected={201: HttpStatus.OK, 404: HttpStatus.ABSENT},
         )
         if result.status is HttpStatus.OK:
             parsed = _parse_recovery_code(result.body)
@@ -436,8 +430,6 @@ class KratosClient:
             return complete(), parsed
         if result.status is HttpStatus.ABSENT:
             return denied("absent"), None
-        if result.status is HttpStatus.DENIED:
-            return denied("refused"), None
         return unavailable(result.detail), None
 
 
@@ -486,10 +478,9 @@ class KratosPublicClient:
     async def complete_recovery_code(
         self, *, flow_id: str, code: str,
     ) -> tuple[Outcome, str | None]:
-        """`POST /self-service/recovery?flow=...` with `method: code`.
-        400, 401, 403 and 410 are denied; anything else is unavailable.
-        Neither the recovery code nor the returned token enters a log, error, metric or trace.
-        """
+        """`POST /self-service/recovery?flow=...` with `method: code`. 401 and 403 refuse the person.
+        The code is Nora's own and moments old, so 400 or 410 is unavailable like anything else.
+        Neither the recovery code nor the returned token enters a log, error, metric or trace."""
         if not _valid_token_text(flow_id) or not _valid_token_text(code):
             return denied("invalid-code"), None
         result = await request(
@@ -501,10 +492,8 @@ class KratosPublicClient:
             timeout_seconds=self.timeout_seconds,
             expected={
                 200: HttpStatus.OK,
-                400: HttpStatus.DENIED,
                 401: HttpStatus.DENIED,
                 403: HttpStatus.DENIED,
-                410: HttpStatus.DENIED,
             },
         )
         if result.status is HttpStatus.OK:

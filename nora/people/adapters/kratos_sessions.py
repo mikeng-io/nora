@@ -90,14 +90,18 @@ class KratosSessionOpener(SessionOpener):
         )
         if redeem_outcome.status is not OutcomeStatus.COMPLETE or token is None:
             return redeem_outcome, None
-        who_outcome, session = await self._public.whoami(token)
-        if who_outcome.status is not OutcomeStatus.COMPLETE or session is None:
-            await self._public.logout(token)
-            return who_outcome, None
-        if session.identity.external_id != external_id:
-            await self._public.logout(token)
-            return unavailable("session-owner-mismatch"), None
-        return complete(), OpenedSession(token=token, session=_to_person_session(session))
+        opened: OpenedSession | None = None
+        try:
+            who_outcome, session = await self._public.whoami(token)
+            if who_outcome.status is not OutcomeStatus.COMPLETE or session is None:
+                return who_outcome, None
+            if session.identity.external_id != external_id:
+                return unavailable("session-owner-mismatch"), None
+            opened = OpenedSession(token=token, session=_to_person_session(session))
+            return complete(), opened
+        finally:
+            if opened is None:  # a cancelled request included
+                await self._public.logout(token)
 
     async def end_session(self, session_token: str) -> Outcome:
         return await self._public.logout(session_token)
