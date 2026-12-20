@@ -6,7 +6,7 @@ owns: []
 
 # 0045 · Nora has one API, and every client derives from it
 
-- **Status:** proposed
+- **Status:** accepted (operator, 2026-12-20)
 - **Date:** 2026-12-20
 - **Related:** [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md)
 - **Index:** none until built

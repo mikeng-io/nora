@@ -6,7 +6,7 @@ owns: []
 
 # 0044 · The portal is a static app over Nora's own API, and every installation runs Ory
 
-- **Status:** proposed
+- **Status:** accepted (operator, 2026-12-20)
 - **Date:** 2026-12-20
 - **Extends:** [0020](0020-documents-are-json-specs-the-portal-renders.md): its catalogue also
   serves the cards in Nora's messages.
