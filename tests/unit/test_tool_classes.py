@@ -476,6 +476,7 @@ async def test_an_access_check_that_cannot_answer_is_unavailable_and_never_refus
     assert json.loads(result["content"][0]["text"])["status"] == "unavailable"
 
 
+@pytest.mark.parametrize("scoped", [True, False], ids=["scoped computers", "one shared computer"])
 @pytest.mark.parametrize(("holders", "conversation", "listed"), [
     (frozenset({ALICE}), "private", True),
     (frozenset({ALICE, BOB}), "private", False),
@@ -483,15 +484,18 @@ async def test_an_access_check_that_cannot_answer_is_unavailable_and_never_refus
     (frozenset({ALICE, BOB}), "shared", True),
 ])
 async def test_the_summary_offers_a_file_only_where_the_room_has_a_computer(
-    holders: frozenset[str] | None, conversation: str, listed: bool,
+    holders: frozenset[str] | None, conversation: str, listed: bool, scoped: bool,
 ) -> None:
-    """A private room with several holders has no computer, so nothing can be exported there."""
+    """A private room with several holders has no computer, and on one shared computer none has."""
     room = Conversation(
         "signal", frozenset({ALICE_DM}), holders, primary_id=ALICE_DM, unit=UNIT, proactive=True,
     )
     policy = Policy((room,), _by_id={("signal", ALICE_DM): room}, _primary=UNIT)
     source = RegistryToolSource(
-        registry=_wired_registry(computer_scope_for=_computer_scope_resolver(policy, None)),
+        registry=_wired_registry(
+            unit_for=lambda _platform, _room: UNIT,
+            computer_scope_for=_computer_scope_resolver(policy, None) if scoped else None,
+        ),
         store=None, persons=None, metrics=Metrics(),
     )
 
@@ -507,7 +511,7 @@ async def test_the_summary_offers_a_file_only_where_the_room_has_a_computer(
         PassScope(reading, UNIT), NOW,
     )
     assert "message_send" in summary
-    assert ("computer_export" in summary) is listed
+    assert ("computer_export" in summary) is (listed and (scoped or conversation == "shared"))
 
 
 async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> None:

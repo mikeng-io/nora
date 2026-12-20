@@ -62,7 +62,7 @@ from ..infra.routes import RouteClient
 from ..infra.version import VersionManifest
 from ..infra.vision import VisionCache, VisionClient
 from ..infra.vision.preprocess import VIDEO_CHUNK_SECONDS, VIDEO_MAX_CHUNKS
-from .computer_ctx import computer_is_ready
+from .computer_ctx import computer_is_ready, room_computer_scope
 from .lineage import LineagePolicy
 from .links import LinkCarry
 from .mcp import McpToolGroup, aggregate_budgeted_tools
@@ -374,8 +374,12 @@ class ToolRegistry:
         proactive: bool, now: datetime,
     ) -> tuple[str, ...]:
         """The acts a proactive pass could take in one room as its permits and budgets stand."""
-        scope = self._computer_scope_for(
-            platform, conversation_id, conversation_type) if self._computer_scope_for else ""
+        unit_for = self._unit_for
+        scope = room_computer_scope(
+            self._computer_scope_for,
+            lambda: unit_for(platform, conversation_id) if unit_for is not None else None,
+            platform, conversation_id, conversation_type,
+        )
         return await proactive_room_tools(
             platform=platform, conversation_id=conversation_id, proactive=proactive, now=now,
             withheld=self._withheld, social_actions=self._social_actions,

@@ -45,19 +45,25 @@ def computer_is_ready(scope: str, computer: Any, events: Any, blobs: Any) -> boo
     return bool(scope) and None not in (computer, events, blobs)
 
 
+def room_computer_scope(
+    scope_for: Callable[..., str] | None, unit: Callable[[], str | None], platform: str,
+    conversation_id: str, conversation_type: str, supplied_unit: str | None = None,
+) -> str:
+    """The computer a room uses, or "" for none; without a resolver a group uses its unit's."""
+    if scope_for is not None:
+        return scope_for(
+            platform, conversation_id, conversation_type, supplied_unit=supplied_unit)
+    name = unit() if conversation_type == "group" else None
+    return computer_unit_scope(name) if name else ""
+
+
 def _cctx__resolve_scope(c):
     c.computer_bounds = c.computer_settings or ComputerToolSettings()
     c.computer_platform = c.room.platform if c.room is not None else ""
-    if c.room is None:
-        c.bound_computer_scope = ""
-    elif c.computer_scope_for is not None:
-        c.bound_computer_scope = c.computer_scope_for(
-            c.computer_platform, c.bound_conversation_id, c.conversation_type,
-            supplied_unit=c.supplied_unit,
-        )
-    else:
-        unit = c._unit() if c.conversation_type == "group" else None
-        c.bound_computer_scope = computer_unit_scope(unit) if unit else ""
+    c.bound_computer_scope = "" if c.room is None else room_computer_scope(
+        c.computer_scope_for, c._unit, c.computer_platform, c.bound_conversation_id,
+        c.conversation_type, c.supplied_unit,
+    )
 
     def _computer_dirty() -> None:
         """A mutating segment landed: the context block's cache must re-read"""
