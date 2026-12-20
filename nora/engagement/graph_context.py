@@ -26,7 +26,7 @@ from nora.memory import (
     PassScope,
     ProactiveInput,
     ReadingRoom,
-    set_pass_started_by,
+    record_pass_started_by,
 )
 from nora.obs.tracing import annotate, span
 
@@ -141,7 +141,7 @@ class EngagementGraph:
             if ref is not None:
                 people.append(ref.person_id)
         trigger_graph_id = ids.get(row_id) if row_id is not None else None
-        set_pass_started_by(trigger_graph_id)
+        await record_pass_started_by(trigger_graph_id)
         return CalledInput(
             AnchorItem(trigger_graph_id, msg.body,
                        tuple(dict.fromkeys(people))),

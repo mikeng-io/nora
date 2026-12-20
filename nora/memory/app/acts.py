@@ -12,7 +12,6 @@ from typing import Any, Generic, Protocol, TypeVar
 from uuid import UUID
 
 from nora.domain.documents import is_handle
-from nora.domain.graph_stimuli import GraphStimulus
 from nora.memory.domain.acts import Act, ActAuthority, Outcome
 from nora.memory.domain.authored_output import authored_text, without_reasoning
 
@@ -52,42 +51,6 @@ class PassItem:
     who: str
     content: object
     room: str | None = None
-
-
-def leftovers(
-    unit: str, pass_id: str, proactive: bool, at: datetime, items: tuple[PassItem, ...],
-) -> GraphStimulus | None:
-    """Ignore the reply itself, including its tool receipt and delivery envelope."""
-    extra = urgent = False
-    for item in items:
-        if item.kind == "delivery":
-            continue
-        if item.kind == "outcome" and isinstance(item.content, dict):
-            extra |= item.content["outcome"] != "done"
-        elif item.kind == "silence":
-            extra |= item.content is not None
-            urgent |= isinstance(item.content, dict) and item.content["reason"] in {
-                "cap_spent", "empty_reply", "doctrine_leak", "egress_block", "held",
-            }
-        elif item.kind == "tool_call" and isinstance(item.content, list):
-            call = json.loads(item.content[0])
-            arguments = call["arguments"]
-            reply = (call["tool"] == "message_send" and call["status"] in ("ok", "success")
-                     and not arguments.get("room") and not arguments.get("heads_up"))
-            extra |= not reply
-        else:
-            extra = True
-            urgent |= item.kind == "failure" and item.content in (
-                ["timeout"], ["veto"], ["refused_commit"],
-            )
-    if not extra:
-        return None
-    first, *others = items
-    return GraphStimulus(
-        unit, "leftovers", first.id, at, "engagement", room=first.room,
-        cues=("unresolved",) if proactive and urgent else (),
-        dependents=tuple(item.id for item in others), occurrence=pass_id,
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,8 +99,9 @@ class ActEnvelope:
 
     async def record_tool(
         self, authority: ActAuthority, ordinal: int,
-        tool_use: dict[str, Any], status: str, result: object,
+        tool_use: dict[str, Any], status: str, result: object, *, native: bool = False,
     ) -> None:
+        """`native`: the tool is Nora's own, so its name may be said in a deed."""
         name = tool_use.get("name", "")
         arguments = tool_use.get("input", {})
         texts = authored_text(without_reasoning(result))
@@ -155,6 +119,7 @@ class ActEnvelope:
             receipts = [self._tool_text(text) for text in texts]
         content = {
             "tool": name,
+            "native": native,
             "arguments": without_reasoning(arguments),
             "status": status,
             "result": receipts,
@@ -180,11 +145,15 @@ class ActEnvelope:
 
     async def record_handoff_note(
         self, authority: ActAuthority, text: str, *, do_not_share: bool = False,
-        started_by: str | None = None,
+        started_by: str | None = None, ordinal: int = 0,
     ) -> None:
         await self._store.append_pass(authority, "handoff_note", {
             "text": text, "do_not_share": do_not_share, "started_by": started_by,
-        })
+            "ordinal": ordinal,
+        }, ordinal=ordinal)
+
+    async def record_started(self, authority: ActAuthority, graph_id: str) -> None:
+        await self._store.append_pass(authority, "started", {"by": graph_id})
 
     async def record_lost_tool(self, authority: ActAuthority, count: int = 1) -> None:
         await self._store.append_pass(authority, "lost_tool", {"count": count})

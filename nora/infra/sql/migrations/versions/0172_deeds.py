@@ -17,7 +17,7 @@ _STIMULUS_OLD = (
 _STIMULUS_NEW = (*_STIMULUS_OLD, "job_outcome")
 
 _OUTPUT_OLD = ("expression", "silence", "tool_call", "failure")
-_OUTPUT_NEW = (*_OUTPUT_OLD, "handoff_note", "deed_answer", "lost_tool")
+_OUTPUT_NEW = (*_OUTPUT_OLD, "handoff_note", "deed_answer", "lost_tool", "started")
 
 _OLD_SEARCH = "WHEN 'nora_pass_output' THEN ARRAY['graph_id', 'content']"
 _NEW_SEARCH = "WHEN 'graph_deed' THEN ARRAY['graph_id', 'text']"

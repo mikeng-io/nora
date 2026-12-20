@@ -484,7 +484,7 @@ _ROOMLESS_AGGREGATES = {
     "presence_stays", "presence_trips", "presence_derived_places", "presence_occupancy",
     "presence_place_rhythm", "presence_corridors", "rollup_colocation", "rollup_outing",
     "rollup_response", "rollup_tie", "rollup_daybook", "presence_places",
-    "platform_object_state", "graph_exchange",
+    "platform_object_state", "graph_exchange", "graph_deed",
 }
 
 

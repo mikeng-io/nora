@@ -14,6 +14,7 @@ ENGINE_SQL_OWNERS = (
             "read_versions",
             "_row_revoked",
             "handoff_note_revoked",
+            "deed_revoked",
             "_stay_place",
             "_stay_label",
             "_stay_kind",

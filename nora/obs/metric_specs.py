@@ -1455,7 +1455,7 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
 _PASS_NAMES: tuple[str, ...] = ("called", "proactive", "wake", "review")
 _ADMISSION_KINDS: tuple[str, ...] = (
     "create_claim", "create_intention", "revise", "retire",
-    "add_edge", "merge_entities", "close_intention",
+    "add_edge", "merge_entities", "close_intention", "answer_deed",
 )
 _SEEDED_UNAVAILABLE_SERIES: tuple[tuple[str, dict[str, str]], ...] = (
     ("nora_cognition_review_total", {"outcome": "unavailable"}),

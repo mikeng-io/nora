@@ -334,9 +334,7 @@ async def write_deed(
         return None
     inputs = [
         InputScope(
-            cast(Exposure, item.exposure if item.exposure in ("location", "operator")
-                 else "external"),
-            Lineage.from_json(item.lineage, origin=item.room),
+            cast(Exposure, item.exposure), Lineage.from_json(item.lineage, origin=item.room),
         )
         for item in items
     ]
@@ -345,7 +343,7 @@ async def write_deed(
         conn, GRAPH_DEED, unit=unit, key=(unit, folded.pass_id, folded.room_key),
         occurred_at=folded.occurred_at, asserted_at=folded.asserted_at,
         identities=folded.identities, room=folded.origin_room,
-        minimum="external", inputs=inputs,
+        minimum="internal", inputs=inputs,
     )
     deed_id = cast(str, planes["graph_id"])
     row: dict[str, Any] = {

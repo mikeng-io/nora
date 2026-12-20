@@ -84,7 +84,7 @@ class ActPass:
     internal: set[str] = field(default_factory=set)
     commit_refused: bool = False
     vetoed: bool = False
-    running_tools: dict[str, dict[str, Any]] = field(default_factory=dict)
+    running_tools: dict[str, tuple[dict[str, Any], bool]] = field(default_factory=dict)
     started_by: str | None = None
     saw_do_not_share: bool = False
     lost_tool_records: int = 0
@@ -118,10 +118,19 @@ def mark_pass_do_not_share() -> None:
         active.saw_do_not_share = True
 
 
-def set_pass_started_by(graph_id: str | None) -> None:
+async def record_pass_started_by(graph_id: str | None) -> None:
+    """Store the message that called this pass, so forgetting it also reaches the deed."""
     active = _active_pass.get()
-    if active is not None and graph_id:
-        active.started_by = graph_id
+    if active is None or not graph_id:
+        return
+    active.started_by = graph_id
+    if active.envelope is None:
+        return
+    try:
+        await active.envelope.record_started(active.authority, graph_id)
+    except Exception:
+        logging.getLogger(__name__).exception("Pass start write unavailable")
+        active.lost_tool_records += 1
 
 
 def remember_deed_revision(deed_id: str, revision: int) -> None:
@@ -144,7 +153,9 @@ async def record_pass_handoff_note(text: str) -> bool:
         await active.envelope.record_handoff_note(
             active.authority, text,
             do_not_share=active.saw_do_not_share, started_by=started_by,
+            ordinal=active.ordinals["handoff_note"],
         )
+        active.ordinals["handoff_note"] += 1
     except Exception as exc:  # noqa: BLE001 - its traceback would carry the note
         # The act it rides on has already settled; failing here would invite a second send.
         # A database error quotes its parameters, and the note is never logged.
@@ -264,10 +275,10 @@ def record_commit_status(status: str) -> None:
         active.commit_refused = status == "refused"
 
 
-def begin_pass_tool(tool_use: dict[str, Any]) -> None:
+def begin_pass_tool(tool_use: dict[str, Any], *, native: bool = False) -> None:
     active = _active_pass.get()
     if active is not None and active.envelope is not None:
-        active.running_tools[tool_use["toolUseId"]] = tool_use
+        active.running_tools[tool_use["toolUseId"]] = (tool_use, native)
 
 
 def _without_handoff_note(tool_use: dict[str, Any]) -> dict[str, Any]:
@@ -279,7 +290,7 @@ def _without_handoff_note(tool_use: dict[str, Any]) -> dict[str, Any]:
 
 
 async def record_pass_tool(
-    tool_use: dict[str, Any], status: str, result: object,
+    tool_use: dict[str, Any], status: str, result: object, *, native: bool = False,
 ) -> None:
     active = _active_pass.get()
     if active is None or active.envelope is None:
@@ -291,6 +302,7 @@ async def record_pass_tool(
     try:
         await active.envelope.record_tool(
             active.authority, ordinal, _without_handoff_note(tool_use), status, result,
+            native=native,
         )
     except Exception:
         active.lost_tool_records += 1
@@ -300,8 +312,8 @@ async def record_pass_tool(
 async def record_interrupted_pass_tools() -> None:
     active = _active_pass.get()
     if active is not None:
-        for tool_use in tuple(active.running_tools.values()):
-            await record_pass_tool(tool_use, "cancelled", None)
+        for tool_use, native in tuple(active.running_tools.values()):
+            await record_pass_tool(tool_use, "cancelled", None, native=native)
 
 
 async def record_pass_expression(raw: object) -> None:

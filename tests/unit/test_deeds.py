@@ -39,6 +39,7 @@ def _tool_item(
 ) -> DeedItem:
     payload = {
         "tool": tool,
+        "native": True,
         "status": status,
         "arguments": arguments or {},
         "result": result or [],
@@ -297,3 +298,39 @@ def test_self_act_evidence_refused_as_echo_except_claim_about_nora(
     )
     admitted = decide_admission(claim_about_nora, ctx, shown, rows, refs)
     assert isinstance(admitted, Admitted)
+
+
+def test_the_note_on_the_act_that_ended_the_pass_is_the_one_kept() -> None:
+    notes = tuple(
+        DeedItem(key, "handoff_note", AT, ROOM, "proactive", {"text": key, "ordinal": ordinal})
+        for key, ordinal in (("a-last", 1), ("b-first", 0))
+    )
+    deed = fold_deed(UNIT, "pass-1", True, AT, notes)
+    assert deed is not None and deed.handoff_note_id == "a-last"
+    assert set(deed.items) == {"a-last", "b-first"}
+
+
+def test_a_stored_trigger_links_the_deed_but_never_makes_one() -> None:
+    started = DeedItem("start-1", "started", AT, ROOM, "called", {"by": "message-1"})
+    reply = _tool_item("tc-reply", "message_send")
+    assert fold_deed(UNIT, "pass-1", False, AT, (started, reply)) is None
+    deed = fold_deed(UNIT, "pass-1", False, AT, (started, reply, _tool_item("tc", "web_search")))
+    assert deed is not None and deed.started_by == "message-1"
+    assert "start-1" not in deed.stimulus_items
+
+
+def test_an_outside_call_is_counted_once_and_an_uncertain_one_stays_uncertain() -> None:
+    call = DeedItem("tc", "tool_call", AT, ROOM, "called", [json.dumps(
+        {"tool": "server_named_this", "status": "ok", "arguments": {}, "result": []},
+    )])
+    act = DeedItem("act", "effect", AT, ROOM, "called",
+                   {"act": "m1", "executor": "mcp.invoke", "destination": "mcp:x"})
+    done = DeedItem("out", "outcome", AT, ROOM, "called", {"act": "m1", "outcome": "done"},
+                    outcome_seq=1)
+    settled = fold_deed(UNIT, "pass-1", False, AT, (call, act, done))
+    unknown = fold_deed(UNIT, "pass-1", False, AT, (call, act))
+    assert settled is not None and unknown is not None
+    assert settled.text == "Called pass: 1 outside tool (ok); ended failed."
+    assert unknown.text == (
+        "Called pass: 1 mcp invoke (uncertain), 1 outside tool (ok); ended failed."
+    )

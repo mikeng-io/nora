@@ -592,6 +592,10 @@ def _unwrap_tool_status(result: Any, name: str = "") -> str | None:
     return payload.get("status") if isinstance(payload, dict) else None
 
 
+#: Names Nora's own code chose. `graph_propose` is a wake's, declared outside the catalog.
+_OWN_TOOLS = frozenset(NATIVE_TOOLS) | {"graph_propose"}
+
+
 class ToolCallLog(HookProvider):
     """Cache successful recallable tools and retain every in-pass call."""
 
@@ -609,7 +613,7 @@ class ToolCallLog(HookProvider):
         self._clock = clock
 
     def _before_pass_tool(self, event: BeforeToolCallEvent) -> None:
-        begin_pass_tool(dict(event.tool_use))
+        begin_pass_tool(dict(event.tool_use), native=event.tool_use["name"] in _OWN_TOOLS)
 
     async def _record_pass_tool(self, event: AfterToolCallEvent) -> None:
         try:
@@ -618,7 +622,10 @@ class ToolCallLog(HookProvider):
                 "cancelled" if getattr(event, "cancel_message", None) is not None else
                 _unwrap_tool_status(result, event.tool_use["name"]) or result["status"]
             )
-            await record_pass_tool(dict(event.tool_use), status, result.get("content", ()))
+            await record_pass_tool(
+                dict(event.tool_use), status, result.get("content", ()),
+                native=event.tool_use["name"] in _OWN_TOOLS,
+            )
         except Exception:
             log.exception("Pass tool evidence write failed")
 

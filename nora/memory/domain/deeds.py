@@ -25,6 +25,11 @@ _URGENT_SILENCE_REASONS = frozenset({
 })
 _URGENT_FAILURE_REASONS = frozenset({"timeout", "veto", "refused_commit"})
 _FAILED_TOOL_STATUSES = frozenset({"error", "failed", "refused", "unavailable", "cancelled"})
+#: Every other status came from outside code, so the text says only that it was something else.
+_KNOWN_TOOL_STATUSES = _FAILED_TOOL_STATUSES | frozenset({
+    "ok", "success", "partial", "nothing_found", "not_found", "ambiguous", "held_for_review",
+    "bad_arguments", "denied", "expired", "conflict", "started", "queued", "running", "pending",
+})
 _DOCUMENT_WRITES = frozenset({"document_publish", "document_revise", "document_set_status"})
 _KNOWN_END_REASONS = (
     _CUT_OFF_REASONS
@@ -178,6 +183,7 @@ def _collect_items(items: tuple[DeedItem, ...]) -> _CollectedItems:
     failures: list[str] = []
     silences: list[dict[str, Any] | None] = []
     handoff_note_id: str | None = None
+    note_ordinal = 0
     started_by: str | None = None
     intention_id: str | None = None
     incomplete = False
@@ -212,10 +218,15 @@ def _collect_items(items: tuple[DeedItem, ...]) -> _CollectedItems:
                 failures.append(item.content)
         elif item.kind == "silence":
             silences.append(item.content if isinstance(item.content, dict) else None)
+        elif item.kind == "started":
+            if isinstance(item.content, dict) and isinstance(item.content.get("by"), str):
+                started_by = item.content["by"]
         elif item.kind == "handoff_note":
-            handoff_note_id = item.id
-            if isinstance(item.content, dict) and isinstance(item.content.get("started_by"), str):
-                started_by = item.content["started_by"]
+            # The note on the act that ended the pass stands; an earlier one was superseded.
+            content = item.content if isinstance(item.content, dict) else {}
+            ordinal = int(content.get("ordinal") or 0)
+            if ordinal >= note_ordinal:
+                handoff_note_id, note_ordinal = item.id, ordinal
         elif item.kind == "lost_tool":
             incomplete = True
         elif item.kind == "expression":
@@ -355,7 +366,9 @@ def fold_deed(
         started_by=collected.started_by, intention_id=collected.intention_id,
         handoff_note_id=collected.handoff_note_id,
         items=tuple(item.id for item in items),
-        stimulus_items=tuple(item.id for item in items if item.kind != "handoff_note"),
+        stimulus_items=tuple(
+            item.id for item in items if item.kind not in ("handoff_note", "started")
+        ),
         identities=tuple(sorted({p for item in items for p in item.identities if p})),
         occurred_at=occurred_at, asserted_at=occurred_at,
     )
@@ -381,6 +394,7 @@ def _render_deed_text(
     executors_present: set[str] = set()
     # A document tool names what happened to the document; its act says only that it was written.
     wrote_document = any(call.get("tool") in _DOCUMENT_WRITES for call in non_reply_tools)
+    used_outside = any(not call.get("native") for call in non_reply_tools)
     for act_id, info in acts.items():
         if info["kind"] == "delivery":
             verdict, _ = latest_outcomes[act_id]
@@ -391,12 +405,17 @@ def _render_deed_text(
         if info["executor"] == "document.write" and wrote_document:
             continue
         verdict, result = latest_outcomes[act_id]
+        if info["executor"] == "mcp.invoke" and used_outside and verdict != "uncertain":
+            continue
         label = _act_label(info["kind"], info["executor"])
         act_counts[(label, _act_outcome_label(info["kind"], verdict, result))] += 1
 
     for call in non_reply_tools:
-        tool = str(call.get("tool") or "tool")
-        status = str(call.get("status") or "unknown")
+        # An outside server chooses its own tool names and statuses; neither is ever copied.
+        tool = str(call.get("tool")) if call.get("native") else "outside tool"
+        status = str(call.get("status"))
+        if status not in _KNOWN_TOOL_STATUSES:
+            status = "other"
         if tool == "subagent_create" and "subagent.launch" in executors_present:
             continue
         act_counts[(tool.replace("_", " "), status)] += 1

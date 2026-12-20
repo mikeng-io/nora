@@ -252,16 +252,43 @@ def handoff_note_revoked(
     )
 
 
+def deed_revoked(
+    unit: Any, started: Any, intention: Any, items: Any,
+) -> sa.ColumnElement[bool]:
+    """A deed is withheld when what started it, or a row it was folded from, is forgotten.
+
+    Retention alone never withholds it: an expired message leaves a tombstone, and what Nora
+    did stays on record."""
+    edge = EDGE.alias("deed_rests_on").c
+    item = sa.func.jsonb_array_elements_text(items).table_valued("id").render_derived(
+        name="deed_item",
+    )
+    return sa.or_(
+        sa.func.nora_graph_revoked(unit, started),
+        sa.func.nora_graph_revoked(unit, intention),
+        sa.exists(sa.select(1).where(
+            edge.unit == unit, edge.src_id == intention, edge.type.in_(("rests_on", "cites")),
+            edge.state == "live", sa.func.nora_graph_revoked(edge.unit, edge.dst_id),
+        )),
+        sa.exists(sa.select(1).select_from(item).where(
+            sa.func.nora_graph_revoked(unit, item.c.id),
+        )),
+    )
+
+
 def _row_revoked(
     unit: str | sa.BindParameter[str], source: str, key: Any, native: Any,
     claim: Any, message_id: Any, digest: Any = None, *, replay: Any = False,
     output_kind: Any = None, content: Any = None, authority_intention: Any = None,
+    deed: tuple[Any, Any, Any] | None = None,
 ) -> Any:
     revoked: sa.ColumnElement[bool] = sa.func.nora_graph_revoked(unit, key, source, native)
     if source in {"claim_support", "lesson_tally"}:
         revoked |= sa.func.nora_graph_revoked(unit, claim)
     if source == "nora_pass_output" and output_kind is not None and content is not None:
         revoked |= handoff_note_revoked(unit, output_kind, content, authority_intention)
+    if source == "graph_deed" and deed is not None:
+        revoked |= deed_revoked(unit, *deed)
     if source == "media_item":
         revoked |= sa.func.nora_media_revoked(unit, digest)
     if source == "media_item" or (source in _TOUCHES and replay is not True):
@@ -277,6 +304,12 @@ def _row_revoked(
             ~replay, hidden,
         )
     return revoked
+
+
+def _deed_inputs(source: str, c: Any) -> tuple[Any, Any, Any] | None:
+    if source != "graph_deed":
+        return None
+    return c.started_by, c.intention_id, sa.func.to_jsonb(c["items"])
 
 
 #: The place kinds a stay is marked by: whose home or workplace it is.
@@ -525,7 +558,7 @@ def _live_rows(
         unit, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
         replay=event_ceiling is not None,
         output_kind=c.get("output_kind"), content=c.get("content"),
-        authority_intention=c.get("authority_intention"),
+        authority_intention=c.get("authority_intention"), deed=_deed_inputs(source, c),
     )
     if source == "messages" and content:
         from nora.infra.sql.audit import _latest_edit
@@ -615,7 +648,7 @@ def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
         ROUTE_UNIT, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
         replay=ROUTE_REPLAY,
         output_kind=c.get("output_kind"), content=c.get("content"),
-        authority_intention=c.get("authority_intention"),
+        authority_intention=c.get("authority_intention"), deed=_deed_inputs(source, c),
     )
     return sa.select(sa.func.jsonb_build_array(image, revoked, type_=JSONB)).select_from(
         joined,
@@ -742,6 +775,10 @@ def _history_rows(
         output_kind=image.op("->>")(sa.literal_column("'output_kind'")),
         content=image["content"],
         authority_intention=image.op("->>")(sa.literal_column("'authority_intention'")),
+        deed=(
+            image.op("->>")(sa.literal_column("'started_by'")),
+            image.op("->>")(sa.literal_column("'intention_id'")), image["items"],
+        ) if source == "graph_deed" else None,
     )
     if source == "graph_exchange":
         revoked = sa.or_(revoked, sa.func.nora_exchange_revoked(unit, image["members"]))

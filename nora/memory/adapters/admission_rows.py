@@ -18,6 +18,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
     ENTITY,
+    GRAPH_DEED,
     GRAPH_EXCHANGE,
     GRAPH_STIMULUS,
     INTENTION,
@@ -27,6 +28,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.infra.sql.social_item_writes import held_place
+from nora.memory.adapters.query_engine_rows import deed_revoked
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import IdentityAuthor, RowFacts, SourceReference
@@ -82,6 +84,11 @@ class SqlAdmissionRows:
             exchange.unit == unit, exchange.graph_id == REGISTRY.c.id,
             sa.func.nora_exchange_revoked(unit, sa.func.to_jsonb(exchange.members)),
         ))
+        deed = GRAPH_DEED.c
+        revoked_deed = sa.exists(sa.select(deed.graph_id).where(
+            deed.unit == unit, deed.graph_id == REGISTRY.c.id,
+            deed_revoked(unit, deed.started_by, deed.intention_id, sa.func.to_jsonb(deed["items"])),
+        ))
         registry = dict(
             (
                 await conn.execute(
@@ -90,6 +97,8 @@ class SqlAdmissionRows:
                         ~sa.func.nora_graph_revoked(unit, REGISTRY.c.id),
                         sa.or_(REGISTRY.c.table_name.is_distinct_from("graph_exchange"),
                                ~revoked_exchange),
+                        sa.or_(REGISTRY.c.table_name.is_distinct_from("graph_deed"),
+                               ~revoked_deed),
                     )
                 )
             ).all()

@@ -21,6 +21,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.memory.adapters.act_store import recover_pass_stimuli
 from nora.memory.adapters.graph_clock import next_clock_publication
+from nora.memory.adapters.query_engine_rows import deed_revoked
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.wake import (
     RuleTriggers,
@@ -442,6 +443,9 @@ async def _unanswered_deed_claims(
         sa.select(
             C.kind, C.graph_id, C.occurrence, S.revision_id,
             d.pass_id.label("deed_pass"), d.revision, d.needs_answer,
+            deed_revoked(
+                d.unit, d.started_by, d.intention_id, sa.func.to_jsonb(d["items"]),
+            ).label("forgotten"),
         )
         .select_from(
             GRAPH_STIMULUS_CLAIM
@@ -457,8 +461,8 @@ async def _unanswered_deed_claims(
         return set()
     owed: list[tuple[tuple[str, str, str], int]] = []
     for row in claims:
-        if row.deed_pass is None:
-            continue
+        if row.deed_pass is None or row.forgotten:
+            continue  # A wake is never shown a forgotten deed, so it owes it nothing.
         if row.kind == "leftovers":
             if not row.needs_answer:
                 continue

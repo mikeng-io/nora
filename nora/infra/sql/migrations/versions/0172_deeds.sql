@@ -19,7 +19,7 @@ CREATE TABLE graph_deed (
     origin_room TEXT,
     identities TEXT[] DEFAULT '{}' NOT NULL,
     lineage JSONB DEFAULT '{}'::jsonb NOT NULL,
-    exposure TEXT DEFAULT 'external' NOT NULL,
+    exposure TEXT DEFAULT 'internal' NOT NULL,
     writer TEXT DEFAULT 'SqlActStore' NOT NULL,
     occasion TEXT,
     pass TEXT,

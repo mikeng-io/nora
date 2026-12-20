@@ -16,12 +16,12 @@ from nora.memory.app.act_scope import record_pass_expression as record_pass_expr
 from nora.memory.app.act_scope import record_pass_failure as record_pass_failure
 from nora.memory.app.act_scope import record_pass_handoff_note as record_pass_handoff_note
 from nora.memory.app.act_scope import record_pass_silence as record_pass_silence
+from nora.memory.app.act_scope import record_pass_started_by as record_pass_started_by
 from nora.memory.app.act_scope import record_pass_tool as record_pass_tool
 from nora.memory.app.act_scope import remember_deed_revision as remember_deed_revision
 from nora.memory.app.act_scope import remember_internal as remember_internal
 from nora.memory.app.act_scope import resolve_graph_handle as resolve_graph_handle
 from nora.memory.app.act_scope import seed_pass_shown as seed_pass_shown
-from nora.memory.app.act_scope import set_pass_started_by as set_pass_started_by
 from nora.memory.app.act_scope import settle_pass as settle_pass
 from nora.memory.app.acts import ActEnvelope as ActEnvelope
 from nora.memory.app.acts import ActInvocation as ActInvocation

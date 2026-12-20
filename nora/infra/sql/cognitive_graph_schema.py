@@ -521,7 +521,7 @@ NORA_PASS_OUTPUT = sa.Table(
     sa.Column("content", pg.JSONB(none_as_null=True)),
     sa.CheckConstraint(
         "output_kind IN ('expression', 'silence', 'tool_call', 'failure',"
-        " 'handoff_note', 'deed_answer', 'lost_tool')",
+        " 'handoff_note', 'deed_answer', 'lost_tool', 'started')",
         name="ck_nora_pass_output_kind",
     ),
     sa.CheckConstraint(
@@ -559,7 +559,7 @@ GRAPH_EXCHANGE = graph_exchange_table(METADATA)
 _AGGREGATE_WRITERS = {
     "activity_session": ("SqlActivityStore", "external"),
     "rollup_coplay": ("SqlActivityStore", "external"),
-    "graph_deed": ("SqlActStore", "external"),
+    "graph_deed": ("SqlActStore", "internal"),
     "graph_exchange": ("SqlExchanges", "external"),
     "presence_stays": ("SqlMobilityStore", "location"),
     "presence_trips": ("SqlMobilityStore", "location"),
