@@ -1,0 +1,148 @@
+---
+class: design
+subject: "the rules every route of Nora's API follows: paths, methods, answers, outcomes, operations, paging, live changes and versions"
+owns:
+  - API conventions
+  - API operation: "a typed request to change something, with an identity that makes sending it twice harmless and a record that can be read back"
+  - operation outcomes: "the closed set of ways a request to change something ends"
+  - change notice: "word that something in a contract changed for this caller, naming the contract, the collection and whether content or access changed, and nothing else"
+area: web
+links:
+  - {to: docs/design/identity/access.md, rel: uses}
+---
+
+# Conventions
+
+Every route in every [contract](contracts.md) follows these rules. A route that
+cannot is a fault in the route, never an exception to the rule.
+
+## Paths and methods
+
+| request | use |
+|---|---|
+| `GET /v1/{contract}/{collection}` | a page of resources |
+| `GET /v1/{contract}/{collection}/{id}` | one resource; at most one sub-collection below it |
+| `POST /v1/{contract}/queries` | a read whose filter is a name, free text or a platform identifier |
+| `POST /v1/{contract}/operations` | every change |
+| `GET /v1/{contract}/operations/{id}` | what became of a change |
+| `PUT`, `GET /v1/{contract}/blobs/{key}` | the bytes of a file, under an opaque key and their hash |
+| an operation, then its stream | live sound; its frames are not answers |
+| `GET /v1/changes` | [live changes](#live-changes) |
+| `GET /v1/contract` | the contract document |
+
+- Collections are plural nouns. An id is Nora's own opaque id. A platform identifier,
+  a phone number, a handle, a name or free text never appears in a path or a query
+  string, because those are logged.
+- No verb appears in a path, and nothing is changed by a `GET`, `PATCH` or `DELETE`. A
+  partial change and a removal are operations, so they carry an actor and an outcome
+  like any other.
+- Liveness, readiness and metrics sit at the root of every process, outside the
+  contracts.
+
+## Shapes
+
+- **What crosses is the contract's own type.** The owner translates into it. A stored
+  row or one of Nora's domain values is never sent as it is, so either can change without
+  the other.
+- A route is declared once, with its types, its callers and its stable name. Serving it and
+  describing it come from that one declaration.
+
+## Answers
+
+Every answer has the same parts: the **outcome**, the **payload**, **when** it was
+observed, what it came **from** and how complete that was, the **scope** it was read
+in, and the **trace**.
+
+A read ends in one of three outcomes:
+
+| outcome | means |
+|---|---|
+| **ok** | the source answered and the thing exists |
+| **nothing found** | every source needed was healthy and none has it |
+| **unavailable** | a source failed, is stale or was never there; whether the thing exists is unknown |
+
+- What a caller may not see is *nothing found*, exactly as what does not exist. The
+  answer does not say that something was left out.
+- A read that stopped at a bound says it is partial and where it stopped.
+- Any answer may be asked for again with the version the caller holds. One that has
+  not changed answers so, without its payload. Access is checked first.
+
+## Operations
+
+- The caller mints the identity of an operation. Sending it again returns the same
+  record; the same identity with a different effect is refused and changes nothing.
+- An operation has a closed kind per contract and the typed payload of that kind. It
+  names its subject; Nora stamps the actor and the scope.
+- One that changes stored state names the revision it observed, and is rejected with
+  the current one if that has moved.
+- A caller whose answer was lost reads the record back.
+
+- The operation, what it changed and who asked are recorded together, by the area that
+  owns the kind. There is no second record of it in front.
+
+An operation ends in one of these outcomes:
+
+| outcome | means |
+|---|---|
+| **complete** | the whole effect is applied and was read back |
+| **pending** | accepted; the record moves on |
+| **denied** | the actor lacks the authority; nothing was applied |
+| **rejected** | the request was invalid, or its target refused it; nothing was applied |
+| **unsupported** | this implementation does not offer it |
+| **incomplete** | part was applied; reconciliation is owed |
+| **uncertain** | it may have happened; it is read back, never blindly sent again |
+| **unavailable** | not attempted, because something it needs could not be reached |
+
+Every outcome but *pending* is final. Trying again after one that applied nothing is a
+new operation.
+
+## Paging
+
+A page is followed by an opaque cursor, never a number. It states its order, and
+whether the collection it walked was complete: a partial walk never proves something
+is absent.
+
+## Live changes
+
+A caller may hold one connection open and be sent **change notices**. A notice says
+that something this caller may see changed in a collection of a contract. It never says
+what, for whom or where. It is one of two kinds: **content changed**, where what is on
+screen stays until the new answer arrives, or **access changed**, where it does not. The
+caller then reads again through the ordinary route, which checks access again, so a
+revoked caller learns nothing from a connection it already held.
+
+- The connection runs one way. What a caller does is an ordinary request.
+- A notice is not a delivery. One that is lost is covered by the next read: a caller
+  that reconnects reads again, and one that cannot hold a connection asks at intervals.
+- A notice is published with the change that caused it, so a caller that reads again never
+  finds the state from before.
+- A change to something the caller may not see sends no notice, so its timing reveals
+  nothing.
+- **Losing access is itself a change.** When something a caller could see stops being
+  visible to them, because someone stopped sharing, a roster changed or access ended, the
+  caller is sent an *access changed* notice for that collection. It hides what it shows
+  from that collection at once and shows again only what the next read returns. What
+  happens there afterwards is silent.
+- A connection whose own session or grant ends is closed.
+
+## What a request may cost
+
+People talking with Nora come first, so a page never makes her slower to answer.
+
+- **Access is asked in one question** for everything a decision needs, never for each row
+  or room in turn. It is asked again wherever the decision is made again: before a result is
+  released after other reads, and when an effect applies. An earlier answer stands in for
+  neither.
+- **A read waits for no writer.** It takes no lock a change holds, and holds nothing in
+  the database while it asks another service.
+- **The public door has its own small share** of the database, with a time limit on each
+  read.
+- **The API can be moved out.** It runs beside the loops, and needs nothing that only
+  their memory holds, so it can become a process of its own from the same image.
+
+## Versions
+
+The major version changes only when a caller would break; the old one is served beside
+the new until its last caller has moved. Additions are made within a version, and a
+caller ignores what it does not know. The contract document is generated from the types
+Nora serves, never written by hand.

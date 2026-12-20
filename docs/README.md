@@ -10,6 +10,10 @@
 | design | [design/agent/doctrine.md](design/agent/doctrine.md) | where a statement about Nora lives, which source makes it true, and what may override what |
 | design | [design/agent/tools.md](design/agent/tools.md) | the tool registry, the permit that admits a tool to an occasion, and how results report |
 | design | [design/agent/version.md](design/agent/version.md) | how Nora answers what version she is, and what has been released |
+| design | [design/api/README.md](design/api/README.md) | Nora's API: the one interface everything outside a process uses to read her or to tell her something |
+| design | [design/api/callers.md](design/api/callers.md) | the callers of Nora's API: how each proves who it is, the two doors, and the portal client, command line and MCP server derived from the contract document |
+| design | [design/api/contracts.md](design/api/contracts.md) | the contracts of Nora's API: what each holds, who owns and serves it and who may call it |
+| design | [design/api/conventions.md](design/api/conventions.md) | the rules every route of Nora's API follows: paths, methods, answers, outcomes, operations, paging, live changes and versions |
 | design | [design/appearance/README.md](design/appearance/README.md) | appearance, the visual system every surface of Nora is drawn in |
 | design | [design/appearance/colour.md](design/appearance/colour.md) | the colour system, Paper and Thread, its scales, roles and rules |
 | design | [design/appearance/components.md](design/appearance/components.md) | interface components and how Nora appears in them |
@@ -43,9 +47,9 @@
 | design | [design/documents/catalog.md](design/documents/catalog.md) | the document catalog, its closed vocabulary and the checking every document passes |
 | design | [design/documents/lifecycle.md](design/documents/lifecycle.md) | document publication, room scope, revisions and lifecycle |
 | design | [design/identity/README.md](design/identity/README.md) | identity and access, who Nora recognises, what they may do, and where she speaks with them |
-| design | [design/identity/access.md](design/identity/access.md) | the access contract, simple access control in the file and fine-grained in the managed store, and the one management boundary that changes it |
+| design | [design/identity/access.md](design/identity/access.md) | the access contract, the store that evaluates it and the one management boundary that changes it |
 | design | [design/identity/direct-messages.md](design/identity/direct-messages.md) | a person's private conversation with Nora across their linked accounts |
-| design | [design/identity/identity.md](design/identity/identity.md) | identity, platform accounts and identifiers, and the two backends that hold them |
+| design | [design/identity/identity.md](design/identity/identity.md) | identity, platform accounts and identifiers, and where each fact about them is held |
 | design | [design/identity/linking.md](design/identity/linking.md) | how two platform accounts become one identity, by both holders' consent |
 | design | [design/identity/resources.md](design/identity/resources.md) | the resource registry, the topology of workspace, unit, space and room that access is granted on |
 | design | [design/identity/rooms.md](design/identity/rooms.md) | rooms and conversation ids, and how a room is resolved, addressed and listed |
@@ -78,7 +82,12 @@
 | design | [design/subagents/worker.md](design/subagents/worker.md) | the worker, a coding harness that is not Nora, driven through a session port inside the computer |
 | design | [design/voice/README.md](design/voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room |
 | design | [design/voice/music.md](design/voice/music.md) | music as a deterministic per-guild player, a control surface of voice |
-| design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people see what Nora holds about them |
+| design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her |
+| design | [design/web/cards.md](design/web/cards.md) | cards: the interactive part of Nora's message, the offers she makes on them and the drafts a person approves |
+| design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: one direct room, asking about what is on screen, progress and notifications |
+| design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, and where what is coming will be |
+| design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
+| design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |
 | design | [design/web/venue.md](design/web/venue.md) | the venue, singing together in the world, aligned by song position |
 | design | [design/web/world.md](design/web/world.md) | the world, a shared 3D place that is a presentation of what Nora holds |
 | decision | [design/decisions.md](design/decisions.md) | every rule that holds now, one line each, with the test that enforces it |
@@ -125,6 +134,8 @@
 | adr | [adr/0040-every-release-is-a-patch-and-the-deploy-checks-the-host.md](adr/0040-every-release-is-a-patch-and-the-deploy-checks-the-host.md) | Every release is a patch; minor and major are owner milestones; the deploy checks the host |
 | adr | [adr/0042-every-tool-name-is-canonical.md](adr/0042-every-tool-name-is-canonical.md) | Every tool name is canonical; the whole catalog cuts over at once, with no exemptions or aliases |
 | adr | [adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md](adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md) | Trace content stays on the owner's host and the SDK redaction lever stays off; field-level redaction is a collector's job |
+| adr | [adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md](adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md) | The portal is rebuilt as a static app that calls Nora's own API; every installation signs in through Ory |
+| adr | [adr/0045-nora-has-one-api-and-every-client-derives-from-it.md](adr/0045-nora-has-one-api-and-every-client-derives-from-it.md) | Nora has one API; the portal, the command line and MCP are callers of it, derived from one contract document |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |

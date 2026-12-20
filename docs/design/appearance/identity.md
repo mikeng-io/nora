@@ -16,10 +16,11 @@ links:
 ## One identity, two forms
 
 Nora is an internet-native AI, not a person digitised into a computer. **Mini**
-is her ordinary representation: avatars, generated self-images, reactions,
-stickers, social art, illustration and every web surface. It is small, rounded
-and deliberately non-human in proportion. Being an AI does not mean appearing
-as an empty room or an object standing in for her.
+is her ordinary representation wherever she is pictured: generated self-images,
+reactions, stickers, social art and illustration. It is small, rounded
+and deliberately non-human in proportion. Being an AI does not mean picturing
+her as an empty room or an object. An icon is not a picture of her; that is the
+[emblem](#the-clasp-emblem)'s place.
 
 The approved **adult** form is the same Nora where an adult human design is
 useful. It is not a secret human identity, a replacement for Mini, or a claim of
@@ -30,12 +31,11 @@ someone, and there is no real Nora behind her: she is never captioned as a
 
 | surface | form |
 |---|---|
-| site, portal, chat, reactions, stickers, runtime self-images | Mini |
-| cinematic art: the site's world, the social banner and icon | Mini, in dimensional soft materials in the Lingnan mountain-and-sea world |
-| where she appears among people: a transcript, a member list | Mini, cut out |
+| site and portal illustration, reactions, stickers, runtime self-images | Mini |
+| cinematic art: the site's world, the social banner | Mini, in dimensional soft materials in the Lingnan mountain-and-sea world |
 | her live form on the site | Mini, a layered 2D rig |
 | adult illustration | the adult form, 2D anime |
-| beside the wordmark, the favicon, the app icon, the project avatar | the clasp emblem, not her |
+| every icon: beside the wordmark, the favicon, the app icon, her avatar among people, her social and project avatars | the clasp emblem, not her |
 | 3D of either form | modeling references only ([modeling](modeling.md)) |
 
 ## Recognition anchors
@@ -62,10 +62,11 @@ her without turning her face or proportions photorealistic.
 
 The project's mark is **the clasp emblem** (`assets/nora-emblem.svg`): her five-petal Bauhinia clasp in
 petal, with one copper thread leaving a petal and tying off, a promise held. It
-stands for the project beside the NORA wordmark and in icon slots. It is never
-drawn as her, given a face or used where she speaks. No vector mark or
-monogram stands in for her face, and a platform that forbids transparency gets
-a full-bleed paper square with the emblem inside, never a circle.
+is the only icon: beside the NORA wordmark, in every icon slot, and as the avatar
+that marks her words and her place among people. No portrait is cut down into an
+icon, and no second mark or monogram exists. The emblem is never given a face. A
+platform that forbids transparency gets a full-bleed paper square with the emblem
+inside, never a circle.
 
 ## Runtime placement
 

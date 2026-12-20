@@ -41,6 +41,9 @@ active SVG. Rendering happens within a fixed component frame with accessibility
 fallbacks and resource bounds; a parser or diagram failure shows a safe
 fallback rather than leaking a browser error or freezing the portal.
 
+The same vocabulary serves the [cards](../web/cards.md) in Nora's messages, which
+may also name records and carry offers; a document may do neither.
+
 A document is data, not a program. Interactive behavior is limited to local
 presentation state such as navigation and device-local checklist ticks; it
 never creates shared state or writes back to Nora.

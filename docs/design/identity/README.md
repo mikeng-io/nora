@@ -24,7 +24,7 @@ is found.
 | **display name cache** | how bridges keep platform names current for people and rooms | [identity](identity.md#display-name-cache) |
 | **linking** | how two accounts become one identity, only by both holders | [linking](linking.md) |
 | **resources** | what access can be granted on: workspace, unit, space and room, in one registry | [resources](resources.md) |
-| **access** | one contract of who may do what on which resource: two roles in the file, fine-grained in the managed store | [access](access.md) |
+| **access** | one contract of who may do what on which resource, as statements a grant store evaluates | [access](access.md) |
 | **rooms** | the unit, room and conversation each message belongs to; how a room is addressed and listed | [rooms](rooms.md) |
 | **direct messages** | one person's private conversation across their accounts | [direct messages](direct-messages.md) |
 
@@ -48,12 +48,9 @@ another unit's understanding.
   identity.
 - **Ownership is proven, never inferred.** Matching names, a shared room or an
   operator's suggestion do not link accounts; only both holders do.
-- **One authoritative writer per fact.** Identity and grants come from one
-  selected backend; an unavailable backend is unavailable, never a permissive or
-  stale fallback.
-- **One access contract, two sizes.** The policy file holds listings of two roles,
-  the managed grant store any statement; a role listing is a fixed set of
-  statements, so both answer alike over the same resources.
+- **One authoritative writer per fact.** Identities, bindings and grants each have
+  [one store](identity.md#where-each-fact-is-held); a store that cannot answer is
+  unavailable, never a permissive or stale fallback.
 - **Refused and unable-to-check are different answers**, and neither authorises.
 - **The actor comes from the authenticated invocation**, never from a model
   argument or quoted text.
