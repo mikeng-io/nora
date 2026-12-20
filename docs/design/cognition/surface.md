@@ -1,7 +1,8 @@
 ---
 class: design
 subject: "the instruction, the tools per pass, and admission"
-owns: []
+owns:
+  - tool class: "what a tool's most visible effect touches, declared once with the tool; a pass holds classes, never a list of tools"
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
@@ -36,16 +37,15 @@ person's request as an item.
 | **message_send** | act | nothing; delivery is recorded by observe |
 | **act tools**: effects (music, a document, the computer, permitted social actions `social_engage`, `social_relation` and `social_publish`) and delegations (a sub-agent job) | act | nothing; each passes the [act envelope](acts.md) and its outcome is recorded by observe |
 
-`graph_dispute` is offered on called passes only. A proactive pass can list
-and read [shared documents](../documents/lifecycle.md) at its destination.
-It has no document write tools. A lookup refused at the call limit supplies
+`graph_dispute` is offered on called passes only. A proactive pass works on
+the [shared documents](../documents/lifecycle.md) of its destination, under the
+intention it carries out. A lookup refused at the call limit supplies
 no result, even when earlier calls to the same tool succeeded.
 
 **What reflection holds.** A shared unit's reflection looks with everything an
 engagement pass looks with: every read tool, and Nora's own computer and
-browser. It holds no tool a person would notice: nothing that sends, publishes,
-plays, edits a member or hands work to a sub-agent, and no lookup that tells
-someone they were looked at.
+browser. It holds nothing a person would notice or use: those classes belong to
+the engagement loop, and reflection reaches them by committing an intention.
 
 - A lookup whose answer depends on the room takes the room's name as she is
   shown it; a call without a known room is refused, never guessed.
@@ -53,7 +53,11 @@ someone they were looked at.
   When the computer is busy the pass is told so and nothing is left queued.
 - The graph tools are loaded from the start; the rest are listed in the
   catalogue and loaded when she wants them.
-- A direct room's reflection holds the graph tools alone.
+- A direct room's reflection holds the same looks, within what that room may
+  read: its own documents, the unit's while its person may read them, the public
+  web, and no lookup reported to its subject. An outside query from it carries only the minimum public
+  question ([boundaries](boundaries.md#egress)). It holds no workspace, because
+  the unit's computer is shared.
 
 **Names.** Every tool Nora defines is named `<domain>_<verb>` from one
 canonical table, with no exemptions and no aliases; a tool a framework vends
@@ -62,7 +66,8 @@ A transcript read can name another room in the same group. Place reads
 resolve either a name or coordinates. Music controls play, read, update and cancel.
 
 `message_send` delivers text, media or a reaction; text may carry a
-[card](../web/cards.md). With no destination it
+[card](../web/cards.md). The send that ends a turn may carry a
+[handoff note](loop.md#what-a-pass-leaves), which is recorded and never sent. With no destination it
 uses the calling room and ends the turn once the send settles, unless further
 work was declared. Recovered prose uses that same calling-room route. Naming
 another room invokes the relay permit and disclosure guard. The relay is
@@ -73,19 +78,45 @@ The domain is the subject the tool works on; every tool that reads or writes
 graph rows has the domain `graph`, whichever pass offers it. A name says what
 the tool is, never which store or legacy subsystem serves it.
 
+## Tool classes
+
+A tool declares one class, by the most visible thing it can do, and each pass
+declares the classes it holds. A tool without a class is offered to no pass.
+The class is the one place that decides this; no list of tools per pass stands
+beside it.
+
+| class | touches | called | proactive | wake |
+|---|---|---|---|---|
+| **look** | nothing; a lookup its platform reports to its subject is declared so by its adapter and refused unless a person asked | yes | yes | yes |
+| **workspace** | her own computer, browser and files | yes | yes | yes |
+| **shared work** | what a room keeps: creating, revising, archiving, restoring and removing [documents](../documents/lifecycle.md) | yes | yes | no |
+| **noticed** | people, at once: a message, reaction, image, exported file, music, a social action | yes | as each tool's permits allow unasked; music never | no |
+| **delegation** | work that reports later: a sub-agent job, a video | yes | no, while a job reports to a requester | no |
+| **people** | who someone is or what they may do; a person's dispute | on the asker's own authority | no | no |
+| **graph** | the graph, through admission | below | below | below |
+
+- A class says what a pass may hold. A tool's own permits still apply inside
+  it, so holding a tool never grants what its area refuses.
+- A review pass holds only looks at its graded rows and its grades.
+- A replayed pass holds the graph, whose writes land on the copy, and the looks
+  that can answer as of the replayed instant. Every other tool is absent by its
+  class, so a new tool is never replayed by omission.
+
 ## Surface per pass
 
 | pass | reads | graph_propose | graph_commit | message_send |
 |---|---|---|---|---|
 | called | yes | no | only what the reply promises | yes |
-| proactive | yes | no | only revising or closing the intention it delivers | yes |
-| wake | yes, and her own computer and browser | yes | yes | no |
+| proactive | yes | no | only revising, closing or dropping the intention it delivers | yes |
+| wake | yes, and her own computer and browser | yes | yes, and the [answers](loop.md#what-a-pass-leaves) it owes | no |
 | review (the judge) | the graded rows and their later evidence | grades only | no | no |
 
 The engagement loop never proposes understanding; the reflection loop writes
 it from the recorded passes and their [leftovers](loop.md#what-a-pass-leaves).
-A proactive pass may revise, move or close only the intention being
-delivered, so a delivery never creates another delivery.
+A proactive pass may revise, move, close or drop only the intention being
+delivered, so a delivery never creates another delivery. A wake's answer names
+the rows written for the deed or dismisses it with a reason; a dismissal is an
+item of the wake's pass and changes no claim or intention.
 
 ## Admission
 
@@ -114,4 +145,5 @@ uncertain is unavailable, never proof that nothing was written.
 
 - Told, deduced, induced and abduced are different promises; a routine or
   frequency rests on an aggregate, and an abduced value leaves as a question.
-- Nora's own words ground only that she said them.
+- Nora's own words ground only that she said them, and a deed or a handoff note
+  only what she did or decided.

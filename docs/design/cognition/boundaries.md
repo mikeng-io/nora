@@ -57,6 +57,8 @@ people's responses to her acts, never only her own earlier words.
   still reads it. A row with no origin room belongs to the unit: it shows in
   every room of the unit its limits allow, and in all of them when it has none.
   A source whose limits are not known is marked so, and shows only in its own room.
+  The one thing made to be read across the unit is a published
+  [document](../documents/lifecycle.md#unit-scope).
 - **Exposure**: external rows may reach a room through the guards. Location rows
   may reach rooms with location enabled and stay internal elsewhere. Nora reads
   internal rows without sharing them. Operator rows are outside her reads.

@@ -1,6 +1,6 @@
 ---
 class: design
-subject: document publication, room scope, revisions and lifecycle
+subject: document publication, unit scope, revisions and lifecycle
 owns:
   - revision: "an append-only snapshot of a document that names the base it read"
   - document lifecycle: "active, archived and deleted, with restoration as a new revision"
@@ -12,23 +12,47 @@ links:
 
 # Publication and lifecycle
 
-## Room scope
+## Unit scope
 
-A document belongs to the room and requesting person who produced it. Read
-access is evaluated from current policy: the creator and people named by that
-room may read it; a wildcard room names nobody, so only the creator reads.
-Policy revocation takes effect without a process restart.
+A document belongs to its unit and remembers the room and person it was made
+for. Unless it is kept to its room, what is made in one shared room can be read
+and worked on from any other shared room of the same unit, and from no other unit. Read access is evaluated
+from current policy: the creator and the people any shared room of the unit
+names may read it. A wildcard room names nobody. Policy revocation takes effect
+without a process restart.
 
-A due intention grants a read-only view of active shared work in its resolved
-destination and that room's aliases in the unit. The destination fixes the
-maximum scope. Every list and read intersects it with current explicit audience
-policy. In a direct room the proactive turn can read that room's own shared
-documents because the audience is the same. A wildcard names nobody, and
-no creator privilege passes to Nora.
-This lets her consult what the room shares without impersonating a requester
-or gaining authority to publish. Missing authority makes the lookup unavailable.
+**Publishing is what shares it.** What people say in a room stays in that room
+([boundaries](../cognition/boundaries.md#scope)); a document is written for the
+unit, so it holds only what may show to all of it. Evidence with a tighter
+limit, from a direct room, a location or a source marked so, is left out of the
+text, its revisions, its summary and its reasons for a change, or the document
+is kept to the room it was made in. The person asking may keep it to that room
+too, and Nora says who will be able to read it.
 
-An unknown document, a document in another room and a document the viewer may
+A document made in a [direct room](../identity/direct-messages.md) stays sealed
+there. From a direct room Nora reads the unit's documents its person may read, but changes only
+that room's own: a change asked for in private would put private words before
+the unit.
+
+A due intention grants a proactive pass the same work from its resolved
+destination: read, create, revise, archive, restore and delete. Every operation
+intersects the unit with current explicit audience policy. Missing authority
+makes the operation unavailable.
+
+- **Nobody is impersonated.** A document made when nobody asked records the
+  room, pass and intention that made it, and names no creator. In a wildcard
+  room nothing is made unasked.
+- **A change cites what it rests on**: the message, page or claim that made the
+  earlier text wrong. A page alone never causes one: the intention behind unasked
+  work rests on something a member of the unit said or did.
+- **Archive before delete.** Unasked, Nora deletes only a duplicate, a document
+  another has replaced, or one a person asked her to remove. Each is
+  restorable.
+- **No silent surprise.** Reflection, answering the deed of an unasked change,
+  opens the intention to mention it when it next comes up. A document's own
+  history shows that Nora made the change, and why.
+
+An unknown document, a document of another unit and a document the viewer may
 not read share one not-found answer. Room names are shown only to viewers who
 belong to the room; platform conversation ids never appear in payloads.
 
@@ -44,8 +68,9 @@ among documents the viewer may read. No origin means no URL is returned and no
 host or path is invented. Handles are addresses, not secrets; visibility still
 decides what resolves.
 
-The document block supplies a small current index of the room's documents with
-title, id, revision and age, plus a bounded put-away section for restorable
+The document block supplies a small current index of the documents made in the
+room; the unit's others are found by search. Each entry has its title, id,
+revision and age, plus a bounded put-away section for restorable
 work. A read presents the current revision as text in reading order.
 An editor can request its structured form instead. Both views enforce the
 readable limit and omit service-resolved map coordinates. The structured

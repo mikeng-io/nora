@@ -97,7 +97,7 @@ across other pending and ride-along stimuli; what is over the bound waits for
 the next wake. A stimulus's room never decides which wake takes it, except a
 [direct room](../identity/direct-messages.md), whose stimuli and source-rule
 accounting are claimed and tracked apart. Only a closed outcome consumes its
-claims and charges the primary triggering rule's source cooldown and daily cap;
+claims, except a deed still owed an [answer](loop.md#what-a-pass-leaves), and charges the primary triggering rule's source cooldown and daily cap;
 a failed, cancelled, expired or bounded pass leaves its claims pending. Durable
 rows bounded by the replay clock — never process memory — reconstruct pending
 work, in-flight state and per-source trigger history after a restart or in
@@ -112,7 +112,9 @@ is no separate self-wake.
 
 Evals and backfill run the normal reflection loop on a copy that may already
 hold later rows. Reflection reads at or before the replay clock and applies
-current visibility rules ([query engine](query-engine.md#past-time)).
+current visibility rules ([query engine](query-engine.md#past-time)). Its graph
+writes are admitted to the copy as usual; outside the graph it holds only the
+[looks](surface.md#tool-classes) that can answer as of that moment.
 
 
 ## Time
@@ -136,14 +138,21 @@ current visibility rules ([query engine](query-engine.md#past-time)).
   after it waits on another model call.
 - Every engagement pass that ends, closed or failed — a veto, a timeout, a
   bound — records its outcome and, when it left any, its
-  [leftovers](loop.md#what-a-pass-leaves) stimulus. A leftovers write that fails stays pending and is recovered from
-  the pass's recorded items, never by replaying the reply.
+  [deed](observation.md#deeds) and leftovers stimulus, together. A write that
+  fails stays pending and is recovered from the pass's recorded items, never by
+  replaying the reply.
 - An inbound event is acknowledged only once its owner and work are durable.
   A started act whose outcome is uncertain is read back by identity, never
   replayed.
 - **While a room's slot is held, the engagement loop wins**: a reflection write
   to an intention of that room is refused as room-busy and retried after the
   slot is released, against the then-current revision.
+- A wake that closes with a deed unanswered consumes everything else it claimed
+  and releases that deed, in one step. A failed or bounded wake releases all it
+  claimed, and the answers it gave still stand. A deed that a set number of
+  wakes left unanswered is parked for the operator alone, never with its batch.
+- A proactive pass that ends in recorded silence settles its occurrence, not its
+  intention: the intention closes only on the act its condition names.
 - A late pass cannot close over work a later one has claimed.
 - Reaching a round, token or time bound is a failed pass, not a normal end.
   What was admitted stays durable and is safe to meet again on retry.

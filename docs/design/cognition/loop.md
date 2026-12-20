@@ -6,7 +6,8 @@ owns:
   - engagement loop: "Nora in a room, in the foreground: it reads understanding, composes, delivers or stays silent, and leaves what it did not settle to the reflection loop; the only loop that delivers"
   - reflection loop: "Nora between conversations, in the background: it forms and revises understanding, learns and keeps concerns, and never delivers"
   - pass: "one run of a loop's stages, started by one trigger that supplies its input"
-  - leftovers: "what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; code carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold"
+  - leftovers: "what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; its deed carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold"
+  - handoff note: "what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered"
   - tag: "a message that addresses Nora by mention, reply or trigger text and opens one called pass"
   - turn: "one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result"
   - ambient: "an unaddressed message in a room with the ambient grant, recorded as an item for reflection without opening an engagement pass"
@@ -44,7 +45,7 @@ links:
 
 | stage | question | writes |
 |---|---|---|
-| **observe** | what happened? | item (observed); aggregate, closed-by edge (computed) |
+| **observe** | what happened? | item (observed); aggregate, closed-by edge, deed (computed) |
 | **orient** | what does it mean? | entity, claim, edge (inferred) |
 | **decide** | what will Nora do? | intention (committed) |
 | **act** | carry it out | nothing; its outcome enters through observe |
@@ -60,8 +61,8 @@ poller. Every other stage runs inside a pass.
 | observe | **receive** | code | accepts an input: a platform event, a watch result, a tool outcome, Nora's own act, a clock edge |
 | | **resolve** | code | binds accounts to persons, rooms to units, and references with a stable source key (a game's or track's id on its platform) to their entity |
 | | **record** | code | writes the item |
-| | **compute** | code | recomputes affected aggregates and baselines; matches the item against open intentions' conditions and writes closed-by |
-| | **stimulate** | code | makes the change a durable stimulus, urgent or not by its structure ([observation](observation.md#stimuli)); after an engagement pass, one stimulus carrying its leftovers |
+| | **compute** | code | recomputes affected aggregates and baselines, an ended pass's [deed](observation.md#deeds) among them; matches the item against open intentions' conditions and writes closed-by |
+| | **stimulate** | code | makes the change a durable stimulus, urgent or not by its structure ([observation](observation.md#stimuli)); after an engagement pass that left a deed, one stimulus carrying it |
 | orient | **prefetch** | code | walks the graph from the pass's anchors and pushes that neighbourhood |
 | | **discover** | model | reads further through its read tools |
 | | **link** | model → code | proposes entities (a game, a place, a topic), claims and `about` edges from items of every kind and from exchanges, so a chat exchange and a play session reach the same entity; code admits them |
@@ -110,13 +111,36 @@ connects or a bound stops it. Study repeats on its timescales.
 | observe | shared: ingest records every item, the pass's own tool calls and sends included | shared |
 | orient | reads only: prefetch and pull over understanding | forms and revises understanding: entities, claims |
 | decide | commit for what the reply promises; a proactive pass revises or closes the intention it delivered | commits and re-judges every other intention, a pass's leftovers included: reconsider, close stale, schedule, watch |
-| act | the only loop that delivers | none a person sees; it may work on her own [computer and browser](surface.md) |
+| act | every act a person sees or uses, delivered or silent | none a person sees; it may work on her own [computer and browser](surface.md) |
 | study | none | learn; the review pass verifies, grades and reports |
 | writes | committed rows | inferred rows; committed rows through its own decide |
 | executor | conscious turn, fire path | Dreamer runtime: reflection session, verifier, judge |
 
 There are two loops and no third. They talk only through the graph: what one
 writes, the other reads, and a change reaches the other as a stimulus.
+
+**Reflection decides, engagement acts.** The reflection loop commits an
+intention; a proactive pass carries it out where the room's slot, guards and
+permits apply, and may finish without speaking. One loop acts, so permission,
+arbitration and the record of what was done each have one place, and a replayed
+reflection has nothing shared to change. The price is one more pass for each
+act, and an act made from what the intention rests on rather than from all that
+reflection read. **The reading that would reopen this**: proactive passes make
+worse documents than the reflection that asked for them would have.
+
+## Will, can and did
+
+Each loop can answer three questions about Nora, and each answer has one home.
+
+| question | home | engagement loop | reflection loop |
+|---|---|---|---|
+| **what she will do** | open [intentions](graph.md#intentions) | reads its room's; commits what its reply promises | reads the unit's; opens, revises and closes every other |
+| **what she can do** | the [tool classes](surface.md#tool-classes) of the pass, computed when it starts, never a row | its own tools | its own tools, and what a proactive pass could do in each room |
+| **what she has done** | [deeds](observation.md#deeds), and the verdicts on her intentions | its room's newest; the rest by reading | the unit's newest; the rest by reading |
+
+What she can do depends on the room, the person asking and what is switched on
+now, so a stored ability would go stale and be believed. A failed act is
+history in a deed, never a lost ability.
 
 ## Passes
 
@@ -160,15 +184,36 @@ through the graph, and each kind of write has one writer:
 |---|---|
 | what its reply promises | the pass, through commit |
 | on a proactive pass, the intention it delivered: revised, its trigger moved citing the evidence that moved it, or closed | the pass |
+| what it did and how that ended: its [deed](observation.md#deeds) | code, when the pass ends |
+| what it decided or left open and did not say: its handoff note | the pass, in the act that ends it |
 | its leftovers: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on | the reflection loop |
 
 - **Code carries the leftovers.** Ingest records every item of the pass —
   what Nora expressed (drafts and conclusions she wrote, never hidden
   reasoning), tool calls and results, sends and the recorded outcome. Code
   cannot tell a finding from noise, so it judges by form: a pass whose items
-  hold anything besides the message it answered and its reply left something,
-  and stimulate emits one stimulus to the unit carrying the pass's item refs.
-  The engagement loop writes nothing for it.
+  hold anything besides the message it answered and its reply left something.
+  Code folds that pass into a deed, and stimulate emits one stimulus to the
+  unit carrying the deed and, through it, the items it cites.
+- **Nora says what code cannot see.** A choice she made and did not mention, or
+  a matter she means to return to, exists nowhere but in her. The call that ends
+  a pass carries an optional handoff note: a `message_send`, or a silent
+  proactive pass's commit that moves, closes or drops its intention. The note is
+  an item of the pass, so the pass always has a deed. It is shown to the next
+  pass in that room and to the reflection loop, and delivered to nobody. A pass
+  cut off before that call leaves none, and its deed says so.
+- **A handoff note is short-lived and carries its limits.** It is evidence of
+  what she decided and of nothing else, so text she read cannot become an
+  instruction by passing through it. It is marked with the strictest limit of
+  what the pass was shown, stays out of search and of every member's view, and
+  goes when what started the pass is forgotten: its message, or anything its
+  intention rests on. Once answered, what reflection wrote stands in its place.
+- **Nothing is dropped in silence.** A wake owes an **answer** to every deed it
+  claims that holds a note, a failure or unfinished work: the row it wrote or
+  revised for it, or a recorded dismissal with its reason. An answer names the
+  deed's revision and stands once admitted, so a retry never asks for it again.
+  Code checks that an answer exists, never that it is right. Deeds left
+  unanswered wait for the next wake ([execution](execution.md#settlement-and-failure)).
 - **Carrying is not urgency.** The leftovers stimulus is ordinary: like any
   stimulus it rides the next eligible wake ([execution](execution.md#waking)).
   A called pass's leftovers stay ordinary: the message that called Nora is
@@ -196,22 +241,47 @@ The pass commits only what its reply promises, and promises only what
 admission confirmed, so the reply never claims what was not written. On a
 refusal it repairs the commit or withholds the promise; a commit whose state is
 uncertain is read back before anything retries it ([surface](surface.md#admission)).
-Nothing after the pass gives it a second chance. The reflection loop never
-repeats what the pass committed.
-The pass settles on its reply outcome, and nothing it left waits on another
-model call inside the room's slot ([execution](execution.md#settlement-and-failure)).
+The reflection loop never repeats what the pass committed. The pass settles on
+its reply outcome, and nothing it left waits on another model call inside the
+room's slot ([execution](execution.md#settlement-and-failure)).
 
 A second, tools-less model reviewing each pass before the slot is released
 was rejected: it re-judged intentions the reflection loop also re-judges, two
 writers for one judgement, and saw neither the unit's other rooms nor its
-tools. The leftovers stimulus brings the reflection loop to the pass at its
-next eligible wake, under its ordinary brakes, and promptly when a pass nobody
-called ended on what it could not hold.
+tools. Asking Nora to report what she did was rejected too: she may forget or
+misreport, and code already holds the proof. So code writes what was done and
+she writes only what no item shows. The leftovers stimulus brings the reflection
+loop to the pass at its next eligible wake, under its ordinary brakes, and
+promptly when a pass nobody called ended on what it could not hold.
 
 Code admits a call deterministically, a proactive pass when its intention is
 due, and a wake through the wake evaluator. Failed admission opens no pass.
 In a room with the ambient grant, ingest records an unaddressed message as
 an item and passes it to reflection. It never opens an engagement pass.
+
+## Following up across passes
+
+A matter that outlives one pass is a [thread](../web/threads.md), carried by its
+intention and never by a loop that calls itself: a pass leaves a deed, a wake
+answers it and opens or revises an intention, the intention comes due, and the
+pass that takes it up leaves the next deed, linked to it.
+
+- **Every step has a cause outside itself**: a time that came, something a
+  person said or did, a job that finished. A deed of the reflection loop starts
+  nothing; reflection meets its earlier work as open intentions and their deeds.
+- **Moving a date without news is counted and bounded.** News is an item from a
+  person, a source or a finished job, recorded after the revision being
+  replaced; her own attempts, failures and deeds are not news. News resets the
+  count. At the bound the intention ends, or asks the person it is owed to.
+- **A due intention is never left unresolved.** A proactive pass that ends
+  without fulfilling, moving or dropping it says so in its deed, which a wake
+  must answer.
+- **An ended parent takes its children with it** to reconsideration: each is
+  due to be kept for its own reason or dropped, and none is delivered before. A
+  child whose trigger is the parent's own outcome, such as a job's report, goes
+  ahead instead, whatever that outcome was.
+
+A reflection loop woken by its own output was rejected: it re-reads its own conclusions.
 
 ## Open loops
 
