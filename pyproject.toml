@@ -481,6 +481,51 @@ protected_modules = [
 ]
 allowed_importers = ["nora.voice"]
 
+[[tool.importlinter.contracts]]
+name = "nora.web.v1 imports only nora.domain from Nora"
+type = "forbidden"
+source_modules = ["nora.web.v1"]
+forbidden_modules = [
+    "nora._file_access", "nora._policy_listings", "nora.__main__",
+    "nora.access", "nora.agenda", "nora.agent", "nora.analytics", "nora.app",
+    "nora.clients", "nora.computer", "nora.config", "nora.config_google_cloud",
+    "nora.config_identity", "nora.config_reload", "nora.config_social_actions",
+    "nora.config_wake", "nora.conversation", "nora.doctrine", "nora.documents",
+    "nora.engagement", "nora.infra", "nora.ingest", "nora.instructions",
+    "nora.language", "nora.location", "nora.media", "nora.memory", "nora.obs",
+    "nora.people", "nora.persons", "nora.persons_file", "nora.platform",
+    "nora.policy", "nora.presence", "nora.prompts", "nora.secret", "nora.skills",
+    "nora.social", "nora.subagent", "nora.subagents", "nora.subject", "nora.tag",
+    "nora.testing", "nora.voice",
+    "nora.web.api", "nora.web.artifacts", "nora.web.bridge", "nora.web.data_context",
+    "nora.web.doctrine", "nora.web.document_history", "nora.web.documents",
+    "nora.web.holder_links", "nora.web.holder_profile", "nora.web.managed_scope",
+    "nora.web.managed_viewer", "nora.web.management_api", "nora.web.management_auth",
+    "nora.web.management_request", "nora.web.management_roster_request",
+    "nora.web.management_sessions", "nora.web.memory", "nora.web.otp",
+    "nora.web.persons", "nora.web.presence", "nora.web.skills", "nora.web.status",
+    "nora.web.tools", "nora.web.voice",
+]
+
+[[tool.importlinter.contracts]]
+name = "nora.clients imports nothing of Nora nor aiohttp, pydantic or sqlalchemy"
+type = "forbidden"
+source_modules = ["nora.clients"]
+forbidden_modules = [
+    "nora._file_access", "nora._policy_listings", "nora.__main__",
+    "nora.access", "nora.agenda", "nora.agent", "nora.analytics", "nora.app",
+    "nora.computer", "nora.config", "nora.config_google_cloud",
+    "nora.config_identity", "nora.config_reload", "nora.config_social_actions",
+    "nora.config_wake", "nora.conversation", "nora.doctrine", "nora.documents",
+    "nora.domain", "nora.engagement", "nora.infra", "nora.ingest", "nora.instructions",
+    "nora.language", "nora.location", "nora.media", "nora.memory", "nora.obs",
+    "nora.people", "nora.persons", "nora.persons_file", "nora.platform",
+    "nora.policy", "nora.presence", "nora.prompts", "nora.secret", "nora.skills",
+    "nora.social", "nora.subagent", "nora.subagents", "nora.subject", "nora.tag",
+    "nora.testing", "nora.voice", "nora.web",
+    "aiohttp", "pydantic", "sqlalchemy",
+]
+
 [dependency-groups]
 dev = [
     "aioresponses>=0.7.9",

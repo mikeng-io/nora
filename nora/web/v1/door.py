@@ -57,11 +57,19 @@ def _validate_unique(routes: Sequence[CollectionRoute[Any]]) -> None:
             seen_paths.add(route.item_path)
 
 
-def _matched_canonical(request: web.Request) -> str | None:
-    """Return the matched aiohttp resource canonical path, if any."""
-    route = request.match_info.route
-    resource = getattr(route, "resource", None)
-    return getattr(resource, "canonical", None) if resource is not None else None
+def _callers_for_path(
+    path: str,
+    routes: Sequence[CollectionRoute[Any]],
+) -> frozenset[CallerKind] | None:
+    """Return the allowed caller kinds for a concrete request path, or None if unmatched."""
+    for route in routes:
+        if path == route.list_path:
+            return route.callers
+        if route.item_path is not None and path.startswith(route.list_path + "/"):
+            rest = path[len(route.list_path) + 1 :]
+            if rest and "/" not in rest:
+                return route.callers
+    return None
 
 
 def _make_list_view(
@@ -157,12 +165,8 @@ def build_door(
 ) -> web.Application:
     """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract."""
     _validate_unique(routes)
-    contract_doc = build_contract_document(routes)
-    callers_by_path: dict[str, frozenset[CallerKind]] = {}
-    for route in routes:
-        callers_by_path[route.list_path] = route.callers
-        if route.item_path is not None:
-            callers_by_path[route.item_path] = route.callers
+    declared_routes = tuple(routes)
+    contract_doc = build_contract_document(declared_routes)
 
     @web.middleware
     async def _authenticate(
@@ -186,8 +190,7 @@ def build_door(
         except web.HTTPNotFound:
             return _not_found()
         except web.HTTPMethodNotAllowed:
-            canonical = _matched_canonical(request)
-            allowed = callers_by_path.get(canonical) if canonical is not None else None
+            allowed = _callers_for_path(request.path, declared_routes)
             if allowed is not None and caller.kind not in allowed:
                 return _not_found()
             raise

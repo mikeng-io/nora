@@ -15,12 +15,14 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 from nora.app import config_cli, lessons_cli, report
+from nora.app.api import PRIVATE_API_BASE_URL
 from nora.app.assess_run import AssessDisabledError
 from nora.app.assess_run import render as assess_render
 from nora.app.assess_run import run_nightly as assess_run_nightly
 from nora.app.pending import correlate
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
+from nora.clients import EXIT_NOT_SIGNED_IN, run_get
 from nora.config import Config, ConfigError, load
 from nora.domain.models import UnattributedRow
 from nora.domain.ports import ChannelDirectory
@@ -33,6 +35,7 @@ from nora.infra.sql import (
 )
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
 from nora.infra.sql.tension import SqlTensionStore
+from nora.people import operator_token
 from nora.persons import Persons, PersonsError, load_persons
 from nora.platform.discord import directory as discord_directory
 from nora.platform.discord.channels import (
@@ -41,6 +44,7 @@ from nora.platform.discord.channels import (
 )
 from nora.platform.signal import directory
 from nora.policy import Policy, PolicyError, load_policy
+from nora.secret import SecretError
 
 # Deliberately larger than `nora.app.adoption.DEFAULT_SCAN_LIMIT`: adoption is a
 # recurring chore competing for SQLite's single writer, while this is one
@@ -198,7 +202,7 @@ def add_subcommands(
     # `config` — the operator's safe config mutation surface (deploy convention §4.5). See
     # config_cli.py for the atomic-write and double-validation guarantees.
     config_cli.add_config_subcommands(subparsers, parent)
-
+    _add_get_subcommand(subparsers, parent)
     # OAuth bootstrap writers; current chains remain in state/.
     xai_login = subparsers.add_parser(
         "xai-login", parents=[parent],
@@ -224,6 +228,50 @@ def add_subcommands(
              "instead of running the device flow (never ~/.codex/auth.json)",
     )
     codex_login.set_defaults(func=cmd_openai_codex_login)
+
+
+def _add_get_subcommand(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+    parent: argparse.ArgumentParser,
+) -> None:
+    """Register `nora get <collection> [id]` against Nora's private API door."""
+    get_cmd = subparsers.add_parser(
+        "get", parents=[parent],
+        help="read a collection or item through Nora's API",
+    )
+    get_cmd.add_argument("collection", help="stable collection name from /v1/contract")
+    get_cmd.add_argument("item_id", nargs="?", default=None, help="optional item id")
+    get_cmd.add_argument(
+        "--json", action="store_true", dest="as_json",
+        help="print the raw API answer as JSON",
+    )
+    get_cmd.add_argument(
+        "--url", default=PRIVATE_API_BASE_URL,
+        help=f"Nora API base address (default {PRIVATE_API_BASE_URL})",
+    )
+    get_cmd.set_defaults(func=cmd_get)
+
+
+def _read_operator_token(config_arg: str) -> str:
+    """Resolve the operator API credential from the sibling secret.toml and process env."""
+    return operator_token(Path(config_arg).resolve().parent / "secret.toml")
+
+
+async def cmd_get(args: argparse.Namespace) -> int:
+    """Read a collection or one item through Nora's API without loading config.toml."""
+    try:
+        token = await asyncio.to_thread(_read_operator_token, str(args.config))
+    except SecretError as exc:
+        print(f"not signed in: {exc}", file=sys.stderr)
+        return EXIT_NOT_SIGNED_IN
+    return await asyncio.to_thread(
+        run_get,
+        base_url=str(args.url),
+        token=token,
+        collection=str(args.collection),
+        item_id=args.item_id,
+        as_json=bool(args.as_json),
+    )
 
 
 def run(args: argparse.Namespace) -> int:

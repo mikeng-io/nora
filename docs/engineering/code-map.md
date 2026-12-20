@@ -42,7 +42,7 @@ another only through its root. New code goes to its area.
 
 `platform/`, `ingest/`, `engagement/`, `agent/` (Strands, tool registry, context assembly),
 `app/` (dispatch, lifecycle, composition root), `language/`, `doctrine/`, `instructions/`,
-`skills/`, `prompts/` (reflection instructions), `subagent/`, `web/` (portal API), `obs/`, `infra/`, `presence/`,
+`skills/`, `prompts/` (reflection instructions), `subagent/`, `web/` (portal API and `web/v1/` API transport), `clients/` (standalone API clients, stdlib only), `obs/`, `infra/`, `presence/`,
 `analytics/`, `subject/`, `testing/`, and `domain/`, the shared kernel. The top-level modules
 are `config.py`, `config_google_cloud.py`, `config_identity.py`, `config_wake.py`,
 `config_reload.py`, `config_social_actions.py`, `secret.py`,

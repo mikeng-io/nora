@@ -206,8 +206,7 @@ class App:
         # Register on the authenticated health app before serve freezes the aiohttp router.
         if deps.bridge_runtime is not None:
             register_bridge_routes(health_app, runtime=deps.bridge_runtime)
-        self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
-        self._api_runner = await open_private_door(deps)
+        await self._serve_http(health_app)
 
         self._start_clocks()
         # The deploy and every doctrine and Dreamer load, for `nora snapshot
@@ -313,6 +312,11 @@ class App:
             if deps.computer_lifecycle is not None:
                 await deps.computer_lifecycle.close()
             await deps.background.cancel_all()
+
+    async def _serve_http(self, health_app: Any) -> None:
+        """Start the health listener and, when configured, the loopback private API door."""
+        self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
+        self._api_runner = await open_private_door(self.deps)
 
     def _start_clocks(self) -> None:
         deps = self.deps
