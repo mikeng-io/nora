@@ -247,11 +247,11 @@ async def test_bridge_access_outage_reparks_in_order_without_spending_attempts(
             await conn.execute(
                 sa.update(BRIDGE_WORK).where(BRIDGE_WORK.c.id == work.id).values(
                     due_at=sa.func.now() - sa.text("interval '1 second'"),
+                    created_at=BRIDGE_WORK.c.created_at - sa.text("interval '25 seconds'"),
                 )
             )
 
-    assert delays[0] < delays[2] < delays[5]
-    assert max(delays) <= 61.0
+    assert 1 <= delays[0] < delays[2] < delays[5] <= 60
 
     # Authority returns: env1 records and acks first, then env2 in order.
     backend.down = False
@@ -274,6 +274,26 @@ async def test_bridge_access_outage_reparks_in_order_without_spending_attempts(
             sa.select(MESSAGES.c.body).order_by(MESSAGES.c.id)
         )).scalars())
     assert bodies == ["nora.000 first", "second ambient"]
+
+
+async def test_a_first_attempt_still_running_holds_back_no_later_arrival(engine, redis_client):
+    store = SqlBridgeStore(engine)
+    reader = StreamReader(
+        platform="signal", account_key="+00000000001", redis=redis_client, store=store,
+    )
+    slow = _bridge_envelope("a slow photo", 1_790_000_001_000)
+    later = _bridge_envelope("stop", 1_790_000_002_000)
+    producer = StreamProducer(redis_client, reader.stream)
+    await ensure_group(redis_client, reader.stream)
+    for env in (slow, later):
+        sid, _ = await producer.enqueue(env)
+        [(_, fields)] = await redis_client.xrange(reader.stream, sid, sid)
+        await reader._register(sid, fields)
+
+    claimed = [
+        await store.claim_next(owner="w-test", kinds=frozenset({"ingest"})) for _ in range(2)
+    ]
+    assert [work.event_id for work in claimed if work] == [slow.event_id, later.event_id]
 
 
 async def test_durable_edit_authority_outage_leaves_edit_unrecorded_until_recovery(engine):

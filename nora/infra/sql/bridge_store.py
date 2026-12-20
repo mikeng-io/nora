@@ -211,15 +211,18 @@ class SqlBridgeStore:
         earlier = sa.alias(BRIDGE_WORK, name="earlier_work")
         cond = [BRIDGE_WORK.c.state.in_(("pending", "retryable_failure")),
                 BRIDGE_WORK.c.due_at <= sa.func.now(),
-                # Keep per-conversation order: a waiting or running row is never
-                # overtaken by a later row of the same conversation and kind.
+                # An arrival that was put back (its generation moved past the first claim)
+                # keeps its place: later arrivals of its conversation wait for it. A first
+                # attempt holds nobody, so one slow photo cannot delay a "stop".
                 ~sa.exists(sa.select(sa.literal(1)).where(
+                    BRIDGE_WORK.c.kind == "ingest",
+                    earlier.c.kind == "ingest",
                     earlier.c.platform == BRIDGE_WORK.c.platform,
                     earlier.c.account_key == BRIDGE_WORK.c.account_key,
                     earlier.c.conversation_id == BRIDGE_WORK.c.conversation_id,
-                    earlier.c.kind == BRIDGE_WORK.c.kind,
                     earlier.c.id < BRIDGE_WORK.c.id,
-                    ~earlier.c.state.in_(tuple(WORK_TERMINAL)),
+                    earlier.c.state.in_(("pending", "running")),
+                    earlier.c.generation > 1,
                 ))]
         if platforms is not None:
             # Only LIVE platforms' rows (platform-liveness.md): a degraded
@@ -249,22 +252,23 @@ class SqlBridgeStore:
             return _work({**row, "generation": new_generation})
 
     async def repark_work(self, work_id: int, *, generation: int,
-                          seconds: float, count_attempt: bool = True) -> None:
+                          seconds: float | None) -> None:
         """Advance the generation when requeuing so stale attempts cannot finish.
-        When `count_attempt` is False, undo the attempt increment from `claim_next`
-        so waiting on an external outage does not spend the failure retry budget."""
+        `seconds=None` is a wait for an outage: the claim's attempt is handed back, and the
+        delay is half the row's age within 1 to 60 seconds, so it grows and survives a restart."""
         async with self._engine.begin() as conn:
             await conn.execute(sa.text(
                 "UPDATE bridge_work SET state='pending',"
                 " generation = generation + 1,"
-                " attempts = CASE WHEN :uncount THEN GREATEST(attempts - 1, 0) ELSE attempts END,"
-                " due_at = now() + make_interval(secs => :s),"
+                " attempts = attempts - CAST(:waiting AS int),"
+                " due_at = now() + make_interval(secs => coalesce(CAST(:s AS float8),"
+                "  least(60, greatest(1, extract(epoch FROM now() - created_at) / 2)))),"
                 " lease_owner=NULL, leased_until=NULL,"
                 " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
                 " WHERE id = :id AND generation = :g"
                 " AND state = 'running'"),
                 {"s": seconds, "id": work_id, "g": generation,
-                 "uncount": not count_attempt,
+                 "waiting": int(seconds is None),
                  "observed_at": sql_clock(conn, None)})
 
     async def finish_work(self, conn: AsyncConnection, work_id: int, *,

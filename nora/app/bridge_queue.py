@@ -384,7 +384,6 @@ class WorkRunner:
         # Started attempts by work ID, cleared when `_execute` ends. A dict, not one slot: lanes run
         # concurrently, and a shared slot would merge one attempt's record into another's.
         self._attempts: dict[int, tuple[Any, dict[str, Any], int]] = {}
-        self._unavailable_waits: dict[int, int] = {}
 
     async def run(self) -> None:
         await self._store.expire_leases()
@@ -573,23 +572,16 @@ class WorkRunner:
         except sa.exc.SQLAlchemyError:
             return False
 
-    async def _repark(self, work: Any, *, seconds: float, reason: str = "retry",
-                      count_attempt: bool = True) -> None:
+    async def _repark(self, work: Any, *, seconds: float | None,
+                      reason: str = "retry") -> None:
         """Advance the generation when requeuing so stale attempts cannot finish."""
         await self._store.repark_work(
-            work.id, generation=work.generation, seconds=seconds, count_attempt=count_attempt)
+            work.id, generation=work.generation, seconds=seconds)
         attempt = self._attempts.get(work.id)
         bt.lifecycle(self._metrics, "deferred", platform=work.platform,
                      event_id=work.event_id or "", reason=reason,
                      attempt_id=bt.attempt_identity(work.id, work.generation),
                      trace=attempt[1] if attempt else None)
-
-    async def _repark_unavailable(self, work: Any) -> None:
-        """Put work back with a bounded growing delay without spending a retry attempt."""
-        waits = self._unavailable_waits.get(work.id, 0)
-        self._unavailable_waits[work.id] = waits + 1
-        delay = min(60.0, float(2 ** min(waits, 6)))
-        await self._repark(work, seconds=delay, reason="sender_unavailable", count_attempt=False)
 
     def _attempt_patch(self, work: Any, state: str,
                        result: dict[str, Any] | None) -> dict[str, Any]:
@@ -631,8 +623,6 @@ class WorkRunner:
             log.warning("work %s: completion lost the fence (stale generation)",
                         work.id)
             return False
-        if state in WORK_TERMINAL:
-            self._unavailable_waits.pop(work.id, None)
         self._emit_terminal(work, state)
         return True
 
@@ -738,7 +728,7 @@ class WorkRunner:
                         sender_id=arrived.sender_id or None)
                 result = await self._ingest.run(message=message, tx_hook=hook, durable=True)
                 if result.outcome == "sender_unavailable":
-                    await self._repark_unavailable(work)
+                    await self._repark(work, seconds=None, reason="sender_unavailable")
                     return
                 if result.outcome in FAILURE_OUTCOMES:
                     state = ("retryable_failure" if work.attempts < 5 else "failed_retained")
@@ -829,7 +819,6 @@ class WorkRunner:
                         "reason": decision.reason,
                         "observation": observation_status}))
         if ok:
-            self._unavailable_waits.pop(work.id, None)
             self._emit_terminal(work, "done")
             if retained_observation:
                 # The refusal's durable commit happened above; the bounded
