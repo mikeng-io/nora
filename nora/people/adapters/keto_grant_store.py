@@ -127,14 +127,16 @@ class KetoGrantStore(GrantStore):
         questions: Sequence[Question],
         registry: ResourceRegistry,
     ) -> tuple[CheckResult, ...]:
-        # One verdict takes several checks, so an answer that a write overlapped is asked again.
+        # One verdict takes several checks, so an answer that a write overlapped is asked
+        # once more with writes held back.
         # ponytail: sees this process's writes only; share a revision if a second process writes.
-        while True:
-            async with self._writing:
-                before = self._writes
-            answers = await self._ask(questions, registry)
-            if self._writes == before:
-                return answers
+        async with self._writing:
+            before = self._writes
+        answers = await self._ask(questions, registry)
+        if self._writes == before:
+            return answers
+        async with self._writing:
+            return await self._ask(questions, registry)
 
     async def _ask(
         self, questions: Sequence[Question], registry: ResourceRegistry
