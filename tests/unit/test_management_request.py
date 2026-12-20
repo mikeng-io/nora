@@ -14,7 +14,7 @@ from nora.domain.management import (
     ActorKind,
     LinkApproval,
     LinkSide,
-    MembershipStanding,
+    RosterSync,
     Scope,
     ScopeKind,
 )
@@ -132,24 +132,34 @@ def test_actor_or_unknown_fields_cannot_be_smuggled_into_any_level(location):
 
 
 @pytest.mark.parametrize("value", ["true", "false", 1, 0, None])
-def test_membership_boolean_is_not_coerced_from_untrusted_values(value):
-    body = request_link()
-    body.update(kind="set_membership", target={
-        "kind": "membership", "person_id": "synthetic-member",
-        "scope": {"kind": "room", "id": "synthetic-room"},
-    }, payload={"member": value})
+def test_boolean_is_not_coerced_from_untrusted_values(value):
+    actor = Actor(
+        kind=ActorKind.SERVICE, service_id="synthetic-bridge", sources=frozenset({"signal"})
+    )
+    body = {
+        "operation_id": "synthetic-sync", "kind": "sync_membership",
+        "target": {"kind": "scope", "scope": {"kind": "room", "id": "synthetic-room"}},
+        "payload": {"members": [RECEIVER], "complete": value},
+        "observed_revisions": {"authority": "a-1"},
+    }
     with pytest.raises(ManagementRequestError):
-        decode(body, OPERATOR)
+        decode(body, actor)
 
 
-def test_real_boolean_constructs_the_membership_effect():
-    body = request_link()
-    body.update(kind="set_membership", target={
-        "kind": "membership", "person_id": "synthetic-member",
-        "scope": {"kind": "room", "id": "synthetic-room"},
-    }, payload={"member": False})
-    operation = decode(body, OPERATOR)
-    assert operation.payload == MembershipStanding(member=False)
+def test_real_boolean_constructs_the_sync_effect():
+    actor = Actor(
+        kind=ActorKind.SERVICE, service_id="synthetic-bridge", sources=frozenset({"signal"})
+    )
+    body = {
+        "operation_id": "synthetic-sync", "kind": "sync_membership",
+        "target": {"kind": "scope", "scope": {"kind": "room", "id": "synthetic-room"}},
+        "payload": {"members": [RECEIVER], "complete": False},
+        "observed_revisions": {"authority": "a-1"},
+    }
+    operation = decode(body, actor)
+    assert operation.payload == RosterSync(
+        members=frozenset({Identifier(**RECEIVER)}), complete=False
+    )
 
 
 @pytest.mark.parametrize("change", [

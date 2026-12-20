@@ -375,6 +375,7 @@ async def location(case):
         RuntimeRevisions,
         SqlItemRegistration,
     )
+    from nora.infra.sql.statement_record import SqlStatementRecord
     from nora.location.adapters.selected_presence import SelectedPresenceStore
     from nora.location.adapters.tools import build
     from nora.obs.metrics import Metrics
@@ -382,7 +383,8 @@ async def location(case):
     from nora.policy import Policy
     from nora.presence.__main__ import _metrics_app
     from nora.testing import FakeRosterSource
-    from nora.testing.managed import FakeAuthorityBackend, FakeLinkRequests, FakeTopologySource
+    from nora.testing.grant_store import FakeGrantStore
+    from nora.testing.managed import FakeLinkRequests, FakeTopologySource
 
     room_scope = Scope(ScopeKind.ROOM, "signal/generated-location-room")
     unit = "generated-location-unit"
@@ -401,7 +403,8 @@ async def location(case):
     async with TestServer(_metrics_app(Metrics(), case.collector, directory_key=key)) as server:
         observations = HttpCircleObservations(base_url=str(server.make_url("/")), key=key,
                                                circles=(CIRCLE,), ttl_ms=180_000)
-        services = ManagedServices(case.bindings, FakeAuthorityBackend(), topology,
+        services = ManagedServices(case.bindings, SqlStatementRecord(case.engine),
+            FakeGrantStore(), topology,
             case.registry, FakeLinkRequests(), circle_observations=observations)
         access = services.access
         room = Room(platform="signal", conversation_id="generated-location-room", access=access,
@@ -697,7 +700,8 @@ async def test_scoped_circle_names_share_the_managed_ownership_read_boundary(cas
             return await super().scoped_name_for(person_id=person_id, scope=scope)
 
     original = location.services
-    selected = ManagedServices(ParkedNames(case.engine), original.backend, original.topology,
+    selected = ManagedServices(ParkedNames(case.engine), original.statements,
+        original.grants, original.topology,
         original.registry, original.links,
         circle_observations=location.observations).access
     read = asyncio.create_task(selected.life360_refs(scope=location.room_scope))

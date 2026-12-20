@@ -8,22 +8,28 @@ from nora._file_access import file_verdict
 from nora.access import IdentityAccess
 from nora.domain.access_contract import (
     ANYONE,
+    MANAGEMENT_ACTIONS,
     Action,
     Admin,
+    Effect,
     Identity,
     PrivateConversationUser,
+    Question,
     ResourceKind,
     RoomUser,
+    Statement,
     Verdict,
+    authored,
     expand,
 )
 from nora.domain.managed import OutcomeStatus, PersonLifecycle, room_scope_id
 from nora.domain.managed import Verdict as CheckVerdict
-from nora.domain.management import MANAGEMENT_PERMITS, Scope, ScopeKind
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.resource_registry import room_address, space_address
 from nora.people.adapters.file_backend import (
-    FileAuthorityBackend,
     FileBindingStore,
+    FileGrantStore,
+    FileStatementRecord,
     FileTopologySource,
 )
 from nora.people.app.managed_authority import AuthorityService
@@ -167,7 +173,8 @@ async def test_one_function_answers_every_file_check(tmp_path, case):
         return
 
     policy = _case_policy(tmp_path, case)
-    backend = FileAuthorityBackend(policy)
+    grants = FileGrantStore(policy)
+    topology = FileTopologySource(policy)
     access = IdentityAccess.for_files(Persons(by_person={}, index={}), policy)
     permit = question.action.value
     person_id = question.sender.id if question.sender else None
@@ -191,9 +198,15 @@ async def test_one_function_answers_every_file_check(tmp_path, case):
         scope = Scope(scope_kind, question.resource.key)
 
     if person_id is not None:
-        for adapter in (backend, access):
-            assert (await adapter.check(scope=scope, person_id=person_id, permit=permit)
-                    ).verdict is expected
+        assert (await access.check(scope=scope, person_id=person_id, permit=permit)
+                ).verdict is expected
+        addr = await topology.address_of(scope)
+        if addr is not None:
+            (grant_result,) = await grants.ask(
+                (Question(Identity(person_id), False, question.action, addr),),
+                await topology.registry(),
+            )
+            assert grant_result.verdict is expected
 
 
 async def test_an_admin_holds_the_role_table_and_writes_nothing(tmp_path):
@@ -208,42 +221,47 @@ persons = ["{PRIVATE.id}"]
 """,
         channels=StaticChannelDirectory({GUILD: {"channel": "Discovered room"}}, threads={}),
     )
-    backend = FileAuthorityBackend(policy)
+    records = FileStatementRecord(policy)
+    grants = FileGrantStore(policy)
+    topology = FileTopologySource(policy)
+    authority = AuthorityService(
+        FileBindingStore(Persons(by_person={}, index={})), records, grants, topology,
+    )
     for workspace in ("home", "work"):
-        for kind, permits in (
-            (ScopeKind.WORKSPACE, (*MANAGEMENT_PERMITS, "speak", "view")),
-            (ScopeKind.UNIT, MANAGEMENT_PERMITS),
+        for kind, actions in (
+            (ScopeKind.WORKSPACE, (*MANAGEMENT_ACTIONS, Action.SPEAK, Action.VIEW)),
+            (ScopeKind.UNIT, MANAGEMENT_ACTIONS),
         ):
-            for permit in permits:
-                result = await backend.check(
-                    scope=Scope(kind, workspace), person_id=ADMIN.id, permit=permit,
+            for action in actions:
+                result = await authority.check(
+                    scope=Scope(kind, workspace), person_id=ADMIN.id, permit=action,
                 )
                 assert result.verdict is CheckVerdict.ALLOWED
-    assert (await backend.check(scope=PRIMARY, person_id=ADMIN.id, permit="direct")).allowed
+    assert (await authority.check(scope=PRIMARY, person_id=ADMIN.id, permit=Action.DIRECT)).allowed
     rooms = policy.rooms()
     assert any(room.discovered for room in rooms)
     for room in rooms:
         scope = Scope(ScopeKind.ROOM, room_scope_id(room.platform, room.primary_id))
-        for permit in ("speak", "view"):
-            assert (await backend.check(scope=scope, person_id=ADMIN.id, permit=permit)).allowed
+        for action in (Action.SPEAK, Action.VIEW):
+            assert (await authority.check(scope=scope, person_id=ADMIN.id, permit=action)).allowed
     alias = Scope(ScopeKind.ROOM, room_scope_id("signal", ALIAS))
-    assert (await backend.check(scope=alias, person_id=ADMIN.id, permit="speak")).allowed
+    assert (await authority.check(scope=alias, person_id=ADMIN.id, permit=Action.SPEAK)).allowed
     missing = Scope(ScopeKind.ROOM, room_scope_id("signal", "unknown-room"))
-    assert (await backend.check(scope=missing, person_id=ADMIN.id, permit="speak")
+    assert (await authority.check(scope=missing, person_id=ADMIN.id, permit=Action.SPEAK)
             ).verdict is CheckVerdict.UNKNOWN_SCOPE
-    for action in MANAGEMENT_PERMITS:
-        question = ask(ADMIN, Action(action), direct_room(ADMIN))
+    for action in MANAGEMENT_ACTIONS:
+        question = ask(ADMIN, action, direct_room(ADMIN))
         assert file_verdict(policy.registry, policy.statements, question) is Verdict.DENIED
     question = ask(ADMIN, Action.SPEAK, direct_room(PRIVATE))
     assert file_verdict(policy.registry, policy.statements, question) is Verdict.DENIED
-    assert (await backend.put_relation(
-        scope=PRIMARY, relation="grant_speak", person_id=MEMBER.id,
+    room_addr = await topology.address_of(SCOPE)
+    assert room_addr is not None
+    assert (await records.change(
+        add=(Statement(MEMBER, Action.SPEAK, room_addr, Effect.ALLOW, authored()),),
+        operation_id="op-denied",
     )).status is OutcomeStatus.DENIED
-    assert (await backend.drop_relation(
-        scope=SCOPE, relation="grant_speak", person_id=MEMBER.id,
-    )).status is OutcomeStatus.DENIED
-    assert (await backend.publish_containment(scope=SCOPE, parent=PRIMARY)
-            ).status is OutcomeStatus.DENIED
+    assert (await records.clear_blocks()).status is OutcomeStatus.DENIED
+    assert (await grants.rebuild(policy.registry, policy.statements)).status is OutcomeStatus.DENIED
 
 
 async def test_a_private_listing_gets_a_direct_room_in_the_primary_unit(tmp_path):
@@ -285,7 +303,8 @@ async def test_a_suspended_identity_is_refused_even_where_anyone_is_listed(suspe
     persons, policy = suspended_files
     access = IdentityAccess.for_files(persons, policy)
     authority = AuthorityService(
-        FileBindingStore(persons), FileAuthorityBackend(policy), FileTopologySource(policy),
+        FileBindingStore(persons), FileStatementRecord(policy),
+        FileGrantStore(policy), FileTopologySource(policy),
     )
     bound = await access.resolve_account("signal", PHONE_A)
     assert bound is not None and bound.person_id == MEMBER.id
@@ -337,9 +356,12 @@ def test_the_file_refuses_what_listings_cannot_hold(tmp_path, suffix, entry):
 
 async def test_a_room_user_is_not_allowed_direct(tmp_path):
     policy = _policy(tmp_path)
-    backend = FileAuthorityBackend(policy)
-    assert (await backend.check(scope=SCOPE, person_id=MEMBER.id, permit="speak")).allowed
-    assert (await backend.check(scope=PRIMARY, person_id=MEMBER.id, permit="direct")
+    authority = AuthorityService(
+        FileBindingStore(Persons(by_person={}, index={})),
+        FileStatementRecord(policy), FileGrantStore(policy), FileTopologySource(policy),
+    )
+    assert (await authority.check(scope=SCOPE, person_id=MEMBER.id, permit=Action.SPEAK)).allowed
+    assert (await authority.check(scope=PRIMARY, person_id=MEMBER.id, permit=Action.DIRECT)
             ).verdict is CheckVerdict.DENIED
     assert policy.registry.lookup(direct_room(MEMBER)) is None
 

@@ -190,12 +190,16 @@ async def _keep_registration(
     ), {"family": table, "registration_cut": registration_cut})
 
 
+#: The key column whose NULL is itself a key: an unscoped placement, or anyone at all.
+_NULL_KEYS = {"presence_places": "unit", "access_statement": "subject_id",
+              "managed_authority_block": "subject_id"}
+
+
 def _key_match(table: str) -> str:
-    keys = [f't."{key}" = k."{key}"' for key in HISTORY_TABLES[table]]
-    if table == "presence_places":
-        # The legacy unscoped placement uses NULL in its NULLS NOT DISTINCT key.
-        keys[-1] = "t.unit IS NOT DISTINCT FROM k.unit"
-    return " AND ".join(keys)
+    return " AND ".join(
+        f't."{key}" {"IS NOT DISTINCT FROM" if _NULL_KEYS.get(table) == key else "="} k."{key}"'
+        for key in HISTORY_TABLES[table]
+    )
 
 
 async def _prune(conn: AsyncConnection, table: str, before_ms: int) -> None:

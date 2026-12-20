@@ -21,6 +21,7 @@ from nora.domain.managed import (
 )
 from nora.infra.sql.managed_registration import _bind_account, _insert_person
 from nora.infra.sql.schema_managed import (
+    ACCESS_STATEMENT,
     MANAGED_ACCOUNT,
     MANAGED_ALIAS,
     MANAGED_AUTHORITY_BLOCK,
@@ -45,6 +46,7 @@ class AdmissionRows(TypedDict):
     aliases: frozenset[tuple[str, str]]
     memberships: frozenset[tuple[str, str, str, str]]
     supports: frozenset[tuple[str, str, str, str]]
+    statements: frozenset[tuple[str, str, str, str, str, str]]
     operations: frozenset[tuple[str, str, str]]
     holds: frozenset[tuple[str, str]]
     blocks: int
@@ -88,6 +90,14 @@ async def admission_facts(engine: AsyncEngine) -> AdmissionRows:
             MANAGED_MEMBERSHIP_SUPPORT.c.scope_id,
             MANAGED_MEMBERSHIP_SUPPORT.c.source,
         ))).all()
+        statements = (await conn.execute(sa.select(
+            ACCESS_STATEMENT.c.subject_id,
+            ACCESS_STATEMENT.c.resource_kind,
+            ACCESS_STATEMENT.c.resource_key,
+            ACCESS_STATEMENT.c.action,
+            ACCESS_STATEMENT.c.effect,
+            ACCESS_STATEMENT.c.source,
+        ))).all()
         operations = (await conn.execute(sa.select(
             MANAGED_OPERATION.c.operation_id,
             MANAGED_OPERATION.c.kind,
@@ -122,6 +132,9 @@ async def admission_facts(engine: AsyncEngine) -> AdmissionRows:
             "supports": frozenset(
                 (row.person_id, row.scope_kind, row.scope_id, row.source)
                 for row in supports
+            ),
+            "statements": frozenset(
+                (row.subject_id or "", *row[1:]) for row in statements
             ),
             "operations": frozenset(
                 (row.operation_id, row.kind, row.state) for row in operations

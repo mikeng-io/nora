@@ -34,7 +34,6 @@ from sqlalchemy.exc import IntegrityError
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
-    AuthorityBlock,
     IdentifierConflictError,
     ManagedAccount,
     ManagedMembership,
@@ -97,9 +96,6 @@ class _Store(Protocol):
     async def update_operation(self, record: OperationRecord) -> Any: ...
     async def incomplete_operations(self) -> Any: ...
     async def latest_profile_operation(self, person_id: str) -> Any: ...
-    async def block_authority(self, block: AuthorityBlock) -> Any: ...
-    async def authority_blocks(self) -> Any: ...
-    async def clear_block(self, *, person_id: str, scope: Scope) -> Any: ...
     async def observation_for(
         self, *, service: str, collection: str, scope: Scope
     ) -> Any: ...
@@ -564,25 +560,13 @@ async def test_the_journal_records_and_rejects_conflicting_reuse(store: _Store):
         )
 
 
-async def test_authority_blocks_persist_and_clear(store: _Store):
-    block = AuthorityBlock(
-        person_id=PERSON, scope=ROOM,
-        reason="revoke-unconfirmed", operation_id="op-1",
-    )
-    await store.block_authority(block)
-    blocks = await store.authority_blocks()
-    assert [(b.person_id, b.operation_id) for b in blocks] == [(PERSON, "op-1")]
-    await store.clear_block(person_id=PERSON, scope=ROOM)
-    assert await store.authority_blocks() == ()
-
-
 async def test_incomplete_operations_surface_for_reconciliation(store: _Store):
     await store.record_operation(
         OperationRecord(
-            operation_id="op-1", kind="set_membership",
+            operation_id="op-1", kind="grant_access",
             state=OperationJournalState.INCOMPLETE,
-            steps=MappingProxyType({"authority": "done", "binding": "pending"}),
-            snapshot=MappingProxyType({"kind": "set_membership"}),
+            steps=MappingProxyType({"record": "done", "publish": "pending"}),
+            snapshot=MappingProxyType({"kind": "grant_access"}),
         )
     )
     incomplete = await store.incomplete_operations()

@@ -414,6 +414,7 @@ async def _managed_access(members: tuple[str, ...] = (_PERSON_A,), *, display_na
     from uuid import uuid4
 
     from nora.access import IdentityAccess
+    from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
     from nora.domain.identity import Identifier
     from nora.domain.managed import (
         AccountState,
@@ -423,16 +424,13 @@ async def _managed_access(members: tuple[str, ...] = (_PERSON_A,), *, display_na
         PersonLifecycle,
     )
     from nora.domain.management import Scope, ScopeKind
+    from nora.domain.resource_registry import room_address
     from nora.people.app.managed_authority import AuthorityService
-    from nora.testing.managed import (
-        FakeAuthorityBackend,
-        FakeBindingStore,
-        FakeIdentityRegistry,
-        FakeTopologySource,
-    )
+    from nora.testing.grant_store import FakeGrantStore
+    from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
+    from nora.testing.statement_record import FakeStatementRecord
 
-    bindings = FakeBindingStore()
-    backend = FakeAuthorityBackend()
+    bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
     topology = FakeTopologySource(
         rooms={f"signal/{ROOM}": (UNIT, False)},
         units={UNIT: "generated-workspace"}, workspaces={"generated-workspace"})
@@ -450,16 +448,20 @@ async def _managed_access(members: tuple[str, ...] = (_PERSON_A,), *, display_na
         outcome, _ = await registry.ensure_identity(
             external_id=pid, traits={"display_name": pid, "social": True})
         assert outcome.status is OutcomeStatus.COMPLETE
+    room_addr = room_address("signal", ROOM)
     for pid in members:
         assert (await bindings.set_membership(
             person_id=pid, scope=Scope(ScopeKind.ROOM, f"signal/{ROOM}"),
             member=True, source="generated-source",
         )).status is OutcomeStatus.COMPLETE
-    backend.tuples.update(("Room", f"signal/{ROOM}", "member", pid) for pid in members)
-    access = IdentityAccess(
-        bindings=bindings, authority=AuthorityService(bindings, backend, topology),
-        topology=topology, registry=registry)
-    return bindings, access
+        await statements.change(
+            add=(Statement(Identity(pid), Action.SPEAK, room_addr, Effect.ALLOW, authored()),
+                 Statement(Identity(pid), Action.VIEW, room_addr, Effect.ALLOW, authored())),
+            operation_id=f"seed-{pid}")
+    authority = AuthorityService(bindings, statements, grants, topology)
+    await authority.publish()
+    return bindings, IdentityAccess(
+        bindings=bindings, authority=authority, topology=topology, registry=registry)
 
 
 def _managed_tools(scenario, access, roster):

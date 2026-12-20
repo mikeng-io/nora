@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, cast
 
+from nora.domain.access_contract import Action, Effect, Identity
 from nora.domain.authentication import RoomAuthentication
 from nora.domain.identity import Identifier, UnmatchableIdentifierError, id_kinds
 from nora.domain.managed import (
@@ -19,15 +20,16 @@ from nora.domain.managed import (
     Outcome,
     OutcomeStatus,
     Verdict,
+    complete,
     denied,
     room_scope_id,
     unavailable,
 )
 from nora.domain.management import (
+    AccessChange,
     AccountRegistration,
     Actor,
     ActorKind,
-    MembershipStanding,
     Operation,
     Scope,
     ScopeKind,
@@ -218,7 +220,12 @@ class RoomManagement:
         if result.status is OutcomeStatus.COMPLETE:
             detail = result.detail or ""
             if detail.startswith("person_"):
-                return "registered — they're a member of this room now"
+                return "registered — they don't have access to this room yet"
+            if detail == "still-allowed":
+                return (
+                    "removed their room grant, but they can still speak here "
+                    "through another grant"
+                )
             return "done"
         if result.status is OutcomeStatus.DENIED:
             return _DENIED_REPLIES.get(
@@ -286,14 +293,25 @@ class RoomManagement:
             person_id, person_revision, target = picked
             operation = Operation(
                 operation_id=operation_id,
-                kind="set_membership",
+                kind="grant_access" if request.kind == "add" else "revoke_access",
                 actor=actor,
-                target=Target(TargetKind.MEMBERSHIP,
-                              person_id=person_id, scope=scope),
-                payload=MembershipStanding(member=request.kind == "add"),
+                target=Target(TargetKind.SCOPE, scope=scope),
+                payload=AccessChange(
+                    effect=Effect.ALLOW,
+                    subject=Identity(person_id),
+                    actions=frozenset({Action.SPEAK, Action.VIEW}),
+                ),
                 observed_revisions={"authority": digest,
                                     "identity": person_revision},
             )
+            outcome = await self._human.apply(operation, authentication, target=target)
+            if request.kind == "remove" and outcome.status is OutcomeStatus.COMPLETE:
+                still = await services.authority.check(
+                    scope=scope, person_id=person_id, permit=Action.SPEAK
+                )
+                if still.allowed:
+                    return complete("still-allowed")
+            return outcome
         return await self._human.apply(operation, authentication, target=target)
 
     async def _authorized_actor(
@@ -352,7 +370,7 @@ class RoomManagement:
         # unauthorized operator could probe bindings by naming them. The
         # gate re-runs it at commitment regardless (acceptance 2).
         permit = _REQUIRED_PERMIT[
-            "register_account" if request.kind == "register" else "set_membership"
+            "register_account" if request.kind == "register" else "grant_access"
         ]
         check = await services.authority.check(
             scope=scope, person_id=person_id, permit=permit
@@ -365,7 +383,7 @@ class RoomManagement:
         # The honest `authority` observation the operation carries — the
         # live `check` inside the gate is the enforcement; this pins the
         # digest the journal re-reads.
-        digest = await _scope_authority(services.backend, scope)
+        digest = await _scope_authority(services.statements, services.topology, scope)
         if isinstance(digest, CheckResult):
             return unavailable(digest.detail or "authority-unavailable")
 

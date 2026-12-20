@@ -34,9 +34,12 @@ ROWS = {
         "operation_id": f"generated-operation-{i}", "kind": "profile",
         "state": "pending", "detail": f"Generated pending {i}"},
     "managed_authority_block": lambda i: {
-        "person_id": f"generated-person-{i}", "scope_kind": "unit",
-        "scope_id": "generated-unit", "reason": "generated",
+        "subject_id": f"generated-person-{i}" if i else None,
         "operation_id": "generated-operation-0"},
+    "access_statement": lambda i: {
+        "subject_id": f"generated-person-{i}" if i else None, "action": "view",
+        "resource_kind": "group_room", "resource_key": "generated-room", "effect": "allow",
+        "source": "authored", "operation_id": "generated-operation-0"},
     "managed_identity_hold": lambda i: {
         "person_id": "generated-person-0", "operation_id": f"generated-operation-{i}"},
     "managed_link_request": lambda i: {
@@ -60,7 +63,8 @@ REVISE = {
     "managed_membership": ("state", lambda i: "left"),
     "managed_membership_support": ("created_at", lambda i: _AT + timedelta(seconds=i)),
     "managed_operation": ("detail", lambda i: f"Generated interrupted {i}"),
-    "managed_authority_block": ("reason", lambda i: f"Generated blocked {i}"),
+    "managed_authority_block": ("operation_id", lambda i: f"generated-operation-{i}-later"),
+    "access_statement": ("operation_id", lambda i: f"generated-operation-{i}-later"),
     "managed_identity_hold": ("created_at", lambda i: _AT + timedelta(seconds=i)),
     "managed_link_request": ("snapshot", lambda i: {"generated": i, "revised": True}),
     "managed_observation": ("effect", lambda i: f"generated-revised-effect-{i}"),

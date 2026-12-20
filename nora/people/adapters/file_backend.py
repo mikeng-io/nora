@@ -4,12 +4,23 @@ success would misrepresent that boundary."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime
 from typing import Any
 
-from nora._file_access import check_file_scope
+from nora.domain.access_contract import (
+    Question,
+    ResourceAddress,
+    ResourceRegistry,
+    Statement,
+    Subject,
+    evaluate,
+    statement_row,
+)
+from nora.domain.access_contract import (
+    Verdict as ContractVerdict,
+)
 from nora.domain.account_linking import (
     ConsentProof,
     LinkStateError,
@@ -17,7 +28,6 @@ from nora.domain.account_linking import (
 )
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
-    AuthorityBlock,
     CheckResult,
     ManagedAccount,
     ManagedMembership,
@@ -26,19 +36,20 @@ from nora.domain.managed import (
     Outcome,
     PersonLifecycle,
     SourceObservation,
+    allowed,
+    check_denied,
     denied,
     room_scope_id,
-    split_room_scope_id,
     unknown_scope,
 )
 from nora.domain.managed_ports import (
-    AuthorityBackend,
     BindingStore,
     LinkRequestStore,
-    ScopedRelation,
     TopologySource,
 )
 from nora.domain.management import LinkSide, Operation, Scope, ScopeKind
+from nora.people.domain.grant_store import GrantStore
+from nora.people.domain.statement_record import StatementRecord
 from nora.persons import Persons
 from nora.policy import DEFAULT_WORKSPACE, Policy
 
@@ -232,45 +243,41 @@ class FileBindingStore(BindingStore):
     async def record_observation(self, observation: SourceObservation) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
 
-    async def block_authority(self, block: AuthorityBlock) -> Outcome:
-        return denied(_OPERATOR_MAINTAINED)
-
-    async def authority_blocks(self) -> tuple[AuthorityBlock, ...]:
-        return ()
-
-    async def clear_block(self, *, person_id: str, scope: Scope) -> Outcome:
-        return denied(_OPERATOR_MAINTAINED)
-
     async def aclose(self) -> None:
         ...
 
 
 class FileTopologySource(TopologySource):
     """Scopes and containment read off `policy.toml`'s own declarations —
-    rooms, their units, and the units' workspaces (`authorization.md`
-    «topology stays Nora configuration»)."""
+    rooms, spaces, units, and the units' workspaces."""
 
     def __init__(self, policy: Policy) -> None:
         self._policy = policy
 
+    async def registry(self) -> ResourceRegistry:
+        return self._policy.registry
+
+    async def address_of(self, scope: Scope) -> ResourceAddress | None:
+        return self._policy.registry.address_of(scope)
+
     async def scope_exists(self, scope: Scope) -> bool:
-        if scope.kind is ScopeKind.WORKSPACE:
-            return (
-                scope.id == DEFAULT_WORKSPACE
-                or scope.id in self._policy.unit_workspaces().values()
-            )
-        if scope.kind is ScopeKind.UNIT:
-            return scope.id in self._policy.unit_workspaces()
-        platform, conversation_id = split_room_scope_id(scope.id)
-        return self._policy.conversation(platform, conversation_id) is not None
+        return await self.address_of(scope) is not None
 
     async def parent_of(self, scope: Scope) -> Scope | None:
         if scope.kind is ScopeKind.ROOM:
-            platform, conversation_id = split_room_scope_id(scope.id)
+            platform, sep, conversation_id = scope.id.partition("/")
+            if not sep or not platform.strip() or not conversation_id.strip():
+                return None
             convo = self._policy.conversation(platform, conversation_id)
             if convo is None or not convo.unit.strip():
                 return None
             return Scope(ScopeKind.UNIT, convo.unit)
+        if scope.kind is ScopeKind.SPACE:
+            platform, sep, guild_id = scope.id.partition("/")
+            if not sep or not platform.strip() or not guild_id.strip():
+                return None
+            unit = self._policy.registry.space_unit(platform, guild_id)
+            return Scope(ScopeKind.UNIT, unit) if unit and unit.strip() else None
         if scope.kind is ScopeKind.UNIT:
             workspace = self._policy.workspace_of(scope.id)
             return (
@@ -280,18 +287,13 @@ class FileTopologySource(TopologySource):
             )
         return None
 
-    async def is_open_room(self, scope: Scope) -> bool:
-        if scope.kind is not ScopeKind.ROOM:
-            return False
-        platform, conversation_id = split_room_scope_id(scope.id)
-        convo = self._policy.conversation(platform, conversation_id)
-        return convo is not None and convo.persons is None
-
     async def scopes(self) -> tuple[Scope, ...]:
-        """Every scope policy.toml admits — the default workspace, every
-        declared unit workspace and unit, and every room under every id
-        form policy would admit a fact against."""
-        out = {Scope(ScopeKind.WORKSPACE, DEFAULT_WORKSPACE)}
+        """Every scope policy.toml admits — workspaces, units, spaces, and rooms."""
+        out: set[Scope] = (
+            set()
+            if self._policy.units_declared
+            else {Scope(ScopeKind.WORKSPACE, DEFAULT_WORKSPACE)}
+        )
         out |= {
             Scope(ScopeKind.WORKSPACE, workspace)
             for workspace in self._policy.unit_workspaces().values()
@@ -299,6 +301,10 @@ class FileTopologySource(TopologySource):
         out |= {
             Scope(ScopeKind.UNIT, unit)
             for unit in self._policy.unit_workspaces()
+        }
+        out |= {
+            Scope(ScopeKind.SPACE, room_scope_id(platform, guild_id))
+            for platform, guild_id, _ in self._policy.registry.spaces()
         }
         for convo in self._policy.rooms():
             out |= {
@@ -308,44 +314,56 @@ class FileTopologySource(TopologySource):
         return tuple(sorted(out, key=lambda s: (s.kind.value, s.id)))
 
 
-class FileAuthorityBackend(AuthorityBackend):
-    """File-policy access verdicts with operator-maintained writes."""
+class FileGrantStore(GrantStore):
+    """Evaluates access questions over the loaded file policy; refuses rebuilds."""
 
     def __init__(self, policy: Policy) -> None:
         self._policy = policy
 
-    async def check(
-        self, *, scope: Scope, person_id: str, permit: str
-    ) -> CheckResult:
-        return check_file_scope(self._policy, scope, person_id, permit)
+    async def ask(
+        self,
+        questions: Sequence[Question],
+        registry: ResourceRegistry,
+    ) -> tuple[CheckResult, ...]:
+        return tuple(
+            allowed()
+            if evaluate(question, self._policy.statements, registry) is ContractVerdict.ALLOWED
+            else check_denied()
+            for question in questions
+        )
 
-    async def put_relation(
-        self, *, scope: Scope, relation: str, person_id: str
+    async def rebuild(
+        self,
+        registry: ResourceRegistry,
+        statements: Iterable[Statement],
     ) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
 
-    async def drop_relation(
-        self, *, scope: Scope, relation: str, person_id: str
+
+class FileStatementRecord(StatementRecord):
+    """Reads statements from the loaded file policy; refuses writes."""
+
+    def __init__(self, policy: Policy) -> None:
+        self._policy = policy
+
+    async def all_statements(self) -> tuple[Statement, ...]:
+        return tuple(sorted(self._policy.statements, key=statement_row))
+
+    async def change(
+        self,
+        *,
+        add: Iterable[Statement] = (),
+        release: Iterable[Statement] = (),
+        narrow: Iterable[Subject] = (),
+        operation_id: str,
     ) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
 
-    async def publish_containment(self, *, scope: Scope, parent: Scope) -> Outcome:
+    async def blocked_subjects(self) -> frozenset[Subject]:
+        return frozenset()
+
+    async def clear_blocks(self) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
-
-    async def relations_on(
-        self, *, scope: Scope
-    ) -> CheckResult | frozenset[tuple[str, str]]:
-        # No relation store: the honest read-back is the empty set.
-        return frozenset()
-
-    async def scope_relations_on(
-        self, *, scope: Scope
-    ) -> CheckResult | frozenset[ScopedRelation]:
-        # The file keeps no subject-set state either — still the empty set.
-        return frozenset()
-
-    async def aclose(self) -> None:
-        ...
 
 
 class FileIdentityRegistry:

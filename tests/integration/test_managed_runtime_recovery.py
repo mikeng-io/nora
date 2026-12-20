@@ -11,6 +11,7 @@ import pytest
 import tomli_w
 
 from nora.__main__ import StartupError, build_app
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -219,9 +220,15 @@ async def test_a_running_managed_backend_answers_unavailable_when_ory_drops(
                     {Identifier("signal", "phone", "+852111")}),
                 state=AccountState.BOUND))
         assert seeded.status is OutcomeStatus.COMPLETE
-        granted = await services.backend.put_relation(
-            scope=room, relation="member", person_id="generated-miles")
+        room_addr = await services.topology.address_of(room)
+        assert room_addr is not None
+        granted = await services.statements.change(
+            add=(Statement(Identity("generated-miles"), Action.VIEW, room_addr,
+                           Effect.ALLOW, authored()),),
+            operation_id="seed-generated-miles",
+        )
         assert granted.status is OutcomeStatus.COMPLETE
+        assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
         assert (await services.access.check(
             scope=room, person_id="generated-miles",
             permit="view")).verdict is Verdict.ALLOWED

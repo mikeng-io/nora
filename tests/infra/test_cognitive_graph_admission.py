@@ -581,12 +581,13 @@ async def test_reads_registered_edit_and_reaction_authors_and_preserves_dm_origi
         from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
         from nora.infra.sql.managed_identity import SqlBindingStore
         from nora.people.app.managed import ManagedServices
+        from nora.testing.grant_store import FakeGrantStore
         from nora.testing.managed import (
-            FakeAuthorityBackend,
             FakeIdentityRegistry,
             FakeLinkRequests,
             FakeTopologySource,
         )
+        from nora.testing.statement_record import FakeStatementRecord
 
         bindings = SqlBindingStore(engine)
         await bindings.register(
@@ -597,7 +598,7 @@ async def test_reads_registered_edit_and_reaction_authors_and_preserves_dm_origi
             ),
         )
         access = ManagedServices(
-            bindings, FakeAuthorityBackend(), FakeTopologySource(),
+            bindings, FakeStatementRecord(), FakeGrantStore(), FakeTopologySource(),
             FakeIdentityRegistry(), FakeLinkRequests(),
         ).access
     service = admission(

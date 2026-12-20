@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import pytest
 
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.authentication import AccountAuthentication, SessionBinding
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -34,9 +35,10 @@ from nora.domain.management import (
 )
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people.app.managed import ManagedServices
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
@@ -65,8 +67,8 @@ async def store(database):
 
 def _services(store, registry):
     return ManagedServices(
-        store, FakeAuthorityBackend(), FakeTopologySource(), registry,
-        FakeLinkRequests())
+        store, SqlStatementRecord(store._engine), FakeGrantStore(),
+        FakeTopologySource(), registry, FakeLinkRequests())
 
 
 async def _enroll(store, registry):
@@ -166,21 +168,28 @@ OP_ACCT = Identifier("discord", "user_id", "generated-operator-sql")
 NICK = "Generated Sql Nickname"
 
 
-def _scoped_services(store, registry, backend=None):
+def _scoped_services(store, registry, grants=None):
     return ManagedServices(
-        store, backend or FakeAuthorityBackend(),
+        store, SqlStatementRecord(store._engine), grants or FakeGrantStore(),
         FakeTopologySource(rooms={ROOM.id: ("generated-sql-unit", False)},
                            units={"generated-sql-unit": "generated-sql-ws"},
                            workspaces={"generated-sql-ws"}),
         registry, FakeLinkRequests())
 
 
-async def _enroll_operator(store):
+async def _enroll_operator(store, services):
     outcome = await store.register(
         person=ManagedPerson(OPERATOR, PersonLifecycle.ACTIVE),
         account=ManagedAccount(str(uuid4()), OPERATOR, "discord",
                                frozenset({OP_ACCT}), AccountState.BOUND))
     assert outcome.status is OutcomeStatus.COMPLETE
+    addr = await services.topology.address_of(ROOM)
+    assert addr is not None
+    await services.statements.change(
+        add=(Statement(Identity(OPERATOR), Action.MANAGE_MEMBERS, addr, Effect.ALLOW, authored()),),
+        operation_id="seed-sql-op",
+    )
+    await services.authority.publish()
 
 
 def _profile_op(revision, op_id="generated-sql-op-3", *, nickname=NICK,
@@ -197,12 +206,10 @@ async def test_a_scoped_nickname_persists_without_touching_the_global_name(
     store,
 ):
     registry = FakeIdentityRegistry()
-    backend = FakeAuthorityBackend()
-    services = _scoped_services(store, registry, backend)
+    grants = FakeGrantStore()
+    services = _scoped_services(store, registry, grants)
     await _enroll(store, registry)
-    await _enroll_operator(store)
-    await backend.put_relation(scope=ROOM, relation="admin",
-                               person_id=OPERATOR)
+    await _enroll_operator(store, services)
 
     person = await store.person(PERSON)
     outcome = await services.scoped_profile.apply(
@@ -229,14 +236,12 @@ async def test_a_reconstructed_service_resumes_the_journaled_scoped_edit(
     store, database
 ):
     registry = FakeIdentityRegistry()
-    backend = FakeAuthorityBackend()
+    grants = FakeGrantStore()
+    flaky = _scoped_services(_FailOnceScopedStore(store._engine), registry, grants)
     await _enroll(store, registry)
-    await _enroll_operator(store)
-    await backend.put_relation(scope=ROOM, relation="admin",
-                               person_id=OPERATOR)
+    await _enroll_operator(store, flaky)
 
     person = await store.person(PERSON)
-    flaky = _scoped_services(_FailOnceScopedStore(store._engine), registry, backend)
     outcome = await flaky.scoped_profile.apply(_profile_op(str(person.revision)))
     assert outcome.status is OutcomeStatus.UNAVAILABLE
     record = await store.operation("generated-sql-op-3")
@@ -249,7 +254,7 @@ async def test_a_reconstructed_service_resumes_the_journaled_scoped_edit(
     engine2 = create_sql_engine(database)
     try:
         recovered = _scoped_services(
-            SqlBindingStore(engine2), registry, backend)
+            SqlBindingStore(engine2), registry, grants)
         finished = await recovered.scoped_profile.reconcile()
     finally:
         await engine2.dispose()
@@ -275,11 +280,10 @@ class _FailOnceScopedStore(SqlBindingStore):
 
 async def test_sql_restart_does_not_retarget_a_pending_former_person_edit(store, database):
     registry = FakeIdentityRegistry()
-    backend = FakeAuthorityBackend()
+    grants = FakeGrantStore()
+    services = _scoped_services(_FailOnceScopedStore(store._engine), registry, grants)
     await _enroll(store, registry)
-    await _enroll_operator(store)
-    await backend.put_relation(scope=ROOM, relation="admin", person_id=OPERATOR)
-    services = _scoped_services(_FailOnceScopedStore(store._engine), registry, backend)
+    await _enroll_operator(store, services)
     person = await store.person(PERSON)
     pending = await services.scoped_profile.apply(_profile_op(str(person.revision)))
     assert pending.status is OutcomeStatus.UNAVAILABLE
@@ -293,11 +297,11 @@ async def test_sql_restart_does_not_retarget_a_pending_former_person_edit(store,
     newer = replace(_profile_op(
         str(current.revision), "generated-sql-newer", nickname="Generated Newer"),
         target=Target(TargetKind.PERSON, person_id=survivor))
-    active = _scoped_services(store, registry, backend)
+    active = _scoped_services(store, registry, grants)
     assert (await active.scoped_profile.apply(newer)).status is OutcomeStatus.COMPLETE
     engine2 = create_sql_engine(database)
     try:
-        recovered = _scoped_services(SqlBindingStore(engine2), registry, backend)
+        recovered = _scoped_services(SqlBindingStore(engine2), registry, grants)
         finished = await recovered.scoped_profile.reconcile()
     finally:
         await engine2.dispose()

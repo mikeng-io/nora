@@ -10,9 +10,9 @@ from nora.domain.management import ActorKind, OperationError, RosterSync, Target
 from tests.unit.test_managed_authority import (
     MEMBER_ID,
     ROOM,
-    _DropsFail,
     _op,
     _person,
+    _RebuildFails,
     _service,
 )
 
@@ -37,7 +37,7 @@ def snapshot(key, *, service="bridge", collection="guild-a", members=(), complet
 async def test_collection_departure_preserves_other_collection_or_services_membership(
     service, collection,
 ):
-    store, _, authority = _service()
+    store, _, _, authority = _service()
     await _person(store, "generated-member", MEMBER_ID)
     for op in (snapshot("join-a", members={MEMBER_ID}),
                snapshot("join-b", service=service, collection=collection, members={MEMBER_ID})):
@@ -56,20 +56,20 @@ async def test_collection_departure_preserves_other_collection_or_services_membe
 
 
 async def test_source_survives_journal_replay_and_partial_roster_cannot_remove_it():
-    backend = _DropsFail()
-    store, _, authority = _service(backend)
+    grants = _RebuildFails()
+    store, _, _, authority = _service(grants)
     await _person(store, "generated-member", MEMBER_ID)
     joined = await authority.apply(snapshot("join", members={MEMBER_ID}))
     assert joined.status is OutcomeStatus.COMPLETE
     partial = await authority.apply(snapshot("partial", complete=False))
     assert partial.status is OutcomeStatus.COMPLETE
     assert (await store.members_of(ROOM))[0].state is MembershipState.MEMBER
-    backend.fail_drops = True
-    assert (await authority.apply(snapshot("leave"))).status is OutcomeStatus.UNAVAILABLE
+    grants.fail_rebuild = True
+    assert (await authority.apply(snapshot("leave"))).status is OutcomeStatus.INCOMPLETE
     journal = await store.operation("leave")
     assert journal.snapshot["collection"] == "guild-a"
     assert journal.snapshot["sync_source"] == 'sync:["bridge","guild-a"]'
-    backend.fail_drops = False
+    grants.fail_rebuild = False
     assert await authority.reconcile()
     assert (await store.memberships_for("generated-member"))[0].state is MembershipState.LEFT
     assert (await authority.check(scope=ROOM, person_id="generated-member",

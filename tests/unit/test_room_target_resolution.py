@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import AbstractAsyncContextManager
 
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import ManagedMembership, OutcomeStatus
 from nora.domain.management import Scope
@@ -26,9 +27,10 @@ from tests.unit.test_room_management import (
     OP_ID,
     OP_PERSON,
     ROOM,
+    ROOM_ADDR,
     TARGET_ID,
     TARGET_PERSON,
-    _member_phone,
+    _can_speak,
     _message,
     _operator,
     _person,
@@ -91,7 +93,7 @@ class _HoldableStore(FakeBindingStore):
 
 async def test_an_unauthorized_sender_gets_one_refusal_and_no_target_read():
     probing = _ProbingStore()
-    bindings, backend, _, registry, services = _services(probing)
+    bindings, statements, _, registry, services = _services(probing)
     # A registered sender with no manage_members grant meets the same
     # refusal whatever the target looks like — resolution run before
     # authorization is an oracle for every one of these states.
@@ -125,20 +127,18 @@ async def test_an_unauthorized_sender_gets_one_refusal_and_no_target_read():
     assert len(bindings.people) == 2
 
     # An unavailable authority stays unavailable, never a guess either way.
-    backend.down = True
+    services.grants.down = True
     outcome = await management.invoke(cases[0][0], cases[0][1])
     assert outcome.status is OutcomeStatus.UNAVAILABLE
     assert outcome.detail == "authority-unavailable"
-    backend.down = False
+    services.grants.down = False
 
     # Positive control: with the grant the same sender reaches the write.
-    await backend.put_relation(
-        scope=ROOM, relation="grant_manage_members", person_id=OP_PERSON
-    )
+    await _operator(bindings, statements, registry, services)
     probing.target_reads.clear()
     outcome = await management.invoke(cases[0][0], cases[0][1])
     assert outcome.status is OutcomeStatus.COMPLETE
-    assert await _member_phone(bindings, TARGET_PERSON)
+    assert await _can_speak(services, TARGET_PERSON)
     assert TARGET_ID in probing.target_reads
 
 
@@ -149,8 +149,8 @@ async def test_an_unverifiable_identity_gets_one_refusal_and_no_target_read():
     and resolution never runs. Revert the `authenticate` call and every
     one of these probes reaches a target read the grant still allows."""
     probing = _ProbingStore()
-    bindings, backend, _, registry, services = _services(probing)
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services(probing)
+    await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     management = RoomManagement(services)
     # The scoped grant stands — only the identity fails to authenticate.
@@ -189,15 +189,15 @@ async def test_an_unverifiable_identity_gets_one_refusal_and_no_target_read():
     # reaches the effect — the refusal was authentication, not the room.
     outcome = await management.invoke(cases[0][0], cases[0][1])
     assert outcome.status is OutcomeStatus.COMPLETE
-    assert await _member_phone(bindings, TARGET_PERSON)
+    assert await _can_speak(services, TARGET_PERSON)
 
 
 # -- every supplied reference resolves -----------------------------------
 
 
 async def test_a_mixed_known_and_unknown_mention_clarifies_with_no_mutation():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     management = RoomManagement(services)
     # An unknown mention cannot be skipped so the known one mutates anyway.
@@ -210,7 +210,7 @@ async def test_a_mixed_known_and_unknown_mention_clarifies_with_no_mutation():
     )
     assert isinstance(result, Clarify)
     assert result.status == "nothing_found"
-    assert not await _member_phone(bindings, TARGET_PERSON)
+    assert not await _can_speak(services, TARGET_PERSON)
     outcome = await management.invoke(
         _message(
             "!!!member add",
@@ -220,12 +220,12 @@ async def test_a_mixed_known_and_unknown_mention_clarifies_with_no_mutation():
         RoomRequest(kind="add"),
     )
     assert outcome.status is OutcomeStatus.COMPLETE
-    assert await _member_phone(bindings, TARGET_PERSON)
+    assert await _can_speak(services, TARGET_PERSON)
 
 
 async def test_a_register_mention_that_wont_type_clarifies_instead_of_skipping():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     management = RoomManagement(services)
     result = await management.invoke(
         _message(
@@ -255,8 +255,8 @@ async def test_an_explicit_account_and_mentions_resolve_as_one_set():
     identifier deduplicates to the one intended target, a second distinct
     account clarifies rather than being picked over the mention, and an
     unknown mention beside a valid explicit account still asks."""
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     management = RoomManagement(services)
 
     # Explicit account + a DIFFERENT mention: two named accounts, no pick.
@@ -314,8 +314,8 @@ async def test_an_explicit_target_and_mentions_resolve_as_one_set():
     explicit account naming DIFFERENT people clarify, a name and a
     mention naming the same person deduplicate, and an unknown mention
     beside a resolving name asks before any membership moves."""
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     await _person(
         bindings, registry, ALICE_PERSON, ALICE_ID,
@@ -324,6 +324,14 @@ async def test_an_explicit_target_and_mentions_resolve_as_one_set():
     await bindings.set_membership(
         person_id=ALICE_PERSON, scope=ROOM, member=True, source="delegation"
     )
+    await statements.change(
+        add=(
+            Statement(Identity(ALICE_PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored()),
+            Statement(Identity(ALICE_PERSON), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()),
+        ),
+        operation_id="seed-alice-1",
+    )
+    await services.authority.publish()
     management = RoomManagement(services)
 
     # Explicit account + a mention naming ANOTHER person: clarify, never pick.
@@ -339,7 +347,7 @@ async def test_an_explicit_target_and_mentions_resolve_as_one_set():
     )
     assert isinstance(result, Clarify)
     assert result.status == "ambiguous"
-    assert await _member_phone(bindings, ALICE_PERSON)
+    assert await _can_speak(services, ALICE_PERSON)
 
     # A name and a mention for the SAME person deduplicate to one target.
     outcome = await management.invoke(
@@ -354,12 +362,17 @@ async def test_an_explicit_target_and_mentions_resolve_as_one_set():
         ),
     )
     assert outcome.status is OutcomeStatus.COMPLETE
-    assert not await _member_phone(bindings, ALICE_PERSON)
+    assert not await _can_speak(services, ALICE_PERSON)
 
     # An unknown mention beside a valid name still asks — nothing mutates.
-    await bindings.set_membership(
-        person_id=ALICE_PERSON, scope=ROOM, member=True, source="delegation"
+    await statements.change(
+        add=(
+            Statement(Identity(ALICE_PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored()),
+            Statement(Identity(ALICE_PERSON), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()),
+        ),
+        operation_id="seed-alice-2",
     )
+    await services.authority.publish()
     result = await management.invoke(
         _message(
             "!!!member remove alice",
@@ -373,7 +386,7 @@ async def test_an_explicit_target_and_mentions_resolve_as_one_set():
     )
     assert isinstance(result, Clarify)
     assert result.status == "nothing_found"
-    assert await _member_phone(bindings, ALICE_PERSON)
+    assert await _can_speak(services, ALICE_PERSON)
 
 
 # -- the resolved target is re-read at commitment -------------------------
@@ -381,8 +394,8 @@ async def test_an_explicit_target_and_mentions_resolve_as_one_set():
 
 async def test_a_target_binding_moved_while_waiting_for_the_gate_refuses():
     held = _HoldableStore()
-    bindings, backend, _, registry, services = _services(held)
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services(held)
+    await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     await _person(bindings, registry, ALICE_PERSON, ALICE_ID)
     management = RoomManagement(services)
@@ -402,7 +415,7 @@ async def test_a_target_binding_moved_while_waiting_for_the_gate_refuses():
     outcome = await asyncio.wait_for(task, 5)
     assert outcome.status is OutcomeStatus.DENIED
     assert outcome.detail == "target-binding-changed"
-    assert not await _member_phone(bindings, TARGET_PERSON)
+    assert not await _can_speak(services, TARGET_PERSON)
     held.hold = False
     outcome = await management.invoke(
         _message(
@@ -413,13 +426,13 @@ async def test_a_target_binding_moved_while_waiting_for_the_gate_refuses():
         RoomRequest(kind="add"),
     )
     assert outcome.status is OutcomeStatus.COMPLETE
-    assert await _member_phone(bindings, ALICE_PERSON)
+    assert await _can_speak(services, ALICE_PERSON)
 
 
 async def test_a_target_identity_changed_while_waiting_for_the_gate_refuses():
     held = _HoldableStore()
-    bindings, backend, _, registry, services = _services(held)
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services(held)
+    await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     management = RoomManagement(services)
     held.hold = True
@@ -438,7 +451,7 @@ async def test_a_target_identity_changed_while_waiting_for_the_gate_refuses():
     outcome = await asyncio.wait_for(task, 5)
     assert outcome.status is OutcomeStatus.DENIED
     assert outcome.detail == "stale-identity-revision"
-    assert not await _member_phone(bindings, TARGET_PERSON)
+    assert not await _can_speak(services, TARGET_PERSON)
     held.hold = False
     outcome = await management.invoke(
         _message(
@@ -449,4 +462,4 @@ async def test_a_target_identity_changed_while_waiting_for_the_gate_refuses():
         RoomRequest(kind="add"),
     )
     assert outcome.status is OutcomeStatus.COMPLETE
-    assert await _member_phone(bindings, TARGET_PERSON)
+    assert await _can_speak(services, TARGET_PERSON)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -23,13 +24,14 @@ from nora.domain.ports import EngageDecision, EngagementRequest, SendResult
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.people import RoomManagement
 from nora.people.app.managed import ManagedServices
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from tests.unit.test_engagement_pipeline import (
     G1,
     ScriptedRunner,
@@ -52,7 +54,8 @@ CMD_ROOM = Scope(ScopeKind.ROOM, room_scope_id("signal", "g1"))
 def _room_management():
     """`RoomManagement` over the shared managed fakes — `g1` a known scope."""
     bindings = FakeBindingStore()
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={room_scope_id("signal", "g1"): ("unit-a", False)},
         units={"unit-a": "ws-main"},
@@ -60,18 +63,14 @@ def _room_management():
     )
     registry = FakeIdentityRegistry()
     services = ManagedServices(
-        bindings, backend, topology, registry, FakeLinkRequests()
+        bindings, statements, grants, topology, registry, FakeLinkRequests()
     )
-    return RoomManagement(services), bindings, backend, registry
+    return RoomManagement(services), services
 
 
-async def _room_operator(
-    bindings: FakeBindingStore,
-    backend: FakeAuthorityBackend,
-    registry: FakeIdentityRegistry,
-) -> None:
-    """The command sender as the room's operator (`grant_manage_members`)."""
-    await bindings.register(
+async def _room_operator(services: ManagedServices) -> None:
+    """The command sender as the room's operator (`manage_members` + `manage_grants`)."""
+    await services.bindings.register(
         person=ManagedPerson(
             person_id="person_op", lifecycle=PersonLifecycle.ACTIVE),
         account=ManagedAccount(
@@ -80,10 +79,18 @@ async def _room_operator(
                 {Identifier(platform="signal", kind="phone", value=CMD_OP)}),
             state=AccountState.BOUND,
         ))
-    registry.identities["person_op"] = {
+    services.registry.identities["person_op"] = {
         "id": "kratos-op", "state": "active", "traits": {}}
-    await backend.put_relation(
-        scope=CMD_ROOM, relation="grant_manage_members", person_id="person_op")
+    addr = await services.topology.address_of(CMD_ROOM)
+    assert addr is not None
+    await services.statements.change(
+        add=(
+            Statement(Identity("person_op"), Action.MANAGE_MEMBERS, addr, Effect.ALLOW, authored()),
+            Statement(Identity("person_op"), Action.MANAGE_GRANTS, addr, Effect.ALLOW, authored()),
+        ),
+        operation_id="seed-op",
+    )
+    await services.authority.publish()
 
 
 def _command(
@@ -145,8 +152,8 @@ class _BodyEcho:
 async def test_an_admitted_room_command_releases_its_slot_and_runs_what_queued_behind_it():
     """The queued-followup guard: revert the command path's `finally`
     release and this goes red — the held slot strands the queued tag."""
-    management, bindings, backend, registry = _room_management()
-    await _room_operator(bindings, backend, registry)
+    management, services = _room_management()
+    await _room_operator(services)
     adapter = _GatedAdapter()
     runner = ScriptedRunner(_reply_turns("queued answer"))
     pipeline, _, _, background = _build_pipeline(
@@ -165,16 +172,16 @@ async def test_an_admitted_room_command_releases_its_slot_and_runs_what_queued_b
     # The command's own reply went first, the queued tag's answer second —
     # and only the tag ever invoked the model.
     assert adapter.texts == [
-        "registered — they're a member of this room now", "queued answer"]
+        "registered — they don't have access to this room yet", "queued answer"]
     assert len(runner.calls) == 1
     assert not _held(pipeline) and _depth(pipeline) == 0
     # The effect really applied — this was the real invocation.
-    members = await bindings.members_of(CMD_ROOM)
+    members = await services.bindings.members_of(CMD_ROOM)
     assert any(m.state is MembershipState.MEMBER for m in members)
 
 
 async def test_a_malformed_room_command_replies_its_usage_and_releases_the_slot():
-    management, _b, _be, _r = _room_management()
+    management, _s = _room_management()
     adapter = _FakeAdapter()
     runner = ScriptedRunner(_reply_turns())
     pipeline, _, _, background = _build_pipeline(
@@ -190,7 +197,7 @@ async def test_a_malformed_room_command_replies_its_usage_and_releases_the_slot(
 
 async def test_a_refused_room_command_delivers_its_refusal_and_releases_the_slot():
     # Nobody granted: the real invocation's own `sender-unregistered` DENIED.
-    management, _b, _be, _r = _room_management()
+    management, _s = _room_management()
     adapter = _FakeAdapter()
     runner = ScriptedRunner(_reply_turns())
     pipeline, _, _, background = _build_pipeline(
@@ -204,8 +211,8 @@ async def test_a_refused_room_command_delivers_its_refusal_and_releases_the_slot
 
 
 async def test_a_faulting_room_command_is_silent_and_still_releases_the_slot():
-    management, bindings, backend, registry = _room_management()
-    await _room_operator(bindings, backend, registry)
+    management, services = _room_management()
+    await _room_operator(services)
     adapter = _ExplodingAdapter()
     runner = ScriptedRunner(_reply_turns("after the fault"))
     pipeline, _, _, background = _build_pipeline(
@@ -229,8 +236,8 @@ async def test_a_durable_room_command_leaves_the_release_to_its_worker():
     believes held; the worker's matching `finally` would then pop a SECOND
     — two follow-ups overlapped. Revert the `if disposition is None` guard
     and `run_durable` returns with the queue already drained."""
-    management, bindings, backend, registry = _room_management()
-    await _room_operator(bindings, backend, registry)
+    management, services = _room_management()
+    await _room_operator(services)
     adapter = _FakeAdapter()
     runner = _BodyEcho()
     pipeline, _, _, background = _build_pipeline(
@@ -246,7 +253,7 @@ async def test_a_durable_room_command_leaves_the_release_to_its_worker():
 
     disposition = await pipeline.run_durable(_command())
     assert disposition == "message_send"
-    assert adapter.texts == ["registered — they're a member of this room now"]
+    assert adapter.texts == ["registered — they don't have access to this room yet"]
     # The stage did NOT release: the slot is still held and BOTH queued
     # tags still wait — nothing dispatched mid-run.
     assert _held(pipeline) and _depth(pipeline) == 2
@@ -262,8 +269,8 @@ async def test_a_durable_room_command_leaves_the_release_to_its_worker():
 
 
 async def test_a_cancelled_room_command_still_releases_its_slot():
-    management, bindings, backend, registry = _room_management()
-    await _room_operator(bindings, backend, registry)
+    management, services = _room_management()
+    await _room_operator(services)
     adapter = _GatedAdapter()
     runner = ScriptedRunner(_reply_turns("after the cancel"))
     pipeline, _, _, background = _build_pipeline(

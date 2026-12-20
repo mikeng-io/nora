@@ -11,6 +11,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room, RoomView
 from nora.agent.tools import build_tool_specs
 from nora.app.wake_floor import WakeRoomFloor
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.activity import MAX_TITLE_CHARS, Activity, Milestone, fold
 from nora.domain.activity_emission import disposition
 from nora.domain.blocks import ContextBlock
@@ -35,13 +36,14 @@ from nora.people.app.managed import ManagedServices
 from nora.persons import Persons
 from nora.testing import FakeRosterSource
 from nora.testing.context_blocks import compose_fixture
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 
 
 @pytest.mark.parametrize("failed", [True, False])
@@ -250,7 +252,8 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     dm_active = Scope(ScopeKind.ROOM, room_scope_id("signal", dm_active_id))
     dm_suspended = Scope(ScopeKind.ROOM, room_scope_id("signal", dm_suspended_id))
     bindings = FakeBindingStore()
-    authority = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={
             shared_room.id: (unit.id, False),
@@ -262,7 +265,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
         workspaces={ws.id},
     )
     services = ManagedServices(
-        bindings, authority, topology, FakeIdentityRegistry(), FakeLinkRequests(),
+        bindings, statements, grants, topology, FakeIdentityRegistry(), FakeLinkRequests(),
     )
 
     async def enroll(pid, scope, *, lifecycle=PersonLifecycle.ACTIVE, ident=None, grant=True):
@@ -277,19 +280,33 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
             membership=ManagedMembership(pid, scope, MembershipState.MEMBER, "test"),
         )
         if grant:
-            await authority.put_relation(scope=scope, relation="member", person_id=pid)
+            addr = await topology.address_of(scope)
+            assert addr is not None
+            await statements.change(
+                add=(
+                    Statement(Identity(pid), Action.SPEAK, addr, Effect.ALLOW, authored()),
+                    Statement(Identity(pid), Action.VIEW, addr, Effect.ALLOW, authored()),
+                ),
+                operation_id=f"grant-{pid}",
+            )
 
     await enroll("a", shared_room)
     await enroll("b", shared_room)
     await bindings.add_alias(former_id="old-a", person_id="a")
     await enroll("restricted", shared_room)
-    await authority.put_relation(scope=shared_room, relation="deny_view", person_id="restricted")
+    shared_addr = await topology.address_of(shared_room)
+    assert shared_addr is not None
+    await statements.change(
+        add=(Statement(Identity("restricted"), Action.VIEW, shared_addr, Effect.DENY, authored()),),
+        operation_id="deny-restricted",
+    )
     await enroll("solo", solo_room)
     await enroll(
         "dm-susp", dm_suspended, lifecycle=PersonLifecycle.SUSPENDED, ident=dm_suspended_id,
     )
     await enroll("dm-act", dm_active, ident=dm_active_id)
     await enroll("unit-only", unit)
+    await services.authority.publish()
 
     direct = await services.access.direct_addresses("signal")
     assert dm_active_id in direct and dm_suspended_id not in direct
@@ -316,7 +333,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
         raw = Lineage.of({ROW: tuple(LineageEntry(PLAY, p) for p in denied_ids)}).to_json()
         assert not unit_permits(scope, "activity_session", None, raw)
 
-    authority.down = True
+    grants.down = True
     _, degraded_scope, _ = await reader.authority(
         ReadingRoom("", "", expected_unit=unit.id, whole_unit=True), frozenset(), None,
     )

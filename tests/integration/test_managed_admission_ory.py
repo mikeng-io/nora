@@ -3,29 +3,66 @@
 import aiohttp
 
 from nora.config_identity import ManagedOryConfig
+from nora.domain.access_contract import Action, Identity, Question, evaluate
+from nora.domain.access_contract import Verdict as ContractVerdict
 from nora.domain.managed import (
-    CheckResult,
     OutcomeStatus,
     Verdict,
     room_scope_id,
 )
-from nora.domain.managed_ports import ScopedRelation
 from nora.domain.management import Scope, ScopeKind
-from nora.infra.ory.keto import KetoClient
 from nora.infra.ory.kratos import KratosClient
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.people.adapters.keto_authority import KetoAuthorityBackend
 from nora.people.app.managed_admission import plan
 from nora.people.wire import managed_services
 from nora.persons import load_persons
+from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
-from scripts.managed_identity_handoff import COMPLETE, REFUSED, RETRYABLE, run
-from tests.integration.managed_ory import keto as keto
+from scripts.managed_identity_handoff import COMPLETE, REFUSED, run
 from tests.integration.managed_ory import ory as ory
 from tests.unit.test_managed_admission import IDENTITY, POLICY
 
 EXPLICIT_POLICY = POLICY.replace('persons = "*"', 'persons = ["miles", "ada", "listed_only"]')
+
+FULL_POLICY = """\
+default = "deny"
+
+[units.family]
+workspace = "home"
+primary = true
+
+[units.work]
+workspace = "work"
+
+[dm]
+persons = ["ada"]
+
+[admin]
+persons = ["miles"]
+
+[[conversations]]
+platform = "signal"
+id = "generated-room-a"
+also_ids = ["generated-room-a-old"]
+unit = "family"
+label = "Room A"
+persons = ["miles"]
+
+[[conversations]]
+platform = "signal"
+id = "generated-room-open"
+unit = "family"
+label = "Open Room"
+persons = "*"
+
+[[conversations]]
+platform = "discord"
+guild = "100000000000000901"
+unit = "work"
+label = "Work Server"
+persons = ["ada"]
+"""
 
 
 def _arguments(command, identity, policy, database, endpoints):
@@ -148,95 +185,82 @@ async def test_a_target_connected_plan_refuses_the_held_external_id_real_kratos_
         await engine.dispose()
 
 
-async def test_admission_refuses_a_foreign_subject_set_the_real_adapter_sees(
+async def test_admission_of_server_open_room_dm_and_admin_matches_file_answers(
     clean_pg_url, tmp_path, ory,
 ):
-    """Real Keto: a containment row the import does not own is INVISIBLE to
-    `relations_on`'s person-only view — the complete read must refuse the
-    claim before any write, and a userset subject_set shape is unavailable,
-    never a silently dropped row."""
+    """Importing a policy with a server, open room, `[dm]` and `[admin]` answers
+    identically before and after across every registered resource, action and subject."""
     identity = tmp_path / "identity.toml"
-    policy = tmp_path / "policy.toml"
+    policy_path = tmp_path / "policy.toml"
     identity.write_text(IDENTITY)
-    policy.write_text(EXPLICIT_POLICY)
+    policy_path.write_text(FULL_POLICY)
+    assert await run(_arguments("apply", identity, policy_path, clean_pg_url, ory)) == COMPLETE
+    channels = StaticChannelDirectory({"100000000000000901": {"chan-1": "General"}}, threads={})
+    loaded = load_policy(policy_path, channels=channels)
     engine = create_sql_engine(clean_pg_url)
-    store = SqlBindingStore(engine)
-    room_a = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room-a"))
-    arguments = _arguments("apply", identity, policy, clean_pg_url, ory)
     try:
         async with aiohttp.ClientSession() as session:
-            backend = KetoAuthorityBackend(KetoClient(
+            services = managed_services(
+                managed=ManagedOryConfig(
+                    kratos_admin_url=ory.kratos_admin,
+                    keto_read_url=ory.keto_read,
+                    keto_write_url=ory.keto_write,
+                ),
                 session=session,
-                read_url=ory.keto_read, write_url=ory.keto_write,
-            ))
-            # A foreign parent on a declared room: grants on that parent
-            # would flow down to every member the import writes.
-            outcome = await backend.publish_containment(
-                scope=room_a,
-                parent=Scope(ScopeKind.UNIT, "generated-foreign-unit"))
-            assert outcome.status is OutcomeStatus.COMPLETE
-            # The REAL adapter's complete read returns the subject-set row
-            # its person-only view cannot show.
-            rows = await backend.scope_relations_on(scope=room_a)
-            assert not isinstance(rows, CheckResult)
-            assert ScopedRelation(
-                "unit", Scope(ScopeKind.UNIT, "generated-foreign-unit")) in rows
-            assert await backend.relations_on(scope=room_a) == frozenset()
-        assert await run(arguments) == REFUSED
-        assert not await store.persons()
-        # A `subject_set` carrying its own relation (userset "members of")
-        # cannot be represented — the read is unavailable, never subset.
-        async with aiohttp.ClientSession() as session:
-            response = await session.put(
-                f"{ory.keto_write}/admin/relation-tuples",
-                json={
-                    "namespace": "Room", "object": room_a.id,
-                    "relation": "member",
-                    "subject_set": {
-                        "namespace": "Unit", "object": "family",
-                        "relation": "member",
-                    },
-                })
-            assert response.status == 201
-        assert await run(arguments) == RETRYABLE
-        assert not await store.persons()
+                policy=loaded,
+                engine=engine,
+                credentials={},
+            )
+            try:
+                # Publish once more with the discovered Discord channel present so
+                # the space grant reaches the discovered room in Keto too.
+                assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
+                registry = await services.topology.registry()
+                questions = []
+                expected = []
+                for held in registry.registered():
+                    if held.retired:
+                        continue
+                    for action in Action:
+                        for sender in (
+                            Identity("miles"),
+                            Identity("ada"),
+                            Identity("unknown-person"),
+                            None,
+                        ):
+                            q = Question(sender, False, action, held.address)
+                            questions.append(q)
+                            expected.append(evaluate(q, loaded.statements, registry))
+                actual = await services.grants.ask(questions, registry)
+                for q, exp, got in zip(questions, expected, actual, strict=True):
+                    assert (got.verdict is Verdict.ALLOWED) is (exp is ContractVerdict.ALLOWED), (
+                        q, exp, got
+                    )
+                # Retired id resolves to survivor and keeps identical answers;
+                # primary unit direct and discovered room via space both allow.
+                assert (await services.authority.check(
+                    scope=Scope(ScopeKind.UNIT, "family"), person_id="ada", permit=Action.DIRECT,
+                )).allowed
+                assert (await services.authority.check(
+                    scope=Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room-open")),
+                    person_id=None, permit=Action.SPEAK,
+                )).allowed
+                assert (await services.authority.check(
+                    scope=Scope(
+                        ScopeKind.ROOM,
+                        room_scope_id("discord", "100000000000000901/chan-1"),
+                    ),
+                    person_id="ada", permit=Action.SPEAK,
+                )).allowed
+                assert (await services.authority.check(
+                    scope=Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room-a-old")),
+                    person_id="miles_old", permit=Action.SPEAK,
+                )).allowed
+                assert (await services.authority.check(
+                    scope=Scope(ScopeKind.WORKSPACE, "work"),
+                    person_id="miles", permit=Action.DELEGATE,
+                )).allowed
+            finally:
+                await services.aclose()
     finally:
         await engine.dispose()
-
-
-async def test_the_real_adapter_returns_every_subject_set_scope_relation(keto):
-    """Real Keto: `scope_relations_on` returns member AND subject-set rows
-    `relations_on` cannot show — and a userset `subject_set` (a relation
-    carried inside it) is `unavailable`, never a silently dropped row."""
-    read_url, write_url = keto
-    room = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room-a"))
-    parent = Scope(ScopeKind.UNIT, "generated-foreign-unit")
-    async with aiohttp.ClientSession() as session:
-        backend = KetoAuthorityBackend(KetoClient(
-            session=session, read_url=read_url, write_url=write_url,
-        ))
-        outcome = await backend.put_relation(
-            scope=room, relation="member", person_id="generated-member")
-        assert outcome.status is OutcomeStatus.COMPLETE
-        outcome = await backend.publish_containment(scope=room, parent=parent)
-        assert outcome.status is OutcomeStatus.COMPLETE
-        rows = await backend.scope_relations_on(scope=room)
-        assert rows == frozenset({
-            ScopedRelation("member", "generated-member"),
-            ScopedRelation("unit", parent),
-        })
-        assert await backend.relations_on(scope=room) == frozenset(
-            {("member", "generated-member")})
-        response = await session.put(
-            f"{write_url}/admin/relation-tuples",
-            json={
-                "namespace": "Room", "object": room.id, "relation": "member",
-                "subject_set": {
-                    "namespace": "Unit", "object": "family",
-                    "relation": "member",
-                },
-            })
-        assert response.status == 201
-        unreadable = await backend.scope_relations_on(scope=room)
-        assert isinstance(unreadable, CheckResult)
-        assert unreadable.verdict is Verdict.UNAVAILABLE

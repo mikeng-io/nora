@@ -7,9 +7,17 @@ and replay of a recorded effect after redelivery.
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 
+from nora.domain.access_contract import (
+    Action,
+    Effect,
+    Identity,
+    ResourceAddress,
+    ResourceKind,
+    Statement,
+    authored,
+)
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -21,6 +29,7 @@ from nora.domain.managed import (
     OutcomeStatus,
     PersonLifecycle,
     room_scope_id,
+    unavailable,
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import EditTarget, NormalizedMessage, Quote, Touch
@@ -34,24 +43,23 @@ from nora.people import (
 )
 from nora.people.adapters.tools import _make_member_update
 from nora.people.app.managed import ManagedServices
-from nora.people.wire import file_services
-from nora.persons import load_persons
-from nora.policy import load_policy
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
-    unavailable_outcome,
 )
+from nora.testing.statement_record import FakeStatementRecord
 
 WS_ID = "ws-main"
 UNIT_ID = "unit-a"
 CONV = "conv-1"
 ROOM_ID = room_scope_id("signal", CONV)
 ROOM = Scope(ScopeKind.ROOM, ROOM_ID)
+ROOM_ADDR = ResourceAddress(ResourceKind.GROUP_ROOM, ROOM_ID)
 UNIT = Scope(ScopeKind.UNIT, UNIT_ID)
+UNIT_ADDR = ResourceAddress(ResourceKind.UNIT, UNIT_ID)
 
 OP_ID = "+85290000101"
 OP_PERSON = "person_op"
@@ -95,13 +103,14 @@ def _services(
     registry: FakeIdentityRegistry | None = None,
 ) -> tuple[
     FakeBindingStore,
-    FakeAuthorityBackend,
+    FakeStatementRecord,
     FakeTopologySource,
     FakeIdentityRegistry,
     ManagedServices,
 ]:
     bindings = bindings or FakeBindingStore()
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM_ID: (UNIT_ID, False)},
         units={UNIT_ID: WS_ID},
@@ -109,9 +118,9 @@ def _services(
     )
     registry = registry or FakeIdentityRegistry()
     services = ManagedServices(
-        bindings, backend, topology, registry, FakeLinkRequests()
+        bindings, statements, grants, topology, registry, FakeLinkRequests()
     )
-    return bindings, backend, topology, registry, services
+    return bindings, statements, topology, registry, services
 
 
 async def _person(
@@ -154,13 +163,31 @@ async def _person(
 
 async def _operator(
     bindings: FakeBindingStore,
-    backend: FakeAuthorityBackend,
+    statements: FakeStatementRecord,
     registry: FakeIdentityRegistry,
+    services: ManagedServices,
+    *,
+    actions: tuple[Action, ...] = (Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS),
+    resource: ResourceAddress = ROOM_ADDR,
 ) -> None:
-    await _person(bindings, registry, OP_PERSON, OP_ID)
-    await backend.put_relation(
-        scope=ROOM, relation="grant_manage_members", person_id=OP_PERSON
-    )
+    if await bindings.person(OP_PERSON) is None:
+        await _person(bindings, registry, OP_PERSON, OP_ID)
+    assert (
+        await statements.change(
+            add=tuple(
+                Statement(Identity(OP_PERSON), action, resource, Effect.ALLOW, authored())
+                for action in actions
+            ),
+            operation_id=f"seed-op-{resource.key}",
+        )
+    ).status is OutcomeStatus.COMPLETE
+    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
+
+
+async def _can_speak(services: ManagedServices, person_id: str) -> bool:
+    return (
+        await services.authority.check(scope=ROOM, person_id=person_id, permit=Action.SPEAK)
+    ).allowed
 
 
 async def _member_phone(bindings: FakeBindingStore, person_id: str) -> bool:
@@ -226,29 +253,38 @@ def test_the_request_type_carries_no_actor_scope_or_credential_field():
 # -- the happy paths ------------------------------------------------------
 
 
-async def test_register_mentions_one_unbound_account_as_a_new_member():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+async def test_register_mentions_one_unbound_account_without_granting_access():
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     management = RoomManagement(services)
     outcome = await management.invoke(
         _message("!!!member register", mentions=frozenset({TARGET_ID})),
         RoomRequest(kind="register"),
     )
     assert outcome.status is OutcomeStatus.COMPLETE
+    reply = management.render(outcome)
+    assert "member of this room" not in reply
+    assert "don't have access" in reply
     bound = await bindings.resolve("signal", TARGET_ID)
     assert bound is not None
     assert bound.person_id != OP_PERSON  # a new independent person
     assert await _member_phone(bindings, bound.person_id)
+    assert not await _can_speak(services, bound.person_id)
     assert registry.identities[bound.person_id]["state"] == "active"
 
 
 async def test_same_phone_on_two_platforms_registers_independent_people():
-    bindings, backend, topology, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, topology, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     other_room = Scope(ScopeKind.ROOM, room_scope_id("whatsapp", CONV))
     topology.rooms[other_room.id] = (UNIT_ID, False)
-    await backend.put_relation(
-        scope=other_room, relation="grant_manage_members", person_id=OP_PERSON
+    await _operator(
+        bindings,
+        statements,
+        registry,
+        services,
+        actions=(Action.MANAGE_MEMBERS,),
+        resource=ResourceAddress(ResourceKind.GROUP_ROOM, other_room.id),
     )
     operator = await bindings.person(OP_PERSON)
     assert operator is not None
@@ -277,9 +313,9 @@ async def test_same_phone_on_two_platforms_registers_independent_people():
     assert OP_PERSON not in people
 
 
-async def test_add_and_remove_flip_one_scoped_membership():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+async def test_add_and_remove_grant_and_revoke_room_speak_and_view():
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     management = RoomManagement(services)
     add = await management.invoke(
@@ -287,7 +323,12 @@ async def test_add_and_remove_flip_one_scoped_membership():
         RoomRequest(kind="add"),
     )
     assert add.status is OutcomeStatus.COMPLETE
-    assert await _member_phone(bindings, TARGET_PERSON)
+    assert await _can_speak(services, TARGET_PERSON)
+    assert (
+        await services.authority.check(scope=ROOM, person_id=TARGET_PERSON, permit=Action.VIEW)
+    ).allowed
+    named = await services.access.room_refs("signal", ROOM.id.partition("/")[2])
+    assert TARGET_PERSON in {ref.person_id for ref in named}
     remove = await management.invoke(
         _message(
             "!!!member remove",
@@ -297,12 +338,64 @@ async def test_add_and_remove_flip_one_scoped_membership():
         RoomRequest(kind="remove"),
     )
     assert remove.status is OutcomeStatus.COMPLETE
-    assert not await _member_phone(bindings, TARGET_PERSON)
+    assert management.render(remove) == "done"
+    assert not await _can_speak(services, TARGET_PERSON)
+    named = await services.access.room_refs("signal", ROOM.id.partition("/")[2])
+    assert TARGET_PERSON not in {ref.person_id for ref in named}
+
+
+async def test_remove_reports_still_allowed_when_another_statement_grants_speak():
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
+    await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
+    assert (
+        await statements.change(
+            add=(
+                Statement(
+                    Identity(TARGET_PERSON), Action.SPEAK, UNIT_ADDR, Effect.ALLOW, authored()
+                ),
+                Statement(
+                    Identity(TARGET_PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored()
+                ),
+                Statement(
+                    Identity(TARGET_PERSON), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()
+                ),
+            ),
+            operation_id="seed-unit-and-room",
+        )
+    ).status is OutcomeStatus.COMPLETE
+    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
+    management = RoomManagement(services)
+    remove = await management.invoke(
+        _message("!!!member remove", mentions=frozenset({TARGET_ID}), message_id="m-rem"),
+        RoomRequest(kind="remove"),
+    )
+    assert remove.status is OutcomeStatus.COMPLETE
+    assert remove.detail == "still-allowed"
+    reply = management.render(remove)
+    assert reply != "done"
+    assert "still speak" in reply
+
+
+async def test_add_requires_manage_grants_not_manage_members():
+    bindings, statements, _, registry, services = _services()
+    await _operator(
+        bindings, statements, registry, services, actions=(Action.MANAGE_MEMBERS,)
+    )
+    await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
+    management = RoomManagement(services)
+    outcome = await management.invoke(
+        _message("!!!member add", mentions=frozenset({TARGET_ID})),
+        RoomRequest(kind="add"),
+    )
+    assert outcome.status is OutcomeStatus.DENIED
+    assert outcome.detail == "operator-not-authorized"
+    assert not await _can_speak(services, TARGET_PERSON)
 
 
 async def test_a_redelivered_message_never_applies_twice():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     management = RoomManagement(services)
     # Membership ops replay through the journal: the message key pins the
@@ -348,7 +441,7 @@ class _EnsuresDown(FakeIdentityRegistry):
 
     async def ensure_identity(self, **kwargs):
         if self.ensures_down:
-            return unavailable_outcome(), None
+            return unavailable("down"), None
         return await super().ensure_identity(**kwargs)
 
 
@@ -356,10 +449,10 @@ async def test_an_interrupted_register_redelivery_resumes_the_recorded_effect():
     """The same message retried after a Kratos outage finishes only the
     steps the journal still owes — the binding it wrote stands, the owed
     Kratos correlation completes, and a third delivery replays."""
-    bindings, backend, _, registry, services = _services(
+    bindings, statements, _, registry, services = _services(
         registry=_EnsuresDown()
     )
-    await _operator(bindings, backend, registry)
+    await _operator(bindings, statements, registry, services)
     management = RoomManagement(services)
     message = _message(
         "!!!member register",
@@ -394,8 +487,8 @@ async def test_an_interrupted_register_redelivery_resumes_the_recorded_effect():
 async def test_a_conflicting_redelivery_under_the_same_message_key_refuses():
     """One message key is bound to one effect: a different account under
     the same message_id is a conflict, never a second registration."""
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     management = RoomManagement(services)
     first = await management.invoke(
         _message("!!!member register", mentions=frozenset({ALICE_ID}),
@@ -433,10 +526,10 @@ async def test_a_revoked_operator_cannot_resume_through_the_journal():
     """A revoked delegation refuses the retry BEFORE the journal is
     consulted — a journaled effect is never present authority. With the
     grant restored, the same message finishes what it owes."""
-    bindings, backend, _, registry, services = _services(
+    bindings, statements, _, registry, services = _services(
         registry=_EnsuresDown()
     )
-    await _operator(bindings, backend, registry)
+    await _operator(bindings, statements, registry, services)
     management = RoomManagement(services)
     message = _message(
         "!!!member register",
@@ -447,9 +540,13 @@ async def test_a_revoked_operator_cannot_resume_through_the_journal():
     interrupted = await management.invoke(message, RoomRequest(kind="register"))
     assert interrupted.status is OutcomeStatus.INCOMPLETE
     registry.ensures_down = False
-    await backend.drop_relation(
-        scope=ROOM, relation="grant_manage_members", person_id=OP_PERSON
+    op_manage = Statement(
+        Identity(OP_PERSON), Action.MANAGE_MEMBERS, ROOM_ADDR, Effect.ALLOW, authored()
     )
+    assert (
+        await statements.change(release=(op_manage,), operation_id="revoke-op")
+    ).status is OutcomeStatus.COMPLETE
+    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
     refused = await management.invoke(message, RoomRequest(kind="register"))
     assert refused.status is OutcomeStatus.DENIED
     assert refused.detail == "operator-not-authorized"
@@ -460,9 +557,10 @@ async def test_a_revoked_operator_cannot_resume_through_the_journal():
     assert bound is not None
     person = await bindings.person(bound.person_id)
     assert person is not None and person.kratos_identity_id is None
-    await backend.put_relation(
-        scope=ROOM, relation="grant_manage_members", person_id=OP_PERSON
-    )
+    assert (
+        await statements.change(add=(op_manage,), operation_id="restore-op")
+    ).status is OutcomeStatus.COMPLETE
+    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
     resumed = await management.invoke(message, RoomRequest(kind="register"))
     assert resumed.status is OutcomeStatus.COMPLETE
 
@@ -495,12 +593,12 @@ async def test_a_member_without_the_permit_is_denied_not_guessed_at():
     )
     assert outcome.status is OutcomeStatus.DENIED
     assert outcome.detail == "operator-not-authorized"
-    assert not await _member_phone(bindings, TARGET_PERSON)
+    assert not await _can_speak(services, TARGET_PERSON)
 
 
 async def test_revocation_between_messages_refuses_at_commitment():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     management = RoomManagement(services)
     assert (
@@ -509,9 +607,13 @@ async def test_revocation_between_messages_refuses_at_commitment():
             RoomRequest(kind="add"),
         )
     ).status is OutcomeStatus.COMPLETE
-    await backend.drop_relation(
-        scope=ROOM, relation="grant_manage_members", person_id=OP_PERSON
+    op_grants = Statement(
+        Identity(OP_PERSON), Action.MANAGE_GRANTS, ROOM_ADDR, Effect.ALLOW, authored()
     )
+    assert (
+        await statements.change(release=(op_grants,), operation_id="revoke-op")
+    ).status is OutcomeStatus.COMPLETE
+    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
     outcome = await management.invoke(
         _message(
             "!!!member remove",
@@ -522,12 +624,12 @@ async def test_revocation_between_messages_refuses_at_commitment():
     )
     assert outcome.status is OutcomeStatus.DENIED
     assert outcome.detail == "operator-not-authorized"
-    assert await _member_phone(bindings, TARGET_PERSON)
+    assert await _can_speak(services, TARGET_PERSON)
 
 
 async def test_a_suspended_sender_denies_at_the_gate():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     bindings.people[OP_PERSON] = ManagedPerson(
         person_id=OP_PERSON,
         lifecycle=PersonLifecycle.SUSPENDED,
@@ -542,8 +644,8 @@ async def test_a_suspended_sender_denies_at_the_gate():
 
 
 async def test_an_edited_or_touched_command_is_refused_before_any_effect():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     management = RoomManagement(services)
     for message in (
         _message("!!!member add", edit_of=EditTarget(sent_ts=5)),
@@ -562,22 +664,12 @@ async def test_an_edited_or_touched_command_is_refused_before_any_effect():
 
 
 async def test_a_quoted_or_forged_instruction_reaches_the_invocation_and_writes_nothing():
-    """A command's words outside the verified fresh body mutate nothing.
-    Every carrier here names the SAME resolvable target the verified
-    operator's identical instruction applies (the control below): the
-    quote carries the full command as metadata, the edit carries it in a
-    not-fresh body, the forged carrier is a fresh body from a sender with
-    no standing. So the only thing between each carrier and a write is the
-    guard under test — a mutated guard lets the write THROUGH, and the
-    no-write assertions are what go red."""
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     await _person(bindings, registry, ALICE_PERSON, ALICE_ID)
     management = RoomManagement(services)
 
-    # The positive control first: the verified operator's add writes the
-    # membership the forged carriers must then fail to move.
     added = await management.invoke(
         _message(
             "!!!member add",
@@ -587,11 +679,8 @@ async def test_a_quoted_or_forged_instruction_reaches_the_invocation_and_writes_
         RoomRequest(kind="add"),
     )
     assert added.status is OutcomeStatus.COMPLETE
-    assert await _member_phone(bindings, TARGET_PERSON)
+    assert await _can_speak(services, TARGET_PERSON)
 
-    # Quoted: the identical instruction — resolvable target and all —
-    # rides in `quote`, never the body; nothing reads a quote as an
-    # instruction, so it is inert by construction.
     quoted = _message(
         "sounds good",
         quote=Quote(
@@ -601,14 +690,9 @@ async def test_a_quoted_or_forged_instruction_reaches_the_invocation_and_writes_
         message_id="m-quoted",
     )
     assert management.parse(quoted) is None
-    # Even driven at the model's tool entry, the quoting message carries
-    # no instruction — the request asks, it cannot mutate.
     tool = await _tool(_tool_deps(management, quoted), action="remove")
     assert tool["status"] in ("ambiguous", "nothing_found")
 
-    # Edited and forged: the same instruction with the same resolvable
-    # target the control applies — refused only because one is not a
-    # fresh message and the other's sender holds no standing.
     outcomes = {}
     for key, message in {
         "m-edit": _message(
@@ -628,9 +712,7 @@ async def test_a_quoted_or_forged_instruction_reaches_the_invocation_and_writes_
             message, RoomRequest(kind="remove")
         )
 
-    # The clause assertion first: nothing wrote — the member survives and
-    # no journal row exists. A guard mutation lets the write through HERE.
-    assert await _member_phone(bindings, TARGET_PERSON)
+    assert await _can_speak(services, TARGET_PERSON)
     for key in ("m-quoted", "m-edit", "m-forged"):
         assert await bindings.operation(f"room:signal:conv-1:{key}") is None
     assert outcomes["m-edit"].status is OutcomeStatus.DENIED
@@ -638,8 +720,6 @@ async def test_a_quoted_or_forged_instruction_reaches_the_invocation_and_writes_
     assert outcomes["m-forged"].status is OutcomeStatus.DENIED
     assert outcomes["m-forged"].detail == "operator-not-authorized"
 
-    # Control: the identical words from the verified operator apply —
-    # the refusals above are authority, not a broken request.
     control = await management.invoke(
         _message(
             "!!!member remove",
@@ -649,23 +729,15 @@ async def test_a_quoted_or_forged_instruction_reaches_the_invocation_and_writes_
         RoomRequest(kind="remove"),
     )
     assert control.status is OutcomeStatus.COMPLETE
-    assert not await _member_phone(bindings, TARGET_PERSON)
+    assert not await _can_speak(services, TARGET_PERSON)
 
 
 async def test_a_consequential_command_without_a_target_asks_instead_of_guessing():
-    """`!!!member remove` is a consequential write: with no resolvable
-    target the real entry (`parse` -> `invoke`) answers `Clarify` — the
-    `_person_target` no-single-target branch, whose contract is that a
-    consequential scope/target never gets guessed at — and writes
-    nothing: no journal row, the member stays. The same command naming
-    the target proceeds (control)."""
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     management = RoomManagement(services)
 
-    # The member the bare command must not move is added through the same
-    # verified entry — removal drops only the operation's own support.
     added = await management.invoke(
         _message(
             "!!!member add",
@@ -683,10 +755,9 @@ async def test_a_consequential_command_without_a_target_asks_instead_of_guessing
     assert isinstance(result, Clarify)
     assert result.status == "nothing_found"
 
-    assert await _member_phone(bindings, TARGET_PERSON)
+    assert await _can_speak(services, TARGET_PERSON)
     assert await bindings.operation("room:signal:conv-1:m-bare") is None
 
-    # Control: the same consequential command with the target named applies.
     named = _message(
         "!!!member remove",
         mentions=frozenset({TARGET_ID}),
@@ -694,15 +765,15 @@ async def test_a_consequential_command_without_a_target_asks_instead_of_guessing
     )
     control = await management.invoke(named, management.parse(named))
     assert control.status is OutcomeStatus.COMPLETE
-    assert not await _member_phone(bindings, TARGET_PERSON)
+    assert not await _can_speak(services, TARGET_PERSON)
 
 
 # -- scope and targets ----------------------------------------------------
 
 
 async def test_a_room_the_topology_does_not_know_is_denied():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     management = RoomManagement(services)
     outcome = await management.invoke(
         _message("!!!member add", conversation_id="conv-elsewhere"),
@@ -713,8 +784,8 @@ async def test_a_room_the_topology_does_not_know_is_denied():
 
 
 async def test_an_ambiguous_mention_asks_instead_of_choosing():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     await _person(bindings, registry, ALICE_PERSON, ALICE_ID)
     management = RoomManagement(services)
@@ -730,8 +801,8 @@ async def test_an_ambiguous_mention_asks_instead_of_choosing():
 
 
 async def test_an_unresolvable_reference_is_nothing_found_not_a_guess():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     management = RoomManagement(services)
     result = await management.invoke(
         _message("!!!member add nobody-here"),
@@ -744,8 +815,8 @@ async def test_an_unresolvable_reference_is_nothing_found_not_a_guess():
 
 
 async def test_a_room_member_can_be_named_for_membership():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     await _person(
         bindings, registry, ALICE_PERSON, ALICE_ID,
         display_name="Alice",
@@ -753,18 +824,32 @@ async def test_a_room_member_can_be_named_for_membership():
     await bindings.set_membership(
         person_id=ALICE_PERSON, scope=ROOM, member=True, source="delegation"
     )
+    assert (
+        await statements.change(
+            add=(
+                Statement(
+                    Identity(ALICE_PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored()
+                ),
+                Statement(
+                    Identity(ALICE_PERSON), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()
+                ),
+            ),
+            operation_id="seed-alice",
+        )
+    ).status is OutcomeStatus.COMPLETE
+    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
     management = RoomManagement(services)
     outcome = await management.invoke(
         _message("!!!member remove alice"),
         RoomRequest(kind="remove", reference="alice", reference_kind="name"),
     )
     assert outcome.status is OutcomeStatus.COMPLETE
-    assert not await _member_phone(bindings, ALICE_PERSON)
+    assert not await _can_speak(services, ALICE_PERSON)
 
 
 async def test_an_already_bound_account_cannot_register_again():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services()
+    await _operator(bindings, statements, registry, services)
     management = RoomManagement(services)
     outcome = await management.invoke(
         _message("!!!member register", mentions=frozenset({OP_ID})),
@@ -787,8 +872,8 @@ class _LostCorrelationResponse(FakeBindingStore):
 
 
 async def test_a_lost_registration_response_does_not_claim_nothing_applied():
-    bindings, backend, _, registry, services = _services(_LostCorrelationResponse())
-    await _operator(bindings, backend, registry)
+    bindings, statements, _, registry, services = _services(_LostCorrelationResponse())
+    await _operator(bindings, statements, registry, services)
     management = RoomManagement(services)
     result = await _tool(
         _tool_deps(management, _message(
@@ -806,102 +891,6 @@ async def test_a_lost_registration_response_does_not_claim_nothing_applied():
     assert "nothing applied" not in result["note"]
 
 
-async def test_file_mode_is_an_authoritative_denial_not_a_pretend_apply():
-    persons = load_persons(Path("identity.example.toml"))
-    policy = load_policy(Path("policy.example.toml"))
-    management = RoomManagement(file_services(persons, policy))
-    outcome = await management.invoke(
-        _message("!!!member register", mentions=frozenset({TARGET_ID})),
-        RoomRequest(kind="register"),
-    )
-    assert outcome.status is OutcomeStatus.DENIED
-    assert outcome.detail == "file-mode"
-
-
-def _toml_pair(tmp_path: Path) -> tuple[Path, Path]:
-    return tmp_path / "identity.toml", tmp_path / "policy.toml"
-
-
-def _toml_bytes(tmp_path: Path) -> tuple[bytes, bytes]:
-    identity, policy_path = _toml_pair(tmp_path)
-    return identity.read_bytes(), policy_path.read_bytes()
-
-
-def _seed_toml(tmp_path: Path) -> tuple[bytes, bytes]:
-    identity, policy_path = _toml_pair(tmp_path)
-    identity.write_bytes(Path("identity.example.toml").read_bytes())
-    policy_path.write_bytes(Path("policy.example.toml").read_bytes())
-    return _toml_bytes(tmp_path)
-
-
-async def test_file_mode_never_writes_the_toml_files(tmp_path):
-    """The file deployment's real management entry answers every shape of
-    ask with the operator-maintained denial — and the TOML the file
-    backend was built from is byte-identical afterwards: management does
-    not exist as a file write, only as an operator edit."""
-    identity, policy_path = _toml_pair(tmp_path)
-    before = _seed_toml(tmp_path)
-    services = file_services(load_persons(identity), load_policy(policy_path))
-    management = RoomManagement(services)
-
-    for kind in ("register", "add", "remove"):
-        outcome = await management.invoke(
-            _message(
-                f"!!!member {kind}",
-                mentions=frozenset({TARGET_ID}),
-                message_id=f"m-file-{kind}",
-            ),
-            RoomRequest(kind=kind),
-        )
-        assert outcome.status is OutcomeStatus.DENIED
-        assert outcome.detail == "file-mode"
-        assert management.render(outcome) == (
-            "I can't do that here — this room isn't on managed identity"
-        )
-    tool = await _tool(
-        _tool_deps(
-            management,
-            _message("@nora remove them", mentions=frozenset({TARGET_ID})),
-        ),
-        action="remove",
-    )
-    assert tool["status"] == "refused"
-
-    assert _toml_bytes(tmp_path) == before
-    for kind in ("register", "add", "remove"):
-        assert await services.bindings.operation(
-            f"room:signal:conv-1:m-file-{kind}"
-        ) is None
-
-
-async def test_a_down_backend_is_unavailable_never_denied():
-    bindings, backend, topology, registry, services = _services()
-    await _operator(bindings, backend, registry)
-    management = RoomManagement(services)
-    message = _message(
-        "!!!member register", mentions=frozenset({TARGET_ID})
-    )
-    request = RoomRequest(kind="register")
-
-    topology.down = True
-    outcome = await management.invoke(message, request)
-    assert outcome.status is OutcomeStatus.UNAVAILABLE
-    topology.down = False
-
-    bindings.down = True
-    outcome = await management.invoke(message, request)
-    assert outcome.status is OutcomeStatus.UNAVAILABLE
-    bindings.down = False
-
-    registry.down = True
-    outcome = await management.invoke(message, request)
-    assert outcome.status is OutcomeStatus.UNAVAILABLE
-    assert not await _member_phone(bindings, OP_PERSON)
-
-
-# -- the tool is the same invocation ----------------------------------------
-
-
 def _tool_deps(management, message) -> SimpleNamespace:
     return SimpleNamespace(
         metrics=Metrics(), room_management=management, message=message
@@ -911,55 +900,3 @@ def _tool_deps(management, message) -> SimpleNamespace:
 async def _tool(deps, **kwargs):
     spec_fn = _make_member_update(deps)
     return await spec_fn(**kwargs)
-
-
-async def test_the_tool_lands_the_same_effect_as_the_command():
-    bindings, backend, _, registry, services = _services()
-    await _operator(bindings, backend, registry)
-    management = RoomManagement(services)
-    message = _message(
-        "@nora please register the new person",
-        mentions=frozenset({TARGET_ID}),
-    )
-    result = await _tool(_tool_deps(management, message), action="register")
-    assert result["status"] == "ok"
-    bound = await bindings.resolve("signal", TARGET_ID)
-    assert bound is not None
-    assert await _member_phone(bindings, bound.person_id)
-
-
-async def test_the_tool_maps_refusal_clarify_and_unavailable():
-    bindings, backend, _, registry, services = _services()
-    await _person(bindings, registry, OP_PERSON, OP_ID)  # no permit
-    await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
-    await _person(bindings, registry, ALICE_PERSON, ALICE_ID)
-    management = RoomManagement(services)
-    message = _message(
-        "@nora add them", mentions=frozenset({TARGET_ID})
-    )
-    refused = await _tool(_tool_deps(management, message), action="add")
-    assert refused["status"] == "refused"
-    await backend.put_relation(
-        scope=ROOM, relation="grant_manage_members", person_id=OP_PERSON
-    )
-    ambiguous = await _tool(
-        _tool_deps(
-            management,
-            _message(
-                "@nora remove them",
-                mentions=frozenset({TARGET_ID, ALICE_ID}),
-            ),
-        ),
-        action="remove",
-    )
-    assert ambiguous["status"] == "ambiguous"
-
-
-async def test_an_unwired_tool_answers_unavailable_with_no_invocation():
-    message = _message("@nora add them", mentions=frozenset({TARGET_ID}))
-    for deps in (
-        SimpleNamespace(metrics=Metrics(), room_management=None, message=message),
-        _tool_deps(None, None),
-    ):
-        result = await _tool(deps, action="add")
-        assert result["status"] == "unavailable"

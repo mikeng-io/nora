@@ -10,6 +10,7 @@ import pytest
 from aiohttp import web
 
 from nora.agent.whereis import Circle
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
 from nora.domain.management import Scope, ScopeKind
@@ -17,12 +18,13 @@ from nora.people import AccountSessions, PortalScopes
 from nora.people.app.managed_authority import AuthorityService
 from nora.persons import Persons
 from nora.testing import FakeRecordStore
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.api import register_web_routes
 from nora.web.managed_viewer import register_managed_viewer
 from nora.web.management_auth import AuthenticationVerifier
@@ -55,7 +57,8 @@ async def surface(aiohttp_client, request):
         units={"generated-unit-a": "generated-workspace-a",
                "generated-unit-b": "generated-workspace-b"},
         workspaces={"generated-workspace-a", "generated-workspace-b"})
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     for pid, room in (("ken", "r1"), ("mei", "r1"), ("jo", "r3")):
         if pid != "ken":
             await store.register(person=ManagedPerson(pid, PersonLifecycle.ACTIVE),
@@ -63,8 +66,17 @@ async def surface(aiohttp_client, request):
                     Identifier("discord", "user_id", "generated-" + pid)}), AccountState.BOUND))
         scope = Scope(ScopeKind.ROOM, "signal/" + room)
         await store.set_membership(person_id=pid, scope=scope, member=True, source="generated")
-        await backend.put_relation(scope=scope, relation="member", person_id=pid)
-    authority = AuthorityService(store, backend, topology)
+        addr = await topology.address_of(scope)
+        assert addr is not None
+        await statements.change(
+            add=(
+                Statement(Identity(pid), Action.SPEAK, addr, Effect.ALLOW, authored()),
+                Statement(Identity(pid), Action.VIEW, addr, Effect.ALLOW, authored()),
+            ),
+            operation_id=f"seed-{pid}-{room}",
+        )
+    authority = AuthorityService(store, statements, grants, topology)
+    await authority.publish()
     entered = asyncio.Event()
 
     @web.middleware
@@ -76,7 +88,10 @@ async def surface(aiohttp_client, request):
 
     app = web.Application(middlewares=[observe_write])
     app["test_write_started"] = entered
-    app["test_authority"] = backend
+    app["test_statements"] = statements
+    app["test_grants"] = grants
+    app["test_authority"] = authority
+    app["test_topology"] = topology
     register_web_routes(app, store=FakeRecordStore(),
         persons=Persons(by_person={"ken": KEN, "mei": MEI, "jo": JO},
                                                      index={}), started_at=0.0,
@@ -168,14 +183,21 @@ async def test_managed_roster_and_documents_follow_current_unit_access_not_the_f
     assert (await client.get(profile, headers=proof(authentication, profile))).status == 404
     document = f"/app/v1/documents/{world.ids['c']}?personId=ken"
     assert (await client.get(document, headers=proof(authentication, document))).status == 404
-    backend = client.server.app["test_authority"]
+    statements = client.server.app["test_statements"]
+    grants = client.server.app["test_grants"]
+    authority = client.server.app["test_authority"]
+    topology = client.server.app["test_topology"]
     scope = Scope(ScopeKind.ROOM, "signal/r3")
-    await backend.put_relation(scope=scope, relation="grant_view", person_id="ken")
+    r3_addr = await topology.address_of(scope)
+    grant = Statement(Identity("ken"), Action.VIEW, r3_addr, Effect.ALLOW, authored())
+    await statements.change(add=(grant,), operation_id="grant-r3")
+    await authority.publish()
     assert (await client.get(document, headers=proof(authentication, document))).status == 200
     assert (await client.get(profile, headers=proof(authentication, profile))).status == 200
-    await backend.drop_relation(scope=scope, relation="grant_view", person_id="ken")
+    await statements.change(release=(grant,), operation_id="revoke-r3")
+    await authority.publish()
     assert (await client.get(document, headers=proof(authentication, document))).status == 404
-    backend.down = True
+    grants.down = True
     assert (await client.get(document, headers=proof(authentication, document))).status == 503
 
 
@@ -186,12 +208,18 @@ async def test_memory_accounts_follow_authorized_units(surface):
     path = "/app/v1/memory?personId=ken"
     body = await (await client.get(path, headers=proof(authentication, path))).json()
     assert [account["unit"] for account in body] == ["generated-unit-a"]
-    backend = client.server.app["test_authority"]
+    statements = client.server.app["test_statements"]
+    authority = client.server.app["test_authority"]
+    topology = client.server.app["test_topology"]
     scope = Scope(ScopeKind.ROOM, "signal/r3")
-    await backend.put_relation(scope=scope, relation="grant_view", person_id="ken")
+    r3_addr = await topology.address_of(scope)
+    grant = Statement(Identity("ken"), Action.VIEW, r3_addr, Effect.ALLOW, authored())
+    await statements.change(add=(grant,), operation_id="grant-r3-mem")
+    await authority.publish()
     body = await (await client.get(path, headers=proof(authentication, path))).json()
     assert [account["unit"] for account in body] == ["generated-unit-a", "generated-unit-b"]
-    await backend.drop_relation(scope=scope, relation="grant_view", person_id="ken")
+    await statements.change(release=(grant,), operation_id="revoke-r3-mem")
+    await authority.publish()
     body = await (await client.get(path, headers=proof(authentication, path))).json()
     assert [account["unit"] for account in body] == ["generated-unit-a"]
 

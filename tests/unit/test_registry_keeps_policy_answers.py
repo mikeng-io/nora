@@ -130,11 +130,17 @@ async def assert_policy_answers(policy: Policy, *, dm: bool = True) -> None:
     topology = FileTopologySource(policy)
     expected_topology = {
         Scope(ScopeKind.WORKSPACE, workspace): None
-        for workspace in ("default", "shared", "separate")
+        for workspace in ("shared", "separate")
     }
     for unit, workspace in UNIT_WORKSPACES.items():
         assert policy.workspace_of(unit) == workspace
         expected_topology[Scope(ScopeKind.UNIT, unit)] = Scope(ScopeKind.WORKSPACE, workspace)
+    expected_topology[Scope(ScopeKind.SPACE, room_scope_id("discord", FIRST_GUILD))] = (
+        Scope(ScopeKind.UNIT, "first")
+    )
+    expected_topology[Scope(ScopeKind.SPACE, room_scope_id("discord", SECOND_GUILD))] = (
+        Scope(ScopeKind.UNIT, "third")
+    )
     assert policy.workspace_of("missing") is None
     assert policy.dm_persons == ({"person-c"} if dm else set())
 
@@ -159,7 +165,6 @@ async def assert_policy_answers(policy: Policy, *, dm: bool = True) -> None:
     for scope, parent in expected_topology.items():
         assert await topology.scope_exists(scope)
         assert await topology.parent_of(scope) == parent
-        assert not await topology.is_open_room(scope)
     unknown = Scope(ScopeKind.ROOM, room_scope_id("discord", f"{FIRST_GUILD}/{MUSIC}"))
     assert policy.conversation("discord", f"{FIRST_GUILD}/{MUSIC}") is None
     assert not policy.is_allowed(

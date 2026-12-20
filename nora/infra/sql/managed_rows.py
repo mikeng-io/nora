@@ -9,7 +9,6 @@ from typing import Any
 from sqlalchemy.engine import Row
 
 from nora.domain.managed import (
-    AuthorityBlock,
     ManagedMembership,
     ManagedPerson,
     MembershipState,
@@ -56,13 +55,4 @@ def _operation_from(r: Row[Any]) -> OperationRecord:
         outcome=r.outcome,
         detail=r.detail,
         snapshot=MappingProxyType(dict(r.snapshot or {})),
-    )
-
-
-def _block_from(r: Row[Any]) -> AuthorityBlock:
-    return AuthorityBlock(
-        person_id=r.person_id,
-        scope=_scope_from(r.scope_kind, r.scope_id),
-        reason=r.reason,
-        operation_id=r.operation_id,
     )

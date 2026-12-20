@@ -7,13 +7,14 @@ from nora.app.management import mount_management
 from nora.app.startup import StartupError
 from nora.config import load
 from nora.people.app.managed import ManagedServices
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 
 KEY = "generated-private-authentication-key-for-local-contracts"
 SETTINGS = '''
@@ -54,8 +55,9 @@ def configured(example_config_path, monkeypatch):
 
 async def test_authentication_mounts_without_a_provisioning_service(configured, aiohttp_client):
     app = web.Application()
-    services = ManagedServices(FakeBindingStore(), FakeAuthorityBackend(), FakeTopologySource(),
-                               FakeIdentityRegistry(), FakeLinkRequests())
+    services = ManagedServices(
+        FakeBindingStore(), FakeStatementRecord(), FakeGrantStore(), FakeTopologySource(),
+        FakeIdentityRegistry(), FakeLinkRequests())
     await mount_management(app, cfg=configured(), services=services)
     client = await aiohttp_client(app)
     response = await client.post("/app/v1/management/auth/exchange")

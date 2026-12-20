@@ -26,5 +26,8 @@ class GrantStore(Protocol):
         registry: ResourceRegistry,
         statements: Iterable[Statement],
     ) -> Outcome:
-        """Make the store hold exactly `registry`'s containment and `statements` in force."""
+        """Make the store hold exactly `registry`'s containment and `statements` in force.
+
+        Callers run this inside `BindingStore.mutation()`, from reading the statement record
+        through the read-back, so two publishes never overlap in any process."""
         ...

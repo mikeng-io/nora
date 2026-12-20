@@ -28,7 +28,7 @@ another only through its root. New code goes to its area.
 |---|---|
 | `conversation/` | rooms, the record, messages, threads, edits, reactions, polls, replies |
 | `memory/` | what Nora remembers and recalls, held as the Cognitive Graph |
-| `people/` | identity, policy, units, who is online |
+| `people/` | identity, policy, access statements, units, who is online |
 | `location/` | presence, places, movement, routes, transit, parking, weather |
 | `media/` | images and video: custody, comprehension, generation |
 | `social/` | web search and fetch, the social networks |

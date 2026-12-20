@@ -262,6 +262,24 @@ def test_0087_builds_document_state_on_a_clean_database(clean_pg_url):
 
 
 @pytest.mark.fresh_database
+def test_a_database_that_holds_an_authority_block_cannot_go_back(clean_pg_url):
+    cfg = alembic_config(clean_pg_url)
+    engine = sa.create_engine(sync_url_for(clean_pg_url))
+    try:
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "INSERT INTO managed_authority_block (subject_id, operation_id) "
+                "VALUES ('generated-person', 'generated-operation')")
+        with pytest.raises(RuntimeError, match="pending authority blocks"):
+            command.downgrade(cfg, "0171_digital_activity")
+        with engine.connect() as conn:
+            assert conn.exec_driver_sql(
+                "SELECT subject_id FROM managed_authority_block").scalar_one() == "generated-person"
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.fresh_database
 def test_unfinished_passes_move_to_the_wake_queue_at_cutover(clean_pg_url):
     cfg = alembic_config(clean_pg_url)
     command.downgrade(cfg, "0165_cognitive_graph_cutover")

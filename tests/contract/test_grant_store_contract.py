@@ -291,12 +291,19 @@ async def test_rebuild_from_empty_changed_repeated_foreign_and_multi_source(
         harness.fake.foreign_present = True
     else:
         assert harness.client is not None
-        foreign_direct = RelationTuple("Room", "foreign-room", "member", subject_id="stranger")
-        foreign_userset = RelationTuple(
-            "Room", "r", "grant_speak", subject_set=("Unit", "u"), subject_set_relation="member"
+        foreign_direct = RelationTuple(
+            "Room", "foreign-room", "grant_speak", subject_id="identity:stranger"
         )
-        assert (await harness.client.put_tuple(foreign_direct)).status is OutcomeStatus.COMPLETE
-        assert (await harness.client.put_tuple(foreign_userset)).status is OutcomeStatus.COMPLETE
+        foreign_userset = RelationTuple(
+            "Room",
+            "r",
+            "grant_speak",
+            subject_set=("Unit", "u"),
+            subject_set_relation="grant_speak",
+        )
+        assert (
+            await harness.client.patch_tuples(inserts=[foreign_direct, foreign_userset])
+        ).status is OutcomeStatus.COMPLETE
     writes_before_clean = harness.writes()
     assert (await harness.store.rebuild(TREE, changed)).status is OutcomeStatus.COMPLETE
     assert harness.writes() == writes_before_clean + 1
@@ -314,7 +321,7 @@ async def test_a_tuple_stored_twice_goes_with_its_statement(keto_module: tuple[s
         assert (await store.rebuild(TREE, ())).status is OutcomeStatus.COMPLETE
         twice = RelationTuple("Room", "r", "grant_speak", subject_id="identity:id-a")
         for _ in range(2):
-            assert (await client.put_tuple(twice)).status is OutcomeStatus.COMPLETE
+            assert (await client.patch_tuples(inserts=[twice])).status is OutcomeStatus.COMPLETE
         assert (await store.ask([ask(ID_A, Action.SPEAK, R)], TREE))[0].allowed
         assert (await store.rebuild(TREE, ())).status is OutcomeStatus.COMPLETE
         assert not (await store.ask([ask(ID_A, Action.SPEAK, R)], TREE))[0].allowed
