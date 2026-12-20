@@ -3,8 +3,8 @@ class: design
 subject: "the contracts of Nora's API: what each holds, who owns and serves it and who may call it"
 owns:
   - API contracts
-  - API collection: "one named set of resources in a contract, owned by one area, which alone decides what a resource in it says"
-  - operation kind: "one named change a contract offers, owned by one area, which alone carries it out"
+  - API collection: "one named set of resources in a contract, with one owner, which alone decides what a resource in it says"
+  - operation kind: "one named change a contract offers, with one owner, which alone carries it out"
 area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
@@ -21,11 +21,11 @@ name has no route to it, whatever network it is on.
 
 | contract | holds | served by | called by |
 |---|---|---|---|
-| `graph` | what Nora holds, read only | the app | people, MCP |
+| `graph` | what Nora holds, read only | the app | people, MCP, the operator for lessons |
 | `intake` | what happened, for Nora to take in | the app | people, MCP where allowed, bridges, collectors, the wake gate, the operator for corrections |
 | `presence` | where people are and have been, and what they are doing online | the app | people |
-| `documents` | documents, their revisions, files and media | the app | people, MCP |
-| `management` | identities, accounts, sessions, rooms and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/access.md#roster-synchronisation), the identity service to have a [sign-in code](../web/sign-in.md) delivered, the operator at installation level |
+| `documents` | documents, their revisions, exports and media | the app | people, MCP |
+| `management` | identities, accounts, sessions, rooms and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/access.md#roster-synchronisation) and their own [admission projection](../platform/README.md#inbound), the identity service to have a [sign-in code](../web/sign-in.md) delivered, the operator at installation level |
 | `system` | a process's health, tools, skills and doctrine; its queues, reload and pause | every process of Nora's | people; the operator for anything that changes a process |
 | `platform` | [sends, reactions, reads and custody](../platform/README.md) on one platform account | each bridge | the app |
 | `sources` | reading outside on Nora's behalf, and the social writes that go out the same way | each reader, writer and collector | the app |
@@ -39,13 +39,15 @@ client: the contract does not know which. What they reach is decided by
 ## Who owns what
 
 A contract is how the outside finds something. It is not an area and owns no rule. Each
-collection and each operation kind has **one owning area**, which defines it, decides who
-sees it and carries it out. A contract may gather collections of several areas; a
-collection is never shared by two.
+collection and each operation kind has **one owner**, which defines it, decides who sees it
+and carries it out. The owner is an area, except where the subject is a process or a
+platform's transport: those belong to the shared runtime. A contract may gather collections
+of several owners; a collection is never shared by two.
 
 | contract | collections | operation kinds | owner |
 |---|---|---|---|
-| `graph` | threads, claims, situations, lessons | none | memory |
+| `graph` | threads, claims, situations | none | memory |
+| | lessons, read by the operator | none | memory |
 | | messages, rooms as a reader sees them | none | conversation |
 | `intake` | | message, pick, approval | conversation |
 | | | stop, dispute, forget, correction | memory |
@@ -53,12 +55,14 @@ collection is never shared by two.
 | `presence` | positions, stays, trips, places, time together | none | location |
 | | activity | none | people |
 | `documents` | documents, revisions | publish, revise, restore, archive, delete | documents |
-| | files | none | computer for its exports, media for what was sent or made |
-| `management` | identities, accounts, sessions, grants to MCP clients, rooms, statements | register, profile, link, unlink, grant, retract, suspend, end a session, deliver a code | people |
-| `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the process that serves it |
-| `platform` | account, rooms, members, messages | send, edit, react, withdraw | platform |
-| `sources` | posts, profiles, places, provider memberships | refresh | the area that asks |
-| | | engage, relate, publish | social |
+| | exports, what the computer made | none | computer |
+| | media, what was sent, and what Nora generated | none | media |
+| `management` | identities, accounts, sessions, grants to MCP clients, rooms, statements | register, profile, link, unlink, grant, retract, suspend, end a session | people |
+| | admission projections, each read only by the bridge of its account | deliver a code, by the identity service only | people |
+| `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
+| `platform` | account, rooms, members, messages | send, edit, react, withdraw | the shared runtime |
+| `sources` | posts, profiles | engage, relate, publish | social |
+| | places, memberships at the position provider | refresh a position | location |
 | `voice` | connections, queue, venue sessions | join, leave, say, play and its controls, report | voice |
 | `computer` | sessions, commands, files, exports | run, write, browse, import, export, cancel | computer |
 
@@ -67,6 +71,11 @@ one's exact name and shape.
 
 ## Reading
 
+- A bridge reads the projection for its own account and nothing else in `management`. Without
+  one it captures nothing, as [admission](../platform/README.md#inbound) requires.
+- A lesson is read by the operator under the [operator
+  authority](../cognition/query-engine.md#authority), one unit at a time, with the revision a
+  correction must name.
 - `graph` and `presence` are read under the [query engine](../cognition/query-engine.md#authority)'s
   member and subject authorities for a person.
 - A thread is one of Nora's own [presentations](../cognition/graph.md#presentations),

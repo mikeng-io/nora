@@ -62,7 +62,7 @@ holders; a settings page that could do it alone would go around that consent.
 ## Fresh proof
 
 Some acts must not be possible on a phone left on a table: every management
-operation, forgetting, unlinking, adding a passkey. They need a proof made moments
+operation a person makes, forgetting, unlinking, adding a passkey. They need a proof made moments
 ago, by any way in the person holds. A missing or old proof asks for one; it is
 never waived because the check could not be made.
 

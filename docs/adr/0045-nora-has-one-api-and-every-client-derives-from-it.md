@@ -26,7 +26,7 @@ dedicated to the web app. A command line is generated from it.
 ## Decision
 
 1. **One API, in contracts named for what they hold.** No route belongs to one caller. Each
-   collection and each kind of change has one owning area; a contract owns no rule.
+   collection and each kind of change has one owner; a contract owns no rule.
 2. **One contract document, generated from the types Nora serves.** The portal's client, the
    command line and the MCP tools are generated from it; a bridge in another language is checked
    against it.

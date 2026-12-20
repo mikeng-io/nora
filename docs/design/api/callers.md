@@ -26,7 +26,7 @@ headers may name another.
 | **a person** | a live [session](../web/sign-in.md), from a browser or from the command line | themselves, with what [access](../identity/access.md) allows them now |
 | **an MCP client** | the credential of its [grant](#mcp), never the person's session | the person who gave the grant, within what they are allowed now, the kinds the grant names and the limits on [what leaves](#mcp) |
 | **a service** | its own credential, shared with no other service | itself, within the contracts, kinds, sources and platform account it is registered for; one bridge can never submit for another |
-| **the operator at the host** | the operator credential, on the private door | the installation: [management](../identity/access.md#scoped-authority) at installation level, `system`, and corrections through `intake` |
+| **the operator at the host** | the operator credential, on the private door | the installation: [management](../identity/access.md#scoped-authority) at installation level, `system`, and Nora's lessons: reading them in `graph` and correcting them through `intake` |
 
 **The door asks, not the route.** Every route behind a door has a caller established before
 it runs, and none has a wider view to fall back on when that is missing. So a new route
