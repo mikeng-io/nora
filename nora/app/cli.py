@@ -254,7 +254,7 @@ def _add_get_subcommand(
 
 def _read_operator_token(config_arg: str) -> str:
     """Resolve the operator API credential from the sibling secret.toml and process env."""
-    return operator_token(Path(config_arg).resolve().parent / "secret.toml")
+    return operator_token(Path(config_arg).expanduser().resolve().parent / "secret.toml")
 
 
 async def cmd_get(args: argparse.Namespace) -> int:

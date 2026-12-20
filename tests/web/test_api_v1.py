@@ -23,6 +23,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic import BaseModel
 
 import nora.__main__ as main_module
+import nora.app.cli as cli_module
 from nora.__main__ import build_parser
 from nora.app import cli, lifecycle
 from nora.app.api import build_private_door, open_private_door, private_routes
@@ -311,12 +312,13 @@ async def test_client_discovers_custom_collection_and_maps_exit_codes(tmp_path: 
         assert rc_miss == EXIT_NOTHING_FOUND
         assert out_miss.getvalue() == ""
 
-        rc_bad_address = await asyncio.to_thread(
-            run_get,
-            base_url="http://[::1", token=OP_TOKEN, collection="gadgets",
-            stdout=io.StringIO(), stderr=io.StringIO(),
-        )
-        assert rc_bad_address == EXIT_WRONG_USE
+        for bad in ("http://[::1", "http://127.0.0.1:abc", "http://local host:9110"):
+            rc_bad_address = await asyncio.to_thread(
+                run_get,
+                base_url=bad, token=OP_TOKEN, collection="gadgets",
+                stdout=io.StringIO(), stderr=io.StringIO(),
+            )
+            assert rc_bad_address == EXIT_WRONG_USE, bad
 
         rc_unknown = await asyncio.to_thread(
             run_get,
@@ -783,3 +785,13 @@ def test_the_door_uses_the_credential_beside_the_config_it_was_started_with(
     cfg = load(tmp_path / "config.toml", require_secrets=False)
     asyncio.run(main_module.App(cfg=cfg, deps=SimpleNamespace())._serve_http(object()))  # type: ignore[arg-type]
     assert opened == [OP_TOKEN]
+
+
+def test_the_command_finds_the_credential_when_the_config_path_names_the_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(OPERATOR_TOKEN_ENV, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "secret.toml").write_text(
+        f'[credentials]\n{OPERATOR_TOKEN_ENV} = "{OP_TOKEN}"\n', "utf-8")
+    assert cli_module._read_operator_token("~/config.toml") == OP_TOKEN

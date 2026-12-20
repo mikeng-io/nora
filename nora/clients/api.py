@@ -38,7 +38,10 @@ def _validated_origin(base_url: str) -> tuple[str, str] | None:
     """Return `(scheme, netloc)` for a valid http/https address, else None."""
     try:
         parsed = urllib.parse.urlsplit(base_url)
+        _ = parsed.port  # raises on a port that is no number
     except ValueError:
+        return None
+    if any(char.isspace() for char in base_url):
         return None
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return None
