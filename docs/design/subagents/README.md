@@ -52,8 +52,8 @@ distinguishable from "Nora assumed". The brief is kept whole.
 - **One room, fixed at launch.** The job's room and requester are written by code from the launching
   pass. The job has no send path of any kind: its result reaches that room only, through Nora. To
   share it elsewhere, someone asks Nora in a turn, under her guards. A document it publishes follows
-  the [document's own scope](../documents/lifecycle.md#unit-scope), kept to the room unless the launch
-  asked for the unit.
+  the [document's own audience](../documents/lifecycle.md#owner-and-audience): it belongs to the job's
+  room, and is shared with the unit only when a person asks.
 - **A closed tool list.** The computer, with export to a kept copy only; documents, read and publish;
   the read-only lookups a turn in that room holds; the open-web reads; skills; and its own checkpoint.
   Never a send, a link or chat export, a reminder, or a write to the graph. Hers to make; the job
