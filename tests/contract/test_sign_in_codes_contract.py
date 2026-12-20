@@ -29,7 +29,8 @@ class _World:
 @pytest.fixture(params=["fake", "otp"])
 def codes_world(request) -> _World:
     if request.param == "fake":
-        fake = FakeSignInCodes({PHONE.value: (PHONE, SessionBinding(PERSON, "0", ACCOUNT, "0"))})
+        fake = FakeSignInCodes(
+            {("signal", PHONE.value): (PHONE, SessionBinding(PERSON, "0", ACCOUNT, "0"))})
         return _World(fake, lambda: [code for _, code in fake.sent],
                       lambda: setattr(fake, "down", True))
     service, _, _, adapter, _, registry = request.getfixturevalue("world")
@@ -40,12 +41,12 @@ def codes_world(request) -> _World:
     )
 
 
-async def _deliver(cw: _World, identifier: str = PHONE.value,
-                   purpose: str = "sign_in") -> tuple[str, str | None]:
+async def _deliver(cw: _World, identifier: str = PHONE.value, purpose: str = "sign_in",
+                   platform: str = "signal") -> tuple[str, str | None]:
     challenge = uuid.uuid4()
     before = len(cw.sent())
     await cw.codes.deliver_request(
-        challenge_id=challenge, identifier=identifier, platform="signal", purpose=purpose,
+        challenge_id=challenge, identifier=identifier, platform=platform, purpose=purpose,
     )
     sent = cw.sent()
     return str(challenge), (sent[-1] if len(sent) > before else None)
@@ -82,6 +83,11 @@ async def test_a_code_for_another_purpose_does_not_sign_in(codes_world) -> None:
 
 async def test_an_unknown_address_is_sent_nothing(codes_world) -> None:
     _, code = await _deliver(codes_world, identifier=UNKNOWN)
+    assert code is None
+
+
+async def test_an_account_on_another_platform_is_sent_nothing(codes_world) -> None:
+    _, code = await _deliver(codes_world, platform="whatsapp")
     assert code is None
 
 

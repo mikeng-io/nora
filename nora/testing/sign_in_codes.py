@@ -18,11 +18,11 @@ def _now_utc() -> datetime:
 
 
 class FakeSignInCodes:
-    """Sends a code only to a known account; a sign-in code proves that account once."""
+    """Sends a code only to a known account on its own platform; a sign-in code proves it once."""
 
     def __init__(
         self,
-        accounts: Mapping[str, tuple[Identifier, SessionBinding]] | None = None,
+        accounts: Mapping[tuple[str, str], tuple[Identifier, SessionBinding]] | None = None,
         *,
         managed: bool = True,
         clock: Callable[[], datetime] = _now_utc,
@@ -51,7 +51,7 @@ class FakeSignInCodes:
         self, *, challenge_id: uuid.UUID, identifier: str, platform: str, purpose: str,
     ) -> None:
         self.deliveries.append((challenge_id, identifier, platform, purpose))
-        known = self.accounts.get(identifier)
+        known = self.accounts.get((platform, identifier))
         if known is None:
             return
         code = f"{secrets.randbelow(10**6):06d}"
