@@ -134,7 +134,7 @@ def test_reflection_holds_only_look_workspace_and_graph_classes() -> None:
 
 
 def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
-    """Explicit before/after diff per pass kind: none for called, only music_* for proactive."""
+    """Called turns are unchanged. Proactive passes lose music and gain the whole workspace."""
     registry = ToolRegistry()
     assert _surface_names(registry, platform="signal") == _BEFORE_CALLED_SIGNAL
     assert _surface_names(registry, platform="discord") == _BEFORE_CALLED_DISCORD
@@ -145,6 +145,13 @@ def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
     assert pro_signal - _BEFORE_PROACTIVE_SIGNAL == frozenset()
     assert _BEFORE_PROACTIVE_DISCORD - pro_discord == DISCORD_ONLY_TOOLS
     assert pro_discord - _BEFORE_PROACTIVE_DISCORD == frozenset()
+
+    # The unwired registry above withholds the computer, so the scope itself names the workspace.
+    proactive = ToolScope(platform="signal", tag_turn=False, engagement=True)
+    assert {n for n in tools_in_classes("workspace") if proactive.admits(n)} == {
+        "computer_read", "computer_session_list", "computer_write", "computer_edit",
+        "computer_import", "computer_cancel", "computer_run", "computer_capture", "web_browse",
+    }
 
     # Document writes stay off proactive passes even when documents are wired.
     with_docs = ToolRegistry(documents=object())

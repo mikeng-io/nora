@@ -81,6 +81,8 @@ class WakeSurface(Protocol):
 class WakeLookupTools(Protocol):
     async def bind(self, scope: PassScope, now: datetime) -> Sequence[Any]: ...
 
+    async def proactive_summary(self, scope: PassScope, now: datetime) -> str: ...
+
 
 class WakePassRunner:
     def __init__(
@@ -162,8 +164,7 @@ class WakePassRunner:
             )
             proactive = (
                 await self._lookups.proactive_summary(scope, now)
-                if self._lookups is not None and hasattr(self._lookups, "proactive_summary")
-                else ""
+                if self._lookups is not None else ""
             )
             catalogue = "\n\n".join(filter(None, (surface.catalogue, proactive)))
             blocks = (*assembled.blocks, render_tool_catalogue(catalogue))

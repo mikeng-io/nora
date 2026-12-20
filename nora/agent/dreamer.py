@@ -17,12 +17,10 @@ from ..domain.reasoning_strip import dreamer_path
 from ..domain.turn_deadline import turn_deadline
 from ..obs.metrics import Metrics
 from . import factory
-from .catalog.groups import SOCIAL_ACTION_TOOLS
 from .dream_guard import DreamGuard
 from .ports import ToolSpec, adapt
 from .reasoning_strip import ReasoningStripWatch
 from .registry import ToolRegistry
-from .surface import proactive_room_tools
 from .tag_trace_extract import extract_tag_trace
 from .turn_recording import TurnRecording
 
@@ -90,6 +88,10 @@ class DreamToolSource(Protocol):
         clock: Callable[[], datetime] | None = None,
         conversation_type: str | None = None,
     ) -> list[Any]: ...
+
+    async def proactive_room_tools(
+        self, *, platform: str, conversation_id: str, proactive: bool, now: datetime,
+    ) -> tuple[str, ...]: ...
 
     def tool_param_names(self) -> Mapping[str, frozenset[str]]: ...
 
@@ -196,12 +198,8 @@ class RegistryToolSource:
         self, *, platform: str, conversation_id: str, proactive: bool, now: datetime,
     ) -> tuple[str, ...]:
         """Resolve proactive-only acts for one room from the registry's wiring and permits."""
-        return await proactive_room_tools(
+        return await self._registry.proactive_room_tools(
             platform=platform, conversation_id=conversation_id, proactive=proactive, now=now,
-            withheld=self._registry.withheld_tools(),
-            social_actions=self._registry._social_actions,
-            social_action_tools=SOCIAL_ACTION_TOOLS,
-            image_generator=self._registry._image_generator,
         )
 
 

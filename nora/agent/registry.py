@@ -73,7 +73,13 @@ from .relay import Relay
 from .room import Room
 from .shelf_hook import ShelfLoader
 from .subagent_desk import SubagentDesk
-from .surface import ToolScope, ToolShelf, ToolSurface, withheld_social_actions
+from .surface import (
+    ToolScope,
+    ToolShelf,
+    ToolSurface,
+    proactive_room_tools,
+    withheld_social_actions,
+)
 from .video_desk import VideoDesk
 from .whereis import Circle, PresenceReader
 
@@ -424,6 +430,16 @@ class ToolRegistry:
     def withheld_tools(self) -> frozenset[str]:
         """Omit unwired reads and inactive memory tools consistently across occasions."""
         return self._withheld
+
+    async def proactive_room_tools(
+        self, *, platform: str, conversation_id: str, proactive: bool, now: datetime,
+    ) -> tuple[str, ...]:
+        """The acts a proactive pass could take in one room as its permits and budgets stand."""
+        return await proactive_room_tools(
+            platform=platform, conversation_id=conversation_id, proactive=proactive, now=now,
+            withheld=self._withheld, social_actions=self._social_actions,
+            social_action_tools=SOCIAL_ACTION_TOOLS, image_generator=self._image_generator,
+        )
 
     def read_only_tools(self) -> frozenset[str]:
         """Derive the read-only ceiling from tool effects because configuration must never let

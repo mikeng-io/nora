@@ -110,9 +110,6 @@ class WakeLookups:
 
     async def proactive_summary(self, scope: PassScope, now: datetime) -> str:
         """Compact per-room list of what a proactive pass could do as things stand."""
-        proactive_for = getattr(self._source, "proactive_room_tools", None)
-        if not callable(proactive_for):
-            return ""
         if scope.room.whole_unit:
             rooms = dict(sorted((await self._rooms(scope.unit)).items()))
         elif self._direct_rooms is not None:
@@ -126,7 +123,7 @@ class WakeLookups:
             return ""
         lines = ["Proactive acts per room:"]
         for label, room in rooms.items():
-            tools = await proactive_for(
+            tools = await self._source.proactive_room_tools(
                 platform=room.platform,
                 conversation_id=room.primary_id,
                 proactive=room.proactive,
