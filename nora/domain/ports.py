@@ -25,6 +25,10 @@ from nora.domain.external_files import ExternalFileRef as ExternalFileRef
 from nora.domain.external_files import FileBytes as FileBytes
 from nora.domain.external_files import FilePart as FilePart
 from nora.domain.identity import PlatformIdentity as PlatformIdentity
+from nora.domain.image_models import ImageReference as ImageReference
+from nora.domain.image_models import ImageResult as ImageResult
+from nora.domain.image_models import ImageSize as ImageSize
+from nora.domain.image_models import ReferenceResolver as ReferenceResolver
 from nora.domain.media import GifCandidate as GifCandidate
 from nora.domain.media import MediaBlob as MediaBlob
 from nora.domain.media import MediaBytes as MediaBytes
@@ -390,7 +394,9 @@ class RecordStore(Protocol):
         message timestamps win. Leave unknown timestamps unchanged."""
         ...
 
-    async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
+    async def append_edit(
+        self, *, message_id: int, message: NormalizedMessage, tx_hook: Any = None,
+    ) -> None:
         """Record one edit of the `messages` row `message_id`. Append-only: the row it edits is
         never updated (A9); the transcript reads fold the newest edit onto it instead."""
         ...
@@ -1308,39 +1314,6 @@ class DiscordPresenceSource(Protocol):
     async def presence(
         self, *, member_ids: frozenset[str],
     ) -> dict[str, DiscordPresenceState] | None: ...
-
-
-@dataclass(frozen=True)
-class ImageReference:
-    """Accept a held conversation marker only, never a URL or raw input. On a local miss the
-    operator's canonical self portrait alone may resolve across rooms by full SHA-256."""
-
-    marker_code: str
-
-
-# Supply the resolver per turn to confine ordinary lookups to the caller's conversation.
-ReferenceResolver = Callable[[str], Awaitable[bytes | None]]
-
-
-@dataclass(frozen=True)
-class ImageSize:
-    """Provider-independent resolution tier and aspect ratio."""
-
-    tier: Literal["small", "medium", "large"] = "medium"
-    aspect_ratio: Literal["1:1", "16:9", "9:16", "3:2", "2:3"] = "1:1"
-
-
-@dataclass(frozen=True)
-class ImageResult:
-    """Image generation result distinguishing no output from provider unavailability."""
-
-    status: Literal["ok", "nothing_found", "unavailable"]
-    artifact: str | None = None
-    provider: str = ""
-    # Never guessed as quota or auth from a 403 status alone.
-    reason: str = ""
-    raw: bytes | None = None
-    media_type: str = ""
 
 
 @runtime_checkable
