@@ -89,6 +89,10 @@ def _rev(
     )
 
 
+def _place(at: str) -> str:
+    return encode_cursor({"v": 1, "t": at, "id": str(UUID(int=1))})
+
+
 def _strip_volatile(body: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in body.items() if k not in {"when", "trace"}}
 
@@ -229,6 +233,9 @@ async def test_contract_document_matches_router_and_rejects_malformed_inputs(
         "?cursor=not-valid-base64!!!",
         "?cursor=",
         f"?cursor={encode_cursor({'wrong': 1})}",
+        f"?cursor={_place('0001-01-01T00:00:00+14:00')}",
+        f"?cursor={_place('9999-12-31T23:59:59-14:00')}",
+        f"?cursor={_place('2026-12-20T00:00:00')}",
     ):
         bad = await client.get(f"/v1/documents/documents{bad_qs}", headers=HEADERS_A)
         assert bad.status == 400, bad_qs
@@ -250,6 +257,8 @@ async def test_contract_document_matches_router_and_rejects_malformed_inputs(
         {"collection": "unknown", "query": "hi"},
         {"query": "hi"},
         {"collection": "documents", "query": "   "},
+        {"collection": "documents", "query": "a\x00b"},
+        {"collection": "documents", "query": "a\ud800b"},
         {"collection": "documents", "query": "x" * (DOCUMENT_QUERY_MAX + 1)},
         {"collection": "documents", "query": "hi", "state": "deleted"},
         {"collection": "documents", "query": "hi", "extra": True},
@@ -577,6 +586,7 @@ async def test_walking_pages_handles_ties_revision_hiding_and_foreign_cursor(
     assert [i["id"] for i in p1["payload"]["items"]] == [str(ids[0]), str(ids[1])]
     cursor_1 = p1["payload"]["next_cursor"]
     assert cursor_1 is not None
+    assert p1["payload"]["complete"] is False
 
     # Cursor carries no person name, room name or title.
     padded = cursor_1 + "=" * ((4 - len(cursor_1) % 4) % 4)

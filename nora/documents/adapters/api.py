@@ -3,40 +3,40 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, TypeVar, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from nora.documents.app.reads import (
-    DocumentDetailView,
-    DocumentReads,
-    DocumentSummaryView,
-    NamedRooms,
-    RevisionDetailView,
-    RevisionSummaryView,
-    RevisionWriterKind,
-    RoomLabel,
-)
+from nora.documents.app.reads import DocumentReads, NamedRooms, RoomLabel, Shown
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     CallerKind,
     ContractName,
     Page,
     Read,
-    ReadOutcome,
     ReadRequest,
 )
 from nora.domain.documents import (
     DOCUMENT_QUERY_MAX,
     DocumentState,
     DocumentStore,
+    DocumentSummary,
     ListedState,
+    RevisionRecord,
+    StoredDocument,
+    StoredRevision,
     normalize_query,
 )
 from nora.domain.managed_ports import BindingStore
 from nora.web.v1 import CollectionRoute, SubCollectionRoute
 
+T = TypeVar("T")
+ItemT = TypeVar("ItemT")
+
+#: What a person's own edit is recorded as; every other writer is Nora.
+_PORTAL_WRITER = "portal:"
 
 def _now_utc() -> datetime:
     return datetime.now(UTC)
@@ -60,9 +60,11 @@ class DocumentQueryParams(BaseModel):
 
     @field_validator("query")
     @classmethod
-    def _non_blank(cls, value: str) -> str:
+    def _searchable(cls, value: str) -> str:
         if not normalize_query(value):
             raise ValueError("query must not be blank")
+        if "\x00" in value:
+            raise ValueError("query holds a character no stored text can hold")
         return value
 
 
@@ -100,7 +102,7 @@ class DocumentRevisionItem(BaseModel):
     revision: int
     title: str
     recorded_at: datetime
-    written_by: RevisionWriterKind
+    written_by: Literal["person", "nora"]
 
 
 class DocumentRevisionDetail(DocumentRevisionItem):
@@ -110,90 +112,65 @@ class DocumentRevisionDetail(DocumentRevisionItem):
     media: list[str]
 
 
-def _to_item(view: DocumentSummaryView) -> DocumentItem:
-    return DocumentItem(
-        id=view.id,
-        title=view.title,
-        revision=view.revision,
-        state=view.state,
-        created_at=view.created_at,
-        updated_at=view.updated_at,
-        created_by=(
-            DocumentCreator(id=view.created_by.id, name=view.created_by.name)
-            if view.created_by is not None
-            else None
-        ),
-        room=view.room,
-        platform=view.platform,
-    )
+def _summary_fields(shown: Shown[Any], summary: DocumentSummary) -> dict[str, Any]:
+    creator = shown.created_by
+    return {
+        "id": str(summary.id),
+        "title": summary.title,
+        "revision": summary.revision,
+        "state": summary.state,
+        "created_at": summary.created_at,
+        "updated_at": summary.updated_at,
+        "created_by": DocumentCreator(id=creator.id, name=creator.name) if creator else None,
+        "room": shown.room,
+        "platform": summary.platform,
+    }
 
 
-def _to_detail(view: DocumentDetailView) -> DocumentDetail:
-    item = _to_item(view.summary)
+def _to_item(shown: Shown[DocumentSummary]) -> DocumentItem:
+    return DocumentItem(**_summary_fields(shown, shown.stored))
+
+
+def _to_detail(shown: Shown[StoredDocument]) -> DocumentDetail:
     return DocumentDetail(
-        **item.model_dump(),
-        spec=view.spec,
-        media=list(view.media),
+        **_summary_fields(shown, shown.stored.summary),
+        spec=shown.stored.spec,
+        media=list(shown.stored.media),
     )
 
 
-def _to_revision_item(view: RevisionSummaryView) -> DocumentRevisionItem:
-    return DocumentRevisionItem(
-        revision=view.revision,
-        title=view.title,
-        recorded_at=view.recorded_at,
-        written_by=view.written_by,
-    )
+def _revision_fields(entry: RevisionRecord | StoredRevision) -> dict[str, Any]:
+    return {
+        "revision": entry.revision,
+        "title": entry.title,
+        "recorded_at": entry.recorded_at,
+        "written_by": "person" if entry.written_by.startswith(_PORTAL_WRITER) else "nora",
+    }
 
 
-def _to_revision_detail(view: RevisionDetailView) -> DocumentRevisionDetail:
+def _to_revision_item(entry: RevisionRecord) -> DocumentRevisionItem:
+    return DocumentRevisionItem(**_revision_fields(entry))
+
+
+def _to_revision_detail(entry: StoredRevision) -> DocumentRevisionDetail:
     return DocumentRevisionDetail(
-        revision=view.summary.revision,
-        title=view.summary.title,
-        recorded_at=view.summary.recorded_at,
-        written_by=view.summary.written_by,
-        spec=view.spec,
-        media=list(view.media),
+        **_revision_fields(entry), spec=entry.spec, media=list(entry.media),
     )
 
 
-def _map_page_read(
-    read: Read[Page[Any]],
-    project: Callable[[Any], Any],
-) -> Read[Page[Any]]:
-    if read.outcome is not ReadOutcome.OK or read.payload is None:
-        return read
-    return Read(
-        outcome=read.outcome,
-        payload=Page(
-            items=tuple(project(entry) for entry in read.payload.items),
-            order=read.payload.order,
-            next_cursor=read.payload.next_cursor,
-            complete=read.payload.complete,
-        ),
-        observed_at=read.observed_at,
-        source=read.source,
-        scope=read.scope,
-        failed_sources=read.failed_sources,
-        complete=read.complete,
-    )
+def _map_item_read(read: Read[T], project: Callable[[T], ItemT]) -> Read[ItemT]:
+    payload = project(read.payload) if read.payload is not None else None
+    mapped: Read[ItemT] = replace(cast("Any", read), payload=payload)
+    return mapped
 
 
-def _map_item_read(
-    read: Read[Any],
-    project: Callable[[Any], Any],
-) -> Read[Any]:
-    if read.outcome is not ReadOutcome.OK or read.payload is None:
-        return read
-    return Read(
-        outcome=read.outcome,
-        payload=project(read.payload),
-        observed_at=read.observed_at,
-        source=read.source,
-        scope=read.scope,
-        failed_sources=read.failed_sources,
-        complete=read.complete,
-    )
+def _map_page_read(read: Read[Page[T]], project: Callable[[T], ItemT]) -> Read[Page[ItemT]]:
+    def _page(page: Page[T]) -> Page[ItemT]:
+        items = tuple(project(entry) for entry in page.items)
+        mapped: Page[ItemT] = replace(cast("Any", page), items=items)
+        return mapped
+
+    return _map_item_read(read, _page)
 
 
 def _viewer_id(request: ReadRequest) -> str:
