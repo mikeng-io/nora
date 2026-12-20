@@ -3,7 +3,7 @@ class: design
 subject: "Nora's API: the one interface everything outside a process uses to read her or to tell her something"
 owns:
   - Nora's API: "the one interface through which every caller, the portal and the command line included, reads Nora or tells her something"
-  - contract: "one namespace of Nora's API, named for what it holds, with one owner, one set of implementers and a stated set of callers"
+  - contract: "one namespace of Nora's API, named for what it holds, with one set of implementers and a stated set of callers"
   - contract document: "the machine-readable description of every contract, generated from the types Nora serves and served by Nora herself"
 area: web
 links:
@@ -39,7 +39,8 @@ rules. None of them has an interface of its own, and none reads Nora's stores.
 - **The unit is the read boundary.** A request names its unit and is answered inside
   it ([boundaries](../cognition/boundaries.md)).
 - **One owner.** Each collection and each kind of change has
-  [one owner](contracts.md#who-owns-what), which decides what it says and who sees it. The API carries it and adds no rule.
+  [one owner](contracts.md#who-owns-what), which decides what it says and who sees it.
+  The API carries it and adds no rule.
 - **One way in.** What happened reaches Nora only through `intake`. The graph has no
   write route: understanding is written by the loops.
 - **Absence and failure never look alike.** A read that cannot be made is

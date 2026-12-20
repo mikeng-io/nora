@@ -41,7 +41,7 @@ cannot is a fault in the route, never an exception to the rule.
 
 ## Shapes
 
-- **What crosses is the contract's own type.** The owning area translates into it. A stored
+- **What crosses is the contract's own type.** The owner translates into it. A stored
   row or one of Nora's domain values is never sent as it is, so either can change without
   the other.
 - A route is declared once, with its types, its callers and its stable name. Serving it and
