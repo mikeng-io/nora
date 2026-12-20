@@ -16,8 +16,11 @@ from nora.domain.ports import RecordStore
 
 log = logging.getLogger("nora.ingest.edit_target")
 
-#: The two endings this stage can decide by itself; `None` means «go on».
-EditTargetEnding = Literal["edit_orphaned", "edit_refused", "edit_stale"]
+#: The endings this stage can decide by itself; `None` means «go on».
+EditTargetEnding = Literal[
+    "edit_orphaned", "edit_refused", "edit_stale", "sender_unavailable", "audit_refused",
+]
+AuthorMatch = Literal["same", "different", "unavailable"]
 
 
 @dataclass(frozen=True)
@@ -46,14 +49,23 @@ async def run(
             sender_id=message.sender_id,
         )
     except Exception:
-        log.exception("edit target lookup failed; dropping the edit")
+        log.exception("edit target lookup failed")
         metrics.inc("nora_errors_total", stage="edit_target", platform=message.platform)
-        return EditTargetResult(message=message, original=None, ending="edit_orphaned")
+        return EditTargetResult(message=message, original=None, ending="audit_refused")
 
     if original is None or original.hidden:
         return EditTargetResult(message=message, original=None, ending="edit_orphaned")
 
-    if original.is_nora or not await _same_author(message, original, access):
+    if original.is_nora:
+        return EditTargetResult(message=message, original=original, ending="edit_refused")
+
+    match = await same_author(
+        platform=message.platform, sender_id=message.sender_id, original=original,
+        access=access, allow_missing_sender=True,
+    )
+    if match == "unavailable":
+        return EditTargetResult(message=message, original=original, ending="sender_unavailable")
+    if match != "same":
         return EditTargetResult(message=message, original=original, ending="edit_refused")
 
     if _is_stale(message, target, original):
@@ -81,23 +93,38 @@ def _is_stale(
     return not (target.sent_ts is not None and target.sent_ts == original.edited_ts)
 
 
-async def _same_author(
-    message: NormalizedMessage, original: EditedMessage, access: IdentityAccess,
-) -> bool:
-    """Require matching account or canonical person when an editor is supplied."""
-    if not message.sender_id or message.sender_id == original.sender_id:
-        return True
-    editor = await access.resolve_account(message.platform, message.sender_id)
-    if editor is None or original.person_id is None:
-        return False
-    # A publication hold makes either side's canonical answer unreliable —
-    # refuse rather than compare against a mid-merge id.
-    if await access.identity_held(editor.person_id) or await access.identity_held(
-        original.person_id
-    ):
-        return False
-    editor_person = await access.canonical_person(editor.person_id)
-    return (
-        editor_person is not None
-        and editor_person == await access.canonical_person(original.person_id)
-    )
+async def same_author(
+    *,
+    platform: str,
+    sender_id: str,
+    original: EditedMessage,
+    access: IdentityAccess,
+    allow_missing_sender: bool = False,
+    actor_person_id: str | None = None,
+    actor_resolved: bool = False,
+) -> AuthorMatch:
+    """Compare actor and target authorship, keeping unavailable identity apart from a mismatch."""
+    if not sender_id:
+        return "same" if allow_missing_sender else "different"
+    if sender_id == original.sender_id:
+        return "same"
+    try:
+        if not actor_resolved:
+            actor = await access.resolve_account(platform, sender_id)
+            actor_person_id = actor.person_id if actor is not None else None
+        if actor_person_id is None or original.person_id is None:
+            return "different"
+        # A publication hold makes either side's canonical answer unreliable —
+        # wait rather than refuse against a mid-merge id.
+        if await access.identity_held(actor_person_id) or await access.identity_held(
+            original.person_id
+        ):
+            return "unavailable"
+        actor_canonical = await access.canonical_person(actor_person_id)
+        original_canonical = await access.canonical_person(original.person_id)
+    except Exception:
+        log.exception("author identity check failed; treating as unavailable")
+        return "unavailable"
+    if actor_canonical is not None and actor_canonical == original_canonical:
+        return "same"
+    return "different"

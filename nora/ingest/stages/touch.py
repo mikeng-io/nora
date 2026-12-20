@@ -15,13 +15,14 @@ from typing import Any, Literal
 from nora.access import IdentityAccess
 from nora.domain.models import EditedMessage, NormalizedMessage, Touch
 from nora.domain.ports import RecordStore
+from nora.ingest.stages.edit_target import same_author
 
 log = logging.getLogger("nora.ingest.touch")
 
 TouchEnding = Literal[
     "reaction_recorded", "reaction_orphaned",
     "delete_recorded", "delete_orphaned", "delete_refused",
-    "audit_refused",
+    "sender_unavailable", "audit_refused",
 ]
 
 #: Platforms where only a message's author can delete it for everyone, so a
@@ -60,22 +61,32 @@ async def run(
             sender_id=touch.target_author or message.sender_id,
         )
     except Exception:
-        log.exception("%s target lookup failed; dropping it", touch.kind)
+        log.exception("%s target lookup failed", touch.kind)
         metrics.inc("nora_errors_total", stage="touch_target", platform=message.platform)
-        return TouchResult(ending=orphaned, message=message)
+        return TouchResult(ending="audit_refused", message=message)
     if target is None:
         return TouchResult(ending=orphaned, message=message)
 
-    person = (
-        await access.resolve_ref(message.platform, message.sender_id)
-        if message.sender_id else None
-    )
+    try:
+        person = (
+            await access.resolve_ref(message.platform, message.sender_id)
+            if message.sender_id else None
+        )
+    except Exception:
+        log.exception("%s actor lookup failed; treating as unavailable", touch.kind)
+        metrics.inc("nora_errors_total", stage="touch_identity", platform=message.platform)
+        return TouchResult(ending="sender_unavailable", message=message, target=target)
     person_id = person.person_id if person is not None else None
-    if (
-        touch.kind == "delete" and message.platform in _AUTHOR_ONLY_DELETES
-        and not await _same_author(message.sender_id, person_id, target, access)
-    ):
-        return TouchResult(ending="delete_refused", message=message, target=target)
+    if touch.kind == "delete" and message.platform in _AUTHOR_ONLY_DELETES:
+        match = await same_author(
+            platform=message.platform, sender_id=message.sender_id, original=target,
+            access=access, allow_missing_sender=False,
+            actor_person_id=person_id, actor_resolved=True,
+        )
+        if match == "unavailable":
+            return TouchResult(ending="sender_unavailable", message=message, target=target)
+        if match != "same":
+            return TouchResult(ending="delete_refused", message=message, target=target)
     try:
         if touch.kind == "reaction":
             row_id = await audit.append_reaction(
@@ -100,23 +111,4 @@ async def run(
     return TouchResult(
         ending="reaction_recorded" if touch.kind == "reaction" else "delete_recorded",
         message=message, target=target, row_id=row_id, person_id=person_id,
-    )
-
-
-async def _same_author(
-    sender_id: str, person_id: str | None, target: EditedMessage,
-    access: IdentityAccess,
-) -> bool:
-    """Accept a canonical match because Signal may use phone and ACI for one sender."""
-    if sender_id and sender_id == target.sender_id:
-        return True
-    if person_id is None or target.person_id is None:
-        return False
-    if await access.identity_held(person_id) or await access.identity_held(
-        target.person_id
-    ):
-        return False
-    left = await access.canonical_person(person_id)
-    return left is not None and left == await access.canonical_person(
-        target.person_id
     )

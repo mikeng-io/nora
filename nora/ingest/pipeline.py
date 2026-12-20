@@ -215,7 +215,8 @@ class IngestPipeline:
                 return IngestResult(message=None, decision=None,
                                     outcome=found.ending or "edit_orphaned")
             return await self._run_edit(
-                message=found.message, original=found.original, durable=durable, waited=waited,
+                message=found.message, original=found.original, tx_hook=tx_hook,
+                durable=durable, waited=waited,
             )
 
         # A REACTION or a DELETE:
@@ -360,7 +361,7 @@ class IngestPipeline:
 
     async def _run_edit(
         self, *, message: NormalizedMessage, original: EditedMessage,
-        durable: bool = False, waited: bool = False,
+        tx_hook: Any = None, durable: bool = False, waited: bool = False,
     ) -> IngestResult:
         """Answer newly addressed edits on the original handle without counting a new message."""
         m = self._metrics
@@ -396,13 +397,22 @@ class IngestPipeline:
                 return IngestResult(
                     message=None, decision=decision, outcome="sender_unavailable",
                 )
+        answered_as = dataclasses.replace(
+            message, timestamp=original.ts,
+            message_id=original.platform_message_id,
+        )
         with span("ingest.edit_record"):
             recorded = await edit_record_stage.run(
                 message=message, original=original, audit=self._audit, metrics=m,
+                tx_hook=tx_hook if durable else None,
+                answered_as=answered_as, decision=decision,
             )
         if recorded != "recorded":
-            _outcome(m, message, "edit_unchanged" if recorded == "recorded_unchanged" else recorded)
-            return IngestResult(message=None, decision=None)
+            ending: IngestOutcome = (
+                "edit_unchanged" if recorded == "recorded_unchanged" else recorded
+            )
+            _outcome(m, message, ending)
+            return IngestResult(message=None, decision=None, outcome=ending)
         if not durable:
             decision = await self._decide_edit(
                 message=message, original=original, person=person, m=m,
@@ -414,10 +424,6 @@ class IngestPipeline:
             else "edit_engaged" if decision.engage else "edit_recorded"
         )
         _outcome(m, message, outcome)
-        answered_as = dataclasses.replace(
-            message, timestamp=original.ts,
-            message_id=original.platform_message_id,
-        )
         return IngestResult(message=answered_as, decision=decision, outcome=outcome)
 
     async def _run_touch(self, *, message: NormalizedMessage, touch: Touch) -> IngestResult:
