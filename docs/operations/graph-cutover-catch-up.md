@@ -21,12 +21,14 @@ registered the ordinary way, and then receives the graph:
 1. Restore a dump of production into a new database and migrate it to head.
 2. Register every stored row with the release's registration code, media items and exchanges included.
    Only its search rebuild is left out.
-3. Import the graph from the finished copy, which is converted to head beforehand.
+3. Import the graph from the finished copy, which is converted to head and has its
+   [exposure corrected](#exposure-is-corrected-first) beforehand.
 4. Rebuild the revocation overlays, so that the next step can see what is withdrawn.
 5. Settle what production changed under the graph: withdrawals, then reminders, then gap arrivals.
 6. Rebuild search and replay readiness, then prove the result.
 
-The finished copy never changes: the one step that writes to it [rolls back](#how-a-withdrawal-is-traced).
+From the import on, the finished copy never changes: the one later step that writes to it
+[rolls back](#how-a-withdrawal-is-traced).
 The result is the database that the cutover installs.
 
 ## Why production is the side that is kept
@@ -75,6 +77,32 @@ A finished copy with a wake in flight, or with a partial wake nobody ruled on, i
 with input that no wake worked, counted per unit and month, unless the operator rules on that exact
 number. A unit's `done` record doesn't prove it: a run can pass over a stretch while every wake is held
 back.
+
+## Exposure is corrected first
+
+A pointer says what a row is about and [supplies no evidence](../design/cognition/graph.md), so it doesn't
+restrict the row's exposure. A build that counts it makes nearly every claim `internal`, whatever the claim
+cites, and the import would carry that into the result. The finished copy is corrected before the import:
+the imported rows and their history then still equal it, and the evidence is there to judge by, before any
+withdrawal is settled.
+
+The correction runs when no wake is in flight and the copy is at head, with the build that admits new rows
+by the right rule:
+
+- **Computed, never set.** Each row gets the strictest exposure among what it cites, rests on, draws on or
+  links to, and the row it replaces, with pointers left out. Evidence comes first, then what was made from
+  it, and a replaced row before its revision. No row is made `external` because others are.
+- **Kept when in doubt.** A row keeps its exposure when an input is missing, a tombstone or unexplained. An
+  `operator` row is never changed, and no row becomes stricter: one that should is listed.
+- **Every row that inherits.** Claims, intentions, topics, and the edges that take their row's exposure.
+  Supports, tallies and verdicts are `internal` by rule and stay so. Lineage doesn't change.
+- **History stays on.** A corrected row gets a new version at the real time, not the simulated one. A read
+  as of an earlier moment still finds the stricter value.
+
+It widens what Nora may say, word for word and also from a claim learned in a DM. So it first runs without
+writing and reports counts only: per table, by old and new value, with the rows that rest on a DM and the
+rows kept in doubt counted apart. The owner approves those counts before it writes, and a run that finds
+other counts writes nothing.
 
 ## References
 
@@ -233,7 +261,8 @@ listing of production's storage. It reads nothing that the import wrote about it
    the end, apart from the audit rows, which are counted. Registration itself changes
    only graph columns and adds the copies for other units.
 2. **Graph.** Every imported row and its history equal the finished copy's, or the row is named by one
-   rule above, with a count per rule.
+   rule above, with a count per rule. No row is less restricted than its evidence, pointers apart, and the
+   corrected rows match the counts the owner approved.
 3. **References.** No live registry entry lacks its row, every tombstone has its reason, and every
    column in the reference catalogue resolves.
 4. **Withdrawals.** Nothing hidden in production is readable or searchable, and no readable claim rests
