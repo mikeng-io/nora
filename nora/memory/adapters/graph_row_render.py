@@ -317,8 +317,12 @@ def with_edge_note(body: str, rows: Iterable[RetrievedRow]) -> str:
 
 
 def origin_marker(row: RetrievedRow, room: RoomFacts, dm_rooms: Set[str]) -> str:
-    private = row.origin_room in dm_rooms and not room.is_room(row.origin_room)
+    private = _other_dm((row.origin_room, *row.source_rooms), room, dm_rooms)
     return "From a private conversation" if private else ""
+
+
+def _other_dm(sources: Iterable[str | None], room: RoomFacts, dm_rooms: Set[str]) -> bool:
+    return any(source in dm_rooms and not room.is_room(source) for source in sources)
 
 
 def _line(
@@ -375,12 +379,15 @@ def _line(
             parts.append("No record closed this intention")
         else:
             value = render_graph_content(ref.content, now)
-            if value and not may_disclose(ref.exposure, room.location):
+            private_ref = _other_dm(ref.source_rooms, room, dm_rooms)
+            if value and (private_ref or not may_disclose(ref.exposure, room.location)):
                 for fragment in (*text_fragments(ref.content), value):
                     remember_internal(mask_coordinates(fragment))
             reference = f"{label} {handles[ref.graph_id]}"
             if value or ref.label == "intention":
                 reference += f" ({value or 'content unknown'})"
+                if value and private_ref:
+                    reference += " from a private conversation, do not share"
             parts.append(reference)
     if internal:
         for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):

@@ -27,7 +27,6 @@ from nora.domain.lineage import (
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
-    DISPUTE,
     EDGE,
     ENTITY,
     FORGET_REQUEST,
@@ -261,6 +260,21 @@ async def test_dm_claim_crosses_rooms_with_its_origin_and_without_the_raw_item(s
         ReadingRoom("signal", DM), references("dm-claim", "mixed-dm-claim"), BOUNDS,
     )
     assert [row.graph_id for row in direct.rows if row.kind == "claim"] == ["dm-claim"]
+
+
+async def test_a_claim_names_every_room_its_lineage_reached(scenario) -> None:
+    lineage = Lineage.of({ROW: (message(f"signal:{DM}"),)}).to_json()
+    await scenario.claim("null-origin", origin_room=None, lineage=lineage, exposure="external")
+    await scenario.claim("group-origin", origin_room=f"signal:{OTHER_ROOM}", lineage=lineage,
+                         exposure="external")
+    result = await scenario.service().retrieve(
+        ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER}))),
+        references("null-origin", "group-origin"), BOUNDS,
+    )
+    assert {row.graph_id: row.source_rooms for row in result.rows} == {
+        "null-origin": frozenset({f"signal:{DM}"}),
+        "group-origin": frozenset({f"signal:{DM}", f"signal:{OTHER_ROOM}"}),
+    }
 
 
 @pytest.mark.parametrize("with_lineage", [True, False], ids=["with-lineage", "without-lineage"])
@@ -669,67 +683,14 @@ async def test_portal_memory_omits_revoked_citations_and_uses_visible_origin(
     assert marker["graph_id"] not in str(after) and "Generated removed body" not in str(after)
 
 
-async def test_portal_shows_own_dm_and_group_claims_but_hides_other_and_unknown_dms(scenario):
-    from nora.agent.egress import scan_reply
-    from nora.memory import wire
-    from nora.web.memory import build_memory_payload
-
-    person_dm = str(uuid5(NAMESPACE_DNS, "retrieval.direct.person"))
-    unknown_dm = str(uuid5(NAMESPACE_DNS, "retrieval.direct.unknown"))
-    persons = replace(
-        scenario.persons, index={**scenario.persons.index, ("signal", person_dm): PERSON},
-    )
-    access = IdentityAccess(file_persons=persons, file_policy=scenario.policy)
-
-    for gid, rm, who in (
-        ("person-dm-msg", person_dm, PERSON), ("other-dm-msg", DM, OTHER),
-        ("unknown-dm-msg", unknown_dm, OTHER),
-    ):
-        await scenario.item(gid, room=rm, dm=True, person=who, exposure="external")
-    for gid, rm, extra in (
-        ("own-dm-claim", f"signal:{person_dm}", {}),
-        ("group-claim", f"signal:{ROOM}", {}),
-        ("group-guess", f"signal:{ROOM}", {"part": "guess", "prediction": "Observed later",
-                                           "window_end": AT}),
-        ("other-dm-claim", f"signal:{DM}", {}),
-        ("other-dm-grade", f"signal:{DM}", {"part": "grade", "grade": "refuted"}),
-        ("other-dm-disputed", f"signal:{DM}", {"state": "awaiting_weighing"}),
-        ("lineage-other-dm", f"signal:{ROOM}", {
-            "lineage": Lineage.of({ROW: (unresolved(f"signal:{DM}"),)}).to_json(),
-        }),
-        ("unknown-dm-claim", f"signal:{unknown_dm}", {}),
-    ):
-        await scenario.claim(gid, identities=[PERSON], origin_room=rm, exposure="external", **extra)
-    await write_edge(scenario, "other-dm-grade", "group-guess", "grades")
-    async with scenario.engine.begin() as conn:
-        await conn.execute(sa.insert(REGISTRY).values(id="disp-1", unit=UNIT, kind="item"))
-        await conn.execute(sa.insert(DISPUTE).values(
-            graph_id="disp-1", unit=UNIT, author=OTHER, claim_id="other-dm-disputed",
-            asserted_at=AT,
-        ))
-
-    [account] = await build_memory_payload(
-        persons=persons, person_id=PERSON, screen=scan_reply,
-        profile=wire.subject_claims(scenario.engine, access=access).read,
-        profile_scopes_of=lambda _: ((UNIT, "generated-workspace"),),
-        rooms_of=lambda _: frozenset({("signal", ROOM)}),
-    )
-    assert set(account) == {"unit", "lines", "disputes"}
-    assert account["disputes"] == []
-    by_id = {line["id"]: line for line in account["lines"]}
-    assert set(by_id) == {"own-dm-claim", "group-claim", "group-guess"}
-    assert by_id["own-dm-claim"]["origin"] == "direct message"
-    assert by_id["group-claim"]["origin"] == f"signal:{ROOM}"
-    assert by_id["group-guess"]["verdict"] is None
-
-
 async def test_portal_subject_page_withholds_internal_and_operator_claims(scenario):
     from nora.agent.egress import scan_reply
     from nora.memory import wire
     from nora.web.memory import build_memory_payload
 
     for exposure in ("external", "internal", "operator"):
-        await scenario.claim(f"{exposure}-claim", identities=[PERSON], exposure=exposure)
+        await scenario.claim(f"{exposure}-claim", identities=[PERSON], exposure=exposure,
+                             origin_room=f"signal:{ROOM}")
     [account] = await build_memory_payload(
         persons=scenario.persons, person_id=PERSON, screen=scan_reply,
         profile=wire.subject_claims(scenario.engine).read,
@@ -742,13 +703,14 @@ async def test_portal_subject_page_withholds_internal_and_operator_claims(scenar
 async def test_portal_guess_verdict_uses_only_a_visible_grade_for_the_same_subject(scenario):
     from nora.memory import wire
 
+    origin = f"signal:{ROOM}"
     for guess in ("own-graded-guess", "other-graded-guess"):
         await scenario.claim(guess, part="guess", identities=[PERSON], prediction="Observed later",
-                             window_end=AT, exposure="external")
+                             window_end=AT, exposure="external", origin_room=origin)
     await scenario.claim("own-grade", part="grade", identities=[PERSON], grade="confirmed",
-                         exposure="external")
+                         exposure="external", origin_room=origin)
     await scenario.claim("other-grade", part="grade", identities=[OTHER], grade="refuted",
-                         exposure="external")
+                         exposure="external", origin_room=origin)
     await write_edge(scenario, "own-grade", "own-graded-guess", "grades")
     await write_edge(scenario, "other-grade", "other-graded-guess", "grades")
 

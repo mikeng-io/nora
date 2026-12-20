@@ -1,7 +1,7 @@
 """Read the claims a person can inspect and correct on the portal."""
 
 from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
 import sqlalchemy as sa
@@ -15,6 +15,7 @@ from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_content
+from nora.memory.domain.retrieval import RetrievalUnavailableError
 
 
 class SqlSubjectClaims:
@@ -29,10 +30,13 @@ class SqlSubjectClaims:
             return None
         if origin not in cache:
             platform, conversation = split_room(origin)
-            cache[origin] = (
-                await self._access.direct_holder(platform, conversation)
-                if platform is not None else None
-            )
+            try:
+                cache[origin] = (
+                    await self._access.direct_holder(platform, conversation)
+                    if platform is not None else None
+                )
+            except Exception as exc:
+                raise RetrievalUnavailableError("access_view_unavailable") from exc
         return cache[origin]
 
     async def read(
@@ -45,7 +49,7 @@ class SqlSubjectClaims:
                 CLAIM.c.id, CLAIM.c.part, CLAIM.c.content, CLAIM.c.reasoning,
                 CLAIM.c.origin_room, CLAIM.c.lineage, CLAIM.c.state, CLAIM.c.asserted_at,
                 CLAIM.c.prediction, CLAIM.c.window_end, CLAIM.c.grade,
-                _dm_rooms().label("dm_rooms"),
+                _is_dm_origin(unit).label("room_kinds"),
             ).where(
                 CLAIM.c.unit == unit, sa.any_(CLAIM.c.identities) == viewer,
                 CLAIM.c.exposure == "external",
@@ -53,22 +57,23 @@ class SqlSubjectClaims:
             ).order_by(CLAIM.c.asserted_at, CLAIM.c.id))).mappings().all()
             if not claims:
                 return ()
-            dm_rooms = frozenset(claims[0]["dm_rooms"] or ())
+            kinds = _room_kinds(claims[0]["room_kinds"])
             holders: dict[str, str | None] = {}
             visible: list[tuple[sa.RowMapping, bool]] = []
             for claim in claims:
-                origin = claim["origin_room"]
-                excluded = False
-                origin_is_dm = False
+                origin, origin_is_dm = claim["origin_room"], False
                 for ref in _claim_rooms(origin, claim["lineage"]):
-                    holder = await self._dm_holder(ref, holders)
-                    is_dm = ref in dm_rooms or holder is not None
+                    room, kind = kinds.get(ref, (ref, None))
+                    holder = await self._dm_holder(room, holders)
+                    if kind is None and holder is None and split_room(room) in viewer_rooms:
+                        kind = "group"
+                    # A room nothing shows to be shared may be another person's direct room.
+                    is_dm = kind != "group" or holder is not None
+                    if is_dm and holder != viewer:
+                        break
                     if ref == origin:
                         origin_is_dm = is_dm
-                    if is_dm and holder != viewer:
-                        excluded = True
-                        break
-                if not excluded:
+                else:
                     visible.append((claim, origin_is_dm))
             if not visible:
                 return ()
@@ -89,7 +94,7 @@ class SqlSubjectClaims:
             ).group_by(DISPUTE.c.claim_id))).tuples().all())
             grades = await _guess_grades(conn, unit, kept)
             return tuple({
-                **{k: v for k, v in claim.items() if k not in ("dm_rooms", "lineage")},
+                **{k: v for k, v in claim.items() if k not in ("room_kinds", "lineage")},
                 "dm_origin": origin_is_dm,
                 "evidence": by_claim.get(claim["id"], []),
                 "content": _content_text(claim["content"]),
@@ -117,13 +122,27 @@ def _content_text(value: object) -> str:
     return text if isinstance(text, str) else render_graph_content(value)
 
 
-def _dm_rooms() -> sa.ColumnElement[Any]:
+def _is_dm_origin(unit: str) -> sa.ColumnElement[Any]:
+    """What tells a direct origin from a shared one: the kind of each of the unit's rooms."""
+    # It names no claim, so the unit's messages are read once, not once per claim.
     msg = MESSAGES.c
-    return sa.select(
-        sa.func.array_agg(sa.distinct(msg.platform + ":" + msg.conversation_id)),
-    ).where(
-        msg.unit == CLAIM.c.unit, msg.conversation_type == "dm", visible_message_parent(),
-    ).scalar_subquery()
+    return sa.select(sa.func.array_agg(sa.distinct(
+        msg.conversation_type + ":" + msg.platform + ":" + msg.conversation_id,
+    ))).where(msg.unit == unit, visible_message_parent()).scalar_subquery()
+
+
+def _room_kinds(rooms: Iterable[str | None] | None) -> dict[str, tuple[str, str]]:
+    """Each room's key and kind, by its key and by its bare conversation id."""
+    kinds: dict[str, tuple[str, str]] = {}
+    for entry in rooms or ():
+        if entry is None:
+            continue
+        kind, _, room = entry.partition(":")
+        for ref in (room, split_room(room)[1]):
+            held = kinds.get(ref)
+            # One id that names two rooms, or a room seen both ways, is never taken as shared.
+            kinds[ref] = (room, kind if held in (None, (room, kind)) else "dm")
+    return kinds
 
 
 def _origin(ref: str | None, is_dm: bool, rooms: Collection[tuple[str, str]]) -> str | None:

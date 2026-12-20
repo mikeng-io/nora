@@ -18,6 +18,7 @@ from nora.domain.documents import DOCUMENT_QUERY_MAX, DocumentStore, RoomKey, is
 from nora.domain.ports import BlobStore, RecordStore
 from nora.domain.rollup import NoRollupBuildError
 from nora.infra.sql.mobility import SqlMobilityStore
+from nora.memory import RetrievalUnavailableError
 from nora.persons import Persons
 from nora.web.artifacts import register_artifact_routes
 from nora.web.data_context import data_context as _ctx
@@ -161,6 +162,16 @@ def _corridor_payload(corridor: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def _memory_response(payload: Awaitable[list[dict[str, Any]]]) -> web.Response:
+    try:
+        return web.json_response(await payload)
+    except RetrievalUnavailableError as exc:
+        log.warning("memory page unavailable: %s", exc)
+        return web.json_response(
+            {"status": "unavailable", "note": "memory is not available"}, status=503,
+        )
+
+
 def register_web_routes(
     app: web.Application, *, store: RecordStore,
     persons: Persons, started_at: float,
@@ -205,13 +216,12 @@ def register_web_routes(
 
     async def memory(request: web.Request) -> web.Response:
         a = _ctx(request)
-        body = await build_memory_payload(
+        return await _memory_response(build_memory_payload(
             persons=a["web_persons"], person_id=request.query.get("personId"),
             workspaces_of=a["web_workspaces_of"],
             profile=a["web_profile"], profile_scopes_of=a["web_profile_scopes_of"],
             rooms_of=a["web_rooms_of"], screen=a["web_profile_screen"],
-        )
-        return web.json_response(body)
+        ))
 
     async def persons_roster(request: web.Request) -> web.Response:
         body = build_persons_roster_payload(persons=_ctx(request)["web_persons"])

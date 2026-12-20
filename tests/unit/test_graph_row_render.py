@@ -20,6 +20,7 @@ from nora.memory.domain.retrieval import (
     EvidenceHandle,
     RetrievedEdge,
     RetrievedIdentity,
+    RetrievedReference,
     RetrievedRow,
     RetrievedSupport,
 )
@@ -142,11 +143,13 @@ def test_dm_origin_renders_only_outside_that_dm() -> None:
     )
 
 
-def test_external_dm_row_keeps_do_not_share_mark_only_outside_its_dm() -> None:
-    claim = replace(
-        CLAIM, exposure="external", origin_room="signal:dm-alias",
-        content="Generated private preference",
-    )
+@pytest.mark.parametrize("scope", [
+    {"origin_room": "signal:dm-alias"},
+    {"origin_room": None, "source_rooms": frozenset({"signal:dm-alias"})},
+    {"origin_room": "room", "source_rooms": frozenset({"signal:dm-alias"})},
+], ids=["origin", "lineage-only", "group-origin"])
+def test_external_dm_row_keeps_do_not_share_mark_only_outside_its_dm(scope) -> None:
+    claim = replace(CLAIM, exposure="external", content="Generated private preference", **scope)
     with act_event("generated-other-room", ActAuthority(GROUP.unit)):
         other_room = render_graph_row(claim, **RENDER)
         assert "From a private conversation." in other_room
@@ -157,6 +160,22 @@ def test_external_dm_row_keeps_do_not_share_mark_only_outside_its_dm() -> None:
         assert "From a private conversation" not in same_dm
         assert "Do not share" not in same_dm
         assert claim.content not in internal_corpus()
+
+
+def test_a_reference_from_another_dm_is_marked_and_kept_internal() -> None:
+    reference = RetrievedReference(
+        "rests on", "dm-claim", {"text": "Generated private reason"}, exposure="external",
+        source_rooms=frozenset({"signal:dm-alias"}),
+    )
+    row = replace(CLAIM, exposure="external", references=(reference,))
+    with act_event("generated-other-room", ActAuthority(GROUP.unit)):
+        line = render_graph_row(row, **RENDER)
+        assert "(Generated private reason) from a private conversation, do not share" in line
+        assert "Generated private reason" in internal_corpus()
+    with act_event("generated-same-dm", ActAuthority(DM.unit)):
+        line = render_graph_row(row, now=NOW, reading_room=DM, dm_rooms=DM_ROOMS)
+        assert "(Generated private reason)." in line
+        assert "Generated private reason" not in internal_corpus()
 
 
 def test_deleted_evidence_renders_as_a_deleted_source() -> None:
