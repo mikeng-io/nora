@@ -252,10 +252,10 @@ class SqlBridgeStore:
             return _work({**row, "generation": new_generation})
 
     async def repark_work(self, work_id: int, *, generation: int,
-                          seconds: float | None) -> None:
-        """Advance the generation when requeuing so stale attempts cannot finish.
-        `seconds=None` is a wait on something else: the claim's attempt is handed back, and the
-        delay is half the row's age within 1 to 60 seconds, so it grows and survives a restart."""
+                          seconds: float | None, waiting_for: str | None = None) -> None:
+        """Advance the generation when requeuing so stale attempts cannot finish. `seconds=None`
+        hands the claim's attempt back and waits half the row's age, 1 to 60 seconds; the row keeps
+        `waiting_for` for its next claim."""
         async with self._engine.begin() as conn:
             await conn.execute(sa.text(
                 "UPDATE bridge_work SET state='pending',"
@@ -264,11 +264,14 @@ class SqlBridgeStore:
                 " due_at = now() + make_interval(secs => coalesce(CAST(:s AS float8),"
                 "  least(60, greatest(1, extract(epoch FROM now() - created_at) / 2)))),"
                 " lease_owner=NULL, leased_until=NULL,"
+                " result = CASE WHEN CAST(:waiting_for AS text) IS NULL THEN result"
+                "  ELSE coalesce(result, '{}'::jsonb)"
+                "   || jsonb_build_object('waiting_for', CAST(:waiting_for AS text)) END,"
                 " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
                 " WHERE id = :id AND generation = :g"
                 " AND state = 'running'"),
                 {"s": seconds, "id": work_id, "g": generation,
-                 "waiting": int(seconds is None),
+                 "waiting": int(seconds is None), "waiting_for": waiting_for,
                  "observed_at": sql_clock(conn, None)})
 
     async def finish_work(self, conn: AsyncConnection, work_id: int, *,

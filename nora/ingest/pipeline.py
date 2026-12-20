@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 from nora.access import IdentityAccess
-from nora.domain.managed import Verdict
+from nora.domain.managed import AUTHORITY_BLOCKED, CheckResult, Verdict
 from nora.domain.models import EditedMessage, NormalizedMessage, PersonRef, Touch
 from nora.domain.ports import (
     BlobStore,
@@ -69,6 +69,11 @@ IngestOutcome = Literal[
 ]
 
 _OUTCOMES: frozenset[str] = frozenset(get_args(IngestOutcome))
+
+
+def _must_wait(verdict: CheckResult) -> bool:
+    """Wait only for an answer that will come; a blocked person is refused, so no room waits."""
+    return verdict.verdict is Verdict.UNAVAILABLE and verdict.detail != AUTHORITY_BLOCKED
 
 
 def _outcome(metrics: Any, message: NormalizedMessage, value: IngestOutcome) -> None:
@@ -143,10 +148,10 @@ class IngestPipeline:
         self._language = language
 
     async def run(self, *, message: NormalizedMessage, tx_hook: Any = None,
-                  durable: bool = False, again: bool = False) -> IngestResult:
+                  durable: bool = False, waited: bool = False) -> IngestResult:
         """Accept normalized input so downstream stages never reparse the transport envelope.
-        `again` marks durable work that was put back before: it is not counted twice, and asks for
-        access before it fetches and transcribes media, so an outage does not repeat that work."""
+        `waited` marks a message that already waited for access: it is not counted twice, and asks
+        for access before it fetches and transcribes media, so an outage does not repeat it."""
         # Count attachments before custody so failures remain visible. Set sampling attributes at
         # span start because later changes cannot affect selection. Keep identifiers, names, bodies
         # and coordinates out of external traces.
@@ -159,7 +164,7 @@ class IngestPipeline:
                "nora.attachments": len(message.media)},
         ):
             return await self._run(message=message, tx_hook=tx_hook,
-                                   durable=durable, again=again)
+                                   durable=durable, waited=waited)
 
     async def _access_is_out(
         self, message: NormalizedMessage, person: PersonRef | None,
@@ -168,16 +173,16 @@ class IngestPipeline:
             platform=message.platform, conversation_id=message.conversation_id,
             person_id=person.person_id if person else None,
         )
-        return verdict.verdict is Verdict.UNAVAILABLE
+        return _must_wait(verdict)
 
     async def _run(self, *, message: NormalizedMessage, tx_hook: Any = None,
-                   durable: bool = False, again: bool = False) -> IngestResult:
+                   durable: bool = False, waited: bool = False) -> IngestResult:
         """Keep every early return inside the root span for outcome reporting."""
         m = self._metrics
         # Messages and edits. A reaction or a delete is not a message: it is
         # counted on `nora_ingest_outcomes_total` (`reaction_*`, `delete_*`),
         # never here.
-        if message.touch is None and not again:
+        if message.touch is None and not waited:
             m.inc("nora_messages_total", platform=message.platform)
 
         # The ROOM gate, before anything is written: a conversation the
@@ -210,7 +215,7 @@ class IngestPipeline:
                 return IngestResult(message=None, decision=None,
                                     outcome=found.ending or "edit_orphaned")
             return await self._run_edit(
-                message=found.message, original=found.original, durable=durable, again=again,
+                message=found.message, original=found.original, durable=durable, waited=waited,
             )
 
         # A REACTION or a DELETE:
@@ -226,7 +231,8 @@ class IngestPipeline:
             )
         # Expose only a resolution flag to avoid placing person identifiers in traces.
         annotate(**{"nora.person_known": person is not None})
-        if again and await self._access_is_out(message, person):
+        if waited and await self._access_is_out(message, person):
+            _outcome(m, message, "sender_unavailable")
             return IngestResult(message=None, decision=None, outcome="sender_unavailable")
         # Take custody before audit so the inserted message already carries durable attachment
         # handles.
@@ -305,7 +311,7 @@ class IngestPipeline:
             else None
         )
         if verdict is not None and not verdict.allowed:
-            unavailable = verdict.verdict is Verdict.UNAVAILABLE
+            unavailable = _must_wait(verdict)
             m.inc("nora_denied_senders_total", platform=message.platform)
             log.warning(
                 "tagged by a sender who is not allowed in this conversation "
@@ -346,7 +352,7 @@ class IngestPipeline:
                     engage=False,
                     reason=(
                         "sender_unavailable"
-                        if verdict.verdict is Verdict.UNAVAILABLE
+                        if _must_wait(verdict)
                         else "sender_not_allowed"
                     ),
                 )
@@ -354,7 +360,7 @@ class IngestPipeline:
 
     async def _run_edit(
         self, *, message: NormalizedMessage, original: EditedMessage,
-        durable: bool = False, again: bool = False,
+        durable: bool = False, waited: bool = False,
     ) -> IngestResult:
         """Answer newly addressed edits on the original handle without counting a new message."""
         m = self._metrics
@@ -363,7 +369,8 @@ class IngestPipeline:
                 message=message, access=self._access, metrics=m
             )
         annotate(**{"nora.person_known": person is not None})
-        if again and await self._access_is_out(message, person):
+        if waited and await self._access_is_out(message, person):
+            _outcome(m, message, "sender_unavailable")
             return IngestResult(message=None, decision=None, outcome="sender_unavailable")
 
         async def _custody(msg: NormalizedMessage) -> NormalizedMessage:

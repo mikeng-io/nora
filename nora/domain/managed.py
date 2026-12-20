@@ -111,6 +111,10 @@ class Verdict(Enum):
     UNAVAILABLE = "unavailable"
 
 
+#: The `detail` of a person blocked until a change to their access is confirmed.
+AUTHORITY_BLOCKED = "authority-blocked"
+
+
 @dataclass(frozen=True)
 class CheckResult:
     """One `check` answer: the verdict plus a machine-readable detail. A

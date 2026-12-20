@@ -64,6 +64,10 @@ SILENT_OUTCOMES = frozenset({
 FAILURE_OUTCOMES = frozenset({"audit_refused", "extraction_refused"})
 
 
+def _waited_for_access(work: BridgeWork) -> bool:
+    return (work.result or {}).get("waiting_for") == "sender_unavailable"
+
+
 class _LeaseLostError(Exception):
     """The work's lease stopped renewing (fenced row) or a held lock's
     connection died — the attempt halts before any further effect."""
@@ -573,13 +577,13 @@ class WorkRunner:
             return False
 
     async def _repark(self, work: Any, *, seconds: float | None,
-                      reason: str = "retry") -> None:
+                      reason: str = "retry", waiting_for: str | None = None) -> None:
         """Advance the generation when requeuing so stale attempts cannot finish."""
         await self._store.repark_work(
-            work.id, generation=work.generation, seconds=seconds)
+            work.id, generation=work.generation, seconds=seconds, waiting_for=waiting_for)
         attempt = self._attempts.get(work.id)
         bt.lifecycle(self._metrics, "deferred", platform=work.platform,
-                     event_id=work.event_id or "", reason=reason,
+                     event_id=work.event_id or "", reason=waiting_for or reason,
                      attempt_id=bt.attempt_identity(work.id, work.generation),
                      trace=attempt[1] if attempt else None)
 
@@ -727,9 +731,9 @@ class WorkRunner:
                         sent_ts=arrived.timestamp or None,
                         sender_id=arrived.sender_id or None)
                 result = await self._ingest.run(
-                    message=message, tx_hook=hook, durable=True, again=work.generation > 1)
+                    message=message, tx_hook=hook, durable=True, waited=_waited_for_access(work))
                 if result.outcome == "sender_unavailable":
-                    await self._repark(work, seconds=None, reason="sender_unavailable")
+                    await self._repark(work, seconds=None, waiting_for=result.outcome)
                     return
                 if result.outcome in FAILURE_OUTCOMES:
                     state = ("retryable_failure" if work.attempts < 5 else "failed_retained")

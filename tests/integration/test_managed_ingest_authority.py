@@ -17,6 +17,7 @@ from nora.app.bridge_queue import (
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
+    AuthorityBlock,
     ManagedAccount,
     ManagedPerson,
     OutcomeStatus,
@@ -296,18 +297,31 @@ async def test_waiting_out_an_outage_fetches_an_attachment_only_once(engine):
 
     backend.down = True
     for attempt in range(4):
-        held = await pipeline.run(message=photo, durable=True, again=attempt > 0)
+        held = await pipeline.run(message=photo, durable=True, waited=attempt > 0)
         assert held.outcome == "sender_unavailable"
     assert len(source.fetched) == 1
 
     backend.down = False
-    assert (await pipeline.run(message=photo, durable=True, again=True)).decision.engage
+    assert (await pipeline.run(message=photo, durable=True, waited=True)).decision.engage
     assert len(source.fetched) == 2
     assert pipeline._metrics.get("nora_messages_total") == 1
 
 
-async def test_a_busy_conversation_lock_spends_no_attempt(engine, redis_client):
+async def test_a_person_blocked_until_a_change_is_confirmed_is_recorded_not_waited_for(engine):
     pipeline, _backend = await _pipeline(engine)
+    assert (await SqlBindingStore(engine).block_authority(AuthorityBlock(
+        person_id=PERSON, scope=ROOM, reason="sync-departure-unconfirmed",
+        operation_id="generated-operation",
+    ))).status is OutcomeStatus.COMPLETE
+
+    result = await pipeline.run(message=MESSAGE, durable=True)
+    assert result.outcome == "recorded"
+    assert result.decision.reason == "sender_not_allowed"
+    assert await _message_count(engine) == 1
+
+
+async def test_a_busy_conversation_lock_spends_no_attempt(engine, redis_client):
+    pipeline, backend = await _pipeline(engine)
     store = SqlBridgeStore(engine)
     reader = StreamReader(
         platform="signal", account_key="+00000000001", redis=redis_client, store=store,
@@ -335,6 +349,14 @@ async def test_a_busy_conversation_lock_spends_no_attempt(engine, redis_client):
     async with engine.connect() as conn:
         row = (await conn.execute(sa.select(BRIDGE_WORK))).mappings().one()
     assert (row["state"], row["attempts"], row["generation"]) == ("pending", 0, 12)
+
+    # It never waited for access and needs none, so an outage does not hold it now.
+    backend.down = True
+    work = await store.claim_next(owner="w-test", kinds=frozenset({"ingest"}))
+    assert work is not None
+    await runner._execute(work)
+    assert await _message_count(engine) == 1
+    assert pipeline._metrics.get("nora_messages_total") == 1
 
 
 async def test_durable_edit_authority_outage_leaves_edit_unrecorded_until_recovery(engine):
