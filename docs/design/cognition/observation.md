@@ -24,6 +24,7 @@ a change. No model decides what is recorded.
 | platform events: messages and their edits, reactions, deletions; social items | the platform pushes | items |
 | digital activity: settled play, listening and voice session boundaries and discrete milestones ([digital activity](../presence/digital-activity.md)) | push or pull activity sources through operational intake and episode emission | items, folded into sessions and a live head |
 | platform state: polls and votes, pins, membership, room changes, shared artifacts | the platform pushes or a collector reads | items, folded into current heads |
+| what a person does in the [portal](../web/README.md) or another client: a message, a pick, a stop, a dispute | [Nora's API](../api/contracts.md#telling-nora-something), as the signed-in person | items; the picks of one offer folded into a current head |
 | sources that cannot push | a collector polls | items |
 | presence events: a stay or a trip began or ended | episode emission over the collector's fixes ([presence](../presence/README.md#episodes-what-the-graph-records)) | items |
 | outside sources a maintain intention watches | the watch poller polls while the intention holds | items citing the watch |
@@ -203,7 +204,8 @@ it from structure, which holds in every language:
 - a non-passive item that bears on an open intention; passive feeds and digital
   activity events bound to an open intention promote only to ordinary per
   [wake policy](wake-policy.md). How code decides that an item bears on one
-  without reading its meaning is an open design point.
+  without reading its meaning is an open design point, except for a
+  [pick](../web/cards.md#offers), which names the intention it answers.
 
 Structure is primary. The one exception kept is a word cue, the first-person
 pattern: in the languages it covers it may also mark a stimulus urgent. A

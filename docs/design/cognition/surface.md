@@ -61,7 +61,8 @@ under its own fixed name is outside the rule ([ADR 0042](../../adr/0042-every-to
 A transcript read can name another room in the same group. Place reads
 resolve either a name or coordinates. Music controls play, read, update and cancel.
 
-`message_send` delivers text, media or a reaction. With no destination it
+`message_send` delivers text, media or a reaction; text may carry a
+[card](../web/cards.md). With no destination it
 uses the calling room and ends the turn once the send settles, unless further
 work was declared. Recovered prose uses that same calling-room route. Naming
 another room invokes the relay permit and disclosure guard. The relay is

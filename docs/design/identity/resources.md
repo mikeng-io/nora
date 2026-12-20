@@ -4,7 +4,7 @@ subject: the resource registry, the topology of workspace, unit, space and room 
 owns:
   - topology
   - resource: "anything Nora can be admitted to or an operator can manage: a workspace, a unit, a space or a room"
-  - resource registry: "the one record of every resource's address, kind, parent and settings, the same in both backends"
+  - resource registry: "the one record of every resource's address, kind, parent and settings"
   - resource address: "a resource's kind and its stable key: an operator-declared key for a workspace or unit, a platform-scoped key for a space or group room, the identity for a direct room"
   - space: "one platform container of channels placed in one unit, such as a Discord server; a scope for grants, never a read boundary"
   - unit: "the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates"
@@ -25,8 +25,8 @@ its parent and its settings. [Access](access.md) says who may do what on a
 resource; the registry says what exists and where it sits.
 
 A grant is only as precise as the thing it names. A container that exists only as
-an expansion rule in a file cannot carry a grant, cannot be exported to another
-store, and cannot be checked by a second evaluator. So every level a grant can
+an expansion rule in a file cannot carry a grant, cannot be published
+to the grant store, and cannot be checked by its evaluator. So every level a grant can
 name is a registered resource.
 
 ## Topology
@@ -117,16 +117,15 @@ room carries none of its own and takes its tools from the primary unit.
 A space's settings are the defaults of its discovered rooms; a declared room's
 settings are its own.
 
-## One registry in both backends
+## One registry
 
-The registry is Nora's, and the operator's configuration declares it under either
-backend. The managed backend receives the registry's containment, so its
-inheritance follows the same tree; a grant store never creates a resource or
-a parent of its own.
+The registry is Nora's, and the operator's configuration declares it. The grant
+store receives the registry's containment, so its inheritance follows the same
+tree; it never creates a resource or a parent of its own.
 
 - A statement naming an address the registry has never held is refused, not stored.
 - A parent changes only in the registry: an operator edit for a declared resource,
-  the platform's report for a discovered one. Until the managed store reads back
+  the platform's report for a discovered one. Until the grant store reads back
   the new containment, the resource is unavailable, never denied and never answered
   from the old parent.
 
