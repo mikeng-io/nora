@@ -53,7 +53,11 @@ the engagement loop, and reflection reaches them by committing an intention.
   When the computer is busy the pass is told so and nothing is left queued.
 - The graph tools are loaded from the start; the rest are listed in the
   catalogue and loaded when she wants them.
-- A direct room's reflection holds the graph tools alone.
+- A direct room's reflection holds the same looks, within what that room may
+  read: its own documents and the unit's, the public web, and nothing its
+  subject would notice. An outside query from it carries only the minimum public
+  question ([boundaries](boundaries.md#egress)). It holds no workspace, because
+  the unit's computer is shared.
 
 **Names.** Every tool Nora defines is named `<domain>_<verb>` from one
 canonical table, with no exemptions and no aliases; a tool a framework vends
