@@ -44,6 +44,15 @@ and what she may say about a place or a person is set by
 - An unreadable source is unavailable, never "not there". A person not sharing is a
   known state, not an error and not nothing.
 
+### The map read
+
+The portal's [map](../web/map.md) is the one exception to names-only and episodes-only.
+It is a separate read, made by code for one signed-in viewer rather than a room, and no
+pass or tool can call it. For each person [that viewer may see](../web/map.md#who-sees-whom)
+it returns the newest position the fold [admits](../presence/README.md#episodes-what-the-graph-records)
+and the line of one chosen trip. The fixes stay with the collector; nothing this read
+returns is stored, enters a model's context or goes into an outside query.
+
 ## Place resolution
 
 A household place is a named landmark, not a person's position. A name resolves

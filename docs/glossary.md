@@ -156,12 +156,14 @@
 | link handle | the short code that stands in a message for a file link and holds nothing of the file |  | [design/computer/external-files.md](design/computer/external-files.md) |
 | link owner | the network reader that alone recognises, and is redirected to for, one family of page shapes |  | [design/social/README.md](design/social/README.md) |
 | linkedin reader | the read-only reader for a person's profile, experience and recent posts and for a company page, plus a people search |  | [design/social/linkedin.md](design/social/linkedin.md) |
+| live movement | a moving person drawn from received positions, always between two that arrived and never past the last |  | [design/web/map.md](design/web/map.md) |
 | live policy change |  |  | [design/identity/access.md](design/identity/access.md) |
 | live structured data |  |  | [design/location/README.md](design/location/README.md) |
 | location reads |  |  | [design/location/README.md](design/location/README.md) |
 | loop suite | the cases that measure one production loop's own decisions: the reflection suite or the engagement suite |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | management operation |  |  | [design/identity/access.md](design/identity/access.md) |
 | many accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
+| map time | the one moment the whole map shows: now, a minute of a past day, or a day ahead |  | [design/web/map.md](design/web/map.md) |
 | mechanics check | a deterministic check of a loop's plumbing that replays a recorded run's model outputs and calls no live model |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | media for her, not an inventory | shared media is not retold to the person who shared it |  | [design/media/presentation.md](design/media/presentation.md) |
 | media handle | the short prefix of an item's hash that a transcript cites it by |  | [design/media/custody.md](design/media/custody.md) |
@@ -302,6 +304,8 @@
 | trace projection | the bounded view of one trial's spans and canonical effects used by checks and the judge |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | trace roots own their stages | one root span per entry point, its stages and actions its children; spawned work attaches its intended context explicitly |  | [design/obs/README.md](design/obs/README.md) |
 | track source |  |  | [design/voice/music.md](design/voice/music.md) |
+| train ride on the map | a ride worked out from stations, drawn along the rail line and never past the next station |  | [design/web/map.md](design/web/map.md) |
+| travel mode |  |  | [design/presence/README.md](design/presence/README.md) |
 | trial | one execution of one case under one run plan |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | trial roll-up | the ordered reduction of one trial's check and judge outcomes to ERROR, FAIL, UNKNOWN or PASS |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | turn | one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result |  | [design/cognition/loop.md](design/cognition/loop.md) |

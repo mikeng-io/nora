@@ -17,7 +17,7 @@ links:
 
 The map opens [Circle](README.md#places). It answers three questions in one place:
 where people are, how a day went, and where the next thing happens. It is drawn by
-code from [position reads](../location/README.md#position-reads) and
+code from the [map read](../location/README.md#the-map-read) and
 [threads](threads.md), and holds nothing of its own.
 
 ## What it shows
@@ -29,7 +29,7 @@ code from [position reads](../location/README.md#position-reads) and
 | **trips** | computed trips | one line in the person's colour; a [train ride](#trains) is dotted along the rail line |
 | **together** | computed co-locations and outings | who, where and when |
 | **what is coming** | open threads with a place and a time | a pin that opens the thread; a place not settled yet shows each candidate as one |
-| **a guess** | a forecast from routine | words marked as a guess, never a pin or a line |
+| **a guess** | a forecast from the viewer's own routine | words marked as a guess on their own day, never a pin or a line; another person's is never shown |
 
 **One time for everything.** The map shows one moment. Moving it through a past day
 moves every person at once, and the list beneath says the same in words. Choosing a
@@ -41,17 +41,19 @@ Everyone's routes are never drawn together.
 
 ## Who sees whom
 
-- A person is on the map for a viewer who shares a location circle with them now, in a
-  unit with a room both belong to where location is enabled. It is checked on every
-  read.
+- A person is on the map for a viewer who shares a location circle with them now, if one
+  room meets all of this: both belong to it, location is enabled there, and the viewer
+  is allowed [`view`](../identity/access.md) on it now. Being in the room is not enough.
+  It is checked on every read, immediately before a position is released, and again for
+  an open map whenever access, the roster or sharing changes.
 - A past day is read through the audience [recorded for that time](../presence/README.md#using-presence)
   as well as the one now. Where no audience was recorded, the day is unavailable.
 - Someone not sharing is listed as not sharing, without a last position. Someone
   who stops sharing leaves the open map at once, with their route.
 - Being together is shown only among people the viewer may see. That someone else was
   there is not said.
-- The map is the only surface that receives a coordinate: the current position and the
-  line of a trip it draws, for that viewer, kept only while the page is open. Nora's
+- The map is the only surface that receives a coordinate, through the
+  [map read](../location/README.md#the-map-read): the current position and the line of a trip it draws, for that viewer, kept only while the page is open. Nora's
   words and her context still name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
@@ -91,10 +93,12 @@ apart, so a ride is seen at most of its stations and
 - **It waits at the next station.** Between two stations the picture is an estimate from
   the line's running time. It goes no further than the next station until the phone is
   seen again, and after the longest normal gap it rests like any other lost position.
-- **The direction is said once two stations in a row show it**, never from where the
-  person usually goes.
-- **A real position always wins.** When one arrives the picture goes to it, and if it
-  does not fit the ride, the ride and its dotted line are withdrawn.
+- **It moves on only when there is one next station.** The line and direction come from
+  the stations the phone was seen at, never from where the person usually goes. Where
+  lines share a track, or before a fork, it rests at the last station seen.
+- **A position that may be shown always wins.** The picture goes to it, and if it does
+  not fit the ride, the ride and its dotted line are withdrawn. A position too rough to
+  show moves nothing by itself: it can only say which station the phone was seen at.
 
 ## When it cannot be read
 

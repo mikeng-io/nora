@@ -81,6 +81,7 @@
 | design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her |
 | design | [design/web/cards.md](design/web/cards.md) | cards: the interactive part of Nora's message, the offers she makes on them and the drafts a person approves |
 | design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: one direct room, asking about what is on screen, progress and notifications |
+| design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, and where what is coming will be |
 | design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
 | design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |
 | design | [design/web/venue.md](design/web/venue.md) | the venue, singing together in the world, aligned by song position |

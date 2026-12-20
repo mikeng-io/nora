@@ -100,14 +100,15 @@ unreconstructable, never admitted and never dropped unseen.
   a guess she writes from their routines, never presence.
 - Raw fixes are never indexed, rendered to her or disclosed. Presence events and computed
   episodes are the read surface; the one exception is the portal's [map](../web/map.md#who-sees-whom),
-  which draws a current position and a trip's line for a viewer it is shared with. Neither carries a coordinate into model prose or an
+  which draws an admitted current position and a trip's line through the
+  [map read](../location/README.md#the-map-read). Neither carries a coordinate into model prose or an
   outside query ([boundaries](../cognition/boundaries.md#egress)).
 
 ## How someone travelled
 
 A computed trip says how the person travelled: **driving**, **by train**, or **unknown**.
-It is an aggregate over the same fixes, recomputed by a rebuild, and keeps what it rests
-on.
+It is a property of a trip that episode emission already found, so it never begins, ends
+or creates one. It is recomputed by a rebuild and keeps what it rests on.
 
 - **A train ride is inferred, and is always marked as inferred.** Its positions lie along
   one line's track, they pass that line's stations in order, and the time between them
@@ -118,10 +119,10 @@ on.
 - A road beside a line passes the same stations. The distance from the track tells the
   two apart; where it cannot, the trip is unknown.
 - A ride carries its line, the stations where it began and ended, and the stations where
-  the phone was seen. A station passed unseen is not listed as seen. A ride with too few
-  positions to be an ordinary trip is still a ride if it meets the rule above.
-- **A rough position may name a station and nothing else.** One too rough for a stay may
-  support a ride; it never begins or ends a stay and is never shown as where someone is.
+  the phone was seen. A station passed unseen is not listed as seen.
+- **A rough position may name a station and nothing else.** One the fold
+  does not admit may say which station a trip passed; it never bounds a stay or a trip and
+  is never shown as where someone is.
 - Stations, the shape of each line and running times are static reference data from the
   operator and open map data, held by Nora and refreshed on a slow schedule. Nothing is
   asked of the operator because someone is travelling.
