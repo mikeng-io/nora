@@ -121,62 +121,97 @@ def test_opl_imports_the_official_type_library():
     assert 'import { Namespace, Context } from "@ory/keto-namespace-types"' in OPL
 
 
-def test_opl_declares_the_four_namespaces():
-    for name in ("Identity", "Workspace", "Unit", "Room"):
+def test_opl_declares_the_five_namespaces():
+    for name in ("Identity", "Workspace", "Unit", "Space", "Room"):
         _opl_class_body(name)
 
 
 def test_opl_scope_relations_are_declared_on_every_scope():
+    shared = (
+        "grant_speak", "deny_speak", "grant_view", "deny_view",
+        "grant_manage_members", "deny_manage_members",
+        "grant_manage_grants", "deny_manage_grants",
+        "grant_delegate", "deny_delegate",
+    )
     for scope in ("Workspace", "Unit", "Room"):
         body = _opl_class_body(scope)
-        for rel in ("member", "admin", "restricted",
-                    "grant_speak", "deny_speak", "grant_view", "deny_view",
-                    "grant_manage_members", "deny_manage_members",
-                    "grant_manage_grants", "deny_manage_grants",
-                    "grant_delegate", "deny_delegate"):
+        for rel in ("member", "admin", "restricted", *shared):
             assert re.search(rf"{rel}: Identity\[\]", body), f"{scope}.{rel}"
+    space_body = _opl_class_body("Space")
+    for rel in shared:
+        assert re.search(rf"{rel}: Identity\[\]", space_body), f"Space.{rel}"
+    for absent in ("member", "admin", "restricted", "grant_direct", "deny_direct"):
+        assert not re.search(rf"{absent}: Identity\[\]", space_body), f"Space.{absent}"
+    assert re.search(r"grant_direct: Identity\[\]", _opl_class_body("Unit"))
+    assert re.search(r"deny_direct: Identity\[\]", _opl_class_body("Unit"))
+    assert re.search(r"deny_direct: Identity\[\]", _opl_class_body("Workspace"))
+    assert not re.search(r"grant_direct: Identity\[\]", _opl_class_body("Workspace"))
+    assert not re.search(r"(grant|deny)_direct: Identity\[\]", _opl_class_body("Room"))
 
 
 def test_opl_containment_edges_are_the_topology_direction():
-    """Room → unit → workspace, and never the reverse: the only cross-scope
-    relations are the parents Nora validates."""
+    """Room -> unit|space, Space -> unit, Unit -> workspace, and never the reverse:
+    the only cross-scope relations are the parents Nora validates."""
     assert "unit: Unit[]" in _opl_class_body("Room")
+    assert "space: Space[]" in _opl_class_body("Room")
+    assert "unit: Unit[]" in _opl_class_body("Space")
     assert "workspace: Workspace[]" in _opl_class_body("Unit")
+    assert "Room[]" not in _opl_class_body("Space")
+    assert "Workspace[]" not in _opl_class_body("Space")
     assert "Unit[]" not in _opl_class_body("Workspace")
+    assert "Space[]" not in _opl_class_body("Workspace")
     assert "Room[]" not in _opl_class_body("Unit")
+    assert "Space[]" not in _opl_class_body("Unit")
     assert "Room[]" not in _opl_class_body("Workspace")
 
 
 def test_opl_permit_inventory_matches_the_declared_model():
     """Every declared permit exists with the scope the design assigns it —
-    all access and management permits on every scope, with matching
-    per-permit deny evaluators."""
+    the five tree permits on every scope, plus `direct` on `Unit` only,
+    each with its matching `blocked_` evaluator."""
     permits = {"speak", "view", "manage_members", "manage_grants", "delegate"}
-    for scope in ("Room", "Unit", "Workspace"):
+    for scope in ("Room", "Space", "Workspace"):
         assert _permits_of(scope) == permits | {f"blocked_{p}" for p in permits}
+    unit_permits = permits | {"direct"}
+    assert _permits_of("Unit") == unit_permits | {f"blocked_{p}" for p in unit_permits}
     assert _permits_of("Identity") == set()
 
 
 def test_opl_deny_relations_are_per_permit_and_distinct_from_grants():
-    for scope in ("Workspace", "Unit", "Room"):
+    for scope in ("Workspace", "Unit", "Space", "Room"):
         body = _opl_class_body(scope)
         for permit in ("speak", "view", "manage_members", "manage_grants", "delegate"):
             assert f"!this.permits.blocked_{permit}(ctx)" in body
             assert f"this.related.deny_{permit}.includes(ctx.subject)" in body
             assert f"this.related.grant_{permit}.includes(ctx.subject)" in body
             assert not re.search(rf"^    {permit}: Identity\[\]", body, re.M)
+    unit_body = _opl_class_body("Unit")
+    assert "!this.permits.blocked_direct(ctx)" in unit_body
+    assert "this.related.deny_direct.includes(ctx.subject)" in unit_body
+    assert "this.related.grant_direct.includes(ctx.subject)" in unit_body
+    assert not re.search(r"^    direct: Identity\[\]", unit_body, re.M)
 
 
 def test_opl_inheritance_flows_downward_through_containment():
-    """A workspace permit reaches contained units and transitively rooms;
+    """A workspace permit reaches contained units, spaces and transitively rooms;
     deny inherits the same way. Nothing grants upward."""
     assert "workspace.traverse((w) => w.permits.manage_members(ctx))" in \
         _opl_class_body("Unit")
     assert "unit.traverse((u) => u.permits.manage_members(ctx))" in \
+        _opl_class_body("Space")
+    assert "unit.traverse((u) => u.permits.blocked_speak(ctx))" in \
+        _opl_class_body("Space")
+    assert "unit.traverse((u) => u.permits.manage_members(ctx))" in \
+        _opl_class_body("Room")
+    assert "space.traverse((s) => s.permits.manage_members(ctx))" in \
         _opl_class_body("Room")
     assert "unit.traverse((u) => u.permits.blocked_speak(ctx))" in \
         _opl_class_body("Room")
+    assert "space.traverse((s) => s.permits.blocked_speak(ctx))" in \
+        _opl_class_body("Room")
     assert "workspace.traverse((w) => w.permits.blocked_speak(ctx))" in \
+        _opl_class_body("Unit")
+    assert "workspace.traverse((w) => w.related.deny_direct.includes(ctx.subject))" in \
         _opl_class_body("Unit")
     assert "traverse" not in _opl_class_body("Workspace")
 
@@ -194,6 +229,7 @@ def test_keto_dev_config_pins_the_v26_keys():
     assert KETO_CFG["namespaces"]["location"].startswith("file://")
     assert KETO_CFG["namespaces"]["experimental_strict_mode"] is True
     assert KETO_CFG["limit"]["max_read_depth"] == 16
+    assert KETO_CFG["limit"]["max_batch_check_size"] == 256
     assert KETO_CFG["dsn"].startswith("sqlite://")
     assert KETO_CFG["serve"]["read"]["host"] == "127.0.0.1"
     assert KETO_CFG["serve"]["write"]["host"] == "127.0.0.1"
@@ -223,12 +259,22 @@ def test_kratos_dev_config_binds_the_committed_schema():
 
 
 def test_domain_permit_vocabulary_matches_the_opl_model():
-    """`nora.domain.management`'s permit constants are the same names the
-    OPL source declares — the typed contract and the permission model cannot
-    drift apart."""
+    """`nora.domain.access_contract`'s `Action` set and `nora.domain.management`'s
+    tree permits match the OPL source — the typed contract and the permission
+    model cannot drift apart."""
+    from nora.domain.access_contract import Action
     from nora.domain.management import ACCESS_PERMITS, MANAGEMENT_PERMITS
+
     declared = (
-        _permits_of("Room") | _permits_of("Unit") | _permits_of("Workspace")
+        _permits_of("Room")
+        | _permits_of("Space")
+        | _permits_of("Unit")
+        | _permits_of("Workspace")
     )
     declared = {p for p in declared if not p.startswith("blocked_")}
-    assert declared == ACCESS_PERMITS | MANAGEMENT_PERMITS
+    assert declared == {a.value for a in Action}
+    tree_declared = (
+        _permits_of("Room") | _permits_of("Space") | _permits_of("Workspace")
+    )
+    tree_declared = {p for p in tree_declared if not p.startswith("blocked_")}
+    assert tree_declared == ACCESS_PERMITS | MANAGEMENT_PERMITS

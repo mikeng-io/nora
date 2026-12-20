@@ -20,6 +20,7 @@ class Workspace implements Namespace {
     deny_manage_members: Identity[]
     deny_manage_grants: Identity[]
     deny_delegate: Identity[]
+    deny_direct: Identity[]
   }
 
   permits = {
@@ -80,11 +81,13 @@ class Unit implements Namespace {
     grant_manage_members: Identity[]
     grant_manage_grants: Identity[]
     grant_delegate: Identity[]
+    grant_direct: Identity[]
     deny_speak: Identity[]
     deny_view: Identity[]
     deny_manage_members: Identity[]
     deny_manage_grants: Identity[]
     deny_delegate: Identity[]
+    deny_direct: Identity[]
   }
 
   permits = {
@@ -141,12 +144,85 @@ class Unit implements Namespace {
         this.related.grant_delegate.includes(ctx.subject) ||
         this.related.workspace.traverse((w) => w.permits.delegate(ctx))),
 
+    blocked_direct: (ctx: Context) =>
+      this.related.deny_direct.includes(ctx.subject) ||
+      this.related.workspace.traverse((w) => w.related.deny_direct.includes(ctx.subject)),
+
+    direct: (ctx: Context) =>
+      !this.permits.blocked_direct(ctx) &&
+      this.related.grant_direct.includes(ctx.subject),
+
+  }
+}
+
+class Space implements Namespace {
+  related: {
+    unit: Unit[]
+    grant_speak: Identity[]
+    grant_view: Identity[]
+    grant_manage_members: Identity[]
+    grant_manage_grants: Identity[]
+    grant_delegate: Identity[]
+    deny_speak: Identity[]
+    deny_view: Identity[]
+    deny_manage_members: Identity[]
+    deny_manage_grants: Identity[]
+    deny_delegate: Identity[]
+  }
+
+  permits = {
+    blocked_speak: (ctx: Context) =>
+      this.related.deny_speak.includes(ctx.subject) ||
+      this.related.unit.traverse((u) => u.permits.blocked_speak(ctx)),
+
+    speak: (ctx: Context) =>
+      !this.permits.blocked_speak(ctx) &&
+      (this.related.grant_speak.includes(ctx.subject) ||
+        this.related.unit.traverse((u) => u.permits.speak(ctx))),
+
+    blocked_view: (ctx: Context) =>
+      this.related.deny_view.includes(ctx.subject) ||
+      this.related.unit.traverse((u) => u.permits.blocked_view(ctx)),
+
+    view: (ctx: Context) =>
+      !this.permits.blocked_view(ctx) &&
+      (this.related.grant_view.includes(ctx.subject) ||
+        this.related.unit.traverse((u) => u.permits.view(ctx))),
+
+    blocked_manage_members: (ctx: Context) =>
+      this.related.deny_manage_members.includes(ctx.subject) ||
+      this.related.unit.traverse((u) => u.permits.blocked_manage_members(ctx)),
+
+    manage_members: (ctx: Context) =>
+      !this.permits.blocked_manage_members(ctx) &&
+      (this.related.grant_manage_members.includes(ctx.subject) ||
+        this.related.unit.traverse((u) => u.permits.manage_members(ctx))),
+
+    blocked_manage_grants: (ctx: Context) =>
+      this.related.deny_manage_grants.includes(ctx.subject) ||
+      this.related.unit.traverse((u) => u.permits.blocked_manage_grants(ctx)),
+
+    manage_grants: (ctx: Context) =>
+      !this.permits.blocked_manage_grants(ctx) &&
+      (this.related.grant_manage_grants.includes(ctx.subject) ||
+        this.related.unit.traverse((u) => u.permits.manage_grants(ctx))),
+
+    blocked_delegate: (ctx: Context) =>
+      this.related.deny_delegate.includes(ctx.subject) ||
+      this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)),
+
+    delegate: (ctx: Context) =>
+      !this.permits.blocked_delegate(ctx) &&
+      (this.related.grant_delegate.includes(ctx.subject) ||
+        this.related.unit.traverse((u) => u.permits.delegate(ctx))),
+
   }
 }
 
 class Room implements Namespace {
   related: {
     unit: Unit[]
+    space: Space[]
     member: Identity[]
     admin: Identity[]
     restricted: Identity[]
@@ -166,59 +242,69 @@ class Room implements Namespace {
     blocked_speak: (ctx: Context) =>
       this.related.restricted.includes(ctx.subject) ||
       this.related.deny_speak.includes(ctx.subject) ||
-      this.related.unit.traverse((u) => u.permits.blocked_speak(ctx)),
+      this.related.unit.traverse((u) => u.permits.blocked_speak(ctx)) ||
+      this.related.space.traverse((s) => s.permits.blocked_speak(ctx)),
 
     speak: (ctx: Context) =>
       !this.permits.blocked_speak(ctx) &&
       (this.related.member.includes(ctx.subject) ||
         this.related.admin.includes(ctx.subject) ||
         this.related.grant_speak.includes(ctx.subject) ||
-        this.related.unit.traverse((u) => u.permits.speak(ctx))),
+        this.related.unit.traverse((u) => u.permits.speak(ctx)) ||
+        this.related.space.traverse((s) => s.permits.speak(ctx))),
 
     blocked_view: (ctx: Context) =>
       this.related.restricted.includes(ctx.subject) ||
       this.related.deny_view.includes(ctx.subject) ||
-      this.related.unit.traverse((u) => u.permits.blocked_view(ctx)),
+      this.related.unit.traverse((u) => u.permits.blocked_view(ctx)) ||
+      this.related.space.traverse((s) => s.permits.blocked_view(ctx)),
 
     view: (ctx: Context) =>
       !this.permits.blocked_view(ctx) &&
       (this.related.member.includes(ctx.subject) ||
         this.related.admin.includes(ctx.subject) ||
         this.related.grant_view.includes(ctx.subject) ||
-        this.related.unit.traverse((u) => u.permits.view(ctx))),
+        this.related.unit.traverse((u) => u.permits.view(ctx)) ||
+        this.related.space.traverse((s) => s.permits.view(ctx))),
 
     blocked_manage_members: (ctx: Context) =>
       this.related.restricted.includes(ctx.subject) ||
       this.related.deny_manage_members.includes(ctx.subject) ||
-      this.related.unit.traverse((u) => u.permits.blocked_manage_members(ctx)),
+      this.related.unit.traverse((u) => u.permits.blocked_manage_members(ctx)) ||
+      this.related.space.traverse((s) => s.permits.blocked_manage_members(ctx)),
 
     manage_members: (ctx: Context) =>
       !this.permits.blocked_manage_members(ctx) &&
       (this.related.admin.includes(ctx.subject) ||
         this.related.grant_manage_members.includes(ctx.subject) ||
-        this.related.unit.traverse((u) => u.permits.manage_members(ctx))),
+        this.related.unit.traverse((u) => u.permits.manage_members(ctx)) ||
+        this.related.space.traverse((s) => s.permits.manage_members(ctx))),
 
     blocked_manage_grants: (ctx: Context) =>
       this.related.restricted.includes(ctx.subject) ||
       this.related.deny_manage_grants.includes(ctx.subject) ||
-      this.related.unit.traverse((u) => u.permits.blocked_manage_grants(ctx)),
+      this.related.unit.traverse((u) => u.permits.blocked_manage_grants(ctx)) ||
+      this.related.space.traverse((s) => s.permits.blocked_manage_grants(ctx)),
 
     manage_grants: (ctx: Context) =>
       !this.permits.blocked_manage_grants(ctx) &&
       (this.related.admin.includes(ctx.subject) ||
         this.related.grant_manage_grants.includes(ctx.subject) ||
-        this.related.unit.traverse((u) => u.permits.manage_grants(ctx))),
+        this.related.unit.traverse((u) => u.permits.manage_grants(ctx)) ||
+        this.related.space.traverse((s) => s.permits.manage_grants(ctx))),
 
     blocked_delegate: (ctx: Context) =>
       this.related.restricted.includes(ctx.subject) ||
       this.related.deny_delegate.includes(ctx.subject) ||
-      this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)),
+      this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)) ||
+      this.related.space.traverse((s) => s.permits.blocked_delegate(ctx)),
 
     delegate: (ctx: Context) =>
       !this.permits.blocked_delegate(ctx) &&
       (this.related.admin.includes(ctx.subject) ||
         this.related.grant_delegate.includes(ctx.subject) ||
-        this.related.unit.traverse((u) => u.permits.delegate(ctx))),
+        this.related.unit.traverse((u) => u.permits.delegate(ctx)) ||
+        this.related.space.traverse((s) => s.permits.delegate(ctx))),
 
   }
 }

@@ -182,23 +182,43 @@ before the first `serve`.
 ## Keto
 
 Nora writes and deletes relationships on the write API — `PUT
-/admin/relation-tuples` (201 on create; a malformed body is 400) and `DELETE
-/admin/relation-tuples` (204 on matching deletes) — and reads on the read API:
-`GET /relation-tuples` lists tuples by namespace/object/relation/subject
-filters with `page_size`/`page_token`, and `GET`/`POST
-/relation-tuples/check` answers one check. The check mirror maps the verdict
-into the status: `allowed: true` answers 200, `allowed: false` answers
-**403** — a denied verdict arrives as an error status, never a bare 200, so
-the client reads `allowed` from the body on both. The `/check/openapi`
-variant always answers 200 with the same body. Nora uses the mirror and
-validates that status and body agree — a 200 whose body does not allow is
-`unavailable`, and a redirect is refused rather than followed — so a proxy
-or redirect cannot launder a denial into a success shape. There is no
-`/check/open`. `POST /relation-tuples/batch/check` is
-available for several subjects in one call; `GET /relation-tuples/expand` is
-diagnostic only. `POST /opl/syntax/check` validates an OPL document's syntax
-(text/plain body), and `GET /namespaces` reports what the service actually
-loaded.
+/admin/relation-tuples` (201 on create; a malformed body is 400), `DELETE
+/admin/relation-tuples` (204 on matching deletes) and `PATCH
+/admin/relation-tuples` (204 on commit; 400/404 on invalid deltas) — and reads
+on the read API: `GET /relation-tuples` lists tuples (optionally filtered by
+namespace/object/relation/subject) with `page_size`/`page_token`, and
+`GET`/`POST /relation-tuples/check` answers one check. `PATCH
+/admin/relation-tuples` applies an array of `insert` and `delete` deltas inside
+one database transaction: a failing delta rolls back every change in the batch,
+and Nora follows each patch with a full `GET /relation-tuples` read-back so
+completion is claimed only when the store matches the desired tuple set. Because
+Keto stores a repeated tuple twice, Nora diffs the current tuples before
+patching and never inserts a tuple that is already present.
+
+The check mirror maps the verdict into the status: `allowed: true` answers 200,
+`allowed: false` answers **403** — a denied verdict arrives as an error status,
+never a bare 200, so the client reads `allowed` from the body on both. The
+`/check/openapi` variant always answers 200 with the same body. Nora uses the
+mirror and validates that status and body agree — a 200 whose body does not
+allow is `unavailable`, and a redirect is refused rather than followed — so a
+proxy or redirect cannot launder a denial into a success shape. There is no
+`/check/open`.
+
+`POST /relation-tuples/batch/check` checks multiple tuples in one HTTP 200 call,
+returning a `results` array aligned with the input `tuples` order (`allowed`
+boolean plus optional `error` string per item). Keto v26.2.0 defaults
+`limit.max_batch_check_size` to `10` (schema range `1..65535`); both
+`deploy/ory/keto/keto.dev.yaml` and the installed release `ory-keto` config in
+`docker-compose.yml` raise `limit.max_batch_check_size` to `256` while keeping
+`limit.batch_check_max_parallelization` at its default of `5`, so multi-question
+batch checks (where each resolved `speak` or `view` question evaluates the
+identity's permit, *anyone*'s permit and the identity's `blocked_` permit)
+complete in minimal round-trips without unbounded concurrent reads. Any HTTP
+failure, redirect, length mismatch, malformed body or per-item `error` marks
+every question it touches `unavailable`, never allowed or denied. `GET
+/relation-tuples/expand` is diagnostic only. `POST /opl/syntax/check` validates
+an OPL document's syntax (text/plain body), and `GET /namespaces` reports what
+the service actually loaded.
 
 Keto does not validate that a tuple's object exists or that a claimed room
 really sits inside the named unit — a check over objects with no matching
