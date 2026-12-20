@@ -5,7 +5,7 @@ owns:
   - API conventions
   - API operation: "a typed request to change something, with an identity that makes sending it twice harmless and a record that can be read back"
   - operation outcomes: "the closed set of ways a request to change something ends"
-  - change notice: "word that something in a contract changed for this caller, naming the contract and collection and nothing else"
+  - change notice: "word that something in a contract changed for this caller, naming the contract, the collection and whether content or access changed, and nothing else"
 area: web
 links:
   - {to: docs/design/identity/access.md, rel: uses}
@@ -95,7 +95,8 @@ is absent.
 
 A caller may hold one connection open and be sent **change notices**. A notice says
 that something this caller may see changed in a collection of a contract. It never says
-what, for whom or where. The caller then reads again through the ordinary route, which
+what, for whom or where. It is one of two kinds: **content changed**, where what is on
+screen stays until the new answer arrives, or **access changed**, where it does not. The caller then reads again through the ordinary route, which
 checks access again, so a revoked caller learns nothing from a connection it already
 held.
 
@@ -106,7 +107,7 @@ held.
   nothing.
 - **Losing access is itself a change.** When something a caller could see stops being
   visible to them, because someone stopped sharing, a roster changed or access ended, the
-  caller is sent a notice that access to that collection changed. It hides what it shows
+  caller is sent an *access changed* notice for that collection. It hides what it shows
   from that collection at once and shows again only what the next read returns. What
   happens there afterwards is silent.
 - A connection whose own session or grant ends is closed.

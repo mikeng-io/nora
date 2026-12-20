@@ -58,7 +58,7 @@
 | case stimulus | one front-door input or wait in a case's causal sequence |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | case version | the explicit version of one case that a run plan binds and comparison requires to be equal |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | case world | the dependency bindings, endpoints, transports and handles a case declares for its isolated world |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
-| change notice | word that something in a contract changed for this caller, naming the contract and collection and nothing else |  | [design/api/conventions.md](design/api/conventions.md) |
+| change notice | word that something in a contract changed for this caller, naming the contract, the collection and whether content or access changed, and nothing else |  | [design/api/conventions.md](design/api/conventions.md) |
 | check expectation | a deterministic outcome or tools assertion in an expectation |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | checkpoint | a job's own record of what is done, doing, next and decided, kept apart from what code observed |  | [design/subagents/README.md](design/subagents/README.md) |
 | claim | an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites |  | [design/cognition/graph.md](design/cognition/graph.md) |
