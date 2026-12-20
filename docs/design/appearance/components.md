@@ -29,10 +29,10 @@ radius, 16 to 24px padding, no eyebrow labels.
 
 ## Nora in the interface
 
-- Among other people's round avatars (a transcript, a member list): her cut-out
-  on a petal-wash disc, with a 2px petal ring while she is active.
-- Beside the wordmark, as the favicon and as the app icon: the clasp emblem,
-  never her cut-out.
+- One icon stands for her everywhere: [the clasp emblem](identity.md#the-clasp-emblem).
+  It is beside the wordmark, the favicon, the app icon and her avatar.
+- Among other people's round avatars (a transcript, a member list) it sits on a
+  petal-wash disc, with a 2px petal ring while she is active.
 - Her words sit on petal wash; everyone else's on surface. Her presence dot is
   petal; other people's are their person hue.
 
