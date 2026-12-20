@@ -31,11 +31,6 @@ class StatementRecord(Protocol):
         Repeating the same change is harmless."""
         ...
 
-    async def consolidate(self, *, survivor: str, former: str) -> Outcome:
-        """Move `former`'s statements and any block to `survivor` in one transaction,
-        dropping exact repeats and keeping both an allow and a deny."""
-        ...
-
     async def blocked_subjects(self) -> frozenset[Subject]:
         """Subjects whose narrowing has not yet completed publishing (`ANYONE` blocks all)."""
         ...

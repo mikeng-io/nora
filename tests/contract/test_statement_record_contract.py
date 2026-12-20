@@ -22,7 +22,7 @@ from nora.domain.access_contract import (
     authored,
     derived_from,
 )
-from nora.domain.managed import ManagedError, OutcomeStatus
+from nora.domain.managed import OutcomeStatus
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_AUTHORITY_BLOCK
 from nora.infra.sql.statement_record import SqlStatementRecord
@@ -115,41 +115,6 @@ async def test_narrow_writes_person_and_anyone_blocks_cleared_together(
     assert await record.blocked_subjects() == frozenset()
 
 
-async def test_consolidate_moves_statements_and_blocks_preserving_allow_and_deny(
-    record: StatementRecord,
-) -> None:
-    shared_allow = Statement(ALICE, Action.SPEAK, ROOM, Effect.ALLOW, authored())
-    former_dup = Statement(BOB, Action.SPEAK, ROOM, Effect.ALLOW, authored())
-    former_deny = Statement(BOB, Action.SPEAK, ROOM, Effect.DENY, authored())
-    former_roster = Statement(BOB, Action.VIEW, SPACE, Effect.ALLOW, ROSTER_A)
-    open_stmt = Statement(ANYONE, Action.VIEW, ROOM, Effect.ALLOW, authored())
-
-    assert (
-        await record.change(
-            add=(shared_allow, former_dup, former_deny, former_roster, open_stmt),
-            narrow=(BOB, ANYONE),
-            operation_id="op-seed",
-        )
-    ).status is OutcomeStatus.COMPLETE
-
-    assert (
-        await record.consolidate(survivor=ALICE.id, former=BOB.id)
-    ).status is OutcomeStatus.COMPLETE
-    # Consolidate is idempotent on replay.
-    assert (
-        await record.consolidate(survivor=ALICE.id, former=BOB.id)
-    ).status is OutcomeStatus.COMPLETE
-
-    expected = {
-        shared_allow,
-        Statement(ALICE, Action.SPEAK, ROOM, Effect.DENY, authored()),
-        Statement(ALICE, Action.VIEW, SPACE, Effect.ALLOW, ROSTER_A),
-        open_stmt,
-    }
-    assert set(await record.all_statements()) == expected
-    assert await record.blocked_subjects() == frozenset({ALICE, ANYONE})
-
-
 @pytest.mark.parametrize(
     "bad",
     [
@@ -174,12 +139,6 @@ async def test_invalid_statements_are_refused(
     outcome = await record.change(add=(bad,), operation_id="op-bad")
     assert outcome.status is OutcomeStatus.DENIED
     assert await record.all_statements() == ()
-
-
-async def test_derived_source_cannot_collide_with_authored(record: StatementRecord) -> None:
-    bad = Statement(ALICE, Action.SPEAK, ROOM, Effect.ALLOW, derived_from("authored"))
-    with pytest.raises(ManagedError):
-        await record.change(add=(bad,), operation_id="op-bad-src")
 
 
 # ---------------------------------------------------------------------------

@@ -46,7 +46,7 @@ class AdmissionRows(TypedDict):
     aliases: frozenset[tuple[str, str]]
     memberships: frozenset[tuple[str, str, str, str]]
     supports: frozenset[tuple[str, str, str, str]]
-    statements: frozenset[tuple[str | None, str, str, str, str, str]]
+    statements: frozenset[tuple[str, str, str, str, str, str]]
     operations: frozenset[tuple[str, str, str]]
     holds: frozenset[tuple[str, str]]
     blocks: int
@@ -92,9 +92,9 @@ async def admission_facts(engine: AsyncEngine) -> AdmissionRows:
         ))).all()
         statements = (await conn.execute(sa.select(
             ACCESS_STATEMENT.c.subject_id,
-            ACCESS_STATEMENT.c.action,
             ACCESS_STATEMENT.c.resource_kind,
             ACCESS_STATEMENT.c.resource_key,
+            ACCESS_STATEMENT.c.action,
             ACCESS_STATEMENT.c.effect,
             ACCESS_STATEMENT.c.source,
         ))).all()
@@ -134,15 +134,7 @@ async def admission_facts(engine: AsyncEngine) -> AdmissionRows:
                 for row in supports
             ),
             "statements": frozenset(
-                (
-                    row.subject_id,
-                    row.action,
-                    row.resource_kind,
-                    row.resource_key,
-                    row.effect,
-                    row.source,
-                )
-                for row in statements
+                (row.subject_id or "", *row[1:]) for row in statements
             ),
             "operations": frozenset(
                 (row.operation_id, row.kind, row.state) for row in operations

@@ -43,6 +43,5 @@ from nora.people.app.room_invocation import (
 )
 from nora.people.app.roster_provisioning import RosterProvisioning as RosterProvisioning
 from nora.people.domain.grant_store import GrantStore as GrantStore
-from nora.people.domain.grant_store import probe_grant_store as probe_grant_store
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
 from nora.people.wire import managed_services as managed_services

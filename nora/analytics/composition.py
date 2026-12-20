@@ -274,7 +274,7 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
             if deps.engine is not None:
                 await deps.engine.dispose()
         return
-    from nora.people import managed_services, probe_grant_store
+    from nora.people import managed_services
 
     database_url = cfg.credentials.get(cfg.store.database_url_env, "")
     if not database_url:
@@ -300,10 +300,9 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
                 services = managed_services(managed=cfg.identity.managed, session=session,
                     policy=policy, engine=engine, credentials=cfg.credentials)
                 state = await services.registry.identity_state(external_id="boot-probe")
-                grant_probe = await probe_grant_store(services.grants)
                 if (
                     state.verdict is Verdict.UNAVAILABLE
-                    or grant_probe.verdict is Verdict.UNAVAILABLE
+                    or not await services.grants_reachable()
                 ):
                     raise AnalyticsStartupError("managed services are unavailable")
                 deps = build_rollup(cfg, access=services.access, policy=policy, engine=engine)

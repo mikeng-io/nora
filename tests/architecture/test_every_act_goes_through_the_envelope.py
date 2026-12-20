@@ -428,8 +428,6 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                       'consolidate_people sa.delete MANAGED_SCOPED_NAME': 1,
                                       'consolidate_people sa.delete MANAGED_PERSON': 1},
  'infra/sql/statement_record.py': {'SqlStatementRecord.change sa.delete ACCESS_STATEMENT': 1,
-                                   'SqlStatementRecord.consolidate sa.delete ACCESS_STATEMENT': 1,
-                                   'SqlStatementRecord.consolidate sa.delete MANAGED_AUTHORITY_BLOCK': 1,
                                    'SqlStatementRecord.clear_blocks sa.delete MANAGED_AUTHORITY_BLOCK': 1},
  'people/app/holder_link.py': {'HolderLinkService.request_link PendingLink.request operation': 1},
  'platform/signal/consent.py': {'SignalLinkDelivery.deliver.send self._sender.send': 1,

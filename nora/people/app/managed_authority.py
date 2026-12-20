@@ -53,6 +53,7 @@ from nora.domain.management import (
     Operation,
     RosterSync,
     Scope,
+    ScopeKind,
 )
 from nora.people.app.managed_ops import (
     StepEffect,
@@ -92,15 +93,6 @@ _REQUIRED_PERMIT: MappingProxyType[str, Action] = MappingProxyType(
 _AUTHORITY_KINDS = frozenset(
     {"grant_access", "revoke_access", "delegate", "revoke_delegation", "sync_membership"}
 )
-
-
-def _as_action(permit: Action | str) -> Action:
-    if isinstance(permit, Action):
-        return permit
-    try:
-        return Action(permit)
-    except ValueError as exc:
-        raise ManagedError(f"{permit!r} is not a declared action") from exc
 
 
 class AuthorityService:
@@ -159,8 +151,7 @@ class AuthorityService:
         self, *, scope: Scope, person_id: str | None, permit: Action | str
     ) -> CheckResult:
         """One question of `check_many`."""
-        action = _as_action(permit)
-        return (await self.check_many((AccessQuestion(scope, person_id, action),)))[0]
+        return (await self.check_many((AccessQuestion(scope, person_id, Action(permit)),)))[0]
 
     async def check_many(
         self, questions: Sequence[AccessQuestion]
@@ -181,85 +172,47 @@ class AuthorityService:
         self, questions: Sequence[AccessQuestion]
     ) -> tuple[CheckResult, ...]:
         blocked = await self._statements.blocked_subjects()
-        # Narrowing *anyone* blocks every question until a publish completes.
-        if ANYONE in blocked:
+        if ANYONE in blocked:  # it may reach every asker
             return tuple(check_unavailable(AUTHORITY_BLOCKED) for _ in questions)
-
-        # Resolve per-person holds, blocks and lifecycle once per distinct person id.
-        person_state: dict[str, tuple[str | None, CheckResult | None]] = {}
-        for person_id in dict.fromkeys(
-            q.person_id for q in questions if q.person_id is not None
-        ):
-            canonical = await self._bindings.canonical_person(person_id)
-            if await self._bindings.identity_held(canonical or person_id) is not False:
-                person_state[person_id] = (
-                    canonical,
-                    check_unavailable("identity-publication-pending"),
-                )
-                continue
-            if Identity(person_id) in blocked or (
-                canonical is not None and Identity(canonical) in blocked
-            ):
-                person_state[person_id] = (canonical, check_unavailable(AUTHORITY_BLOCKED))
-                continue
-            person_state[person_id] = (canonical, None)
-
-        # Resolve scopes once for questions not already stopped by hold/block.
-        scope_addrs: dict[Scope, ResourceAddress | None] = {}
-        for q in questions:
-            if q.person_id is not None and person_state[q.person_id][1] is not None:
-                continue
-            if q.scope not in scope_addrs:
-                scope_addrs[q.scope] = await self._topology.address_of(q.scope)
-
-        # Lifecycle check once per canonical person that reached a known scope.
-        lifecycles: dict[str, PersonLifecycle | None] = {}
-        results: list[CheckResult | None] = [None] * len(questions)
-        batch: list[Question] = []
-        batch_positions: list[int] = []
-
-        for idx, q in enumerate(questions):
-            if q.person_id is not None:
-                canonical, early = person_state[q.person_id]
-                if early is not None:
-                    results[idx] = early
-                    continue
-            else:
-                canonical = None
-            address = scope_addrs[q.scope]
+        senders: dict[str, Identity | CheckResult] = {}
+        addresses: dict[Scope, ResourceAddress | None] = {}
+        results: list[CheckResult] = []
+        asked: dict[int, Question] = {}
+        for index, question in enumerate(questions):
+            person_id = question.person_id
+            if person_id is not None and person_id not in senders:
+                senders[person_id] = await self._sender(person_id, blocked)
+            if question.scope not in addresses:
+                addresses[question.scope] = await self._topology.address_of(question.scope)
+            sender = senders[person_id] if person_id is not None else None
+            address = addresses[question.scope]
             if address is None:
-                results[idx] = unknown_scope("scope-not-in-topology")
-                continue
-            if q.person_id is not None:
-                if canonical is None:
-                    results[idx] = check_denied("unknown-person")
-                    continue
-                if canonical not in lifecycles:
-                    lifecycles[canonical] = await self._bindings.person_lifecycle(canonical)
-                lifecycle = lifecycles[canonical]
-                if lifecycle is None:
-                    results[idx] = check_denied("unknown-person")
-                    continue
-                if lifecycle is PersonLifecycle.SUSPENDED:
-                    results[idx] = check_denied("person-suspended")
-                    continue
-                sender: Identity | None = Identity(canonical)
+                results.append(unknown_scope("scope-not-in-topology"))
+            elif isinstance(sender, CheckResult):
+                results.append(sender)
             else:
-                sender = None
-            batch_positions.append(idx)
-            batch.append(
-                Question(sender=sender, suspended=False, action=q.action, resource=address)
-            )
+                asked[index] = Question(sender, False, question.action, address)
+                results.append(check_unavailable("unanswered"))
+        answers = await self._grants.ask(tuple(asked.values()), await self._topology.registry())
+        for index, answer in zip(asked, answers, strict=True):
+            results[index] = answer
+        return tuple(results)
 
-        if batch:
-            registry = await self._topology.registry()
-            answers = await self._grants.ask(batch, registry)
-            for pos, answer in zip(batch_positions, answers, strict=True):
-                results[pos] = answer
-
-        return tuple(
-            r if r is not None else check_unavailable("missing-verdict") for r in results
-        )
+    async def _sender(
+        self, person_id: str, blocked: frozenset[Subject]
+    ) -> Identity | CheckResult:
+        """The person's current identity, or the answer that stands in front of the contract."""
+        canonical = await self._bindings.canonical_person(person_id)
+        if await self._bindings.identity_held(canonical or person_id) is not False:
+            return check_unavailable("identity-publication-pending")
+        if blocked & {Identity(person_id), Identity(canonical or person_id)}:
+            return check_unavailable(AUTHORITY_BLOCKED)
+        lifecycle = await self._bindings.person_lifecycle(canonical) if canonical else None
+        if canonical is None or lifecycle is None:
+            return check_denied("unknown-person")
+        if lifecycle is PersonLifecycle.SUSPENDED:
+            return check_denied("person-suspended")
+        return Identity(canonical)
 
     async def apply(self, op: Operation) -> Outcome:
         try:
@@ -571,9 +524,9 @@ class AuthorityService:
         return complete()
 
     def _steps_for(self, op: Operation) -> tuple[str, ...]:
-        if op.kind == "sync_membership":
-            return ("record", "binding", "publish")
-        return ("record", "publish")
+        if op.kind in ("delegate", "revoke_delegation"):
+            return ("record", "publish")
+        return ("record", "binding", "publish")
 
     async def _statement_effects(
         self, effect: _ReplayOp, record: OperationRecord
@@ -586,9 +539,25 @@ class AuthorityService:
             "record",
             lambda: self._record_statement_change(effect, payload),
         )
+        if outcome.status is OutcomeStatus.COMPLETE and isinstance(payload, AccessChange):
+            outcome = await self._run_step(
+                record, "binding", lambda: self._room_member(effect, payload))
         if outcome.status is not OutcomeStatus.COMPLETE:
             return outcome
         return await self._run_step(record, "publish", self._publish)
+
+    async def _room_member(
+        self, effect: _ReplayOp, payload: AccessChange
+    ) -> Outcome:
+        """Who is let into a room by hand is also on its member list, until that is taken back."""
+        if (effect.scope.kind is not ScopeKind.ROOM or payload.effect is not Effect.ALLOW
+                or Action.VIEW not in payload.actions or payload.subject is ANYONE):
+            return complete()
+        if effect.kind == "grant_access":
+            return await self._bindings.set_membership(
+                person_id=payload.subject.id, scope=effect.scope, member=True, source="authored")
+        return await self._bindings.drop_membership_support(
+            person_id=payload.subject.id, scope=effect.scope, source="authored")
 
     async def _record_statement_change(
         self, effect: _ReplayOp, payload: AccessChange | Delegation

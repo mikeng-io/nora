@@ -17,6 +17,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people.app.managed import ManagedServices
+from nora.policy import Policy, load_policy
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
     FakeBindingStore,
@@ -315,7 +316,7 @@ async def test_ory_boot_probes_receive_resolved_private_credentials(
     engine = create_sql_engine(pg_module_url)
     wiring = None
     try:
-        wiring = await managed_identity(cfg, None, None, engine)
+        wiring = await managed_identity(cfg, None, Policy(conversations=()), engine)
         assert calls == ["kratos", "keto"]
     finally:
         if wiring is not None:
@@ -368,7 +369,7 @@ async def test_selected_backend_refuses_unavailable_ory_instead_of_borrowing_fil
     engine = create_sql_engine(pg_module_url)
     wiring = None
     try:
-        wiring = await managed_identity(cfg, None, None, engine)
+        wiring = await managed_identity(cfg, None, Policy(conversations=()), engine)
         assert not wiring.services.access.is_file_backend
         assert calls == ["kratos", "keto"]
         await wiring.services.aclose()
@@ -377,7 +378,7 @@ async def test_selected_backend_refuses_unavailable_ory_instead_of_borrowing_fil
         failed = True
         calls.clear()
         with pytest.raises(StartupError, match=failed_service.title()):
-            wiring = await managed_identity(cfg, None, None, engine)
+            wiring = await managed_identity(cfg, None, Policy(conversations=()), engine)
         assert failed_service in calls
     finally:
         if wiring is not None:
@@ -390,7 +391,6 @@ async def test_file_selection_reads_and_refuses_mutation_without_ory_or_a_databa
     configuration, aiohttp_server,
 ):
     from nora.persons import load_persons
-    from nora.policy import load_policy
 
     calls = []
 

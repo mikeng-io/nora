@@ -17,13 +17,12 @@ from types import MappingProxyType
 from typing import Any
 
 from nora.domain.access_contract import (
-    ANYONE,
     Action,
     Identity,
     Question,
-    SourceKind,
     Statement,
     evaluate,
+    statement_row,
 )
 from nora.domain.access_contract import Verdict as ContractVerdict
 from nora.domain.identity import BoundAccount
@@ -136,28 +135,6 @@ def _read_sources(
     return persons, policy, identity_source, policy_source
 
 
-def _statement_row(statement: Statement) -> tuple[str | None, str, str, str, str, str]:
-    subject = None if statement.subject is ANYONE else statement.subject.id
-    src = (
-        "authored"
-        if statement.source.kind is SourceKind.AUTHORED
-        else (statement.source.roster or "")
-    )
-    return (
-        subject,
-        statement.action.value,
-        statement.resource.kind.value,
-        statement.resource.key,
-        statement.effect.value,
-        src,
-    )
-
-
-def _statement_sort_key(statement: Statement) -> tuple[str, str, str, str, str, str]:
-    subject, action, rkind, rkey, effect, src = _statement_row(statement)
-    return (subject or "", rkind, rkey, action, effect, src)
-
-
 def prepare(identity_path: Path, policy_path: Path) -> PreparedImport | Outcome:
     """Load + validate the sources and compute the effect — refusals end here, pre-write."""
     sources = _read_sources(identity_path, policy_path)
@@ -265,8 +242,7 @@ def _snapshot(
         memberships, key=lambda m: (m[0], _scope_key(m[1]))
     ):
         rows.append(["member", person_id, _scope_key(scope)])
-    for statement in sorted(statements, key=_statement_sort_key):
-        rows.append(["statement", *_statement_row(statement)])
+    rows += [["statement", *row] for row in sorted(map(statement_row, statements))]
     for child, parent in sorted(
         containment, key=lambda pair: (_scope_key(pair[0]), _scope_key(pair[1]))
     ):
@@ -495,7 +471,7 @@ class FileAdmission:
         }
         if not facts.supports <= intended_supports:
             return denied("foreign-target-state:membership-support")
-        intended_statements = {_statement_row(s) for s in prepared.statements}
+        intended_statements = {statement_row(s) for s in prepared.statements}
         if not facts.statements <= intended_statements:
             return denied("foreign-target-state:statement")
         if any(operation_id != prepared.import_id or pid not in people

@@ -201,24 +201,11 @@ class FakeAdmissionProbe:
         self.fail_finish = False
 
     async def facts(self) -> AdmissionFacts:
-        from nora.domain.access_contract import ANYONE, SourceKind
+        from nora.domain.access_contract import statement_row
 
         store = self._store
-        held_statements = (
-            frozenset(
-                (
-                    None if s.subject is ANYONE else s.subject.id,
-                    s.action.value,
-                    s.resource.kind.value,
-                    s.resource.key,
-                    s.effect.value,
-                    "authored" if s.source.kind is SourceKind.AUTHORED else (s.source.roster or ""),
-                )
-                for s in self._statements.statements
-            )
-            if self._statements is not None
-            else frozenset()
-        )
+        held_statements = frozenset(map(
+            statement_row, self._statements.statements if self._statements is not None else ()))
         return AdmissionFacts(
             persons=frozenset(
                 (p.person_id, p.lifecycle.value, p.kratos_identity_id is not None)

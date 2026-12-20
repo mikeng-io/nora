@@ -354,8 +354,7 @@ async def managed_identity(
 ) -> ManagedIdentityWiring:
     """Choose one backend at boot so file and managed grants cannot mix. Require both managed
     listeners before startup because file fallback could silently serve stale permissions."""
-    _people = importlib.import_module("nora.people")
-    _people_wire = _people.wire
+    _people_wire = importlib.import_module("nora.people").wire
     if cfg.identity.backend == "file":
         return ManagedIdentityWiring(
             services=_people_wire.file_services(persons, policy)
@@ -389,8 +388,7 @@ async def managed_identity(
             "managed identity: Kratos admin listener unreachable — refusing "
             "to run half-wired"
         )
-    keto = await _people.probe_grant_store(services.grants)
-    if keto.verdict is Verdict.UNAVAILABLE:
+    if not await services.grants_reachable():
         await session.close()
         raise StartupError(
             "managed identity: Keto read listener unreachable — refusing to "

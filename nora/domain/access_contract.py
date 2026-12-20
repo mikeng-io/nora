@@ -109,8 +109,8 @@ class Source:
     roster: str | None = None
 
     def __post_init__(self) -> None:
-        if self.kind is SourceKind.DERIVED and not (self.roster or "").strip():
-            raise ValueError("a derived source names its roster")
+        if self.kind is SourceKind.DERIVED and (self.roster or "").strip() in ("", "authored"):
+            raise ValueError("a derived source names its roster, which is never «authored»")
         if self.kind is SourceKind.AUTHORED and self.roster is not None:
             raise ValueError("an authored source names no roster")
 
@@ -468,7 +468,7 @@ def fit_role_listings(statements: Iterable[Statement], registry: ResourceRegistr
     so an identity that is both is returned as its admin listing alone."""
     remaining: set[Statement] = set()
     misfits: list[Misfit] = []
-    for statement in sorted(set(statements), key=_order):
+    for statement in sorted(set(statements), key=statement_row):
         if statement.source.kind is SourceKind.DERIVED:
             misfits.append(Misfit(MisfitKind.DERIVED_STATEMENT, frozenset({statement})))
         elif statement.effect is Effect.DENY:
@@ -489,7 +489,7 @@ def fit_role_listings(statements: Iterable[Statement], registry: ResourceRegistr
         if present:
             misfits.append(Misfit(MisfitKind.PARTIAL_LISTING, frozenset(present)))
             remaining -= present
-    for statement in sorted(remaining, key=_order):
+    for statement in sorted(remaining, key=statement_row):
         misfits.append(Misfit(MisfitKind.EXTRA_STATEMENT, frozenset({statement})))
     if misfits:
         return ExactFit(frozenset(), tuple(misfits))
@@ -509,7 +509,7 @@ def _candidate_listings(
     primary = registry.primary_unit()
     admins: list[RoleListing] = []
     others: list[RoleListing] = []
-    for statement in sorted(statements, key=_order):
+    for statement in sorted(statements, key=statement_row):
         subject, resource, action = statement.subject, statement.resource, statement.action
         if isinstance(subject, Identity) and resource in workspaces and (
             action in _ADMIN_WORKSPACE_ACTIONS
@@ -524,10 +524,11 @@ def _candidate_listings(
     return list(dict.fromkeys(admins + others))
 
 
-def _order(statement: Statement) -> tuple[str, ...]:
-    subject = statement.subject.id if isinstance(statement.subject, Identity) else ""
+def statement_row(statement: Statement) -> tuple[str, str, str, str, str, str]:
+    """Subject (blank for *anyone*), resource kind and key, action, effect and source, as text."""
+    subject, resource = statement.subject, statement.resource
     return (
-        subject, statement.resource.kind.value, statement.resource.key,
-        statement.action.value, statement.effect.value, statement.source.kind.value,
-        statement.source.roster or "",
+        subject.id if isinstance(subject, Identity) else "",
+        resource.kind.value, resource.key, statement.action.value, statement.effect.value,
+        statement.source.roster or statement.source.kind.value,
     )

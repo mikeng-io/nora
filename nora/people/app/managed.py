@@ -12,6 +12,7 @@ from typing import cast
 from uuid import uuid4
 
 from nora.access import IdentityAccess
+from nora.domain.access_contract import Action, Identity, Question
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -28,6 +29,7 @@ from nora.domain.managed import (
     Outcome,
     OutcomeStatus,
     PersonLifecycle,
+    Verdict,
     complete,
     denied,
     unavailable,
@@ -111,6 +113,15 @@ class ManagedServices:
             registry=registry, presence_accounts=ManagedPresenceAccounts(
                 bindings, registry, circle_observations),
         )
+
+    async def grants_reachable(self) -> bool:
+        """Whether the grant store can answer: one real question, whatever the verdict."""
+        registry = await self.topology.registry()
+        question = Question(
+            Identity("boot-probe"), False, Action.MANAGE_MEMBERS, min(
+                registry.workspaces(), key=lambda workspace: workspace.key))
+        answer, = await self.grants.ask((question,), registry)
+        return answer.verdict is not Verdict.UNAVAILABLE
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
         """Resume each journal owner independently; an outage leaves its holds intact."""

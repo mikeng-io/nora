@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any
@@ -413,12 +413,14 @@ class LinkPublicationService:
         return await self._tail(record, link)
 
     async def _consolidate(self, snapshot: Mapping[str, Any]) -> Outcome:
-        survivor = snapshot["survivor"]
-        loser = snapshot["loser"]
+        survivor, loser = snapshot["survivor"], snapshot["loser"]
         outcome = await self._bindings.consolidate(survivor=survivor, former=loser)
         if outcome.status is not OutcomeStatus.COMPLETE:
             return outcome
-        return await self._statements.consolidate(survivor=survivor, former=loser)
+        held = [s for s in await self._statements.all_statements() if s.subject == Identity(loser)]
+        return await self._statements.change(
+            add=[replace(s, subject=Identity(survivor)) for s in held], release=held,
+            operation_id=_journal_id(snapshot["request_id"]))
 
     async def _step(
         self, record: OperationRecord, step: str, effect: Any

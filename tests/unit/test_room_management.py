@@ -327,6 +327,8 @@ async def test_add_and_remove_grant_and_revoke_room_speak_and_view():
     assert (
         await services.authority.check(scope=ROOM, person_id=TARGET_PERSON, permit=Action.VIEW)
     ).allowed
+    named = await services.access.room_refs("signal", ROOM.id.partition("/")[2])
+    assert TARGET_PERSON in {ref.person_id for ref in named}
     remove = await management.invoke(
         _message(
             "!!!member remove",
@@ -338,6 +340,8 @@ async def test_add_and_remove_grant_and_revoke_room_speak_and_view():
     assert remove.status is OutcomeStatus.COMPLETE
     assert management.render(remove) == "done"
     assert not await _can_speak(services, TARGET_PERSON)
+    named = await services.access.room_refs("signal", ROOM.id.partition("/")[2])
+    assert TARGET_PERSON not in {ref.person_id for ref in named}
 
 
 async def test_remove_reports_still_allowed_when_another_statement_grants_speak():

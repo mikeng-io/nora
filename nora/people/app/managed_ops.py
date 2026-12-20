@@ -15,9 +15,8 @@ from nora.domain.access_contract import (
     Action,
     Effect,
     Identity,
-    SourceKind,
-    Statement,
     Subject,
+    statement_row,
 )
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -298,19 +297,6 @@ def _effect_digest(snapshot: MappingProxyType[str, Any]) -> str:
     ).hexdigest()
 
 
-def _statement_line(statement: Statement) -> str:
-    subject = "anyone" if statement.subject is ANYONE else f"id:{statement.subject.id}"
-    src = (
-        "authored"
-        if statement.source.kind is SourceKind.AUTHORED
-        else f"derived:{statement.source.roster}"
-    )
-    return (
-        f"{statement.resource.kind.value}:{statement.resource.key}:"
-        f"{statement.action.value}:{statement.effect.value}:{subject}:{src}"
-    )
-
-
 async def _scope_authority(
     statements: StatementRecord, topology: TopologySource, scope: Scope
 ) -> CheckResult | str:
@@ -325,7 +311,7 @@ async def _scope_authority(
         held = await statements.all_statements()
     except Exception:  # noqa: BLE001 — broken record is unavailable, never a digest
         return check_unavailable("authority-unavailable")
-    return _digest_lines(_statement_line(s) for s in held if s.resource == address)
+    return _digest_lines("|".join(statement_row(s)) for s in held if s.resource == address)
 
 
 async def _person_authority(
@@ -340,7 +326,7 @@ async def _person_authority(
     except Exception:  # noqa: BLE001 — broken record is unavailable, never a digest
         return check_unavailable("authority-unavailable")
     lines = [
-        _statement_line(statement)
+        "|".join(statement_row(statement))
         for statement in held
         if isinstance(statement.subject, Identity) and statement.subject.id in persons
     ]

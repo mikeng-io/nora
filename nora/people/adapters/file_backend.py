@@ -10,14 +10,13 @@ from datetime import datetime
 from typing import Any
 
 from nora.domain.access_contract import (
-    ANYONE,
     Question,
     ResourceAddress,
     ResourceRegistry,
-    SourceKind,
     Statement,
     Subject,
     evaluate,
+    statement_row,
 )
 from nora.domain.access_contract import (
     Verdict as ContractVerdict,
@@ -315,23 +314,6 @@ class FileTopologySource(TopologySource):
         return tuple(sorted(out, key=lambda s: (s.kind.value, s.id)))
 
 
-def _statement_order(statement: Statement) -> tuple[str, str, str, str, str, str]:
-    subject = "" if statement.subject is ANYONE else f"1:{statement.subject.id}"
-    src = (
-        "authored"
-        if statement.source.kind is SourceKind.AUTHORED
-        else (statement.source.roster or "")
-    )
-    return (
-        subject,
-        statement.resource.kind.value,
-        statement.resource.key,
-        statement.action.value,
-        statement.effect.value,
-        src,
-    )
-
-
 class FileGrantStore(GrantStore):
     """Evaluates access questions over the loaded file policy; refuses rebuilds."""
 
@@ -365,7 +347,7 @@ class FileStatementRecord(StatementRecord):
         self._policy = policy
 
     async def all_statements(self) -> tuple[Statement, ...]:
-        return tuple(sorted(self._policy.statements, key=_statement_order))
+        return tuple(sorted(self._policy.statements, key=statement_row))
 
     async def change(
         self,
@@ -375,9 +357,6 @@ class FileStatementRecord(StatementRecord):
         narrow: Iterable[Subject] = (),
         operation_id: str,
     ) -> Outcome:
-        return denied(_OPERATOR_MAINTAINED)
-
-    async def consolidate(self, *, survivor: str, former: str) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
 
     async def blocked_subjects(self) -> frozenset[Subject]:

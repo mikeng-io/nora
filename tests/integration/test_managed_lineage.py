@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from nora.agent.lineage import LineagePolicy, entry_permits
-from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
+from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.lineage import LineageEntry, LiveRoom, message
 from nora.domain.managed import (
@@ -94,6 +94,31 @@ async def test_cross_room_lineage_uses_current_sql_members_and_permission(case, 
     await location.services.statements.change(add=src_grants, operation_id="regrant-src")
     await location.services.authority.publish()
     assert entry_permits(entry, await _target(boundary), origin=None)
+
+
+async def test_an_audience_counts_everyone_allowed_to_view_and_an_open_room_has_none(
+    case, location, boundary,
+):
+    """A room's member list is not its audience: access on the unit, or to anyone, is."""
+    admin = "generated-unit-admin"
+    await case.bindings.register(person=ManagedPerson(admin, PersonLifecycle.ACTIVE),
+        account=ManagedAccount(str(uuid4()), admin, "signal", frozenset(
+            {Identifier("signal", "uuid", "generated-admin-account")}), AccountState.BOUND))
+    entry = message("signal:generated-source-room")
+    assert entry_permits(entry, await _target(boundary), origin=None)
+    room = await location.services.topology.address_of(location.room_scope)
+    wider = Statement(Identity(admin), Action.VIEW, room, Effect.ALLOW, authored())
+    await location.services.statements.change(add=(wider,), operation_id="grant-wider")
+    await location.services.authority.publish()
+    target = await _target(boundary)
+    assert target.room.persons == frozenset({PERSON, admin})
+    assert not entry_permits(entry, target, origin=None)
+    await location.services.statements.change(release=(wider,), add=(
+        Statement(ANYONE, Action.VIEW, room, Effect.ALLOW, authored()),), operation_id="open")
+    await location.services.authority.publish()
+    target = await _target(boundary)
+    assert target.room.persons is None
+    assert not entry_permits(entry, target, origin=None)
 
 
 async def test_directory_outage_withholds_presence_without_disabling_message_lineage(
