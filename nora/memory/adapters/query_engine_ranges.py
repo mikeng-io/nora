@@ -11,6 +11,7 @@ from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM_SUPPORT,
     EDGE,
+    GRAPH_DEED,
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
@@ -213,6 +214,32 @@ async def settled_candidates(
     return tuple(
         (key, ended_at) for key, ended_at in await conn.execute(
             statement.order_by(c.ended_at.desc(), c.id).limit(cap),
+        )
+    )
+
+
+async def deed_candidates(
+    conn: AsyncConnection, unit: str, rooms: tuple[str, ...], whole_unit: bool,
+    at: datetime, cap: int, *, after: tuple[str, datetime] | None,
+) -> tuple[tuple[str, datetime], ...]:
+    if not whole_unit and not rooms:
+        return ()
+    d = GRAPH_DEED.c
+    room_filter = (
+        (d.origin_room.is_(None) | d.origin_room.in_(rooms))
+        if whole_unit else d.origin_room.in_(rooms)
+    )
+    statement = sa.select(d.graph_id, d.asserted_at).where(
+        d.unit == unit, d.state == "live", d.asserted_at <= at, room_filter,
+    )
+    if after is not None:
+        key, asserted_at = after
+        statement = statement.where(
+            (d.asserted_at < asserted_at) | ((d.asserted_at == asserted_at) & (d.graph_id > key)),
+        )
+    return tuple(
+        (key, asserted_at) for key, asserted_at in await conn.execute(
+            statement.order_by(d.asserted_at.desc(), d.graph_id).limit(cap),
         )
     )
 

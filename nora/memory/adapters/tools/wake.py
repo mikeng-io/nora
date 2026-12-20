@@ -15,7 +15,12 @@ from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 from nora.memory.adapters.tools.intentions import resolve_operation_handles, submit_operations
 from nora.memory.adapters.tools.search import GraphReadTools, graph_read_specs
-from nora.memory.app.act_scope import active_act_authority, pass_shown, resolve_graph_handle
+from nora.memory.app.act_scope import (
+    active_act_authority,
+    pass_deed_revision,
+    pass_shown,
+    resolve_graph_handle,
+)
 from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import PassContext, Proposal
@@ -30,6 +35,7 @@ from nora.memory.domain.graph_operations import (
 )
 from nora.memory.domain.intention_operations import (
     WakeIntentionOperation,
+    parse_answer_deed,
     parse_intention_operation,
 )
 from nora.memory.domain.pass_inputs import PassScope
@@ -155,35 +161,29 @@ class WakeToolSurface:
             )
 
         async def graph_commit(operations: list[_CommitInput]) -> dict:
-            """Commit intentions and read their neighbours. Call this when an
-            intention needs to be opened, revised, dropped or closed.
+            """Commit intentions and answer deeds. Call this when an intention
+            needs to be opened, revised, dropped or closed, or a deed needs an answer.
 
-            Content says what you intend and why. A revise restates every field
-            with base and takes no rooms.
-            The condition says when it ends. An untyped achieve needs a deadline;
-            an untyped maintain needs a drop_when of form deadline.
-            Condition, awaiting a person's answer (achieve, with a deadline):
-            {form: identity_event, value: {identity_id, platform, room}}. Their
-            answer is the closing_evidence.
-            To speak at a moment, use delivery choose_moment, rooms containing one
-            shown room ID (a condition's room is that room), and a trigger.
-            Time trigger: {kind: time, at, zone}. For recurrence, give every,
-            optional interval, and inclusive until or count. Speech trigger:
-            {kind: condition, form: identity_event, value: {identity_id, platform,
-            room, text}}, text being their exact message.
-            A reminder or recurring achieve is done when sent: act_event {own_delivery: true}.
-            For when_it_comes_up, omit trigger and rooms. To look again yourself,
-            set review_time.
-            Use about to link an inferred subject, or a sibling entity by its ref.
-            Cite evidence when you move a trigger. Close and drop name the base.
-            Put message items in citations. Use rests_on only for shown claims or aggregates
-            and serves only for parent intentions.
+            Content says what you intend and why; revise restates every field
+            with base and takes no rooms. Untyped achieve needs deadline; untyped
+            maintain needs drop_when of form deadline.
+            Awaiting an answer (achieve, with deadline): {form: identity_event,
+            value: {identity_id, platform, room}}; their reply is closing_evidence.
+            For choose_moment, set rooms to one shown room ID (matching any
+            condition room) and a trigger: {kind: time, at, zone} (recurrence:
+            every, optional interval, until or count) or {kind: condition,
+            form: identity_event, value: {identity_id, platform, room, text}}.
+            Reminders/repeats end on act_event {own_delivery: true}.
+            For when_it_comes_up omit trigger and rooms; set review_time to recheck.
+            Use about for subjects, citations for messages, rests_on for claims or
+            aggregates, serves for parent intentions. Cite trigger moves; close/drop
+            name base. Use op="answer_deed" with deed, revision, and written or
+            dismissal_reason for each deed needing an answer.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
             Args:
-                operations: Intention operations in order. For owner and owed_to use nora,
-                    a member ID or a person profile's exact handle or full entity ID.
-                    Use exact shown handles or full graph IDs for references.
+                operations: Intention or answer_deed operations in order. Use
+                    nora, member IDs or exact shown handles/graph IDs.
             """
             return await submit_operations(
                 operations, self._admission, self._metrics, "graph_commit", _parse_wake_commit,
@@ -244,10 +244,17 @@ class WakeToolSurface:
 
 def _parse_wake_commit(operations: list, context: PassContext) -> list[Proposal | Refusal]:
     topics = operation_refs(operations, _TOPIC_OPERATION)
-    return [
-        parse_graph_operation(raw, context, _TOPIC_OPERATION, topics)
-        if (context.occasion == "wake" and isinstance(raw, Mapping)
-            and raw.get("op") == "create_entity")
-        else parse_intention_operation(raw, context, topics=topics)
-        for raw in operations
-    ]
+    parsed: list[Proposal | Refusal] = []
+    for raw in operations:
+        if context.occasion == "wake" and isinstance(raw, Mapping):
+            op = raw.get("op")
+            if op == "create_entity":
+                parsed.append(parse_graph_operation(raw, context, _TOPIC_OPERATION, topics))
+                continue
+            if op == "answer_deed":
+                deed = raw.get("deed")
+                default_rev = pass_deed_revision(deed) if isinstance(deed, str) else None
+                parsed.append(parse_answer_deed(raw, context, default_revision=default_rev))
+                continue
+        parsed.append(parse_intention_operation(raw, context, topics=topics))
+    return parsed

@@ -83,7 +83,7 @@ class ComputerTaskActs:
                 if status == "done":
                     outcome = Outcome("done", job.result if job is not None else None)
                 elif status in {"failed", "cancelled"}:
-                    outcome = Outcome("failed")
+                    outcome = Outcome("failed", {"reason": status})
                 else:
                     outcome = Outcome("uncertain")
                 await self._envelope.record_act_outcome(act, outcome)

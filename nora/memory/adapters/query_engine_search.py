@@ -103,6 +103,8 @@ def _search_scope(
     filters.append(sa.or_(s.table_name != "nora_act_outcome", document_scope(time, audience)))
     if audience is not None:
         filters.append(s.exposure != "operator")
+        if not audience.whole_unit:
+            filters.append(sa.or_(s.table_name != "graph_deed", s.origin_room.is_not(None)))
         if audience.search_rooms is not None:
             filters.extend(_room_lineage_scope(audience))
     return tuple(filters)

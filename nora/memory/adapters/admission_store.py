@@ -4,19 +4,27 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.doctrine_check import LawRule
 from nora.domain.graph_registration import Exposure, InputScope, inherited_scope
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import Lineage
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    ENTITY,
+    INTENTION,
+    NORA_PASS_OUTPUT,
+    REGISTRY,
+)
 from nora.infra.sql.cognitive_graph_store import (
     AdmissionTopic,
     GraphWriteError,
@@ -27,6 +35,7 @@ from nora.infra.sql.cognitive_graph_store import (
 )
 from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.item_registration import item_graph_id
 from nora.memory.adapters.admission_rows import GRAPH_TABLES, SqlAdmissionRows
 from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.condition_matcher import SqlIntentionBatch
@@ -93,10 +102,12 @@ class SqlAdmissionStore:
                 EDGE.c.dst_id == witness, EDGE.c.type == "closed_by", EDGE.c.state == "live",
             )
         else:
-            match = sa.union_all(*(sa.select(table.c.id).where(
-                table.c.unit == context.unit, table.c.id == graph_id,
-                table.c["pass"] == context.pass_id, table.c.occasion == context.occasion,
-            ) for table in GRAPH_TABLES.values()))
+            match = sa.union_all(*(
+                sa.select(table.c.id).where(
+                    table.c.unit == context.unit, table.c.id == graph_id,
+                    table.c["pass"] == context.pass_id, table.c.occasion == context.occasion,
+                ) for table in GRAPH_TABLES.values()
+            ))
         try:
             async with self._engine.connect() as conn:
                 return await conn.scalar(match) is not None
@@ -120,6 +131,46 @@ class SqlAdmissionStore:
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=committing) from exc
         return Stored(intention)
+
+    async def answer_deed(
+        self, deed_id: str, revision: int, written: tuple[str, ...],
+        dismissal_reason: str | None, context: PassContext,
+    ) -> Stored | Refusal:
+        row_id = item_graph_id(
+            NORA_PASS_OUTPUT.name,
+            (context.unit, context.pass_id, "deed_answer", deed_id, revision),
+            context.unit,
+        )
+        at = _write_clock(self._engine, context) or datetime.now(UTC)
+        payload = {
+            "deed_id": deed_id,
+            "revision": revision,
+            "written": list(written),
+            "dismissal_reason": dismissal_reason,
+        }
+        committing = False
+        try:
+            async with self._engine.begin() as conn:
+                await conn.execute(
+                    pg_insert(REGISTRY).values(
+                        id=row_id, unit=context.unit, kind="item",
+                        table_name=NORA_PASS_OUTPUT.name, occurred_at=at,
+                    ).on_conflict_do_nothing(index_elements=[REGISTRY.c.id, REGISTRY.c.unit]),
+                )
+                await conn.execute(
+                    pg_insert(NORA_PASS_OUTPUT).values(
+                        id=row_id, graph_id=row_id, unit=context.unit,
+                        kind="item", basis="observed", state="live",
+                        exposure="internal", origin_room=context.room,
+                        identities=[], lineage={}, occurred_at=at, asserted_at=at,
+                        output_kind="deed_answer", content=payload,
+                        **_stamp(context),
+                    ).on_conflict_do_nothing(index_elements=[NORA_PASS_OUTPUT.c.id]),
+                )
+                committing = True
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=committing) from exc
+        return Stored(row_id)
 
     def _current_lesson_law(self, checked_law: tuple[LawRule, ...] | None) -> tuple[LawRule, ...]:
         refusal = Refusal("check_unavailable", "content")

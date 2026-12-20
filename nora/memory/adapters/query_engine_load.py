@@ -14,7 +14,7 @@ from nora.domain.documents import handle_of
 from nora.domain.graph_registration import identities_column
 from nora.domain.identity import sender_handle
 from nora.domain.lineage import Lineage
-from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, NORA_PASS_OUTPUT
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import read_edges
@@ -24,6 +24,7 @@ from nora.memory.adapters.query_engine_ranges import (
     enrichment_keys,
     occurrence_counts,
 )
+from nora.memory.adapters.query_engine_rows import handoff_note_revoked
 from nora.memory.adapters.query_engine_search import document_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_load import (
@@ -109,6 +110,7 @@ async def _load_rows(
         )
     deliveries = await _occurrence_deliveries(read, base, scheduled)
     documents = await _document_entries(read, base)
+    deed_details = await _deed_details(read, base)
     rows = []
     withheld = clock_projection() if read._time.event_ceiling is not None else None
     for row in base.values():
@@ -117,6 +119,8 @@ async def _load_rows(
             document_id, _, description = documents[graph_id].partition(" ")
             handle = handle_of(UUID(document_id))
             image = {**image, "result": f"Your document {handle} {description}"}
+        if graph_id in deed_details:
+            image = {**image, **deed_details[graph_id]}
         if withheld is not None and image.get("open_unproven"):
             # Shown open because no version held at the clock records its end.
             withheld.note("open_unproven", (graph_id,))
@@ -243,6 +247,57 @@ async def _document_entries(read: SqlGraphRead, base: Mapping[str, GraphRow]) ->
         search.unit == read.unit, search.graph_id.in_(outcomes),
         search.table_name == "nora_act_outcome", document_scope(read._time, read._audience.scope),
     ))).all())
+
+
+async def _deed_details(
+    read: SqlGraphRead, base: Mapping[str, GraphRow],
+) -> dict[str, dict[str, Any]]:
+    deeds = {
+        key: row for key, row in base.items()
+        if row.source == "graph_deed" and row.image is not None and not row.deleted_source
+    }
+    if not deeds:
+        return {}
+    out = NORA_PASS_OUTPUT.c
+    ceiling = read._time.event_ceiling or read._time.system_at
+    deed_ref = out.content["deed_id"].astext
+    rev_col = sa.cast(out.content["revision"].astext, sa.Integer)
+    answer_stmt = sa.select(deed_ref, sa.func.max(rev_col)).where(
+        out.unit == read.unit, out.output_kind == "deed_answer", out.state == "live",
+        deed_ref.in_(sorted(deeds)), ~sa.func.nora_graph_revoked(out.unit, out.graph_id),
+    ).group_by(deed_ref)
+    if ceiling is not None:
+        answer_stmt = answer_stmt.where(out.asserted_at <= ceiling)
+    answered = {key: int(rev or 0) for key, rev in (await read._conn.execute(answer_stmt)).all()}
+    note_ids = [
+        str(note_id)
+        for key, row in deeds.items()
+        if answered.get(key, 0) < 1 and (note_id := (row.image or {}).get("handoff_note_id"))
+    ]
+    notes: dict[str, dict[str, Any]] = {}
+    if note_ids:
+        note_stmt = sa.select(out.graph_id, out.content, out.exposure).where(
+            out.unit == read.unit, out.graph_id.in_(sorted(set(note_ids))),
+            out.output_kind == "handoff_note", out.state == "live",
+            ~sa.func.nora_graph_revoked(out.unit, out.graph_id),
+            ~handoff_note_revoked(out.unit, out.output_kind, out.content, out.authority_intention),
+        )
+        if ceiling is not None:
+            note_stmt = note_stmt.where(out.asserted_at <= ceiling)
+        for note_id, content, exposure in (await read._conn.execute(note_stmt)).all():
+            if isinstance(content, Mapping) and isinstance(content.get("text"), str):
+                notes[note_id] = {
+                    "text": content["text"],
+                    "do_not_share": bool(content.get("do_not_share")) or exposure != "external",
+                }
+    details: dict[str, dict[str, Any]] = {}
+    for key, row in deeds.items():
+        entry: dict[str, Any] = {"answered_revision": answered.get(key, 0)}
+        note_id = (row.image or {}).get("handoff_note_id")
+        if entry["answered_revision"] < 1 and isinstance(note_id, str) and note_id in notes:
+            entry["handoff_note"] = notes[note_id]
+        details[key] = entry
+    return details
 
 
 def _marked(content: object, mark: PlaceMark | None) -> object:

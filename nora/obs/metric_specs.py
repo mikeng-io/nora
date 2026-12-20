@@ -779,6 +779,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     ),
     _CounterSpec("nora_wake_stimulus_parked_total",
                  "Reflection stimuli parked after repeated counted failures.", ()),
+    _CounterSpec("nora_deed_unanswered_parked_total",
+                 "Deeds parked alone after three wakes left them unanswered.", ()),
     # Count only tag turns that reached sending with a reaction picker available.
     _CounterSpec(
         "nora_reaction_total",

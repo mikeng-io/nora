@@ -85,6 +85,10 @@ class ActPass:
     commit_refused: bool = False
     vetoed: bool = False
     running_tools: dict[str, dict[str, Any]] = field(default_factory=dict)
+    started_by: str | None = None
+    saw_do_not_share: bool = False
+    lost_tool_records: int = 0
+    deed_revisions: dict[str, int] = field(default_factory=dict)
 
 
 _active_pass: ContextVar[ActPass | None] = ContextVar("act_pass", default=None)
@@ -105,6 +109,48 @@ def remember_internal(text: str) -> None:
     active = _active_pass.get()
     if active is not None and text:
         active.internal.add(text)
+        active.saw_do_not_share = True
+
+
+def mark_pass_do_not_share() -> None:
+    active = _active_pass.get()
+    if active is not None:
+        active.saw_do_not_share = True
+
+
+def set_pass_started_by(graph_id: str | None) -> None:
+    active = _active_pass.get()
+    if active is not None and graph_id:
+        active.started_by = graph_id
+
+
+def remember_deed_revision(deed_id: str, revision: int) -> None:
+    active = _active_pass.get()
+    if active is not None:
+        active.deed_revisions[deed_id] = revision
+
+
+def pass_deed_revision(deed_id: str) -> int | None:
+    active = _active_pass.get()
+    return active.deed_revisions.get(deed_id) if active is not None else None
+
+
+def mark_tool_record_lost() -> None:
+    active = _active_pass.get()
+    if active is not None:
+        active.lost_tool_records += 1
+
+
+async def record_pass_handoff_note(text: str) -> bool:
+    active = _active_pass.get()
+    if active is None or active.envelope is None:
+        return False
+    started_by = active.started_by or active.authority.intention
+    await active.envelope.record_handoff_note(
+        active.authority, text,
+        do_not_share=active.saw_do_not_share, started_by=started_by,
+    )
+    return True
 
 
 def internal_corpus() -> frozenset[str]:
@@ -221,6 +267,14 @@ def begin_pass_tool(tool_use: dict[str, Any]) -> None:
         active.running_tools[tool_use["toolUseId"]] = tool_use
 
 
+def _without_handoff_note(tool_use: dict[str, Any]) -> dict[str, Any]:
+    raw_input = tool_use.get("input")
+    if isinstance(raw_input, dict) and "handoff_note" in raw_input:
+        cleaned = {k: v for k, v in raw_input.items() if k != "handoff_note"}
+        return {**tool_use, "input": cleaned}
+    return tool_use
+
+
 async def record_pass_tool(
     tool_use: dict[str, Any], status: str, result: object,
 ) -> None:
@@ -231,7 +285,13 @@ async def record_pass_tool(
     active.running_tools.pop(tool_use.get("toolUseId", ""), None)
     ordinal = active.ordinals["tool_call"]
     active.ordinals["tool_call"] += 1
-    await active.envelope.record_tool(active.authority, ordinal, tool_use, status, result)
+    try:
+        await active.envelope.record_tool(
+            active.authority, ordinal, _without_handoff_note(tool_use), status, result,
+        )
+    except Exception:
+        active.lost_tool_records += 1
+        raise
 
 
 async def record_interrupted_pass_tools() -> None:
@@ -247,25 +307,34 @@ async def record_pass_expression(raw: object) -> None:
         await active.envelope.record_expression(active.authority, raw)
 
 
-async def record_pass_failure(*, timed_out: bool, veto: bool = False) -> None:
+async def record_pass_failure(
+    *, timed_out: bool = False, veto: bool = False, reason: str | None = None,
+) -> None:
     active = _active_pass.get()
     if active is None or active.envelope is None:
         return
-    if timed_out:
-        reason = "timeout"
+    if reason is not None:
+        chosen = reason
+    elif timed_out:
+        chosen = "timeout"
     elif active.commit_refused:
-        reason = "refused_commit"
+        chosen = "refused_commit"
     elif active.vetoed or veto:
-        reason = "veto"
+        chosen = "veto"
     else:
         return
-    await active.envelope.record_failure(active.authority, reason)
+    await active.envelope.record_failure(active.authority, chosen)
 
 
 async def settle_pass() -> None:
     active = _active_pass.get()
     if active is None or active.envelope is None:
         return
+    if active.lost_tool_records:
+        try:
+            await active.envelope.record_lost_tool(active.authority, active.lost_tool_records)
+        except (Exception, asyncio.CancelledError):
+            logging.getLogger(__name__).exception("Pass lost-tool marker write unavailable")
     try:
         await active.envelope.settle_pass(active.authority)
     except (Exception, asyncio.CancelledError):

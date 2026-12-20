@@ -14,6 +14,7 @@ from nora.memory.app.act_scope import (
     pass_shown,
     pass_wake_writes,
     record_commit_status,
+    record_pass_handoff_note,
     resolve_graph_handle,
 )
 from nora.memory.app.admission import AdmissionService, Unavailable
@@ -130,38 +131,77 @@ _OperationInput = Annotated[
 def _make_graph_commit(deps):
     admission, metrics = deps.intention_admission, deps.metrics
 
-    async def graph_commit(operations: list[_OperationInput]) -> dict:
+    async def graph_commit(
+        operations: list[_OperationInput],
+        handoff_note: str | None = None,
+    ) -> dict:
         """Commit intentions and return a result for each operation. Call this
         when an intention needs to be opened, revised, dropped or closed.
 
-        On a call or an offered floor, commit only what your reply promises.
-        When acting on your own initiative without an intention to deliver,
-        you can record intentions for when the subject comes up and revise
-        those you recorded during this turn.
-        Content says what you intend and why. A revise restates every field
-        with base and takes no rooms.
-        Condition, awaiting a person's answer (achieve, with a deadline):
-        {form: identity_event, value: {identity_id, platform, room}}. Their
-        answer is the closing_evidence.
+        On a call or offered floor, commit only what your reply promises.
+        Without a due intention, record only when_it_comes_up intentions or
+        revise those opened this turn.
+        Content says what you intend and why. Revise restates every field with
+        base and takes no rooms.
+        Awaiting a person's answer (achieve, with deadline):
+        {form: identity_event, value: {identity_id, platform, room}}; their
+        answer is closing_evidence.
         For choose_moment, give a trigger; with rooms, a condition's room is
-        that room. Trigger, at a time: {kind: time, at, zone}. Trigger, when a
-        person says something: {kind: condition, form: identity_event, value:
-        {identity_id, platform, room, text}}, text being their exact message.
-        For recurrence, give every, optional interval, and inclusive until or count.
-        A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
-        Opening or revising for a request, cite the person's ask and any message adding a detail.
-        Put message items in citations. Use rests_on only for shown claims or aggregates
-        and serves only for parent intentions.
+        that room. Time trigger: {kind: time, at, zone}. Speech trigger:
+        {kind: condition, form: identity_event, value: {identity_id, platform,
+        room, text}}. Recurrence takes every, optional interval, and until or count.
+        A reminder or recurring achieve uses act_event {own_delivery: true}.
+        For a request, cite the ask and any detail message. Put message items
+        in citations, shown claims/aggregates in rests_on, parent intentions in serves.
+        Proactive moves, closes or drops may include a private handoff_note (never sent).
         Returns `status`: ok, refused or unavailable, with a `note`.
 
         Args:
-            operations: Intention operations in order. For owner and owed_to use nora,
-                an identity ID or a shown person's entity handle or full ID.
-                Use exact shown handles or full graph IDs for references.
+            operations: Intention operations in order. Use nora, an identity ID
+                or shown handles/graph IDs for references.
+            handoff_note: Optional short private note on a proactive move/close/drop.
         """
+        note_text: str | None = None
+        if handoff_note is not None:
+            cleaned = handoff_note.strip()
+            if len(cleaned) > 500:
+                _record(metrics, "graph_commit", "refused")
+                record_commit_status("refused")
+                return {
+                    "status": "refused", "operations": [],
+                    "note": "Keep handoff_note at most 500 characters.",
+                }
+            if cleaned:
+                authority = active_act_authority()
+                context = authority.pass_context if authority is not None else None
+                moves_own = any(
+                    isinstance(op, dict) and op.get("op") in ("revise", "close", "drop")
+                    for op in operations
+                )
+                if (
+                    authority is None or context is None
+                    or context.occasion != "proactive" or authority.intention is None
+                    or not moves_own
+                ):
+                    _record(metrics, "graph_commit", "refused")
+                    record_commit_status("refused")
+                    return {
+                        "status": "refused", "operations": [],
+                        "note": (
+                            "Use handoff_note on graph_commit only on a proactive pass moving, "
+                            "closing or dropping its intention."
+                        ),
+                    }
+                note_text = cleaned
         result = await submit_operations(
             operations, admission, metrics, "graph_commit", _parse_commit,
         )
+        if note_text is not None and any(
+            isinstance(op, dict) and op.get("op") in ("revise", "close", "drop")
+            and entry.get("status") == "admitted"
+            for op, entry in zip(operations, result.get("operations", ()), strict=False)
+        ):
+            await record_pass_handoff_note(note_text)
         record_commit_status(result["status"])
         return result
 
@@ -226,8 +266,8 @@ def resolve_operation_handles(raw: object) -> object:
     if not isinstance(raw, dict):
         return raw
     raw = _read_times(raw)
-    refs = {"base", "source", "target", "closing_evidence", "graph_id"}
-    lists = {"citations", "draws_on", "rests_on", "serves", "about"}
+    refs = {"base", "source", "target", "closing_evidence", "graph_id", "deed"}
+    lists = {"citations", "draws_on", "rests_on", "serves", "about", "written"}
     return {
         key: resolve_graph_handle(value) if key in refs and isinstance(value, str)
         else [resolve_graph_handle(item, allow_prefix=False) if isinstance(item, str)

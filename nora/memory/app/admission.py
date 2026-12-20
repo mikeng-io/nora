@@ -37,6 +37,7 @@ from nora.memory.domain.admission_ports import (
 )
 from nora.memory.domain.admission_proposals import (
     AddEdge,
+    AnswerDeed,
     CloseIntention,
     CreateClaim,
     CreateIntention,
@@ -64,6 +65,7 @@ _PROPOSAL_KINDS: dict[type, str] = {
     AddEdge: "add_edge",
     MergeEntities: "merge_entities",
     CloseIntention: "close_intention",
+    AnswerDeed: "answer_deed",
 }
 
 
@@ -234,6 +236,10 @@ class AdmissionService:
             if context.occasion in {"operator", "review"}:
                 return Refusal("occasion_basis", "basis"), ()
             return await self._close(proposal, context, shown), ()
+        if isinstance(proposal, AnswerDeed):
+            if context.occasion != "wake":
+                return Refusal("occasion_basis", "basis"), ()
+            return await self._answer_deed(proposal, context, shown), ()
         destinations = data.rooms if isinstance(data, CreateIntention) else ()
         if isinstance(data, CreateIntention) and destinations and (
             not isinstance(proposal, CreateIntention) or data.delivery_mode != "choose_moment"
@@ -419,6 +425,28 @@ class AdmissionService:
                 if refusal := self._wake_room(rows.get(proposal.id)):
                     return refusal
             return await self._store.close(proposal.id, proposal.witness, context)
+        except AdmissionUnavailableError as exc:
+            return Unavailable(proposal.id, exc.commit_uncertain)
+
+    async def _answer_deed(
+        self, proposal: AnswerDeed, context: PassContext, shown: set[str],
+    ) -> Stored | Refusal | Unavailable:
+        if proposal.deed_id not in shown:
+            return Refusal("citation_not_shown", "deed")
+        for ref in proposal.written:
+            if ref not in shown:
+                return Refusal("citation_not_shown", "written")
+        try:
+            rows = await self._store.read(context.unit, frozenset({proposal.deed_id}))
+            deed = rows.get(proposal.deed_id)
+            if deed is None or deed.table != "graph_deed" or deed.state != "live":
+                return Refusal("invalid_field", "deed")
+            if deed.deed_revision is not None and proposal.revision > deed.deed_revision:
+                return Refusal("invalid_field", "revision")
+            return await self._store.answer_deed(
+                proposal.deed_id, proposal.revision, proposal.written,
+                proposal.dismissal_reason, context,
+            )
         except AdmissionUnavailableError as exc:
             return Unavailable(proposal.id, exc.commit_uncertain)
 

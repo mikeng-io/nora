@@ -61,6 +61,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "legacy_relation_evidence": ("id",),
     "legacy_memory_work_item": ("id",),
     "registry": ("id", "unit"),
+    "graph_deed": ("unit", "graph_id"),
     "graph_exchange": ("unit", "graph_id"),
     "tool_call_log": ("id",),
     "watch_result": ("id",),

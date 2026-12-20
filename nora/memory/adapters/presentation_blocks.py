@@ -144,6 +144,11 @@ class GraphPresentationBlocks:
                 row = entry.row
                 rows.append(row)
                 lines.append(self.graph_rows((row,)))
+        if selected.deeds:
+            lines.append("Recent deeds:")
+            for row in selected.deeds:
+                rows.append(row)
+                lines.append(self.graph_rows((row,)))
         # A position written in a direct room stays there, whatever rooms it is about.
         situations = tuple(entry.row for entry in selected.situation
                            if not whole_unit or entry.row.origin_room not in self._dm_rooms)

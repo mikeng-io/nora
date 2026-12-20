@@ -72,6 +72,7 @@ _EXTRA_SCOPE = {
     "presence_event": ("subject_id", "event"),
     "edge": ("src_id", "dst_id", "type"),
     "entity": ("pointer_kind", "pointer_ref"),
+    "nora_pass_output": ("output_kind",),
 }
 
 
@@ -197,13 +198,70 @@ async def read_routes(
 _TOUCHES = frozenset({"message_edit", "message_reaction", "message_delete"})
 
 
+def handoff_note_revoked(
+    unit: Any, output_kind: Any, content: Any, authority_intention: Any,
+) -> sa.ColumnElement[bool]:
+    """A handoff note stops being readable when what started its pass is forgotten."""
+    started = content.op("->>")(sa.literal_column("'started_by'"))
+    reg = REGISTRY.alias("handoff_reg").c
+    msg = MESSAGES.alias("handoff_msg").c
+    edge_tbl = EDGE.alias("handoff_edge")
+    edge = edge_tbl.c
+    dep_reg_tbl = REGISTRY.alias("handoff_dep_reg")
+    dep_reg = dep_reg_tbl.c
+    started_gone = sa.and_(
+        started.is_not(None),
+        sa.or_(
+            sa.func.nora_graph_revoked(unit, started),
+            sa.exists(sa.select(1).where(
+                reg.unit == unit, reg.id == started, reg.state == "tombstoned",
+            )),
+            sa.exists(sa.select(1).where(
+                msg.unit == unit, msg.graph_id == started,
+                ~sa.and_(msg.hidden_at.is_(None), ~sa.func.nora_graph_revoked(
+                    msg.unit, msg.graph_id, "messages", sa.cast(msg.id, sa.Text),
+                )),
+            )),
+        ),
+    )
+    intention_gone = sa.and_(
+        authority_intention.is_not(None),
+        sa.or_(
+            sa.func.nora_graph_revoked(unit, authority_intention),
+            sa.exists(sa.select(1).where(
+                reg.unit == unit, reg.id == authority_intention, reg.state == "tombstoned",
+            )),
+            sa.exists(sa.select(1).select_from(
+                edge_tbl.outerjoin(
+                    dep_reg_tbl,
+                    (dep_reg.unit == edge.unit) & (dep_reg.id == edge.dst_id),
+                ),
+            ).where(
+                edge.unit == unit, edge.src_id == authority_intention,
+                edge.type.in_(("rests_on", "cites")), edge.state == "live",
+                sa.or_(
+                    sa.func.nora_graph_revoked(edge.unit, edge.dst_id),
+                    dep_reg.state == "tombstoned",
+                ),
+            )),
+        ),
+    )
+    return sa.and_(
+        output_kind == "handoff_note",
+        sa.or_(started_gone, intention_gone),
+    )
+
+
 def _row_revoked(
     unit: str | sa.BindParameter[str], source: str, key: Any, native: Any,
     claim: Any, message_id: Any, digest: Any = None, *, replay: Any = False,
+    output_kind: Any = None, content: Any = None, authority_intention: Any = None,
 ) -> Any:
     revoked: sa.ColumnElement[bool] = sa.func.nora_graph_revoked(unit, key, source, native)
     if source in {"claim_support", "lesson_tally"}:
         revoked |= sa.func.nora_graph_revoked(unit, claim)
+    if source == "nora_pass_output" and output_kind is not None and content is not None:
+        revoked |= handoff_note_revoked(unit, output_kind, content, authority_intention)
     if source == "media_item":
         revoked |= sa.func.nora_media_revoked(unit, digest)
     if source == "media_item" or (source in _TOUCHES and replay is not True):
@@ -466,6 +524,8 @@ def _live_rows(
     revoked = _row_revoked(
         unit, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
         replay=event_ceiling is not None,
+        output_kind=c.get("output_kind"), content=c.get("content"),
+        authority_intention=c.get("authority_intention"),
     )
     if source == "messages" and content:
         from nora.infra.sql.audit import _latest_edit
@@ -554,6 +614,8 @@ def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:
     revoked = _row_revoked(
         ROUTE_UNIT, source, key, native, c.get("claim_id"), c.get("message_id"), c.get("sha256"),
         replay=ROUTE_REPLAY,
+        output_kind=c.get("output_kind"), content=c.get("content"),
+        authority_intention=c.get("authority_intention"),
     )
     return sa.select(sa.func.jsonb_build_array(image, revoked, type_=JSONB)).select_from(
         joined,
@@ -677,6 +739,9 @@ def _history_rows(
     digest = image.op("->>")(sa.literal_column("'sha256'"))
     revoked = _row_revoked(
         unit, source, versions.c.graph_id, id_key, claim_key, message_id, digest,
+        output_kind=image.op("->>")(sa.literal_column("'output_kind'")),
+        content=image["content"],
+        authority_intention=image.op("->>")(sa.literal_column("'authority_intention'")),
     )
     if source == "graph_exchange":
         revoked = sa.or_(revoked, sa.func.nora_exchange_revoked(unit, image["members"]))
@@ -702,12 +767,8 @@ def _history_rows(
 
 
 async def read_versions(
-    conn: AsyncConnection,
-    unit: str,
-    routes: Iterable[RowRoute],
-    time: GraphReadTime,
-    *,
-    content: bool,
+    conn: AsyncConnection, unit: str, routes: Iterable[RowRoute],
+    time: GraphReadTime, *, content: bool,
 ) -> dict[str, tuple[Mapping[str, Any], bool]]:
     by_source: dict[str, list[str]] = defaultdict(list)
     for route in routes:

@@ -195,7 +195,7 @@ class InMemoryActStore:
         self,
         authority: ActAuthority,
         kind: str,
-        content: list[str] | None,
+        content: list[str] | dict[str, object] | None,
         *,
         ordinal: int | None = None,
         silence_reason: str | None = None,

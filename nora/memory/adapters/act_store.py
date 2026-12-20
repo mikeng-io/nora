@@ -5,24 +5,31 @@ from __future__ import annotations
 import logging
 from collections.abc import Set
 from datetime import UTC, datetime
-from typing import cast
+from typing import Any, cast
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.graph_registration import Exposure, InputScope, aggregate_graph_id
+from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.lineage import Lineage
 from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
+    GRAPH_DEED,
     GRAPH_STIMULUS_CLAIM,
     NORA_ACT,
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
     PENDING_PASS_STIMULUS,
+    REGISTRY,
 )
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration, item_graph_id
 from nora.memory.adapters.admission_store import _stamp
-from nora.memory.app.acts import PassItem, leftovers
+from nora.memory.app.acts import PassItem
 from nora.memory.domain.acts import (
     Act,
     ActAuthority,
@@ -33,6 +40,7 @@ from nora.memory.domain.acts import (
     Verdict,
 )
 from nora.memory.domain.authored_output import without_reasoning
+from nora.memory.domain.deeds import DeedItem, FoldedDeed, fold_deed
 
 ACT = NORA_ACT
 OUTCOME = NORA_ACT_OUTCOME
@@ -131,23 +139,37 @@ class SqlActStore:
             if latest is not None and (latest != "uncertain" or outcome.verdict == latest):
                 return
             at = self._registration.semantic_now()
+            settled_deed = (
+                await _settled_deed_id(conn, parent["unit"], parent["pass"])
+                if (
+                    parent["act_kind"] == "delegation"
+                    and outcome.verdict in ("done", "failed")
+                    and parent["pass"] is not None
+                )
+                else None
+            )
             planes = await self._registration.planes(
                 conn, OUTCOME, unit=parent["unit"], occurred_at=at or datetime.now(UTC),
                 asserted_at=at,
                 identities=parent["identities"], room=parent["origin_room"],
-                failed=outcome.verdict == "failed",
+                failed=outcome.verdict == "failed" and settled_deed is None,
             )
             planes.update({column: parent[column] for column in _PROVENANCE})
             await conn.execute(sa.insert(OUTCOME).values(
                 **planes, act_id=parent["id"], verdict=outcome.verdict,
                 result=without_reasoning(outcome.result),
             ))
-            if parent["occasion"] == "called":
+            if settled_deed is not None:
+                await _refold_job_deed(
+                    conn, parent["unit"], parent["pass"], parent["occasion"] == "proactive",
+                    planes["occurred_at"], parent["id"], planes["graph_id"], parent["origin_room"],
+                )
+            elif parent["occasion"] == "called":
                 await _queue_recovery(conn, parent["unit"], parent["pass"], False,
                                       planes["occurred_at"])
 
     async def append_pass(
-        self, authority: ActAuthority, kind: str, content: list[str] | None,
+        self, authority: ActAuthority, kind: str, content: list[str] | dict[str, Any] | None,
         *, ordinal: int | None = None, silence_reason: str | None = None,
         recheck_reason: str | None = None,
     ) -> None:
@@ -244,6 +266,197 @@ class SqlActStore:
         return tuple(PassItem(*row) for row in rows)
 
 
+async def read_deed_items(
+    conn: AsyncConnection, unit: str, pass_id: str,
+) -> tuple[DeedItem, ...]:
+    output = NORA_PASS_OUTPUT.c
+    act, outcome = ACT.c, OUTCOME.c
+    outputs = sa.select(
+        output.graph_id, output.output_kind.label("kind"), output.asserted_at,
+        output.origin_room, output.occasion,
+        sa.case(
+            (output.recheck_reason.is_not(None), sa.func.jsonb_build_object(
+                "reason", output.silence_reason, "recheck_reason", output.recheck_reason,
+            )),
+            (output.silence_reason.is_not(None),
+             sa.func.jsonb_build_object("reason", output.silence_reason)),
+            else_=output.content,
+        ).label("content"),
+        output.identities, output.authority_intention, output.exposure, output.lineage,
+        sa.literal(0).label("outcome_seq"),
+    ).where(output.unit == unit, output["pass"] == pass_id, output.state == "live",
+            graph_visible(NORA_PASS_OUTPUT))
+    owned = (
+        act.unit == unit, act["pass"] == pass_id,
+        act.state == "live", graph_visible(ACT),
+    )
+    acts = sa.select(
+        act.graph_id, act.act_kind, act.asserted_at, act.origin_room, act.occasion,
+        sa.func.jsonb_build_object(
+            "act", act.id, "executor", act.executor, "destination", act.destination,
+            "fulfils", act.fulfils,
+        ),
+        act.identities, act.authority_intention, act.exposure, act.lineage,
+        sa.literal(0).label("outcome_seq"),
+    ).where(*owned)
+    outcomes = sa.select(
+        outcome.graph_id, sa.literal("outcome"), outcome.asserted_at,
+        act.origin_room, act.occasion,
+        sa.func.jsonb_build_object(
+            "act", act.id, "outcome", outcome.verdict, "result", outcome.result,
+        ),
+        outcome.identities, act.authority_intention, outcome.exposure, outcome.lineage,
+        outcome.id.label("outcome_seq"),
+    ).select_from(OUTCOME.join(ACT, (outcome.act_id == act.id) & (outcome.unit == act.unit))
+                  ).where(*owned, outcome.state == "live", graph_visible(OUTCOME))
+    items = outputs.union_all(acts, outcomes).subquery()
+    rows = await conn.execute(
+        sa.select(items).where(items.c.graph_id.is_not(None))
+        .order_by(items.c.asserted_at, items.c.graph_id),
+    )
+    return tuple(
+        DeedItem(
+            row.graph_id, row.kind, row.asserted_at, row.origin_room, row.occasion,
+            row.content, tuple(row.identities or ()), row.authority_intention,
+            row.exposure or "internal", row.lineage, int(row.outcome_seq or 0),
+        )
+        for row in rows
+    )
+
+
+async def write_deed(
+    conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, now: datetime,
+) -> tuple[str, FoldedDeed] | None:
+    """Fold stored pass items into one deed row and its computed edges."""
+    items = await read_deed_items(conn, unit, pass_id)
+    folded = fold_deed(unit, pass_id, proactive, now, items)
+    if folded is None:
+        return None
+    inputs = [
+        InputScope(
+            cast(Exposure, item.exposure if item.exposure in ("location", "operator")
+                 else "external"),
+            Lineage.from_json(item.lineage, origin=item.room),
+        )
+        for item in items
+    ]
+    graph = SqlCognitiveGraph(conn.engine)
+    planes = await graph.aggregate_planes(
+        conn, GRAPH_DEED, unit=unit, key=(unit, folded.pass_id, folded.room_key),
+        occurred_at=folded.occurred_at, asserted_at=folded.asserted_at,
+        identities=folded.identities, room=folded.origin_room,
+        minimum="external", inputs=inputs,
+    )
+    deed_id = cast(str, planes["graph_id"])
+    row: dict[str, Any] = {
+        **planes,
+        "occasion": folded.occasion,
+        "pass": folded.pass_id,
+        "pass_id": folded.pass_id,
+        "room_key": folded.room_key,
+        "revision": folded.revision,
+        "text": folded.text,
+        "outcome": folded.outcome,
+        "incomplete": folded.incomplete,
+        "needs_answer": folded.needs_answer,
+        "started_by": folded.started_by,
+        "intention_id": folded.intention_id,
+        "handoff_note_id": folded.handoff_note_id,
+        "items": list(folded.items),
+    }
+    statement = insert(GRAPH_DEED).values(row)
+    changes = {
+        field: statement.excluded[field] for field in row if field not in ("unit", "graph_id")
+    }
+    await conn.execute(statement.on_conflict_do_update(
+        index_elements=("unit", "graph_id"), set_=changes,
+        where=sa.tuple_(*(GRAPH_DEED.c[field] for field in changes)).is_distinct_from(
+            sa.tuple_(*changes.values()),
+        ),
+    ))
+    await _write_deed_edges(conn, unit, deed_id, row, folded)
+    return deed_id, folded
+
+
+rebuild_deed = write_deed
+
+
+async def _write_deed_edges(
+    conn: AsyncConnection, unit: str, deed_id: str, row: dict[str, Any], folded: FoldedDeed,
+) -> None:
+    targets: list[tuple[str, str]] = [("cites", item_id) for item_id in folded.items]
+    if folded.started_by and folded.started_by != folded.intention_id:
+        targets.append(("cites", folded.started_by))
+    targets.extend(("about", pointer_id(unit, "identity", person)) for person in folded.identities)
+    if folded.origin_room:
+        targets.append(("about", pointer_id(unit, "room", folded.origin_room)))
+    targets.append(("about", pointer_id(unit, "nora", "nora")))
+
+    e = EDGE.c
+    ids = {
+        aggregate_graph_id("deed_edge", (deed_id, kind, target), None): (kind, target)
+        for kind, target in dict.fromkeys(targets)
+    }
+    await conn.execute(sa.update(EDGE).where(
+        e.unit == unit, e.src_id == deed_id, e.writer == "SqlActStore",
+        e.id.not_in(ids), e.state == "live",
+    ).values(state="retired"))
+    r = REGISTRY.c
+    available = dict((await conn.execute(sa.select(r.id, r.kind).where(
+        r.unit == unit, r.id.in_(tuple(target for _, target in targets)),
+    ))).all())
+    planes = {key: row[key] for key in (
+        "origin_room", "identities", "exposure", "lineage", "occurred_at", "asserted_at",
+    )}
+    edges = [
+        dict(planes, id=identity, unit=unit, kind="edge", basis="computed", state="live",
+             type=kind, src_id=deed_id, dst_id=target, writer="SqlActStore")
+        for identity, (kind, target) in ids.items()
+        if (target_kind := available.get(target)) is not None and (
+            (kind == "cites" and target_kind in ("item", "aggregate", "entity"))
+            or (kind == "about" and target_kind == "entity")
+        )
+    ]
+    if not edges:
+        return
+    await conn.execute(insert(REGISTRY).values([
+        {"id": edge["id"], "unit": unit, "kind": "edge", "table_name": "edge"} for edge in edges
+    ]).on_conflict_do_nothing())
+    statement = insert(EDGE).values(edges)
+    fields = (*planes, "state")
+    await conn.execute(statement.on_conflict_do_update(
+        index_elements=("id", "unit"), set_={key: statement.excluded[key] for key in fields},
+        where=sa.tuple_(*(e[key] for key in fields)).is_distinct_from(
+            sa.tuple_(*(statement.excluded[key] for key in fields)),
+        ),
+    ))
+
+
+async def _settled_deed_id(conn: AsyncConnection, unit: str, pass_id: str) -> str | None:
+    return await conn.scalar(
+        sa.select(GRAPH_DEED.c.graph_id).where(
+            GRAPH_DEED.c.unit == unit, GRAPH_DEED.c.pass_id == pass_id,
+        ).limit(1),
+    )
+
+
+async def _refold_job_deed(
+    conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, now: datetime,
+    act_id: str, outcome_graph_id: str | None, room: str | None,
+) -> None:
+    result = await write_deed(conn, unit, pass_id, proactive, now)
+    if result is None:
+        return
+    deed_id, folded = result
+    await SqlGraphStimuli.append_in(conn, GraphStimulus(
+        unit, "job_outcome", deed_id, now, "nora_act_outcome",
+        room=room or folded.origin_room,
+        revision_id=outcome_graph_id,
+        dependents=(outcome_graph_id,) if outcome_graph_id else (),
+        occurrence=act_id,
+    ))
+
+
 async def _queue_recovery(
     conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, now: datetime,
 ) -> None:
@@ -259,10 +472,18 @@ async def publish_pass(
     """A failed append must not roll back a settled reply or replay the delivery."""
     try:
         async with conn.begin_nested():
-            items = await SqlActStore.read_pass_items(conn, unit, pass_id)
-            stimulus = leftovers(unit, pass_id, proactive, now, items)
-            if stimulus is not None:
-                await SqlGraphStimuli.append_in(conn, stimulus)
+            result = await write_deed(conn, unit, pass_id, proactive, now)
+            if result is not None:
+                deed_id, folded = result
+                if folded.occasion != "wake":
+                    stimulus = GraphStimulus(
+                        unit, "leftovers", deed_id, now, "engagement",
+                        room=folded.origin_room,
+                        cues=("unresolved",) if proactive and folded.urgent else (),
+                        dependents=folded.stimulus_items,
+                        occurrence=pass_id,
+                    )
+                    await SqlGraphStimuli.append_in(conn, stimulus)
     except Exception:
         logging.getLogger(__name__).exception("Pass stimulus pending")
         await _queue_recovery(conn, unit, pass_id, proactive, now)

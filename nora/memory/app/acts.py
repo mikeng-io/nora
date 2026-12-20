@@ -34,7 +34,7 @@ class ActStore(Protocol):
     async def count_since(self, executor: str, occasion: str, since: datetime) -> int: ...
 
     async def append_pass(
-        self, authority: ActAuthority, kind: str, content: list[str] | None,
+        self, authority: ActAuthority, kind: str, content: list[str] | dict[str, Any] | None,
         *, ordinal: int | None = None, silence_reason: str | None = None,
         recheck_reason: str | None = None,
     ) -> None: ...
@@ -177,6 +177,17 @@ class ActEnvelope:
 
     async def record_failure(self, authority: ActAuthority, reason: str) -> None:
         await self._store.append_pass(authority, "failure", [reason])
+
+    async def record_handoff_note(
+        self, authority: ActAuthority, text: str, *, do_not_share: bool = False,
+        started_by: str | None = None,
+    ) -> None:
+        await self._store.append_pass(authority, "handoff_note", {
+            "text": text, "do_not_share": do_not_share, "started_by": started_by,
+        })
+
+    async def record_lost_tool(self, authority: ActAuthority, count: int = 1) -> None:
+        await self._store.append_pass(authority, "lost_tool", {"count": count})
 
     async def record_silence(
         self, authority: ActAuthority, *, reason: str | None = None,

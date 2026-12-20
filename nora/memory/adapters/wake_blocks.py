@@ -25,7 +25,8 @@ _ITEM_LABELS: dict[StimulusKind, str] = {
     "absence": "expected_record_missing",
     "verdict": "intention_outcome",
     "presence_change": "presence_change",
-    "leftovers": "conversation_actions_to_review",
+    "leftovers": "deed",
+    "job_outcome": "job_outcome",
 }
 
 
