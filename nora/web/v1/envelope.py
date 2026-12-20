@@ -1,0 +1,137 @@
+"""Wire envelope models and serialization for Nora's v1 API reads."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Generic, TypeVar
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from nora.domain.api import Page, Read, ReadOutcome, ScopeKind
+
+ItemT = TypeVar("ItemT", bound=BaseModel)
+PayloadT = TypeVar("PayloadT")
+
+
+class ReadSourcePayload(BaseModel):
+    """Wire representation of the read's `from` provenance block."""
+
+    source: str
+    complete: bool
+    failed: list[str] = Field(default_factory=list)
+
+
+class ScopePayload(BaseModel):
+    """Wire representation of the read's `scope` block."""
+
+    kind: ScopeKind
+
+
+class PagePayload(BaseModel, Generic[ItemT]):
+    """Wire representation of a paged collection payload."""
+
+    items: list[ItemT]
+    order: str
+    next_cursor: str | None = None
+    complete: bool
+
+
+class ReadEnvelope(BaseModel, Generic[PayloadT]):
+    """Six-part wire answer shared by every v1 read route."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    outcome: ReadOutcome
+    payload: PayloadT | None = None
+    when: datetime
+    source_info: ReadSourcePayload = Field(alias="from")
+    scope: ScopePayload | None = None
+    trace: str | None = None
+
+
+def http_status_for(outcome: ReadOutcome) -> int:
+    """Map a three-state read outcome to its HTTP status code."""
+    return 503 if outcome is ReadOutcome.UNAVAILABLE else 200
+
+
+def serialize_list_read(
+    read: Read[Page[ItemT]],
+    *,
+    item_type: type[ItemT],
+    trace_id: str | None,
+) -> tuple[int, dict[str, Any]]:
+    """Validate and serialize a collection read into `(status, json_body)`."""
+    payload: dict[str, Any] | None = None
+    if read.payload is not None:
+        items = [item_type.model_validate(item) for item in read.payload.items]
+        page_model: Any = PagePayload[item_type]  # type: ignore[valid-type]
+        payload = page_model(
+            items=items,
+            order=read.payload.order,
+            next_cursor=read.payload.next_cursor,
+            complete=read.payload.complete,
+        ).model_dump(mode="json")
+    envelope = ReadEnvelope[Any].model_validate(
+        {
+            "outcome": read.outcome,
+            "payload": payload,
+            "when": read.observed_at,
+            "from": ReadSourcePayload(
+                source=read.source,
+                complete=read.complete,
+                failed=list(read.failed_sources),
+            ),
+            "scope": ScopePayload(kind=read.scope.kind),
+            "trace": trace_id,
+        },
+    )
+    return http_status_for(read.outcome), envelope.model_dump(mode="json", by_alias=True)
+
+
+def serialize_item_read(
+    read: Read[ItemT],
+    *,
+    item_type: type[ItemT],
+    trace_id: str | None,
+) -> tuple[int, dict[str, Any]]:
+    """Validate and serialize a one-item read into `(status, json_body)`."""
+    payload = (
+        item_type.model_validate(read.payload).model_dump(mode="json")
+        if read.payload is not None
+        else None
+    )
+    envelope = ReadEnvelope[Any].model_validate(
+        {
+            "outcome": read.outcome,
+            "payload": payload,
+            "when": read.observed_at,
+            "from": ReadSourcePayload(
+                source=read.source,
+                complete=read.complete,
+                failed=list(read.failed_sources),
+            ),
+            "scope": ScopePayload(kind=read.scope.kind),
+            "trace": trace_id,
+        },
+    )
+    return http_status_for(read.outcome), envelope.model_dump(mode="json", by_alias=True)
+
+
+def unavailable_envelope(
+    *,
+    source: str,
+    when: datetime,
+    trace_id: str | None,
+) -> dict[str, Any]:
+    """Build a fail-closed unavailable answer when a read handler raises."""
+    envelope = ReadEnvelope[Any].model_validate(
+        {
+            "outcome": ReadOutcome.UNAVAILABLE,
+            "payload": None,
+            "when": when,
+            "from": ReadSourcePayload(source=source, complete=False, failed=[source]),
+            "scope": None,
+            "trace": trace_id,
+        },
+    )
+    return envelope.model_dump(mode="json", by_alias=True)

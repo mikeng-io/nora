@@ -364,7 +364,9 @@ Graph passes and stages emit their own trace spans (`wake`, `review`,
 `nothing_found` ("there is nothing"). This is R-27, and it applies to a span
 attribute exactly as it does to a counter label: `nora.outcome` on a
 `comprehend` span carries the same word its counter does, so an operator holding
-one media handle does not have to reason about a deployment-wide rate.
+one media handle does not have to reason about a deployment-wide rate. API reads
+record `nora_api_reads_total{contract,collection,outcome}` with labels taken
+from the route declarations (`nora/web/v1/`).
 
 ---
 

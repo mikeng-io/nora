@@ -27,6 +27,7 @@ def _push_close_order(
     bridge_redis: Any = None,
     bridge_stop: Callable[[], None] | None = None,
     health_runner: Any = None,
+    api_runner: Any = None,
     background: Any = None,
     subagent_backend: Any = None,
 ) -> None:
@@ -52,6 +53,8 @@ def _push_close_order(
         stack.push_async_callback(bridge_redis.aclose)
     if bridge_stop is not None:
         stack.callback(bridge_stop)
+    if api_runner is not None:
+        stack.push_async_callback(api_runner.cleanup)
     if health_runner is not None:
         stack.push_async_callback(health_runner.cleanup)
     if background is not None:
@@ -60,7 +63,12 @@ def _push_close_order(
         stack.push_async_callback(subagent_backend.shutdown)
 
 
-async def close_dependencies(deps: Any, *, health_runner: Any = None) -> None:
+async def close_dependencies(
+    deps: Any,
+    *,
+    health_runner: Any = None,
+    api_runner: Any = None,
+) -> None:
     """Close in dependency order, unwinding remaining owners after a failure."""
     async with AsyncExitStack() as closing:
         _push_close_order(
@@ -88,6 +96,7 @@ async def close_dependencies(deps: Any, *, health_runner: Any = None) -> None:
                 deps.bridge_runtime.stop if deps.bridge_runtime is not None else None
             ),
             health_runner=health_runner,
+            api_runner=api_runner,
             background=deps.background,
             subagent_backend=deps.subagent_backend,
         )
