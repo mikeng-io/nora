@@ -90,6 +90,7 @@
 | cutover catch-up | the joining of production's data at the stop with the graph of the finished copy, in one new database |  | [operations/graph-cutover.md](operations/graph-cutover.md) |
 | DEC-n | a decision that holds now, one row; a row that no longer holds is deleted and its number never reused |  | [design/decisions.md](design/decisions.md) |
 | decorative test | a test that stays green when the code it names is reverted, and so proves nothing |  | [engineering/code-standards.md](engineering/code-standards.md) |
+| deed | what one pass did and how it ended, folded by code from the pass's items into one aggregate that links to them |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | degraded platform | an enabled platform whose own identity could not be resolved, which sends and reads nothing until it recovers without a restart |  | [design/platform/liveness.md](design/platform/liveness.md) |
 | delivery claim | the exclusive move of a due delivery from scheduled to claimed, a compare-and-set inside the statement, so two processes never fire one delivery |  | [design/agenda/README.md](design/agenda/README.md) |
 | delivery kind |  |  | [design/agenda/README.md](design/agenda/README.md) |
@@ -140,6 +141,7 @@
 | graph cutover | the stopped, backed-up, verified replacement of a pre-graph production database by a copy of itself that carries the backfill's graph |  | [operations/graph-cutover.md](operations/graph-cutover.md) |
 | graph import | copying everything the backfill's passes made from the finished copy into a freshly registered copy of production |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
 | group room | a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id |  | [design/identity/rooms.md](design/identity/rooms.md) |
+| handoff note | what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
 | home room | a unit's one designated room, through whose roster a unit-wide room-scoped read resolves |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | identifier kind |  |  | [design/identity/identity.md](design/identity/identity.md) |
@@ -159,7 +161,7 @@
 | judge lock | the frozen record of a judge contract hash, model settings and calibration evidence |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | learning | revising claims and lessons from graded outcomes; never model retraining and never permission to rewrite doctrine |  | [design/cognition/learning.md](design/cognition/learning.md) |
 | lease | exclusive hold on the resource being changed, not on a room |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
-| leftovers | what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; code carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| leftovers | what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; its deed carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | lesson | a claim about how to act in a unit, induced from several verdicts or one correction and graded by its later consequences |  | [design/cognition/learning.md](design/cognition/learning.md) |
 | lineage | the source restrictions a derived row inherits from what it cites, deciding which rooms may be shown it and checked when context is assembled |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | link handle | the short code that stands in a message for a file link and holds nothing of the file |  | [design/computer/external-files.md](design/computer/external-files.md) |
@@ -310,6 +312,7 @@
 | threat model | the attackers, the critical assets and the accepted risks, as the operator set them |  | [design/security/README.md](design/security/README.md) |
 | three-state result | every tool answers ok, nothing found or unavailable, and never conflates them |  | [design/agent/tools.md](design/agent/tools.md) |
 | tick | a logical position on a stable UTC grid, never a count of passes |  | [design/cognition/execution.md](design/cognition/execution.md) |
+| tool class | what a tool's most visible effect touches, declared once with the tool; a pass holds classes, never a list of tools |  | [design/cognition/surface.md](design/cognition/surface.md) |
 | tool pool | the tools an occasion may call, one admitted set drawn from the registry |  | [design/agent/tools.md](design/agent/tools.md) |
 | tool surface | the resident tools, the shelf and the catalogue, three views of one admitted set |  | [design/agent/tools.md](design/agent/tools.md) |
 | topology |  |  | [design/identity/resources.md](design/identity/resources.md) |
