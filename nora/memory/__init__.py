@@ -15,6 +15,7 @@ from nora.memory.app.act_scope import record_interrupted_pass_tools as record_in
 from nora.memory.app.act_scope import record_pass_expression as record_pass_expression
 from nora.memory.app.act_scope import record_pass_failure as record_pass_failure
 from nora.memory.app.act_scope import record_pass_handoff_note as record_pass_handoff_note
+from nora.memory.app.act_scope import record_pass_lost_tools as record_pass_lost_tools
 from nora.memory.app.act_scope import record_pass_silence as record_pass_silence
 from nora.memory.app.act_scope import record_pass_started_by as record_pass_started_by
 from nora.memory.app.act_scope import record_pass_tool as record_pass_tool

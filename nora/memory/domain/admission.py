@@ -732,11 +732,12 @@ class _Admission:
             raise _RefusalError("illegal_basis", "basis")
         if link.basis not in _OCCASIONS.get(self.context.occasion, ()):
             raise _RefusalError("occasion_basis", "basis")
+        # A deed supports only a claim about Nora, whether cited or rested on.
+        if link.type in ("cites", "rests_on") and is_self_act_record(target) and not (
+            source.kind == "claim" and source.about_nora_only
+        ):
+            raise _RefusalError("echo", "target", target.id)
         if link.type == "cites":
-            if is_self_act_record(target) and not (
-                source.kind == "claim" and source.about_nora_only
-            ):
-                raise _RefusalError("echo", "target", target.id)
             self._check_citation(source.kind, source.basis, target, "target")
             exposure = ExposureOrder
             if exposure.index(source.exposure) < exposure.index(target.exposure) or (

@@ -5,6 +5,7 @@ import json
 from dataclasses import replace
 
 import pytest
+import sqlalchemy as sa
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.dreamer import RegistryToolSource
@@ -16,6 +17,7 @@ from nora.app.wake_lookups import NOT_OFFERED, NOT_REPLAYED, PRIVATE_ACTS, WakeL
 from nora.domain.computer import ComputerToolSettings, computer_unit_scope
 from nora.domain.computer_leases import ComputerLeases
 from nora.domain.identity import room_handle
+from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
@@ -59,6 +61,7 @@ class Rig:
             RegistrationScope(scenario.policy, scenario.persons),
             RuntimeRevisions({}, scenario.policy, scenario.persons),
         )
+        self.registration = registration
         self.tasks = FakeComputerTaskStore()
         self.runtime = FakeSandboxRuntime()
         self.admission = ComputerAdmission(
@@ -213,3 +216,20 @@ async def test_a_busy_computer_is_reported_and_leaves_nothing_queued(scenario, m
 @pytest.mark.parametrize("name", sorted(PRIVATE_ACTS))
 def test_a_private_act_is_a_real_tool(name):
     assert name in NATIVE_TOOLS and not NATIVE_TOOLS[name].read_only
+
+
+@pytest.mark.parametrize(("call", "deeds"), [
+    (("member_list", {"room": FIRST}), 1),
+    (("graph_search", {"exact_terms": ["venue"]}), 0),
+])
+async def test_a_wake_leaves_a_deed_only_when_it_worked_outside_the_graph(scenario, call, deeds):
+    await scenario.item("claimed-row")
+    rig = Rig(scenario)
+    model = WakeModel([ScriptedTurn(tool_calls=[call])])
+    acts = wire.act_envelope(scenario.engine, rig.registration)
+    assert await runner(scenario, model, lookup_source=rig.source, acts=acts).run(
+        claim(observation("claimed-row")),
+    ) == WakeClosed()
+    async with scenario.engine.connect() as conn:
+        rows = (await conn.execute(sa.select(GRAPH_DEED.c.occasion))).scalars().all()
+    assert rows == ["wake"] * deeds

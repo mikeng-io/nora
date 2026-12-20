@@ -42,6 +42,7 @@ from nora.memory import (
     ReadingRoom,
     act_pass,
     record_pass_failure,
+    record_pass_lost_tools,
     seed_pass_shown,
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
@@ -292,65 +293,70 @@ class ProactiveFire:
             self._recheck, self._acts, authority, target, self._clock, claim.due.occurrence,
         )
         with act_pass(authority, self._acts):
-            handle = deliver.build(
-                store=room.records, adapter=adapter, target=target, doctrine=doctrine,
-                canary=agent.canary, tag_id=ctx.tag_id, nora_sender_id=identity.primary,
-                conversation_id=room_id, budgets=registry.budgets(),
-                terminal=registry.terminal_tools(),
-                metrics=agent.metrics, audience=PROACTIVE, param_names=registry.tool_param_names(),
-                cacheable_tools=registry.cacheable_tools(), tool_call_log_store=agent.tool_call_log,
-                reasoning_strip_store=agent.reasoning_strip, send_permitted=admission.allowed,
-                composer=OutboundComposer(
-                    platform=platform, conversation_id=room_id, metrics=agent.metrics,
-                    access=room.access, roster_source=room.rosters.get(platform),
-                    preview_source=room.previews, content_checks=registry.content_checks,
-                ),
-                content_checks=registry.content_checks,
-            )
-            policy_room = room.policy.conversation(platform, room_id)
-            surface = registry.surface(
-                store=room.records, conversation_id=room_id,
-                conversation_type=message.conversation_type, persons=room.persons,
-                deliverer=handle.deliverer, metrics=agent.metrics,
-                room=destination_room,
-                transcript=ctx.transcript, context_window=agent.context_window, fire_turn=True,
-                location_trusted=bool(policy_room and policy_room.location), links=handle.links,
-                supplied_unit=claim.due.unit, grant=PROACTIVE_TOOLS, defer=agent.defer_tools,
-                message=message, engagement=True,
-            )
-            floor = engagement_floor(
-                ctx, display_name=agent.display_name, tagger_name="", now=now,
-                context_window=agent.context_window, catalogue=surface.prompt_catalogue,
-                proactive_event=True, due=True,
-            )
-            assembled = await self._assembler.assemble(
-                "proactive", ProactiveInput(
-                    claim.due.intention, eligible_at=claim.due.eligible_at,
-                    witness=claim.due.witness,
-                ), floor, scope, now,
-            )
-            if not assembled.intention_visible:
-                raise LookupError("Due intention or trigger is unavailable in this scope")
-            seed_pass_shown(assembled.shown)
-            prompt = assembled.render()
-            ok, _, reason, _, trace = await invoke.run(
-                runner=agent.runner, doctrine=doctrine, tools=surface.tools, pre_fill=[],
-                guard=handle.guard, tool_call_log=handle.tool_call_log,
-                reasoning_watch=handle.reasoning_watch, tool_hooks=surface.hooks,
-                tag_message=prompt, limits=surface.limits(agent.limits),
-                ctx=ctx, timeout_seconds=agent.timeout_seconds, metrics=agent.metrics,
-                audience=PROACTIVE,
-            )
-            await record_pass_failure(timed_out=trace.outcome == "timeout")
-            if handle.deliverer.delivered:
-                agent.metrics.inc("nora_proactive_spoke_total", platform=platform)
-            elif (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
-                    and not handle.deliverer.attempted):
-                await self._acts.record_silence(
-                    authority, reason=handle.deliverer.last_outcome or None,
+            try:
+                handle = deliver.build(
+                    store=room.records, adapter=adapter, target=target, doctrine=doctrine,
+                    canary=agent.canary, tag_id=ctx.tag_id, nora_sender_id=identity.primary,
+                    conversation_id=room_id, budgets=registry.budgets(),
+                    terminal=registry.terminal_tools(),
+                    metrics=agent.metrics, audience=PROACTIVE,
+                    param_names=registry.tool_param_names(),
+                    cacheable_tools=registry.cacheable_tools(),
+                    tool_call_log_store=agent.tool_call_log,
+                    reasoning_strip_store=agent.reasoning_strip, send_permitted=admission.allowed,
+                    composer=OutboundComposer(
+                        platform=platform, conversation_id=room_id, metrics=agent.metrics,
+                        access=room.access, roster_source=room.rosters.get(platform),
+                        preview_source=room.previews, content_checks=registry.content_checks,
+                    ),
+                    content_checks=registry.content_checks,
                 )
-                if not handle.deliverer.called:
-                    agent.metrics.inc("nora_proactive_silence_total", platform=platform)
+                policy_room = room.policy.conversation(platform, room_id)
+                surface = registry.surface(
+                    store=room.records, conversation_id=room_id,
+                    conversation_type=message.conversation_type, persons=room.persons,
+                    deliverer=handle.deliverer, metrics=agent.metrics,
+                    room=destination_room,
+                    transcript=ctx.transcript, context_window=agent.context_window, fire_turn=True,
+                    location_trusted=bool(policy_room and policy_room.location), links=handle.links,
+                    supplied_unit=claim.due.unit, grant=PROACTIVE_TOOLS, defer=agent.defer_tools,
+                    message=message, engagement=True,
+                )
+                floor = engagement_floor(
+                    ctx, display_name=agent.display_name, tagger_name="", now=now,
+                    context_window=agent.context_window, catalogue=surface.prompt_catalogue,
+                    proactive_event=True, due=True,
+                )
+                assembled = await self._assembler.assemble(
+                    "proactive", ProactiveInput(
+                        claim.due.intention, eligible_at=claim.due.eligible_at,
+                        witness=claim.due.witness,
+                    ), floor, scope, now,
+                )
+                if not assembled.intention_visible:
+                    raise LookupError("Due intention or trigger is unavailable in this scope")
+                seed_pass_shown(assembled.shown)
+                prompt = assembled.render()
+                ok, _, reason, _, trace = await invoke.run(
+                    runner=agent.runner, doctrine=doctrine, tools=surface.tools, pre_fill=[],
+                    guard=handle.guard, tool_call_log=handle.tool_call_log,
+                    reasoning_watch=handle.reasoning_watch, tool_hooks=surface.hooks,
+                    tag_message=prompt, limits=surface.limits(agent.limits),
+                    ctx=ctx, timeout_seconds=agent.timeout_seconds, metrics=agent.metrics,
+                    audience=PROACTIVE,
+                )
+                await record_pass_failure(timed_out=trace.outcome == "timeout")
+                if handle.deliverer.delivered:
+                    agent.metrics.inc("nora_proactive_spoke_total", platform=platform)
+                elif (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
+                        and not handle.deliverer.attempted):
+                    await self._acts.record_silence(
+                        authority, reason=handle.deliverer.last_outcome or None,
+                    )
+                    if not handle.deliverer.called:
+                        agent.metrics.inc("nora_proactive_silence_total", platform=platform)
+            finally:
+                await record_pass_lost_tools()
 
     async def _live_room(self, target: ConversationTarget, room: Room) -> LiveRoom:
         if target.conversation_type != "dm":

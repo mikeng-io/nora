@@ -257,7 +257,7 @@ def load_onto(agent: Any, shelf: ToolShelf, names: Iterable[str]) -> dict:
 
 
 def deferred_surface(
-    tools: Iterable[Any], *, resident: Iterable[str] | None = None
+    tools: Iterable[Any], *, resident: Iterable[str] | None = None, hooks: Iterable[Any] = (),
 ) -> ToolSurface:
     """Authorize and bind before shelving so loading cannot widen scope. Keeping everything resident
     removes the loader and its overhead."""
@@ -305,5 +305,5 @@ def deferred_surface(
         shelf=shelf,
         admitted=adapted,
         render=catalogue,
-        hooks=(ShelfLoader(shelf),) if shelf else (),
+        hooks=(*((ShelfLoader(shelf),) if shelf else ()), *hooks),
     )

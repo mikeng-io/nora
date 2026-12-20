@@ -48,6 +48,21 @@ _ORDER = (S.eligible_at, S.kind, S.graph_id, S.occurrence)
 _MATCH = sa.and_(*(C[key] == S[key] for key in KEY), C.claimant == "wake")
 
 
+async def _deed_forgotten(conn: AsyncConnection, unit: str) -> set[tuple[str, str, str]]:
+    """A forgotten deed is never claimed, so it can neither be owed nor fail its batch."""
+    d = GRAPH_DEED.c
+    rows = await conn.execute(
+        sa.select(S.kind, S.graph_id, S.occurrence)
+        .select_from(GRAPH_STIMULUS.join(
+            GRAPH_DEED, (d.unit == S.unit) & (d.graph_id == S.graph_id),
+        ))
+        .where(S.unit == unit, S.kind.in_(("leftovers", "job_outcome")), sa.func.nora_deed_revoked(
+            d.unit, d.started_by, d.intention_id, sa.func.to_jsonb(d["items"]),
+        )),
+    )
+    return {(kind, graph_id, occurrence) for kind, graph_id, occurrence in rows}
+
+
 def _available(now: datetime | None, *where: sa.ColumnElement[bool]) -> sa.Select:
     available = (sa.select(*S, C.attempts)
             .select_from(GRAPH_STIMULUS.outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))
@@ -316,7 +331,7 @@ class SqlWakeClaims:
                 aliases = sorted(ref for ref in direct if keys[ref] == group.room)
                 origin = S.room.in_(aliases) & (S.kind != "aggregate_crossing")
             available = _available(now, S.unit == group.unit, origin)
-            lost: set[tuple[str, str, str]] = set()
+            lost = await _deed_forgotten(conn, group.unit)
             while True:
                 waiting = [(_stimulus(row), row.attempts or 0)
                            for row in await conn.execute(available.order_by(*_ORDER))

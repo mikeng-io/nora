@@ -330,7 +330,7 @@ async def write_deed(
     """Fold stored pass items into one deed row and its computed edges."""
     items = await read_deed_items(conn, unit, pass_id)
     folded = fold_deed(unit, pass_id, proactive, now, items)
-    if folded is None:
+    if folded is None or await _deed_forgotten(conn, unit, pass_id, folded.room_key):
         return None
     inputs = [
         InputScope(
@@ -377,6 +377,14 @@ async def write_deed(
 
 
 rebuild_deed = write_deed
+
+
+async def _deed_forgotten(conn: AsyncConnection, unit: str, pass_id: str, room_key: str) -> bool:
+    """A refold drops forgotten items, so it must not bring back a deed they withheld."""
+    d = GRAPH_DEED.c
+    return bool(await conn.scalar(sa.select(sa.func.nora_deed_revoked(
+        d.unit, d.started_by, d.intention_id, sa.func.to_jsonb(d["items"]),
+    )).where(d.unit == unit, d.pass_id == pass_id, d.room_key == room_key)))
 
 
 async def _write_deed_edges(

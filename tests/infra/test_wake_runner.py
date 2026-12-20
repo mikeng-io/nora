@@ -112,7 +112,7 @@ class WakeModel(_ScriptedModel):
 def runner(
     scenario, model, *, turns=4, offered=wire.WAKE_TOOLS, admission=None,
     rooms=None, prompt_window=20, media_join=None, roster=None, tagger=None, transcripts=None,
-    lookup_source=None, replaying=False, adapters=None, positions=None,
+    lookup_source=None, replaying=False, adapters=None, positions=None, acts=None,
 ):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(
@@ -161,7 +161,7 @@ def runner(
         clock=lambda: NOW.astimezone(HKT),  # production injects the reader's zone
         lookups=(WakeLookups(lookup_source, floor.shared_rooms)
                  if lookup_source is not None else None),
-        replaying=replaying,
+        replaying=replaying, acts=acts,
     )
 
 

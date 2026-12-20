@@ -29,6 +29,7 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
+    GRAPH_DEED,
     INTENTION,
     NORA_ACT,
     NORA_ACT_OUTCOME,
@@ -37,7 +38,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.item_registration import RegistrationScope
 from nora.infra.sql.schema import FETCHED_PAGES
-from nora.memory import ActAuthority, ActEnvelope, act_pass, wire
+from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_tool, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.tools.intentions import _make_graph_commit
@@ -727,3 +728,25 @@ async def test_a_proactive_timeout_leaves_one_urgent_stimulus(scenario):
     worker, _, _ = setup(scenario, Timeout())
     await worker.poll()
     assert [row.cues for row in await stimuli(scenario)] == [["unresolved"]]
+
+
+async def test_a_proactive_pass_that_lost_a_tool_record_leaves_an_incomplete_deed(
+    scenario, monkeypatch,
+):
+    async def unwritable(*_args, **_kwargs):
+        raise RuntimeError("receipt write failed")
+
+    class LostReceipt(ScriptedRunner):
+        async def invoke(self, **call):
+            use = {"name": "web_search", "toolUseId": "lost-1", "input": {}}
+            with contextlib.suppress(RuntimeError):
+                await record_pass_tool(use, "ok", {})
+            return await super().invoke(**call)
+
+    monkeypatch.setattr(ActEnvelope, "record_tool", unwritable)
+    await seed_due(scenario)
+    worker, _, _ = setup(scenario, LostReceipt([]))
+    await worker.poll()
+    async with scenario.engine.connect() as conn:
+        deeds = (await conn.execute(sa.select(GRAPH_DEED.c.incomplete))).scalars().all()
+    assert deeds == [True]

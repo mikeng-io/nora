@@ -350,6 +350,18 @@ async def record_pass_failure(
     await active.envelope.record_failure(active.authority, chosen)
 
 
+async def record_pass_lost_tools() -> None:
+    """Store how many tool records were lost; a pass that settles elsewhere calls it first."""
+    active = _active_pass.get()
+    if active is None or active.envelope is None or not active.lost_tool_records:
+        return
+    count, active.lost_tool_records = active.lost_tool_records, 0
+    try:
+        await active.envelope.record_lost_tool(active.authority, count)
+    except (Exception, asyncio.CancelledError):
+        logging.getLogger(__name__).exception("Pass lost-tool marker write unavailable")
+
+
 async def settle_pass() -> None:
     active = _active_pass.get()
     if active is None or active.envelope is None:
@@ -361,11 +373,7 @@ async def settle_pass() -> None:
     except (Exception, asyncio.CancelledError):
         logging.getLogger(__name__).exception("Pass left unsettled; its start was not stored")
         return
-    if active.lost_tool_records:
-        try:
-            await active.envelope.record_lost_tool(active.authority, active.lost_tool_records)
-        except (Exception, asyncio.CancelledError):
-            logging.getLogger(__name__).exception("Pass lost-tool marker write unavailable")
+    await record_pass_lost_tools()
     try:
         await active.envelope.settle_pass(active.authority)
     except (Exception, asyncio.CancelledError):

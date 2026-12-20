@@ -69,6 +69,7 @@ from tests.infra.test_pass_assembly import _assembler
 from tests.infra.test_pass_leftovers import (
     CONTEXT,
     event,
+    opening,
     stimuli,
     tool_use,
     wiring,
@@ -584,6 +585,16 @@ async def test_fact_about_person_citing_deed_is_refused_as_echo(scenario):
     good_res = await services.admission.admit([good_claim], wake_ctx, shown)
     assert good_res.outcomes == (Stored(good_claim.id),)
 
+    # Resting an intention on the deed is the same echo by another link.
+    with act_pass(ActAuthority(UNIT, pass_context=wake_ctx), envelope):
+        seed_pass_shown({deed_id})
+        handle = graph_handles({deed_id})[deed_id]
+        rested = await submit_operations(
+            [{**opening(), "rests_on": [handle]}], services.admission, Metrics(), "graph_commit",
+            _parse_wake_commit,
+        )
+    assert rested["status"] != "ok" and "echo" in json.dumps(rested), rested
+
 
 async def test_rebuilding_deed_gives_identical_row(scenario):
     _, store = wiring(scenario, clock=lambda: AT)
@@ -690,13 +701,9 @@ async def test_forgetting_what_a_deed_came_from_withholds_it_everywhere(scenario
     assert await readable() == [(False, False)] * 3
     assert await searched() == "nothing_found"
 
-    # The wake is no longer shown it, so its stimulus closes instead of being owed for ever.
-    claims = _claims_store(scenario)
-    wake = await claims.claim(GROUP, AT + timedelta(minutes=5), POLICY)
-    assert wake is not None
-    await claims.settle(wake, WakeClosed(), AT + timedelta(minutes=6))
-    states = {row["kind"]: row["state"] for row in await claim_rows(scenario)}
-    assert states["leftovers"] == "closed"
+    # A wake never claims it, so it can neither be owed for ever nor fail the batch it rides.
+    wake = await _claims_store(scenario).claim(GROUP, AT + timedelta(minutes=5), POLICY)
+    assert wake is None or key not in {stimulus.graph_id for stimulus in wake.stimuli}
 
 
 def _graph_access(scenario):

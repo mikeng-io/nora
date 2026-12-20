@@ -307,7 +307,8 @@ def fold_deed(
     collected = _collect_items(items)
     if occasion == "wake":
         worked_outside = bool(collected.acts) or any(
-            not str(call.get("tool") or "").startswith("graph_") for call in collected.tool_calls
+            not str(call.get("tool") or "").startswith("graph_") and call.get("tool") != "tool_load"
+            for call in collected.tool_calls
         )
         if not worked_outside:
             return None
@@ -321,7 +322,10 @@ def fold_deed(
         if info["kind"] == "delivery" and collected.latest_outcomes[aid][0] != "done"
     ]
     silence_has_reason = any(s is not None and s.get("reason") for s in collected.silences)
+    outcome, end_reason, answered = _deed_outcome(occasion, collected)
     has_extra = (
+        # A called pass that never answered failed, even when a crash left no failure item.
+        (occasion == "called" and not answered) or
         collected.handoff_note_id is not None or collected.incomplete or bool(collected.failures)
         or bool(non_delivery_acts) or bool(bad_deliveries) or bool(non_reply_tools)
         or collected.has_expression or silence_has_reason
@@ -335,7 +339,6 @@ def fold_deed(
         if info["kind"] == "delegation" and collected.latest_outcomes[aid][0] in ("done", "failed")
     )
     revision = 1 + terminal_delegations
-    outcome, end_reason, answered = _deed_outcome(occasion, collected)
     has_failure = (
         outcome in ("failed", "cut_off") or collected.incomplete or bool(collected.failures)
         or any(verdict == "failed" for verdict, _ in collected.latest_outcomes.values())
