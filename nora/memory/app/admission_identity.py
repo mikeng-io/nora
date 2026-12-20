@@ -93,7 +93,8 @@ class AdmissionIdentity:
                 if holder is None:
                     return False
                 people = frozenset({holder})
-                target = replace(target, room=replace(target.room, persons=people))
+                target = replace(target, room=replace(
+                    target.room, persons=people, present=people))
             # Admission checks the configured audience. Delivery checks the live room again.
             target = target.with_live(LiveRoom(people) if people is not None else None)
             if not all(

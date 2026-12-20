@@ -590,8 +590,10 @@ class AuthorityService:
                 source=MEMBER_BY_HAND)
         address = await self._topology.address_of(effect.scope)
         for held in await self._bindings.memberships_for(payload.subject.id):
-            if (MEMBER_BY_HAND in held.sources
-                    and await self._topology.address_of(held.scope) == address):
+            # A room the topology no longer knows has no other id to match.
+            if MEMBER_BY_HAND in held.sources and (held.scope == effect.scope or (
+                    address is not None
+                    and await self._topology.address_of(held.scope) == address)):
                 dropped = await self._bindings.drop_membership_support(
                     person_id=payload.subject.id, scope=held.scope, source=MEMBER_BY_HAND)
                 if dropped.status is not OutcomeStatus.COMPLETE:
