@@ -48,8 +48,8 @@ async def run(
             conversation_id=message.conversation_id, target=target,
             sender_id=message.sender_id,
         )
-    except Exception:
-        log.exception("edit target lookup failed")
+    except Exception as exc:  # noqa: BLE001 — its text can name the sender
+        log.error("edit target lookup failed: %s", type(exc).__name__)
         metrics.inc("nora_errors_total", stage="edit_target", platform=message.platform)
         return EditTargetResult(message=message, original=None, ending="audit_refused")
 
@@ -125,8 +125,8 @@ async def same_author(
             return "unavailable"
         actor_canonical = await access.canonical_person(actor_person_id)
         original_canonical = await access.canonical_person(original.person_id)
-    except Exception:
-        log.exception("author identity check failed; treating as unavailable")
+    except Exception as exc:  # noqa: BLE001 — its text can name the sender
+        log.error("author identity check unavailable: %s", type(exc).__name__)
         return "unavailable"
     if actor_canonical is not None and actor_canonical == original_canonical:
         return "same"

@@ -413,7 +413,9 @@ async def _run_next(store, runner) -> Any:
 
 
 @pytest.mark.parametrize("sender_id", [SENDER, ALT_SENDER])
-async def test_an_edit_outlasts_a_sender_lookup_that_keeps_failing(bridge, harness, sender_id):
+async def test_an_edit_outlasts_a_sender_lookup_that_keeps_failing(
+    bridge, harness, caplog, sender_id,
+):
     """The author matches and only the sender's name cannot be read: the edit waits without
     spending attempts, however long that lasts, then is recorded with its turn."""
     store, redis, stream = bridge
@@ -426,7 +428,7 @@ async def test_an_edit_outlasts_a_sender_lookup_that_keeps_failing(bridge, harne
     real_resolve = access.resolve_ref
 
     async def fail_resolve(*_a: Any, **_kw: Any) -> Any:
-        raise RuntimeError("identity store is down")
+        raise RuntimeError(f"identity store is down [parameters: {SENDER}]")
 
     access.resolve_ref = fail_resolve  # type: ignore[method-assign]
     edit = _envelope("nora please answer", 3005, sender_id=sender_id,
@@ -443,6 +445,7 @@ async def test_an_edit_outlasts_a_sender_lookup_that_keeps_failing(bridge, harne
     async with store._engine.connect() as conn:
         bodies = (await conn.execute(sa.select(MESSAGE_EDIT.c.body))).scalars().all()
     assert bodies == ["nora please answer"]
+    assert "edit sender lookup failed" in caplog.text and SENDER not in caplog.text
     assert len(await _work_rows(store, event_id=edit.event_id, kind="turn")) == 1
     assert await _pending(redis, stream) == 0
 
@@ -475,7 +478,7 @@ async def test_an_older_edit_never_holds_the_room_up_while_its_sender_is_held(br
 
 
 async def test_a_reaction_whose_sender_cannot_be_read_gives_up_and_lets_the_room_go_on(
-    bridge, harness,
+    bridge, harness, caplog,
 ):
     """A reaction needs no author check, so a lookup that keeps failing spends its attempts as any
     failure does; the next message then runs."""
@@ -489,7 +492,7 @@ async def test_a_reaction_whose_sender_cannot_be_read_gives_up_and_lets_the_room
     real_resolve = access.resolve_ref
 
     async def fail_resolve(*_a: Any, **_kw: Any) -> Any:
-        raise RuntimeError("identity store is down")
+        raise RuntimeError(f"identity store is down [parameters: {SENDER}]")
 
     access.resolve_ref = fail_resolve  # type: ignore[method-assign]
     react = _envelope("", 3010, dedupe_suffix="react-no-name", kind="reaction",
@@ -506,6 +509,7 @@ async def test_a_reaction_whose_sender_cannot_be_read_gives_up_and_lets_the_room
         assert rows[0]["state"] == "retryable_failure"
         await _make_due(store, work.id)
     assert rows[0]["state"] == "failed_retained"
+    assert "actor lookup failed" in caplog.text and SENDER not in caplog.text
 
     access.resolve_ref = real_resolve  # type: ignore[method-assign]
     await _run_next(store, runner)
@@ -565,7 +569,7 @@ async def test_restart_registers_pending_original_across_pages_before_new_edit(b
     assert await _pending(redis, stream) == 0
 
 
-async def test_failed_edit_lookup_and_write_retry_and_succeed(bridge, harness):
+async def test_failed_edit_lookup_and_write_retry_and_succeed(bridge, harness, caplog):
     """Way 4: failed target lookups and failed edit writes end as audit_refused and retry,
     recording the edit or reaction once when storage recovers."""
     store, redis, stream = bridge
@@ -588,10 +592,10 @@ async def test_failed_edit_lookup_and_write_retry_and_succeed(bridge, harness):
     real_append_edit = audit.append_edit
 
     async def fail_find(**_kw: Any) -> Any:
-        raise RuntimeError("db read blip")
+        raise RuntimeError(f"db read blip [parameters: {SENDER}]")
 
     async def fail_append_edit(**_kw: Any) -> None:
-        raise RuntimeError("db write blip")
+        raise RuntimeError(f"db write blip [parameters: {SENDER}]")
 
     # Attempt 1: lookup raises -> retryable_failure (audit_refused), not edit_orphaned.
     audit.find_edited = fail_find  # type: ignore[method-assign]
@@ -649,6 +653,7 @@ async def test_failed_edit_lookup_and_write_retry_and_succeed(bridge, harness):
         assert len((await conn.execute(sa.select(MESSAGE_REACTION))).all()) == 1
     assert await _work_rows(store, event_id=react.event_id, kind="turn") == []
     assert await _pending(redis, stream) == 0
+    assert "edit append failed" in caplog.text and SENDER not in caplog.text
 
 
 async def test_forged_orphaned_and_redelivered_edits_still_end_as_before(bridge, harness):

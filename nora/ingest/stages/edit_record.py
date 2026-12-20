@@ -49,8 +49,8 @@ async def run(
     )
     try:
         await audit.append_edit(message_id=original.id, message=message, tx_hook=inner)
-    except Exception:
-        log.exception("edit append failed")
+    except Exception as exc:  # noqa: BLE001 — its text can name the sender
+        log.error("edit append failed: %s", type(exc).__name__)
         metrics.inc("nora_errors_total", stage="edit_record", platform=message.platform)
         return "audit_refused"
     return "recorded_unchanged" if unchanged else "recorded"

@@ -60,8 +60,8 @@ async def run(
             conversation_id=message.conversation_id, target=touch.target,
             sender_id=touch.target_author or message.sender_id,
         )
-    except Exception:
-        log.exception("%s target lookup failed", touch.kind)
+    except Exception as exc:  # noqa: BLE001 — its text can name the sender
+        log.error("%s target lookup failed: %s", touch.kind, type(exc).__name__)
         metrics.inc("nora_errors_total", stage="touch_target", platform=message.platform)
         return TouchResult(ending="audit_refused", message=message)
     if target is None:
@@ -73,8 +73,8 @@ async def run(
             await access.resolve_ref(message.platform, message.sender_id)
             if message.sender_id else None
         )
-    except Exception:
-        log.exception("%s actor lookup failed", touch.kind)
+    except Exception as exc:  # noqa: BLE001 — its text can name the sender
+        log.error("%s actor lookup failed: %s", touch.kind, type(exc).__name__)
         metrics.inc("nora_errors_total", stage="touch_identity", platform=message.platform)
         # Only a withdrawal turns on who sent it, so only it waits; the rest retry and give up.
         return TouchResult(ending="sender_unavailable" if author_only else "audit_refused",
@@ -99,8 +99,8 @@ async def run(
             row_id = await audit.append_delete(
                 message_id=target.id, message=message, person_id=person_id,
             )
-    except Exception:
-        log.exception("%s append failed", touch.kind)
+    except Exception as exc:  # noqa: BLE001 — its text can name the sender
+        log.error("%s append failed: %s", touch.kind, type(exc).__name__)
         metrics.inc("nora_errors_total", stage="touch_record", platform=message.platform)
         return TouchResult(ending="audit_refused", message=message, target=target)
     if touch.kind == "delete":

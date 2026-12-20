@@ -370,10 +370,11 @@ class IngestPipeline:
                 person = await identity_stage.run(
                     message=message, access=self._access, metrics=m
                 )
-            except Exception:
+            except Exception as exc:
                 if not durable:
                     raise
-                log.exception("edit sender lookup failed; the edit waits")
+                # The type only: a database error's text can name the sender.
+                log.error("edit sender lookup failed; the edit waits: %s", type(exc).__name__)
                 m.inc("nora_errors_total", stage="edit_identity", platform=message.platform)
                 _outcome(m, message, "sender_unavailable")
                 return IngestResult(message=None, decision=None, outcome="sender_unavailable")
