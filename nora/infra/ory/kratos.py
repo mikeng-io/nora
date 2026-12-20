@@ -478,7 +478,7 @@ class KratosPublicClient:
     async def complete_recovery_code(
         self, *, flow_id: str, code: str,
     ) -> tuple[Outcome, str | None]:
-        """`POST /self-service/recovery?flow=...` with `method: code`. 401 and 403 refuse the person.
+        """`POST /self-service/recovery?flow=...` with a code. 401 and 403 refuse the person.
         The code is Nora's own and moments old, so 400 or 410 is unavailable like anything else.
         Neither the recovery code nor the returned token enters a log, error, metric or trace."""
         if not _valid_token_text(flow_id) or not _valid_token_text(code):
