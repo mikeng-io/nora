@@ -84,8 +84,8 @@ class RetrievalAccess:
         snapshot = await self.access.lineage_snapshot(scopes)
         people = {
             person
-            for members in snapshot.members.values()
-            if members is not None and len(members) > 1
+            for members in snapshot.present.values()
+            if len(members) > 1
             for person in members
         }
         return frozenset(
@@ -130,7 +130,7 @@ class RetrievalAccess:
                 alias for r in rooms if r.ids & direct[r.platform] for alias in _rooms(r)
             )
             live = rendered.live
-            people = concerns | (here.persons or frozenset())
+            people = concerns | here.in_room
             if live is not None:
                 people |= live.person_ids
             audience = frozenset(rendered.canonical(person) for person in people)

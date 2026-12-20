@@ -113,6 +113,9 @@ async def test_an_audience_counts_everyone_allowed_to_view_and_an_open_room_has_
     target = await _target(boundary)
     assert target.room.persons == frozenset({PERSON, admin})
     assert not entry_permits(entry, target, origin=None)
+    # Allowed to view is not in the room: nothing of theirs is shown in it.
+    assert entry_permits(LineageEntry(kind="play", subject=PERSON), target, origin=None)
+    assert not entry_permits(LineageEntry(kind="play", subject=admin), target, origin=None)
     await location.services.statements.change(release=(wider,), add=(
         Statement(ANYONE, Action.VIEW, room, Effect.ALLOW, authored()),), operation_id="open")
     await location.services.authority.publish()

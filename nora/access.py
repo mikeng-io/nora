@@ -668,20 +668,25 @@ class IdentityAccess:
             askers = (None, *(identity.person_id for identity in identities))
             verdicts = iter(await self._authority.check_many(tuple(
                 AccessQuestion(scope, asker, Action.VIEW) for scope in scopes for asker in askers)))
+            aliases = {}
+            for identity in identities:
+                for former in await self._bindings.former_persons(identity.person_id):
+                    aliases[former] = identity.person_id
             # A room's audience is everyone allowed to view it, on its member list or not.
             members: dict[str, frozenset[str] | None] = {}
+            present: dict[str, frozenset[str]] = {}
             for scope in scopes:
                 unresolved, *known = (next(verdicts) for _ in askers)
                 members[scope.id] = None if unresolved.allowed or any(
                     v.verdict is Verdict.UNAVAILABLE for v in (unresolved, *known)
                 ) else frozenset(
                     i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
-            aliases = {}
-            for identity in identities:
-                for former in await self._bindings.former_persons(identity.person_id):
-                    aliases[former] = identity.person_id
+                present[scope.id] = (members[scope.id] or frozenset()) & {
+                    aliases.get(row.person_id, row.person_id)
+                    for row in await self._bindings.members_of(scope)}
             circles: dict[str, set[str]] = {}
             for row in circle_rows:
                 if row.circle_id is not None:
                     circles.setdefault(row.circle_id, set()).add(row.person_id)
-            return LineageSnapshot(members, tuple(frozenset(p) for p in circles.values()), aliases)
+            return LineageSnapshot(
+                members, present, tuple(frozenset(p) for p in circles.values()), aliases)
