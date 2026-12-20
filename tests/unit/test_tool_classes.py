@@ -1,0 +1,416 @@
+"""Tool classes, pass-level access derivation, replay bounds, direct looks and proactive summary."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import NAMESPACE_DNS, uuid5
+
+import pytest
+import tiktoken
+
+from nora.access import IdentityAccess
+from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.agent.catalog.groups import tools_in_classes
+from nora.agent.catalog.model import TOOL_CLASSES, NativeTool
+from nora.agent.dreamer import RegistryToolSource
+from nora.agent.registry import ToolRegistry
+from nora.agent.room import Room
+from nora.agent.surface import DISCORD_ONLY_TOOLS, PASS_CLASSES, ToolScope
+from nora.app.composition_readers import scope_home_rooms
+from nora.app.documents_service import DocumentService, rooms_named
+from nora.app.wake_floor import WakeRoomFloor
+from nora.app.wake_lookups import WakeLookups
+from nora.doctrine.loader import DoctrineStore
+from nora.documents.wire import shared_document_room
+from nora.domain.computer import ComputerToolSettings
+from nora.domain.computer_leases import ComputerLeases
+from nora.domain.identity import room_handle
+from nora.domain.lineage import room_key
+from nora.domain.models import PersonRef
+from nora.domain.social_actions import WriteCap
+from nora.memory import (
+    ActAuthority,
+    ActEnvelope,
+    ActInvocation,
+    Outcome,
+    PassContext,
+    PassScope,
+    ReadingRoom,
+    declare_act,
+)
+from nora.memory.adapters.tools.wake import WAKE_VERB_NAMES
+from nora.obs.metrics import Metrics
+from nora.persons import Persons
+from nora.policy import Conversation, Policy
+from nora.social.app.actions import SocialActionExecutor
+from nora.testing import (
+    FakeBlobStore,
+    FakeBrowserRunner,
+    FakeComputerEventStore,
+    FakeComputerExportStore,
+    FakeComputerSessionStore,
+    FakeDocumentStore,
+    FakeMediaObjectStore,
+    FakeRecordStore,
+    FakeRosterSource,
+    FakeSandboxRuntime,
+)
+from nora.testing.social_actions import FakeSocialActionAdapter, InMemoryActStore
+from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
+
+NOW = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
+UNIT = "classes-unit"
+ALICE = "fixture-alice"
+BOB = "fixture-bob"
+ALICE_DM = str(uuid5(NAMESPACE_DNS, "classes.direct.alice"))
+BOB_DM = str(uuid5(NAMESPACE_DNS, "classes.direct.bob"))
+SHARED_ALICE = "fixture-shared-alice"
+SHARED_BOB = "fixture-shared-bob"
+
+# Baseline offered sets before tool-class derivation, with default (unwired optional subsystems)
+# registry on Signal and Discord.
+_BEFORE_CALLED_SIGNAL = frozenset({
+    "activity_query", "activity_read", "clock_read", "file_fetch", "gif_search", "image_create",
+    "location_query", "location_read", "math_run", "media_fetch", "media_search", "member_list",
+    "member_search", "member_update", "message_send", "parking_read", "parking_search",
+    "place_list", "place_read", "room_list", "route_search", "routine_read", "transcript_read",
+    "transcript_search", "transit_read", "version_list", "version_read", "weather_read",
+    "web_fetch", "web_search",
+}) | {n for n in NATIVE_TOOLS if n in {
+    name for name, spec in NATIVE_TOOLS.items()
+    if spec.source_tier == "web" and spec.read_only and name not in {"web_search", "web_fetch"}
+}}
+_BEFORE_CALLED_DISCORD = _BEFORE_CALLED_SIGNAL | DISCORD_ONLY_TOOLS
+_BEFORE_PROACTIVE_DISCORD = (_BEFORE_CALLED_DISCORD - {"member_update"})
+_BEFORE_PROACTIVE_SIGNAL = (_BEFORE_CALLED_SIGNAL - {"member_update"})
+
+
+def _surface_names(
+    registry: ToolRegistry, *, platform: str, fire_turn: bool = False,
+    dream_adaptor: str = "", engagement: bool = True,
+) -> frozenset[str]:
+    room = Room(
+        platform=platform, conversation_id="g1", roster_source=None, persons=_FakePersons(),
+    )
+    return registry.surface(
+        store=_FakeStore(), conversation_id="g1", conversation_type="group",
+        persons=_FakePersons(), deliverer=_deliverer(), metrics=Metrics(), room=room,
+        fire_turn=fire_turn, dream_adaptor=dream_adaptor, engagement=engagement,
+    ).admitted
+
+
+def test_every_tool_declares_a_valid_class_and_omission_fails() -> None:
+    """Every catalog tool declares one valid class; omitting or misusing it fails construction."""
+    for name, spec in (*NATIVE_TOOLS.items(), *WAKE_VERB_NAMES.items()):
+        assert spec.tool_class in TOOL_CLASSES, name
+    with pytest.raises(TypeError, match="tool_class"):
+        NativeTool(4)  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="unknown tool_class"):
+        NativeTool(4, tool_class="bogus")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="as_of=True"):
+        NativeTool(4, tool_class="workspace", as_of=True)
+    with pytest.raises(ValueError, match="reported_to_subject=True"):
+        NativeTool(4, tool_class="noticed", reported_to_subject=True)
+    for scope in (
+        ToolScope(platform="signal", tag_turn=True),
+        ToolScope(platform="signal", tag_turn=False, engagement=True),
+        ToolScope(platform="signal", dreamer=True, tag_turn=False),
+        ToolScope(platform="signal", worker=True, tag_turn=False),
+    ):
+        assert not scope.admits("unregistered_tool")
+
+
+def test_reflection_holds_only_look_workspace_and_graph_classes() -> None:
+    """Background reflection holds only look, workspace and graph classes, never noticed acts."""
+    assert PASS_CLASSES["wake"] == frozenset({"look", "workspace", "graph"})
+    forbidden = tools_in_classes("noticed", "shared_work", "delegation", "people", "runtime")
+    assert forbidden
+    for platform in ("signal", "discord"):
+        scope = ToolScope(platform=platform, dreamer=True, tag_turn=False)
+        assert not {name for name in forbidden if scope.admits(name)}
+
+
+def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
+    """Explicit before/after diff per pass kind: none for called, only music_* for proactive."""
+    registry = ToolRegistry()
+    assert _surface_names(registry, platform="signal") == _BEFORE_CALLED_SIGNAL
+    assert _surface_names(registry, platform="discord") == _BEFORE_CALLED_DISCORD
+
+    pro_signal = _surface_names(registry, platform="signal", fire_turn=True)
+    pro_discord = _surface_names(registry, platform="discord", fire_turn=True)
+    assert _BEFORE_PROACTIVE_SIGNAL - pro_signal == frozenset()
+    assert pro_signal - _BEFORE_PROACTIVE_SIGNAL == frozenset()
+    assert _BEFORE_PROACTIVE_DISCORD - pro_discord == DISCORD_ONLY_TOOLS
+    assert pro_discord - _BEFORE_PROACTIVE_DISCORD == frozenset()
+
+    # Document writes stay off proactive passes even when documents are wired.
+    with_docs = ToolRegistry(documents=object())
+    pro_docs = _surface_names(with_docs, platform="signal", fire_turn=True)
+    assert not (pro_docs & tools_in_classes("shared_work"))
+    assert "document_read" in pro_docs and "document_list" in pro_docs
+
+
+async def test_replayed_wake_binds_only_graph_and_as_of_looks_and_blocks_fake_side_effect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Replay binds no workspace tool and never leaks a newly added side-effect tool."""
+    import nora.app.wake_lookups as wake_lookups_mod
+
+    fake_table = {
+        **NATIVE_TOOLS,
+        "fake_side_effect": NativeTool(
+            2, tool_class="noticed", side_effect_state="confirmed",
+            idempotency="non_idempotent", retry="never",
+        ),
+        "fake_workspace": NativeTool(
+            2, tool_class="workspace", side_effect_state="confirmed",
+            idempotency="non_idempotent", retry="never",
+        ),
+        "fake_live_look": NativeTool(
+            2, tool_class="look", read_only=True, side_effect_state="none",
+            idempotency="idempotent", retry="safe",
+        ),
+    }
+    monkeypatch.setattr(wake_lookups_mod, "NATIVE_TOOLS", fake_table)
+
+    room = Conversation(
+        "signal", frozenset({SHARED_ALICE}), frozenset({ALICE}),
+        primary_id=SHARED_ALICE, unit=UNIT,
+    )
+    policy = Policy((room,), _by_id={("signal", SHARED_ALICE): room})
+    persons = Persons({ALICE: PersonRef(ALICE, "Alice")}, {})
+    registry = ToolRegistry(
+        computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(),
+        computer_events=FakeComputerEventStore(), computer_settings=ComputerToolSettings(),
+        computer_sessions=FakeComputerSessionStore(), computer_leases=ComputerLeases(),
+        computer_exports=FakeComputerExportStore(), computer_admission=object(),
+        browser_manager=object(), blobs=FakeBlobStore(),
+    )
+    source = RegistryToolSource(
+        registry=registry, store=None, persons=persons, metrics=Metrics(),
+        scope_rooms=scope_home_rooms(policy),
+        rosters={"signal": FakeRosterSource(groups={SHARED_ALICE: (frozenset({ALICE}),)})},
+    )
+
+    async def _rooms(_unit: str) -> dict[str, Conversation]:
+        return {room_handle(room_key("signal", SHARED_ALICE)): room}
+
+    replayed = await WakeLookups(
+        source, _rooms, documents=object(), replaying=True,
+    ).bind(PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT), NOW)
+    names = {tool.tool_name for tool in replayed}
+
+    as_of_looks = {
+        name for name, spec in NATIVE_TOOLS.items()
+        if spec.tool_class == "look" and spec.as_of and not spec.reported_to_subject
+    }
+    assert names
+    assert names <= as_of_looks
+    assert not {name for name in names if name.startswith("computer_")}
+    assert "web_browse" not in names
+    assert {"fake_side_effect", "fake_workspace", "fake_live_look"}.isdisjoint(names)
+
+
+async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_or_computer(
+) -> None:
+    """Direct wake reads own and permitted unit docs, gets web looks, no computer or reported."""
+    people = {ALICE: PersonRef(ALICE, "Alice"), BOB: PersonRef(BOB, "Bob")}
+    rooms = (
+        Conversation("signal", frozenset({ALICE_DM}), frozenset({ALICE}),
+                     primary_id=ALICE_DM, unit=UNIT),
+        Conversation("signal", frozenset({BOB_DM}), frozenset({BOB}),
+                     primary_id=BOB_DM, unit=UNIT),
+        Conversation("signal", frozenset({SHARED_ALICE}), frozenset({ALICE}),
+                     primary_id=SHARED_ALICE, unit=UNIT),
+        Conversation("signal", frozenset({SHARED_BOB}), frozenset({BOB}),
+                     primary_id=SHARED_BOB, unit=UNIT),
+    )
+    policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms})
+    persons = Persons(people, {("signal", ALICE_DM): ALICE, ("signal", BOB_DM): BOB})
+    access = IdentityAccess(file_persons=persons, file_policy=policy)
+
+    doc_store = FakeDocumentStore()
+    doc_service = DocumentService(
+        store=doc_store, records=FakeRecordStore(), media=FakeMediaObjectStore(), media_window=20,
+        room_ids=lambda p, c: policy.conversation(p, c).ids if policy.conversation(p, c) else {c},
+        is_person=lambda pid: pid in people,
+        rooms_of=lambda pid: rooms_named(policy, pid),
+        shared_room=shared_document_room(allowlist=policy, persons=persons),
+        now_ms=lambda: int(NOW.timestamp() * 1000) - 1000,
+    )
+
+    def _spec(title: str) -> dict[str, Any]:
+        return {
+            "version": 1,
+            "root": {
+                "type": "Page",
+                "props": {"title": title},
+                "children": [{
+                    "type": "Section",
+                    "props": {"title": "Notes"},
+                    "children": [{"type": "Markdown", "props": {"text": f"Body of {title}"}}],
+                }],
+            },
+        }
+
+    own_doc = await doc_service.publish(
+        platform="signal", conversation_id=ALICE_DM, person_id=ALICE, raw=_spec("Alice DM"),
+        written_by="tag:1",
+    )
+    unit_doc = await doc_service.publish(
+        platform="signal", conversation_id=SHARED_ALICE, person_id=ALICE, raw=_spec("Alice Shared"),
+        written_by="tag:2",
+    )
+    bob_shared = await doc_service.publish(
+        platform="signal", conversation_id=SHARED_BOB, person_id=BOB, raw=_spec("Bob Shared"),
+        written_by="tag:3",
+    )
+    bob_dm = await doc_service.publish(
+        platform="signal", conversation_id=BOB_DM, person_id=BOB, raw=_spec("Bob DM"),
+        written_by="tag:4",
+    )
+    assert all(r.status == "ok" for r in (own_doc, unit_doc, bob_shared, bob_dm))
+
+    registry = ToolRegistry(
+        computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(),
+        computer_events=FakeComputerEventStore(), computer_settings=ComputerToolSettings(),
+        computer_sessions=FakeComputerSessionStore(), computer_leases=ComputerLeases(),
+        computer_exports=FakeComputerExportStore(), computer_admission=object(),
+        browser_manager=object(), blobs=FakeBlobStore(), documents=doc_service,
+    )
+    source = RegistryToolSource(
+        registry=registry, store=FakeRecordStore(), persons=persons, metrics=Metrics(),
+        access=access, scope_rooms=scope_home_rooms(policy),
+        rosters={"signal": FakeRosterSource(groups={ALICE_DM: (frozenset({ALICE}),)})},
+    )
+    floor = WakeRoomFloor(
+        policy, access,
+        lambda p, cid: Room(platform=p, conversation_id=cid, roster_source=None, access=access),
+        None, None, None, None, lambda _text: None,  # type: ignore[arg-type]
+        display_name="Nora", record_chars=4000, prompt_window=20,
+    )
+    lookups = WakeLookups(
+        source, floor.shared_rooms, documents=doc_service, direct_rooms=floor.direct_rooms,
+    )
+    scope = PassScope(ReadingRoom("signal", ALICE_DM), UNIT)
+    bound = {tool.tool_name: tool for tool in await lookups.bind(scope, NOW)}
+
+    reported = {name for name, spec in NATIVE_TOOLS.items() if spec.reported_to_subject}
+    assert reported
+    assert {"web_search", "web_fetch", "document_read"} <= set(bound)
+    assert not (set(bound) & tools_in_classes("workspace"))
+    assert not (set(bound) & reported)
+
+    async def _call_doc(doc_id: Any, room_id: str) -> dict[str, Any]:
+        tool = bound["document_read"]
+        tool_use = {
+            "toolUseId": "t1", "name": "document_read",
+            "input": {"document_id": str(doc_id), "room": room_handle(room_key("signal", room_id))},
+        }
+        events = [event async for event in tool.stream(tool_use, {})]
+        result = events[-1].get("toolResult") or events[-1]["tool_result"]
+        return json.loads(result["content"][0]["text"])
+
+    own_res = await _call_doc(own_doc.document_id, ALICE_DM)
+    assert own_res["status"] == "ok" and "Alice DM" in own_res["text"]
+
+    shared_res = await _call_doc(unit_doc.document_id, SHARED_ALICE)
+    assert shared_res["status"] == "ok" and "Alice Shared" in shared_res["text"]
+
+    bob_shared_res = await _call_doc(bob_shared.document_id, SHARED_BOB)
+    assert bob_shared_res["status"] == "refused"
+
+    bob_dm_res = await _call_doc(bob_dm.document_id, BOB_DM)
+    assert bob_dm_res["status"] == "refused"
+
+    # Cross-room doc ID passed to Alice's room answers nothing_found.
+    leak_attempt = await _call_doc(bob_dm.document_id, ALICE_DM)
+    assert leak_attempt["status"] == "nothing_found"
+
+
+async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> None:
+    """No doctrine capability section; wake lists proactive acts after permits and budgets."""
+    doctrine = DoctrineStore(
+        Path("nora/doctrine"), canary="C", strict=True, metrics=Metrics(),
+    ).get()
+    assert [s.name for s in doctrine.sections] == [
+        "identity", "voice", "conduct", "constraints", "room-constraints",
+    ]
+
+    envelope = ActEnvelope(InMemoryActStore(clock=lambda: NOW))
+    executor = SocialActionExecutor(
+        adapters={"instagram": FakeSocialActionAdapter(write_caps=frozenset({WriteCap.LIKE}))},
+        subjects=None, accounts=None, envelope=envelope, signing_secret=b"test-secret",
+        enabled_tiers={"instagram": frozenset({1})},
+        proactive_like_enabled=True, proactive_like_daily_budget=1,
+        permitted_rooms=frozenset({"room-1", "room-2"}),
+        permitted_callers=frozenset({ALICE}), clock=lambda: NOW,
+    )
+    registry = ToolRegistry(
+        social_actions=executor, documents=object(), image_generator=object(),
+        computer=FakeSandboxRuntime(),
+    )
+    source = RegistryToolSource(
+        registry=registry, store=None, persons=None, metrics=Metrics(),
+    )
+    six_rooms = {
+        room_handle(room_key(platform, cid)): Conversation(
+            platform, frozenset({cid}), frozenset({ALICE}),
+            primary_id=cid, unit=UNIT, proactive=proactive,
+        )
+        for platform, cid, proactive in (
+            ("signal", "room-1", True),
+            ("discord", "room-2", True),
+            ("signal", "room-3", True),
+            ("signal", "room-4", False),
+            ("discord", "room-5", True),
+            ("signal", "room-6", True),
+        )
+    }
+
+    async def _rooms(_unit: str) -> dict[str, Conversation]:
+        return six_rooms
+
+    lookups = WakeLookups(source, _rooms)
+    scope = PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT)
+
+    before_spend = await lookups.proactive_summary(scope, NOW)
+    lines = dict(line[2:].split(": ", 1) for line in before_spend.splitlines()[1:])
+    r1 = room_handle(room_key("signal", "room-1"))
+    r2 = room_handle(room_key("discord", "room-2"))
+    r3 = room_handle(room_key("signal", "room-3"))
+    r4 = room_handle(room_key("signal", "room-4"))
+
+    assert "social_engage" in lines[r1]
+    assert "social_engage" in lines[r2]
+    assert "social_engage" not in lines[r3]  # not in permitted_rooms
+    assert lines[r4] == "none"  # proactive=False and not in permitted_rooms
+    assert "music_" not in before_spend
+    assert "document_publish" not in before_spend and "document_revise" not in before_spend
+
+    # Measure token size for a 6-room unit and keep it compact.
+    enc = tiktoken.get_encoding("cl100k_base")
+    assert len(enc.encode(before_spend)) < 200
+
+    # Spend the daily proactive budget (1 of 1) and verify social_engage drops everywhere.
+    spent_act = declare_act(
+        "social.action", "instagram:post:1", event="p1",
+        authority=ActAuthority(
+            UNIT, None, "int-1", "room-1",
+            PassContext(UNIT, "room-1", False, "proactive", "engagement", "p1", "", "", "",
+                        "", "", "", "", ""),
+        ),
+        from_pass=False,
+    )
+    await envelope.invoke(spent_act, lambda _key: _done())
+
+    after_spend = await lookups.proactive_summary(scope, NOW)
+    assert "social_engage" not in after_spend
+    assert "message_send" in after_spend
+
+
+async def _done() -> ActInvocation[None]:
+    return ActInvocation(None, Outcome("done", {"verb": "like"}))

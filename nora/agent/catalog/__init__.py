@@ -13,13 +13,16 @@ from nora.agent.catalog.groups import (
     TRANSCRIPT_READ_MAX,
     VIDEO_TOOLS,
     hot_tools,
+    tools_in_classes,
 )
 from nora.agent.catalog.model import (
     IDEMPOTENCY_VALUES,
     RETRY_POLICIES,
     SIDE_EFFECT_STATES,
+    TOOL_CLASSES,
     TOOL_OCCASIONS,
     NativeTool,
+    ToolClass,
     turn_occasion,
 )
 from nora.agent.catalog.surface import (
@@ -40,14 +43,17 @@ __all__ = [
     "RETRY_POLICIES",
     "SIDE_EFFECT_STATES",
     "SUBAGENT_TOOLS",
+    "TOOL_CLASSES",
     "TOOL_OCCASIONS",
     "TRANSCRIPT_READ_DEFAULT",
     "TRANSCRIPT_READ_MAX",
     "VIDEO_TOOLS",
     "_AUDIT_TASKS",
     "NativeTool",
+    "ToolClass",
     "_apply_link_owners",
     "_link_owner_wrapped",
     "hot_tools",
+    "tools_in_classes",
     "turn_occasion",
 ]

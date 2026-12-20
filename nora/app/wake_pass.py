@@ -160,7 +160,13 @@ class WakePassRunner:
             surface = deferred_surface(
                 (*tools, *lookups), resident=(tool.tool_name for tool in tools),
             )
-            blocks = (*assembled.blocks, render_tool_catalogue(surface.catalogue))
+            proactive = (
+                await self._lookups.proactive_summary(scope, now)
+                if self._lookups is not None and hasattr(self._lookups, "proactive_summary")
+                else ""
+            )
+            catalogue = "\n\n".join(filter(None, (surface.catalogue, proactive)))
+            blocks = (*assembled.blocks, render_tool_catalogue(catalogue))
             deadline = asyncio.timeout(self._budget.timeout_seconds)
             try:
                 async with deadline:

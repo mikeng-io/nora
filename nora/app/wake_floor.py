@@ -103,6 +103,27 @@ class WakeRoomFloor:
                 rooms[room_handle(key)] = room
         return rooms
 
+    async def direct_rooms(
+        self, scope: PassScope,
+    ) -> tuple[Conversation | None, dict[str, Conversation]]:
+        """Return the direct room and the unit rooms whose documents its person may read today."""
+        platform, id_ = scope.room.platform, scope.room.conversation_id
+        room = self._policy.conversation(platform, id_)
+        if room is None or room.unit != scope.unit or not room.absorbed:
+            return None, {}
+        if not (room.ids & await self._access.direct_addresses(platform)):
+            return None, {}
+        holder = await self._access.direct_holder(platform, id_)
+        if holder is None:
+            return None, {}
+        readable: dict[str, Conversation] = {
+            room_handle(room_key(room.platform, room.primary_id)): room,
+        }
+        for label, shared in (await self.shared_rooms(scope.unit)).items():
+            if shared.persons is not None and holder in shared.persons:
+                readable[label] = shared
+        return room, dict(sorted(readable.items()))
+
     async def scope_for(self, unit: str, reading_room: str | None) -> tuple[PassScope, bool]:
         if reading_room is None:
             return PassScope(

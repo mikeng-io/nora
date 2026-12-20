@@ -5,6 +5,7 @@ from nora.agent.catalog.model import NativeTool
 TOOLS = {
     "transit_read": NativeTool(
         8,
+        tool_class="look",
         outside=True,
         time_shiftable=False,
         source_tier="confirmed",
@@ -18,6 +19,7 @@ TOOLS = {
     ),
     "route_search": NativeTool(
         16,
+        tool_class="look",
         outside=True,
         time_shiftable=True,
         source_tier="confirmed",
@@ -31,6 +33,8 @@ TOOLS = {
     ),
     "location_read": NativeTool(
         16,
+        tool_class="look",
+        as_of=True,
         time_shiftable=False,
         source_tier="confirmed",
         read_only=True,
@@ -42,6 +46,7 @@ TOOLS = {
     ),
     "place_read": NativeTool(
         8,
+        tool_class="look",
         outside=True,
         source_tier="confirmed",
         cacheable=True,
@@ -54,6 +59,7 @@ TOOLS = {
     ),
     "place_list": NativeTool(
         2,
+        tool_class="look",
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -64,6 +70,7 @@ TOOLS = {
     ),
     "location_query": NativeTool(
         16,
+        tool_class="look",
         time_shiftable=True,
         source_tier="confirmed",
         cacheable=False,
@@ -76,6 +83,7 @@ TOOLS = {
     ),
     "routine_read": NativeTool(
         16,
+        tool_class="look",
         time_shiftable=True,
         source_tier="confirmed",
         cacheable=False,
@@ -88,6 +96,7 @@ TOOLS = {
     ),
     "weather_read": NativeTool(
         4,
+        tool_class="look",
         source_tier="confirmed",
         cacheable=True,
         read_only=True,
@@ -99,6 +108,7 @@ TOOLS = {
     ),
     "parking_read": NativeTool(
         4,
+        tool_class="look",
         source_tier="confirmed",
         cacheable=False,
         read_only=True,
@@ -110,6 +120,7 @@ TOOLS = {
     ),
     "parking_search": NativeTool(
         6,
+        tool_class="look",
         outside=True,
         source_tier="confirmed",
         cacheable=False,

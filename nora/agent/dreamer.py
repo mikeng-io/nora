@@ -17,10 +17,12 @@ from ..domain.reasoning_strip import dreamer_path
 from ..domain.turn_deadline import turn_deadline
 from ..obs.metrics import Metrics
 from . import factory
+from .catalog.groups import SOCIAL_ACTION_TOOLS
 from .dream_guard import DreamGuard
 from .ports import ToolSpec, adapt
 from .reasoning_strip import ReasoningStripWatch
 from .registry import ToolRegistry
+from .surface import proactive_room_tools
 from .tag_trace_extract import extract_tag_trace
 from .turn_recording import TurnRecording
 
@@ -86,6 +88,7 @@ class DreamToolSource(Protocol):
         adaptor: str = "", grant: AdaptorGrant | None = None,
         on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
         clock: Callable[[], datetime] | None = None,
+        conversation_type: str | None = None,
     ) -> list[Any]: ...
 
     def tool_param_names(self) -> Mapping[str, frozenset[str]]: ...
@@ -133,6 +136,7 @@ class RegistryToolSource:
         adaptor: str = "", grant: AdaptorGrant | None = None,
         on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
         clock: Callable[[], datetime] | None = None,
+        conversation_type: str | None = None,
     ) -> list[Any]:
         from .room import Room
 
@@ -169,11 +173,16 @@ class RegistryToolSource:
         registry = (
             self._registry if clock is None else self._registry.with_clock(clock)
         )
+        resolved_type = (
+            conversation_type
+            if conversation_type is not None
+            else (home.conversation_type if home is not None else "group")
+        )
         return registry.surface(
             grant=wanted,
             store=self._store,
             conversation_id=home.conversation_id if home is not None else key,
-            conversation_type=home.conversation_type if home is not None else "group",
+            conversation_type=resolved_type,
             persons=self._persons,
             deliverer=None,
             metrics=self._metrics,
@@ -182,6 +191,18 @@ class RegistryToolSource:
             dream_adaptor=adaptor,
             on_rows=on_rows,
         ).tools
+
+    async def proactive_room_tools(
+        self, *, platform: str, conversation_id: str, proactive: bool, now: datetime,
+    ) -> tuple[str, ...]:
+        """Resolve proactive-only acts for one room from the registry's wiring and permits."""
+        return await proactive_room_tools(
+            platform=platform, conversation_id=conversation_id, proactive=proactive, now=now,
+            withheld=self._registry.withheld_tools(),
+            social_actions=self._registry._social_actions,
+            social_action_tools=SOCIAL_ACTION_TOOLS,
+            image_generator=self._registry._image_generator,
+        )
 
 
 class DreamerRuntime:

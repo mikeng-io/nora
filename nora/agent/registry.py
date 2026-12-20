@@ -471,6 +471,7 @@ class ToolRegistry:
             entry: dict = {
                 "name": spec.name,
                 "budget": declared.budget,
+                "tool_class": declared.tool_class,
                 "terminal": declared.terminal,
                 "time_shiftable": declared.time_shiftable,
                 "source_tier": declared.source_tier,
