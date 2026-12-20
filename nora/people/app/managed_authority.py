@@ -76,6 +76,10 @@ from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.managed")
 
+#: The source of a place on a room's member list that an authored grant gave: by hand, or by
+#: the import of an installation's files.
+MEMBER_BY_HAND = "authored"
+
 #: The management action a scoped operation requires of an OPERATOR actor,
 #: revalidated live at commitment against the target scope.
 _REQUIRED_PERMIT: MappingProxyType[str, Action] = MappingProxyType(
@@ -555,9 +559,17 @@ class AuthorityService:
             return complete()
         if effect.kind == "grant_access":
             return await self._bindings.set_membership(
-                person_id=payload.subject.id, scope=effect.scope, member=True, source="authored")
-        return await self._bindings.drop_membership_support(
-            person_id=payload.subject.id, scope=effect.scope, source="authored")
+                person_id=payload.subject.id, scope=effect.scope, member=True,
+                source=MEMBER_BY_HAND)
+        address = await self._topology.address_of(effect.scope)
+        for held in await self._bindings.memberships_for(payload.subject.id):
+            if (MEMBER_BY_HAND in held.sources
+                    and await self._topology.address_of(held.scope) == address):
+                dropped = await self._bindings.drop_membership_support(
+                    person_id=payload.subject.id, scope=held.scope, source=MEMBER_BY_HAND)
+                if dropped.status is not OutcomeStatus.COMPLETE:
+                    return dropped
+        return complete()
 
     async def _record_statement_change(
         self, effect: _ReplayOp, payload: AccessChange | Delegation

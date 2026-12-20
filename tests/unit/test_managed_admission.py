@@ -34,11 +34,19 @@ from nora.domain.managed import (
     room_scope_id,
     unavailable,
 )
-from nora.domain.management import Scope, ScopeKind
+from nora.domain.management import (
+    AccessChange,
+    Actor,
+    ActorKind,
+    Operation,
+    Scope,
+    ScopeKind,
+    Target,
+    TargetKind,
+)
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.app.managed import ManagedServices
 from nora.people.app.managed_admission import (
-    ADMISSION_SOURCE,
     IMPORT_KIND,
     FileAdmission,
     plan,
@@ -265,7 +273,7 @@ async def test_apply_imports_people_accounts_aliases_and_grants(tmp_path, graph)
             )[0]
             assert (verdict.verdict is Verdict.ALLOWED) == want, (person_id, addr, action)
     members = {m.scope: m for m in await store.memberships_for("miles")}
-    assert members[Scope(ScopeKind.ROOM, room_a.key)].sources == {ADMISSION_SOURCE}
+    assert members[Scope(ScopeKind.ROOM, room_a.key)].sources == {"authored"}
     assert not store.identity_holds
     journal = next(iter(store.operations.values()))
     assert journal.state is OperationJournalState.COMPLETE
@@ -349,6 +357,32 @@ async def test_apply_refuses_a_kratos_correlation_on_a_fresh_claim(tmp_path, gra
     assert outcome.detail == "kratos-correlation-present"
     assert not registry.identities.get("ada")
     assert not store.operations
+
+
+async def test_removing_an_imported_person_takes_them_off_the_list_under_every_room_id(
+    tmp_path, graph,
+):
+    store, statements, grants, registry, admission = graph
+    identity_path, policy_path = _sources(tmp_path, policy=POLICY.replace(
+        'id = "generated-room-a"\n', 'id = "generated-room-a"\nalso_ids = ["generated-room-a2"]\n'))
+    assert (await admission.apply(identity_path, policy_path)).status is OutcomeStatus.COMPLETE
+    policy = load_policy(policy_path)
+    services = ManagedServices(
+        store, statements, grants, FileTopologySource(policy), registry, FakeLinkRequests())
+    room = next(c for c in policy.rooms() if "generated-room-a" in c.ids)
+    before = {i: await services.access.room_refs("signal", i) for i in room.ids}
+    assert len(before) == 2
+    assert all("miles" in {r.person_id for r in refs} for refs in before.values())
+    revoked = await services.authority.apply(Operation(
+        "generated-revoke", "revoke_access", Actor(ActorKind.INSTALLATION, person_id="local"),
+        Target(TargetKind.SCOPE, scope=Scope(
+            ScopeKind.ROOM, room_scope_id("signal", "generated-room-a"))),
+        AccessChange(Effect.ALLOW, Identity("miles"), frozenset({Action.SPEAK, Action.VIEW})),
+        {"authority": "current"}))
+    assert revoked.status is OutcomeStatus.COMPLETE, revoked
+    for room_id in room.ids:
+        refs = await services.access.room_refs("signal", room_id)
+        assert "miles" not in {r.person_id for r in refs}
 
 
 class _NoWrites(FakeGrantStore):

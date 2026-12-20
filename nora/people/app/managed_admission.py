@@ -56,6 +56,7 @@ from nora.people.app.managed_admission_probe import (
     AdmissionFacts,
     AdmissionProbe,
 )
+from nora.people.app.managed_authority import MEMBER_BY_HAND
 from nora.people.app.managed_ops import _finish, _pending, _step_done
 from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
@@ -65,10 +66,6 @@ from nora.policy import Policy, PolicyError, load_policy
 log = logging.getLogger("nora.people.managed")
 
 IMPORT_KIND = "file_admission"
-
-#: The membership support an admission publishes — provenance "the operator's
-#: established file mapping", distinct from `registration`/`sync:`/`delegation`.
-ADMISSION_SOURCE = "admission"
 
 _STEPS = ("people", "holds", "identities", "aliases", "memberships", "authority", "readback")
 
@@ -466,7 +463,7 @@ class FileAdmission:
                for pid, kind, scope_id, state in facts.memberships):
             return denied("foreign-target-state:membership")
         intended_supports = {
-            (pid, kind, scope_id, ADMISSION_SOURCE)
+            (pid, kind, scope_id, MEMBER_BY_HAND)
             for pid, kind, scope_id in intended_members
         }
         if not facts.supports <= intended_supports:
@@ -583,7 +580,7 @@ class FileAdmission:
         ):
             outcome = await self.bindings.set_membership(
                 person_id=person_id, scope=scope,
-                member=True, source=ADMISSION_SOURCE)
+                member=True, source=MEMBER_BY_HAND)
             if outcome.status is not OutcomeStatus.COMPLETE:
                 return outcome
         return complete()
@@ -630,7 +627,7 @@ class FileAdmission:
                 membership.scope
                 for membership in await self.bindings.memberships_for(person_id)
                 if membership.state is MembershipState.MEMBER
-                and ADMISSION_SOURCE in membership.sources
+                and MEMBER_BY_HAND in membership.sources
             }
             if member_scopes != held:
                 return unavailable("read-back-mismatch")

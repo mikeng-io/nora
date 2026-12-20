@@ -181,7 +181,7 @@ async def test_apply_persists_people_accounts_aliases_and_memberships(
     members = await store.members_of(
         Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room-a")))
     assert len(members) == 1 and members[0].person_id == "miles"
-    assert members[0].sources == {"admission"}
+    assert members[0].sources == {"authored"}
     assert not await store.identity_held("miles")
     journal = await store.operation(plan(identity_path, policy_path).import_id)
     assert journal is not None and journal.state is OperationJournalState.COMPLETE
