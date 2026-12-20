@@ -127,7 +127,7 @@ The stories behind the rules are in
 |---|---|---|
 | Code is grouped by area in three layers that import inward. | `nora/<area>/{domain,app,adapters}` with its `wire.py`; nothing imports outward. | `lint-imports`; `test_boundaries`; `nora-structure` |
 | Collaborators come through `__init__`. | No `*_fn` hooks, `_for_test` parameters or mutable module singletons. | `test_no_module_level_mutable_singletons`; review |
-| `scripts/` is repository tooling: checks, CI, release, hooks. | A script imports no `nora`, `evals` or database driver, and nothing in `nora/` imports `scripts`. Evals and scoring go in `evals/`; work on what Nora holds in the area that owns it; commands for when Nora is down in `nora/app`; deploy and restore in `deploy/`. The pinned exceptions only shrink. | `test_scripts_boundary` |
+| `scripts/` is repository tooling: checks, CI, release, hooks. | A script imports no `nora`, `evals`, `sqlalchemy`, `asyncpg` or `psycopg`, and nothing in `nora/` imports `scripts`. Evals and scoring go in `evals/`; work on what Nora holds in the area that owns it; commands for when Nora is down in `nora/app`; deploy and restore in `deploy/`. The pinned exceptions only shrink. | `test_scripts_boundary` |
 | A runtime import is a declared runtime dependency. | It is in `pyproject.toml`'s runtime dependencies, added with `uv add`. | `test_runtime_imports_are_runtime_dependencies` |
 | Types are clean where the gate says. | `mypy` covers the packages named in the `typecheck` target; a package's own errors are measured by scoping the override, not command-line flags. | `make gate` |
 | A store method has a production caller. | No method exists only for a test. | `test_store_methods_have_production_callers` |
