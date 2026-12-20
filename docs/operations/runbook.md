@@ -982,9 +982,12 @@ acceptance endpoints.
 Recovery restores a matching configuration and coordinated data set through the
 installed deployment procedure. An image rollback does not undo migrations or
 reconstruct older account ownership. Returning to file authority restores the
-matching configuration and the coordinated backup taken before the switch; people
-and grants added since are entered again by hand. Old TOML files are not evidence
-of current grants, revocations or consent. Keep writers stopped
+matching configuration and the coordinated backup taken before the switch. That
+brings back the access of that day, so first list every change made since: people,
+account links, grants, restrictions, revocations, suspensions, consent and privacy
+preferences. Enter each again by hand, removals first, and read each back before
+writers resume. Old TOML files are not evidence of current grants, revocations or
+consent. Keep writers stopped
 until the chosen authority and dependent sessions agree, then repeat the scoped
 read-back. Production activation, handoff and recovery require the operator's
 approval; this section does not authorize host actions.
