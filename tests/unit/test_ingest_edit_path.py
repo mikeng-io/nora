@@ -601,3 +601,41 @@ async def test_a_room_that_vanishes_between_scope_and_the_absorb_read_is_not_abs
     pipeline._allowlist = policy
     result = await pipeline.run(message=_msg("hello"))
     assert result.message is not None and result.absorbed is False
+
+
+async def test_non_durable_edit_returns_typed_failure_immediately_without_waiting():
+    """Outside the queue (`durable=False`), identity outages and audit failures return
+    typed outcomes immediately with no wait or retry."""
+    store = FakeRecordStore()
+    await store.append(message=_msg("v0", message_id="h1"), person_id="miles")
+
+    class _RaisingAccess:
+        async def scope_admitted(self, platform, conversation_id):
+            return True
+
+        async def resolve_account(self, platform, value):
+            raise RuntimeError("identity store down")
+
+    pipe = _pipeline(store)
+    pipe._access = _RaisingAccess()  # type: ignore[assignment]
+    held = await pipe.run(
+        message=_edit("v1", sender="lid:111", target=EditTarget(message_id="h1")),
+        durable=False,
+    )
+    assert held.outcome == "sender_unavailable"
+    assert held.message is None and held.decision is None
+    assert store.edits == []
+
+    class _FailingStore(FakeRecordStore):
+        async def append_edit(self, *, message_id, message, tx_hook=None):
+            raise RuntimeError("write failed")
+
+    failing = _FailingStore()
+    await failing.append(message=_msg("v0", message_id="h1"), person_id="miles")
+    failed = await _pipeline(failing).run(
+        message=_edit("v1", target=EditTarget(message_id="h1")),
+        durable=False,
+    )
+    assert failed.outcome == "audit_refused"
+    assert failed.message is None and failed.decision is None
+    assert failing.edits == []
