@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.documents import (
     DocumentAuthority,
+    DocumentCursor,
     DocumentExistsError,
     DocumentState,
     DocumentSummary,
@@ -28,6 +29,7 @@ from nora.domain.documents import (
     StoredDocument,
     StoredRevision,
     VisiblePage,
+    VisibleSlice,
     ensure_utc_document,
     is_handle,
     normalize_query,
@@ -339,6 +341,43 @@ class SqlDocumentStore:
         return VisiblePage(
             items=tuple(_summary(r, r.created_at) for r in rows),
             total=int(total),
+        )
+
+    async def page_visible(
+        self,
+        *,
+        person_id: str | DocumentAuthority,
+        rooms: frozenset[RoomKey],
+        limit: int,
+        after: DocumentCursor | None = None,
+        state: ListedState = "active",
+        query: str = "",
+    ) -> VisibleSlice:
+        listed = "archived" if state == "archived" else "active"
+        where = sa.and_(_visible(person_id, rooms), _state() == listed)
+        needle = normalize_query(query)
+        if needle:
+            where = sa.and_(where, _matches(needle))
+        if after is not None:
+            where = sa.and_(
+                where,
+                sa.or_(
+                    _R.recorded_at < after.recorded_at,
+                    sa.and_(_R.recorded_at == after.recorded_at, _D.id > after.document_id),
+                ),
+            )
+        limit = min(max(limit, 0), _MAX_LIMIT)
+        stmt = (
+            _current()
+            .where(where)
+            .order_by(_R.recorded_at.desc(), _D.id)
+            .limit(limit + 1)
+        )
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(stmt)).all()
+        return VisibleSlice(
+            items=tuple(_summary(r, r.created_at) for r in rows[:limit]),
+            has_more=len(rows) > limit,
         )
 
     async def list_room(

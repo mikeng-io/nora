@@ -2067,6 +2067,33 @@ class FakeDocumentStore:
         return VisiblePage(items=tuple(seen[offset : offset + limit] if limit > 0 else ()),
                            total=len(seen))
 
+    async def page_visible(
+        self, *, person_id: str | DocumentAuthority, rooms: frozenset[RoomKey],
+        limit: int, after: Any = None,
+        state: ListedState = "active", query: str = "",
+    ) -> Any:
+        from nora.domain.documents import VisibleSlice
+
+        listed = "archived" if state == "archived" else "active"
+        needle = normalize_query(query).lower()
+        seen = [
+            d.summary for doc_id in self._rooms
+            if (d := self._stored(doc_id)) is not None
+            and self._sees(d.summary, person_id, rooms)
+            and d.summary.state == listed
+            and (not needle or needle in normalize_query(d.summary.title).lower()
+                 or needle in normalize_query(d.text).lower())
+            and (
+                after is None
+                or d.summary.updated_at < after.recorded_at
+                or (d.summary.updated_at == after.recorded_at and d.summary.id > after.document_id)
+            )
+        ]
+        seen.sort(key=lambda s: s.id)
+        seen.sort(key=lambda s: s.updated_at, reverse=True)
+        limit = min(max(limit, 0), 1_000)
+        return VisibleSlice(items=tuple(seen[:limit]), has_more=len(seen) > limit)
+
     async def list_room(
         self, *, platform: str, conversation_ids: frozenset[str], limit: int,
         person_id: str | DocumentAuthority, rooms: frozenset[RoomKey],

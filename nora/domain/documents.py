@@ -180,6 +180,29 @@ class VisiblePage:
     total: int
 
 
+@dataclass(frozen=True, slots=True)
+class DocumentCursor:
+    """One place in the `(recorded_at desc, id asc)` order."""
+
+    recorded_at: datetime
+    document_id: UUID
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "recorded_at",
+            ensure_utc_document(self.recorded_at, field="recorded_at"),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class VisibleSlice:
+    """One keyset-paged slice of visible documents, with no total count."""
+
+    items: tuple[DocumentSummary, ...]
+    has_more: bool
+
+
 @runtime_checkable
 class DocumentStore(Protocol):
     async def create(
@@ -237,6 +260,21 @@ class DocumentStore(Protocol):
     ) -> VisiblePage:
         """List visible documents in the selected state by latest update. Search only this set
         so a query cannot reveal hidden documents.
+        """
+        ...
+
+    async def page_visible(
+        self,
+        *,
+        person_id: str | DocumentAuthority,
+        rooms: frozenset[RoomKey],
+        limit: int,
+        after: DocumentCursor | None = None,
+        state: ListedState = "active",
+        query: str = "",
+    ) -> VisibleSlice:
+        """Page visible documents by place in `(recorded_at desc, id asc)` order without counting
+        the total set.
         """
         ...
 
