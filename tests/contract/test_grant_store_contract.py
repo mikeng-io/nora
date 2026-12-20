@@ -29,7 +29,8 @@ from nora.domain.access_contract import (
 )
 from nora.domain.managed import OutcomeStatus, Verdict
 from nora.infra.ory.keto import DEFAULT_MAX_BATCH_CHECK_SIZE, KetoClient, RelationTuple
-from nora.people import GrantStore, KetoGrantStore
+from nora.people import GrantStore
+from nora.people.adapters.keto_grant_store import KetoGrantStore
 from nora.testing.access_conformance import (
     ID_A,
     ID_B,

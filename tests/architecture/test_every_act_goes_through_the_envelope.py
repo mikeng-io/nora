@@ -214,7 +214,8 @@ ORY_OWN_RECORDS = {
     "infra/ory/keto.py": {
         "KetoClient.check request": 1, "KetoClient.put_tuple request": 1,
         "KetoClient.drop_tuple request": 1, "KetoClient.tuples_on request": 1,
-        "KetoClient.namespaces request": 1,
+        "KetoClient.namespaces request": 1, "KetoClient.batch_check request": 1,
+        "KetoClient.patch_tuples request": 1, "KetoClient.all_tuples request": 1,
     },
     "infra/ory/kratos.py": {
         "KratosClient.create_identity request": 1, "KratosClient.get_identity request": 1,
