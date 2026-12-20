@@ -61,7 +61,6 @@ def classify(
             "tests/infra/test_account_link_requests.py",
             "tests/infra/test_roster_provisioning_sql.py",
             "tests/integration/test_managed_admission_ory.py",
-            "tests/integration/test_managed_export_ory.py",
             "tests/integration/test_managed_identity_journey.py",
             "tests/integration/test_managed_identity_restore.py",
             "tests/integration/test_managed_runtime_recovery.py",
