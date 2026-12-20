@@ -20,12 +20,13 @@ def _register_envelope_schema(
     name: str,
     model: type[BaseModel],
 ) -> dict[str, str]:
-    """Extract a model's JSON schema and its `$defs` into OpenAPI components."""
+    """Add a model and its `$defs` to the components; refuse two types under one name."""
     raw = model.model_json_schema(by_alias=True, ref_template=_REF_TEMPLATE)
     defs = raw.pop("$defs", None)
     if isinstance(defs, dict):
         for def_name, def_schema in defs.items():
-            schemas.setdefault(def_name, def_schema)
+            if schemas.setdefault(def_name, def_schema) != def_schema:
+                raise ValueError(f"two different contract types are named {def_name!r}")
     schemas[name] = raw
     return {"$ref": f"#/components/schemas/{name}"}
 
@@ -69,7 +70,7 @@ def build_contract_document(routes: Sequence[CollectionRoute[Any]]) -> dict[str,
         callers = sorted(caller.value for caller in route.callers)
         item_type: Any = route.item_type
         list_model: Any = ReadEnvelope[PagePayload[item_type]]
-        list_schema_name = f"{route.item_type.__name__}ListRead"
+        list_schema_name = f"{route.stable_name}.list"
         list_ref = _register_envelope_schema(schemas, list_schema_name, list_model)
         paths[route.list_path] = {
             "get": {
@@ -85,7 +86,7 @@ def build_contract_document(routes: Sequence[CollectionRoute[Any]]) -> dict[str,
         }
         if route.item_path is not None:
             item_model: Any = ReadEnvelope[item_type]
-            item_schema_name = f"{route.item_type.__name__}ItemRead"
+            item_schema_name = f"{route.stable_name}.item"
             item_ref = _register_envelope_schema(schemas, item_schema_name, item_model)
             paths[route.item_path] = {
                 "get": {

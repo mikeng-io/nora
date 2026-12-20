@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import logging
-import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -27,27 +26,12 @@ PRIVATE_API_BASE_URL = f"http://{PRIVATE_API_HOST}:{PRIVATE_API_PORT}"
 
 def build_private_door(
     *,
-    adapters: Mapping[str, Any],
-    store: Any,
-    doctrine_store: Any,
+    routes: Sequence[CollectionRoute[Any]],
     metrics: Metrics,
-    registry: Any = None,
     secret_path: Path = Path("secret.toml"),
     environ: Mapping[str, str] | None = None,
-    clock: Callable[[], float] = time.time,
-    extra_routes: tuple[CollectionRoute[Any], ...] = (),
 ) -> web.Application:
-    """Gather declared v1 routes and build the instrumented private API application."""
-    routes: list[CollectionRoute[Any]] = [
-        health_route(
-            adapters=adapters,
-            registry=registry,
-            store=store,
-            doctrine_store=doctrine_store,
-            clock=clock,
-        ),
-        *extra_routes,
-    ]
+    """Build the instrumented private door over the routes it is given."""
 
     def _identify(authorization: str | None) -> Caller | None:
         return identify_operator(
@@ -74,6 +58,18 @@ def build_private_door(
     return app
 
 
+def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
+    """Every route the private door serves, gathered from its owners."""
+    return (
+        health_route(
+            adapters=deps.registry.adapters,
+            registry=deps.registry,
+            store=deps.audit,
+            doctrine_store=deps.doctrine_store,
+        ),
+    )
+
+
 async def open_private_door(
     deps: Any,
     *,
@@ -87,10 +83,7 @@ async def open_private_door(
         log.info("private api door not opened: %s is unset", OPERATOR_TOKEN_ENV)
         return None
     app = build_private_door(
-        adapters=deps.registry.adapters,
-        registry=deps.registry,
-        store=deps.audit,
-        doctrine_store=deps.doctrine_store,
+        routes=private_routes(deps),
         metrics=deps.metrics,
         secret_path=secret_path,
         environ=environ,

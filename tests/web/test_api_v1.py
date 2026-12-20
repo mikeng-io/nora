@@ -24,7 +24,7 @@ from pydantic import BaseModel
 
 from nora.__main__ import build_parser
 from nora.app import cli, lifecycle
-from nora.app.api import build_private_door, open_private_door
+from nora.app.api import build_private_door, open_private_door, private_routes
 from nora.clients import (
     EXIT_NOT_SIGNED_IN,
     EXIT_NOTHING_FOUND,
@@ -50,7 +50,7 @@ from nora.obs.metrics import Metrics
 from nora.people import OPERATOR_TOKEN_ENV
 from nora.platform.registry import AdapterRegistry
 from nora.testing import FakeRecordStore
-from nora.web.v1 import CollectionRoute, build_door
+from nora.web.v1 import CollectionRoute, build_contract_document, build_door
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 SCOPE = Scope(kind=ScopeKind.INSTALLATION)
@@ -187,15 +187,14 @@ def _sample_door(
     metrics = Metrics()
     env = {OPERATOR_TOKEN_ENV: OP_TOKEN, "NORA_BRIDGE_TOKEN": BRIDGE_TOKEN}
     app = build_private_door(
-        adapters=registry.adapters,
-        registry=registry,
-        store=FakeRecordStore(),
-        doctrine_store=_FixedDoctrineStore("c" * 64),
+        routes=(*private_routes(SimpleNamespace(
+            registry=registry,
+            audit=FakeRecordStore(),
+            doctrine_store=_FixedDoctrineStore("c" * 64),
+        )), *extra_routes),
         metrics=metrics,
         secret_path=tmp_path / "secret.toml",
         environ=env,
-        clock=lambda: 1_700_000_000.0,
-        extra_routes=extra_routes,
     )
     return app, metrics
 
@@ -571,6 +570,21 @@ def test_duplicate_stable_name_or_path_refuses_to_build() -> None:
             record=lambda *_a: None,
             trace_id=lambda: None,
         )
+
+
+def test_two_different_types_under_one_name_refuse_to_build() -> None:
+    first = _widget_route()
+    other = type("_Widget", (BaseModel,), {"__annotations__": {"id": str}})
+    second = CollectionRoute(
+        contract=ContractName.GRAPH,
+        collection="widgets",
+        stable_name="others",
+        item_type=other,
+        callers=frozenset({CallerKind.OPERATOR}),
+        list_handler=first.list_handler,
+    )
+    with pytest.raises(ValueError, match="two different contract types"):
+        build_contract_document((first, second))
 
 
 async def test_contract_document_matches_router_both_ways_and_every_path_answers(
