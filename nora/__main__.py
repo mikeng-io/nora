@@ -323,6 +323,7 @@ class App:
     def _start_clocks(self) -> None:
         deps = self.deps
         deps.background.spawn(heartbeat(deps.metrics))
+        deps.background.spawn(runtime.event_loop_lag_loop(deps.metrics))
         if self.cfg.heartbeat.enabled and not self.driven:
             deps.background.spawn(deps.proactive_poller.run())
         if deps.graph_observe is not None and not self.driven:

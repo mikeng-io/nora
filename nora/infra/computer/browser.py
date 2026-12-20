@@ -540,7 +540,7 @@ class BrowserPage:
                 continue
             xs, ys = quad[0::2], quad[1::2]
             boxes.append((ref, min(xs), min(ys), max(xs), max(ys)))
-        return draw_marks(jpeg, boxes)
+        return await asyncio.to_thread(draw_marks, jpeg, boxes)
 
     async def capture_image(self, *, full_page: bool = False,
                             max_height: int = 16000) -> tuple[bytes, str, bool]:
@@ -565,25 +565,31 @@ class BrowserPage:
         data = got.get("data")
         if not isinstance(data, str) or not data:
             raise BrowserError("no screenshot came back")
-        try:
-            png = base64.b64decode(data, validate=True)
-        except Exception as exc:
-            raise BrowserError("the screenshot was not decodable") from exc
-        if not png:
-            # A decodable-but-empty frame is a failed capture, not a picture.
-            raise BrowserError("the screenshot was empty")
-        from io import BytesIO
-
-        from PIL import Image
-
-        try:
-            with Image.open(BytesIO(png)) as image:
-                if image.format != "PNG":
-                    raise ValueError("capture is not PNG")
-                image.verify()
-        except (OSError, SyntaxError, ValueError) as exc:
-            raise BrowserError("the screenshot was not a valid PNG") from exc
+        png = await asyncio.to_thread(_decode_and_verify_png, data)
         return png, "image/png", partial
+
+
+def _decode_and_verify_png(data: str) -> bytes:
+    """Decode and verify a base64-encoded PNG screenshot off the event loop."""
+    try:
+        png = base64.b64decode(data, validate=True)
+    except Exception as exc:
+        raise BrowserError("the screenshot was not decodable") from exc
+    if not png:
+        # A decodable-but-empty frame is a failed capture, not a picture.
+        raise BrowserError("the screenshot was empty")
+    from io import BytesIO
+
+    from PIL import Image
+
+    try:
+        with Image.open(BytesIO(png)) as image:
+            if image.format != "PNG":
+                raise ValueError("capture is not PNG")
+            image.verify()
+    except (OSError, SyntaxError, ValueError) as exc:
+        raise BrowserError("the screenshot was not a valid PNG") from exc
+    return png
 
 
 def draw_marks(jpeg: bytes, boxes: list[tuple[str, float, float, float, float]]) -> bytes:

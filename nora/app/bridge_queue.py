@@ -38,7 +38,6 @@ from nora.infra.sql.bridge_store import (
     BridgeWork,
     SqlBridgeStore,
 )
-from nora.infra.sql.engine import sql_clock
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import V1_KINDS, Envelope, canonical_digest
 from nora.platform.bridge.inspection import QueueInspector
@@ -60,9 +59,13 @@ SILENT_OUTCOMES = frozenset({
     "scope_refused", "edit_orphaned", "edit_absorbed", "reaction_recorded",
     "delete_recorded", "sender_not_allowed", "recorded",
 })
-# `sender_unavailable`: the authority could not answer — a transient outage, so retry.
-FAILURE_OUTCOMES = frozenset({
-    "audit_refused", "extraction_refused", "sender_unavailable"})
+# Typed failures that consume retry attempts. `sender_unavailable` is handled
+# separately via uncounted repark so an access outage never drops a message.
+FAILURE_OUTCOMES = frozenset({"audit_refused", "extraction_refused"})
+
+
+def _waited_for_access(work: BridgeWork) -> bool:
+    return (work.result or {}).get("waiting_for") == "sender_unavailable"
 
 
 class _LeaseLostError(Exception):
@@ -573,23 +576,14 @@ class WorkRunner:
         except sa.exc.SQLAlchemyError:
             return False
 
-    async def _repark(self, work: Any, *, seconds: float,
-                      reason: str = "retry") -> None:
+    async def _repark(self, work: Any, *, seconds: float | None,
+                      reason: str = "retry", waiting_for: str | None = None) -> None:
         """Advance the generation when requeuing so stale attempts cannot finish."""
-        async with self._store._engine.begin() as conn:
-            await conn.execute(sa.text(
-                "UPDATE bridge_work SET state='pending',"
-                " generation = generation + 1,"
-                " due_at = now() + make_interval(secs => :s),"
-                " lease_owner=NULL, leased_until=NULL,"
-                " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
-                " WHERE id = :id AND generation = :g"
-                " AND state = 'running'"),
-                {"s": seconds, "id": work.id, "g": work.generation,
-                 "observed_at": sql_clock(conn, None)})
+        await self._store.repark_work(
+            work.id, generation=work.generation, seconds=seconds, waiting_for=waiting_for)
         attempt = self._attempts.get(work.id)
         bt.lifecycle(self._metrics, "deferred", platform=work.platform,
-                     event_id=work.event_id or "", reason=reason,
+                     event_id=work.event_id or "", reason=waiting_for or reason,
                      attempt_id=bt.attempt_identity(work.id, work.generation),
                      trace=attempt[1] if attempt else None)
 
@@ -669,7 +663,7 @@ class WorkRunner:
                 INGEST_NS, work.platform, work.account_key,
                 work.conversation_id) as held:
             if not held:
-                await self._repark(work, seconds=1)
+                await self._repark(work, seconds=None, reason="conversation_busy")
                 return
             event = await self._store.event(envelope.event_id)
             payload = event["payload"] if event is not None else {}
@@ -736,15 +730,15 @@ class WorkRunner:
                         platform_message_id=arrived.message_id or None,
                         sent_ts=arrived.timestamp or None,
                         sender_id=arrived.sender_id or None)
-                result = await self._ingest.run(message=message, tx_hook=hook, durable=True)
+                result = await self._ingest.run(
+                    message=message, tx_hook=hook, durable=True, waited=_waited_for_access(work))
+                if result.outcome == "sender_unavailable":
+                    await self._repark(work, seconds=None, waiting_for=result.outcome)
+                    return
                 if result.outcome in FAILURE_OUTCOMES:
-                    # A swallowed audit failure is a typed failure, never a skip.
-                    state = ("retryable_failure" if work.attempts < 5
-                             else "failed_retained")
+                    state = ("retryable_failure" if work.attempts < 5 else "failed_retained")
                     ok = await self._finish(work, state, {"outcome": result.outcome})
                     if ok and state == "failed_retained":
-                        # Terminal AND nothing downstream owns the event —
-                        # discharge the entry now, not on a 30s reclaim.
                         await self._ack(work)
                     return
                 if result.message is None or result.decision is None:

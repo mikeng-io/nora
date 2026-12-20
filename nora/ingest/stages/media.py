@@ -4,6 +4,7 @@ a handle; descriptions and transcripts join at render, where the identifier scre
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import replace
 from typing import Any
@@ -185,7 +186,7 @@ async def _take(
     # Resolve wildcard subtypes here because this is the first stage with access to the bytes.
     media_type = ground_media_type(declared=media_type, data=fetched.data)
     # Strip metadata before hashing so the digest identifies the exact sanitized bytes stored.
-    plaintext = strip_exif(fetched.data, media_type)
+    plaintext = await asyncio.to_thread(strip_exif, fetched.data, media_type)
     try:
         key = await blobs.put(data=plaintext)
     except Exception:

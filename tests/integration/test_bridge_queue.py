@@ -267,7 +267,7 @@ async def test_audit_hook_rolls_back_atomically(bridge, redis_client, harness):
         raise RuntimeError("hook fault")
 
     class ExplodingIngest:
-        async def run(self, *, message, tx_hook=None, durable=False):
+        async def run(self, *, message, tx_hook=None, durable=False, waited=False):
             return await real_run(message=message, tx_hook=exploding_hook,
                                   durable=durable)
 
@@ -309,7 +309,7 @@ async def test_audit_failure_is_retryable_not_silence(
         raise RuntimeError("hook fault")
 
     class ExplodingIngest:
-        async def run(self, *, message, tx_hook=None, durable=False):
+        async def run(self, *, message, tx_hook=None, durable=False, waited=False):
             return await real_run(message=message, tx_hook=exploding_hook,
                                   durable=durable)
 
@@ -476,9 +476,17 @@ async def test_concurrent_claims_skip_locked(bridge, redis_client, harness):
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
-    a = await store.claim_next(owner="a", lease_seconds=60)
-    b = await store.claim_next(owner="b", lease_seconds=60)
-    assert a is not None and b is not None and a.id != b.id
+    async with store._engine.begin() as conn:
+        last = (await conn.execute(sa.select(sa.func.max(BRIDGE_WORK.c.id)))).scalar_one()
+        await conn.execute(sa.update(BRIDGE_WORK).where(
+            BRIDGE_WORK.c.id == last).values(conversation_id="g-other"))
+    a, b = await asyncio.gather(
+        store.claim_next(owner="a", lease_seconds=60),
+        store.claim_next(owner="b", lease_seconds=60))
+    assert a is not None and b is not None
+    assert {a.conversation_id, b.conversation_id} == {"g-bridge", "g-other"}
+    # The second arrival of the first conversation waits for the one still running.
+    assert await store.claim_next(owner="c", lease_seconds=60) is None
 
 
 class _CommitGateStore(SqlBridgeStore):

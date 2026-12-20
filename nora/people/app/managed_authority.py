@@ -9,6 +9,7 @@ from dataclasses import replace
 from types import MappingProxyType
 
 from nora.domain.managed import (
+    AUTHORITY_BLOCKED,
     AuthorityBlock,
     CheckResult,
     ManagedError,
@@ -114,7 +115,7 @@ class AuthorityService:
             return check_unavailable("identity-publication-pending")
         for block in await self._bindings.authority_blocks():
             if block.person_id in {person_id, canonical} and block.scope == scope:
-                return check_unavailable("authority-blocked")
+                return check_unavailable(AUTHORITY_BLOCKED)
         if not await self._topology.scope_exists(scope):
             return unknown_scope("scope-not-in-topology")
         if canonical is None:

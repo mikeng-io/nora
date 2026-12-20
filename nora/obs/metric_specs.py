@@ -1440,6 +1440,11 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
         "vocabulary; `outcome` the WorkOutcome/ActionOutcome sets.",
         labelnames=("platform", "stage", "outcome"),
     ),
+    _HistogramSpec(
+        "nora_event_loop_lag_seconds",
+        "How late the main asyncio event loop woke past its scheduled tick.",
+        (0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+    ),
 )
 
 # Bounded fixed-cardinality `unavailable` series seeded at 0 on startup so
