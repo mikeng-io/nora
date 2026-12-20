@@ -3,11 +3,13 @@ rebuilds containment and statements in force via atomic `PATCH /admin/relation-t
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable, Sequence
 
 from nora.domain.access_contract import (
     ANYONE,
     ANYONE_ACTIONS,
+    PARENT_KINDS,
     Effect,
     Question,
     ResourceKind,
@@ -45,13 +47,6 @@ _RESOURCE_NAMESPACE: dict[ResourceKind, str] = {
     ResourceKind.GROUP_ROOM: "Room",
 }
 
-_CONTAINMENT_RELATION: dict[tuple[ResourceKind, ResourceKind], str] = {
-    (ResourceKind.UNIT, ResourceKind.WORKSPACE): "workspace",
-    (ResourceKind.SPACE, ResourceKind.UNIT): "unit",
-    (ResourceKind.GROUP_ROOM, ResourceKind.UNIT): "unit",
-    (ResourceKind.GROUP_ROOM, ResourceKind.SPACE): "space",
-}
-
 
 def _subject_id(subject: Subject) -> str:
     if subject is ANYONE:
@@ -79,14 +74,15 @@ def _desired_tuples(
     for resource in registry.registered():
         if resource.address.kind is ResourceKind.DIRECT_ROOM or resource.parent is None:
             continue
-        relation = _CONTAINMENT_RELATION.get((resource.address.kind, resource.parent.kind))
-        if relation is None or registry.lookup(resource.parent) is None:
+        if resource.parent.kind not in PARENT_KINDS[resource.address.kind]:
+            continue
+        if registry.lookup(resource.parent) is None:
             continue
         desired.add(
             RelationTuple(
                 namespace=_RESOURCE_NAMESPACE[resource.address.kind],
                 object=resource.address.key,
-                relation=relation,
+                relation=resource.parent.kind.value,
                 subject_set=(_RESOURCE_NAMESPACE[resource.parent.kind], resource.parent.key),
             )
         )
@@ -123,11 +119,25 @@ class KetoGrantStore(GrantStore):
 
     def __init__(self, client: KetoClient) -> None:
         self._client = client
+        self._writing = asyncio.Lock()
+        self._writes = 0
 
     async def ask(
         self,
         questions: Sequence[Question],
         registry: ResourceRegistry,
+    ) -> tuple[CheckResult, ...]:
+        # One verdict takes several checks, so an answer that a write overlapped is asked again.
+        # ponytail: sees this process's writes only; share a revision if a second process writes.
+        while True:
+            async with self._writing:
+                before = self._writes
+            answers = await self._ask(questions, registry)
+            if self._writes == before:
+                return answers
+
+    async def _ask(
+        self, questions: Sequence[Question], registry: ResourceRegistry
     ) -> tuple[CheckResult, ...]:
         if not questions:
             return ()
@@ -205,10 +215,12 @@ class KetoGrantStore(GrantStore):
         to_insert = desired - current
         if not to_delete and not to_insert:
             return complete()
-        applied = await self._client.patch_tuples(
-            inserts=sorted(to_insert, key=_tuple_sort_key),
-            deletes=sorted(to_delete, key=_tuple_sort_key),
-        )
+        async with self._writing:
+            self._writes += 1
+            applied = await self._client.patch_tuples(
+                inserts=sorted(to_insert, key=_tuple_sort_key),
+                deletes=sorted(to_delete, key=_tuple_sort_key),
+            )
         # From here the store may have changed, so a failure is owed a retry, never «nothing done».
         if applied.status is not OutcomeStatus.COMPLETE:
             return incomplete(applied.detail)

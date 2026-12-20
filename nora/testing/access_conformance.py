@@ -366,6 +366,10 @@ def _broken_lineage() -> list[VerdictCase]:
                         *(r for r in TREE.resources if r.address != W),
                         held(W, w2), held(w2, None)), U),
                     ask(ID_A, Action.SPEAK, R), _NO, (allow(ID_A, Action.SPEAK, W),)),
+        VerdictCase("a room placed straight in a workspace is denied despite its allow", g,
+                    RegistryDescription((held(W, None), held(R, W)), U),
+                    ask(ID_A, Action.SPEAK, R), _NO,
+                    (allow(ID_A, Action.SPEAK, R), deny(ID_A, Action.SPEAK, W))),
     ]
 
 

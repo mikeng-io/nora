@@ -7,9 +7,10 @@ their exact-fit inverse. Standard library and `nora.domain` only.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
+from types import MappingProxyType
 from typing import Protocol
 
 
@@ -21,6 +22,16 @@ class ResourceKind(Enum):
     SPACE = "space"
     GROUP_ROOM = "group_room"
     DIRECT_ROOM = "direct_room"
+
+
+#: The kinds each resource may sit in; any other parent breaks its lineage.
+PARENT_KINDS: Mapping[ResourceKind, frozenset[ResourceKind]] = MappingProxyType({
+    ResourceKind.WORKSPACE: frozenset(),
+    ResourceKind.UNIT: frozenset({ResourceKind.WORKSPACE}),
+    ResourceKind.SPACE: frozenset({ResourceKind.UNIT}),
+    ResourceKind.GROUP_ROOM: frozenset({ResourceKind.UNIT, ResourceKind.SPACE}),
+    ResourceKind.DIRECT_ROOM: frozenset({ResourceKind.UNIT}),
+})
 
 
 class Action(Enum):
@@ -307,7 +318,7 @@ def _tree_verdict(
 def _live_lineage(
     held: RegisteredResource, registry: ResourceRegistry
 ) -> frozenset[ResourceAddress] | None:
-    """Its live ancestors, or `None` for a missing parent, a cycle or no parentless workspace."""
+    """Its live ancestors, or `None` for a missing or misplaced parent, a cycle or no workspace."""
     reach: set[ResourceAddress] = set()
     seen: set[ResourceAddress] = set()
     current = held
@@ -319,7 +330,7 @@ def _live_lineage(
             reach.add(current.address)
         if current.address.kind is ResourceKind.WORKSPACE:
             return frozenset(reach) if current.parent is None else None
-        if current.parent is None:
+        if current.parent is None or current.parent.kind not in PARENT_KINDS[current.address.kind]:
             return None
         parent = registry.lookup(current.parent)
         if parent is None:

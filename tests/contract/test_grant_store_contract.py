@@ -3,6 +3,8 @@ conformance case, batch chunking, atomic rebuild, foreign cleanup and fail-close
 
 from __future__ import annotations
 
+import asyncio
+import math
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -57,7 +59,7 @@ from tests.integration.managed_ory import keto_module as keto_module
 
 
 class _CountingKetoClient(KetoClient):
-    """Wraps `KetoClient` to count `patch_tuples` and `batch_check` HTTP calls."""
+    """Counts the writes and the checks asked for; the session's trace counts the real requests."""
 
     def __init__(self, *args: Any, counts: dict[str, int], **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -69,10 +71,7 @@ class _CountingKetoClient(KetoClient):
         return await super().patch_tuples(inserts=inserts, deletes=deletes)
 
     async def batch_check(self, tuples):
-        if tuples:
-            self._counts["batch_calls"] += (
-                len(tuples) + self.max_batch_size - 1
-            ) // self.max_batch_size
+        self._counts["checks"] += len(tuples)
         return await super().batch_check(tuples)
 
 
@@ -98,8 +97,14 @@ async def harness(request: pytest.FixtureRequest) -> AsyncIterator[_Harness]:
         yield _Harness(kind="fake", store=fake, fake=fake)
         return
     read_url, write_url = request.getfixturevalue("keto_module")
-    counts = {"patch": 0, "batch_calls": 0}
-    async with aiohttp.ClientSession() as session:
+    counts = {"patch": 0, "checks": 0, "batch_posts": 0}
+
+    async def on_start(_session: Any, _context: Any, params: aiohttp.TraceRequestStartParams):
+        counts["batch_posts"] += params.url.path == "/relation-tuples/batch/check"
+
+    trace = aiohttp.TraceConfig()
+    trace.on_request_start.append(on_start)
+    async with aiohttp.ClientSession(trace_configs=[trace]) as session:
         client = _CountingKetoClient(
             session=session, read_url=read_url, write_url=write_url, counts=counts
         )
@@ -242,7 +247,10 @@ async def test_mixed_questions_exceeding_one_batch_answered_in_order(
     assert [a.verdict for a in answers] == expected
     if harness.counts is not None:
         assert DEFAULT_MAX_BATCH_CHECK_SIZE == 256
-        assert harness.counts["batch_calls"] >= 2
+        assert harness.counts["checks"] > DEFAULT_MAX_BATCH_CHECK_SIZE
+        assert harness.counts["batch_posts"] == math.ceil(
+            harness.counts["checks"] / DEFAULT_MAX_BATCH_CHECK_SIZE
+        )
 
 
 async def test_rebuild_from_empty_changed_repeated_foreign_and_multi_source(
@@ -296,6 +304,48 @@ async def test_rebuild_from_empty_changed_repeated_foreign_and_multi_source(
         stored = await harness.client.all_tuples()
         assert isinstance(stored, frozenset)
         assert not any(t.object == "foreign-room" or t.subject_set_relation for t in stored)
+
+
+async def test_a_tuple_stored_twice_goes_with_its_statement(keto_module: tuple[str, str]) -> None:
+    read_url, write_url = keto_module
+    async with aiohttp.ClientSession() as session:
+        client = KetoClient(session=session, read_url=read_url, write_url=write_url)
+        store = KetoGrantStore(client)
+        assert (await store.rebuild(TREE, ())).status is OutcomeStatus.COMPLETE
+        twice = RelationTuple("Room", "r", "grant_speak", subject_id="identity:id-a")
+        for _ in range(2):
+            assert (await client.put_tuple(twice)).status is OutcomeStatus.COMPLETE
+        assert (await store.ask([ask(ID_A, Action.SPEAK, R)], TREE))[0].allowed
+        assert (await store.rebuild(TREE, ())).status is OutcomeStatus.COMPLETE
+        assert not (await store.ask([ask(ID_A, Action.SPEAK, R)], TREE))[0].allowed
+
+
+async def test_an_answer_never_mixes_the_grants_before_and_after_a_write(
+    keto_module: tuple[str, str],
+) -> None:
+    """Both versions deny; the old *anyone* allow beside the new missing deny would allow."""
+    read_url, write_url = keto_module
+
+    class _PausedClient(KetoClient):
+        async def batch_check(self, tuples):
+            answers = list(await super().batch_check(tuples[:-1]))
+            if not between.is_set():
+                between.set()
+                await written.wait()
+            return (*answers, *await super().batch_check(tuples[-1:]))
+
+    between, written = asyncio.Event(), asyncio.Event()
+    async with aiohttp.ClientSession() as session:
+        store = KetoGrantStore(
+            _PausedClient(session=session, read_url=read_url, write_url=write_url)
+        )
+        open_room = (allow(ANYONE, Action.SPEAK, R), deny(ID_A, Action.SPEAK, R))
+        assert (await store.rebuild(TREE, open_room)).status is OutcomeStatus.COMPLETE
+        asking = asyncio.create_task(store.ask([ask(ID_A, Action.SPEAK, R)], TREE))
+        await between.wait()
+        assert (await store.rebuild(TREE, ())).status is OutcomeStatus.COMPLETE
+        written.set()
+        assert (await asking)[0].verdict is Verdict.DENIED
 
 
 async def test_keto_patch_applies_as_one_transaction(keto_module: tuple[str, str]) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 
 from nora.domain.access_contract import (
+    PARENT_KINDS,
     Question,
     ResourceAddress,
     ResourceKind,
@@ -27,15 +28,6 @@ from nora.domain.managed import (
     complete,
     denied,
     unavailable,
-)
-
-_CONTAINMENT_KINDS: frozenset[tuple[ResourceKind, ResourceKind]] = frozenset(
-    {
-        (ResourceKind.UNIT, ResourceKind.WORKSPACE),
-        (ResourceKind.SPACE, ResourceKind.UNIT),
-        (ResourceKind.GROUP_ROOM, ResourceKind.UNIT),
-        (ResourceKind.GROUP_ROOM, ResourceKind.SPACE),
-    }
 )
 
 
@@ -85,7 +77,7 @@ class FakeGrantStore:
             for resource in registry.registered()
             if resource.address.kind is not ResourceKind.DIRECT_ROOM
             and resource.parent is not None
-            and (resource.address.kind, resource.parent.kind) in _CONTAINMENT_KINDS
+            and resource.parent.kind in PARENT_KINDS[resource.address.kind]
             and registry.lookup(resource.parent) is not None
         )
         desired_statements = frozenset(
