@@ -562,6 +562,32 @@ async def test_recording_failure_ends_the_session_kratos_just_opened(
     ).status == 401
 
 
+class _BlockingRecordBindingStore(FakeBindingStore):
+    """Holds the account record open, as a slow database would."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reached = asyncio.Event()
+
+    async def record_operation(self, record: Any) -> Any:
+        self.reached.set()
+        await asyncio.Event().wait()
+
+
+async def test_a_sign_in_cut_off_while_recording_leaves_no_session_behind() -> None:
+    bindings = _BlockingRecordBindingStore()
+    _, _, _, authority, _, codes, sign_in, _ = await _make_world(bindings=bindings)
+    _seed_code(codes, "chal-cut", "556677")
+    cut = asyncio.create_task(sign_in.redeem(challenge_id="chal-cut", code="556677"))
+    await asyncio.wait_for(bindings.reached.wait(), 5)
+    assert len(authority.by_token) == 1
+    cut.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cut
+    opened_token = next(iter(authority.by_token))
+    assert (await authority.whoami(opened_token))[0].status.value == "denied"
+
+
 async def test_secrets_never_appear_in_logs_metrics_traces_or_wrong_answers(
     aiohttp_client: Any,
     monkeypatch: pytest.MonkeyPatch,

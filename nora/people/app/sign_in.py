@@ -10,7 +10,6 @@ import uuid
 from nora.domain.authentication import (
     AccountAuthentication,
     AuthenticationMethod,
-    AuthenticationResult,
     OpenedSession,
 )
 from nora.domain.managed import (
@@ -139,30 +138,26 @@ class CodeSignIn:
             return denied("session-denied"), None
         if open_outcome.status is not OutcomeStatus.COMPLETE or opened is None:
             return unavailable("session-open-unavailable"), None
-        if opened.session.external_id != verified.person_id:
-            await self._end_quietly(opened.token)
-            return unavailable("session-owner-mismatch"), None
-
-        authentication = AccountAuthentication(
-            issuer=SESSION_ISSUER,
-            session_id=opened.session.session_id,
-            account=verified.account,
-            method=method,
-            proof_issuer=CODE_ISSUER,
-            authenticated_at=opened.session.authenticated_at,
-            purpose="sign_in",
-            binding=verified.binding,
-        )
+        recorded = False
         try:
-            recorded = await self._account_sessions.check(authentication)
-        except Exception as exc:  # noqa: BLE001 — fail closed and end unrecorded session
-            log.error("account session check failed: %s", type(exc).__name__)
-            recorded = AuthenticationResult(Verdict.UNAVAILABLE)
-
-        if recorded.verdict is not Verdict.ALLOWED:
-            await self._end_quietly(opened.token)
-            if recorded.verdict is Verdict.DENIED:
+            if opened.session.external_id != verified.person_id:
+                return unavailable("session-owner-mismatch"), None
+            result = await self._account_sessions.check(AccountAuthentication(
+                issuer=SESSION_ISSUER,
+                session_id=opened.session.session_id,
+                account=verified.account,
+                method=method,
+                proof_issuer=CODE_ISSUER,
+                authenticated_at=opened.session.authenticated_at,
+                purpose="sign_in",
+                binding=verified.binding,
+            ))
+            if result.verdict is Verdict.DENIED:
                 return denied("account-check-denied"), None
-            return unavailable("account-record-unavailable"), None
-
-        return complete(), opened
+            if result.verdict is not Verdict.ALLOWED:
+                return unavailable("account-record-unavailable"), None
+            recorded = True
+            return complete(), opened
+        finally:
+            if not recorded:  # a cancelled request included
+                await self._end_quietly(opened.token)
