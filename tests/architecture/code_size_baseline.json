@@ -57,11 +57,11 @@
  },
  "evals/backbone.py": {
   "comment_blocks": 17,
-  "file_lines": 1572,
+  "file_lines": 1565,
   "functions": {
    "_drive_draw": 294
   },
-  "internal_docstrings": 15
+  "internal_docstrings": 14
  },
  "evals/pseudonyms.py": {
   "internal_docstrings": 2
@@ -117,7 +117,7 @@
  },
  "nora/agent/tools.py": {
   "functions": {
-   "build_tool_specs": 265
+   "build_tool_specs": 264
   }
  },
  "nora/agent/whereis.py": {
@@ -132,9 +132,9 @@
   }
  },
  "nora/app/bridge_queue.py": {
-  "file_lines": 1132,
+  "file_lines": 1015,
   "functions": {
-   "WorkRunner._run_ingest": 178
+   "WorkRunner._run_ingest": 155
   }
  },
  "nora/app/cli.py": {
@@ -157,7 +157,7 @@
   }
  },
  "nora/app/fire.py": {
-  "file_lines": 916,
+  "file_lines": 915,
   "functions": {
    "FirePath._invoke": 143,
    "FirePath._turn": 223
@@ -192,7 +192,7 @@
   }
  },
  "nora/domain/ports.py": {
-  "file_lines": 1408
+  "file_lines": 1381
  },
  "nora/domain/profile.py": {
   "file_lines": 1543,
@@ -220,7 +220,7 @@
   }
  },
  "nora/infra/sql/audit.py": {
-  "file_lines": 964,
+  "file_lines": 930,
   "functions": {
    "reaction_states": 154
   }
@@ -252,7 +252,7 @@
   }
  },
  "nora/infra/sql/schema.py": {
-  "file_lines": 4571
+  "file_lines": 4570
  },
  "nora/infra/sql/stimuli.py": {
   "functions": {
@@ -265,7 +265,7 @@
   }
  },
  "nora/obs/metric_specs.py": {
-  "file_lines": 1515
+  "file_lines": 1479
  },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1765,
@@ -292,11 +292,11 @@
   }
  },
  "nora/testing/fakes.py": {
-  "file_lines": 2408
+  "file_lines": 2334
  },
  "nora/web/api.py": {
   "functions": {
-   "register_web_routes": 382
+   "register_web_routes": 381
   }
  },
  "scripts/affected_tests.py": {
@@ -440,7 +440,7 @@
  },
  "tests/architecture/test_one_name_space_per_prompt.py": {
   "comment_blocks": 3,
-  "internal_docstrings": 2
+  "internal_docstrings": 1
  },
  "tests/architecture/test_one_quote_resolver.py": {
   "internal_docstrings": 1
@@ -724,9 +724,9 @@
  },
  "tests/integration/test_managed_identity_journey.py": {
   "comment_blocks": 1,
-  "file_lines": 823,
+  "file_lines": 819,
   "functions": {
-   "_link_first_pair": 158
+   "_link_first_pair": 151
   }
  },
  "tests/integration/test_memory_rebuild.py": {
@@ -744,7 +744,7 @@
  },
  "tests/integration/test_public_download.py": {
   "functions": {
-   "test_real_downloader_boundary": 164
+   "test_real_downloader_boundary": 159
   }
  },
  "tests/integration/test_redis_acl_roles.py": {
@@ -947,7 +947,7 @@
  },
  "tests/test_prefill.py": {
   "comment_blocks": 3,
-  "file_lines": 931,
+  "file_lines": 926,
   "internal_docstrings": 2
  },
  "tests/test_relay.py": {
@@ -1125,7 +1125,7 @@
  },
  "tests/unit/test_engagement_pipeline.py": {
   "comment_blocks": 14,
-  "file_lines": 2596,
+  "file_lines": 2591,
   "internal_docstrings": 4
  },
  "tests/unit/test_eval_backbone.py": {
@@ -1133,7 +1133,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_full_restore.py": {
-  "file_lines": 980
+  "file_lines": 978
  },
  "tests/unit/test_eval_host_lock.py": {
   "internal_docstrings": 2
@@ -1207,7 +1207,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_managed_authority.py": {
-  "file_lines": 899
+  "file_lines": 876
  },
  "tests/unit/test_markdown.py": {
   "internal_docstrings": 2
@@ -1291,7 +1291,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_prompt_adversarial.py": {
-  "comment_blocks": 7
+  "comment_blocks": 6
  },
  "tests/unit/test_prompt_documents.py": {
   "comment_blocks": 1
@@ -1312,7 +1312,7 @@
   "internal_docstrings": 2
  },
  "tests/unit/test_room_management.py": {
-  "file_lines": 965
+  "file_lines": 902
  },
  "tests/unit/test_routine_read.py": {
   "internal_docstrings": 3
@@ -1352,9 +1352,6 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_the_judge_can_remove_a_pass.py": {
-  "comment_blocks": 1
- },
- "tests/unit/test_tool_catalogue.py": {
   "comment_blocks": 1
  },
  "tests/unit/test_tool_registry.py": {
