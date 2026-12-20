@@ -1,12 +1,12 @@
 ---
 class: design
-subject: identity, platform accounts and identifiers, and the two backends that hold them
+subject: identity, platform accounts and identifiers, and where each fact about them is held
 owns:
   - one identity
   - many accounts
   - a display name never authenticates
   - identifier kind
-  - identity backend
+  - where each identity fact is held
   - identity suspension
   - Nora's own accounts
   - identity: "the stable registered subject Nora recognises across every platform, room and unit, to which admitted accounts resolve; humans, agents and bots share one model"
@@ -52,9 +52,8 @@ makes a second kind of identity nor decides permissions.
 - A controller who operates an agent's account and their own does not make those
   one identity; delegation never merges.
 - Rooms and units refer to the same identity. Joining one allocates nothing.
-- Each identity receives one **canonical person id**, assigned at registration in
-  managed mode or declared statically in `identity.toml` in file mode. The id
-  is immutable and never reused, including after retirement or a backend handoff.
+- Each identity receives one **canonical person id**, assigned at registration. The
+  id is immutable and never reused, including after retirement.
   Bindings attach platform accounts to that id.
 - `former_person_ids` records only [linking redirects](linking.md#after-a-link)
   from retired ids to their approved survivor. A canonical person id cannot be
@@ -104,38 +103,32 @@ an account name reaches a person entry through its verified binding.
   or the holder confirms them against something they recognise. Discovery
   suggests and never binds.
 
-## Two backends, one writer
+## Where each fact is held
 
-| responsibility | file backend | managed backend |
-|---|---|---|
-| identity roster | canonical person ids declared in the identity file | Ory identity records created with the canonical person id as their fixed correlation key |
-| account ownership | the validated identity file | Nora's verified binding store |
-| [access](access.md) | simple access control: two roles in the authored policy file | fine-grained statements in a scoped grant store |
-| link consent | operator-maintained bindings | Nora's [bilateral link service](linking.md) |
-| [resources](resources.md) and topology | the resource registry, declared in Nora configuration | the same resource registry |
+| fact | held in |
+|---|---|
+| that an identity exists, its state, its credentials and its sessions | an Ory identity record, created with the canonical person id as its fixed correlation key |
+| which accounts it holds | Nora's verified binding store |
+| what it may do | [access](access.md) statements, in Nora's record and published to the grant store |
+| consent to a link | Nora's [bilateral link service](linking.md) |
+| the rooms and units themselves | the [resource registry](resources.md), from Nora's configuration |
 
-- Managed identity records and account bindings store ids, never names; besides
-  ids they keep only consent state such as the social opt-out.
-  The canonical person id correlates the Ory record and verified account
-  bindings. Display names come from the cache and curated nicknames from the
-  operator's reference list.
-- The file backend suits one person or a small group on any number of platforms.
-  Its writes are operator edits; management in a room reports that management is
-  operator-maintained and edits nothing.
-- A deployment selects one backend at startup. Managed grants are never merged
-  with file allowlists, and a failed managed service never falls back to a
-  permissive or stale file. Moving either way is an explicit validated handoff
-  ([access](access.md#one-contract-two-stores)).
+- Each fact has that one writer. A store that cannot answer is unavailable: nothing
+  falls back to a file, an earlier answer or a wider rule.
+- Identity records and account bindings store ids, never names; besides ids they
+  keep only consent state such as the social opt-out. Display names come from the
+  cache and curated nicknames from the operator's reference list.
 - Each admitted identity is protected from its first durable publication; it is
   unavailable to dependent access until its registration is complete.
+- **One installation, one way.** Every installation runs these stores, a household
+  of two included. A second, file-held way of saying who people are would need its own
+  sign-in, its own management and a proof that both answer alike.
 
 ## Configuration ownership
 
-- `identity.toml` holds each person's canonical id, platform account ids and
-  operator-curated nicknames.
-- `policy.toml` holds room ids, unit membership, admission and trust, plus at
-  most one [short purpose note](resources.md#settings) per room. Policy
-  refers to people solely by canonical person id.
+- `identity.toml` holds the operator-curated nicknames, keyed by canonical person id.
+- `policy.toml` declares the [resource registry](resources.md): workspaces, units,
+  spaces, rooms and their settings. It names no person and grants nothing.
 - The [display name cache](#display-name-cache) holds current platform names.
 
 ## Social consent
@@ -152,9 +145,8 @@ Leaving a room or unit ends that membership, not the identity. Revoking a bindin
 removes that account's ability to act as the identity. Suspending an identity is a
 separate authorised operation enforced at every entry point, including existing
 web sessions; a login-state change alone is not assumed to stop messages that
-arrive on another platform. Suspension is held with the identity under either
-backend, stands in front of every [access](access.md#evaluation) check and travels
-with the identity in a handoff.
+arrive on another platform. Suspension is held with the identity and stands in front
+of every [access](access.md#evaluation) check.
 
 ## Nora's own accounts
 

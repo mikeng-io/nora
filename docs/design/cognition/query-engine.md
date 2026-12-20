@@ -41,6 +41,7 @@ chooses or widens its authority.
 | **audience** | what one room may see | engagement passes and their read tools |
 | **unit** | every room of one unit, except what is sealed in a direct room | the reflection loop: the wake, the review and their read tools |
 | **subject** | what is held about one person, for that person | the portal and the service API |
+| **member** | for one signed-in person, each row that a room they may view could be shown by itself, and what comes from their own direct room; never what another person's direct room contributed, and never another person's facts, traits or guesses | the portal |
 | **mechanical** | across the rooms of one unit | verify, condition matching, admission, delivery arbitration, waking and the clock |
 | **operator** | what the operator may inspect | operator tooling and evals |
 
@@ -56,8 +57,8 @@ chooses or widens its authority.
   removed. A retention tombstone keeps its identity and its citations for
   every authority, so a citation of it reads as a deleted source
   ([storage](storage.md#retention-and-forgetting)).
-- A row a forget request or a hide removed is absent for audience, unit and
-  subject reads. Mechanical and operator reads still see its identity, lifecycle and
+- A row a forget request or a hide removed is absent for audience, unit, subject
+  and member reads. Mechanical and operator reads still see its identity, lifecycle and
   structural edges (closed-by, cites, replaces, merged-into), so a closure, a
   uniqueness check or a lineage proof still holds; where they need more, the
   answer is unavailable, never false.

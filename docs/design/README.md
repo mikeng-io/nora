@@ -21,4 +21,4 @@
 | [social](social/README.md) | how Nora reads social networks, acts on them and answers public summons: the router, link owners, read planes and shared rules | social |  |
 | [subagents](subagents/README.md) | a sub-agent takes a long job in the background and reports its result once | subagents |  |
 | [voice](voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room | voice |  |
-| [web](web/README.md) | the portal, the signed-in place where people see what Nora holds about them | web |  |
+| [web](web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her | web |  |

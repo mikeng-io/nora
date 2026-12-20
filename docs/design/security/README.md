@@ -27,7 +27,7 @@ vulnerability reporting is in the repository's security policy.
 
 | part | boundary |
 |---|---|
-| **portal** | the internet reaches it, authenticated against the roster; it then speaks to an internal API that trusts it to say who is asking ([web](../web/README.md)) |
+| **portal** | the internet reaches the app API and the sign-in steps it exposes; the app API establishes the person itself on every request and serves nothing else Nora can do ([web](../web/README.md)) |
 | **messaging ingress** | any member of a room Nora is in, and any DM sender, reaches her: roster or not. Admission decides whether a turn runs, and recording is wider than answering. Bridges prove themselves to her with a shared secret ([platform](../platform/README.md), [identity](../identity/README.md)) |
 | **agent runtime** | untrusted message and web text reaches a model that makes tool calls with side effects; what may leave is bounded by [boundaries](../cognition/boundaries.md) |
 | **computer sandbox** | Nora reaches a sandbox host with a token; the sandbox's own egress to private ranges is denied and credentials reach it only through a fill broker ([computer](../computer/README.md)) |
@@ -57,15 +57,16 @@ themselves.
 The operator rules all five in scope, none out.
 
 - **A1, an unauthenticated internet user** against the portal: sign-in bypass,
-  code guessing and enumeration, request forgery or path traversal through the
-  portal's proxy, and trust in forwarded host headers.
+  code guessing and enumeration, request forgery, reaching a sign-in step or an
+  operation the portal does not expose, and trust in forwarded headers.
 - **A2, a non-roster person in a room or DM:** prompt injection to make Nora
   disclose another person's data or location, run tools, or get past admission
   and grants.
 - **A3, a signed-in roster member:** reading another person's, room's or unit's
   data through the portal's person handling, or through Nora across units.
 - **A4, malicious web or tool content:** indirect prompt injection from search
-  results, fetched or browsed pages, files and tool servers; reaching private
+  results, fetched or browsed pages, files and tool servers, including into a
+  [card](../web/cards.md) that asks for a careless tap; reaching private
   ranges from the sandbox or a server-side fetch.
 - **A5, a compromised co-networked container or bridge:** reaching the internal
   API, which has no caller authentication, the chat transport's unauthenticated
@@ -78,7 +79,8 @@ The operator rules all five in scope, none out.
 | unit as the read boundary, origin scope, exposure, location consent, credential and doctrine leak protection that always runs | [boundaries](../cognition/boundaries.md) |
 | the three-state tool result | [agent](../agent/tools.md) |
 | deny-by-default policy, which refuses to start when it allows nothing: who may talk to her, and where | [identity](../identity/README.md) |
-| sign-in, the roster re-check on every request, one-time codes | [web](../web/README.md) |
+| sign-in, the identity check on every request, sign-in codes, fresh proof | [sign-in](../web/sign-in.md) |
+| what a card may name and do | [cards](../web/cards.md) |
 | sandbox egress rules and credentials by broker only | [computer](../computer/README.md) |
 | mutative social target provenance, risk-tiered occasion permits, isolated bridge write allowlist and anti-ban circuit breakers | [social actions](../social/actions.md) |
 

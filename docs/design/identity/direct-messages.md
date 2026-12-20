@@ -10,6 +10,7 @@ links:
   - {to: docs/design/identity/rooms.md, rel: uses}
   - {to: docs/design/identity/access.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/web/chat.md, rel: uses}
 ---
 
 # Direct messages
@@ -62,7 +63,11 @@ account of that identity on every admitted platform shares it.
   delivery and the state it updates. A message arriving on another platform is
   recorded and waits; it cannot run a simultaneous turn over the same transcript.
   Another person's scope is independent.
-- A reply goes only to the inbound platform and the original direct target. Scope
+- The [portal](../web/chat.md) is a surface of the room beside the accounts. Its
+  sender is the signed-in identity, and it holds no account.
+- A reply goes only to the inbound platform and the original direct target. A due
+  delivery begun in the portal, which has no such target, goes to the account its
+  identity last wrote from. Otherwise scope
   is a key for reading and serialising, never a destination or a fallback account;
   retries never choose another linked account.
 - Quotes, edits, reactions and de-duplication keep platform-local keys, so a

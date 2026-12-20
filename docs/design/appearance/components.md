@@ -44,8 +44,9 @@ radius, 16 to 24px padding, no eyebrow labels.
   scene.
 - **Desk, desktop:** a left rail on surface with a hairline edge, icon plus
   label, the active item in copper text on paper 4.
-- **Desk, mobile:** a bottom bar of at most five cells, the last a More sheet;
-  no raised centre button.
+- **Desk, mobile:** a bottom bar of at most five cells, with no raised centre
+  button. The conversation with Nora opens as a sheet over any page, and beside it
+  on a desktop.
 
 ## Map
 

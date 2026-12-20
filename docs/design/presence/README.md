@@ -43,8 +43,7 @@ else, so either can be down without the other.
   A running collector that has never succeeded reports a climbing age so it
   can be distinguished from a stopped collector.
 - **Circles are selected explicitly** in deployment configuration. Each fix resolves
-  its provider account to an identity under the active backend, and managed
-  collection does so under the mutation boundary ([identity](../identity/identity.md)).
+  its provider account to an identity, under the mutation boundary ([identity](../identity/identity.md)).
   An account that does not resolve is uncollected. A provider observation never
   registers an identity or grants access.
 - **Current roster observations are volatile.** They expire and vanish on a source
@@ -139,8 +138,7 @@ That audience is recorded as it changes, so a past time can be read through it
   record as it stood at its clock; a room with no record by then is unavailable.
   For an eval database, the time before a room's first recorded roster is filled once
   from its speakers and marked rebuilt in the record; the block she reads is the same.
-- A past-time read takes circles only from a recorded source: where the identity
-  backend in force at τ keeps its circles outside this record, they are
-  unavailable.
+- A past-time read takes circles only from a recorded source: where the circles
+  in force at τ were kept outside this record, they are unavailable.
 - The record holds membership and settings only: never message content, and never a
   position.

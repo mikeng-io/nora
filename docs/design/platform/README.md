@@ -43,7 +43,7 @@ adds a bridge and its fixtures, never another reply workflow.
 ## Inbound
 
 1. **Admission before capture.** The bridge reads an admission projection,
-   generated from the selected backend's [access](../identity/access.md) and the
+   generated from [access](../identity/access.md) and the
    resource registry by the same code the app uses to judge them, and
    limited to the registered group rooms with who may speak in each, the senders
    allowed a direct room, the account's own aliases and deterministic trigger

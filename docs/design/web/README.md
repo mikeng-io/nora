@@ -1,77 +1,120 @@
 ---
 class: design
-subject: the portal, the signed-in place where people see what Nora holds about them
+subject: the portal, the signed-in place where people talk with Nora, see what she holds and decide with her
 owns:
-  - portal: "the signed-in web place where a roster member reads presentations of what Nora holds for them, and acts only for themselves"
-  - the portal asks for no authority of its own: "every read is made on behalf of the signed-in person, whose identity the portal alone establishes"
+  - portal: "the signed-in web place where a person talks with Nora, sees the matters they share with her and others, and acts only for themselves"
+  - app API: "the one service the portal calls: Nora's own front door, which establishes who is asking on every request"
+  - portal pages are laid out by code: "Nora composes only inside her messages and documents; no model runs to draw a page"
 area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/identity/access.md, rel: uses}
   - {to: docs/design/appearance/README.md, rel: uses}
 ---
 
 # Portal
 
-The portal is the circle's side of Nora: where everyone is, what is planned, and
-Nora herself: whether she is listening, what she holds about you, how she
-behaves and what she can do. It is an installable web app for phones and
-desktops, behind a sign-in. It adds no memory and no loop: it is a reader of the
-[graph's presentations](../cognition/graph.md), assembled for one person at a
-time. Its look is [appearance](../appearance/README.md), desk register.
+Chat is where people meet Nora. The portal is where what she is doing with them
+becomes visible and steerable: what is going on, what it rests on, what she will
+do next, and what she believes about you. It is an installable web app for phones
+and desktops, behind a sign-in.
+
+It does what a message bubble does badly and leaves the rest to chat. It mirrors
+no group conversation, and nobody needs it to be answered by her.
+
+It adds no memory, no loop and no model. It reads the
+[graph's presentations](../cognition/graph.md#presentations) for one person, and
+what a person does in it is that person's own recorded act. Its look is
+[appearance](../appearance/README.md), desk register.
 
 ## Parts
 
 | part | responsibility |
 |---|---|
-| **the portal app** | pages, sign-in, the session, and the one place a request's identity is checked |
-| **the app API** | Nora's side: the read routes the portal may call, on the private network |
-| **the world** | a shared 3D place drawn from the same presentations ([world](world.md)) |
-| **the venue** | a building in the world for singing together ([venue](venue.md)) |
+| **the portal app** | the pages and their layout, running wholly in the browser; it holds no secret, decides no access and talks only to its own origin |
+| **the app API** | Nora's side: who is asking, every read and every act, the conversation, and word that something changed ([below](#how-a-request-reaches-nora)) |
+| **sign-in** | proving which person this is ([sign-in](sign-in.md)) |
 
-## Sign-in and identity
+## Places
 
-Only people on the roster get in. Two ways in lead to the same identity: a
-Discord account, or a one-time code Nora sends to the person's own chat account.
-An account that is not on the roster is refused; accounts resolve through
-[identity](../identity/identity.md).
-
-The session is checked against the roster on every request, not once at sign-in:
-removing a person from the roster ends their access at once. One-time codes are
-bound to their purpose, and a request for one answers the same whether or not the
-account exists, so the roster cannot be probed.
-
-## How a read reaches Nora
-
-The browser only ever calls the portal. The portal checks the session, then
-forwards to Nora's app API only what an explicit allowlist names: reads, with
-named parameters and shaped identifiers. The person a read is for comes from the
-session; any identity the browser supplies is ignored. The app API trusts the
-portal for who is asking, so it is reachable only from the portal's private
-network, and a container that can reach it is an attacker the
-[threat model](../security/README.md) names (A5).
-
-A few pages are the portal's own and never reach Nora, such as a shelf for
-media the circle downloads together. They hold no cognition state.
-
-## What it shows
-
-| page | presentation |
+| place | shows |
 |---|---|
-| **Today** | Nora's state, who is around, what is coming, a line about you from your profile, the circle |
-| **Map and people** | live presence and a person's last day, places and usual week: the [location](../location/README.md) presentations the viewer may see |
-| **Plans** | the agenda by week and month: a plan's venue, who is coming ([agenda](../agenda/README.md)) |
-| **Documents** | what Nora has written for the rooms you are in, drawn from its stored spec ([documents](../documents/README.md)) |
-| **Nora** | her status, her profile as seen by you, her doctrine as a reader, her tools and skills |
+| **Threads**, the home | what is going on for you and the people you share rooms with, and what Nora will do about it ([threads](threads.md)) |
+| **Circle** | the people, rooms and places you share: who is around and where, as the [location](../location/README.md) rules allow; a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
+| **You** | what Nora believes about you, with its sources; your accounts, your choices about social reading, your signed-in devices |
+| **Manage** | for those allowed a management action, the people, rooms and access within their reach, and whether Nora's parts are healthy |
+
+The [conversation](chat.md) with Nora is not a place. It opens over any of them
+and knows which one it was opened from. [Documents](../documents/README.md) are
+found from a thread, a room, a search or her message.
+
+The [world](world.md), with its [venue](venue.md), is a further place drawn from
+the same presentations.
+
+## How a request reaches Nora
+
+The browser calls the app API directly, on the portal's own origin.
+
+- **The app API establishes the person itself**, from the session, on every
+  request: the session is live, the identity is active, and what it may view or
+  manage is asked of [access](../identity/access.md) then. Nothing in front of it
+  is trusted to say who is asking, and an identity the browser names is ignored.
+- **It is its own door.** It serves the portal's operations and nothing else that
+  Nora's process can do, so a fault in the portal reaches no internal operation.
+- **Reads go through the [query engine](../cognition/query-engine.md#authority)**
+  under the member or subject authority, inside one unit.
+- **Each read answers ok, nothing found or unavailable**, and a page shows which.
+- **Each act carries an identity**, so sending it twice does it once, and ends in
+  one of the [operation outcomes](../identity/access.md#outcomes). An act is
+  accepted only from the portal's own pages.
+- **One contract.** The shapes the browser uses are generated from the ones the
+  app API serves, so a drift between them fails the build.
+
+**Live, without a second read path.** An open portal is told *that* something it
+may see has changed, never *what*. It then asks again through the ordinary read,
+which checks access again. A revoked person therefore learns nothing from a
+connection that was already open.
+
+## What stays on the device
+
+The device keeps the app itself and what the person has typed but not sent. It
+keeps nothing Nora holds: offline, the portal says so rather than showing an old
+copy as if it were current. A message written offline waits and is sent once.
 
 ## Invariants
 
-- The unit is the read boundary: a page shows a person only what a pass in
-  their unit could read, and a person in two units sees two independent
-  states ([boundaries](../cognition/boundaries.md)).
-- A person's profile is read by that person only; what Nora has learned about
-  you is never another member's page.
-- The portal writes nothing of its own judgement. What a person changes through
-  it is that person's own act, recorded as theirs.
+- The unit is the read boundary: a page reads one unit, and a person in two units
+  sees two independent states ([boundaries](../cognition/boundaries.md)).
+- What Nora has learned about a person's character is read by that person only. It
+  is never another member's page, a manager's included.
+- Another person's direct room is never shown, and neither is anything drawn
+  from it.
+- What a person changes through the portal is that person's own act, recorded as
+  theirs. The portal writes nothing of its own judgement.
+- Sign-in, consent, forgetting and management are drawn by code, never composed
+  by Nora.
 - A read that cannot be made is unavailable on the page, never an empty page that
   looks like nothing is held.
+
+## Why this shape
+
+- **Threads first, not chat.** People already have a chat with Nora. A second
+  inbox would compete with it and show nothing new; what she holds open is
+  visible nowhere else.
+- **Pages from code.** A page that rearranges itself cannot be learned, waits on a
+  model and costs a call per visit. Composition belongs where the content is new
+  each time: her answer.
+- **No server between the browser and Nora.** Everything is behind sign-in, so
+  there is no page to render for strangers, and a middle server would be a second
+  place that decides who is asking.
+
+## Subjects
+
+| file | defines |
+|---|---|
+| [threads](threads.md) | what a thread is, who sees it, what a person can do to it |
+| [chat](chat.md) | the conversation in the portal, asking about what is on screen, progress, notifications |
+| [cards](cards.md) | the interactive part of a message: cards, offers, picks and drafts |
+| [sign-in](sign-in.md) | ways in, the session, fresh proof, what happens when sign-in is down |
+| [world](world.md), [venue](venue.md) | the shared 3D place and its first building |
