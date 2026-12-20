@@ -18,9 +18,11 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
+from nora.domain.authentication import PersonSession
 from nora.domain.managed import OutcomeStatus
+from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import list_own_sessions
-from nora.people.domain.sessions import PersonSession, SessionAuthority
+from nora.people.domain.sessions import SessionAuthority
 from nora.web.v1 import CollectionRoute
 
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
@@ -63,6 +65,7 @@ def _now_utc() -> datetime:
 
 def sessions_route(
     *,
+    bindings: BindingStore,
     sessions: SessionAuthority,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[SessionItem]:
@@ -70,7 +73,9 @@ def sessions_route(
 
     async def _list_sessions(request: ReadRequest) -> Read[Page[SessionItem]]:
         observed_at = clock()
-        outcome, found = await list_own_sessions(request.caller, sessions=sessions)
+        outcome, found = await list_own_sessions(
+            request.caller, bindings=bindings, sessions=sessions,
+        )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return Read(
                 outcome=ReadOutcome.UNAVAILABLE,
@@ -92,7 +97,9 @@ def sessions_route(
 
     async def _get_session(request: ReadRequest) -> Read[SessionItem]:
         observed_at = clock()
-        outcome, found = await list_own_sessions(request.caller, sessions=sessions)
+        outcome, found = await list_own_sessions(
+            request.caller, bindings=bindings, sessions=sessions,
+        )
         if outcome.status is not OutcomeStatus.COMPLETE or found is None:
             return Read(
                 outcome=ReadOutcome.UNAVAILABLE,

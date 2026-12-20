@@ -192,7 +192,7 @@ async def test_person_reads_own_sessions_suspension_refuses_and_stopped_kratos_i
             public_client = KratosPublicClient(http, kratos.public_url)
             authority = KratosSessionAuthority(public=public_client, admin=admin_client)
             door = build_public_door(
-                routes=public_routes(sessions=authority),
+                routes=public_routes(bindings=bindings, sessions=authority),
                 metrics=Metrics(),
                 bindings=bindings,
                 sessions=authority,

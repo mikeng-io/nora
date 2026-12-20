@@ -106,9 +106,11 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     )
 
 
-def public_routes(*, sessions: SessionAuthority) -> tuple[CollectionRoute[Any], ...]:
+def public_routes(
+    *, bindings: BindingStore, sessions: SessionAuthority,
+) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
-    return (sessions_route(sessions=sessions),)
+    return (sessions_route(bindings=bindings, sessions=sessions),)
 
 
 async def open_private_door(

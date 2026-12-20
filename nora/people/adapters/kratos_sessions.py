@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from nora.domain.authentication import PersonSession
 from nora.domain.managed import Outcome, OutcomeStatus, complete, unavailable
 from nora.infra.ory import KratosClient, KratosPublicClient, KratosSession
-from nora.people.domain.sessions import PersonSession, SessionAuthority
+from nora.people.domain.sessions import SessionAuthority
 
 
 def _to_person_session(session: KratosSession) -> PersonSession:

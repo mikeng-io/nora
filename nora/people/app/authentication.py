@@ -11,6 +11,7 @@ from nora.domain.authentication import (
     AccountAuthentication,
     AuthenticatedPrincipal,
     AuthenticationResult,
+    PersonSession,
     RoomAuthentication,
     SessionBinding,
 )
@@ -26,7 +27,7 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.managed_ports import BindingStore, IdentityRegistry
-from nora.people.domain.sessions import PersonSession, SessionAuthority
+from nora.people.domain.sessions import SessionAuthority
 
 log = logging.getLogger("nora.people.authentication")
 
@@ -38,14 +39,18 @@ class PersonAuthenticationError(RuntimeError):
 async def active_canonical_person(
     bindings: BindingStore, person_id: str
 ) -> tuple[Verdict, ManagedPerson | None]:
-    """Verify `person_id` is canonical, unheld and active in the binding store."""
+    """Verify `person_id` is canonical, unheld and active in the binding store. A person the store
+    does not hold is `unknown_scope`, apart from one whose state cannot be relied on."""
     canonical = await bindings.canonical_person(person_id)
-    if canonical is None or canonical != person_id:
+    if canonical is None:
+        return Verdict.UNKNOWN_SCOPE, None
+    if canonical != person_id:
         return Verdict.UNAVAILABLE, None
     if await bindings.identity_held(canonical) is not False:
         return Verdict.UNAVAILABLE, None
     person = await bindings.person(canonical)
-    if person is None:
+    # The store follows a merge on every read, so one since the first read answers as the survivor.
+    if person is None or person.person_id != person_id:
         return Verdict.UNAVAILABLE, None
     if person.lifecycle is not PersonLifecycle.ACTIVE:
         return Verdict.DENIED, None
@@ -69,8 +74,8 @@ async def identify_person(
     sessions: SessionAuthority,
 ) -> Caller | None:
     """Identify an active canonical person from a bearer session credential.
-    Not signed in or suspended returns `None`; anything that could not be checked
-    raises so the door answers unavailable rather than refused.
+    Not signed in, suspended or not a person Nora holds returns `None`; anything that could
+    not be checked raises so the door answers unavailable rather than refused.
     """
     token = _bearer_token(authorization)
     if token is None:
@@ -83,9 +88,9 @@ async def identify_person(
     if not session.active:
         return None
     if not session.external_id or not session.external_id.strip():
-        raise PersonAuthenticationError("session identity missing external_id")
+        return None
     verdict, person = await active_canonical_person(bindings, session.external_id)
-    if verdict is Verdict.DENIED:
+    if verdict in (Verdict.DENIED, Verdict.UNKNOWN_SCOPE):
         return None
     if verdict is not Verdict.ALLOWED or person is None:
         raise PersonAuthenticationError("person binding check unavailable")
@@ -99,9 +104,11 @@ async def identify_person(
 async def list_own_sessions(
     caller: Caller,
     *,
+    bindings: BindingStore,
     sessions: SessionAuthority,
 ) -> tuple[Outcome, tuple[PersonSession, ...] | None]:
-    """List active sessions belonging only to the authenticated person caller."""
+    """List active sessions belonging only to the authenticated person caller. The caller is checked
+    again after the read: access that ended meanwhile withholds the answer."""
     if caller.kind is not CallerKind.PERSON or caller.person_id is None:
         return unavailable("non-person-caller"), None
     outcome, found = await sessions.list_sessions(external_id=caller.person_id)
@@ -109,6 +116,9 @@ async def list_own_sessions(
         return unavailable(outcome.detail or "sessions-unavailable"), None
     if any(item.external_id != caller.person_id for item in found):
         return unavailable("session-owner-mismatch"), None
+    verdict, _ = await active_canonical_person(bindings, caller.person_id)
+    if verdict is not Verdict.ALLOWED:
+        return unavailable("caller-changed"), None
     return complete(), tuple(item for item in found if item.active)
 
 
@@ -136,6 +146,8 @@ class AccountSessions:
         if account is None:
             return AuthenticationResult(Verdict.DENIED)
         verdict, person = await active_canonical_person(self._bindings, account.person_id)
+        if verdict is Verdict.UNKNOWN_SCOPE:  # an account bound to nobody is a fault, not a refusal
+            return AuthenticationResult(Verdict.UNAVAILABLE)
         if verdict is not Verdict.ALLOWED or person is None:
             return AuthenticationResult(verdict)
         canonical = person.person_id

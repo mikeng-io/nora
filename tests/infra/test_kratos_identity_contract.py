@@ -170,9 +170,13 @@ async def test_session_deletion_accepts_zero_rows_only_after_empty_readback(api)
     state["session_delete"] = 404
     assert (await client.drop_sessions(kratos_identity_id=state["identity"])
             ).status is OutcomeStatus.COMPLETE
-    state["sessions"] = [{"id": "generated-session"}]
-    assert (await client.drop_sessions(kratos_identity_id=state["identity"])
-            ).status is OutcomeStatus.UNAVAILABLE
+    for left_behind in (
+        _session_payload(identity_id=state["identity"], external_id=state["external"]),
+        {"id": "malformed-session"},
+    ):
+        state["sessions"] = [left_behind]
+        assert (await client.drop_sessions(kratos_identity_id=state["identity"])
+                ).status is OutcomeStatus.UNAVAILABLE
 
 
 async def test_empty_sessions_cannot_hide_a_mismatched_identity_readback(api):
