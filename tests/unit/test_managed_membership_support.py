@@ -1,113 +1,175 @@
-"""Direct membership withdrawal preserves independently supported access."""
+"""Source-owned statement holds: revoking an authored grant preserves roster holds, and a roster
+departure releases only its own holds without touching authored grants."""
+
+from __future__ import annotations
+
+import time
 
 import pytest
 
+from nora.domain.access_contract import (
+    Action,
+    Effect,
+    Identity,
+    Statement,
+    authored,
+    derived_from,
+)
 from nora.domain.managed import (
-    MembershipState,
     OperationJournalState,
     OutcomeStatus,
     Verdict,
-    unavailable,
 )
-from nora.domain.management import MembershipStanding, Target, TargetKind
+from nora.domain.management import (
+    AccessChange,
+    ActorKind,
+    RosterSync,
+    Target,
+    TargetKind,
+)
 from nora.people.app.managed_authority import AuthorityService
-from nora.testing.managed import FakeAuthorityBackend, FakeBindingStore, FakeTopologySource
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
+from nora.testing.statement_record import FakeStatementRecord
 from tests.unit.test_managed_authority import (
     PERSON,
     ROOM,
+    ROOM_ADDR,
     UNIT,
     WS,
     _grant_operator,
     _op,
     _person,
+    _RebuildFails,
+    _seed,
     _service,
 )
 
 
-@pytest.mark.parametrize("other_sources", [
-    frozenset(),
-    frozenset({"registration"}),
-    frozenset({"sync:bridge:collection-a", "sync:bridge:collection-b"}),
-    frozenset({"registration", "sync:bridge:collection-a", "sync:bridge:collection-b"}),
-])
-async def test_direct_withdrawal_preserves_every_other_membership_support(other_sources):
-    store, backend, service = _service()
+@pytest.mark.parametrize(
+    "roster_sources",
+    [
+        frozenset(),
+        frozenset({'sync:["bridge","collection-a"]'}),
+        frozenset({'sync:["bridge","collection-a"]', 'sync:["bridge","collection-b"]'}),
+    ],
+)
+async def test_authored_revoke_preserves_roster_holds(roster_sources: frozenset[str]) -> None:
+    store, statements, _grants, service = _service()
     await _person(store, PERSON)
-    await _grant_operator(store, backend, "manage_members")
-    for source in {"delegation"} | other_sources:
-        await store.set_membership(person_id=PERSON, scope=ROOM, member=True, source=source)
-    await store.set_membership(person_id=PERSON, scope=UNIT, member=True, source="registration")
-    unit_before = next(m for m in await store.memberships_for(PERSON) if m.scope == UNIT)
-    await backend.put_relation(scope=ROOM, relation="member", person_id=PERSON)
-    assert (await service.check(scope=ROOM, person_id=PERSON, permit="view")).allowed
-    operation = _op("generated-direct-withdrawal", "set_membership",
-        target=Target(TargetKind.MEMBERSHIP, person_id=PERSON, scope=ROOM),
-        payload=MembershipStanding(member=False))
+    await _grant_operator(store, statements, service, Action.MANAGE_GRANTS)
+    seed_stmts = [
+        Statement(Identity(PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored()),
+        Statement(Identity(PERSON), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()),
+        *(
+            Statement(Identity(PERSON), action, ROOM_ADDR, Effect.ALLOW, derived_from(src))
+            for src in sorted(roster_sources)
+            for action in (Action.SPEAK, Action.VIEW)
+        ),
+    ]
+    await _seed(statements, service, *seed_stmts)
+    assert (await service.check(scope=ROOM, person_id=PERSON, permit=Action.VIEW)).allowed
+
+    operation = _op(
+        "generated-authored-revoke",
+        "revoke_access",
+        target=Target(TargetKind.SCOPE, scope=ROOM),
+        payload=AccessChange(
+            effect=Effect.ALLOW,
+            subject=Identity(PERSON),
+            actions=frozenset({Action.SPEAK, Action.VIEW}),
+        ),
+    )
     outcome = await service.apply(operation)
-    memberships = {m.scope: m for m in await store.memberships_for(PERSON)}
-    standing = memberships[ROOM]
-    assert standing.sources == other_sources
     assert outcome.status is OutcomeStatus.COMPLETE
-    expected = MembershipState.MEMBER if other_sources else MembershipState.LEFT
-    assert standing.state is expected
-    assert memberships[UNIT] == unit_before
-    relations = await backend.relations_on(scope=ROOM)
-    assert (("member", PERSON) in relations) is bool(other_sources)
-    permission = await service.check(scope=ROOM, person_id=PERSON, permit="view")
-    assert permission.verdict is (Verdict.ALLOWED if other_sources else Verdict.DENIED)
+
+    permission = await service.check(scope=ROOM, person_id=PERSON, permit=Action.VIEW)
+    assert permission.verdict is (Verdict.ALLOWED if roster_sources else Verdict.DENIED)
     record = await store.operation(operation.operation_id)
     assert record is not None and record.state is OperationJournalState.COMPLETE
     replay = await service.apply(operation)
     assert replay.status is OutcomeStatus.COMPLETE and replay.detail == "replayed"
-    assert {m.scope: m for m in await store.memberships_for(PERSON)} == memberships
 
 
-class _WithdrawalFails(FakeBindingStore):
-    def __init__(self):
-        super().__init__()
-        self.fail_withdrawal = True
-
-    async def drop_membership_support(self, *, person_id, scope, source):
-        if self.fail_withdrawal:
-            return unavailable("injected-withdrawal-outage")
-        return await super().drop_membership_support(
-            person_id=person_id, scope=scope, source=source
+async def test_roster_departure_releases_only_its_own_holds_not_authored() -> None:
+    store, statements, _grants, service = _service()
+    await _person(store, PERSON)
+    roster = derived_from('sync:["bridge","collection-a"]')
+    other_roster = derived_from('sync:["bridge","collection-b"]')
+    await _seed(
+        statements,
+        service,
+        Statement(Identity(PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored()),
+        Statement(Identity(PERSON), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()),
+        Statement(Identity(PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, roster),
+        Statement(Identity(PERSON), Action.VIEW, ROOM_ADDR, Effect.ALLOW, roster),
+        Statement(Identity(PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, other_roster),
+    )
+    outcome = await service.apply(
+        _op(
+            "generated-roster-departure",
+            "sync_membership",
+            actor_kind=ActorKind.SERVICE,
+            target=Target(TargetKind.SCOPE, scope=ROOM),
+            payload=RosterSync(
+                members=frozenset(),
+                complete=True,
+                collection="collection-a",
+                observed_ms=int(time.time() * 1000),
+            ),
         )
+    )
+    assert outcome.status is OutcomeStatus.COMPLETE
+    remaining = set(await statements.all_statements())
+    assert (
+        Statement(Identity(PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, roster)
+        not in remaining
+    )
+    assert (
+        Statement(Identity(PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored())
+        in remaining
+    )
+    assert (
+        Statement(Identity(PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, other_roster)
+        in remaining
+    )
+    assert (await service.check(scope=ROOM, person_id=PERSON, permit=Action.SPEAK)).allowed
 
 
-async def test_reconciliation_withdraws_only_direct_support_after_an_interrupted_effect():
-    store = _WithdrawalFails()
-    backend = FakeAuthorityBackend()
+async def test_reconciliation_clears_block_after_interrupted_revoke() -> None:
+    store = FakeBindingStore()
+    statements = FakeStatementRecord()
+    grants = _RebuildFails()
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False)}, units={UNIT.id: WS.id}, workspaces={WS.id}
     )
-    service = AuthorityService(store, backend, topology)
+    service = AuthorityService(store, statements, grants, topology)
     await _person(store, PERSON)
-    await _grant_operator(store, backend, "manage_members")
-    for source in ("delegation", "registration", "sync:bridge:collection-a"):
-        await store.set_membership(person_id=PERSON, scope=ROOM, member=True, source=source)
-    await backend.put_relation(scope=ROOM, relation="member", person_id=PERSON)
-    operation = _op("generated-interrupted-withdrawal", "set_membership",
-        target=Target(TargetKind.MEMBERSHIP, person_id=PERSON, scope=ROOM),
-        payload=MembershipStanding(member=False))
+    await _grant_operator(store, statements, service, Action.MANAGE_GRANTS)
+    roster = derived_from('sync:["bridge","collection-a"]')
+    await _seed(
+        statements,
+        service,
+        Statement(Identity(PERSON), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()),
+        Statement(Identity(PERSON), Action.VIEW, ROOM_ADDR, Effect.ALLOW, roster),
+    )
+    grants.fail_rebuild = True
+    operation = _op(
+        "generated-interrupted-revoke",
+        "revoke_access",
+        target=Target(TargetKind.SCOPE, scope=ROOM),
+        payload=AccessChange(
+            effect=Effect.ALLOW,
+            subject=Identity(PERSON),
+            actions=frozenset({Action.VIEW}),
+        ),
+    )
     result = await service.apply(operation)
-    assert result.status is OutcomeStatus.UNAVAILABLE
-    record = await store.operation(operation.operation_id)
-    assert record is not None and record.state is OperationJournalState.INCOMPLETE
-    assert (await service.check(scope=ROOM, person_id=PERSON, permit="view")
-            ).verdict is Verdict.UNAVAILABLE
-    store.fail_withdrawal = False
-    resumed = AuthorityService(store, backend, topology)
+    assert result.status is OutcomeStatus.INCOMPLETE
+    assert (
+        await service.check(scope=ROOM, person_id=PERSON, permit=Action.VIEW)
+    ).verdict is Verdict.UNAVAILABLE
+    grants.fail_rebuild = False
+    resumed = AuthorityService(store, statements, grants, topology)
     finished = await resumed.reconcile()
     assert [r.operation_id for r in finished] == [operation.operation_id]
-    standing = next(m for m in await store.memberships_for(PERSON) if m.scope == ROOM)
-    assert standing.sources == frozenset({"registration", "sync:bridge:collection-a"})
-    assert standing.state is MembershipState.MEMBER
-    assert (await resumed.check(scope=ROOM, person_id=PERSON, permit="view")).allowed
-    before = standing
-    backend.down = True
-    refused = await resumed.apply(_op("generated-authority-outage", "set_membership",
-        target=Target(TargetKind.MEMBERSHIP, person_id=PERSON, scope=ROOM),
-        payload=MembershipStanding(member=False)))
-    assert refused.status is OutcomeStatus.UNAVAILABLE
-    assert next(m for m in await store.memberships_for(PERSON) if m.scope == ROOM) == before
+    assert (await resumed.check(scope=ROOM, person_id=PERSON, permit=Action.VIEW)).allowed

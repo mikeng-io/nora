@@ -192,13 +192,33 @@ class FakeAdmissionProbe:
     behind, exactly like the SQL rollback. `fail_hold`/`fail_finish`
     inject those pre-commit failures."""
 
-    def __init__(self, store: FakeBindingStore) -> None:
+    def __init__(
+        self, store: FakeBindingStore, statements: Any = None
+    ) -> None:
         self._store = store
+        self._statements = statements
         self.fail_hold = False
         self.fail_finish = False
 
     async def facts(self) -> AdmissionFacts:
+        from nora.domain.access_contract import ANYONE, SourceKind
+
         store = self._store
+        held_statements = (
+            frozenset(
+                (
+                    None if s.subject is ANYONE else s.subject.id,
+                    s.action.value,
+                    s.resource.kind.value,
+                    s.resource.key,
+                    s.effect.value,
+                    "authored" if s.source.kind is SourceKind.AUTHORED else (s.source.roster or ""),
+                )
+                for s in self._statements.statements
+            )
+            if self._statements is not None
+            else frozenset()
+        )
         return AdmissionFacts(
             persons=frozenset(
                 (p.person_id, p.lifecycle.value, p.kratos_identity_id is not None)
@@ -226,9 +246,10 @@ class FakeAdmissionProbe:
                 for r in store.operations.values()
             ),
             holds=frozenset(store.identity_holds),
-            blocks=len(store.blocks),
+            blocks=len(self._statements.blocks) if self._statements is not None else 0,
             link_rows=0,
             scoped_names=len(store.scoped_names),
+            statements=held_statements,
         )
 
     async def publish_held_person(

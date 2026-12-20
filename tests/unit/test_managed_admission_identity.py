@@ -23,7 +23,9 @@ from nora.people.app.managed_admission_identity import (
     admission_marker,
     ensure_owned,
 )
-from nora.testing.managed import FakeAuthorityBackend, FakeBindingStore
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import FakeBindingStore
+from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import FakeAdmissionKratos, FakeAdmissionProbe
 from tests.unit.test_managed_admission import _sources
 
@@ -83,10 +85,15 @@ async def test_a_collision_landing_mid_apply_refuses_without_adopting(tmp_path):
     """A record appearing between the fresh check and the create is foreign
     unless it carries this import's marker — refused, byte-identical, never
     correlated into the binding store."""
-    store, backend = FakeBindingStore(), FakeAuthorityBackend()
+    store, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
     kratos = _ForeignOnCreate()
     admission = FileAdmission(
-        bindings=store, backend=backend, kratos=kratos, probe=FakeAdmissionProbe(store))
+        bindings=store,
+        statements=statements,
+        grants=grants,
+        kratos=kratos,
+        probe=FakeAdmissionProbe(store, statements),
+    )
     identity_path, policy_path = _sources(tmp_path)
     outcome = await admission.apply(identity_path, policy_path)
     assert outcome.status is OutcomeStatus.DENIED
@@ -104,11 +111,15 @@ async def test_an_owned_create_recovers_under_a_new_service_and_stays_single(
     """Create committed, correlate lost: a fresh seam over the same Kratos
     world reads the durable marker, adopts exactly that record and finishes
     — one identity per person, `social=false` preserved for miles."""
-    store, backend = _DropFirstCorrelate(), FakeAuthorityBackend()
+    store, statements, grants = _DropFirstCorrelate(), FakeStatementRecord(), FakeGrantStore()
     identities: dict = {}
     admission = FileAdmission(
-        bindings=store, backend=backend,
-        kratos=FakeAdmissionKratos(identities), probe=FakeAdmissionProbe(store))
+        bindings=store,
+        statements=statements,
+        grants=grants,
+        kratos=FakeAdmissionKratos(identities),
+        probe=FakeAdmissionProbe(store, statements),
+    )
     identity_path, policy_path = _sources(tmp_path)
     first = await admission.apply(identity_path, policy_path)
     assert first.status is OutcomeStatus.UNAVAILABLE
@@ -129,8 +140,12 @@ async def test_an_owned_create_recovers_under_a_new_service_and_stays_single(
     }
     # New process: a new seam object over the same remote world, same store.
     resumed = FileAdmission(
-        bindings=store, backend=backend,
-        kratos=FakeAdmissionKratos(identities), probe=FakeAdmissionProbe(store))
+        bindings=store,
+        statements=statements,
+        grants=grants,
+        kratos=FakeAdmissionKratos(identities),
+        probe=FakeAdmissionProbe(store, statements),
+    )
     outcome = await resumed.apply(identity_path, policy_path)
     assert outcome.status is OutcomeStatus.COMPLETE, outcome.detail
     ada = await store.person("ada")
@@ -157,11 +172,15 @@ async def test_resume_refuses_a_collision_without_this_imports_marker(
     """On resume the record holding the external id is foreign whenever the
     durable evidence is absent, malformed or names another import — refused
     untouched, never adopted to satisfy the pending step."""
-    store, backend = _DropFirstCorrelate(), FakeAuthorityBackend()
+    store, statements, grants = _DropFirstCorrelate(), FakeStatementRecord(), FakeGrantStore()
     identities: dict = {}
     admission = FileAdmission(
-        bindings=store, backend=backend,
-        kratos=FakeAdmissionKratos(identities), probe=FakeAdmissionProbe(store))
+        bindings=store,
+        statements=statements,
+        grants=grants,
+        kratos=FakeAdmissionKratos(identities),
+        probe=FakeAdmissionProbe(store, statements),
+    )
     identity_path, policy_path = _sources(tmp_path)
     first = await admission.apply(identity_path, policy_path)
     assert first.status is OutcomeStatus.UNAVAILABLE
@@ -169,8 +188,12 @@ async def test_resume_refuses_a_collision_without_this_imports_marker(
     mutate(foreign)
     identities["ada"] = foreign
     resumed = FileAdmission(
-        bindings=store, backend=backend,
-        kratos=FakeAdmissionKratos(identities), probe=FakeAdmissionProbe(store))
+        bindings=store,
+        statements=statements,
+        grants=grants,
+        kratos=FakeAdmissionKratos(identities),
+        probe=FakeAdmissionProbe(store, statements),
+    )
     outcome = await resumed.apply(identity_path, policy_path)
     assert outcome.status is OutcomeStatus.DENIED
     assert outcome.detail == "kratos-foreign-identity"
@@ -198,9 +221,14 @@ async def test_readback_fails_closed_when_the_owned_record_drifted(
     closed instead of releasing the holds."""
     kratos = FakeAdmissionKratos()
     store = _Tamper(kratos, target, mutate)
+    statements = FakeStatementRecord()
     admission = FileAdmission(
-        bindings=store, backend=FakeAuthorityBackend(),
-        kratos=kratos, probe=FakeAdmissionProbe(store))
+        bindings=store,
+        statements=statements,
+        grants=FakeGrantStore(),
+        kratos=kratos,
+        probe=FakeAdmissionProbe(store, statements),
+    )
     identity_path, policy_path = _sources(tmp_path)
     outcome = await admission.apply(identity_path, policy_path)
     assert outcome.status is OutcomeStatus.UNAVAILABLE
@@ -226,10 +254,15 @@ async def test_a_create_response_without_the_marker_fails_closed(tmp_path):
                     state=view.state, traits=view.traits, metadata_admin=None)
             return outcome, view
 
-    store, backend = FakeBindingStore(), FakeAuthorityBackend()
+    store, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
     kratos = _DropMarkerEcho()
     admission = FileAdmission(
-        bindings=store, backend=backend, kratos=kratos, probe=FakeAdmissionProbe(store))
+        bindings=store,
+        statements=statements,
+        grants=grants,
+        kratos=kratos,
+        probe=FakeAdmissionProbe(store, statements),
+    )
     identity_path, policy_path = _sources(tmp_path)
     outcome = await admission.apply(identity_path, policy_path)
     assert outcome.status is OutcomeStatus.UNAVAILABLE
@@ -243,11 +276,16 @@ async def test_a_create_response_without_the_marker_fails_closed(tmp_path):
 async def test_a_kratos_outage_on_the_fresh_claim_is_unavailable(tmp_path):
     """A fresh claim cannot confirm the target is empty while Kratos is
     down — unavailable before anything is written, never a guessed grant."""
-    store, backend = FakeBindingStore(), FakeAuthorityBackend()
+    store, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
     kratos = FakeAdmissionKratos()
     kratos.down = True
     admission = FileAdmission(
-        bindings=store, backend=backend, kratos=kratos, probe=FakeAdmissionProbe(store))
+        bindings=store,
+        statements=statements,
+        grants=grants,
+        kratos=kratos,
+        probe=FakeAdmissionProbe(store, statements),
+    )
     identity_path, policy_path = _sources(tmp_path)
     outcome = await admission.apply(identity_path, policy_path)
     assert outcome.status is OutcomeStatus.UNAVAILABLE

@@ -13,14 +13,19 @@ from __future__ import annotations
 
 import pytest
 
+from nora.domain.access_contract import (
+    ACCESS_ACTIONS,
+    ANYONE,
+    MANAGEMENT_ACTIONS,
+    Action,
+    Effect,
+    Identity,
+)
 from nora.domain.identity import Identifier
 from nora.domain.management import (
-    ACCESS_PERMITS,
-    MANAGEMENT_PERMITS,
     OPERATION_OUTCOMES,
     OPERATIONS,
     AccessChange,
-    AccessDirection,
     AccountObservation,
     AccountRegistration,
     Actor,
@@ -32,7 +37,6 @@ from nora.domain.management import (
     LinkRefusal,
     LinkRequest,
     LinkSide,
-    MembershipStanding,
     Operation,
     OperationError,
     ProfileEdit,
@@ -50,6 +54,7 @@ ACCOUNT_PHONE = Identifier(platform="signal", kind="phone", value="+10000000001"
 RECEIVING = Identifier(platform="discord", kind="user_id", value="220000000000000001")
 
 UNIT = Scope(kind=ScopeKind.UNIT, id="family")
+SPACE = Scope(kind=ScopeKind.SPACE, id="discord/g1")
 ROOM = Scope(kind=ScopeKind.ROOM, id="kitchen")
 WORKSPACE = Scope(kind=ScopeKind.WORKSPACE, id="home")
 
@@ -95,11 +100,13 @@ def test_receiving_holder_approves_the_exact_pair():
     assert op.payload.pair.receiving == RECEIVING
 
 
-def test_operator_sets_membership_in_their_scope():
-    op = _op("set_membership", OPERATOR,
-             Target(kind=TargetKind.MEMBERSHIP, person_id="miles", scope=ROOM),
-             MembershipStanding(member=True), revisions=("authority",))
-    assert op.target.scope is ROOM
+def test_operator_grants_access_in_a_space():
+    op = _op("grant_access", OPERATOR,
+             Target(kind=TargetKind.SCOPE, scope=SPACE),
+             AccessChange(effect=Effect.ALLOW, subject=Identity("miles"),
+                          actions=frozenset({Action.SPEAK, Action.VIEW})),
+             revisions=("authority",))
+    assert op.target.scope is SPACE
 
 
 def test_an_unknown_kind_is_not_an_operation():
@@ -142,9 +149,11 @@ def test_installation_cannot_unlink_an_account():
 
 def test_wrong_target_kind_is_refused():
     with pytest.raises(OperationError):
-        _op("set_membership", OPERATOR,
+        _op("grant_access", OPERATOR,
             Target(kind=TargetKind.ACCOUNT, account=ACCOUNT),
-            MembershipStanding(member=True), revisions=("authority",))
+            AccessChange(effect=Effect.ALLOW, subject=Identity("miles"),
+                         actions=frozenset({Action.SPEAK})),
+            revisions=("authority",))
 
 
 def test_missing_observed_revisions_are_refused():
@@ -246,15 +255,11 @@ def test_unlink_detaches_only_the_actors_own_account():
             revisions=_link_revisions())
 
 
-def test_membership_target_needs_person_and_scope():
-    """The shared membership shape must actually be expressible: a person in
-    a scope, both named — a bare membership marker is malformed."""
+def test_scope_target_requires_scope():
     with pytest.raises(OperationError):
-        Target(kind=TargetKind.MEMBERSHIP, person_id="miles")
+        Target(kind=TargetKind.SCOPE)
     with pytest.raises(OperationError):
-        Target(kind=TargetKind.MEMBERSHIP, scope=ROOM)
-    with pytest.raises(OperationError):
-        Target(kind=TargetKind.MEMBERSHIP, person_id=" ", scope=ROOM)
+        Target(kind=TargetKind.SCOPE, person_id="miles", scope=ROOM)
 
 
 def test_operator_actor_requires_person_id_and_scope():
@@ -296,37 +301,40 @@ def test_operator_delegation_never_reaches_upward():
     with pytest.raises(OperationError):
         _op("grant_access", ROOM_OPERATOR,
             Target(kind=TargetKind.SCOPE, scope=UNIT),
-            AccessChange(direction=AccessDirection.GRANT, grantee="miles",
-                         permits=frozenset({"view"})),
+            AccessChange(effect=Effect.ALLOW, subject=Identity("miles"),
+                         actions=frozenset({Action.VIEW})),
             revisions=("authority",))
 
 
 def test_unit_operator_grants_in_a_contained_room():
     op = _op("grant_access", OPERATOR,
              Target(kind=TargetKind.SCOPE, scope=ROOM),
-             AccessChange(direction=AccessDirection.GRANT, grantee="miles",
-                          permits=frozenset({"speak", "view"})),
+             AccessChange(effect=Effect.ALLOW, subject=Identity("miles"),
+                          actions=frozenset({Action.SPEAK, Action.VIEW})),
              revisions=("authority",))
-    assert op.payload.direction is AccessDirection.GRANT
+    assert op.payload.effect is Effect.ALLOW
 
 
 def test_access_change_rejects_management_permits():
     """Grants and delegations are separate operations: a manage_* permit in
     grant_access is a privilege-escalation shape, refused at construction."""
     with pytest.raises(OperationError):
-        AccessChange(direction=AccessDirection.GRANT, grantee="miles",
-                     permits=frozenset({"manage_grants"}))
+        AccessChange(effect=Effect.ALLOW, subject=Identity("miles"),
+                     actions=frozenset({Action.MANAGE_GRANTS}))
 
 
 def test_delegation_rejects_access_permits():
     with pytest.raises(OperationError):
-        Delegation(delegatee="miles", permits=frozenset({"view"}))
+        Delegation(subject=Identity("miles"), actions=frozenset({Action.VIEW}))
 
 
-def test_access_change_restriction_is_first_class():
-    change = AccessChange(direction=AccessDirection.RESTRICT, grantee="miles",
-                          permits=frozenset({"speak"}))
-    assert change.direction is AccessDirection.RESTRICT
+def test_access_change_deny_and_anyone_are_first_class():
+    deny_change = AccessChange(effect=Effect.DENY, subject=Identity("miles"),
+                               actions=frozenset({Action.SPEAK}))
+    assert deny_change.effect is Effect.DENY
+    open_change = AccessChange(effect=Effect.ALLOW, subject=ANYONE,
+                               actions=frozenset({Action.SPEAK, Action.VIEW}))
+    assert open_change.subject is ANYONE
 
 
 def test_service_cannot_observe_outside_its_sources():
@@ -462,9 +470,10 @@ def test_outcomes_keep_refusal_and_unavailability_distinct():
 
 
 def test_permit_vocabularies_match_the_declared_model():
-    assert frozenset({"speak", "view"}) == ACCESS_PERMITS
+    assert frozenset({Action.SPEAK, Action.VIEW, Action.DIRECT}) == ACCESS_ACTIONS
     assert frozenset(
-        {"manage_members", "manage_grants", "delegate"}) == MANAGEMENT_PERMITS
+        {Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE}
+    ) == MANAGEMENT_ACTIONS
 
 
 @pytest.mark.parametrize("value", ["", " ", "\t", " \n\t"])

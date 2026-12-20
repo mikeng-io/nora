@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from nora.agent.lineage import LineagePolicy, entry_permits
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.lineage import LineageEntry, LiveRoom, message
 from nora.domain.managed import (
@@ -26,10 +27,20 @@ from tests.integration.test_managed_presence import location as location
 @pytest.fixture
 async def boundary(case, location, tmp_path):
     source = Scope(ScopeKind.ROOM, "signal/generated-source-room")
-    backend = location.services.backend
-    backend.tuples.add(("Room", location.room_scope.id, "member", PERSON))
-    backend.tuples.add(("Room", source.id, "member", PERSON))
     location.services.topology.rooms[source.id] = ("generated-location-unit", False)
+    loc_addr = await location.services.topology.address_of(location.room_scope)
+    src_addr = await location.services.topology.address_of(source)
+    assert loc_addr is not None and src_addr is not None
+    await location.services.statements.change(
+        add=(
+            Statement(Identity(PERSON), Action.SPEAK, loc_addr, Effect.ALLOW, authored()),
+            Statement(Identity(PERSON), Action.VIEW, loc_addr, Effect.ALLOW, authored()),
+            Statement(Identity(PERSON), Action.SPEAK, src_addr, Effect.ALLOW, authored()),
+            Statement(Identity(PERSON), Action.VIEW, src_addr, Effect.ALLOW, authored()),
+        ),
+        operation_id="seed-lineage",
+    )
+    await location.services.authority.publish()
     await case.bindings.set_membership(person_id=PERSON, scope=source,
         member=True, source="generated-lineage")
     path = tmp_path / "generated-policy.toml"
@@ -70,10 +81,18 @@ async def test_cross_room_lineage_uses_current_sql_members_and_permission(case, 
     assert target.room.persons == frozenset({PERSON})
     assert len(target.rooms) == 2
     assert not entry_permits(message("signal:generated-sibling-room"), target, origin=None)
-    location.services.backend.tuples.remove(
-        ("Room", "signal/generated-source-room", "member", PERSON))
+    source = Scope(ScopeKind.ROOM, "signal/generated-source-room")
+    src_addr = await location.services.topology.address_of(source)
+    assert src_addr is not None
+    src_grants = (
+        Statement(Identity(PERSON), Action.SPEAK, src_addr, Effect.ALLOW, authored()),
+        Statement(Identity(PERSON), Action.VIEW, src_addr, Effect.ALLOW, authored()),
+    )
+    await location.services.statements.change(release=src_grants, operation_id="revoke-src")
+    await location.services.authority.publish()
     assert not entry_permits(entry, await _target(boundary), origin=None)
-    location.services.backend.tuples.add(("Room", "signal/generated-source-room", "member", PERSON))
+    await location.services.statements.change(add=src_grants, operation_id="regrant-src")
+    await location.services.authority.publish()
     assert entry_permits(entry, await _target(boundary), origin=None)
 
 
@@ -91,11 +110,11 @@ async def test_directory_outage_withholds_presence_without_disabling_message_lin
 async def test_authority_outage_never_substitutes_file_membership(case, location, boundary):
     entry = message("signal:generated-source-room")
     assert entry_permits(entry, await _target(boundary), origin=None)
-    location.services.backend.down = True
+    location.services.grants.down = True
     target = await _target(boundary)
     assert target.room.persons is None
     assert not entry_permits(entry, target, origin=None)
-    location.services.backend.down = False
+    location.services.grants.down = False
     assert entry_permits(entry, await _target(boundary), origin=None)
 
 
@@ -138,7 +157,7 @@ async def test_tool_lineage_target_reads_current_selected_members(case, location
     target, _, view = result
     assert view.available and target.live.person_ids == frozenset({PERSON})
     assert entry_permits(message("signal:generated-source-room"), target, origin=None)
-    location.services.backend.down = True
+    location.services.grants.down = True
     result = await deps._lineage_target("generated-read")
     assert result is not None
     assert not entry_permits(message("signal:generated-source-room"), result[0], origin=None)

@@ -52,7 +52,7 @@ def classify(
             "nora/domain/", "scripts/check_ory_",
         ))) or path in {
             "pyproject.toml", "uv.lock",
-            "tests/contract/test_authority_backend_contract.py",
+            "tests/contract/test_statement_record_contract.py",
             "tests/contract/test_grant_store_contract.py",
             "tests/contract/test_admission_identity_contract.py",
             "tests/contract/test_admission_probe_contract.py",
@@ -61,6 +61,7 @@ def classify(
             "tests/infra/test_account_link_requests.py",
             "tests/infra/test_roster_provisioning_sql.py",
             "tests/integration/test_managed_admission_ory.py",
+            "tests/integration/test_statement_record_ory.py",
             "tests/integration/test_managed_identity_journey.py",
             "tests/integration/test_managed_identity_restore.py",
             "tests/integration/test_managed_runtime_recovery.py",

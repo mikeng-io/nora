@@ -22,9 +22,11 @@ from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.rollups import RecordMark
 from nora.infra.sql.schema import PRESENCE_FIXES
 from nora.infra.sql.social_stream import SqlSocialStreamStore
+from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people.app.managed import ManagedServices
 from nora.policy import load_policy
-from nora.testing.managed import FakeAuthorityBackend, FakeLinkRequests
+from nora.testing.grant_store import FakeGrantStore
+from nora.testing.managed import FakeLinkRequests
 from tests.integration.managed_ory import ory as _ory
 from tests.unit.test_managed_background_access import _background_identity_case
 
@@ -73,8 +75,8 @@ async def _case(engine, config, tmp_path, database_url):
         await bindings.register(person=case.bindings.people[account.person_id],
             account=replace(account, account_id=str(uuid4())), membership=member)
     case.bindings = bindings
-    case.access = ManagedServices(bindings, FakeAuthorityBackend(), case.topology,
-                                  case.registry, FakeLinkRequests()).access
+    case.access = ManagedServices(bindings, SqlStatementRecord(engine), FakeGrantStore(),
+                                  case.topology, case.registry, FakeLinkRequests()).access
     config = config.model_copy(deep=True, update={
         "analytics": config.analytics.model_copy(update={"enabled": True}),
         "identity": IdentityBackendConfig(backend="managed", managed=ManagedOryConfig(

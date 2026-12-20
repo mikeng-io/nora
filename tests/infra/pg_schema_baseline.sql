@@ -372,6 +372,7 @@ $_$;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -674,7 +675,6 @@ ADD CONSTRAINT pk_graph_stimulus_claim PRIMARY KEY (unit, kind, graph_id, occurr
 ADD CONSTRAINT pk_intention PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_intention_verdict PRIMARY KEY (intention_id, unit);
 ADD CONSTRAINT pk_lesson_tally PRIMARY KEY (claim_id, unit);
-ADD CONSTRAINT pk_managed_authority_block PRIMARY KEY (person_id, scope_kind, scope_id);
 ADD CONSTRAINT pk_managed_identifier PRIMARY KEY (platform, kind, value);
 ADD CONSTRAINT pk_managed_link_delivery PRIMARY KEY (request_id, side);
 ADD CONSTRAINT pk_managed_membership PRIMARY KEY (person_id, scope_kind, scope_id);
@@ -745,6 +745,7 @@ ADD CONSTRAINT tag_debounce_state_pkey PRIMARY KEY (platform, conversation_id);
 ADD CONSTRAINT tag_trace_pkey PRIMARY KEY (id);
 ADD CONSTRAINT tool_call_log_pkey PRIMARY KEY (id);
 ADD CONSTRAINT turn_verdict_pkey PRIMARY KEY (tag_id);
+ADD CONSTRAINT uq_access_statement UNIQUE NULLS NOT DISTINCT (subject_id, action, resource_kind, resource_key, effect, source);
 ADD CONSTRAINT uq_activity_event_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_activity_session_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_bridge_event_source UNIQUE (platform, account_key, source_digest);
@@ -767,6 +768,7 @@ ADD CONSTRAINT uq_graph_exchange_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_intention_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_intention_verdict_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_lesson_tally_graph_replaces UNIQUE (replaces);
+ADD CONSTRAINT uq_managed_authority_block_subject UNIQUE NULLS NOT DISTINCT (subject_id);
 ADD CONSTRAINT uq_media_item_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_memory_node_kind_source UNIQUE (kind, source_id);
 ADD CONSTRAINT uq_message_delete_graph_replaces UNIQUE (replaces);
@@ -810,6 +812,7 @@ ADD CONSTRAINT version_announcements_pkey PRIMARY KEY (version, platform, conver
 ADD CONSTRAINT video_readings_pkey PRIMARY KEY (sha256, provider, model, chunk_seconds, chunk_max, reading_digest);
 ADD CONSTRAINT watch_result_pkey PRIMARY KEY (id);
 ALTER SEQUENCE public.relation_evidence_id_seq OWNED BY public.legacy_relation_evidence.id;
+ALTER TABLE ONLY public.access_statement
 ALTER TABLE ONLY public.activity_admission
 ALTER TABLE ONLY public.activity_event
 ALTER TABLE ONLY public.activity_event
@@ -1504,6 +1507,15 @@ CASE WHEN jsonb_typeof(data) = 'array' THEN data ELSE '[]'::jsonb END
 CASE WHEN length(p_object->>'content') > 1000
 COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
 COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';
+CONSTRAINT ck_access_statement_action CHECK ((action = ANY (ARRAY['speak'::text, 'view'::text, 'direct'::text, 'manage_members'::text, 'manage_grants'::text, 'delegate'::text]))),
+CONSTRAINT ck_access_statement_anyone CHECK (((subject_id IS NOT NULL) OR ((effect = 'allow'::text) AND (action = ANY (ARRAY['speak'::text, 'view'::text]))))),
+CONSTRAINT ck_access_statement_direct_resource CHECK (((action <> 'direct'::text) OR ((effect = 'allow'::text) AND (resource_kind = 'unit'::text)) OR ((effect = 'deny'::text) AND (resource_kind = ANY (ARRAY['unit'::text, 'workspace'::text]))))),
+CONSTRAINT ck_access_statement_effect CHECK ((effect = ANY (ARRAY['allow'::text, 'deny'::text]))),
+CONSTRAINT ck_access_statement_operation_id CHECK ((length(btrim(operation_id)) > 0)),
+CONSTRAINT ck_access_statement_resource_key CHECK (((length(btrim(resource_key)) > 0) AND (resource_key = btrim(resource_key)))),
+CONSTRAINT ck_access_statement_resource_kind CHECK ((resource_kind = ANY (ARRAY['workspace'::text, 'unit'::text, 'space'::text, 'group_room'::text]))),
+CONSTRAINT ck_access_statement_source CHECK ((length(btrim(source)) > 0)),
+CONSTRAINT ck_access_statement_subject_id CHECK (((subject_id IS NULL) OR ((length(btrim(subject_id)) > 0) AND (subject_id = btrim(subject_id)))))
 CONSTRAINT ck_activity_event CHECK ((event = ANY (ARRAY['session_began'::text, 'session_ended'::text, 'milestone'::text]))),
 CONSTRAINT ck_activity_event_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_activity_event_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
@@ -1725,13 +1737,15 @@ CONSTRAINT ck_lesson_tally_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL
 CONSTRAINT ck_lesson_tally_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_lesson_tally_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text])))
 CONSTRAINT ck_managed_account_state CHECK ((state = ANY (ARRAY['bound'::text, 'revoked'::text])))
+CONSTRAINT ck_managed_authority_block_operation_id CHECK ((length(btrim(operation_id)) > 0)),
+CONSTRAINT ck_managed_authority_block_subject_id CHECK (((subject_id IS NULL) OR ((length(btrim(subject_id)) > 0) AND (subject_id = btrim(subject_id)))))
 CONSTRAINT ck_managed_link_delivery_side CHECK ((side = ANY (ARRAY['initiating'::text, 'receiving'::text])))
-CONSTRAINT ck_managed_membership_scope_kind CHECK ((scope_kind = ANY (ARRAY['workspace'::text, 'unit'::text, 'room'::text]))),
+CONSTRAINT ck_managed_membership_scope_kind CHECK ((scope_kind = ANY (ARRAY['workspace'::text, 'unit'::text, 'space'::text, 'room'::text]))),
 CONSTRAINT ck_managed_membership_state CHECK ((state = ANY (ARRAY['member'::text, 'left'::text])))
-CONSTRAINT ck_managed_observation_scope_kind CHECK ((scope_kind = ANY (ARRAY['workspace'::text, 'unit'::text, 'room'::text])))
+CONSTRAINT ck_managed_observation_scope_kind CHECK ((scope_kind = ANY (ARRAY['workspace'::text, 'unit'::text, 'space'::text, 'room'::text])))
 CONSTRAINT ck_managed_operation_state CHECK ((state = ANY (ARRAY['pending'::text, 'incomplete'::text, 'complete'::text, 'blocked'::text])))
 CONSTRAINT ck_managed_person_lifecycle CHECK ((lifecycle = ANY (ARRAY['active'::text, 'suspended'::text])))
-CONSTRAINT ck_managed_scoped_name_scope_kind CHECK ((scope_kind = ANY (ARRAY['workspace'::text, 'unit'::text, 'room'::text])))
+CONSTRAINT ck_managed_scoped_name_scope_kind CHECK ((scope_kind = ANY (ARRAY['workspace'::text, 'unit'::text, 'space'::text, 'room'::text])))
 CONSTRAINT ck_media_item_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_media_item_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_media_item_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2499,6 +2513,7 @@ CREATE INDEX idx_tool_call_log_conv_ts ON public.tool_call_log USING btree (conv
 CREATE INDEX idx_turn_verdict_ungrounded ON public.turn_verdict USING btree (conversation_id, created_at) WHERE (grounded = false);
 CREATE INDEX idx_watch_result_latest ON public.watch_result USING btree (unit, watch_edge, id);
 CREATE SEQUENCE public.relation_evidence_id_seq
+CREATE TABLE public.access_statement (
 CREATE TABLE public.activity_admission (
 CREATE TABLE public.activity_event (
 CREATE TABLE public.activity_head (
@@ -2729,6 +2744,7 @@ CREATE TRIGGER nora_act_append_only BEFORE DELETE OR UPDATE ON public.nora_act F
 CREATE TRIGGER nora_act_outcome_append_only BEFORE DELETE OR UPDATE ON public.nora_act_outcome FOR EACH ROW EXECUTE FUNCTION public.nora_refuse_act_mutation();
 CREATE TRIGGER nora_graph_replay_receipt_append_only BEFORE DELETE OR UPDATE ON public.graph_replay_receipt FOR EACH ROW EXECUTE FUNCTION public.nora_refuse_act_mutation();
 CREATE TRIGGER nora_pass_output_append_only BEFORE DELETE OR UPDATE ON public.nora_pass_output FOR EACH ROW EXECUTE FUNCTION public.nora_refuse_act_mutation();
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.access_statement FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('subject_id', 'action', 'resource_kind', 'resource_key', 'effect', 'source');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.activity_event FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.activity_session FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.analytics_watermark FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('deriver_name', 'subject_id');
@@ -2764,7 +2780,7 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.legac
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.lesson_tally FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('claim_id', 'unit');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_account FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('account_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_alias FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('former_person_id');
-CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_authority_block FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('person_id', 'scope_kind', 'scope_id');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_authority_block FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('subject_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_identifier FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('platform', 'kind', 'value');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_identity_hold FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('person_id', 'operation_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.managed_link_request FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('request_id');
@@ -2823,6 +2839,7 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.tool_
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.version_announcements FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('version', 'platform', 'conversation_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.video_readings FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('sha256', 'provider', 'model', 'chunk_seconds', 'chunk_max', 'reading_digest');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.watch_result FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.access_statement FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.activity_event FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.activity_session FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.analytics_watermark FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -3916,6 +3933,7 @@ act_id text NOT NULL,
 act_id text,
 act_id text,
 act_kind text NOT NULL,
+action text NOT NULL,
 action_id text NOT NULL,
 activities jsonb NOT NULL,
 activity text NOT NULL,
@@ -4373,7 +4391,8 @@ created_at timestamp with time zone DEFAULT now() NOT NULL
 created_at timestamp with time zone DEFAULT now() NOT NULL
 created_at timestamp with time zone DEFAULT now() NOT NULL
 created_at timestamp with time zone DEFAULT now() NOT NULL
-created_at timestamp with time zone DEFAULT now() NOT NULL
+created_at timestamp with time zone DEFAULT now() NOT NULL,
+created_at timestamp with time zone DEFAULT now() NOT NULL,
 created_at timestamp with time zone DEFAULT now() NOT NULL,
 created_at timestamp with time zone DEFAULT now() NOT NULL,
 created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -4484,6 +4503,7 @@ duration_median_ms bigint,
 dwell_ms bigint DEFAULT 0,
 e.unit, e.graph_id, p_source, to_jsonb(e), ARRAY['text']
 edits integer,
+effect text NOT NULL,
 effect text NOT NULL,
 effect_id text NOT NULL,
 eligible_at timestamp with time zone NOT NULL
@@ -5459,6 +5479,7 @@ operation_id text NOT NULL,
 operation_id text NOT NULL,
 operation_id text NOT NULL,
 operation_id text NOT NULL,
+operation_id text NOT NULL,
 operation_id uuid NOT NULL,
 operation_id uuid NOT NULL,
 ordering text DEFAULT 'arrival'::text NOT NULL,
@@ -5675,7 +5696,6 @@ person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
-person_id text NOT NULL,
 person_id text,
 person_id text,
 person_id text,
@@ -5790,7 +5810,6 @@ reading_digest text NOT NULL,
 reason text CONSTRAINT graph_refusal_reason_not_null NOT NULL,
 reason text DEFAULT ''::text NOT NULL,
 reason text DEFAULT ''::text NOT NULL,
-reason text NOT NULL,
 reason text NOT NULL,
 reason text NOT NULL,
 reason text NOT NULL,
@@ -6010,6 +6029,8 @@ requester_person_id text NOT NULL,
 requester_person_id text,
 requirements jsonb DEFAULT '{}'::jsonb NOT NULL,
 resolved_at timestamp with time zone DEFAULT now() NOT NULL,
+resource_key text NOT NULL,
+resource_kind text NOT NULL,
 responded_at timestamp with time zone NOT NULL,
 responders text[] DEFAULT '{}'::text[],
 response text NOT NULL,
@@ -6358,8 +6379,6 @@ scope_id text NOT NULL,
 scope_id text NOT NULL,
 scope_id text NOT NULL,
 scope_id text NOT NULL,
-scope_id text NOT NULL,
-scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
@@ -6424,6 +6443,7 @@ snapshot jsonb NOT NULL,
 source := 'messages';
 source text DEFAULT 'fold'::text NOT NULL,
 source text NOT NULL
+source text NOT NULL,
 source text NOT NULL,
 source text NOT NULL,
 source text NOT NULL,
@@ -6616,6 +6636,8 @@ subject_id text NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,
+subject_id text,
+subject_id text,
 subject_ref text,
 subject_rows jsonb NOT NULL,
 supersede_reason text,

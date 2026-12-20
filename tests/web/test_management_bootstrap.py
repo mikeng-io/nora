@@ -9,19 +9,22 @@ from nora.app.composition_stores import managed_identity
 from nora.app.management import mount_management
 from nora.app.startup import StartupError
 from nora.config import ConfigError, load
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import MembershipState, OutcomeStatus, PersonLifecycle, Verdict
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people.app.managed import ManagedServices
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 
 _ORY_URLS = re.compile(r"http://127\.0\.0\.1:(?:4434|4466|4467)\b")
 
@@ -64,8 +67,15 @@ def configuration(example_config_path, monkeypatch):
 
 
 def services(*, known=True, bindings=None):
+    statements = (
+        SqlStatementRecord(bindings._engine)
+        if isinstance(bindings, SqlBindingStore)
+        else FakeStatementRecord()
+    )
     return ManagedServices(
-        bindings if bindings is not None else FakeBindingStore(), FakeAuthorityBackend(),
+        bindings if bindings is not None else FakeBindingStore(),
+        statements,
+        FakeGrantStore(),
         FakeTopologySource(
             rooms={ROOM.id: ("generated-unit", False)} if known else {},
             units={"generated-unit": "generated-workspace"},
@@ -104,7 +114,13 @@ async def test_persisted_publication_hold_blocks_resolution_retry_and_permission
     client = await aiohttp_client(app)
     headers = {"Authorization": f"Bearer {TOKEN}"}
     assert (await client.post(PATH, headers=headers, json=request())).status == 200
-    await managed.backend.put_relation(scope=ROOM, relation="member", person_id="generated-person")
+    addr = await managed.topology.address_of(ROOM)
+    assert addr is not None
+    await managed.statements.change(
+        add=(Statement(Identity("generated-person"), Action.VIEW, addr, Effect.ALLOW, authored()),),
+        operation_id="seed-person-view",
+    )
+    await managed.authority.publish()
     assert (await managed.authority.check(scope=ROOM, person_id="generated-person",
                                          permit="view")).verdict is Verdict.ALLOWED
     held = await managed.bindings.hold_identity(
@@ -279,11 +295,11 @@ async def test_ory_boot_probes_receive_resolved_private_credentials(
         if request.headers.get("Authorization") != "Bearer generated-keto-key":
             return web.json_response({"error": "unauthorized"}, status=401)
         calls.append("keto")
-        return web.json_response({"relation_tuples": [], "next_page_token": ""})
+        return web.json_response({"results": [{"allowed": False}]})
 
     app = web.Application()
     app.router.add_get("/admin/identities/by/external/boot-probe", kratos)
-    app.router.add_get("/relation-tuples", keto)
+    app.router.add_post("/relation-tuples/batch/check", keto)
     server = await aiohttp_server(app)
     url = str(server.make_url("")).rstrip("/")
     settings = _point_ory_at(SETTINGS, url).replace(
@@ -340,11 +356,11 @@ async def test_selected_backend_refuses_unavailable_ory_instead_of_borrowing_fil
         calls.append("keto")
         if failed and failed_service == "keto":
             return web.json_response({"error": "unavailable"}, status=status)
-        return web.json_response({"relation_tuples": [], "next_page_token": ""})
+        return web.json_response({"results": [{"allowed": False}]})
 
     app = web.Application()
     app.router.add_get("/admin/identities/by/external/boot-probe", kratos)
-    app.router.add_get("/relation-tuples", keto)
+    app.router.add_post("/relation-tuples/batch/check", keto)
     server = await aiohttp_server(app)
     url = str(server.make_url("")).rstrip("/")
     settings = _point_ory_at(SETTINGS, url)

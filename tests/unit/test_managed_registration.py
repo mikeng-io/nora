@@ -47,13 +47,15 @@ from nora.domain.management import (
 )
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed import RegistrationService
+from nora.people.app.managed_authority import AuthorityService
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 
 ROOM = Scope(ScopeKind.ROOM, "signal/conv-1")
 PERSON = "person_alice"
@@ -385,9 +387,11 @@ async def test_unlink_requires_confirmed_session_revocation_and_reconciles(failu
 
     registry.down = False
     registry.identities[PERSON] = identity
-    recovery = LinkPublicationService(
-        store, FakeAuthorityBackend(), FakeTopologySource(), registry, FakeLinkRequests()
+    statements = FakeStatementRecord()
+    authority = AuthorityService(
+        store, statements, FakeGrantStore(), FakeTopologySource()
     )
+    recovery = LinkPublicationService(store, statements, authority, registry, FakeLinkRequests())
     finished = await recovery.reconcile()
     assert [row.operation_id for row in finished] == [operation.operation_id]
     assert finished[0].state is OperationJournalState.COMPLETE
