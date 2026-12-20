@@ -14,6 +14,7 @@ from scripts import ci_plan
     "nora/infra/ory/kratos.py", "nora/people/app/identity_resolution.py",
     "nora/domain/management.py", "scripts/check_ory_clients.py", "uv.lock",
     "tests/contract/test_authority_backend_contract.py",
+    "tests/contract/test_grant_store_contract.py",
     "tests/contract/test_admission_identity_contract.py",
     "tests/contract/test_admission_probe_contract.py",
     "tests/contract/test_binding_store_contract.py",
@@ -62,6 +63,7 @@ def test_managed_identity_changes_require_the_real_ory_job(path):
 EXPECTED_ORY_MODULES = frozenset({
     "tests/contract/test_binding_store_contract.py",
     "tests/contract/test_authority_backend_contract.py",
+    "tests/contract/test_grant_store_contract.py",
     "tests/contract/test_admission_identity_contract.py",
     "tests/contract/test_admission_probe_contract.py",
     "tests/infra/test_managed_admission_sql.py",
