@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import NAMESPACE_DNS, uuid5
 
@@ -239,7 +241,10 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
         Conversation("signal", frozenset({SHARED_BOB}), frozenset({BOB}),
                      primary_id=SHARED_BOB, unit=UNIT),
     )
-    policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms})
+    policy = Policy(
+        rooms, _by_id={("signal", r.primary_id): r for r in rooms},
+        dm_persons=frozenset({ALICE, BOB}), _primary=UNIT,
+    )
     persons = Persons(people, {("signal", ALICE_DM): ALICE, ("signal", BOB_DM): BOB})
     access = IdentityAccess(file_persons=persons, file_policy=policy)
 
@@ -297,14 +302,14 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
         access=access, scope_rooms=scope_home_rooms(policy),
         rosters={"signal": FakeRosterSource(groups={ALICE_DM: (frozenset({ALICE}),)})},
     )
-    floor = WakeRoomFloor(
-        policy, access,
-        lambda p, cid: Room(platform=p, conversation_id=cid, roster_source=None, access=access),
-        None, None, None, None, lambda _text: None,  # type: ignore[arg-type]
-        display_name="Nora", record_chars=4000, prompt_window=20,
-    )
+    floor = _floor(policy, persons)
+    current = floor
+
+    async def direct_rooms(scope: PassScope):
+        return await current.direct_rooms(scope)
+
     lookups = WakeLookups(
-        source, floor.shared_rooms, documents=doc_service, direct_rooms=floor.direct_rooms,
+        source, floor.shared_rooms, documents=doc_service, direct_rooms=direct_rooms,
     )
     scope = PassScope(ReadingRoom("signal", ALICE_DM), UNIT)
     bound = {tool.tool_name: tool for tool in await lookups.bind(scope, NOW)}
@@ -341,28 +346,65 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
     leak_attempt = await _call_doc(bob_dm.document_id, ALICE_DM)
     assert leak_attempt["status"] == "nothing_found"
 
+    # Leaving the shared room midway stops its documents and nothing else.
+    left = tuple(
+        replace(r, persons=frozenset({BOB})) if r.primary_id == SHARED_ALICE else r for r in rooms
+    )
+    current = _floor(Policy(
+        left, _by_id={("signal", r.primary_id): r for r in left},
+        dm_persons=frozenset({ALICE}), _primary=UNIT,
+    ), persons)
+    assert (await _call_doc(unit_doc.document_id, SHARED_ALICE))["status"] == "refused"
+    assert (await _call_doc(own_doc.document_id, ALICE_DM))["status"] == "ok"
 
-async def test_a_direct_room_whose_holder_is_no_longer_allowed_gives_reflection_nothing() -> None:
-    """The holder passes the same access check an inbound message does, or no look is bound."""
+    async def _clock() -> str:
+        use = {"toolUseId": "t2", "name": "clock_read", "input": {}}
+        events = [event async for event in bound["clock_read"].stream(use, {})]
+        result = events[-1].get("toolResult") or events[-1]["tool_result"]
+        return result["content"][0]["text"]
+
+    # Losing the private-conversation grant midway stops every look, documents included.
+    assert '"status"' not in await _clock()
+    current = _floor(replace(policy, dm_persons=frozenset({BOB})), persons)
+    assert '"status": "refused"' in await _clock()
+    assert (await _call_doc(own_doc.document_id, ALICE_DM))["status"] == "refused"
+
+    async def broken(_scope: PassScope):
+        raise RuntimeError("access backend down")
+
+    current = SimpleNamespace(direct_rooms=broken)
+    assert '"status": "unavailable"' in await _clock()
+
+
+def _floor(policy: Policy, persons: Persons) -> WakeRoomFloor:
+    access = IdentityAccess(file_persons=persons, file_policy=policy)
+    return WakeRoomFloor(
+        policy, access,
+        lambda p, cid: Room(platform=p, conversation_id=cid, roster_source=None, access=access),
+        None, None, None, None, lambda _text: None,  # type: ignore[arg-type]
+        display_name="Nora", record_chars=4000, prompt_window=20,
+    )
+
+
+@pytest.mark.parametrize(("listed", "granted", "readable"), [
+    (ALICE, ALICE, True), (BOB, ALICE, False), (ALICE, BOB, False),
+])
+async def test_a_direct_rooms_reflection_needs_its_holder_listed_and_granted_direct(
+    listed: str, granted: str, readable: bool,
+) -> None:
+    """A room that still lists its holder gives nothing once their direct grant is gone."""
     persons = Persons({ALICE: PersonRef(ALICE, "Alice")}, {("signal", ALICE_DM): ALICE})
-
-    async def direct_rooms(allowed: frozenset[str]):
-        room = Conversation(
-            "signal", frozenset({ALICE_DM}), allowed, primary_id=ALICE_DM, unit=UNIT,
-        )
-        policy = Policy((room,), _by_id={("signal", ALICE_DM): room})
-        access = IdentityAccess(file_persons=persons, file_policy=policy)
-        floor = WakeRoomFloor(
-            policy, access,
-            lambda p, cid: Room(platform=p, conversation_id=cid, roster_source=None, access=access),
-            None, None, None, None, lambda _text: None,  # type: ignore[arg-type]
-            display_name="Nora", record_chars=4000, prompt_window=20,
-        )
-        return await floor.direct_rooms(PassScope(ReadingRoom("signal", ALICE_DM), UNIT))
-
-    room, readable = await direct_rooms(frozenset({ALICE}))
-    assert room is not None and readable
-    assert await direct_rooms(frozenset({BOB})) == (None, {})
+    room = Conversation(
+        "signal", frozenset({ALICE_DM}), frozenset({listed}), primary_id=ALICE_DM, unit=UNIT,
+    )
+    policy = Policy(
+        (room,), _by_id={("signal", ALICE_DM): room},
+        dm_persons=frozenset({granted}), _primary=UNIT,
+    )
+    found, documents = await _floor(policy, persons).direct_rooms(
+        PassScope(ReadingRoom("signal", ALICE_DM), UNIT),
+    )
+    assert (found is not None, bool(documents)) == (readable, readable)
 
 
 async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> None:

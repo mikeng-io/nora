@@ -21,6 +21,7 @@ from nora.domain.documents import DocumentAuthority
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.identity import room_handle
 from nora.domain.lineage import LiveRoom, room_key, split_room
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus
 from nora.domain.ports import Roster
@@ -116,10 +117,14 @@ class WakeRoomFloor:
         holder = await self._access.direct_holder(platform, id_)
         if holder is None:
             return None, {}
-        verdict = await self._access.permitted(
+        room_verdict = await self._access.permitted(
             platform=platform, conversation_id=id_, person_id=holder,
         )
-        if not verdict.allowed:
+        # The room's own list is not the grant: `direct` on the primary unit decides.
+        direct_verdict = await self._access.check(
+            scope=Scope(ScopeKind.UNIT, scope.unit), person_id=holder, permit="direct",
+        )
+        if not (room_verdict.allowed and direct_verdict.allowed):
             return None, {}
         readable: dict[str, Conversation] = {
             room_handle(room_key(room.platform, room.primary_id)): room,

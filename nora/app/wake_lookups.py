@@ -13,7 +13,7 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import tools_in_classes
 from nora.agent.dreamer import AdaptorGrant, DreamToolSource
 from nora.agent.ports import adapt
-from nora.agent.room_routing import route_by_room
+from nora.agent.room_routing import CheckedTool, route_by_room
 from nora.domain.computer_events import COGNITION_ADAPTOR
 from nora.domain.documents import DocumentAuthority
 from nora.domain.identity import room_handle
@@ -89,21 +89,30 @@ class WakeLookups:
 
     async def _bind_direct(self, scope: PassScope, now: datetime) -> list[Any]:
         """Bind looks for a direct room's reflection: no workspace and no subject-reported look."""
-        if self._direct_rooms is None:
+        read_rooms = self._direct_rooms
+        if read_rooms is None:
             return []
-        dm_room, doc_rooms = await self._direct_rooms(scope)
+        dm_room, doc_rooms = await read_rooms(scope)
         if dm_room is None:
             return []
+
+        def checked(tools: list[Any], label: str | None = None) -> list[Any]:
+            """Each call needs the holder's grant, and for a document its room, as of now."""
+            async def allowed() -> bool:
+                room, readable = await read_rooms(scope)
+                return room is not None and (label is None or label in readable)
+            return [CheckedTool(tool, allowed) for tool in tools]
+
         names = _wake_lookup_names(allow_workspace=False, replaying=self._replaying)
-        looks = self._build(
+        looks = checked(self._build(
             dm_room, names, now, allow_workspace=False, conversation_type="dm",
-        )
+        ))
         if not doc_rooms or self._documents is None:
             return looks
         return [
             *looks,
             *route_by_room({
-                label: self._document_read(room, now)
+                label: checked(self._document_read(room, now), label)
                 for label, room in sorted(doc_rooms.items())
             }),
         ]
