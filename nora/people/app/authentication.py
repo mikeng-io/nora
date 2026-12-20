@@ -116,10 +116,13 @@ async def list_own_sessions(
         return unavailable(outcome.detail or "sessions-unavailable"), None
     if any(item.external_id != caller.person_id for item in found):
         return unavailable("session-owner-mismatch"), None
+    live = tuple(item for item in found if item.active)
+    if all(item.session_id != caller.session_id for item in live):
+        return unavailable("asking-session-ended"), None
     verdict, _ = await active_canonical_person(bindings, caller.person_id)
     if verdict is not Verdict.ALLOWED:
         return unavailable("caller-changed"), None
-    return complete(), tuple(item for item in found if item.active)
+    return complete(), live
 
 
 class AccountSessions:

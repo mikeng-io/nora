@@ -169,6 +169,19 @@ class _MergesMidCheck(FakeBindingStore):
         return held
 
 
+class _EndsTheAskerDuringTheRead(FakeSessionAuthority):
+    """Ends one session just before the caller's sessions are listed, as a revocation would."""
+
+    ending: str | None = None
+
+    async def list_sessions(
+        self, *, external_id: str,
+    ) -> tuple[Outcome, tuple[PersonSession, ...] | None]:
+        if self.ending is not None:
+            self.end(self.ending)
+        return await super().list_sessions(external_id=external_id)
+
+
 class _HoldsDuringTheRead(FakeSessionAuthority):
     """Places a hold on the caller while their sessions are being listed."""
 
@@ -228,6 +241,26 @@ async def test_the_portal_check_survives_a_merge_and_an_account_bound_to_nobody(
     assert (await portal.check(asks("disc-former"))).verdict is Verdict.UNAVAILABLE
     del bindings.people["person-survivor"]
     assert (await portal.check(asks("disc-survivor"))).verdict is Verdict.UNAVAILABLE
+
+
+async def test_a_session_ended_during_the_read_learns_nothing_of_the_others(
+    aiohttp_client: Any,
+) -> None:
+    bindings, sessions = FakeBindingStore(), _EndsTheAskerDuringTheRead()
+    await _register(bindings, "person-a", "disc-a")
+    sessions.mint("tok-asking", _session("sess-asking", "person-a"))
+    sessions.mint("tok-other", _session("sess-other", "person-a"))
+    client = await aiohttp_client(build_public_door(
+        routes=public_routes(bindings=bindings, sessions=sessions), metrics=Metrics(),
+        bindings=bindings, sessions=sessions,
+    ))
+    headers = {"Authorization": "Bearer tok-asking"}
+    before = await client.get("/v1/management/sessions", headers=headers)
+    assert "sess-other" in await before.text()
+    sessions.ending = "sess-asking"
+    response = await client.get("/v1/management/sessions", headers=headers)
+    assert response.status == 503
+    assert "sess-other" not in await response.text()
 
 
 async def test_a_hold_placed_during_the_read_withholds_both_answers(aiohttp_client: Any) -> None:
