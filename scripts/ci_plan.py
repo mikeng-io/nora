@@ -38,6 +38,7 @@ JOBS = (
 )
 
 
+_PYTHON_DEPS = {"pyproject.toml", "uv.lock"}
 COMPLETE_JOBS = ("complete-plan", "complete-shard", "complete-record")
 
 
@@ -51,7 +52,7 @@ def classify(
             "deploy/ory/", "nora/infra/ory/", "nora/people/",
             "nora/domain/", "scripts/check_ory_",
         ))) or path in {
-            "pyproject.toml", "uv.lock",
+            *_PYTHON_DEPS,
             "tests/contract/test_statement_record_contract.py",
             "tests/contract/test_grant_store_contract.py",
             "tests/contract/test_admission_identity_contract.py",
@@ -68,6 +69,8 @@ def classify(
             "tests/integration/test_managed_community_cost.py",
             "tests/integration/test_managed_analytics.py",
             "tests/integration/test_managed_circle_cost.py",
+            "tests/integration/test_person_caller_ory.py",
+            "tests/contract/test_session_authority_contract.py",
             "tests/integration/test_managed_ingest_authority.py",
             "tests/integration/test_managed_lineage.py",
             "tests/integration/test_managed_presence.py",
@@ -98,8 +101,7 @@ def classify(
             plan = dict.fromkeys(JOBS, True)
             break
         dependency = name in {
-            "pyproject.toml",
-            "uv.lock",
+            *_PYTHON_DEPS,
             "package.json",
             "package-lock.json",
             "go.mod",
@@ -122,10 +124,7 @@ def classify(
             plan["go"] = plan["codeql-go"] = True
         elif affected_tests._is_doc_or_data(path, repo):
             continue
-        elif path.startswith(("nora/", "evals/", "tests/", "scripts/")) or path in {
-            "pyproject.toml",
-            "uv.lock",
-        }:
+        elif path.startswith(("nora/", "evals/", "tests/", "scripts/")) or path in _PYTHON_DEPS:
             plan["python"] = True
             # Runtime Markdown changes behavior but is not Python source.
             if suffix == ".py" or dependency:

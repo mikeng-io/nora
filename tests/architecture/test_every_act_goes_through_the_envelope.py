@@ -218,7 +218,8 @@ ORY_OWN_RECORDS = {
     "infra/ory/kratos.py": {
         "KratosClient.create_identity request": 1, "KratosClient.get_identity request": 1,
         "KratosClient.get_by_external_id request": 1, "KratosClient.set_state request": 1,
-        "KratosClient.set_display_name request": 1, "KratosClient.drop_sessions request": 2,
+        "KratosClient.set_display_name request": 1, "KratosClient.list_sessions request": 1,
+        "KratosClient.drop_sessions request": 1, "KratosPublicClient.whoami request": 1,
     },
 }
 

@@ -43,6 +43,7 @@ class CallerKind(StrEnum):
     """Closed set of authenticated caller kinds accepted by the API."""
 
     OPERATOR = "operator"
+    PERSON = "person"
 
 
 @dataclass(frozen=True)
@@ -50,16 +51,31 @@ class Caller:
     """Authenticated party established once per request."""
 
     kind: CallerKind
+    person_id: str | None = None
+    session_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, CallerKind):
             raise ValueError(f"unknown caller kind: {self.kind!r}")
+        if self.kind is CallerKind.PERSON:
+            if not isinstance(self.person_id, str) or not self.person_id.strip():
+                raise ValueError("person Caller must carry a non-empty person_id")
+            if self.session_id is not None and (
+                not isinstance(self.session_id, str) or not self.session_id.strip()
+            ):
+                raise ValueError("Caller.session_id must be non-empty when set")
+        else:
+            if self.person_id is not None:
+                raise ValueError(f"{self.kind.value} Caller must not carry a person_id")
+            if self.session_id is not None:
+                raise ValueError(f"{self.kind.value} Caller must not carry a session_id")
 
 
 class ScopeKind(StrEnum):
     """Boundary within which an API read was evaluated."""
 
     INSTALLATION = "installation"
+    SELF = "self"
 
 
 @dataclass(frozen=True)
