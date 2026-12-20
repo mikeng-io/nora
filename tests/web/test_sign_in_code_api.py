@@ -8,7 +8,6 @@ import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from email.utils import parsedate_to_datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -44,7 +43,6 @@ from nora.obs.metrics import Metrics
 from nora.people import (
     AccountSessions,
     CodeSignIn,
-    sign_in_steps,
 )
 from nora.platform.registry import AdapterRegistry
 from nora.testing import FakeRecordStore
@@ -141,7 +139,7 @@ async def _make_world(
     store = bindings if bindings is not None else FakeBindingStore()
     registry = FakeIdentityRegistry()
     authority = FakeSessionAuthority()
-    opener = FakeSessionOpener(authority, clock=lambda: NOW, lifespan=timedelta(hours=720))
+    opener = FakeSessionOpener(authority, lifespan=timedelta(hours=720))
     stub_codes = codes if codes is not None else _StubSignInCodes()
     metrics = Metrics()
 
@@ -237,7 +235,7 @@ async def test_origin_enforcement_refuses_bad_origins_before_anything_happens(
     assert ok.status == 202
 
 
-def test_door_builders_enforce_origin_private_refusal_and_managed_only() -> None:
+def test_the_public_door_needs_an_exact_origin_and_managed_identity() -> None:
     bindings = FakeBindingStore()
     registry = FakeIdentityRegistry()
     authority = FakeSessionAuthority()
@@ -256,20 +254,6 @@ def test_door_builders_enforce_origin_private_refusal_and_managed_only() -> None
         opener=opener,
         account_sessions=AccountSessions(bindings, registry),
     )
-
-    # Private door refuses to be built with sign-in steps.
-    deps = SimpleNamespace(
-        registry=AdapterRegistry(adapters={}, identities={}),
-        audit=FakeRecordStore(),
-        doctrine_store=_FixedDoctrineStore(),
-    )
-    with pytest.raises(ValueError, match="private door refuses sign-in steps"):
-        build_private_door(
-            routes=private_routes(deps),
-            metrics=Metrics(),
-            token=OP_TOKEN,
-            sign_in_steps=sign_in_steps(sign_in),
-        )
 
     # Public door with sign-in steps refuses missing, wildcard, path, or non-http portal_origin.
     for bad_origin in (
@@ -373,10 +357,7 @@ async def test_cookie_attributes_header_conflict_and_private_door_cookie_isolati
     assert cookie["samesite"] == "Lax"
     assert not cookie["domain"]
     assert "Domain=" not in set_cookie
-    expected_expires = NOW + timedelta(hours=720)
-    assert abs(
-        (parsedate_to_datetime(cookie["expires"]) - expected_expires).total_seconds()
-    ) < 2
+    assert 719 * 3600 < int(cookie["max-age"]) <= 720 * 3600
 
     # Cookie alone works on the public door.
     by_cookie = await client.get(
@@ -403,13 +384,6 @@ async def test_cookie_attributes_header_conflict_and_private_door_cookie_isolati
     )
     assert both.status == 401
     assert await both.json() == {"error": "unauthorized"}
-
-    # Duplicate session cookies are refused (401).
-    dup_cookie = await client.get(
-        "/v1/management/sessions",
-        headers={"Cookie": f"{SESSION_COOKIE_NAME}={token}; {SESSION_COOKIE_NAME}={token}"},
-    )
-    assert dup_cookie.status == 401
 
     # Every other unauthenticated path (including wrong methods on sign-in paths) stays 401.
     for method, path in (
@@ -447,6 +421,9 @@ async def test_cookie_attributes_header_conflict_and_private_door_cookie_isolati
             },
         )
     ).status == 200
+    for step in ("code", "session"):
+        assert (await priv_client.post(
+            f"/v1/sign-in/{step}", json={}, headers={"Origin": PORTAL_ORIGIN})).status == 401
 
 
 async def test_contract_document_lists_sign_in_steps_apart_from_contracts(

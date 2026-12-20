@@ -9,7 +9,6 @@ import re
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
-from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
@@ -303,8 +302,7 @@ async def test_sign_in_whole_way_second_sign_in_keeps_first_and_code_is_blanked(
         assert cookie1["secure"] is True and cookie1["httponly"] is True
         assert cookie1["samesite"] == "Lax" and cookie1["path"] == "/"
         assert not cookie1["domain"]
-        expires1 = parsedate_to_datetime(cookie1["expires"])
-        assert timedelta(hours=700) < (expires1 - datetime.now(UTC)) < timedelta(hours=740)
+        assert 719 * 3600 < int(cookie1["max-age"]) <= 720 * 3600
 
     async with http.get(
         f"{base}/v1/management/sessions",

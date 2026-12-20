@@ -24,7 +24,7 @@ from nora.people import (
     sessions_route,
     sign_in_steps,
 )
-from nora.web.v1 import CollectionRoute, SignInStep, build_door
+from nora.web.v1 import CollectionRoute, build_door
 
 log = logging.getLogger("nora.app.api")
 
@@ -50,12 +50,9 @@ def build_private_door(
     routes: Sequence[CollectionRoute[Any]],
     metrics: Metrics,
     token: str,
-    sign_in_steps: Sequence[SignInStep[Any, Any]] = (),
 ) -> web.Application:
-    """Build the instrumented private door over the routes it is given.
-    Refuses sign-in steps and ignores browser cookies."""
-    if sign_in_steps:
-        raise ValueError("private door refuses sign-in steps")
+    """Build the instrumented private door over the routes it is given. It takes no sign-in
+    step and ignores browser cookies."""
 
     def _identify(authorization: str | None) -> Caller | None:
         return identify_operator(authorization, token=token)

@@ -29,17 +29,6 @@ CloseHook = Callable[[], Awaitable[None]]
 _CALLER_KEY = "nora.api.caller"
 _NO_STORE = {"Cache-Control": "no-store"}
 SIGN_IN_MAX_BODY_BYTES = 4096
-_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-
-
-def _http_date(when: datetime) -> str:
-    """Format a timezone-aware datetime as an RFC 7231 GMT HTTP-date."""
-    utc = when.astimezone(UTC)
-    return (
-        f"{_DAYS[utc.weekday()]}, {utc.day:02d} {_MONTHS[utc.month - 1]} "
-        f"{utc.year:04d} {utc.hour:02d}:{utc.minute:02d}:{utc.second:02d} GMT"
-    )
 
 
 def _unauthorized(*, no_store: bool = False) -> web.Response:
@@ -126,27 +115,6 @@ def _callers_for_path(
             if rest and "/" not in rest:
                 return route.callers
     return None
-
-
-def _extract_cookie(request: web.Request, name: str) -> tuple[bool, str | None]:
-    """Return `(present, value)` for `name`; duplicate entries report `(True, None)`."""
-    matches: list[str] = []
-    for header in request.headers.getall("Cookie", []):
-        for pair in header.split(";"):
-            part = pair.strip()
-            if not part or "=" not in part:
-                continue
-            key, val = part.split("=", 1)
-            if key.strip() == name:
-                val = val.strip()
-                if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
-                    val = val[1:-1]
-                matches.append(val)
-    if not matches:
-        return False, None
-    if len(matches) > 1:
-        return True, None
-    return True, matches[0]
 
 
 async def _read_bounded_body(
@@ -305,13 +273,12 @@ def _make_sign_in_view(
         body = step.response_type.model_validate(result.payload).model_dump(mode="json")
         response = web.json_response(body, status=result.status, headers=_NO_STORE)
         if result.session_token is not None and result.session_expires_at is not None:
-            expires_utc = result.session_expires_at.astimezone(UTC)
-            max_age = max(0, int((expires_utc - datetime.now(UTC)).total_seconds()))
+            left = result.session_expires_at - datetime.now(UTC)
+            max_age = max(0, int(left.total_seconds()))
             response.set_cookie(
                 session_cookie,
                 result.session_token,
                 path="/",
-                expires=_http_date(expires_utc),
                 max_age=str(max_age),
                 httponly=True,
                 secure=True,
@@ -364,12 +331,10 @@ def build_door(
             return _unauthorized()
         authorization = auth_headers[0] if auth_headers else None
         if session_cookie is not None and identify_cookie is not None:
-            has_cookie, cookie_value = _extract_cookie(request, session_cookie)
-            if has_cookie and auth_headers:
+            cookie_value = request.cookies.get(session_cookie)
+            if cookie_value is not None and auth_headers:
                 return _unauthorized()
-            if has_cookie:
-                if cookie_value is None:
-                    return _unauthorized()
+            if cookie_value is not None:
                 authenticator = identify_cookie
                 presented: str | None = cookie_value
             else:
