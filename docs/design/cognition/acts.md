@@ -34,7 +34,7 @@ recorded, and able to close an intention the same way.
   its unit, or for its direct room alone. It projects the active revision's identity, title,
   headings and bounded summary. Revision refreshes that entry and putting the
   document away retires it, leaving the observed acts intact. The entry is
-  Nora's own output and cannot support a claim. The searchable pass receipt
+  Nora's own output and cannot support a claim. The pass receipt
   retains the tool, status and available document and revision identifiers
   without copying the document.
 - An uncertain outcome — the call timed out after it may have taken effect — is
