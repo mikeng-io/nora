@@ -2,6 +2,7 @@
 class: design
 subject: "sources, aggregates and stimuli"
 owns:
+  - deed: "what one pass did and how it ended, folded by code from the pass's items into one aggregate that links to them"
   - exchange: "a computed episode of one room's consecutive messages read as one unit, cut by code at a quiet gap or a size bound"
   - stimulus: "a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict, a correction or a pass's leftovers; code surfaces it and the model decides what it means"
   - urgent: "a stimulus that needs a quicker look, decided by code from its structure, with one retained word cue: the wake evaluator considers its unit within a short quiet period, under the same brakes"
@@ -140,6 +141,7 @@ stay or trip cites them.
   aggregate folded from its items, carrying its source position, coverage and
   any target it cannot resolve. A partial snapshot replaces only what it
   covers.
+- A **deed** is what one pass did, folded from that pass's items ([below](#deeds)).
 - **Presence** is a current head per person composed from spatial state (derived
   from spatial collector episodes) and operational digital activity state
   ([digital activity](../presence/digital-activity.md)): where they are or that
@@ -152,6 +154,36 @@ stay or trip cites them.
 - Verdicts, track records and support tallies also read the conditions and
   rests-on edges of the intentions they evaluate. No computed row reads a
   claim's content: belief never feeds what code derives.
+
+## Deeds
+
+A deed is an exchange's counterpart for Nora's own work: an exchange folds what
+was said into one row, a deed folds what she did. Code writes it when the pass
+ends, so the next pass already has it.
+
+- **It states** what started the pass, each kind of act and look with its count
+  and outcome, what was made, and how the pass ended: answered, silent, failed
+  or cut off. It is one plain sentence or two, computed from the items' forms
+  and never from their meaning.
+- **It links** to the message or intention that started the pass, the
+  intention it served, the room and people concerned, what it made, and every
+  item it folds. A reader opens a link for detail; a deed copies no query,
+  argument, result, document text or private look.
+- **One pass and room, one deed.** A pass that only answered leaves none,
+  because the exchange holds it. A reflection pass leaves one only when it
+  worked outside the graph; its claims and intentions already carry the pass.
+  Code never merges deeds: three attempts are three deeds, and telling them as
+  one story is the reflection loop's.
+- **It follows its work.** A job that outlives the pass reads as started, and
+  its outcome refolds the deed.
+- **It never claims more than was recorded.** An act whose outcome is uncertain
+  reads as uncertain. A pass that lost the record of a call leaves a deed
+  marked incomplete, never one that looks whole.
+- **It proves only what Nora did.** A deed grounds a claim about her own acts
+  and no claim about a person, a place or the world; those cite the message,
+  page or event itself.
+- **Scope is its room's.** It inherits every limit of the items it folds, and a
+  direct room's deed stays in that room.
 
 ## Stimuli
 
@@ -169,7 +201,7 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 | an intention due, a review time, a valid-to time ending, a deadline passing | the clock |
 | a verdict written | study's verify |
 | a person's correction aimed at Nora, or a person's statement about themselves | record |
-| an engagement pass that left [leftovers](loop.md#what-a-pass-leaves) | stimulate, once per pass, carrying the pass's item refs |
+| an engagement pass that left [leftovers](loop.md#what-a-pass-leaves) | stimulate, once per pass, carrying its deed; a deed refolded later is not a new one |
 | a row revised, retired or contradicted that others draw on or rest on | admission; names the row, its new revision and the dependents |
 
 **Rules**

@@ -142,7 +142,7 @@ row inspectable.
 |---|---|---|---|
 | **entity** | computed when code resolves it; inferred when its identity is judged | an anchor: a person, room, unit, Nora, a game, a place, a topic | admitted, merged, retired |
 | **item** | observed | something that happened: a message, link, reaction, online-status change, presence event (a stay or trip began or ended), fetched page, watch result, tool outcome, Nora's own send | append-only |
-| **aggregate** | computed | a derivation over items: computed episodes (exchanges, stays, trips, co-locations, outings), rollups, counts and baselines, verdicts, track records, support tallies | recomputed, never edited |
+| **aggregate** | computed | a derivation over items: computed episodes (exchanges, deeds, stays, trips, co-locations, outings), rollups, counts and baselines, verdicts, track records, support tallies | recomputed, never edited |
 | **claim** | inferred | a belief about an entity or a relation | revised, retired, or ended by its valid-to time |
 | **intention** | committed | what Nora has committed to | open, then closed by an outcome or dropped |
 
@@ -216,7 +216,7 @@ form decides the witness and who writes the ending:
 
 | what it waits for | form | closing witness | written by |
 |---|---|---|---|
-| Nora's own work done | event match on her act | the act's outcome item reporting done | observe's compute |
+| Nora's own work done, spoken or silent | event match on her act, naming the kind of act that fulfils it | that act's outcome item reporting done | observe's compute |
 | a person's response, such as accepting a suggestion | a named item of theirs | the person's explicit item: the acceptance, the pick, the confirmation | observe's compute, once a pass names the item |
 | a state reached | predicate over an aggregate or current head, such as a poll having a winner or an [offer](../web/cards.md#offers) being answered by everyone asked | the aggregate revision that meets it | observe's compute |
 | time passing | deadline | the clock instant, with the health of the sources it depended on | study's verify; no closed-by edge |
@@ -267,7 +267,7 @@ presentation.
   defines. A room's or unit's profile is its culture; Nora's is how she has
   come across.
 - **Intentions and situations** — Nora's current position in a room: what she holds open, owes
-  and has on offer, what was recently settled and how, and the open
+  and has on offer, what was recently settled and how, her newest deeds, and the open
   [situations](claims.md#situations). A settled intention shows its content, what it rested
   on, its ending and what closed it; how many are shown is bounded by count,
   newest first, never by age. It reads intentions and the reflection loop's claims,

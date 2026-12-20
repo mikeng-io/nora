@@ -35,7 +35,7 @@ bounds. Passes differ only in those.
 | block | presents |
 |---|---|
 | **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, then each person present — in its [parts](claims.md); the block reports how the read went |
-| **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, and the situation claims about where the conversation stands |
+| **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, her newest [deeds](observation.md#deeds) with their handoff notes, and the situation claims about where the conversation stands |
 | **lessons** | the claims about Nora's practice in the unit |
 | **connected_records** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
 
@@ -129,6 +129,9 @@ message read as two pieces of evidence.
   claim, so a claim the transcript withheld or could not reach stays in the
   `changes`. A claim the scoped read cannot return still ends the pass before
   the model is called.
+- The tools block of a wake names, after its own tools, what a
+  [proactive pass](surface.md#tool-classes) could do in each of the unit's
+  rooms, so reflection commits only work that a later pass can carry out.
 - Lesson evidence repeats the corrections it is about, and an attachment's
   `changes` row repeats the reading its message shows, because each is cited by
   its own ID.

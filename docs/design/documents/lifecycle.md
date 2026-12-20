@@ -19,14 +19,24 @@ access is evaluated from current policy: the creator and people named by that
 room may read it; a wildcard room names nobody, so only the creator reads.
 Policy revocation takes effect without a process restart.
 
-A due intention grants a read-only view of active shared work in its resolved
-destination and that room's aliases in the unit. The destination fixes the
-maximum scope. Every list and read intersects it with current explicit audience
-policy. In a direct room the proactive turn can read that room's own shared
-documents because the audience is the same. A wildcard names nobody, and
-no creator privilege passes to Nora.
-This lets her consult what the room shares without impersonating a requester
-or gaining authority to publish. Missing authority makes the lookup unavailable.
+A due intention grants a proactive pass work on the shared documents of its
+resolved destination and that room's aliases in the unit: read, create, revise,
+archive, restore and delete. The destination fixes the maximum scope. Every
+operation intersects it with current explicit audience policy. In a direct room
+the proactive turn works on that room's own shared documents because the
+audience is the same. Missing authority makes the operation unavailable.
+
+- **Nobody is impersonated.** A document made when nobody asked belongs to its
+  room, records the pass and intention that made it, and names no creator. The
+  people the room names may read it. A wildcard room names nobody, so nothing
+  is made there unasked.
+- **A change cites what it rests on**: the message, page or claim that made the
+  earlier text wrong.
+- **Archive before delete.** Unasked, Nora deletes only a duplicate, a document
+  another has replaced, or one a person asked her to remove. Each is
+  restorable.
+- **A change people rely on is mentioned** when it next comes up, by an
+  intention of its own.
 
 An unknown document, a document in another room and a document the viewer may
 not read share one not-found answer. Room names are shown only to viewers who

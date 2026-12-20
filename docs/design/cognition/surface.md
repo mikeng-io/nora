@@ -1,7 +1,8 @@
 ---
 class: design
 subject: "the instruction, the tools per pass, and admission"
-owns: []
+owns:
+  - tool class: "what a tool's most visible effect touches, declared once with the tool; a pass holds classes, never a list of tools"
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
@@ -36,16 +37,15 @@ person's request as an item.
 | **message_send** | act | nothing; delivery is recorded by observe |
 | **act tools**: effects (music, a document, the computer, permitted social actions `social_engage`, `social_relation` and `social_publish`) and delegations (a sub-agent job) | act | nothing; each passes the [act envelope](acts.md) and its outcome is recorded by observe |
 
-`graph_dispute` is offered on called passes only. A proactive pass can list
-and read [shared documents](../documents/lifecycle.md) at its destination.
-It has no document write tools. A lookup refused at the call limit supplies
+`graph_dispute` is offered on called passes only. A proactive pass works on
+the [shared documents](../documents/lifecycle.md) of its destination, under the
+intention it carries out. A lookup refused at the call limit supplies
 no result, even when earlier calls to the same tool succeeded.
 
 **What reflection holds.** A shared unit's reflection looks with everything an
 engagement pass looks with: every read tool, and Nora's own computer and
-browser. It holds no tool a person would notice: nothing that sends, publishes,
-plays, edits a member or hands work to a sub-agent, and no lookup that tells
-someone they were looked at.
+browser. It holds nothing a person would notice or use: those classes belong to
+the engagement loop, and reflection reaches them by committing an intention.
 
 - A lookup whose answer depends on the room takes the room's name as she is
   shown it; a call without a known room is refused, never guessed.
@@ -62,7 +62,8 @@ A transcript read can name another room in the same group. Place reads
 resolve either a name or coordinates. Music controls play, read, update and cancel.
 
 `message_send` delivers text, media or a reaction; text may carry a
-[card](../web/cards.md). With no destination it
+[card](../web/cards.md). The send that ends a turn may carry a
+[handoff note](loop.md#what-a-pass-leaves), which is recorded and never sent. With no destination it
 uses the calling room and ends the turn once the send settles, unless further
 work was declared. Recovered prose uses that same calling-room route. Naming
 another room invokes the relay permit and disclosure guard. The relay is
@@ -72,6 +73,28 @@ opened by a relay may answer locally but cannot name a relay destination.
 The domain is the subject the tool works on; every tool that reads or writes
 graph rows has the domain `graph`, whichever pass offers it. A name says what
 the tool is, never which store or legacy subsystem serves it.
+
+## Tool classes
+
+A tool declares one class, by the most visible thing it can do, and each pass
+declares the classes it holds. A tool without a class is offered to no pass.
+
+| class | touches | called | proactive | wake |
+|---|---|---|---|---|
+| **look** | nothing; a look its subject would notice is refused unless a person asked | yes | yes | yes |
+| **workspace** | her own computer, browser and files | yes | yes | yes |
+| **shared work** | what a room keeps: creating, revising, archiving, restoring and removing [documents](../documents/lifecycle.md) | yes | yes | no |
+| **noticed** | people, at once: a message, reaction, image, exported file, music, a social action | yes | as each tool's permits allow unasked; music never | no |
+| **delegation** | work that reports later: a sub-agent job, a video | yes | no, while a job reports to a requester | no |
+| **people** | who someone is or what they may do; a person's dispute | on the asker's own authority | no | no |
+| **graph** | the graph, through admission | below | below | below |
+
+- A class says what a pass may hold. A tool's own permits still apply inside
+  it, so holding a tool never grants what its area refuses.
+- A review pass holds only looks at its graded rows and its grades.
+- A replayed pass holds only looks that can answer as of the replayed instant.
+  Every other tool is absent by its class, so a new tool is never replayed by
+  omission.
 
 ## Surface per pass
 
@@ -114,4 +137,5 @@ uncertain is unavailable, never proof that nothing was written.
 
 - Told, deduced, induced and abduced are different promises; a routine or
   frequency rests on an aggregate, and an abduced value leaves as a question.
-- Nora's own words ground only that she said them.
+- Nora's own words ground only that she said them, and a deed or a handoff note
+  only what she did or decided.

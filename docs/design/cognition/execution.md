@@ -136,8 +136,9 @@ current visibility rules ([query engine](query-engine.md#past-time)).
   after it waits on another model call.
 - Every engagement pass that ends, closed or failed — a veto, a timeout, a
   bound — records its outcome and, when it left any, its
-  [leftovers](loop.md#what-a-pass-leaves) stimulus. A leftovers write that fails stays pending and is recovered from
-  the pass's recorded items, never by replaying the reply.
+  [deed](observation.md#deeds) and leftovers stimulus, together. A write that
+  fails stays pending and is recovered from the pass's recorded items, never by
+  replaying the reply.
 - An inbound event is acknowledged only once its owner and work are durable.
   A started act whose outcome is uncertain is read back by identity, never
   replayed.

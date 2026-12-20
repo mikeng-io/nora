@@ -110,6 +110,10 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   only while that identity is allowed **direct**.
 - Tool use, delivery, background work and web reads check current access, not only
   the inbound gate.
+- **Nora holds no identity or statement of her own.** An act nobody asked for
+  rests on its pass, the intention it carries out, the destination room's
+  audience and settings, and the tool's own permits, never on an impersonated
+  person. A tool that needs a person's authority is refused without one.
 - Which tools a room may use and whether it may hear where its people are are
   settings of the room ([resources](resources.md#settings)): gates on the room
   itself, not on a subject, and so not statements.

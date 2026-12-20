@@ -44,8 +44,9 @@ recorded, and able to close an intention the same way.
   answer fulfils a delivery intention and counts as delivered in arbitration.
   A heads-up or reaction leaves the answer owed. Effects and delegations pass
   their area's admission.
-- An act's outcome closes only an intention whose condition is that act being
-  done; an intention waiting on a person or a state closes on that witness
+- An act's outcome closes only an intention whose condition names that kind of
+  act, done for that intention. Silent work closes one as a delivery does: a
+  document saved, not a script run on the way to it. Otherwise it closes nothing; an intention waiting on a person or a state closes on that witness
   instead ([graph](graph.md)). A failed outcome closes nothing: it is a
   stimulus, and decide retries or drops the intention, citing the failure.
 - Public publication on a surface without a unit records its outcome in its
