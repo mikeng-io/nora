@@ -18,7 +18,7 @@ from pydantic import (
     model_validator,
 )
 
-from nora._file_access import check_file_room
+from nora._file_access import check_file_direct, check_file_room
 from nora._policy_listings import (
     EVERYONE,
     NamedListing,
@@ -164,6 +164,10 @@ class Policy:
     def is_allowed(self, *, platform: str, conversation_id: str, person_id: str | None) -> bool:
         """Whether the given sender may speak in this registered room."""
         return self.check_room(platform, conversation_id, person_id, "speak").allowed
+
+    def may_direct(self, person_id: str, *, suspended: bool) -> bool:
+        """Whether this person may have a private conversation: `direct` on the primary unit."""
+        return check_file_direct(self, person_id, suspended=suspended)
 
 
 def permissive_policy() -> Policy:
