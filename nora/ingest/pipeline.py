@@ -142,9 +142,11 @@ class IngestPipeline:
         self._comprehension = comprehension
         self._language = language
 
-    async def run(self, *, message: NormalizedMessage,
-                  tx_hook: Any = None, durable: bool = False) -> IngestResult:
-        """Accept normalized input so downstream stages never reparse the transport envelope."""
+    async def run(self, *, message: NormalizedMessage, tx_hook: Any = None,
+                  durable: bool = False, again: bool = False) -> IngestResult:
+        """Accept normalized input so downstream stages never reparse the transport envelope.
+        `again` marks durable work that was put back before: it is not counted twice, and asks for
+        access before it fetches and transcribes media, so an outage does not repeat that work."""
         # Count attachments before custody so failures remain visible. Set sampling attributes at
         # span start because later changes cannot affect selection. Keep identifiers, names, bodies
         # and coordinates out of external traces.
@@ -157,16 +159,25 @@ class IngestPipeline:
                "nora.attachments": len(message.media)},
         ):
             return await self._run(message=message, tx_hook=tx_hook,
-                               durable=durable)
+                                   durable=durable, again=again)
 
-    async def _run(self, *, message: NormalizedMessage,
-                   tx_hook: Any = None, durable: bool = False) -> IngestResult:
+    async def _access_is_out(
+        self, message: NormalizedMessage, person: PersonRef | None,
+    ) -> bool:
+        verdict = await self._access.permitted(
+            platform=message.platform, conversation_id=message.conversation_id,
+            person_id=person.person_id if person else None,
+        )
+        return verdict.verdict is Verdict.UNAVAILABLE
+
+    async def _run(self, *, message: NormalizedMessage, tx_hook: Any = None,
+                   durable: bool = False, again: bool = False) -> IngestResult:
         """Keep every early return inside the root span for outcome reporting."""
         m = self._metrics
         # Messages and edits. A reaction or a delete is not a message: it is
         # counted on `nora_ingest_outcomes_total` (`reaction_*`, `delete_*`),
         # never here.
-        if message.touch is None:
+        if message.touch is None and not again:
             m.inc("nora_messages_total", platform=message.platform)
 
         # The ROOM gate, before anything is written: a conversation the
@@ -199,7 +210,7 @@ class IngestPipeline:
                 return IngestResult(message=None, decision=None,
                                     outcome=found.ending or "edit_orphaned")
             return await self._run_edit(
-                message=found.message, original=found.original, durable=durable,
+                message=found.message, original=found.original, durable=durable, again=again,
             )
 
         # A REACTION or a DELETE:
@@ -215,6 +226,8 @@ class IngestPipeline:
             )
         # Expose only a resolution flag to avoid placing person identifiers in traces.
         annotate(**{"nora.person_known": person is not None})
+        if again and await self._access_is_out(message, person):
+            return IngestResult(message=None, decision=None, outcome="sender_unavailable")
         # Take custody before audit so the inserted message already carries durable attachment
         # handles.
         with span("ingest.media"):
@@ -341,7 +354,7 @@ class IngestPipeline:
 
     async def _run_edit(
         self, *, message: NormalizedMessage, original: EditedMessage,
-        durable: bool = False,
+        durable: bool = False, again: bool = False,
     ) -> IngestResult:
         """Answer newly addressed edits on the original handle without counting a new message."""
         m = self._metrics
@@ -350,6 +363,9 @@ class IngestPipeline:
                 message=message, access=self._access, metrics=m
             )
         annotate(**{"nora.person_known": person is not None})
+        if again and await self._access_is_out(message, person):
+            return IngestResult(message=None, decision=None, outcome="sender_unavailable")
+
         async def _custody(msg: NormalizedMessage) -> NormalizedMessage:
             return await media_stage.run(
                 message=msg, sources=self._media_sources, blobs=self._blobs,

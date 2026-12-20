@@ -726,7 +726,8 @@ class WorkRunner:
                         platform_message_id=arrived.message_id or None,
                         sent_ts=arrived.timestamp or None,
                         sender_id=arrived.sender_id or None)
-                result = await self._ingest.run(message=message, tx_hook=hook, durable=True)
+                result = await self._ingest.run(
+                    message=message, tx_hook=hook, durable=True, again=work.generation > 1)
                 if result.outcome == "sender_unavailable":
                     await self._repark(work, seconds=None, reason="sender_unavailable")
                     return

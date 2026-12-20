@@ -267,7 +267,7 @@ async def test_audit_hook_rolls_back_atomically(bridge, redis_client, harness):
         raise RuntimeError("hook fault")
 
     class ExplodingIngest:
-        async def run(self, *, message, tx_hook=None, durable=False):
+        async def run(self, *, message, tx_hook=None, durable=False, again=False):
             return await real_run(message=message, tx_hook=exploding_hook,
                                   durable=durable)
 
@@ -309,7 +309,7 @@ async def test_audit_failure_is_retryable_not_silence(
         raise RuntimeError("hook fault")
 
     class ExplodingIngest:
-        async def run(self, *, message, tx_hook=None, durable=False):
+        async def run(self, *, message, tx_hook=None, durable=False, again=False):
             return await real_run(message=message, tx_hook=exploding_hook,
                                   durable=durable)
 

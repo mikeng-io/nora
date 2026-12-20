@@ -37,6 +37,8 @@ WORK_KINDS = frozenset({
 SPEAK_LOCK_NS = "nora-bridge-speak"
 WORK_TERMINAL = frozenset({"done", "intentional_skip", "failed_retained",
                            "uncertain", "cancelled"})
+#: Named positively so the claim reads the state index, never the finished history.
+WORK_UNFINISHED = ("pending", "running", "retryable_failure")
 EVENT_TERMINAL = frozenset({"done", "intentional_skip", "failed_retained",
                             "uncertain"})
 
@@ -220,7 +222,7 @@ class SqlBridgeStore:
                     earlier.c.account_key == BRIDGE_WORK.c.account_key,
                     earlier.c.conversation_id == BRIDGE_WORK.c.conversation_id,
                     earlier.c.id < BRIDGE_WORK.c.id,
-                    ~earlier.c.state.in_(tuple(WORK_TERMINAL)),
+                    earlier.c.state.in_(WORK_UNFINISHED),
                 ))]
         if platforms is not None:
             # Only LIVE platforms' rows (platform-liveness.md): a degraded
