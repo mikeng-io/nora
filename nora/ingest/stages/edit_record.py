@@ -1,6 +1,7 @@
 """Compare after custody so both versions contain handles. A newer edit with unchanged text is still
 written, because Signal addresses the next edit by its timestamp; only a true duplicate writes
-nothing. Changed mentions alone count as a change. A failed write ends as `audit_refused`, never raises."""
+nothing. Changed mentions alone count as a change. A failed write ends as `audit_refused` and never
+raises."""
 
 from __future__ import annotations
 
