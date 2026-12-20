@@ -52,9 +52,10 @@ Everyone's routes are never drawn together.
   who stops sharing leaves the open map at once, with their route.
 - Being together is shown only among people the viewer may see. That someone else was
   there is not said.
-- The map is the only surface that receives a coordinate, through the
-  [map read](../location/README.md#the-map-read): the current position and the line of a trip it draws, for that viewer, kept only while the page is open. Nora's
-  words and her context still name places and never carry one.
+- A coordinate reaches only a signed-in viewer's own client, through the
+  [map read](../location/README.md#the-map-read): the current position and the line of a
+  trip. The portal keeps it only while the page is open. Nora's words and her context
+  still name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
 

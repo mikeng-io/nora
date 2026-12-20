@@ -10,6 +10,10 @@
 | design | [design/agent/doctrine.md](design/agent/doctrine.md) | where a statement about Nora lives, which source makes it true, and what may override what |
 | design | [design/agent/tools.md](design/agent/tools.md) | the tool registry, the permit that admits a tool to an occasion, and how results report |
 | design | [design/agent/version.md](design/agent/version.md) | how Nora answers what version she is, and what has been released |
+| design | [design/api/README.md](design/api/README.md) | Nora's API: the one interface everything outside a process uses to read her or to tell her something |
+| design | [design/api/callers.md](design/api/callers.md) | the callers of Nora's API: how each proves who it is, the two doors, and the portal client, command line and MCP server derived from the contract document |
+| design | [design/api/contracts.md](design/api/contracts.md) | the contracts of Nora's API: what each holds, who serves it and who may call it |
+| design | [design/api/conventions.md](design/api/conventions.md) | the rules every route of Nora's API follows: paths, methods, answers, outcomes, operations, paging, live changes and versions |
 | design | [design/appearance/README.md](design/appearance/README.md) | appearance, the visual system every surface of Nora is drawn in |
 | design | [design/appearance/colour.md](design/appearance/colour.md) | the colour system, Paper and Thread, its scales, roles and rules |
 | design | [design/appearance/components.md](design/appearance/components.md) | interface components and how Nora appears in them |
@@ -131,6 +135,7 @@
 | adr | [adr/0042-every-tool-name-is-canonical.md](adr/0042-every-tool-name-is-canonical.md) | Every tool name is canonical; the whole catalog cuts over at once, with no exemptions or aliases |
 | adr | [adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md](adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md) | Trace content stays on the owner's host and the SDK redaction lever stays off; field-level redaction is a collector's job |
 | adr | [adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md](adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md) | The portal is rebuilt as a static app that calls Nora's own API; every installation signs in through Ory |
+| adr | [adr/0045-nora-has-one-api-and-every-client-derives-from-it.md](adr/0045-nora-has-one-api-and-every-client-derives-from-it.md) | Nora has one API; the portal, the command line and MCP are callers of it, derived from one contract document |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |

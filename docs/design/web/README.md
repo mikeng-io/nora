@@ -3,13 +3,13 @@ class: design
 subject: the portal, the signed-in place where people talk with Nora, see what she holds and decide with her
 owns:
   - portal: "the signed-in web place where a person talks with Nora, sees the matters they share with her and others, and acts only for themselves"
-  - app API: "the one service the portal calls: Nora's own front door, which establishes who is asking on every request"
   - portal pages are laid out by code: "Nora composes only inside her messages and documents; no model runs to draw a page"
 area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/identity/access.md, rel: uses}
+  - {to: docs/design/api/README.md, rel: uses}
   - {to: docs/design/appearance/README.md, rel: uses}
 ---
 
@@ -33,7 +33,7 @@ what a person does in it is that person's own recorded act. Its look is
 | part | responsibility |
 |---|---|
 | **the portal app** | the pages and their layout, running wholly in the browser; it holds no secret, decides no access and talks only to its own origin |
-| **the app API** | Nora's side: who is asking, every read and every act, the conversation, and word that something changed ([below](#how-a-request-reaches-nora)) |
+| **[Nora's API](../api/README.md)** | Nora's side, shared with every other caller: who is asking, every read and every act, and word that something changed ([below](#how-a-request-reaches-nora)) |
 | **sign-in** | proving which person this is ([sign-in](sign-in.md)) |
 
 ## Places
@@ -54,29 +54,22 @@ the same presentations.
 
 ## How a request reaches Nora
 
-The browser calls the app API directly, on the portal's own origin.
+The browser calls [Nora's API](../api/README.md) directly, on the portal's own origin,
+through its [public door](../api/callers.md#two-doors-one-api). The portal is one caller
+among others: it has no route of its own, and a screen puts together what it reads.
 
-- **The app API establishes the person itself**, from the session, on every
-  request: the session is live, the identity is active, and what it may view or
-  manage is asked of [access](../identity/access.md) then. Nothing in front of it
-  is trusted to say who is asking, and an identity the browser names is ignored.
-- **It is its own door.** It serves the portal's operations and nothing else that
-  Nora's process can do, so a fault in the portal reaches no internal operation.
+- **Nora establishes the person herself**, from the session, on every request: the
+  session is live, the identity is active, and what it may view or manage is asked of
+  [access](../identity/access.md) then. Nothing in front of her is trusted to say who is
+  asking, and an identity the browser names is ignored.
 - **Reads go through the [query engine](../cognition/query-engine.md#authority)**
   under the member or subject authority, inside one unit.
 - **Each read answers ok, nothing found or unavailable**, and a page shows which.
-- **Each act carries an identity**, so sending it twice does it once, and ends in
-  one of the [operation outcomes](../identity/access.md#outcomes). An act is
-  accepted only from the portal's own pages.
-- **One contract.** The shapes the browser uses are generated from the ones the
-  app API serves, so a drift between them fails the build.
-
-**Live, without a second read path.** An open portal is told *that* something it
-may see has changed, never *what*. It then asks again through the ordinary read,
-which checks access again. A revoked person therefore learns nothing from a
-connection that was already open. The connection runs one way, from Nora to the
-page: what a person does is an ordinary request. Where it cannot be held open, the
-page asks at intervals instead, and shows the same.
+- **Each act is an [operation](../api/conventions.md#operations)**: sending it twice does
+  it once, and it ends in one of the closed outcomes.
+- **Live, without a second read path.** An open portal is sent
+  [change notices](../api/conventions.md#live-changes): *that* something it may see has
+  changed, never *what*. It then reads again, which checks access again.
 
 ## Nothing reloads
 

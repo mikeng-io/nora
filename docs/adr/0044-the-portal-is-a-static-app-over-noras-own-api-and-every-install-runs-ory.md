@@ -34,9 +34,9 @@ required for every installation.
 1. **The portal is a static app.** It is built to files and served from a small container behind
    the existing tunnel: Vite, React, TanStack Router and Query, installable as a PWA. The same
    files could be served by Cloudflare without a change to them.
-2. **It calls Nora directly, on its own origin**, at an API with its own listener that
-   establishes the person from the Kratos session on every request. The internal API is not
-   reachable from it.
+2. **It calls Nora directly, on its own origin**, as one caller of Nora's one API
+   ([0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)), through a door that
+   establishes the person from the Kratos session on every request and serves nothing else.
 3. **Pages are code; only cards and documents are composed by Nora**, through one closed
    catalogue and `@json-render/core` and `/react`. The app's controls start from shadcn source,
    owned and themed in this repository. `@json-render/shadcn` stays rejected, for 0020's reasons.

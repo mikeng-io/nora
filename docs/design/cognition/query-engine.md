@@ -13,7 +13,7 @@ links:
 
 Every read of the Cognitive Graph goes through one **query engine**: Nora's
 passes and read tools, code's own operational and evidence reads, and services
-outside the loops such as the portal, the service API and the evals. No other
+outside the loops such as [Nora's API](../api/README.md) and the evals. No other
 code reads a graph table. [Retrieval](retrieval.md) is the engine's read for
 prefetch and the graph read tools; the transcript tools read the message tables
 through the engine without retrieval.
@@ -40,8 +40,8 @@ chooses or widens its authority.
 |---|---|---|
 | **audience** | what one room may see | engagement passes and their read tools |
 | **unit** | every room of one unit, except what is sealed in a direct room | the reflection loop: the wake, the review and their read tools |
-| **subject** | what is held about one person, for that person, less what another person's direct room contributed | the portal and the service API |
-| **member** | for one signed-in person, each row that a room they may view could be shown by itself, and what comes from their own direct room; never what another person's direct room contributed, and never another person's facts, traits or guesses | the portal |
+| **subject** | what is held about one person, for that person, less what another person's direct room contributed | a signed-in person, through [Nora's API](../api/README.md) |
+| **member** | for one signed-in person, each row that a room they may view could be shown by itself, and what comes from their own direct room; never what another person's direct room contributed, and never another person's facts, traits or guesses | the same |
 | **mechanical** | across the rooms of one unit | verify, condition matching, admission, delivery arbitration, waking and the clock |
 | **operator** | what the operator may inspect | operator tooling and evals |
 

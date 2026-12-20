@@ -1,0 +1,95 @@
+---
+class: design
+subject: "the callers of Nora's API: how each proves who it is, the two doors, and the portal client, command line and MCP server derived from the contract document"
+owns:
+  - API caller: "the authenticated party behind a request: a signed-in person, one of Nora's own services, or the operator at the host"
+  - API doors: "the public door, which serves people only, and the private door, which serves Nora's own network"
+  - command line: "the `nora` command: a caller of Nora's API whose commands come from the contract document, with a few for when she is not running"
+  - MCP server: "an entry point that offers parts of Nora's API to an outside model as tools, on behalf of one person"
+area: web
+links:
+  - {to: docs/design/web/sign-in.md, rel: uses}
+  - {to: docs/design/identity/access.md, rel: uses}
+  - {to: docs/design/cognition/boundaries.md, rel: uses}
+---
+
+# Callers
+
+## Who is asking
+
+Nora establishes the caller once per request. Nothing in the request's body, path or
+headers may name another.
+
+| caller | proves itself by | acts as |
+|---|---|---|
+| **a person** | a live [session](../web/sign-in.md), from a browser or from the command line | themselves, with what [access](../identity/access.md) allows them now |
+| **a service** | the credential its deployment gave it | itself, within the sources and contracts it is registered for |
+| **the operator at the host** | the operator credential, on the private door | the installation |
+
+An unknown caller is told only that it is not signed in. A check that cannot be made is
+unavailable, never a refusal and never a pass.
+
+## Two doors, one API
+
+Both doors serve the same routes from the same code. They differ in who is let through.
+
+- **The public door** faces the internet. It accepts a person's session and nothing
+  else, and serves only the contracts [people may call](contracts.md). A service or
+  operator credential is refused there, so one that leaks is useless from outside.
+- **The private door** is on Nora's own network. Her services and the operator use it.
+- An operation that changes a running process is served on the private door only.
+
+The browser is bound more tightly than other clients, because it sends its session by
+itself: an operation is accepted from a browser only when it comes from the portal's own
+pages.
+
+## The portal
+
+The [portal](../web/README.md) is a caller like any other. Its client is generated from
+the contract document, and it puts its screens together itself.
+
+## The command line
+
+`nora` is built from the contract document it fetches from the Nora it talks to, so an
+addition to a contract is a command without a change to the command line.
+
+| command | is |
+|---|---|
+| `nora get {collection} [id]` | a read; `--watch` follows [live changes](conventions.md#live-changes) |
+| `nora do {contract}.{kind}` | an operation; it waits for the outcome and exits by it |
+| `nora login`, `nora logout` | a person's session for this device |
+| `nora init`, `up`, `down`, `pair`, `doctor` | for when Nora is not running: written by hand, at the host |
+
+- **Names are part of the contract.** Each collection and each operation kind has one
+  stable name in the contract document. Renaming one is a breaking change.
+- **Signing in** happens in the browser, by any [way in](../web/sign-in.md) the person
+  has. The command line then holds a session of its own, kept where only that user can
+  read it, listed under the person's devices and ended from there. It never sees a
+  password, code or passkey.
+- **Fresh proof** is asked for in the browser in the same way, for the same acts.
+- Output is for people by default and the contract's own shape on request, so a script
+  reads the same thing the portal does.
+- At the host it may use the operator credential instead of a person's session. It says
+  which of the two it is using.
+
+## MCP
+
+The MCP server offers reads, and the operations a person allowed it, as tools generated
+from the contract document. It adds no route and no rule.
+
+- It acts for the one person who connected it, never for the installation, and never
+  with more than that person may do.
+- **What it returns leaves Nora**, to a model someone else runs. So it is
+  [egress](../cognition/boundaries.md#egress): it receives no internal row, nothing
+  from a direct room, and no coordinate, whatever the person themselves could see.
+- It offers no operation until its person allows that kind, and none that needs fresh
+  proof.
+
+## Why this shape
+
+- **A person's client is not told apart.** A rule that held only in the portal would be
+  gone for anyone with a terminal, so every rule is Nora's.
+- **Generated, not written.** Three clients kept by hand would be three descriptions of
+  one API.
+- **Two doors rather than one**: the internet needs none of what moves between Nora's
+  own parts.

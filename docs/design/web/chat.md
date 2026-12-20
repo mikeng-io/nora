@@ -21,10 +21,12 @@ it, beside the person's chat accounts: the history shows every line of the room,
 marked with where it was said, and something begun on a phone's messenger
 continues in the portal.
 
-- The portal needs no bridge, because Nora owns both ends. The app API is the
-  intake: a message is durable before it is acknowledged, becomes the same
+- The portal needs no bridge, because Nora owns both ends. [Nora's
+  API](../api/contracts.md#telling-nora-something) is the intake: a message is durable before it is acknowledged, becomes the same
   [normalized message](../conversation/README.md#the-normalized-message) as any
   other, and takes the room's one turn slot.
+- A message sent by the same person from another client of Nora's API, such as the
+  [command line](../api/callers.md#the-command-line), is said on this same surface.
 - The sender is the signed-in person. There is no portal account to resolve or
   link.
 - A reply goes to the surface the message came from. A reply to the portal is

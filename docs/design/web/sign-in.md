@@ -53,7 +53,9 @@ holders; a settings page that could do it alone would go around that consent.
 
 - It is checked on every request, with the identity's state. Suspending someone,
   or ending a session from You, takes effect on the next request.
-- It belongs to the browser and is never readable by the page.
+- It belongs to the browser and is never readable by the page. Another client of Nora's
+  API, such as the [command line](../api/callers.md#the-command-line), holds a session of
+  its own, opened by signing in through the browser and ended in the same place.
 - A session says who a person is. It grants nothing: what they may see or do is
   asked of [access](../identity/access.md) each time.
 

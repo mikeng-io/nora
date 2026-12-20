@@ -10,7 +10,6 @@ owns:
   - statement source: "how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict"
   - scoped authority
   - management operation
-  - operation outcomes
   - roster synchronisation
   - live policy change
 area: identity
@@ -154,8 +153,8 @@ Authority is scoped by the resource tree; the reading boundary stays the unit
 
 ## One management boundary
 
-Platform adapters, in-room requests and the portal change identities, accounts,
-membership and grants through the same private operations. None of them writes a
+Platform adapters, in-room requests and every client of [Nora's API](../api/README.md)
+change identities, accounts, membership and grants through the same operations. None of them writes a
 store on its own.
 
 - Every operation carries a **typed actor** resolved once from the authenticated
@@ -169,20 +168,16 @@ store on its own.
 - Operations carry an idempotency identity and the revisions they observed. Authority
   is checked again when the effect applies, so a revoked operator cannot act on an
   earlier interpretation, and a revocation invalidates cached decisions.
-- The portal's actor is the person its [session](../web/sign-in.md) proves, resolved
+- A signed-in person's actor is who their [session](../web/sign-in.md) proves, resolved
   by Nora for that request. Authentication supplies neither consent nor installation
   authority, and each data path still checks its own unit audience.
 
 ### Outcomes
 
-Every mutation ends in one of four outcomes:
-
-| outcome | means |
-|---|---|
-| **complete** | the effect committed and was read back |
-| **denied** | the actor lacked authority, or the request was invalid |
-| **unavailable** | a store could not be reached; nothing committed |
-| **incomplete** | part committed; reconciliation is owed |
+Every management operation ends in one of the API's [operation
+outcomes](../api/conventions.md#operations). It is *complete* only when the effect
+committed and was read back, *incomplete* when part committed and reconciliation is
+owed, and *unavailable* when a store could not be reached and nothing committed.
 
 An explicit refusal and an inability to check are different, and neither
 authorises. An unreachable authority is unavailable, never an implicit grant.

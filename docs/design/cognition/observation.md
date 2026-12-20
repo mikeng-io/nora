@@ -24,7 +24,7 @@ a change. No model decides what is recorded.
 | platform events: messages and their edits, reactions, deletions; social items | the platform pushes | items |
 | digital activity: settled play, listening and voice session boundaries and discrete milestones ([digital activity](../presence/digital-activity.md)) | push or pull activity sources through operational intake and episode emission | items, folded into sessions and a live head |
 | platform state: polls and votes, pins, membership, room changes, shared artifacts | the platform pushes or a collector reads | items, folded into current heads |
-| what a person does in the [portal](../web/README.md): a message, a pick, a stop, a dispute | the app API, for the signed-in person | items; the picks of one offer folded into a current head |
+| what a person does in the [portal](../web/README.md) or another client: a message, a pick, a stop, a dispute | [Nora's API](../api/contracts.md#telling-nora-something), as the signed-in person | items; the picks of one offer folded into a current head |
 | sources that cannot push | a collector polls | items |
 | presence events: a stay or a trip began or ended | episode emission over the collector's fixes ([presence](../presence/README.md#episodes-what-the-graph-records)) | items |
 | outside sources a maintain intention watches | the watch poller polls while the intention holds | items citing the watch |

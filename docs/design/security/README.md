@@ -27,7 +27,7 @@ vulnerability reporting is in the repository's security policy.
 
 | part | boundary |
 |---|---|
-| **portal** | the internet reaches the app API and the sign-in steps it exposes; the app API establishes the person itself on every request and serves nothing else Nora can do ([web](../web/README.md)) |
+| **portal** | the internet reaches the public door of Nora's API and the sign-in steps it exposes; that door accepts only a person's session, established on every request, and serves only what people may call ([callers](../api/callers.md#two-doors-one-api)) |
 | **messaging ingress** | any member of a room Nora is in, and any DM sender, reaches her: roster or not. Admission decides whether a turn runs, and recording is wider than answering. Bridges prove themselves to her with a shared secret ([platform](../platform/README.md), [identity](../identity/README.md)) |
 | **agent runtime** | untrusted message and web text reaches a model that makes tool calls with side effects; what may leave is bounded by [boundaries](../cognition/boundaries.md) |
 | **computer sandbox** | Nora reaches a sandbox host with a token; the sandbox's own egress to private ranges is denied and credentials reach it only through a fill broker ([computer](../computer/README.md)) |
