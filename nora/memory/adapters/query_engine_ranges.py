@@ -174,6 +174,8 @@ async def room_item_ids(
     for name in ITEM_SOURCES:
         item = METADATA.tables[name].c
         at = sa.func.coalesce(item.occurred_at, item.asserted_at)
+        # A pass's started marker only points at its trigger, which is counted already.
+        marker = (item.output_kind != "started",) if name == "nora_pass_output" else ()
         queries.append(
             sa.select(item.graph_id)
             .where(
@@ -182,6 +184,7 @@ async def room_item_ids(
                 item.graph_id.is_not(None),
                 at > since,
                 at <= until,
+                *marker,
             )
             .limit(cap + 1)
         )
