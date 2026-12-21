@@ -1,15 +1,19 @@
-"""The audience presence is read through (a room's location setting, its
-roster, the circles), recorded as it changes: settings and circles in
-`config_revision`, the roster in `room_roster` (`RecordingRoster`).
-`audience_at` reads them as of τ; a part with no record is unavailable,
-never today's value."""
+"""The audience presence is read through (a room's location setting, its roster, the
+circles), recorded as it changes: settings and circles in `config_revision`, the roster
+in `room_roster`. `audience_at` reads them as of τ; a part with no record is
+unavailable, never today's value."""
 
 from __future__ import annotations
 
+import asyncio
+import functools
+import itertools
+import json
 import logging
+import socket
 import tempfile
 import tomllib
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,8 +25,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.agent.whereis import circles_from_persons
 from nora.config_identity import IdentityBackendConfig
 from nora.domain.ports import Roster, RosterSource
+from nora.domain.presence_circles import CircleSharers
+from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.room_roster import RosterState, SqlRoomRosterStore, roster_state
-from nora.infra.sql.schema import REVISION_BLOB
+from nora.infra.sql.schema import CONFIG_REVISION, REVISION_BLOB
 from nora.infra.sql.snapshot_at import InstructionLoad, in_force
 from nora.obs.metrics import Metrics
 from nora.persons import Persons, load_persons
@@ -31,7 +37,8 @@ from nora.policy import Policy, load_policy
 log = logging.getLogger("nora.app.audience")
 
 __all__ = [
-    "RecordedAudience", "RecordedRosterAt", "RecordingRoster", "audience_at", "record_rosters",
+    "RecordedAudience", "RecordedRosterAt", "RecordingCircles", "RecordingRoster", "audience_at",
+    "record_rosters",
 ]
 
 T = TypeVar("T")
@@ -69,6 +76,49 @@ class RecordingRoster:
             return Roster(available=False)
         self._recorded[conversation_id] = state
         return roster
+
+
+class RecordingCircles:
+    """A `CircleRecord` appending each change to `config_revision` file `circles`, `null` for
+    an unreadable read. A read begun before one already taken writes nothing, so it never
+    stands as newer; a failed write is counted (`kind="circles"`) and retried next read."""
+
+    def __init__(
+        self, store: SqlRevisionStore, *, metrics: Metrics,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._store = store
+        self._metrics = metrics
+        self._clock = clock
+        self._lock = asyncio.Lock()
+        self._places = itertools.count()
+        self._newest = -1
+        self._held: str | None = None  # the content last recorded; None: not known
+
+    def __call__(self) -> Callable[[CircleSharers | None], Awaitable[bool]]:
+        return functools.partial(self._record, next(self._places))
+
+    async def _record(self, place: int, circles: CircleSharers | None) -> bool:
+        content = json.dumps(
+            None if circles is None else {c: sorted(p) for c, p in circles.items()},
+            sort_keys=True, separators=(",", ":"))
+        async with self._lock:
+            if content != self._held and place < self._newest:
+                return False
+            self._newest = max(self._newest, place)
+            if content == self._held:
+                return True
+            self._held = None  # unknown until the write is known to have landed
+            try:
+                await self._store.record_config(
+                    file="circles", path="", content=content, loaded_at=self._clock(),
+                    hostname=socket.gethostname())
+            except Exception as error:  # noqa: BLE001 — SQL errors carry the ids written
+                log.error("circle_record_failed (%s)", type(error).__name__)
+                self._metrics.inc("nora_revision_record_failures_total", kind="circles")
+                return False
+            self._held = content
+        return True
 
 
 class RecordedRosterAt:
@@ -121,15 +171,16 @@ class RecordedAudience:
 async def audience_at(
     engine: AsyncEngine, *, platform: str, conversation_id: str, at: datetime,
 ) -> RecordedAudience:
-    """The room's location setting, roster and circles as they stood at `at`.
-    Circles are identity.toml's, so a managed backend's are unavailable, as is
-    a room only a whole-server entry admits (its channel directory)."""
+    """The room's location setting, roster and circles as they stood at `at`; the circles
+    are identity.toml's, or the `circles` record under the managed backend. A room only a
+    whole-server entry admits (its channel directory) is unavailable."""
     missing: list[str] = []
     async with engine.connect() as conn:
         forced = await in_force(conn, at)
         config_text = await _content(conn, forced.config.get("config.toml"))
         policy_text = await _content(conn, forced.config.get("policy.toml"))
         identity_text = await _content(conn, forced.config.get("identity.toml"))
+        recorded_circles = await _circles_at(conn, at)
         roster = await SqlRoomRosterStore.roster_at(
             conn, platform=platform, conversation_id=conversation_id, at=at)
     policy: Policy | None = _load(load_policy, "policy.toml", policy_text)
@@ -143,21 +194,24 @@ async def audience_at(
             missing.append("room")
         elif convo is not None:
             listed, location = True, convo.location
-    if persons is None:
-        missing.append("identity.toml")
     backend = _backend(config_text)
+    circles: tuple[frozenset[str], ...] | None = None
+    if backend == "managed":
+        circles = recorded_circles
+    elif persons is None:
+        missing.append("identity.toml")
+    else:
+        circles = tuple(c.person_ids for c in circles_from_persons(persons))
     if backend is None:
         missing.append("config.toml")
-    elif backend != "file":
-        missing.append("circles")  # managed circle observations are not recorded
+    elif backend == "managed" and circles is None:
+        missing.append("circles")
     if roster is None:
         missing.append("roster")
-    if missing or persons is None:
+    if missing or circles is None:
         return RecordedAudience(status="unavailable", missing=tuple(missing))
     return RecordedAudience(
-        status="ok", listed=listed, location=location, roster=roster,
-        circles=tuple(c.person_ids for c in circles_from_persons(persons)),
-    )
+        status="ok", listed=listed, location=location, roster=roster, circles=circles)
 
 
 async def _content(conn: AsyncConnection, load: InstructionLoad | None) -> str | None:
@@ -168,6 +222,23 @@ async def _content(conn: AsyncConnection, load: InstructionLoad | None) -> str |
         .where(REVISION_BLOB.c.sha256 == load.content_sha256)
     )).scalar_one_or_none()
     return None if content is None else str(content)
+
+
+async def _circles_at(
+    conn: AsyncConnection, at: datetime,
+) -> tuple[frozenset[str], ...] | None:
+    """The managed circles recorded by `at`; None with no record or an unreadable one."""
+    content = (await conn.execute(
+        sa.select(REVISION_BLOB.c.content)
+        .join(CONFIG_REVISION, CONFIG_REVISION.c.content_sha256 == REVISION_BLOB.c.sha256)
+        .where(CONFIG_REVISION.c.file == "circles", CONFIG_REVISION.c.loaded_at <= at)
+        .order_by(CONFIG_REVISION.c.loaded_at.desc(), CONFIG_REVISION.c.id.desc())
+        .limit(1)
+    )).scalar_one_or_none()
+    state = None if content is None else json.loads(content)
+    if state is None:
+        return None
+    return tuple(frozenset(people) for people in state.values() if people)
 
 
 def _backend(text: str | None) -> str | None:
