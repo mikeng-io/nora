@@ -68,6 +68,15 @@ class AuthenticationResult:
 
 
 @dataclass(frozen=True)
+class SessionProof:
+    """One proof the holder made in a session and when: `second_factor` when it was a
+    second factor or a passkey rather than a first way in."""
+
+    completed_at: datetime
+    second_factor: bool
+
+
+@dataclass(frozen=True)
 class PersonSession:
     """One session held by an identity, without device details, addresses or tokens."""
 
@@ -77,6 +86,7 @@ class PersonSession:
     expires_at: datetime
     methods: tuple[str, ...]
     active: bool = True
+    proofs: tuple[SessionProof, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.session_id.strip():

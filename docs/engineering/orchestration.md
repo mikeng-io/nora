@@ -29,6 +29,27 @@ work on the working branch. A fix loop adds a reviewer only on an architectural,
 full or security trigger; otherwise the fix's test checks each round. Keep one writer per checkout. See
 [handoffs](../../.agents/skills/nora-dispatch/SKILL.md).
 
+## What a change carries
+
+Governance scales with what a change touches; there are no routes to choose.
+
+- A small fix (a few lines, a flake, a conflict) is done inline by the
+  orchestrator. Its PR body is the record.
+- Real code (over 50 changed lines outside tests and docs, or any migration)
+  belongs to an effort with one Linear issue whose description is the brief
+  ([Linear execution](conventions.md#linear-execution)). The PR cites `NOR-n`.
+- A change to auth, access, disclosure or egress takes a security round.
+- Workflow rules (`AGENTS.md`, the lanes, this page, `review.md`,
+  `conventions.md` and their skills) land in their own PR, never inside product
+  code. Other engineering documents change with the code they describe.
+- A ready PR names its reviewer and leads `### Review` with the breaker's tally.
+
+The PR content check enforces these from the diff. The reviewer reads the
+issue's brief, never the builder's account, and a finding outside the brief
+becomes a follow-up issue, not a repair. At each handoff, and when Mike asks,
+the orchestrator runs `uv run python -m scripts.governance_inventory` and, in
+Linear, closes or explains issues In Progress whose PRs have all merged.
+
 ## Run the real thing first
 
 Run the actual entry point on real data in an authorized, isolated copy.

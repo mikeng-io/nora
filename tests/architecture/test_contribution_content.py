@@ -14,6 +14,7 @@ from scripts import check_contribution_content as content
 BODY = (
     "## What\nFix a documentation typo.\n\n## Gate on the merged tree\n"
     "make gate: exit 0; 50 passed.\n\n"
+    "### Review\n\nRounds 1 on this effort (#104).\nBreaker: holds.\n\n"
     "## Produced by\n| role | Environment | Agent | Model |\n|---|---|---|---|\n"
     "| builder | T3 Code | Claude Code | claude-opus-5-5 (effort high) |\n"
     "| reviewer | T3 Code | Codex | gpt-6.2-sol (effort high) |\n"
@@ -700,7 +701,7 @@ def test_a_pr_with_no_builder_is_refused():
 
 def test_an_unknown_role_is_refused():
     problems = _problems([ROWS[0], "| author | a | b | c |"])
-    assert any("role of builder or reviewer" in e for e in problems)
+    assert any("role of builder, reviewer or security" in e for e in problems)
 
 
 def test_the_retired_authored_by_heading_is_refused():

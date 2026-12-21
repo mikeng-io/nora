@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
+import struct
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -22,7 +27,7 @@ from nora.domain.managed import (
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
-from nora.people import KratosSessionAuthority
+from nora.people import KratosSessionAuthority, KratosSessionOpener
 from nora.testing.managed import FakeBindingStore
 from tests.integration.managed_ory import _docker, kratos_service
 
@@ -47,7 +52,10 @@ def _write_test_kratos_config(cfg_dir: Path) -> None:
                     "username": {
                         "type": "string",
                         "ory.sh/kratos": {
-                            "credentials": {"password": {"identifier": True}},
+                            "credentials": {
+                                "password": {"identifier": True},
+                                "totp": {"account_name": True},
+                            },
                         },
                     },
                 },
@@ -77,6 +85,8 @@ def _write_test_kratos_config(cfg_dir: Path) -> None:
         "    - http://127.0.0.1:4455/return\n"
         "  methods:\n"
         "    password:\n"
+        "      enabled: true\n"
+        "    totp:\n"
         "      enabled: true\n"
         "  flows:\n"
         "    registration:\n"
@@ -126,6 +136,72 @@ async def _mint_session(
         assert login_resp.status == 200, await login_resp.text()
         body = await login_resp.json()
         return str(body["session_token"]), str(body["session"]["id"])
+
+
+def _totp_code(secret: str, at: float) -> str:
+    """RFC 6238: the six-digit SHA-1 code for the 30-second step holding `at`."""
+    key = base64.b32decode(secret + "=" * (-len(secret) % 8))
+    digest = hmac.new(key, struct.pack(">Q", int(at // 30)), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    return f"{(struct.unpack('>I', digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
+async def _enroll_totp(http: aiohttp.ClientSession, *, public_url: str, token: str) -> str:
+    """Set up a second factor through Kratos's own settings flow; returns its secret."""
+    headers = {"X-Session-Token": token}
+    async with http.get(f"{public_url}/self-service/settings/api", headers=headers) as resp:
+        assert resp.status == 200, await resp.text()
+        flow = await resp.json()
+    secret = next(
+        node["attributes"]["text"]["text"] for node in flow["ui"]["nodes"]
+        if node["attributes"].get("id") == "totp_secret_key"
+    )
+    async with http.post(
+        f"{public_url}/self-service/settings", params={"flow": flow["id"]}, headers=headers,
+        json={"method": "totp", "totp_code": _totp_code(secret, time.time())},
+    ) as resp:
+        assert resp.status == 200, await resp.text()
+    return str(secret)
+
+
+async def _reauthenticate(
+    http: aiohttp.ClientSession, *, public_url: str, token: str, body: dict[str, Any],
+    aal2: bool = False,
+) -> None:
+    """Prove again inside the same session: a Kratos login flow with `refresh=true`."""
+    headers = {"X-Session-Token": token}
+    params = {"refresh": "true", **({"aal": "aal2"} if aal2 else {})}
+    async with http.get(
+        f"{public_url}/self-service/login/api", params=params, headers=headers,
+    ) as resp:
+        assert resp.status == 200, await resp.text()
+        flow_id = (await resp.json())["id"]
+    async with http.post(
+        f"{public_url}/self-service/login", params={"flow": flow_id}, headers=headers, json=body,
+    ) as resp:
+        assert resp.status == 200, await resp.text()
+
+
+async def _code_person(
+    http: aiohttp.ClientSession, *, admin_url: str, external_id: str,
+) -> str:
+    """A person as Nora creates one on the deploy config: no credentials at all."""
+    admin = KratosClient(http, admin_url)
+    outcome, identity = await admin.create_identity(
+        external_id=external_id, traits={"display_name": external_id})
+    assert outcome.status is OutcomeStatus.COMPLETE and identity is not None
+    return identity.kratos_identity_id
+
+
+async def _sign_in_by_code(
+    http: aiohttp.ClientSession, *, public_url: str, admin_url: str, external_id: str,
+) -> tuple[str, str]:
+    """Open a session the way a redeemed sign-in code does; returns its token and id."""
+    opener = KratosSessionOpener(
+        public=KratosPublicClient(http, public_url), admin=KratosClient(http, admin_url))
+    outcome, opened = await opener.open_session(external_id=external_id)
+    assert outcome.status is OutcomeStatus.COMPLETE and opened is not None
+    return opened.token, opened.session.session_id
 
 
 async def _register_binding(
@@ -296,7 +372,8 @@ async def test_a_person_ends_another_of_their_sessions_and_then_the_one_they_use
             )
             door = build_public_door(
                 routes=public_routes(bindings=bindings, sessions=authority),
-                operations=public_operations(bindings=bindings, sessions=authority),
+                operations=public_operations(
+                    bindings=bindings, sessions=authority, fresh_proof_seconds=300),
                 metrics=Metrics(),
                 bindings=bindings,
                 sessions=authority,

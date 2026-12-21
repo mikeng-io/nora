@@ -40,6 +40,10 @@ from nora.people.app.authentication import (
 )
 from nora.people.app.authentication import identify_person as identify_person
 from nora.people.app.authentication import identify_person_token as identify_person_token
+from nora.people.app.fresh_proof import FreshProof as FreshProof
+from nora.people.app.fresh_proof import (
+    FreshProofUnavailableError as FreshProofUnavailableError,
+)
 from nora.people.app.holder_link import (
     HolderLinkService as HolderLinkService,
 )
