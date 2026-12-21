@@ -22,6 +22,7 @@ from nora.memory.domain.skill_admission import (
     skill_content,
     skill_evidence_refusal,
     skill_inventory_refusal,
+    stored_skill,
 )
 
 AT = datetime(2026, 11, 1, tzinfo=UTC)
@@ -29,6 +30,10 @@ FEED = "https://data.weather.example/api/rain.json"
 SKILL = SkillContent("rain-report", "Someone asks about rain.",
                      f"Fetch {FEED} with web_fetch and read today's figure.", ("web_fetch",))
 RULES = SkillRules(frozenset({"web_fetch", "web_search"}), frozenset({"journey-planning"}))
+
+
+def _stored(skill: SkillContent) -> dict[str, object]:
+    return stored_skill(skill.name, skill.when_to_load, skill.body, list(skill.tools))
 
 
 def deed(key: str, **changes) -> RowFacts:
@@ -191,11 +196,11 @@ def test_newer_evidence_may_relearn_after_a_retirement():
     {"tools": ["web_fetch", "web_fetch"]}, {"tools": ["Web Fetch"]}, {"extra": "field"},
 ])
 def test_a_malformed_skill_is_no_skill(change):
-    assert skill_content({**SKILL.stored(), **change}) is None
+    assert skill_content({**_stored(SKILL), **change}) is None
 
 
 def test_a_well_formed_skill_round_trips():
-    assert skill_content(SKILL.stored()) == SKILL
+    assert skill_content(_stored(SKILL)) == SKILL
 
 
 @pytest.mark.parametrize("reason", [

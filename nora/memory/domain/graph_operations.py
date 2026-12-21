@@ -24,7 +24,7 @@ from nora.memory.domain.operation_fields import (
     _string,
     about_links,
 )
-from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART
+from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, stored_skill
 
 GraphOperationName = Literal["create_entity", "create_claim", "add_edge", "revise", "retire"]
 WAKE_OPERATIONS: frozenset[GraphOperationName] = frozenset(get_args(GraphOperationName))
@@ -212,5 +212,4 @@ def _skill_content(raw: object, body: str) -> dict[str, object]:
     """The skill's stored content; its form is judged by admission, which refuses it typed."""
     if not isinstance(raw, Mapping) or set(raw) != set(SkillInput.__annotations__):
         raise InvalidFieldError("skill")
-    return {"name": raw["name"], "when_to_load": raw["when_to_load"], "body": body,
-            "tools": raw["tools"]}
+    return stored_skill(raw["name"], raw["when_to_load"], body, raw["tools"])

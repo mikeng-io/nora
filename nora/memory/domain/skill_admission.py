@@ -44,15 +44,16 @@ class SkillContent:
     body: str
     tools: tuple[str, ...]
 
-    def stored(self) -> dict[str, object]:
-        return {"name": self.name, "when_to_load": self.when_to_load, "body": self.body,
-                "tools": list(self.tools)}
-
     def checked_text(self) -> str:
         """What the independent check reads: everything the skill would say."""
         head = ("name: " + self.name, "when to load: " + self.when_to_load,
                 "tools: " + ", ".join(self.tools))
         return "\n".join((*head, "", self.body))
+
+
+def stored_skill(name: object, when_to_load: object, body: str, tools: object) -> dict[str, object]:
+    """The one shape a skill is stored in; `skill_content` reads it back typed or refuses it."""
+    return {"name": name, "when_to_load": when_to_load, "body": body, "tools": tools}
 
 
 def skill_content(value: object) -> SkillContent | None:
