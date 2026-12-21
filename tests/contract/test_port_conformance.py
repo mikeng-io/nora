@@ -165,9 +165,8 @@ def test_the_reminder_stores_conform_to_the_port():
 
 
 def test_the_reverse_geocoder_backends_conform_to_the_port():
-    """Core's `ReverseGeocoder` backend satisfies the port at the name level (the
-    shape is mypy's, the behaviour is `tests/contract/test_geocoder_contract.py`).
-    A plugin's geocoder is held to the same in its own tests."""
+    """Core's `ReverseGeocoder` backend satisfies the port by name (shape is mypy's, behaviour the
+    geocoder contract suite's). A plugin's geocoder is held to the same in its own tests."""
     from nora.domain.ports import ReverseGeocoder
     from nora.infra.geocode import GoogleGeocoder
 

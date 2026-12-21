@@ -1,7 +1,6 @@
 """Each of the plugin's configured origins is the one its client calls, and is required: with
 the origin unbound the call is refused at the isolation boundary instead of leaving it. Core's
-fixed-origin worlds (tests/integration/subject/test_fixed_origin_worlds.py), over the plugin's
-`[plugins.hk]` settings."""
+fixed-origin worlds, over the plugin's `[plugins.hk]` settings."""
 
 from __future__ import annotations
 

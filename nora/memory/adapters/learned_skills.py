@@ -1,10 +1,8 @@
-"""Answer the skill catalogue from the graph: a unit's live learned skills, where their evidence
-may show.
+"""Answer the skill catalogue from the graph: a unit's live learned skills, where evidence may show.
 
 A skill is listed in a room only when the room's audience may read the skill row and every row it
-was induced from, through any revision: the same audience read every graph row takes, so a skill
-grounded in a direct room stays there. A read that cannot settle that raises, and the catalogue
-lists no learned skill rather than one it could not check.
+was induced from, through any revision, so a skill grounded in a direct room stays there. A read
+that cannot settle that raises, and the catalogue lists no learned skill rather than one unchecked.
 """
 
 from __future__ import annotations

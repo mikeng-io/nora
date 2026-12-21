@@ -1,11 +1,8 @@
 """Plugins: operator-installed packages that add tools, port adapters, configuration, authored
-skills and evaluation cases to a region-neutral core (docs/design/agent/plugins.md).
-
-A plugin is a distribution that publishes one `Plugin` under the `nora.plugins` entry-point group,
-named as the operator enables it in `[plugins] enabled`. Only enabled plugins are loaded; a plugin
-that is not enabled is never imported and contributes nothing. Everything here fails closed: an
-enabled plugin that is not installed, a section that does not validate, or a name shared with core
-or another plugin is a `PluginError`, which stops the process."""
+skills and evaluation cases to a region-neutral core (docs/design/agent/plugins.md). Each publishes
+one `Plugin` under the `nora.plugins` entry-point group, named as `[plugins] enabled` names it, and
+one not enabled is never imported. All fail closed: an enabled plugin not installed, an invalid
+section, or a name shared with core or another plugin is a `PluginError` that stops the process."""
 
 from __future__ import annotations
 

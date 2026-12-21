@@ -126,11 +126,9 @@ def skill_variants_for(*, image_gen_provider: str = "") -> dict[str, str]:
 
 
 class SkillStore:
-    """Load only from the operator's directories, each SKILL.md under its matching name, plus an
-    optional `<skill>/providers/<variant>.md` appendix selected by deployment config. A directory
-    holding a SKILL.md is one skill; any other is a parent of skill directories. Messages cannot
-    select sources. A name two directories share stops the process, strict or not: nothing is
-    shadowed by load order. With `known_tools`, a skill declaring a tool outside it is malformed."""
+    """Operator directories only: one holding a SKILL.md is a skill, any other a parent of skills.
+    `<skill>/providers/<variant>.md` is appended by config. A name two directories share stops the
+    process, so nothing is shadowed by load order. A tool outside `known_tools` is malformed."""
 
     def __init__(
         self,

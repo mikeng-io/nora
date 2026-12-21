@@ -31,9 +31,8 @@ def test_catalog_lists_every_built_tool_with_a_description():
 
 
 def test_per_pass_tools_are_excluded():
-    """`skills` is registered in NATIVE_TOOLS so R-7's default-deny admits it;
-    each pass builds it from its own catalogue. The catalog must not claim a
-    tool the registry does not build."""
+    """`skills` is registered in NATIVE_TOOLS so the guard's default-deny admits it; each pass
+    builds its own. The catalog must not claim a tool the registry does not build."""
     payload = build_tools_payload()
     assert "skills" not in {entry["name"] for entry in payload}
 
