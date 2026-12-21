@@ -485,4 +485,3 @@ def _condition(raw: object, field: str, *, rooms: tuple[str, ...] = ()) -> Condi
     else:
         raise InvalidFieldError(f"{field}.form")
     return Condition(str(form), value)
-

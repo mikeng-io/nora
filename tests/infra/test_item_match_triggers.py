@@ -24,6 +24,7 @@ from nora.infra.sql.schema import (
     PRESENCE_STAYS,
     ROLLUP_BUILD,
     SOCIAL_ITEM,
+    SOCIAL_ITEM_STATE,
     SOCIAL_POLL,
 )
 from nora.memory.adapters.act_store import SqlActStore
@@ -303,6 +304,17 @@ async def test_an_item_whose_limits_cannot_be_told_never_fires(world):
     assert await world.due() == ["item:public"]
 
 
+async def test_a_post_its_source_withdrew_before_the_tick_never_fires(world):
+    await _repeating(world.engine, _trigger("social", "post"))
+    await world.post("item:withdrawn", _AT + timedelta(minutes=1))
+    await world.post("item:visible", _AT + timedelta(minutes=2))
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.insert(SOCIAL_ITEM_STATE).values(
+            network="x", item_id="item:withdrawn", source_state="gone"))
+    await world.matcher().run_once()
+    assert await world.due() == ["item:visible"]
+
+
 async def test_without_a_room_check_an_item_match_never_fires(world):
     await _repeating(world.engine, _trigger("social", "post"))
     await world.post("item:public", _AT + timedelta(minutes=1))
@@ -348,3 +360,13 @@ async def test_a_record_less_watch_fires_on_each_change_of_its_own_watched_entit
     await world.matcher().run_once()
     await world.matcher().run_once()
     assert await world.due() == ["item:result-1", "item:result-2"]
+
+
+async def test_a_result_of_a_retired_watch_target_never_fires(world):
+    await _repeating(world.engine, _trigger("watch", "changed", about=_ENTITY))
+    await _watch(world)
+    await _result(world, 1)
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(ENTITY).where(ENTITY.c.id == _ENTITY).values(state="retired"))
+    await world.matcher().run_once()
+    assert await world.due() == []

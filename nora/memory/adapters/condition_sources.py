@@ -31,6 +31,7 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM,
     SOCIAL_POLL,
 )
+from nora.infra.sql.social_item_writes import social_item_hidden
 from nora.memory.domain.act_executors import executor_health_platform
 from nora.memory.domain.conditions import (
     ActEvent,
@@ -165,8 +166,8 @@ class ConditionSources:
             EDGE, sa.and_(e.dst_id == target.id, e.unit == target.unit),
         ).where(
             e.unit == unit, e.type == "watches", e.state == "live", e.src_id == intention["id"],
-            e.dst_id == condition.about, target.source_ref_kind.is_not(None),
-            graph_visible(EDGE), graph_visible(ENTITY),
+            e.dst_id == condition.about, target.state == "admitted",
+            target.source_ref_kind.is_not(None), graph_visible(EDGE), graph_visible(ENTITY),
         ).distinct())
         return {(f"watch.{kind}", condition.about) for kind in kinds}
 
@@ -189,6 +190,8 @@ class ItemFamily:
     select: Callable[[str, ItemMatch, str], sa.Select[Any]]
     #: Whose identities the family's retention is kept by: the subject, or any for a watch.
     by_subject: bool = True
+    #: Items the source has withdrawn by the clock (None: now), which never match.
+    withdrawn: Callable[[datetime | None], sa.ColumnElement[bool]] | None = None
 
 
 def _planes(table: sa.Table) -> tuple[sa.ColumnElement[Any], ...]:
@@ -232,21 +235,27 @@ def _social(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
 
 
 def _watch(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
-    """The results of this intention's own watches on the watched entity: each one a change."""
-    c, e = WATCH_RESULT.c, EDGE.c
+    """The results of this intention's own live watches on the admitted watched entity: each one
+    a change."""
+    c, e, target = WATCH_RESULT.c, EDGE.c, ENTITY.c
     return sa.select(
         *_planes(WATCH_RESULT), c.id, sa.literal("changed").label("event_kind"),
         sa.cast(sa.null(), JSONB).label("fields"), sa.true().label("proved"),
-    ).join(EDGE, sa.and_(e.id == c.watch_edge, e.unit == c.unit)).where(
+    ).join(EDGE, sa.and_(e.id == c.watch_edge, e.unit == c.unit)).join(
+        ENTITY, sa.and_(target.id == e.dst_id, target.unit == e.unit),
+    ).where(
         c.unit == unit, e.type == "watches", e.state == "live", e.src_id == intention,
-        e.dst_id == condition.about, graph_visible(WATCH_RESULT), graph_visible(EDGE),
+        e.dst_id == condition.about, target.state == "admitted",
+        graph_visible(WATCH_RESULT), graph_visible(EDGE), graph_visible(ENTITY),
     )
 
 
 #: One reader per family of `MATCH_FAMILIES`: a new family is one entry here and one there.
 ITEM_FAMILIES: Mapping[str, ItemFamily] = {
     "presence": ItemFamily(PRESENCE_EVENT, _presence),
-    "social": ItemFamily(SOCIAL_ITEM, _social),
+    "social": ItemFamily(SOCIAL_ITEM, _social, withdrawn=lambda now: social_item_hidden(
+        SOCIAL_ITEM.c.network, SOCIAL_ITEM.c.item_id, at=now,
+    )),
     "watch": ItemFamily(WATCH_RESULT, _watch, by_subject=False),
 }
 
@@ -269,6 +278,8 @@ def item_candidates(
             stimulus.kind == "intention_due", stimulus.occurrence == c.graph_id,
         ),
     )
+    if family.withdrawn is not None:
+        stmt = stmt.where(~family.withdrawn(now))
     if now is not None:
         happened = sa.func.coalesce(c.occurred_at, c.asserted_at)
         stmt = stmt.where(c.asserted_at <= now, happened <= now)
