@@ -9,6 +9,7 @@ from typing_extensions import TypedDict
 from nora.domain.lineage import split_room
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import (
+    AnswerDeed,
     CloseIntention,
     Condition,
     CreateIntention,
@@ -197,6 +198,14 @@ class CloseOperation(TypedDict, closed=True):
     closing_evidence: str
 
 
+class AnswerDeedOperation(TypedDict, closed=True):
+    op: Literal["answer_deed"]
+    deed: str
+    revision: NotRequired[int]
+    written: NotRequired[list[str]]
+    dismissal_reason: NotRequired[str]
+
+
 class WakeOpenAchieve(_Achieve, _Open, _About, closed=True):
     pass
 
@@ -218,9 +227,9 @@ IntentionOperation = (
 )
 WakeIntentionOperation = (
     WakeOpenAchieve | WakeOpenMaintain | WakeReviseAchieve | WakeReviseMaintain
-    | DropOperation | CloseOperation
+    | DropOperation | CloseOperation | AnswerDeedOperation
 )
-IntentionProposal = CreateIntention | Revise | Retire | CloseIntention
+IntentionProposal = CreateIntention | Revise | Retire | CloseIntention | AnswerDeed
 
 _KEYS = {
     "open": frozenset(OpenAchieve.__annotations__),
@@ -267,9 +276,59 @@ def parse_intention_operation(
         return Refusal("invalid_field", str(exc))
 
 
+_ANSWER_KEYS = frozenset(AnswerDeedOperation.__annotations__)
+
+
+def parse_answer_deed(
+    raw: object, context: PassContext, *, default_revision: int | None = None,
+) -> AnswerDeed | Refusal:
+    """Parse a wake pass's answer to a claimed deed."""
+    if context.occasion != "wake":
+        return Refusal("occasion_basis", "op")
+    if not isinstance(raw, Mapping):
+        return Refusal("invalid_field", "op")
+    unexpected = next((key for key in raw if key not in _ANSWER_KEYS), None)
+    if unexpected is not None:
+        return Refusal("invalid_field", str(unexpected))
+    try:
+        deed_id = _string(raw, "deed")
+        written = _ids(raw, "written")
+    except InvalidFieldError as exc:
+        return Refusal("invalid_field", str(exc))
+    raw_rev = raw.get("revision")
+    if raw_rev is None:
+        revision = default_revision
+    elif type(raw_rev) is int and raw_rev >= 1:
+        revision = raw_rev
+    else:
+        return Refusal("invalid_field", "revision")
+    if revision is None or revision < 1 or (
+        default_revision is not None and revision > default_revision
+    ):
+        # Never a revision newer than the one this pass was shown.
+        return Refusal("invalid_field", "revision")
+    raw_reason = raw.get("dismissal_reason")
+    reason: str | None = None
+    if raw_reason is not None:
+        if not isinstance(raw_reason, str) or not raw_reason.strip():
+            return Refusal("invalid_field", "dismissal_reason")
+        reason = raw_reason.strip()
+    if bool(written) == (reason is not None):
+        return Refusal("invalid_field", "dismissal_reason" if written else "written")
+    return AnswerDeed(
+        id=f"answer:{deed_id}:{revision}",
+        basis="committed",
+        scope=Scope(context.unit),
+        deed_id=deed_id,
+        revision=revision,
+        written=written,
+        dismissal_reason=reason,
+    )
+
+
 def limit_to_delivery(proposal: IntentionProposal, intention: str) -> Refusal | None:
     """Restrict a proactive pass to changing the intention it delivered."""
-    if isinstance(proposal, CreateIntention):
+    if isinstance(proposal, (CreateIntention, AnswerDeed)):
         return Refusal("not_this_delivery", "op")
     base = proposal.id if isinstance(proposal, CloseIntention) else proposal.base
     return None if base == intention else Refusal("not_this_delivery", "base")
