@@ -66,6 +66,7 @@ def route(cfg) -> RouteWiring:
             route_client = RouteClient(
                 api_key=route_key, routes_url=cfg.route.routes_url,
                 places_url=cfg.route.places_url,
+                region_code=cfg.route.region_code, language_code=cfg.route.language_code,
             )
         else:
             log.warning(

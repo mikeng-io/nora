@@ -406,6 +406,8 @@ autoplay_prewarm_seconds = 0.0
 [route]
 enabled = false
 api_key_env = "GOOGLE_MAPS_API_KEY"
+# region_code = ""                # CLDR region that biases place search, e.g. "HK"; empty sends none
+# language_code = ""              # language of place names and route text, e.g. "zh-HK"
 
 [search]
 enabled = false
@@ -526,6 +528,12 @@ enabled = false
 # [plugins]
 # enabled = ["hk"]
 #
+# [plugins.hk.transit]
+# kmb_base_url = "https://data.etabus.gov.hk"
+# mtr_schedule_url = "https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule"
+# mtr_routes_url = "https://opendata.mtr.com.hk/data/mtr_bus_routes.csv"
+# mtr_stops_url = "https://opendata.mtr.com.hk/data/mtr_bus_stops.csv"
+#
 # [plugins.hk.weather]
 # enabled = true
 # provider = "hko"           # only "hko" exists
@@ -535,6 +543,12 @@ enabled = false
 #
 # [plugins.hk.parking]
 # index_url = "https://static.data.gov.hk/td/parking-vacancy/dataspec/car_park_list.csv"
+#
+# [plugins.hk.geocoder]      # used with [presence] geocode_provider = "hkgov"
+# url = ""                   # the reverseGeocode URL the portal issued this account
+# token_env = "HKGOV_MAPS_TOKEN"
+# lang_zh = "zh"
+# lang_en = "en"
 #
 # [plugins.hk.street_parking]
 # spaces_url = "https://resource.data.one.gov.hk/td/psiparkingspaces/spaceinfo/parkingspaces.csv"
@@ -644,11 +658,8 @@ retention_days = 720
 metrics_port = 9101
 refresh_url = ""
 refresh_timeout_seconds = 8
-# geocode_provider = "hkgov"
-# hkgov_geocode_url = "https://api.hkmapservice.gov.hk/.../GeocodeServer/reverseGeocode"
-# hkgov_token_env = "HKGOV_MAPS_TOKEN"
-# hkgov_lang_zh = "zh"
-# hkgov_lang_en = "en"
+# "google", or a geocoder an enabled plugin supplies ("hkgov" with the hk plugin)
+# geocode_provider = "google"
 
 [analytics]
 enabled = false

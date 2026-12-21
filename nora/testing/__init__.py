@@ -13,7 +13,6 @@ from nora.testing.eval_backends import (
     CannedPresenceReader,
     CannedRouteSource,
     CannedSearchProvider,
-    CannedTransitSource,
 )
 from nora.testing.fakes import (
     FakeAdapter,
@@ -81,7 +80,6 @@ __all__ = [
     "CannedPresenceReader",
     "CannedRouteSource",
     "CannedSearchProvider",
-    "CannedTransitSource",
     "DuplicateDecisionError",
     "FakeAdapter",
     "FakeAgentRunner",

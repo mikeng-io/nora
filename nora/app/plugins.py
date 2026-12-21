@@ -41,12 +41,6 @@ def plugin_geocoder(
     return False, None
 
 
-def plugin_credential_envs(cfg: Config) -> tuple[str, ...]:
-    """Every credential variable an enabled plugin reads, for log scrubbing."""
-    return tuple(env for active in cfg.active_plugins
-                 for env in active.plugin.credential_envs(active.settings))
-
-
 def installed_eval_dirs() -> tuple[Path, ...]:
     """The case directories of every installed plugin: its cases run only where it is installed."""
     dirs = []

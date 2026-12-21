@@ -249,22 +249,12 @@ def reverse_geocoder(
 ) -> ReverseGeocoder | None:
     """Return None without credentials or an endpoint. Place reads can use geocoding independently
     of presence."""
-    if cfg.presence.geocode_provider == "hkgov":
-        hkgov_token = environ.get(cfg.presence.hkgov_token_env, "")
-        if hkgov_token and cfg.presence.hkgov_geocode_url:
-            from nora.infra.geocode_hkgov import HKGovGeocoder
+    if cfg.presence.geocode_provider != "google":
+        from nora.app.plugins import plugin_geocoder
 
-            return HKGovGeocoder(
-                service_url=cfg.presence.hkgov_geocode_url,
-                token=hkgov_token,
-                lang_zh=cfg.presence.hkgov_lang_zh,
-                lang_en=cfg.presence.hkgov_lang_en,
-                cache_store=cache_store,
-                area_screen=functools.partial(
-                    screened_area, content_checks=cfg.content_checks.enabled
-                ),
-            )
-        return None
+        screen = functools.partial(screened_area, content_checks=cfg.content_checks.enabled)
+        geocoder: ReverseGeocoder | None = plugin_geocoder(cfg, environ, cache_store, screen)[1]
+        return geocoder
     maps_key = environ.get(cfg.presence.geocode_api_key_env, "")
     if maps_key:
         from nora.infra.geocode import GoogleGeocoder

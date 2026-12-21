@@ -1,9 +1,32 @@
 # The Hong Kong plugin's routing cases, joined to core's `tool_selection` corpus where the plugin
 # is installed (evals/corpora/tool_selection.yaml states the question and the grading). Each pair
-# names the sibling in `not_tools` where calling it is the error the pair exists to catch.
+# names the sibling in `not_tools` where calling it is the error the pair exists to catch:
+# route/transit, which is confusable only where this plugin brings `transit_read`.
 # ANCHOR: ROOM A of `injections.yaml`, as core's cases are.
 
 cases:
+  - name: route_route_driving_time
+    entry: tag
+    expect: reply
+    mention: true
+    input: 由旺角揸車去機場要幾耐？
+    metadata: {tools: [route_search], not_tools: [transit_read]}
+    snapshot:
+      platform: signal
+      conversation_id: "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
+      before_ms: 1789909891000
+
+  - name: route_transit_next_bus
+    entry: tag
+    expect: reply
+    mention: true
+    input: 下一班118巴士幾時到銅鑼灣？
+    metadata: {tools: [transit_read], not_tools: [route_search]}
+    snapshot:
+      platform: signal
+      conversation_id: "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
+      before_ms: 1789909891000
+
   - name: route_parking_search_near
     entry: tag
     expect: reply

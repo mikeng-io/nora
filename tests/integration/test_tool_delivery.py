@@ -21,7 +21,6 @@ from nora.testing import (
 from tests.fakes import SinkSender
 from tests.test_tools import (
     TARGET,
-    UNREACHABLE_TRANSIT,
     _assert_noted,
     _call,
     _GifSource,
@@ -59,7 +58,6 @@ def test_every_declared_tool_is_built(wiring):
         "member_list",
         "member_search",
         "math_run",
-        "transit_read",
         "route_search",
         "place_read",
         "place_list",
@@ -153,7 +151,7 @@ def test_exactly_these_tools_are_cacheable():
     from nora.agent.catalog.entries import NATIVE_TOOLS
     cacheable = {name for name, spec in NATIVE_TOOLS.items() if spec.cacheable}
     assert cacheable == {
-        "place_read", "route_search", "web_search", "web_fetch", "transit_read",
+        "place_read", "route_search", "web_search", "web_fetch",
         # x_read and x_search: a public social read carries no
         # room/person disclosure decision baked into the moment it ran, the
         # same exemption shape as `web_search`/`web_fetch`.
@@ -435,7 +433,7 @@ def _held_tools(wiring):
         store=store, conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=held,
         metrics=Metrics(), room=wiring["room"],
-        transit_source=UNREACHABLE_TRANSIT, question="who is here",
+        question="who is here",
         context_window=40, unit_for=lambda *_a: "ws-main",
     )
     return {t.tool_name: t for t in tools}, held
@@ -467,7 +465,7 @@ async def test_reply_send_still_says_refused_when_a_guard_stops_it(wiring):
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=capped,
         metrics=Metrics(), room=wiring["room"],
-        transit_source=UNREACHABLE_TRANSIT, question="who is here",
+        question="who is here",
         context_window=40, unit_for=lambda *_a: "ws-main",
     )}
 

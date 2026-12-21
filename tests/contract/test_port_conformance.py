@@ -165,18 +165,13 @@ def test_the_reminder_stores_conform_to_the_port():
 
 
 def test_the_reverse_geocoder_backends_conform_to_the_port():
-    """Both `ReverseGeocoder` backends satisfy the port at the name level (the
-    shape is mypy's, the behaviour is `tests/contract/test_geocoder_contract.py`
-    over both). The floor every other port gets — Google and HK-gov each."""
+    """Core's `ReverseGeocoder` backend satisfies the port at the name level (the
+    shape is mypy's, the behaviour is `tests/contract/test_geocoder_contract.py`).
+    A plugin's geocoder is held to the same in its own tests."""
     from nora.domain.ports import ReverseGeocoder
     from nora.infra.geocode import GoogleGeocoder
-    from nora.infra.geocode_hkgov import HKGovGeocoder
 
     assert isinstance(GoogleGeocoder(api_key="k"), ReverseGeocoder)
-    assert isinstance(
-        HKGovGeocoder(service_url="http://x/rev", token="t"),  # noqa: S106
-        ReverseGeocoder,
-    )
 
 
 def test_the_media_description_stores_conform_to_the_port():

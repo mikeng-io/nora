@@ -19,7 +19,6 @@ from nora.testing import (
     CannedPresenceReader,
     CannedRouteSource,
     CannedSearchProvider,
-    CannedTransitSource,
     FakeRosterSource,
 )
 
@@ -45,11 +44,9 @@ async def test_canned_fetch_answers_ok():
     assert out["text"]
 
 
-async def test_canned_place_and_transit_answer_ok():
+async def test_canned_place_answers_ok():
     place = await CannedRouteSource().place_read("Festival Walk")
     assert place["name"] == "Festival Walk" and place.get("open_now") is True
-    arr = await CannedTransitSource().arrivals("K73")
-    assert arr["status"] == "ok"
 
 
 async def test_presence_subset_gate_discloses_the_saved_place():

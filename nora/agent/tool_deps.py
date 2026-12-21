@@ -103,7 +103,6 @@ class ToolDeps:
     deliverer: Any
     metrics: Any
     room: Room
-    transit_source: Any
     route_source: Any = None
     vision_source: Any = None
     blob_store: Any = None

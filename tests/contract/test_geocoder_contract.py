@@ -1,6 +1,7 @@
-"""The `ReverseGeocoder` contract — one behavioural suite BOTH backends pass
-(Google, HK-gov), plus `nora.testing.FakeReverseGeocoder` on the PORT-level
-half. CLAUDE.md: a port never gains a second implementation — test fakes
+"""The `ReverseGeocoder` contract — one behavioural suite every backend passes
+(Google here; a plugin's geocoder runs the same suite by importing it and
+overriding the two fixtures), plus `nora.testing.FakeReverseGeocoder` on the
+PORT-level half. CLAUDE.md: a port never gains a second implementation — test fakes
 included — without a shared contract suite both pass.
 
 Two fixtures, on purpose. `adapter` (the two real backends) drives the shared
@@ -27,7 +28,6 @@ from aiohttp.test_utils import TestServer
 
 from nora.domain.ports import PlaceArea, ReverseGeocoder
 from nora.infra.geocode import GoogleGeocoder
-from nora.infra.geocode_hkgov import HKGovGeocoder
 from nora.testing import FakeGeocodeCacheStore, FakeReverseGeocoder
 
 
@@ -76,42 +76,6 @@ class _GoogleAdapter:
         self._ok = False
 
 
-class _HKGovAdapter:
-    """`HKGovGeocoder` against a fake Esri reverseGeocode host (langCode=zh|en)."""
-
-    async def start(self) -> None:
-        self.requests: list[str] = []
-        self._ok = True
-
-        async def handler(request: web.Request) -> web.Response:
-            self.requests.append(request.query.get("langCode", ""))
-            if not self._ok:
-                # ArcGIS reports failure as a 200 with an error object.
-                return web.json_response({"error": {"code": 400, "message": "nope"}})
-            zh = request.query.get("langCode") == "zh"
-            return web.json_response({"address": {
-                "LongLabel": "元朗形點" if zh else "Yoho Mall",
-                "Neighborhood": "元朗" if zh else "Yuen Long",
-                "City": "新界" if zh else "New Territories",
-            }, "location": {}})
-
-        app = web.Application()
-        app.router.add_get("/rev", handler)
-        self._server = TestServer(app)
-        await self._server.start_server()
-        url = str(self._server.make_url("/rev"))
-        self.geocoder = HKGovGeocoder(service_url=url, token="t")  # noqa: S106
-        self.with_store = lambda store, screen=_keep: HKGovGeocoder(
-            service_url=url, token="t", cache_store=store, area_screen=screen,  # noqa: S106
-        )
-
-    async def stop(self) -> None:
-        await self._server.close()
-
-    def break_it(self) -> None:
-        self._ok = False
-
-
 class _FakeAdapter:
     """`FakeReverseGeocoder`, in the same harness shape as the two backends so
     the port-level tests below read identically across all three."""
@@ -126,19 +90,19 @@ class _FakeAdapter:
         self.geocoder.fail = True
 
 
-_BACKENDS = {"google": _GoogleAdapter, "hkgov": _HKGovAdapter}
+_BACKENDS = {"google": _GoogleAdapter}
 
 
-@pytest.fixture(params=["google", "hkgov"])
+@pytest.fixture(params=sorted(_BACKENDS))
 async def adapter(request):
-    """The two REAL backends — for the base-class behaviours (join, memo)."""
+    """The REAL backends — for the base-class behaviours (join, memo)."""
     a = _BACKENDS[request.param]()
     await a.start()
     yield a
     await a.stop()
 
 
-@pytest.fixture(params=["google", "hkgov", "fake"])
+@pytest.fixture(params=[*sorted(_BACKENDS), "fake"])
 async def geocoder(request):
     """Every implementation of the PORT, the shared fake included."""
     a = {**_BACKENDS, "fake": _FakeAdapter}[request.param]()
@@ -148,8 +112,7 @@ async def geocoder(request):
 
 
 def test_every_implementation_satisfies_the_port() -> None:
-    for impl in (GoogleGeocoder(api_key="k"), HKGovGeocoder(service_url="http://x", token="t"),  # noqa: S106
-                 FakeReverseGeocoder()):
+    for impl in (GoogleGeocoder(api_key="k"), FakeReverseGeocoder()):
         assert isinstance(impl, ReverseGeocoder), type(impl).__name__
 
 

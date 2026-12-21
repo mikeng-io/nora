@@ -13,7 +13,7 @@ from nora.domain.presence import PresenceFix, SavedPlace, WireState
 # before making leakage and budget checks binding.
 BACKED_TOOLS = frozenset(
     {
-        "web_search", "web_fetch", "place_read", "route_search", "transit_read",
+        "web_search", "web_fetch", "place_read", "route_search",
         "location_read", "place_list",
     }
 )
@@ -107,13 +107,6 @@ class _CannedResolver:
                 self.place = _P()
                 self.could_be = ()
         return _R()
-
-
-class CannedTransitSource:
-    """The `transit_read` collaborator (`TransitClient.arrivals` shape) — a canned ETA."""
-
-    async def arrivals(self, route: str, near: str = "") -> dict[str, Any]:
-        return {"status": "ok", "route": route, "arrivals": ["3 min", "12 min"]}
 
 
 class CannedPresenceReader:

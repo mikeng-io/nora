@@ -15,7 +15,7 @@ def hk_specs(sources: HkSources | None = None, **deps: Any) -> dict[str, Any]:
 
     kwargs: dict[str, Any] = {
         "store": None, "conversation_id": "c", "conversation_type": "group",
-        "persons": None, "deliverer": None, "room": None, "transit_source": None,
+        "persons": None, "deliverer": None, "room": None,
         "metrics": Metrics(),
     }
     kwargs.update(deps)

@@ -26,14 +26,14 @@ ROOT = Path(__file__).resolve().parents[2] / "nora"
 OUTSIDE = frozenset({
     "computer_import", "file_fetch", "image_create", "instagram_read",
     "instagram_search", "linkedin_read", "linkedin_search", "media_fetch", "place_read",
-    "music_play", "route_search", "gif_search", "social_engage", "social_relation", "transit_read",
+    "music_play", "route_search", "gif_search", "social_engage", "social_relation",
     "video_create",
     "web_fetch", "web_search", "x_read", "x_search",
 })
 OUTSIDE_SOURCES = frozenset({
     "external_files", "fetch_source", "geocoder", "giphy_source", "image_generator",
     "linkedin_source", "music", "route_source", "search_source",
-    "social_source", "transit_source", "video", "vision_source",
+    "social_source", "video", "vision_source",
 })
 # These resolve configured IDs or serve Nora-owned state.
 LOCAL_SOURCES = frozenset({
@@ -108,7 +108,6 @@ PROBES = {
     "gif_search": ("query", "a little wave", "gifs", {}),
     "social_engage": ("link", "https://www.instagram.com/p/ABC123/", "engage", {"action": "like"}),
     "social_relation": ("handle", "example", "relation", {"action": "follow"}),
-    "transit_read": ("near", PLACE, "arrivals", {"route": "1A"}),
     "video_create": ("prompt", "A boat at sunrise", "video", {}),
     "web_fetch": ("url", "https://example.org/public", "fetch", {}),
     "web_search": ("query", "ferry timetables", "search", {}),
@@ -129,7 +128,7 @@ def _world(*, content_checks=True):
 
     calls = {
         name: AsyncMock(side_effect=lookup)
-        for name in ("arrivals", "fetch", "linkedin", "place", "route", "search", "social")
+        for name in ("fetch", "linkedin", "place", "route", "search", "social")
     }
     calls.update(
         generate=AsyncMock(side_effect=lambda *, prompt, **_: ImageResult(
@@ -158,7 +157,7 @@ def _world(*, content_checks=True):
         store=FakeRecordStore(), conversation_id="guild/room", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(), room=room,
         content_checks=content_checks,
-        unit_for=lambda *_: "unit", transit_source=SimpleNamespace(arrivals=calls["arrivals"]),
+        unit_for=lambda *_: "unit",
         route_source=SimpleNamespace(
             route=calls["route"], place_read=calls["place"],
         ),

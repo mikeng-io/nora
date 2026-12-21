@@ -38,7 +38,6 @@ FIRE = frozenset(
         "routine_read",
         "place_list",
         "gif_search",
-        "transit_read",
         "version_list",
         "version_read",
         "web_fetch",

@@ -418,7 +418,7 @@ async def location(case):
         deps = ToolDeps(store=None, conversation_id="generated-location-room",
             conversation_type="group",
             persons=access.persons_view(), deliverer=None, metrics=Metrics(),
-            room=room, supplied_unit=unit, transit_source=None, presence_source=store,
+            room=room, supplied_unit=unit, presence_source=store,
             presence_circles=(),
             content_checks=True, location_trusted=True)
         yield SimpleNamespace(access=access, deps=deps, room=room, server=server,

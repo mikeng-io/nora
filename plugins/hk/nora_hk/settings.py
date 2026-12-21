@@ -20,6 +20,17 @@ class WeatherSettings(BaseModel):
     timeout_seconds: float = Field(default=8.0, gt=0)
 
 
+class TransitSettings(BaseModel):
+    """Fixed endpoints for Hong Kong bus arrivals and their catalogues."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kmb_base_url: str = "https://data.etabus.gov.hk"
+    mtr_schedule_url: str = "https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule"
+    mtr_routes_url: str = "https://opendata.mtr.com.hk/data/mtr_bus_routes.csv"
+    mtr_stops_url: str = "https://opendata.mtr.com.hk/data/mtr_bus_stops.csv"
+
+
 class ParkingSettings(BaseModel):
     """The car-park list behind live vacancy."""
 
@@ -39,17 +50,37 @@ class StreetParkingSettings(BaseModel):
     )
 
 
+class GeocoderSettings(BaseModel):
+    """The Hong Kong government's reverse geocoder, chosen by `[presence] geocode_provider =
+    "hkgov"`. The portal issues each account its own `url`; without it or the token the
+    geocoder is absent."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    url: str = ""
+    token_env: str = "HKGOV_MAPS_TOKEN"  # noqa: S105 — names an env var, not a secret
+    lang_zh: str = "zh"
+    lang_en: str = "en"
+
+
 class HkSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     weather: WeatherSettings = WeatherSettings()
+    transit: TransitSettings = TransitSettings()
     parking: ParkingSettings = ParkingSettings()
     street_parking: StreetParkingSettings = StreetParkingSettings()
+    geocoder: GeocoderSettings = GeocoderSettings()
 
 
 #: Where these settings lived in core, accepted there while the plugin is enabled.
 CONFIG_ALIASES = {
     "weather": "weather",
+    "transit": "transit",
     "street_parking": "street_parking",
     "tool_origins.parking_index_url": "parking.index_url",
+    "presence.hkgov_geocode_url": "geocoder.url",
+    "presence.hkgov_token_env": "geocoder.token_env",
+    "presence.hkgov_lang_zh": "geocoder.lang_zh",
+    "presence.hkgov_lang_en": "geocoder.lang_en",
 }

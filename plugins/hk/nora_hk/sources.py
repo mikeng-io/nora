@@ -10,10 +10,12 @@ from nora.agent.plugins import PluginContext
 from .parking import ParkingClient, StreetParkingClient
 from .parking.nearby import NearbyParkingSearch
 from .settings import HkSettings
+from .transit import TransitClient
 
 
 @dataclass(frozen=True)
 class HkSources:
+    transit: Any = None
     weather: Any = None
     parking: Any = None
     street_parking: Any = None
@@ -36,6 +38,12 @@ def build(context: PluginContext) -> HkSources:
     route = context.config.route
     route_key = context.credentials.get(route.api_key_env, "") if route.enabled else ""
     return HkSources(
+        transit=TransitClient(
+            kmb_base_url=settings.transit.kmb_base_url,
+            mtr_schedule_url=settings.transit.mtr_schedule_url,
+            mtr_routes_url=settings.transit.mtr_routes_url,
+            mtr_stops_url=settings.transit.mtr_stops_url,
+        ),
         weather=weather,
         parking=ParkingClient(index_url=settings.parking.index_url),
         street_parking=StreetParkingClient(

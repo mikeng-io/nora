@@ -156,7 +156,6 @@ def test_the_registry_exposes_every_declared_tool():
         "member_search",
         "member_update",
         "math_run",
-        "transit_read",
         "route_search",
         "place_read",
         "place_list",
@@ -356,13 +355,6 @@ def test_every_tool_declares_whether_it_can_be_asked_about_another_moment():
     assert {s.time_shiftable for s in specs} <= {None, False, True}
 
 
-def test_transit_read_is_declared_live_only_and_not_terminal():
-    from nora.agent.catalog.entries import NATIVE_TOOLS
-    assert NATIVE_TOOLS["transit_read"].time_shiftable is False
-    assert NATIVE_TOOLS["transit_read"].terminal is False
-    assert "transit_read" not in ToolRegistry().terminal_tools()
-
-
 def test_web_search_prefers_scoped_sources():
     description = " ".join(ToolRegistry()._descriptions()["web_search"].split())
     assert "no other tool covers it" in description
@@ -427,7 +419,7 @@ def test_the_confusable_retrieval_tools_all_declare_a_source_tier():
     the tier of each tool in the seed confusability clusters."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
     expected = {
-        "transit_read": "confirmed", "route_search": "confirmed",
+        "route_search": "confirmed",
         "place_read": "confirmed", "location_read": "confirmed",
         "place_list": "remembered", "web_search": "web", "web_fetch": "web",
         "x_read": "web", "x_search": "web",
@@ -516,7 +508,7 @@ READ_ONLY = frozenset({"document_list",
     # registers shelf tools onto this turn's own
     # agent and nothing else — no store, no room, nothing outside the turn.
     "tool_load",
-    "clock_read", "math_run", "transit_read", "route_search", "location_read", "place_read",
+    "clock_read", "math_run", "route_search", "location_read", "place_read",
     # `location_query` reads only the derived store (SELECT-only): a read everywhere,
     # Dreamer-ELIGIBLE but not granted; `place_read` above resolves coordinates without writing. A
     # read verb missing the flag turns the classification test red by name.
@@ -683,7 +675,6 @@ def test_budgets_match_todays_table():
         # the worker's own place-keeper; it has no per-tool ceiling in use.
         "checkpoint_update": 2,
         "math_run": 16,
-        "transit_read": 8,
         # 8: multi-spot questions do not fit a tight cap once naming a place
         # takes the extra location_read -> place_read round trip.
         "route_search": 16,
@@ -747,7 +738,7 @@ def test_budgets_match_todays_table():
 def test_cacheable_tools_matches_the_declared_set():
     from nora.agent.registry import ToolRegistry
     assert ToolRegistry().cacheable_tools() == frozenset(
-        {"place_read", "route_search", "web_search", "web_fetch", "transit_read",
+        {"place_read", "route_search", "web_search", "web_fetch",
          "music_read", "x_read", "x_search", "instagram_search"}
         # location_query is deliberately NOT cacheable: the recall
         # log replays a persisted result verbatim with no guard re-check, so a

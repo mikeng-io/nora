@@ -27,9 +27,6 @@ def scoped(deps, factories: Mapping[str, Callable[[Any], Any]]):
 def build(deps):
     metrics = deps.metrics
     reader, deps = _scope(deps)
-    from nora.location.adapters.tools.routes import _make_transit_read
-
-    transit_read = _make_transit_read(deps)
     from nora.location.adapters.tools.routes import _make_route_search
 
     route_search = _make_route_search(deps)
@@ -48,7 +45,6 @@ def build(deps):
     from nora.location.adapters.tools.routine_read import _make_routine_read
 
     routine_read = _make_routine_read(deps)
-    transit_read = reader.guarded(transit_read, "transit_read", metrics)
     route_search = reader.guarded(route_search, "route_search", metrics)
     place_read = reader.guarded(place_read, "place_read", metrics)
     place_list = reader.guarded(place_list, "place_list", metrics)
@@ -56,7 +52,6 @@ def build(deps):
     location_query = reader.guarded(location_query, "location_query", metrics)
     routine_read = reader.guarded(routine_read, "routine_read", metrics)
     return (
-        _spec("transit_read", transit_read),
         _spec("route_search", route_search),
         _spec("place_read", place_read),
         _spec("place_list", place_list),

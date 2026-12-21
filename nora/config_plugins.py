@@ -47,6 +47,14 @@ def active_plugins(plugins: PluginsConfig) -> tuple[Any, ...]:
     return resolve(plugins.enabled, plugins.sections)
 
 
+def check_geocoder(plugins: PluginsConfig, provider: str) -> None:
+    """Refuse a `[presence] geocode_provider` that is neither Google nor an enabled plugin's."""
+    known = {"google"}.union(*(a.plugin.geocoders for a in active_plugins(plugins)))
+    if provider not in known:
+        raise ValueError(f"[presence] geocode_provider {provider!r} is not available. "
+                         f"Known providers: {', '.join(sorted(known))}")
+
+
 def check_budget_names(plugins: PluginsConfig, budgets: Iterable[str]) -> None:
     """Refuse a `[llm.budgets]` name that is neither core's tool nor an enabled plugin's."""
     from nora.agent.catalog.entries import CORE_TOOL_NAMES

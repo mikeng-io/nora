@@ -33,7 +33,6 @@ from nora.testing import (
     CannedPresenceReader,
     CannedRouteSource,
     CannedSearchProvider,
-    CannedTransitSource,
     transcript_rows,
 )
 
@@ -201,14 +200,13 @@ def build_eval_tool_registry(
     """A `ToolRegistry` with the canned eval backends (`BACKED_TOOLS`), so no fallback noise.
 
     Presence tools clear the subset gate (the roster is the eval person). Observations are wired;
-    route and transit are cast, the registry wanting concrete clients."""
+    route is cast, the registry wanting concrete clients."""
     extra: dict[str, Any] = {}
     if clock is not None:
         extra["clock"] = clock
     return ToolRegistry(
         search=CannedSearchProvider(),
         route=cast(Any, CannedRouteSource()),
-        transit=cast(Any, CannedTransitSource()),
         presence=CannedPresenceReader(),
         circles=(Circle(circle_id=EVAL_CIRCLE_ID, person_ids=frozenset({_EVAL_PERSON_ID})),),
         # Production-shaped object reads distinguish an empty room from a missing store.

@@ -1640,7 +1640,7 @@ class _RaisedCap(ToolRegistry):
     `deliver.build` reads `message_cap` from the same mapping."""
 
     def __init__(self, messages: int) -> None:
-        super().__init__()          # DEC-41: the base wires a TransitClient
+        super().__init__()
         self._messages = messages
 
     def budgets(self, *, allowed_mcp: frozenset[str] = frozenset()):

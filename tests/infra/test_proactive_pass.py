@@ -385,7 +385,6 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
         "routine_read",
         "place_list",
         "gif_search",
-        "transit_read",
         "version_list",
         "version_read",
         "web_fetch",

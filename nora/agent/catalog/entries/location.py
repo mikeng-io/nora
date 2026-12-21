@@ -3,21 +3,6 @@ from __future__ import annotations
 from nora.agent.catalog.model import NativeTool
 
 TOOLS = {
-    "transit_read": NativeTool(
-        8,
-        tool_class="look",
-        room_disclosed=True,
-        outside=True,
-        time_shiftable=False,
-        source_tier="confirmed",
-        cacheable=True,
-        read_only=True,
-        side_effect_state="none",
-        idempotency="idempotent",
-        retry="safe",
-        output_contract="three_state",
-        level=2,
-    ),
     "route_search": NativeTool(
         16,
         tool_class="look",

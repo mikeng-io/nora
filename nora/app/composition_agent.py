@@ -19,7 +19,6 @@ from nora.infra.releases import GithubReleases
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
 from nora.infra.sql.social_stream import readable_social_store
 from nora.infra.sql.video_readings import SqlVideoReadingStore
-from nora.infra.transit.client import TransitClient
 from nora.infra.version import VersionManifest
 
 """Agent surface wiring steps: registry, MCP, backends."""
@@ -392,12 +391,6 @@ def _lookup_tool_args(
 ) -> Any:
     """The outbound-lookup tools: search, fetch, route, vision, social, media lookups."""
     return {
-        "transit": TransitClient(
-            kmb_base_url=cfg.transit.kmb_base_url,
-            mtr_schedule_url=cfg.transit.mtr_schedule_url,
-            mtr_routes_url=cfg.transit.mtr_routes_url,
-            mtr_stops_url=cfg.transit.mtr_stops_url,
-        ),
         "route": route_client,
         "vision": vision_client,
         "search": search_client,

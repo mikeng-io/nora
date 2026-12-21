@@ -7,7 +7,7 @@ import logging
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from datetime import datetime
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from strands.tools.decorator import FunctionToolMetadata
 
@@ -80,9 +80,6 @@ from .surface import (
 from .video_desk import VideoDesk
 from .whereis import Circle, PresenceReader
 
-if TYPE_CHECKING:
-    from ..infra.transit import TransitClient
-
 log = logging.getLogger("nora.agent.registry")
 
 # Exclude Strands-injected names from model argument checks. tool_context is fixed because the
@@ -98,13 +95,12 @@ def _opening(description: str) -> str:
 
 class ToolRegistry:
     """Keep tools and budgets together. Share process-wide clients so each tag can reuse expensive
-    daily transit catalogs."""
+    daily catalogues."""
     _historical = False
 
     def __init__(
         self, *,
         display_name: str = "",
-        transit: TransitClient | None = None,
         # The enabled plugins' tools, `(plugin, sources)` (`nora.app.plugins.plugin_tools`).
         plugins: Sequence[tuple[Plugin, Any]] = (),
         route: RouteClient | None = None,
@@ -240,7 +236,6 @@ class ToolRegistry:
         self._subagent = subagent
         self._video = video
         self._video_ref_kinds = video_ref_kinds
-        self._transit = transit
         self._plugins = tuple(plugins)
         for plugin, _sources in self._plugins:
             extend_catalogue(plugin)
@@ -324,8 +319,8 @@ class ToolRegistry:
         self._image_generator = image_generator
         self._image_refs_allowed = image_refs_allowed
         self._media_store = media_store
-        # `_descriptions()`'s memo — process-lifetime for the reason the
-        # transit catalogue is, and empty until the first catalogue renders.
+        # `_descriptions()`'s memo — process-lifetime like the shared clients' catalogues, and
+        # empty until the first catalogue renders.
         self._described: dict[str, str] | None = None
         # Memoize argument names because callable signatures are fixed for the process.
         self._param_names: dict[str, frozenset[str]] | None = None
@@ -463,7 +458,6 @@ class ToolRegistry:
             all_memory_surfaces=True,
             question="",
             context_window=40,
-            transit_source=self._transit,
             plugins=self._plugins,
             # Supply the real generator so image_create states the deployed reference limit.
             image_generator=self._image_generator,
@@ -541,7 +535,7 @@ class ToolRegistry:
             display_name=self._display_name,
             store=store, conversation_id=conversation_id, conversation_type=conversation_type,
             persons=persons, deliverer=deliverer, metrics=metrics,
-            room=room, transit_source=self._transit, route_source=self._route,
+            room=room, route_source=self._route,
             vision_source=self._vision, blob_store=self._blobs,
             vision_cache=self._vision_cache, video_readings=self._video_readings,
             describe_models=self._describe_models,

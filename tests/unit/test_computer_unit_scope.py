@@ -61,7 +61,6 @@ def kit(tmp_path):
             deliverer=None,
             metrics=Metrics(),
             room=room,
-            transit_source=None,
             blob_store=FakeBlobStore(),
             computer=runtime,
             computer_events=events,

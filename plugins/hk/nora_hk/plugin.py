@@ -15,13 +15,28 @@ def _tool_specs(deps, sources):
     from nora.location import wire
 
     from .tools.parking import _make_parking_read, _make_parking_search
+    from .tools.transit import _make_transit_read
     from .tools.weather import _make_weather_read
 
     return wire.scoped_tool_specs(deps, {
+        "transit_read": lambda d: _make_transit_read(d, sources),
         "weather_read": lambda d: _make_weather_read(d, sources),
         "parking_read": lambda d: _make_parking_read(d, sources),
         "parking_search": lambda d: _make_parking_search(d, sources),
     })
+
+
+def _geocoder(context, cache_store, area_screen):
+    """`[presence] geocode_provider = "hkgov"`: absent without the portal's URL or its token."""
+    settings = context.settings.geocoder
+    token = context.credentials.get(settings.token_env, "")
+    if not (token and settings.url):
+        return None
+    from .geocode import HKGovGeocoder
+
+    return HKGovGeocoder(service_url=settings.url, token=token, lang_zh=settings.lang_zh,
+                         lang_en=settings.lang_en, cache_store=cache_store,
+                         area_screen=area_screen)
 
 
 PLUGIN = Plugin(
@@ -32,4 +47,7 @@ PLUGIN = Plugin(
     sources=build,
     eval_dir=Path(__file__).with_name("evals"),
     config_aliases=CONFIG_ALIASES,
+    geocoders={"hkgov": _geocoder},
+    # The token rides the query string, the leakiest position, so logs scrub it.
+    credential_envs=lambda settings: (settings.geocoder.token_env,),
 )

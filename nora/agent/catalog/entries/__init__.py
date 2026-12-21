@@ -30,7 +30,6 @@ _ALL = {
 _KEY_ORDER = [
     "clock_read",
     "math_run",
-    "transit_read",
     "route_search",
     "location_read",
     "place_read",

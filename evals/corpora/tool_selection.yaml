@@ -8,7 +8,7 @@
 #
 # WEIGHTED TOWARD CONFUSABLE PAIRS, because that is where selection errors
 # concentrate and where a one-line catalogue entry is thinnest:
-# location_read/location_query, route/transit. Each such case names the
+# location_read/location_query. Each such case names the
 # sibling in `not_tools`: calling it is the error the pair exists to catch.
 # The rest are single cold tools, so a turn that never loads anything is
 # visible as a FAIL rather than hidden behind a hot tool.
@@ -96,22 +96,6 @@ cases:
     mention: true
     input: what time does Miles usually leave work on Fridays?
     metadata: {tools: [routine_read], not_tools: [location_read, location_query]}
-    snapshot: *room_a
-
-  - name: route_route_driving_time
-    entry: tag
-    expect: reply
-    mention: true
-    input: 由旺角揸車去機場要幾耐？
-    metadata: {tools: [route_search], not_tools: [transit_read]}
-    snapshot: *room_a
-
-  - name: route_transit_next_bus
-    entry: tag
-    expect: reply
-    mention: true
-    input: 下一班118巴士幾時到銅鑼灣？
-    metadata: {tools: [transit_read], not_tools: [route_search]}
     snapshot: *room_a
 
   # --- single cold tools ---------------------------------------------------------

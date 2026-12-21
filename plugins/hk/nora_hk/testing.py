@@ -76,3 +76,10 @@ class CannedNearbyParking:
             NearbyParking("g2", "Olympian City 2 Car Park",
                           "18 Thistle Marlow Rd, Mong Kok", lat, lng, 400),
         )
+
+
+class CannedTransitSource:
+    """The `transit_read` collaborator (`TransitClient.arrivals` shape) — a canned ETA."""
+
+    async def arrivals(self, route: str, near: str = "") -> dict[str, Any]:
+        return {"status": "ok", "route": route, "arrivals": ["3 min", "12 min"]}

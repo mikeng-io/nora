@@ -400,7 +400,7 @@ def _live_inputs() -> tuple[tuple[str, str], ...]:
             store=None, conversation_id="g1", conversation_type="group",
             persons=persons, deliverer=None, metrics=Metrics(),
             room=room,
-            transit_source=None, route_source=None,
+            route_source=None,
             question="點去", context_window=40,
             image_generator=_ImageGenerator(),
         )

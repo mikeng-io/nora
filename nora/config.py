@@ -34,6 +34,7 @@ from nora.config_plugins import (
     PluginsConfig,
     active_plugins,
     check_budget_names,
+    check_geocoder,
     lift_plugin_aliases,
 )
 from nora.config_social_actions import SocialActionsConfig
@@ -422,17 +423,9 @@ class RouteConfig(BaseModel):
     api_key_env: str = "GOOGLE_MAPS_API_KEY"
     routes_url: str = "https://routes.googleapis.com/directions/v2:computeRoutes"
     places_url: str = "https://places.googleapis.com/v1/places:searchText"
-
-
-class TransitConfig(BaseModel):
-    """Fixed endpoints for Hong Kong bus arrivals and their catalogues."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    kmb_base_url: str = "https://data.etabus.gov.hk"
-    mtr_schedule_url: str = "https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule"
-    mtr_routes_url: str = "https://opendata.mtr.com.hk/data/mtr_bus_routes.csv"
-    mtr_stops_url: str = "https://opendata.mtr.com.hk/data/mtr_bus_stops.csv"
+    # Region and language that bias place search and route text; empty sends none.
+    region_code: str = ""
+    language_code: str = ""
 
 
 class ToolOriginsConfig(BaseModel):
@@ -475,11 +468,8 @@ class PresenceConfig(BaseModel):
     refresh_url: str = ""
     geocode_api_key_env: str = "GOOGLE_MAPS_API_KEY"
     google_geocode_url: str = "https://maps.googleapis.com/maps/api/geocode/json"
-    geocode_provider: Literal["google", "hkgov"] = "google"
-    hkgov_geocode_url: str = ""
-    hkgov_token_env: str = "HKGOV_MAPS_TOKEN"  # noqa: S105 — names an env var, not a secret
-    hkgov_lang_zh: str = "zh"
-    hkgov_lang_en: str = "en"
+    # "google", or a geocoder an enabled plugin supplies (`[plugins]`).
+    geocode_provider: str = "google"
 
     managed_circle_ids: tuple[str, ...] = ()
     directory_key_env: str = "NORA_PRESENCE_DIRECTORY_KEY"
@@ -1895,6 +1885,7 @@ class Config(BaseModel):
     @model_validator(mode="after")
     def _plugins_resolve(self) -> Config:
         check_budget_names(self.plugins, self.llm.budgets)  # also loads and validates each plugin
+        check_geocoder(self.plugins, self.presence.geocode_provider)
         return self
 
     @model_validator(mode="before")
@@ -1968,7 +1959,6 @@ class Config(BaseModel):
     store: StoreConfig
     media: MediaConfig = MediaConfig()
     route: RouteConfig = RouteConfig()
-    transit: TransitConfig = TransitConfig()
     tool_origins: ToolOriginsConfig = ToolOriginsConfig()
     # Optional and defaulted — see `PreviewConfig`. Off unless an operator turns
     # it on; off means a reply carrying a link goes out with no card.

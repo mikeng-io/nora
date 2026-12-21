@@ -13,7 +13,7 @@ from typing import Any
 
 from .directions import Journey, candidates_note, describe, read_journey
 from .http import post_json
-from .places import PLACES_SEARCH_URL, Place, PlaceResolution, PlaceResolver
+from .places import PLACES_SEARCH_URL, Place, PlaceResolution, PlaceResolver, bias
 
 log = logging.getLogger("nora.routes")
 
@@ -85,8 +85,8 @@ class RouteClient:
         places_url: str = PLACES_SEARCH_URL,
         resolver: PlaceResolver | None = None,
         timeout_seconds: float = TIMEOUT_SECONDS,
-        region_code: str = "HK",
-        language_code: str = "zh-HK",
+        region_code: str = "",
+        language_code: str = "",
     ) -> None:
         self._api_key = api_key
         self._routes_url = routes_url
@@ -230,8 +230,7 @@ class RouteClient:
             "origin": _waypoint(origin),
             "destination": _waypoint(destination),
             "travelMode": mode,
-            "languageCode": self._language_code,
-            "regionCode": self._region_code,
+            **bias(self._region_code, self._language_code),
         }
         # Limit times and preferences to transit because Google ignores arrival for other modes
         # and only accepts future departures. Omit unknown enums and malformed timestamps.
