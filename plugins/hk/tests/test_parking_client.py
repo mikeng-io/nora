@@ -6,8 +6,7 @@ feed shapes (captured in the tests as samples so no live network is needed).
 from __future__ import annotations
 
 import pytest
-
-from nora.infra.parking.client import (
+from nora_hk.parking.client import (
     ParkingClient,
     _lastupdate_of,
     _normalise,
@@ -168,15 +167,10 @@ async def test_parking_client_no_status_when_basic_unavailable(monkeypatch):
 
 
 def _parking_read_tool(parking_source):
-    from nora.agent.tools import build_tool_specs
-    from nora.obs.metrics import Metrics
+    from hk_tools import hk_specs
+    from nora_hk.sources import HkSources
 
-    specs = build_tool_specs(
-        store=None, conversation_id="c", conversation_type="group",
-        persons=None, deliverer=None, room=None,
-        transit_source=None, parking_source=parking_source, metrics=Metrics(),
-    )
-    return next(s for s in specs if s.name == "parking_read")
+    return hk_specs(HkSources(parking=parking_source))["parking_read"]
 
 
 class _FeedDown:

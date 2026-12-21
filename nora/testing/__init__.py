@@ -10,13 +10,10 @@ from nora.testing.decision_log import (
 from nora.testing.eval_backends import (
     BACKED_TOOLS,
     EVAL_CIRCLE_ID,
-    CannedParkingProvider,
     CannedPresenceReader,
     CannedRouteSource,
     CannedSearchProvider,
-    CannedStreetParkingProvider,
     CannedTransitSource,
-    CannedWeatherProvider,
 )
 from nora.testing.fakes import (
     FakeAdapter,
@@ -81,13 +78,10 @@ __all__ = [
     "EVAL_CIRCLE_ID",
     "HANG",
     "TOOL_CHOICE_FIRST_CALL",
-    "CannedParkingProvider",
     "CannedPresenceReader",
     "CannedRouteSource",
     "CannedSearchProvider",
-    "CannedStreetParkingProvider",
     "CannedTransitSource",
-    "CannedWeatherProvider",
     "DuplicateDecisionError",
     "FakeAdapter",
     "FakeAgentRunner",

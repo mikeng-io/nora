@@ -10,7 +10,7 @@ import re
 import tomllib
 from functools import cached_property
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -30,6 +30,12 @@ from nora.config_google_cloud import (
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
+from nora.config_plugins import (
+    PluginsConfig,
+    active_plugins,
+    check_budget_names,
+    lift_plugin_aliases,
+)
 from nora.config_social_actions import SocialActionsConfig
 from nora.config_wake import WakeConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
@@ -185,17 +191,9 @@ class LLMConfig(BaseModel):
     budgets: dict[str, int] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def _budget_names_and_values_are_real(self) -> LLMConfig:
-        # Import lazily to avoid a cycle through tools that load configuration.
-        from nora.agent.catalog.entries import NATIVE_TOOLS
-
+    def _budget_values_are_real(self) -> LLMConfig:
+        # The names are checked by `Config`, which knows the enabled plugins' tools too.
         for name, value in self.budgets.items():
-            if name not in NATIVE_TOOLS:
-                known = ", ".join(sorted(NATIVE_TOOLS))
-                raise ValueError(
-                    f"[llm.budgets] names an unknown tool {name!r}. "
-                    f"Known tools: {known}"
-                )
             if value < 1:
                 raise ValueError(
                     f"[llm.budgets] {name} = {value}: a budget below 1 would "
@@ -437,24 +435,12 @@ class TransitConfig(BaseModel):
     mtr_stops_url: str = "https://opendata.mtr.com.hk/data/mtr_bus_stops.csv"
 
 
-class StreetParkingConfig(BaseModel):
-    """Transport Department space and occupancy feeds."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    spaces_url: str = "https://resource.data.one.gov.hk/td/psiparkingspaces/spaceinfo/parkingspaces.csv"
-    occupancy_url: str = (
-        "https://resource.data.one.gov.hk/td/psiparkingspaces/occupancystatus/occupancystatus.csv"
-    )
-
-
 class ToolOriginsConfig(BaseModel):
     """Fixed origins for shared tool catalogues."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     releases_url: str = "https://api.github.com/repos/mikeng-io/nora"
     giphy_url: str = "https://api.giphy.com/v1/gifs"
-    parking_index_url: str = "https://static.data.gov.hk/td/parking-vacancy/dataspec/car_park_list.csv"
 
 
 class PreviewConfig(BaseModel):
@@ -791,18 +777,6 @@ class SocialConfig(BaseModel):
                 "reads through the same bridge"
             )
         return self
-
-
-class WeatherConfig(BaseModel):
-    """Optional current weather and forecasts for weather_read."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    provider: Literal["hko"] = "hko"
-    url: str = "https://data.weather.gov.hk/weatherAPI/opendata/weather.php"
-    lang: str = "tc"
-    timeout_seconds: float = Field(default=8.0, gt=0)
 
 
 class SpeechQwenConfig(BaseModel):
@@ -1853,6 +1827,11 @@ class Config(BaseModel):
     _credentials: dict[str, str] | None = PrivateAttr(default=None)
 
     @property
+    def active_plugins(self) -> tuple[Any, ...]:
+        """The enabled plugins with their settings, read from this copy's `[plugins]`."""
+        return active_plugins(self.plugins)
+
+    @property
     def credentials(self) -> dict[str, str]:
         import os
 
@@ -1907,6 +1886,16 @@ class Config(BaseModel):
         return self
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _plugin_aliases(cls, data: object) -> object:
+        return lift_plugin_aliases(data)
+
+    @model_validator(mode="after")
+    def _plugins_resolve(self) -> Config:
+        check_budget_names(self.plugins, self.llm.budgets)  # also loads and validates each plugin
+        return self
 
     @model_validator(mode="before")
     @classmethod
@@ -1980,7 +1969,6 @@ class Config(BaseModel):
     media: MediaConfig = MediaConfig()
     route: RouteConfig = RouteConfig()
     transit: TransitConfig = TransitConfig()
-    street_parking: StreetParkingConfig = StreetParkingConfig()
     tool_origins: ToolOriginsConfig = ToolOriginsConfig()
     # Optional and defaulted — see `PreviewConfig`. Off unless an operator turns
     # it on; off means a reply carrying a link goes out with no card.
@@ -1992,7 +1980,8 @@ class Config(BaseModel):
     search: SearchConfig = SearchConfig()
     online: OnlineConfig = OnlineConfig()
     social: SocialConfig = SocialConfig()
-    weather: WeatherConfig = WeatherConfig()
+    # Optional and defaulted: no plugin runs unless the operator names it here.
+    plugins: PluginsConfig = PluginsConfig()
     speech: SpeechConfig = SpeechConfig()
     heartbeat: HeartbeatConfig = HeartbeatConfig()
     lessons: LessonsConfig = LessonsConfig()

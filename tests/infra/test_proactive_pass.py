@@ -362,7 +362,6 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
     assert {tool.tool_name for tool in request["tools"]} == {
         "math_run",
         "file_fetch",
-        "parking_search",
         "image_create",
         "member_list",
         "instagram_read",
@@ -380,7 +379,6 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
         "clock_read",
         "activity_read",
         "activity_query",
-        "parking_read",
         "place_read",
         "room_list",
         "route_search",
@@ -390,7 +388,6 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
         "transit_read",
         "version_list",
         "version_read",
-        "weather_read",
         "web_fetch",
         "web_search",
         "location_query",

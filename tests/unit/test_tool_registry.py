@@ -191,11 +191,6 @@ def test_the_registry_exposes_every_declared_tool():
         # instagram_search: Instagram
         # accounts matching free text, over the instagram-bridge.
         "instagram_search",
-        "weather_read",
-        # HK parking: TD open-data vacancy for a named car park,
-        # and Google Places nearby-search + street meters for «near X».
-        "parking_read",
-        "parking_search",
         # Discord-only music.
         "music_play",
         "music_cancel",
@@ -432,7 +427,7 @@ def test_the_confusable_retrieval_tools_all_declare_a_source_tier():
     the tier of each tool in the seed confusability clusters."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
     expected = {
-        "weather_read": "confirmed", "transit_read": "confirmed", "route_search": "confirmed",
+        "transit_read": "confirmed", "route_search": "confirmed",
         "place_read": "confirmed", "location_read": "confirmed",
         "place_list": "remembered", "web_search": "web", "web_fetch": "web",
         "x_read": "web", "x_search": "web",
@@ -544,11 +539,8 @@ READ_ONLY = frozenset({"document_list",
     "graph_search", "graph_read",
     # reads a shared file; the account cannot write.
     "file_fetch", "media_search",
-    "web_search", "web_fetch", "weather_read",
+    "web_search", "web_fetch",
     "version_list", "version_read", "gif_search",
-    # The two parking verbs: live reads that act on nothing —
-    # vacancy lookups and nearby discovery, no writes anywhere.
-    "parking_read", "parking_search",
 
     "social_read",
     "music_read",
@@ -738,20 +730,7 @@ def test_budgets_match_todays_table():
         # instagram_search: one search, and one refinement when the
         # first list does not hold the person.
         "instagram_search": 4, "social_engage": 4, "social_relation": 4,
-        # One weather verb: current + warnings + outlook always, the
-        # 9-day forecast on a flag. 2 — one HKO round usually answers, a second
-        # covers a follow-up.
-        "weather_read": 4,
-        # TD open-data feed, keyless like transit; answers a named car park's live vacancy. 2, like
-        # `weather_read`: one index+vacancy round usually answers, a second covers a follow-up
-        # (a different venue name).
-        "parking_read": 4,
-        # `parking_search`: Google Places nearby search plus the TD
-        # vacancy cross-ref per hit. 3 — one resolve (or one presence read) +
-        # one nearby call + the vacancy cross-references that follow.
-        "parking_search": 6,
-        # Discord-only music, all 2
-        # like `weather_read`: one call is the ordinary shape for each verb, a
+        # Discord-only music, all 2: one call is the ordinary shape for each verb, a
         # second covers "no, the other one" after a bad match.
         "music_play": 4, "music_cancel": 4, "music_update": 4, "music_read": 4,
         # One metadata list, then notes for up to two selected releases.
@@ -768,7 +747,7 @@ def test_budgets_match_todays_table():
 def test_cacheable_tools_matches_the_declared_set():
     from nora.agent.registry import ToolRegistry
     assert ToolRegistry().cacheable_tools() == frozenset(
-        {"place_read", "route_search", "web_search", "web_fetch", "weather_read", "transit_read",
+        {"place_read", "route_search", "web_search", "web_fetch", "transit_read",
          "music_read", "x_read", "x_search", "instagram_search"}
         # location_query is deliberately NOT cacheable: the recall
         # log replays a persisted result verbatim with no guard re-check, so a

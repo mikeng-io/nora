@@ -1,0 +1,23 @@
+[project]
+name = "nora-plugin-hk"
+version = "0.1.0"
+description = "Hong Kong weather, parking, bus arrivals and reverse geocoding for Nora"
+requires-python = ">=3.11"
+# Runs inside Nora's environment and uses only what Nora already installs.
+dependencies = ["nora"]
+
+[project.entry-points."nora.plugins"]
+hk = "nora_hk.plugin:PLUGIN"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["nora_hk*"]
+
+[tool.setuptools.package-data]
+nora_hk = ["evals/*.yaml"]
+
+[tool.uv.sources]
+nora = { workspace = true }

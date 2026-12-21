@@ -94,11 +94,6 @@ def test_every_declared_tool_is_built(wiring):
         "instagram_search",
         "social_engage",
         "social_relation",
-        "weather_read",
-        # TD open-data parking vacancy (data.gov.hk hk-td-tis_5).
-        "parking_read",
-        # Google Nearby Search parking discovery around a named place/position.
-        "parking_search",
         # The six music verbs are built here too. The Discord-only cut
         # is `ToolScope`'s, pinned by
         # `test_non_discord_catalog_omits_music_tools`.
@@ -158,7 +153,7 @@ def test_exactly_these_tools_are_cacheable():
     from nora.agent.catalog.entries import NATIVE_TOOLS
     cacheable = {name for name, spec in NATIVE_TOOLS.items() if spec.cacheable}
     assert cacheable == {
-        "place_read", "route_search", "web_search", "web_fetch", "weather_read", "transit_read",
+        "place_read", "route_search", "web_search", "web_fetch", "transit_read",
         # x_read and x_search: a public social read carries no
         # room/person disclosure decision baked into the moment it ran, the
         # same exemption shape as `web_search`/`web_fetch`.
@@ -423,15 +418,6 @@ async def test_a_refused_send_is_not_counted_as_a_sent_one(wiring):
     assert metrics.get("nora_tool_calls_total", tool="message_send", status="ok") == cap
     assert metrics.get("nora_tool_calls_total", tool="message_send", status="refused") == 1
     assert wiring["sink"].texts == sent
-
-async def test_parking_search_unavailable_without_route_source(wiring):
-    """No RouteClient wired (`route_source` None — every offline/eval
-    composition) → the tool answers `unavailable`, never a crash."""
-    tools = wiring["tools"]
-    assert "parking_search" in tools
-    out = await tools["parking_search"](place="銅鑼灣")
-    assert out["status"] == "unavailable"
-
 
 # A held send and a refusal both return False but have different tool outcomes.
 

@@ -10,6 +10,8 @@ data/
 *.db
 *.log
 tests/
+plugins/*/tests/
+**/*.egg-info/
 docs/
 docs/design/
 .env

@@ -20,7 +20,6 @@ from nora.testing import (
     CannedRouteSource,
     CannedSearchProvider,
     CannedTransitSource,
-    CannedWeatherProvider,
     FakeRosterSource,
 )
 
@@ -32,12 +31,6 @@ def _persons():
         path = Path(tmp) / "identity.toml"
         path.write_text(_IDENTITY)
         return load_persons(path)
-
-
-async def test_canned_weather_answers_ok():
-    obs = await CannedWeatherProvider().current(place="Hong Kong")
-    assert obs is not None
-    assert obs.temperatures  # non-empty → the weather tool renders a real answer
 
 
 async def test_canned_search_answers_ok():

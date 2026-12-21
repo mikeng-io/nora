@@ -16,7 +16,6 @@ FIRE = frozenset(
     {
         "math_run",
         "file_fetch",
-        "parking_search",
         "image_create",
         "member_list",
         "instagram_read",
@@ -33,7 +32,6 @@ FIRE = frozenset(
         "graph_search",
         "clock_read",
         "activity_read", "activity_query",
-        "parking_read",
         "place_read",
         "room_list",
         "route_search",
@@ -43,7 +41,6 @@ FIRE = frozenset(
         "transit_read",
         "version_list",
         "version_read",
-        "weather_read",
         "web_fetch",
         "web_search",
         "location_query",

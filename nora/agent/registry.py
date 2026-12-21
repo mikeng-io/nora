@@ -24,6 +24,7 @@ from nora.agent.catalog.groups import (
     VIDEO_TOOLS,
     hot_tools,
 )
+from nora.agent.plugins import Plugin, extend_catalogue
 from nora.agent.toolkit.clock import utc_now
 from nora.agent.toolkit.ports import (
     DocumentPublisher,
@@ -49,13 +50,10 @@ from ..domain.ports import (
     MediaDescriptionStore,
     MediaObjectStore,
     MusicToolBridge,
-    ParkingProvider,
     SandboxRuntime,
     SearchProvider,
     SocialProvider,
-    StreetParkingProvider,
     VideoReadingStore,
-    WeatherProvider,
 )
 from ..infra.releases import GithubReleases
 from ..infra.routes import RouteClient
@@ -107,8 +105,8 @@ class ToolRegistry:
         self, *,
         display_name: str = "",
         transit: TransitClient | None = None,
-        parking: ParkingProvider | None = None,
-        street_parking: StreetParkingProvider | None = None,
+        # The enabled plugins' tools, `(plugin, sources)` (`nora.app.plugins.plugin_tools`).
+        plugins: Sequence[tuple[Plugin, Any]] = (),
         route: RouteClient | None = None,
         vision: VisionClient | None = None,
         describe_models: Mapping[str, str] | None = None,
@@ -129,7 +127,6 @@ class ToolRegistry:
         fetched_pages: Any = None,
         social: SocialProvider | None = None,
         linkedin: SocialProvider | None = None,
-        weather: WeatherProvider | None = None,
         presence: PresenceReader | None = None,
         circles: Sequence[Circle] = (),
         # Without a room sender, offline compositions must report unavailability.
@@ -244,8 +241,9 @@ class ToolRegistry:
         self._video = video
         self._video_ref_kinds = video_ref_kinds
         self._transit = transit
-        self._parking = parking
-        self._street_parking = street_parking
+        self._plugins = tuple(plugins)
+        for plugin, _sources in self._plugins:
+            extend_catalogue(plugin)
         # Leave route search discoverable without a key so it reports unavailability.
         self._route = route
         # Media reads require both vision and blob storage. Either missing makes media_fetch
@@ -283,8 +281,6 @@ class ToolRegistry:
         # Gate LinkedIn separately because the router also serves X. None leaves both LinkedIn tools
         # unconfigured.
         self._linkedin = linkedin
-        # Require explicit weather wiring so disabled deployments cannot issue requests.
-        self._weather = weather
         # Leave missing readers unavailable because there is no default source of presence fixes.
         self._presence = presence
         self._circles = circles
@@ -468,6 +464,7 @@ class ToolRegistry:
             question="",
             context_window=40,
             transit_source=self._transit,
+            plugins=self._plugins,
             # Supply the real generator so image_create states the deployed reference limit.
             image_generator=self._image_generator,
             content_checks=self._content_checks,
@@ -553,10 +550,9 @@ class ToolRegistry:
             video_chunk_seconds=self._video_chunk_seconds,
             video_max_chunks=self._video_max_chunks,
             media_join=self._media_join,
-            search_source=self._search, weather_source=self._weather,
+            search_source=self._search,
             fetch_source=self._fetch, fetched_pages=self._fetched_pages,
-            parking_source=self._parking,
-            street_parking_source=self._street_parking,
+            plugins=self._plugins,
             social_source=self._social,
             linkedin_source=self._linkedin,
             presence_source=self._presence, presence_circles=self._circles,

@@ -221,25 +221,6 @@ class RouteClient:
         place = res.place
         return {"status": "ok", "name": place.name, "lat": place.lat, "lng": place.lng}
 
-    async def nearby_parking(
-        self, *, lat: float, lng: float, radius_m: float | None = None,
-    ) -> tuple[Any, ...] | None:
-        """Return None for unavailable parking data and an empty tuple only after a successful
-        search found nothing.
-        """
-        # Imported lazily: `parking.nearby` imports `routes.http`, which is
-        # already partially imported here — a module-level import is a cycle.
-        from ..parking.nearby import SEARCH_RADIUS_M, search_nearby
-        try:
-            return await search_nearby(
-                api_key=self._api_key, lat=lat, lng=lng,
-                radius_m=radius_m or SEARCH_RADIUS_M,
-                timeout_seconds=self._timeout_seconds,
-            )
-        except Exception:
-            log.exception("nearby_parking failed")
-            return None
-
     async def _compute(
         self, origin: Place, destination: Place, mode: str, arrive_by: str,
         by: str = "", prefer: str = "", depart_after: str = "",

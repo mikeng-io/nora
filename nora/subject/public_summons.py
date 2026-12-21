@@ -38,7 +38,7 @@ async def turn(subject: Subject, context: SummonsContext) -> tuple[tuple[str, ..
         registry=ToolRegistry(
             display_name=subject.cfg.doctrine.display_name,
             content_checks=subject.cfg.content_checks.enabled,
-            transit=None, parking=None, street_parking=None,
+            transit=None,
         ),
         runner=runner, metrics=subject.deps.metrics, canary=subject.cfg.doctrine.canary,
         handle='noraexample', mode='dry_run', max_age=timedelta(hours=1),

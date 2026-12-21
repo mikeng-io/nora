@@ -365,14 +365,6 @@ async def test_a_math_run_ok_note_appears_only_with_a_split(wiring):
     assert "note" not in even
 
 
-async def test_weather_read_is_unavailable_without_a_provider(wiring):
-    """This fixture wires no `weather_source` (`[weather]` off), so the closure answers
-    `unavailable`: never a crash or a bare empty, like keyless `route_search`."""
-    out = await _call(wiring["tools"]["weather_read"])
-    assert out["status"] == "unavailable"
-    assert "note" in out
-
-
 async def _call(tool, **kwargs):
     """Invoke the underlying function of a @tool-decorated closure."""
     return await tool._tool_func(**kwargs)

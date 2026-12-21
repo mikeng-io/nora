@@ -12,7 +12,7 @@ import math
 
 import aiohttp
 
-from ...domain.parking import StreetParking as StreetParking
+from .records import StreetParking as StreetParking
 
 log = logging.getLogger("nora.parking")
 

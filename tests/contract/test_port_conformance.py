@@ -179,15 +179,6 @@ def test_the_reverse_geocoder_backends_conform_to_the_port():
     )
 
 
-def test_hko_provider_satisfies_the_weather_provider_port():
-    """`HkoWeatherProvider` is `WeatherProvider`'s only implementation (another region can plug
-    in behind `weather_read`). `isinstance` on the Protocol checks only the `current` name."""
-    from nora.domain.ports import WeatherProvider
-    from nora.infra.weather import HkoWeatherProvider
-
-    assert isinstance(HkoWeatherProvider(), WeatherProvider)
-
-
 def test_the_media_description_stores_conform_to_the_port():
     """`MediaDescriptionStore`'s two implementations, at the name level — the
     floor every other port gets (`test_the_reminder_stores_conform_to_the_port`'s

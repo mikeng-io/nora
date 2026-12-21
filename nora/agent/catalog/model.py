@@ -57,6 +57,11 @@ class NativeTool:
     # Occasions add resident schemas to the common set when tool loading is deferred.
     hot_on: frozenset[str] = frozenset()
     outside: bool = False
+    # The room it ran in is its result's only disclosure boundary; any other tool records its
+    # source's gates.
+    room_disclosed: bool = False
+    # Its answer is the same from every room of a unit, so a unit's reflection binds it once.
+    same_from_any_room: bool = False
 
     def __post_init__(self) -> None:
         if self.tool_class not in TOOL_CLASSES:

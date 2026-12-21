@@ -79,6 +79,7 @@ from nora.app.memory_routing import (
 )
 from nora.app.oauth_keepalive import OAuthKeepalive
 from nora.app.otp import OtpService
+from nora.app.plugins import plugin_skill_dirs
 from nora.app.proactive_fire import FireAgent, FireRoom
 from nora.app.proactive_poller import ProactivePoller
 from nora.app.social_expiry import StoryMediaExpiry
@@ -303,6 +304,7 @@ async def _compose_dependencies(
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
+    plugin_skill_dirs(cfg, cfg.doctrine.dir.parent / "skills")  # a shared skill name stops here
     metrics = Metrics()
     _computer_wire = importlib.import_module("nora.computer").wire
     _conversation_wire = importlib.import_module("nora.conversation").wire
@@ -585,8 +587,6 @@ async def _compose_dependencies(
         recorded_items=_memory_wire.recorded_social_items(engine, clock, persons_view),
     )
     social_client, social_subjects = _sc.social_client, _sc.social_subjects
-    _location_weather = _location_wire.weather(cfg=cfg)
-    weather_client = _location_weather.weather_client
     _people_steam = _people_wire.steam(cfg=cfg)
     steam_client = _people_steam.steam_client
     _location_presence = _location_wire.presence(
@@ -701,7 +701,6 @@ async def _compose_dependencies(
         version_manifest=version_manifest,
         video_desk=video_desk,
         vision_client=vision_client, voice_presence=voice_presence,
-        weather_client=weather_client,
     )
     tool_registry = _agent_registry.tool_registry
     _agent_subagent_backend = backend(

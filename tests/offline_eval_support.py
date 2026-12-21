@@ -30,13 +30,10 @@ from nora.tag import is_tagged
 from nora.testing import (
     BACKED_TOOLS,
     EVAL_CIRCLE_ID,
-    CannedParkingProvider,
     CannedPresenceReader,
     CannedRouteSource,
     CannedSearchProvider,
-    CannedStreetParkingProvider,
     CannedTransitSource,
-    CannedWeatherProvider,
     transcript_rows,
 )
 
@@ -209,9 +206,6 @@ def build_eval_tool_registry(
     if clock is not None:
         extra["clock"] = clock
     return ToolRegistry(
-        weather=CannedWeatherProvider(),
-        parking=CannedParkingProvider(),
-        street_parking=CannedStreetParkingProvider(),
         search=CannedSearchProvider(),
         route=cast(Any, CannedRouteSource()),
         transit=cast(Any, CannedTransitSource()),

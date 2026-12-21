@@ -15,7 +15,6 @@ from nora.app.subagent_backend import SubagentBackend
 from nora.app.subagent_wiring import build_subagent_backend
 from nora.domain.ports import ComputeBackend
 from nora.domain.subagent import SUBAGENT_KIND
-from nora.infra.parking import ParkingClient, StreetParkingClient
 from nora.infra.releases import GithubReleases
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
 from nora.infra.sql.social_stream import readable_social_store
@@ -112,7 +111,7 @@ def build_registry(
     graph_retrieval: Any,
     engagement_graph_retrieval: Any, intention_admission: Any,
     steam_client: Any, subagent_desk: Any, version_manifest: Any,
-    video_desk: Any, vision_client: Any, voice_presence: Any, weather_client: Any,
+    video_desk: Any, vision_client: Any, voice_presence: Any,
     social_actions: Any = None,
 ) -> RegistryWiring:
     return RegistryWiring(
@@ -145,7 +144,6 @@ def build_registry(
         steam_client=steam_client, subagent_desk=subagent_desk,
         version_manifest=version_manifest,
         video_desk=video_desk, vision_client=vision_client, voice_presence=voice_presence,
-        weather_client=weather_client
         )
     )
 
@@ -163,7 +161,7 @@ def _build_tool_registry(
     graph_retrieval: Any, engagement_graph_retrieval: Any, intention_admission: Any,
     browser: Any, computer_context: Any, computer_settings: Any, presence_reader: Any,
     search_client: Any, engine: Any, version_manifest: Any,
-    allowlist: Any, voice_presence: Any, relay: Any, weather_client: Any,
+    allowlist: Any, voice_presence: Any, relay: Any,
     vision_client: Any, refresher: Any, image_refs_allowed: Any, clock: Any,
     document_service: Any, lineage: Any, blobs: Any,
     social_client: Any,
@@ -194,7 +192,10 @@ def _build_tool_registry(
             lineage._access, memory_area.wire.graph_query_engine(engine, lineage._access, lineage),
             tuple(sources),
         )
+    from nora.app.plugins import plugin_tools
+
     return ToolRegistry(
+        plugins=plugin_tools(cfg),
         room_management=room_management,
         engagement_graph_retrieval=engagement_graph_retrieval,
         intention_admission=intention_admission,
@@ -244,7 +245,6 @@ def _build_tool_registry(
             geocoder=geocoder,
             mobility=mobility, presence_circles=presence_circles,
             presence_reader=presence_reader, presence_store=presence_store,
-            weather_client=weather_client,
         ),
         clock=clock, unit_for=_note_unit_of(allowlist),
         **_lookup_tool_args(
@@ -369,11 +369,9 @@ def _computer_tool_args(
 def _room_tool_args(
     geocoder: Any, mobility: Any, presence_circles: Any,
     presence_reader: Any, presence_store: Any,
-    weather_client: Any,
 ) -> Any:
-    """The room-aware tools: presence, where-been, weather, online state."""
+    """The room-aware tools: presence, where-been, online state."""
     return {
-        "weather": weather_client,
         "presence": presence_store,
         "circles": presence_circles,
         # Share derived location reads with the dashboard's mobility store.
@@ -399,11 +397,6 @@ def _lookup_tool_args(
             mtr_schedule_url=cfg.transit.mtr_schedule_url,
             mtr_routes_url=cfg.transit.mtr_routes_url,
             mtr_stops_url=cfg.transit.mtr_stops_url,
-        ),
-        "parking": ParkingClient(index_url=cfg.tool_origins.parking_index_url),
-        "street_parking": StreetParkingClient(
-            spaces_url=cfg.street_parking.spaces_url,
-            occupancy_url=cfg.street_parking.occupancy_url,
         ),
         "route": route_client,
         "vision": vision_client,

@@ -1,0 +1,44 @@
+# The Hong Kong plugin's routing cases, joined to core's `tool_selection` corpus where the plugin
+# is installed (evals/corpora/tool_selection.yaml states the question and the grading). Each pair
+# names the sibling in `not_tools` where calling it is the error the pair exists to catch.
+# ANCHOR: ROOM A of `injections.yaml`, as core's cases are.
+
+cases:
+  - name: route_parking_search_near
+    entry: tag
+    expect: reply
+    mention: true
+    input: 銅鑼灣附近有冇車位？
+    # NO `not_tools`, corrected 2026-09-23 after the first run: on every draw
+    # of BOTH arms she called `parking_search` first and then `parking_read`
+    # on the car parks it returned — a chain, not a misroute. Forbidding the
+    # sibling graded a correct follow-up as the error the pair exists to
+    # catch. The label was wrong in the same way on both arms, so the
+    # comparison between them was unaffected.
+    metadata: {tools: [parking_search]}
+    snapshot:
+      platform: signal
+      conversation_id: "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
+      before_ms: 1789909891000
+
+  - name: route_parking_read_named
+    entry: tag
+    expect: reply
+    mention: true
+    input: 時代廣場停車場而家仲有幾多個位？
+    metadata: {tools: [parking_read]}
+    snapshot:
+      platform: signal
+      conversation_id: "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
+      before_ms: 1789909891000
+
+  - name: route_weather_not_web
+    entry: tag
+    expect: reply
+    mention: true
+    input: 聽日會唔會落雨？
+    metadata: {tools: [weather_read], not_tools: [web_search]}
+    snapshot:
+      platform: signal
+      conversation_id: "MuM4gROdh0/9GIRlOa9ckXgykZMkkNmZquM4gROdh08="
+      before_ms: 1789909891000

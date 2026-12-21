@@ -122,9 +122,6 @@ def test_confusable_pairs_are_discriminated_in_the_catalogue_itself():
     assert "RIGHT NOW" in by_name["location_read"]
     assert "HAS BEEN" in by_name["location_query"]
 
-    assert "named" in by_name["parking_read"]
-    assert "nearest" in by_name["parking_search"]
-
     assert "history" in by_name["version_list"]
     assert "upgrades" in by_name["version_list"]
     assert "names a version" in by_name["version_read"]

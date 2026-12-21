@@ -7,17 +7,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from nora.domain.models import WeatherObservation
-from nora.domain.parking import NearbyParking, StreetParking
 from nora.domain.presence import PresenceFix, SavedPlace, WireState
 
 # Keep this set aligned with registry and pipeline memory wiring. Check required tools and siblings
 # before making leakage and budget checks binding.
 BACKED_TOOLS = frozenset(
     {
-        "weather_read", "web_search", "web_fetch", "place_read", "route_search", "transit_read",
+        "web_search", "web_fetch", "place_read", "route_search", "transit_read",
         "location_read", "place_list",
-        "parking_read", "parking_search",
     }
 )
 
@@ -30,59 +27,6 @@ EVAL_CIRCLE_ID = "eval-circle"
 # need determinism, and a concrete value keeps `location_read`/`place_list` answering
 # `ok` rather than degrading on a missing timestamp.
 _FIX_TS = 1_786_320_000_000
-
-
-class CannedWeatherProvider:
-    """`nora.domain.ports.WeatherProvider` — a fixed HK observation, always `ok`."""
-
-    async def current(
-        self, *, place: str | None = None, forecast: bool = False
-    ) -> WeatherObservation | None:
-        return WeatherObservation(
-            as_of="2026-08-10T12:00:00+08:00",
-            temperatures=(("Hong Kong Observatory", 30.0),),
-            humidity_pct=78,
-            warnings=(),
-            general_situation="Fine and dry.",
-            today_forecast="Sunny periods, isolated showers.",
-            outlook="Hot over the next few days.",
-            typhoon="",
-            forecast_days=(),
-        )
-
-
-class CannedParkingProvider:
-    """Echo the requested venue with fixed vacancy because an unrelated result makes the model
-    distrust the answer and repeat searches."""
-
-    async def vacancy(self, *, name: str, strict: bool = False) -> dict[str, Any] | None:
-        return {
-            "parking_id": "tdc10p1",
-            "name": name or "Sai Kung Government Offices Carpark",
-            "vacancy": 30,
-            "lastupdate": "2026-08-31 11:35:34",
-            # Use opening_status because spreading status into the result would overwrite the tool's
-            # ok verdict.
-            "opening_status": "OPEN",
-            "address": "Man Nin Street No 24, Sai Kung",
-            # carpark_alt asks «泊車貴唔貴» — vacancy alone drove a follow-up
-            # web_search for price. Carry the fee so
-            # the model has the whole answer in one call.
-            "fee": "HK$27/hour (Mon-Thu), HK$40/hour (Fri-Sun & PH)",
-        }
-
-
-class CannedStreetParkingProvider:
-    """Include named streets with the summary because an omitted street row looks like an empty
-    result."""
-
-    async def near(
-        self, *, lat: float, lng: float, radius_m: float | None = None,
-    ) -> StreetParking | None:
-        return StreetParking(
-            total=12, vacant=4,
-            streets=("登打士街", "上海街"),
-        )
 
 
 class CannedSearchProvider:
@@ -124,11 +68,11 @@ class CannedSearchProvider:
 
 
 class CannedRouteSource:
-    """Include complete route, place and parking fields so missing data cannot prompt retries."""
+    """Include complete route and place fields so missing data cannot prompt retries."""
 
     def __init__(self) -> None:
-        # The resolver seam `parking_search` uses to turn a named place into a
-        # point (route_source._resolver.resolve).
+        # The resolver seam a tool uses to turn a named place into a point
+        # (route_source._resolver.resolve).
         self._resolver = _CannedResolver()
 
     async def place_read(self, name: str) -> dict[str, Any]:
@@ -142,18 +86,6 @@ class CannedRouteSource:
             "opening_hours": "Mon-Sun 10:00-22:00",
         }
 
-    async def nearby_parking(
-        self, *, lat: float, lng: float, radius_m: float | None = None,
-    ) -> tuple[NearbyParking, ...]:
-        # Complete, fixed list — the model accepts it and does not re-search
-        # (the self-terminating shape `parking_search` needs).
-        return (
-            NearbyParking("g1", "Langham Place Car Park",
-                          "31 Ashcombe St, Mong Kok", lat, lng, 50),
-            NearbyParking("g2", "Olympian City 2 Car Park",
-                          "18 Thistle Marlow Rd, Mong Kok", lat, lng, 400),
-        )
-
     async def route(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         return {
             "status": "ok", "summary": "About 20 minutes by MTR, one interchange.",
@@ -162,8 +94,8 @@ class CannedRouteSource:
 
 
 class _CannedResolver:
-    """A `PlaceResolver`-shaped seam — one fixed ok resolution so
-    `parking_search(place=...)` returns a point instead of `unavailable`."""
+    """A `PlaceResolver`-shaped seam — one fixed ok resolution, so a named place
+    resolves to a point instead of `unavailable`."""
 
     async def resolve(self, text: str):
         class _P:

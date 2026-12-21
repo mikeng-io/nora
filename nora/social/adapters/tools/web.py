@@ -35,9 +35,9 @@ def _make_web_search(deps):
         conversation and no other tool covers it. Returns ranked links with a
         snippet each.
 
-        Other tools come first: `transit_read`, `route_search`, `weather_read`, memory for a
-        person you know, `place_read` for a shop's hours or rating, and
-        `parking_read` or `parking_search` for car park vacancy.
+        Other tools come first: `transit_read`, `route_search`, memory for a person
+        you know, `place_read` for a shop's hours or rating, and any tool made for
+        the question.
 
         Never search a post's ID (a tweet or video id, a status number): the
         engine cannot resolve one. Read the post with `x_read`, or ask for
