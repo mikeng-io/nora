@@ -1,4 +1,5 @@
 from importlib import import_module
+from typing import Any
 
 from nora.memory.app.act_scope import ActRefused as ActRefused
 from nora.memory.app.act_scope import act_event as act_event
@@ -145,8 +146,14 @@ from nora.memory.domain.wake import WakePolicy as WakePolicy
 from nora.memory.domain.wake import WindowStep as WindowStep
 from nora.memory.domain.wake import next_wake as next_wake
 
+_API_EXPORTS = frozenset({"claims_route"})
 
-def __getattr__(name: str):
+
+def __getattr__(name: str) -> Any:
     if name == "wire":
         return import_module(".wire", __name__)
+    if name in _API_EXPORTS:
+        return getattr(import_module(".adapters.api", __name__), name)
+    if name == "SubjectClaimsRead":
+        return getattr(import_module(".app.subject_claims", __name__), name)
     raise AttributeError(name)
