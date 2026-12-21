@@ -1,7 +1,7 @@
 ---
 class: design
 subject: voice, hearing a woken utterance and answering aloud as a surface of a room
-owns: [voice is a surface of its bound room, audio controller, wake gate, speakability]
+owns: [voice is a surface of its bound room, audio controller, wake gate, woken utterance, speakability]
 area: voice
 links:
   - {to: docs/design/cognition/observation.md, rel: uses}
@@ -29,8 +29,9 @@ memory scope or an autonomous listener. Music plays on the same connection
 
 A guild designates one text room for voice. Every voice utterance resolves through
 that room, so the voice channel shares its conversation, members, culture and
-understanding. A voice channel is not a second room; an unmarked guild is refused
-before intake, and a guild has one authoritative voice room.
+understanding. A voice channel is not a second room; an utterance from an unmarked
+guild is rejected before any message is recorded, and a guild has one authoritative
+voice room.
 
 The speaker is the protocol's speaking-user account, resolved to an identity as a
 typed message's sender would be ([identity](../identity/identity.md)); a voice is never
@@ -49,9 +50,15 @@ boundary like any other.
   message.
 - **Inbound audio stays on local speech services.** Only already-disclosable reply
   text may reach an outbound speech provider.
-- The transcript enters through ordinary intake as the speaker's own message
-  ([observation](../cognition/observation.md)), then identity, admission and context
-  assembly as for any message. It is user input, never her own state.
+- The wake gate reports each **woken utterance** to
+  [Nora's API](../api/contracts.md#sound) as an event of its own: the speaking account,
+  the guild and the words, with the voice channel as provenance only. It reports as
+  [the service it is](../api/callers.md#her-services), never as the speaker, and the
+  event carries the utterance's own identity, so one reported twice is heard once.
+- Voice owns that event and its record. It resolves the guild's room, and from there
+  the words are the speaker's own message
+  ([observation](../cognition/observation.md)), with identity, admission and context
+  assembly as for any message. They are user input, never her own state.
 - A failed transcription or intake creates no message and no spoken answer, and keeps
   no audio for later. Health separates process liveness, model availability, frames
   received, wakes and completed utterances, so silence is not read as proof the path

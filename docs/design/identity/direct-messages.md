@@ -50,6 +50,9 @@ the **direct** action on the primary unit ([access](access.md)).
   send route. Unsupported media is refused before custody.
 - A platform can be opted out per identity, which applies to inbound work and to
   later sends alike.
+- A message said on [Nora's own surface](../web/chat.md#one-conversation) is admitted
+  on the identity alone, with no platform or account: it must be eligible and allowed
+  **direct** when the message is said.
 
 ## One scope across accounts
 

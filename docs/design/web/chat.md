@@ -22,13 +22,29 @@ marked with where it was said, and something begun on a phone's messenger
 continues in the portal.
 
 - The portal needs no bridge, because Nora owns both ends. [Nora's
-  API](../api/contracts.md#telling-nora-something) is the intake: a message is durable before it is acknowledged, becomes the same
-  [normalized message](../conversation/README.md#the-normalized-message) as any
-  other, and takes the room's one turn slot.
-- A message sent by the same person from another client of Nora's API, such as the
-  [command line](../api/callers.md#the-command-line), is said on this same surface.
-- The sender is the signed-in person. There is no portal account to resolve or
-  link.
+  API](../api/contracts.md#telling-nora-something) is the intake: a `message` operation
+  becomes the same [normalized message](../conversation/README.md#the-normalized-message)
+  as any other, and takes the room's one turn slot.
+- **It is said on Nora's own surface.** No platform stands between, so Nora states what
+  a platform would. The surface is her API, one for every client of it: a message from
+  the [command line](../api/callers.md#the-command-line) is said there too. There is no
+  account to resolve or link. The sender is the signed-in person and the room is their
+  direct room; Nora stamps both, and neither is taken from the request. The message's
+  handle on this surface is its operation's identity, so sending it twice records it
+  once.
+- **It is durable before it is acknowledged.** The message and the turn it is owed are
+  recorded in one write, with the operation. The operation is *complete* when that write
+  is, whether or not she has answered: her reply is a line of the room, read like any
+  other, and [progress](#while-she-works) covers the wait. A person not allowed `direct`
+  is *denied* and no message is recorded. When that cannot be asked the answer is
+  *unavailable*, nothing is recorded, and the message stays with its sender to send
+  again.
+- **An owed turn outlives the process that took it.** After a restart Nora finds each
+  recorded message whose turn has no recorded
+  [reply outcome](../cognition/execution.md#settlement-and-failure) and runs it. It is
+  owned as a queued platform event is, [until its work is durable](../platform/README.md#inbound):
+  admission is asked again, and the scope's slot is taken. The operation is never sent
+  again for it, and a reply already recorded is never written twice.
 - A reply goes to the surface the message came from. A reply to the portal is
   delivered once it is recorded where the person can read it, so its outcome is
   never uncertain. It is not also sent to their chat account.

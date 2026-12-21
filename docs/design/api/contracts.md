@@ -51,7 +51,7 @@ of several owners; a collection is never shared by two.
 | | messages, rooms as a reader sees them | none | conversation |
 | `intake` | | message, pick, approval | conversation |
 | | | stop, dispute, forget, correction | memory |
-| | unplaced events | an event, a roster observation or a reading from a source | the source's area |
+| | unplaced events | an event, a woken utterance, a roster observation or a reading from a source | the source's area |
 | `presence` | positions, stays, trips, places, time together | none | location |
 | | activity | none | people |
 | `documents` | documents, revisions | publish, revise, restore, archive, delete | documents |
@@ -90,16 +90,21 @@ Everything a person does that Nora should know of is one `intake` operation that
 records an [item](../cognition/graph.md#five-kinds) as theirs: a message, a pick, a
 stop, an approved draft, a dispute, a request to forget. Where code can settle it, such
 as a [stop](../web/threads.md#what-a-person-can-do), it has taken effect when the
-operation completes. Where it needs meaning, it is recorded and Nora takes it up.
+operation completes. Where it needs meaning, it is recorded and Nora takes it up: the
+operation is complete once that record is durable, and what she does about it is read
+where it lands, never from the operation.
 
-- **One way in, not one handler.** `intake` authenticates, recognises a repeat and
-  records; the area that owns the kind does the rest.
+- **One way in, not one handler.** The door establishes the caller and hands the
+  operation to the area that owns its kind. That area recognises a repeat, records it and
+  carries it out; `intake` keeps [no record of its own](conventions.md#operations).
 - A bridge and a collector use the same contract. An event may also reach it over the
   durable queue; the route changes how surely it arrives, never what it means.
 - What another system sent is translated into Nora's own typed event before it is
   submitted. Its native shape goes no further than the process that received it.
 - A caller may submit only the kinds it is registered for. A person submits only as
-  themselves. A correction is the operator's alone: it retires a
+  themselves. A [service](callers.md#her-services) submits only events of its own source
+  and never a person's kind: its event names the platform account that acted, and Nora
+  resolves who that is. A correction is the operator's alone: it retires a
   [lesson](../cognition/learning.md), and is recorded as theirs.
 - An event that cannot be placed is recorded as unplaced, never dropped and never
   guessed into a room.
@@ -125,7 +130,10 @@ never reads the graph, and what it needs arrives in the operation it was given.
   that ended, as a report operation carrying the event's own identity, the playback and
   the [connection's generation](../voice/README.md#the-controller). It is applied once,
   however often it is sent.
-- Words the wake gate heard are an `intake` operation of the wake gate's.
+- Words the wake gate heard are an `intake` operation of the wake gate's: a
+  [woken utterance](../voice/README.md#hearing), which voice places and records. It is
+  never a `message`. A `message` names no sender, because its caller is the sender, and a
+  service is never a person.
 - A live stream of sound is opened by an operation and belongs to the caller that opened
   it. Its frames are the stream's own, and it ends when the caller's access does. The
   computer's browser connection is opened and ended the same way.
