@@ -128,6 +128,34 @@ async def test_a_reflection_pass_learns_a_skill_the_next_conversation_lists(
         print(block)
 
 
+async def test_a_reflection_pass_opening_a_deed_sees_each_call_and_the_url_it_fetched(scenario):
+    """The wake prompt asks for each link a deed fetched, copied exactly; reading it shows them."""
+    await pointers(scenario)
+    other = "https://data.weather.example/api/warnings.json"
+    deed = await answered_deed(scenario, "seen", calls=(("web_fetch", {"url": other}),))
+    await scenario.item("woke", "How much rain fell today?")
+    model = WakeModel([ScriptedTurn(tool_calls=[("graph_read", {"id": deed})])])
+
+    assert await runner(scenario, model).run(claim(observation("woke"))) == WakeClosed()
+    [read] = (result["content"][0]["text"] for result in _tool_results(model))
+    assert 'status="ok"' in read
+    seen = {(call["tool"], call["arguments"].get("url"), call["status"])
+            for call in _json_objects(read) if "tool" in call}
+    assert seen == {("web_fetch", FEED, "ok"), ("web_fetch", other, "success")}
+
+
+def _json_objects(text):
+    decoder, at = json.JSONDecoder(), text.find("{")
+    while at != -1:
+        try:
+            value, end = decoder.raw_decode(text, at)
+        except ValueError:
+            at = text.find("{", at + 1)
+            continue
+        yield value
+        at = text.find("{", end)
+
+
 def _source(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
