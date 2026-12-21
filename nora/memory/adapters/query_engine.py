@@ -112,7 +112,7 @@ class SqlGraphQueryEngine:
         try:
             async with asyncio.timeout_at(deadline):
                 scope, snapshot = await member_scope(
-                    self._viewer_access, self._access.access, self._lineage, unit, viewer,
+                    self._viewer_access, self._access, unit, viewer,
                 )
             async with _read_snapshot(self._engine) as conn:
                 session = member_read(

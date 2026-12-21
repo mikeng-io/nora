@@ -89,7 +89,9 @@ def test_member_refuses_a_unit_row_to_a_viewer_with_no_room_and_no_direct():
 
 def test_a_deed_row_is_refused_and_its_account_is_judged_apart():
     deed = _row(exposure="internal")
+    # Never the deed row, whatever its exposure says.
     assert not _permits(deed, source="graph_deed")
+    assert not _permits(_row(), source="graph_deed")
 
     def account(image, **kwargs):
         return deed_account_permits(SCOPE, image=image, places=PLACES, **{

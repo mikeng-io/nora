@@ -75,7 +75,10 @@ class ReleaseGuard:
     def read_clock(self) -> datetime:
         return self._clock()
 
-    async def answer(self, work: Callable[[], Awaitable[T]]) -> Read[T]:
+    async def answer(
+        self, work: Callable[[], Awaitable[T]], *, complete: Callable[[], bool] = lambda: True,
+    ) -> Read[T]:
+        """`complete` says, once `work` is done, whether a bound stopped what it read."""
         observed_at = self._clock()
         try:
             payload = await work()
@@ -104,6 +107,7 @@ class ReleaseGuard:
             observed_at=observed_at,
             source=self._source,
             scope=SELF_SCOPE,
+            complete=complete(),
         )
 
     def safe_text(self, raw: str) -> str | None:

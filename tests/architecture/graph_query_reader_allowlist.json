@@ -4260,7 +4260,9 @@
   {
     "module": "nora.memory.adapters.condition_matcher",
     "symbol": "SqlIntentionBatch._act",
-    "fingerprint": "7554148ae0b6872e0070",
+    "fingerprint": "69ac09c701b0cb0c347c",
+    "replaces": "7554148ae0b6872e0070",
+    "replacement_reason": "The same act read also selects the act's kind, so only a delivery's own outcome keeps an intention's exposure.",
     "count": 1,
     "tables": "nora_act, nora_act_outcome",
     "purpose": "Typed condition and status by time/actor",

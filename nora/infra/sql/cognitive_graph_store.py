@@ -516,8 +516,11 @@ class SqlCognitiveGraph:
         )
         witness_exposure = witness_scope["exposure"]
         # Nora's own delivery into the intention's room tells nothing that room did not hear.
-        if witness_source == "nora_act_outcome" and _same_room(
-            witness_scope.get("destination"), intention["origin_room"],
+        if (
+            witness_source == "nora_act_outcome" and witness_exposure == "internal"
+            and witness_scope.get("act_kind") == "delivery"
+            and witness_scope.get("verdict") == "done"
+            and _same_room(witness_scope.get("destination"), intention["origin_room"])
         ):
             witness_exposure = intention["exposure"]
         inputs = (
@@ -692,8 +695,8 @@ class SqlCognitiveGraph:
 
 
 def _same_room(destination: str | None, room: str | None) -> bool:
-    """Whether a delivery's destination names the room, either reference form."""
+    """Whether a delivery's destination is the room; without both platforms it is not."""
     if not destination or not room:
         return False
     (to_platform, to_id), (platform, id_) = split_room(destination), split_room(room)
-    return to_id == id_ and platform in (None, to_platform)
+    return to_platform is not None and (to_platform, to_id) == (platform, id_)

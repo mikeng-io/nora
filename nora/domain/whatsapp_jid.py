@@ -56,11 +56,3 @@ def direct_identifier(platform: str, address: str) -> str | None:
     if jid is None or jid.server not in (PHONE_SERVER, LID_SERVER):
         return None
     return phone_form(jid.user) if jid.server == PHONE_SERVER else lid_form(jid.user)
-
-
-def direct_addresses(platform: str, identifier: str) -> tuple[str, ...]:
-    """The conversation ids a direct room may be stored under, for one of its identifiers."""
-    if platform != "whatsapp":
-        return (identifier,)
-    server = PHONE_SERVER if identifier.startswith("+") else LID_SERVER
-    return (identifier, f"{identifier.lstrip('+')}@{server}")

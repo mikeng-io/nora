@@ -42,7 +42,7 @@ def is_settled(row: GraphRow) -> bool:
 def ended_at(row: GraphRow) -> datetime | None:
     """When a settled row ended: an intention's `ended_at`, a situation's valid time end."""
     if row.kind == "intention":
-        return aware_instant(_text(row.image, "ended_at"))
+        return row.ended_at
     return row.valid_to
 
 
@@ -159,7 +159,7 @@ def parse_address(token: str) -> tuple[str, str] | None:
     unit, anchor = data.get("u"), data.get("a")
     if set(data) != {"u", "a"} or not isinstance(unit, str) or not isinstance(anchor, str):
         return None
-    if not unit or not anchor:
+    if any(not part or part != part.strip() or "\x00" in part for part in (unit, anchor)):
         return None
     return unit, anchor
 

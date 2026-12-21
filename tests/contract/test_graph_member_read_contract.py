@@ -1,5 +1,6 @@
 """The member read's contract, on the engine and its in-memory peer alike."""
 
+from datetime import timedelta
 from types import MappingProxyType
 
 import pytest
@@ -45,8 +46,9 @@ def _member_backend(kind, scenario, viewer_access=_viewer):
     )
 
 
-async def _member_row(scenario, backend, graph_id, *, kind="claim", room=ROOM, **image):
-    """A row of `kind` said in `room`: claims and intentions external, deeds internal."""
+async def _member_row(scenario, backend, graph_id, *, kind="claim", room=ROOM, ended=None,
+                      **image):
+    # Claims and intentions are external, deeds internal; an intention given `ended` ended.
     exposure = "internal" if kind == "graph_deed" else "external"
     if isinstance(backend, FakeGraphQueryEngine):
         source, row_kind, state = {
@@ -54,15 +56,17 @@ async def _member_row(scenario, backend, graph_id, *, kind="claim", room=ROOM, *
             "graph_deed": ("graph_deed", "aggregate", "live"),
         }[kind]
         backend.versions.append(FakeGraphVersion(GraphRow(
-            UNIT, graph_id, row_kind, source, state, AT, asserted_at=AT, origin_room=room,
-            exposure=image.pop("exposure", exposure), part="fact" if kind == "claim" else None,
+            UNIT, graph_id, row_kind, source, "ended" if ended else state, AT, asserted_at=AT,
+            origin_room=room, exposure=image.pop("exposure", exposure),
+            part="fact" if kind == "claim" else None, ended_at=ended,
             image={"content": {"text": graph_id}, "identities": [], **image},
         ), recorded_at=AT))
         return
     if kind == "claim":
         await scenario.claim(graph_id, exposure=image.pop("exposure", exposure), origin_room=room)
     elif kind == "intention":
-        await intention(scenario, graph_id, exposure=exposure, origin_room=room)
+        closed = {"state": "ended", "ended_at": ended, "ending": "achieved"} if ended else {}
+        await intention(scenario, graph_id, exposure=exposure, origin_room=room, **closed)
     else:
         async with scenario.engine.begin() as conn:
             await conn.execute(sa.insert(REGISTRY).values(
@@ -117,3 +121,29 @@ async def test_a_member_read_is_unavailable_without_an_answer_from_access(kind, 
     with pytest.raises(RetrievalUnavailableError, match="member_access_unavailable"):
         async with backend.open_member(UNIT, OTHER, GraphReadTime(AT), _BUDGET):
             pytest.fail("a read opened without an answer from managed access")
+
+
+@pytest.mark.parametrize("kind", ["sql", "fake"])
+async def test_a_structure_read_keeps_what_orders_a_thread_and_no_content(kind, scenario):
+    backend = _member_backend(kind, scenario)
+    end = AT + timedelta(hours=1)
+    await _member_row(scenario, backend, "plan", kind="intention", ended=end)
+    await _member_row(scenario, backend, "deed", kind="graph_deed", intention_id="plan",
+                      text="Called pass: ended answered.", outcome="answered")
+    async with backend.open_member(UNIT, OTHER, GraphReadTime(AT + timedelta(days=1)),
+                                   _BUDGET) as read:
+        (row,) = (await read.open_rows(("plan",), projection="structure")).values
+        assert (row.state, row.ended_at, row.image) == ("ended", end, None)
+        told = await read.deed_accounts(("plan",), projection="structure")
+        assert [(a.intention, a.text, a.outcome) for a in told.values] == [("plan", None, None)]
+
+
+@pytest.mark.parametrize("kind", ["sql", "fake"])
+async def test_a_repeated_id_is_one_and_a_closed_read_counts_nothing(kind, scenario):
+    backend = _member_backend(kind, scenario)
+    await _member_row(scenario, backend, "plan", kind="intention")
+    async with backend.open_member(UNIT, OTHER, GraphReadTime(AT), _BUDGET) as read:
+        current = await read.current(("plan", "plan"))
+        assert (current.status, [key for key, _ in current.values]) == ("ok", ["plan"])
+    counted = await read.items_since(f"signal:{ROOM}", (AT,))
+    assert (counted.status, counted.cause) == ("unavailable", "snapshot_closed")

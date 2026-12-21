@@ -25,7 +25,7 @@ from nora.doctrine.loader import Doctrine
 from nora.domain.api import ReadOutcome
 from nora.domain.managed import check_unavailable
 from nora.domain.models import PersonRef
-from nora.infra.sql.cognitive_graph_schema import EDGE, FORGET_REQUEST, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import EDGE, FORGET_REQUEST, INTENTION, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_handoff_note, settle_pass
 from nora.memory.adapters import query_engine_member
@@ -33,7 +33,7 @@ from nora.memory.adapters.threads_api import _to_detail, _to_item
 from nora.memory.app.threads import THREAD_BUDGET, ThreadReads
 from nora.memory.domain.admission_proposals import CreateClaim, Scope
 from nora.memory.domain.intention_operations import parse_intention_operation
-from nora.memory.domain.threads import thread_address
+from nora.memory.domain.threads import parse_address, thread_address
 from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
 from nora.persons import Persons
@@ -607,11 +607,72 @@ async def test_a_list_loads_content_only_for_what_orders_it(world, scenario):
     keys = await _shared(world)
     graph = _Graph(scenario)
     recorded = _Loads(graph.engine)
-    page = (await _reads(graph, engine=recorded).list_threads(A, unit=UNIT)).payload
+    reads = _reads(graph, engine=recorded)
+    page = (await reads.list_threads(A, unit=UNIT)).payload
     assert [t.text for t in page.items] == ["Plan the dinner for four"]
     content = {key for how, ids in recorded.loads if how == "content" for key in ids}
     assert content == {keys["child"]}
     assert [how for how, _ in recorded.loads if how.startswith("deeds:")] == ["deeds:structure"]
+    # What the store answers to those structure reads still orders the list as detail does.
+    detail = (await reads.get_thread(A, thread_id=page.items[0].id)).payload
+    assert page.items[0].changed_at == detail.changed_at
+
+
+async def test_a_closed_step_and_a_deed_each_order_the_list_as_detail_shows_it(world, scenario):
+    reads = _reads(_Graph(scenario))
+
+    async def order() -> list[str]:
+        page = (await reads.list_threads(A, unit=UNIT)).payload
+        for item in page.items:
+            detail = (await reads.get_thread(A, thread_id=item.id)).payload
+            assert item.changed_at == detail.changed_at, item.text
+        return [item.text for item in page.items]
+
+    first = await world.intention(ROOM, content="First plan")
+    await world.intention(ROOM, content="Second plan")
+    assert await order() == ["Second plan", "First plan"]
+    step = await world.closable(ROOM, B, content="Ask B", serves=[first])
+    await world.close(ROOM, step, await world.message("msg-step", "Yes", person=B))
+    assert await order() == ["First plan", "Second plan"]
+    second = (await reads.list_threads(A, unit=UNIT)).payload.items[1]
+    _, anchor = parse_address(second.id) or ("", "")
+    await world.deed(ROOM, anchor, "pass-second-deed")
+    assert await order() == ["Second plan", "First plan"]
+
+
+async def test_a_closer_the_thread_may_not_show_never_sets_its_change_time(world, scenario):
+    plan = await world.intention(ROOM, content="Plan the party")
+    step = await world.closable(ROOM, B, content="Tell me the budget", serves=[plan])
+    await world.close(ROOM, step, await world.message("msg-budget", "Fifty", person=B))
+    # A's own direct-room words, said later and linked as what closed the step: A may read
+    # them, but a thread never shows a direct room's words, so they set no change time.
+    later = datetime.now(UTC) + timedelta(days=2)
+    await world.scenario.item("msg-later", "Later words", room=DM_A, dm=True, person=A,
+                              exposure="external", at=later)
+    await world.edge(step, "msg-later", "closed_by")
+    reads = _reads(_Graph(scenario))
+    thread = (await reads.get_thread(A, thread_id=thread_address(UNIT, plan))).payload
+    assert [closed.text for closed in thread.happened] == ["Tell me the budget"]
+    assert thread.happened[0].closed_by is None
+    assert thread.changed_at < later
+    assert [t.changed_at for t in (await reads.list_threads(A, unit=UNIT)).payload.items] == [
+        thread.changed_at]
+
+
+async def test_an_ended_intention_a_thread_rests_on_shows_its_end_never_when_it_was_said(
+    world, scenario,
+):
+    plan = await world.intention(ROOM, content="Plan the trip")
+    before = await world.closable(ROOM, B, content="Pick the dates")
+    await world.close(ROOM, before, await world.message("msg-dates", "May", person=B))
+    await world.edge(plan, before, "rests_on")
+    async with scenario.engine.connect() as conn:
+        said, end = (await conn.execute(sa.select(INTENTION.c.asserted_at, INTENTION.c.ended_at)
+                                        .where(INTENTION.c.id == before))).one()
+    thread = (await _reads(_Graph(scenario)).get_thread(
+        A, thread_id=thread_address(UNIT, plan))).payload
+    assert [(row.text, row.at) for row in thread.rests_on] == [("Pick the dates", end)]
+    assert end != said
 
 
 async def test_rooms_the_viewer_may_not_view_never_crowd_out_their_anchors(world, scenario):
@@ -664,3 +725,42 @@ async def test_no_access_question_is_asked_while_the_snapshot_is_open(world, sce
         sa.event.remove(scenario.engine.sync_engine, "checkin", checkin)
     assert {name for name, _ in asked} >= {"platform_ids", "person"}
     assert [(name, open_) for name, open_ in asked if open_] == []
+
+
+async def _revised(world, text: str, times: int) -> tuple[str, str]:
+    first = latest = await world.intention(ROOM, content=text)
+    for index in range(times):
+        latest = await world.intention(ROOM, op="revise", base=latest, content=f"{text} {index}")
+    return first, latest
+
+
+async def test_an_anchor_past_the_revision_bound_is_unavailable_never_absent(world, scenario):
+    first, _ = await _revised(world, "Long plan", THREAD_BUDGET.revision_hops + 1)
+    result = await _reads(_Graph(scenario)).get_thread(A, thread_id=thread_address(UNIT, first))
+    assert result.outcome is ReadOutcome.UNAVAILABLE
+
+
+async def test_a_thread_whose_shape_a_bound_stopped_is_unavailable(world, scenario):
+    parent, _ = await _revised(world, "Parent plan", THREAD_BUDGET.revision_hops + 1)
+    child = await world.intention(ROOM, content="Child step", serves=[parent])
+    result = await _reads(_Graph(scenario)).get_thread(A, thread_id=thread_address(UNIT, child))
+    assert result.outcome is ReadOutcome.UNAVAILABLE
+
+
+async def test_a_detail_a_bound_stopped_says_it_is_incomplete(world, scenario):
+    # From the newest revision the walk back over earlier ones stops at its hop bound.
+    _, latest = await _revised(world, "Long plan", THREAD_BUDGET.revision_hops + 1)
+    reads = _reads(_Graph(scenario))
+    result = await reads.get_thread(A, thread_id=thread_address(UNIT, latest))
+    assert result.outcome is ReadOutcome.OK and not result.complete
+
+
+async def test_words_with_no_room_never_show_even_through_their_lineage(world, scenario):
+    plan = await world.intention(ROOM, content="Plan the gift")
+    await world.scenario.item("msg-roomless", "A's direct words", room=DM_A, dm=True, person=A,
+                              origin_room=None, exposure="external",
+                              lineage=[["message", None, DM_A]])
+    await world.edge(plan, "msg-roomless", "rests_on")
+    thread = (await _reads(_Graph(scenario)).get_thread(
+        A, thread_id=thread_address(UNIT, plan))).payload
+    assert thread.rests_on == ()

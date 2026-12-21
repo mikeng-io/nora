@@ -204,14 +204,16 @@ def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Selec
 async def open_anchor_ids(
     conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...],
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """A unit's open intentions and its situations not closed at `at`, roomless or from
-    `rooms`, by id, each kind capped on its own so one kind never hides the other."""
+    """A unit's open intentions and its situations not closed at `at` that a member could be
+    shown: roomless or from `rooms`, never internal. By id, each kind capped on its own."""
     i, c = INTENTION.c, CLAIM.c
+    shown = ("external", "location")
     intentions = sa.select(i.id).where(
-        i.unit == unit, i.state == "open", i.origin_room.is_(None) | i.origin_room.in_(rooms),
+        i.unit == unit, i.state == "open", i.exposure.in_(shown),
+        i.origin_room.is_(None) | i.origin_room.in_(rooms),
     ).order_by(i.id)
     situations = sa.select(c.id).where(
-        c.unit == unit, c.part == "situation", c.state == "live",
+        c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
         c.valid_to.is_(None) | (c.valid_to > at),
         c.origin_room.is_(None) | c.origin_room.in_(rooms),
     ).order_by(c.id)
@@ -241,18 +243,21 @@ async def newest_room_items(
 
 async def deed_ids_serving(
     conn: AsyncConnection, unit: str, intentions: tuple[str, ...], cap: int,
-) -> tuple[str, ...]:
-    """Deeds of passes that served any of `intentions`, newest first."""
+    rooms: tuple[str, ...],
+) -> tuple[tuple[str, str], ...]:
+    """Deeds said in `rooms` of passes that served any of `intentions`, newest first, each
+    with the intention it served."""
     if not intentions:
         return ()
     d = GRAPH_DEED.c
     at = sa.func.coalesce(d.occurred_at, d.asserted_at)
-    return tuple(await conn.scalars(
-        sa.select(d.graph_id).where(
+    rows = await conn.execute(
+        sa.select(d.graph_id, d.intention_id).where(
             d.unit == unit, d.intention_id.in_(intentions), d.state == "live",
-            d.graph_id.is_not(None),
+            d.graph_id.is_not(None), d.origin_room.in_(rooms),
         ).order_by(at.desc(), d.graph_id).limit(cap),
-    ))
+    )
+    return tuple((str(key), str(intention)) for key, intention in rows)
 
 
 async def settled_candidates(

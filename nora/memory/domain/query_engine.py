@@ -133,6 +133,8 @@ class GraphRow:
     valid_to: datetime | None = None
     #: A claim's part, so a read can keep learned skills to the passes that list them.
     part: str | None = None
+    #: When an intention ended; a structure read carries it, so an order never needs content.
+    ended_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

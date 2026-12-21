@@ -103,18 +103,32 @@ async def test_a_settled_intention_inherits_the_scope_of_its_answer(scenario, ki
         assert any(row.graph_id == "waiting" for row in result.rows) == (not direct)
 
 
-@pytest.mark.parametrize(("witness", "source", "destination", "shown"), [
-    ("external", "messages", None, "external"),
-    ("internal", "messages", None, "internal"),
-    ("location", "presence_event", None, "location"),
-    ("internal", "nora_act_outcome", f"signal:{ROOM}", "external"),
-    ("internal", "nora_act_outcome", ROOM, "internal"),
-    ("internal", "nora_act_outcome", f"signal:{OTHER_ROOM}", "internal"),
-], ids=["external", "internal", "location", "own-delivery", "no-platform", "elsewhere"])
+_DELIVERED = {"act_kind": "delivery", "verdict": "done", "destination": f"signal:{ROOM}"}
+
+
+@pytest.mark.parametrize(("witness", "source", "act", "origin", "shown"), [
+    ("external", "messages", {}, f"signal:{ROOM}", "external"),
+    ("internal", "messages", {}, f"signal:{ROOM}", "internal"),
+    ("location", "presence_event", {}, f"signal:{ROOM}", "location"),
+    ("internal", "nora_act_outcome", _DELIVERED, f"signal:{ROOM}", "external"),
+    ("internal", "nora_act_outcome", {**_DELIVERED, "act_kind": "effect"}, f"signal:{ROOM}",
+     "internal"),
+    ("internal", "nora_act_outcome", {**_DELIVERED, "verdict": "failed"}, f"signal:{ROOM}",
+     "internal"),
+    ("operator", "nora_act_outcome", _DELIVERED, f"signal:{ROOM}", "operator"),
+    ("location", "nora_act_outcome", _DELIVERED, f"signal:{ROOM}", "location"),
+    ("internal", "nora_act_outcome", {**_DELIVERED, "destination": ROOM}, ROOM, "internal"),
+    ("internal", "nora_act_outcome", _DELIVERED, ROOM, "internal"),
+    ("internal", "nora_act_outcome", {**_DELIVERED, "destination": f"discord:{ROOM}"},
+     f"signal:{ROOM}", "internal"),
+    ("internal", "nora_act_outcome", {**_DELIVERED, "destination": f"signal:{OTHER_ROOM}"},
+     f"signal:{ROOM}", "internal"),
+], ids=["external", "internal", "location", "own-delivery", "effect", "failed", "operator",
+        "location-delivery", "bare-both", "bare-origin", "other-platform", "elsewhere"])
 async def test_an_ended_intention_takes_the_stricter_of_itself_and_its_witness(
-    scenario, witness, source, destination, shown,
+    scenario, witness, source, act, origin, shown,
 ):
-    await intention(scenario, "waiting", exposure="external", origin_room=f"signal:{ROOM}")
+    await intention(scenario, "waiting", exposure="external", origin_room=origin)
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.insert(REGISTRY).values(
             id="witness", unit=UNIT, kind="item", table_name=source,
@@ -126,7 +140,7 @@ async def test_an_ended_intention_takes_the_stricter_of_itself_and_its_witness(
             conn, dict(row), "achieved", witness_id="witness", witness_at=AT,
             witness_scope={
                 "exposure": witness, "lineage": Lineage().to_json(),
-                "origin_room": f"signal:{ROOM}", "destination": destination,
+                "origin_room": f"signal:{ROOM}", **act,
             },
             witness_source=source,
         )
@@ -137,4 +151,4 @@ async def test_an_ended_intention_takes_the_stricter_of_itself_and_its_witness(
             EDGE.c.src_id == "waiting", EDGE.c.type == "closed_by",
         ))
     assert ended == shown
-    assert link == "internal"
+    assert link == ("operator" if shown == "operator" else "internal")

@@ -18,8 +18,9 @@ NOW = datetime(2026, 12, 22, 12, tzinfo=UTC)
 
 
 def _intention(key: str, state: str = "open", **image: Any) -> GraphRow:
+    ended = image.get("ended_at")
     return GraphRow("u", key, "intention", "intention", state, NOW, image=image,
-                    asserted_at=NOW)
+                    asserted_at=NOW, ended_at=datetime.fromisoformat(ended) if ended else None)
 
 
 def _situation(key: str, state: str = "live") -> GraphRow:
@@ -79,5 +80,8 @@ def test_order_is_owed_then_waits_then_newest_change_then_address():
 
 def test_an_address_holds_unit_and_anchor_and_refuses_anything_else():
     assert parse_address(thread_address("family", "intention:1")) == ("family", "intention:1")
-    for bad in ("", "not-base64!", thread_address("family", "")):
+    for bad in ("", "not-base64!", thread_address("family", ""),
+                thread_address("family", "intention:\x001"), thread_address("fam\x00ily", "i"),
+                thread_address(" family", "i"), thread_address("family", "i "),
+                thread_address("family", "   ")):
         assert parse_address(bad) is None

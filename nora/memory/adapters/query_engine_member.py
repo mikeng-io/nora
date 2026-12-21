@@ -11,14 +11,15 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
+from types import MappingProxyType
 from typing import Any, Protocol, TypeVar
 
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.agent.lineage import LineagePolicy
-from nora.domain.lineage import PLATFORMS, room_key, split_room
+from nora.domain.lineage import RoomFacts, room_key, split_room
 from nora.domain.managed import CheckResult
+from nora.domain.whatsapp_jid import direct_identifier
 from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_ranges import (
     deed_ids_serving,
@@ -71,42 +72,56 @@ _T = TypeVar("_T")
 MemberAccess = Callable[[str], Awaitable[MemberScopeSnapshot | CheckResult]]
 
 
+class UnitRoomIndex(Protocol):
+    """Every room known in a unit, read without waiting on a writer."""
+
+    access: IdentityAccess
+
+    async def unit_room_index(
+        self, unit: str,
+    ) -> tuple[tuple[RoomFacts, ...], dict[str, str], frozenset[str]]: ...
+
+
 async def member_scope(
-    viewer_access: MemberAccess,
-    access: IdentityAccess,
-    lineage: LineagePolicy,
-    unit: str,
-    viewer: str,
+    viewer_access: MemberAccess, index: UnitRoomIndex, unit: str, viewer: str,
 ) -> tuple[MemberScope, MemberScopeSnapshot]:
-    """Mint the member's scope in `unit` from one answer of managed access, with the
-    addresses of the viewer's own direct rooms, before any snapshot opens."""
+    """Mint the member's scope in `unit` from one answer of managed access and every room
+    known in the unit, before any snapshot opens; either unread makes it unavailable."""
+    access = index.access
     try:
         snapshot = await viewer_access(viewer)
         family = await access.identity_ids(viewer)
         if isinstance(snapshot, CheckResult) or family is None:
             raise RetrievalUnavailableError("member_access_unavailable")
-        own: set[tuple[str, str]] = set()
-        for platform in sorted(PLATFORMS):
+        rooms, known, direct_refs = await index.unit_room_index(unit)
+        mine: set[tuple[str, str]] = set()
+        for platform in sorted({room.platform for room in rooms}):
             for person in dict.fromkeys((viewer, *family)):
                 values = await access.platform_ids(platform, person)
-                own.update((platform, value) for value in values)
+                mine.update((platform, value) for value in values)
     except RetrievalUnavailableError:
         raise
     except Exception as exc:
         raise RetrievalUnavailableError("member_access_unavailable") from exc
+    direct_rooms = frozenset(known[ref] for ref in direct_refs)
+    own = frozenset(
+        key for room in rooms
+        if (key := room_key(room.platform, room.primary_id)) in direct_rooms
+        and any((room.platform, direct_identifier(room.platform, ref)) in mine for ref in room.ids)
+    )
     readable = unit in snapshot.units
-    rooms = frozenset(
-        room_key(platform, ref) for (platform, ref), owner in snapshot.room_units.items()
-        if owner == unit and readable
+    viewable = frozenset(
+        found for (platform, ref), owner in snapshot.room_units.items()
+        if owner == unit and readable and (found := known.get(room_key(platform, ref)))
     )
     location = frozenset(
-        room_key(room.platform, ref) for room in lineage.rooms
-        if room.unit == unit and room.location for ref in room.ids
+        room_key(room.platform, room.primary_id) for room in rooms if room.location
     )
     scope = MemberScope(
-        unit=unit, viewer=viewer, viewer_ids=frozenset((viewer, *family)), rooms=rooms,
-        direct=readable and unit in snapshot.direct_units, location_rooms=location,
-        direct_ids=frozenset(own),
+        unit=unit, viewer=viewer, viewer_ids=frozenset((viewer, *family)),
+        rooms=viewable - direct_rooms, direct=readable and unit in snapshot.direct_units,
+        location_rooms=location, known=MappingProxyType(dict(known)),
+        direct_rooms=direct_rooms, own_rooms=own,
     )
     return scope, snapshot
 
@@ -207,16 +222,19 @@ class _MemberSession(SqlGraphRead):
         cap = min(self._budget.candidates, self._budget.rows)
         try:
             async with asyncio.timeout_at(self._deadline):
-                ids = await deed_ids_serving(self._conn, self._unit, intentions, cap + 1)
+                served = dict(await deed_ids_serving(
+                    self._conn, self._unit, intentions, cap + 1, stored_room_refs(self.scope),
+                ))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
+        ids = tuple(served)
         self._accounts = True
         try:
             opened = await self.open_rows(ids[:cap], projection=projection)
         finally:
             self._accounts = False
         accounts = tuple(
-            _account(row) for row in opened.values
+            _account(row, served[row.graph_id]) for row in opened.values
             if row.source == "graph_deed" and not row.deleted_source
         )
         if opened.status == "unavailable":
@@ -244,7 +262,8 @@ class _MemberSession(SqlGraphRead):
         )
         if incomplete:
             return GraphReadResult("partial", pairs, GraphStop("revisions", "revision_hops"))
-        return _capped(GraphReadResult("ok", pairs), len(graph_ids) > len(keys), "revisions")
+        over = len(dict.fromkeys(graph_ids)) > len(keys)
+        return _capped(GraphReadResult("ok", pairs), over, "revisions")
 
     async def items_since(
         self, ref: str, since: tuple[datetime, ...],
@@ -253,7 +272,9 @@ class _MemberSession(SqlGraphRead):
         one read of the newest; one older than all that read counts as None."""
         place = self._places.get(ref)
         shared = place is not None and place[1] is None and place[0] in self.scope.rooms
-        if self._closed or place is None or not shared or not since:
+        if self._closed:
+            return GraphReadResult("unavailable", cause="snapshot_closed")
+        if place is None or not shared or not since:
             return GraphReadResult("unavailable", cause="reading_room_unavailable")
         room = (place[0], split_room(place[0])[1])
         cap = self._budget.candidates
@@ -293,14 +314,6 @@ class SqlMemberRead:
         self, graph_ids: tuple[str, ...], *, projection: ReadProjection = "content",
     ) -> GraphReadResult[GraphRow]:
         return await self._session.open_rows(graph_ids, projection=projection)
-
-    async def resolve_rows(self, graph_ids: tuple[str, ...]) -> GraphReadResult[GraphRow]:
-        return await self._session.resolve_rows(graph_ids)
-
-    async def edges(
-        self, endpoints: tuple[str, ...], types: tuple[EdgeType, ...] = (),
-    ) -> GraphReadResult[GraphRow]:
-        return await self._session.edges(endpoints, types)
 
     async def edge_batch(
         self, endpoints: tuple[str, ...], types: tuple[EdgeType, ...] = (),
@@ -343,11 +356,11 @@ def _capped(result: GraphReadResult[_T], over: bool, operation: Any) -> GraphRea
     return GraphReadResult("partial", result.values, GraphStop(operation, "candidates"))
 
 
-def _account(row: GraphRow) -> DeedAccount:
+def _account(row: GraphRow, intention: str) -> DeedAccount:
     image = row.image or {}
-    text, outcome, intention = image.get("text"), image.get("outcome"), image.get("intention_id")
+    text, outcome = image.get("text"), image.get("outcome")
     return DeedAccount(
-        intention=intention if isinstance(intention, str) else "",
+        intention=intention,
         text=text if isinstance(text, str) else None,
         outcome=outcome if isinstance(outcome, str) else None,
         incomplete=image.get("incomplete") is True, at=row.event_time or row.asserted_at,

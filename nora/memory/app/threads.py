@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal, Protocol, TypeVar
 
@@ -159,6 +159,7 @@ class _Draft:
     now: datetime
     key: ThreadKey
     names: tuple[str, ...]
+    complete: bool = True
 
 
 @dataclass
@@ -229,25 +230,33 @@ class ThreadReads:
         unit, anchor = address
 
         async def _work(read: MemberRead, walk: _Walk) -> _Draft:
-            reached = dict(walk.take(await read.current((anchor,))))
+            found = await read.current((anchor,))
+            reached = dict(walk.take(found))
             if anchor not in reached:
-                raise NotVisible
+                # A bound that stopped the walk to the anchor leaves it unknown, not absent.
+                raise Unsettled if found.status == "partial" else NotVisible
             opened = walk.take(await read.open_rows((reached[anchor].graph_id,)))
             if len(opened) != 1:
                 raise NotVisible
             row = opened[0]
-            parents, resting = await _shape(read, walk, (row,), content=True)
+            shape = _Walk()
+            parents, resting = await _shape(read, shape, (row,), content=True)
+            if not shape.complete:
+                raise Unsettled
             mine = parents.get(row.graph_id, ()), resting.get(row.graph_id, ())
             if not (is_anchor(row, *mine) or was_anchor(row, *mine)):
                 raise NotVisible
             (draft,) = await _assemble(read, walk, (row,), self._guard.read_clock(), detail=True)
-            return draft
+            return replace(draft, complete=walk.complete)
+
+        shown: list[_Draft] = []
 
         async def _answer() -> ShownThread:
             draft, people = await self._read(viewer, unit, _work, lambda found: found.names)
+            shown.append(draft)
             return self._render(draft, people, detail=True)
 
-        return await self._guard.answer(_answer)
+        return await self._guard.answer(_answer, complete=lambda: all(d.complete for d in shown))
 
     async def _read(
         self, viewer: str, unit: str, work: Callable[[MemberRead, _Walk], Awaitable[T]],

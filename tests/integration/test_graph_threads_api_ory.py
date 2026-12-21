@@ -31,6 +31,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.authentication import PersonSession
 from nora.domain.identity import Identifier
+from nora.domain.lineage import RoomFacts
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -79,6 +80,14 @@ ADDR_OPEN = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/room-open")
 ADDR_OTHER = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/room-other")
 TOKEN_A = "synthetic-keto-threads-token-a"  # noqa: S105 — synthetic test fixture
 HEADERS_A = {"Authorization": f"Bearer {TOKEN_A}"}
+
+
+#: The rooms the deployment's policy lists, direct rooms included, as threads place them.
+_ROOMS = LineagePolicy(rooms=tuple(
+    RoomFacts("signal", frozenset({ref}), unit, None, primary_id=ref)
+    for ref, unit in ((ROOM_GROUP[1], UNIT.id), (ROOM_OPEN[1], UNIT.id),
+                      (ROOM_OTHER[1], UNIT_OTHER.id), (DM_A, UNIT.id), (DM_B, UNIT.id))
+))
 
 
 def _volatile(body: dict[str, Any]) -> dict[str, Any]:
@@ -218,7 +227,7 @@ async def test_graph_threads_member_authority_with_real_ory(clean_pg_url: str) -
                         authority=authority, screen=_screen(),
                         subject_claims=memory_wire.subject_claims(engine, access=access).read,
                         thread_graph=lambda member: memory_wire.graph_query_engine(
-                            engine, access, LineagePolicy(), viewer_access=member,
+                            engine, access, _ROOMS, viewer_access=member,
                         ),
                     ),
                     metrics=Metrics(), bindings=bindings, sessions=sessions,

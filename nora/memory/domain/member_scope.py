@@ -9,17 +9,18 @@ out. A deed's account is judged apart and leaves only as that account (observati
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
-from nora.domain.lineage import MESSAGE, PLATFORMS, UNRESOLVED, Lineage, room_key, split_room
-from nora.domain.whatsapp_jid import direct_addresses, direct_identifier
+from nora.domain.lineage import MESSAGE, UNRESOLVED, Lineage
 
 #: Claim parts that are about someone: shown only when every identity is the viewer.
 _PERSONAL_PARTS = frozenset({"fact", "trait", "guess", "grade"})
 #: Claim parts that are never a member's to read.
 _OPERATOR_PARTS = frozenset({"lesson"})
 _EVIDENCE_KINDS = frozenset({MESSAGE, UNRESOLVED})
+#: Sources whose rows are what someone said, word for word.
+_WORDS = frozenset({"messages", "graph_exchange"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,8 +37,12 @@ class MemberScope:
     direct: bool
     #: Room keys of the unit's rooms with location disclosure on.
     location_rooms: frozenset[str] = frozenset()
-    #: The viewer's identifiers by platform: the addresses of their own direct rooms.
-    direct_ids: frozenset[tuple[str, str]] = frozenset()
+    #: Every stored reference of a room known in the unit, bare or `platform:id`, with the
+    #: one room key it names; a reference two rooms share is absent.
+    known: Mapping[str, str] = field(default_factory=dict)
+    #: Room keys of the unit's direct rooms, and of those the viewer holds.
+    direct_rooms: frozenset[str] = frozenset()
+    own_rooms: frozenset[str] = frozenset()
 
 
 def evidence_rooms(origin: str | None, raw_lineage: Any) -> frozenset[str] | None:
@@ -55,35 +60,27 @@ def evidence_rooms(origin: str | None, raw_lineage: Any) -> frozenset[str] | Non
     return frozenset(rooms)
 
 
-#: Where a stored room reference was said: its canonical room key, and the person holding it
-#: when it is a direct room (None for a room that is no direct room).
+#: Where a stored room reference was said: its room key, and for a direct room the viewer
+#: when it is theirs, "" when it is another's (None for a room that is no direct room).
 Place = tuple[str, str | None]
 
 
 def place_room(scope: MemberScope, ref: str) -> Place | None:
-    """Place a stored room reference as a room the viewer may view or their own direct room;
-    anything else, or a reference two rooms could share, is None."""
-    platform, conversation = split_room(ref)
-    platforms = (platform,) if platform is not None else tuple(sorted(PLATFORMS))
-    options: set[Place] = set()
-    for name in platforms:
-        key = room_key(name, conversation)
-        if (name, direct_identifier(name, conversation)) in scope.direct_ids:
-            options.add((key, scope.viewer))
-        elif key in scope.rooms:
-            options.add((key, None))
-    return options.pop() if len(options) == 1 else None
+    """Place a stored room reference among every room known in the unit, before asking
+    what the viewer may view; one no known room, or two, could be is None."""
+    key = scope.known.get(ref)
+    if key is None:
+        return None
+    if key in scope.direct_rooms:
+        # Another person's direct room is held by someone who is never the viewer.
+        return key, scope.viewer if key in scope.own_rooms else ""
+    return key, None
 
 
 def stored_room_refs(scope: MemberScope) -> tuple[str, ...]:
-    """Every stored form of a room the viewer could be shown a row from."""
-    refs: set[str] = set()
-    for key in scope.rooms:
-        refs.update((key, split_room(key)[1]))
-    for platform, value in scope.direct_ids:
-        for address in direct_addresses(platform, value):
-            refs.update((room_key(platform, address), address))
-    return tuple(sorted(refs))
+    """Every stored reference of a room the viewer could be shown a row from."""
+    shown = scope.rooms | (scope.own_rooms if scope.direct else frozenset())
+    return tuple(sorted(ref for ref, key in scope.known.items() if key in shown))
 
 
 def member_permits(
@@ -101,6 +98,9 @@ def member_permits(
     if removed or social_blocked or exposure not in ("external", "location"):
         return False
     if source == "nora_pass_output" and image.get("output_kind") == "handoff_note":
+        return False
+    if source == "graph_deed" or (source in _WORDS and image.get("origin_room") is None):
+        # A deed leaves only as its account; words with no room could be a direct room's.
         return False
     part = image.get("part")
     if part in _OPERATOR_PARTS:

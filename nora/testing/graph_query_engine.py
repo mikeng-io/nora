@@ -9,7 +9,7 @@ from datetime import datetime
 from math import sqrt
 from typing import Any, TypeVar
 
-from nora.domain.lineage import room_key
+from nora.domain.lineage import RoomFacts, room_aliases, room_key
 from nora.domain.managed import CheckResult
 from nora.memory import (
     EXACT_VECTOR_SCOPE_ROWS,
@@ -133,13 +133,23 @@ class FakeGraphQueryEngine:
             raise RetrievalUnavailableError("member_access_unavailable") from exc
         if isinstance(snapshot, CheckResult):
             raise RetrievalUnavailableError("member_access_unavailable")
+        known = room_aliases(
+            RoomFacts(platform, frozenset({ref}), owner, None, primary_id=ref)
+            for (platform, ref), owner in self._rooms.items() if owner == unit
+        )
+        direct = frozenset(room_key(*room) for room in self._direct_rooms
+                           if self._rooms.get(room) == unit)
         readable = unit in snapshot.units
+        viewable = frozenset(
+            found for (platform, ref), owner in snapshot.room_units.items()
+            if owner == unit and readable and (found := known.get(room_key(platform, ref)))
+        )
         scope = MemberScope(
-            unit=unit, viewer=viewer, viewer_ids=frozenset({viewer}),
-            rooms=frozenset(room_key(platform, ref) for (platform, ref), owner
-                            in snapshot.room_units.items() if owner == unit and readable),
-            direct=readable and unit in snapshot.direct_units,
-            direct_ids=frozenset(key for key, holder in self._holders.items() if holder == viewer),
+            unit=unit, viewer=viewer, viewer_ids=frozenset({viewer}), rooms=viewable - direct,
+            direct=readable and unit in snapshot.direct_units, known=known,
+            direct_rooms=direct, own_rooms=frozenset(
+                room_key(*room) for room, holder in self._holders.items() if holder == viewer
+            ) & direct,
         )
         rows = tuple(
             version.row for version in self.versions

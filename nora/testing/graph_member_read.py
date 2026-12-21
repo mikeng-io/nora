@@ -140,13 +140,15 @@ class FakeMemberRead:
                 row = self._admitted(following)
             if row is not None and row.state != "superseded":
                 pairs.append((key, _structure(row)))
-        return self._result(tuple(pairs), len(graph_ids))
+        return self._result(tuple(pairs), len(dict.fromkeys(graph_ids)))
 
     async def items_since(
         self, room: str, since: tuple[datetime, ...],
     ) -> GraphReadResult[int | None]:
         placed = place_room(self.scope, room)
-        if self.closed or placed is None or placed[1] is not None or not since:
+        if self.closed:
+            return GraphReadResult("unavailable", cause="snapshot_closed")
+        if placed is None or placed[1] is not None or not since:
             return GraphReadResult("unavailable", cause="reading_room_unavailable")
         times = [
             row.event_time for key, row in self._rows.items()
@@ -161,13 +163,9 @@ class FakeMemberRead:
         return placed is not None and placed[1] is not None
 
 
-#: What the engine's structure projection keeps of a row's own fields: never its content.
-_STRUCTURE = frozenset({"lineage", "identities", "conversation_type", "output_kind", "ended_at"})
-
-
 def _structure(row: GraphRow) -> GraphRow:
-    image = {key: value for key, value in (row.image or {}).items() if key in _STRUCTURE}
-    return replace(row, image=image)
+    """What the engine's structure read returns: the row's own fields, never its image."""
+    return replace(row, image=None)
 
 
 def _image(row: GraphRow) -> dict[str, Any]:
