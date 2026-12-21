@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
+import heapq
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -125,6 +127,46 @@ class FakeClock:
 
     def advance(self, seconds: float) -> None:
         self.t += seconds
+
+
+async def settle(rounds: int = 60) -> None:
+    """Let every ready task run until the loop has nothing left to do at this instant."""
+    for _ in range(rounds):
+        await asyncio.sleep(0)
+
+
+class ManualClock:
+    """A `nora.web.v1.changes.Clock` moved only by `advance_to`; sleepers wake in deadline order."""
+
+    def __init__(self, start: float = 0.0) -> None:
+        self.t = start
+        self._sleepers: list[tuple[float, int, asyncio.Future[None]]] = []
+        self._order = 0
+
+    def time(self) -> float:
+        return self.t
+
+    async def sleep_until(self, when: float) -> None:
+        if when <= self.t:
+            await asyncio.sleep(0)
+            return
+        waiter: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        heapq.heappush(self._sleepers, (when, self._order, waiter))
+        self._order += 1
+        await waiter
+
+    async def advance_to(self, when: float) -> None:
+        """Wake each sleeper due by `when` at its own instant; the loop settles after each."""
+        await settle()
+        while self._sleepers and self._sleepers[0][0] <= when:
+            at, _, waiter = heapq.heappop(self._sleepers)
+            if waiter.done():
+                continue
+            self.t = at
+            waiter.set_result(None)
+            await settle()
+        self.t = max(self.t, when)
+        await settle()
 
 
 class StaticTranscriptGraph:

@@ -6,6 +6,8 @@ from aiohttp import web
 
 CALLER_KEY = "nora.api.caller"
 COOKIE_AUTH_KEY = "nora.api.cookie_auth"
+# A closure that asks the door's caller check again; the token it holds is never on the request.
+REIDENTIFY_KEY = "nora.api.reidentify"
 SIGN_IN_MAX_BODY_BYTES = 4096
 
 

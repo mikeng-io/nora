@@ -1,0 +1,294 @@
+"""Live change streams: each tells one signed-in person THAT something they may see changed.
+
+A change they may not see leaves no trace on their stream: visibility is decided before anything
+enters it, keep-alives and checks keep their own fixed schedules, and only the loss of the
+listener, which says nothing about whose change it was, closes every stream at once.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import inspect
+import json
+import logging
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Protocol, TypeVar
+
+from nora.domain.api import Caller, CallerKind, ContractName
+from nora.domain.changes import Change, ChangeAudience, ChangeKind, ChangeView
+
+log = logging.getLogger("nora.web.v1.changes")
+
+T = TypeVar("T")
+KEEPALIVE = b":\n\n"
+Write = Callable[[bytes], Awaitable[None]]
+Reidentify = Callable[[], Awaitable[Caller | None] | Caller | None]
+Views = Mapping[ContractName, ChangeView]
+
+
+@dataclass(frozen=True)
+class ChangeTimings:
+    """Every interval and bound of a stream, in seconds and counts; none is hidden in the code."""
+
+    keepalive: float
+    check: float
+    check_timeout: float
+    life: float
+    per_person: int
+    total: int
+    slow_bound: int
+
+    def __post_init__(self) -> None:
+        if min(self.keepalive, self.check, self.check_timeout, self.life) <= 0:
+            raise ValueError("stream intervals are positive")
+        if self.check_timeout >= self.check:
+            raise ValueError("a check must time out before the next one is due")
+        if not 0 < self.per_person < self.total or self.slow_bound < 1:
+            raise ValueError("a person may hold fewer streams than the door, and the bound is >= 1")
+
+
+class Clock(Protocol):
+    """The time streams schedule by; tests inject one they move by hand."""
+
+    def time(self) -> float:
+        """Seconds on a monotonic scale."""
+        ...
+
+    async def sleep_until(self, when: float) -> None:
+        """Return once `time()` has reached `when`."""
+        ...
+
+
+class LoopClock:
+    """The running loop's monotonic time."""
+
+    def time(self) -> float:
+        return asyncio.get_running_loop().time()
+
+    async def sleep_until(self, when: float) -> None:
+        await asyncio.sleep(max(0.0, when - self.time()))
+
+
+def notice_frame(contract: ContractName, collection: str) -> bytes:
+    """One server-sent event: the contract, the collection and the kind, and nothing else."""
+    body = {"contract": contract.value, "collection": collection,
+            "kind": ChangeKind.CONTENT_CHANGED.value}
+    return b"data: " + json.dumps(body, separators=(",", ":")).encode() + b"\n\n"
+
+
+def _detached(coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
+    """Run outside the request's context, so its span gains nothing per notice or check."""
+    return asyncio.get_running_loop().create_task(coro, context=contextvars.Context())
+
+
+@dataclass(eq=False)
+class ChangeStream:
+    """One open stream. Pending changes are a set, so hidden ones collapse instead of piling up."""
+
+    hub: ChangeHub
+    person_id: str
+    session_id: str | None
+    reidentify: Reidentify = field(repr=False)
+    _pending: set[Change] = field(default_factory=set, repr=False)
+    _out: set[tuple[ContractName, str]] = field(default_factory=set, repr=False)
+    _undelivered: int = 0
+    _arrived: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
+    _ready: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
+    _done: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
+    ended: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+
+    def offer(self, change: Change) -> None:
+        """Take a published change for filtering; never waits."""
+        if not self._done.is_set():
+            self._pending.add(change)
+            self._arrived.set()
+
+    def close(self) -> None:
+        """End the stream; its handler returns and the client reconnects and reads again."""
+        self._done.set()
+
+    async def run(self, write: Write) -> None:
+        """Serve until closed, then stop every task the stream started."""
+        clock, timings = self.hub.clock, self.hub.timings
+        start = clock.time()
+        tasks = [_detached(self._guard(body)) for body in (
+            self._keepalive(write, start), self._checks(start), self._filter(),
+            self._sender(write), self._expire(start + timings.life),
+        )]
+        try:
+            await self._done.wait()
+        finally:
+            self.close()
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            self.hub.release(self)
+
+    async def _guard(self, body: Coroutine[Any, Any, None]) -> None:
+        try:
+            await body
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — a failed write or check ends the stream
+            log.info("change stream ended: %s", type(exc).__name__)
+        finally:
+            self.close()
+
+    async def _send(self, write: Write, frame: bytes) -> None:
+        async with self._lock:
+            await write(frame)
+
+    async def _keepalive(self, write: Write, start: float) -> None:
+        interval = self.hub.timings.keepalive
+        beat = 1
+        while True:
+            await self.hub.clock.sleep_until(start + beat * interval)
+            beat += 1
+            await self._send(write, KEEPALIVE)
+
+    async def _expire(self, at: float) -> None:
+        await self.hub.clock.sleep_until(at)
+
+    async def _checks(self, start: float) -> None:
+        timings = self.hub.timings
+        turn = 1
+        while True:
+            due = start + turn * timings.check
+            await self.hub.clock.sleep_until(due)
+            turn += 1
+            views = await self._within(due + timings.check_timeout, self._session_and_views())
+            if views is None:
+                return
+            await self._release(views, None)
+
+    async def _filter(self) -> None:
+        while True:
+            await self._arrived.wait()
+            self._arrived.clear()
+            batch, self._pending = self._pending, set()
+            deadline = self.hub.clock.time() + self.hub.timings.check_timeout
+            views = await self._within(deadline, self._views(c.contract for c in batch))
+            if views is None:
+                self._pending |= batch  # decided at the next fixed check
+                continue
+            await self._release(views, batch)
+
+    async def _release(self, views: Views, batch: set[Change] | None) -> None:
+        if batch is None:
+            batch, self._pending = self._pending, set()
+        visible = [c for c in batch if c.contract in views and views[c.contract].sees(c)]
+        if not visible:
+            return
+        deadline = self.hub.clock.time() + self.hub.timings.check_timeout
+        if not await self._within(deadline, self._session_holds()):
+            self.close()
+            return
+        self._out.update((c.contract, name) for c in visible for name in c.collections)
+        self._undelivered += len(visible)
+        if self._undelivered > self.hub.timings.slow_bound:
+            self.close()
+            return
+        self._ready.set()
+
+    async def _sender(self, write: Write) -> None:
+        while True:
+            await self._ready.wait()
+            self._ready.clear()
+            frames, self._out, self._undelivered = sorted(self._out), set(), 0
+            await self._send(write, b"".join(notice_frame(c, name) for c, name in frames))
+
+    async def _within(self, deadline: float, work: Awaitable[T]) -> T | None:
+        """`work`'s answer, or None when it fails or is not answered by `deadline`."""
+        job = asyncio.ensure_future(work)
+        timer = asyncio.ensure_future(self.hub.clock.sleep_until(deadline))
+        try:
+            await asyncio.wait({job, timer}, return_when=asyncio.FIRST_COMPLETED)
+            if not job.done() or job.cancelled() or job.exception() is not None:
+                return None
+            return job.result()
+        finally:
+            job.cancel()
+            timer.cancel()
+
+    async def _session_holds(self) -> bool:
+        answer = self.reidentify()
+        caller = await answer if inspect.isawaitable(answer) else answer
+        return (isinstance(caller, Caller) and caller.kind is CallerKind.PERSON
+                and caller.person_id == self.person_id and caller.session_id == self.session_id)
+
+    async def _views(self, contracts: Iterable[ContractName]) -> Views | None:
+        views: dict[ContractName, ChangeView] = {}
+        for contract in set(contracts):
+            audience = self.hub.audiences.get(contract)
+            if audience is None:
+                continue  # a contract with no rule tells nobody
+            view = await audience.reach(self.person_id)
+            if view is None:
+                return None
+            views[contract] = view
+        return views
+
+    async def _session_and_views(self) -> Views | None:
+        if not await self._session_holds():
+            return None
+        return await self._views(self.hub.audiences)
+
+
+class ChangeHub:
+    """Every open stream of one door, fed by the listener. Satisfies `ChangeReceiver`."""
+
+    def __init__(
+        self,
+        audiences: Mapping[ContractName, ChangeAudience],
+        timings: ChangeTimings,
+        clock: Clock | None = None,
+    ) -> None:
+        self.audiences = dict(audiences)
+        self.timings = timings
+        self.clock: Clock = clock if clock is not None else LoopClock()
+        self._streams: set[ChangeStream] = set()
+        self._listening = False
+        self._closing = False
+
+    def received(self, change: Change) -> None:
+        for stream in tuple(self._streams):
+            stream.offer(change)
+
+    def missed(self) -> None:
+        self._close_all()
+
+    def listening(self, on: bool) -> None:
+        self._listening = on
+        if not on:
+            self._close_all()
+
+    def open(self, caller: Caller, reidentify: Reidentify) -> ChangeStream | None:
+        """A new stream, or None while not listening or at a limit; every refusal looks alike."""
+        if not self._listening or self._closing or caller.person_id is None:
+            return None
+        mine = sum(1 for s in self._streams if s.person_id == caller.person_id)
+        if mine >= self.timings.per_person or len(self._streams) >= self.timings.total:
+            return None
+        stream = ChangeStream(self, caller.person_id, caller.session_id, reidentify)
+        self._streams.add(stream)
+        return stream
+
+    def release(self, stream: ChangeStream) -> None:
+        """Forget a stream that ended; idempotent."""
+        stream.close()
+        stream.ended.set()
+        self._streams.discard(stream)
+
+    async def shutdown(self) -> None:
+        """Close every stream and wait until each has stopped its tasks."""
+        self._closing = True
+        streams = tuple(self._streams)
+        self._close_all()
+        await asyncio.gather(*(stream.ended.wait() for stream in streams))
+
+    def _close_all(self) -> None:
+        for stream in tuple(self._streams):
+            stream.close()
