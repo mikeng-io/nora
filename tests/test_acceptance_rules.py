@@ -290,7 +290,7 @@ RULE_TESTS = {
     # Nobody outside identity.toml is sent, or recorded from, a direct message.
     "R-101": "test_a_dm_to_an_address_not_in_identity_toml_is_refused",
     "R-102": "test_an_identity_failure_degrades_that_platform_and_the_rest_start_live",
-    "R-113": "test_a_closed_wake_closes_its_whole_set",
+    "R-113": "test_wake_answers_one_of_two_deeds_consumes_first_releases_second_and_parks_at_three",
     "R-114": "test_engagement_alias_acquisition_blocks_a_wake_write",
     "R-116": "test_only_engagement_can_compose_a_delivery",
     "R-120": "test_wake_open_links_a_new_topic_and_rediscover_returns_it",

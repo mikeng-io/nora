@@ -62,6 +62,11 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
         "asserted_at": T0, "occurred_at": T0, "valid_from": T0, "valid_to": T0,
         "lineage": {}, "exposure": "internal", "state": "live",
     },
+    "graph_deed": lambda i: {
+        "unit": "u", "graph_id": f"generated-deed-{i}", "pass_id": f"generated-deed-pass-{i}",
+        "pass": f"generated-deed-pass-{i}", "occasion": "called", "origin_room": "signal:room",
+        "text": f"Fixture: deed {i}", "outcome": "answered", "asserted_at": T0, "occurred_at": T0,
+    },
     **managed_rows.ROWS,
     "graph_stimulus_claim": lambda n: {
         "unit": "u", "kind": "intention_due", "graph_id": f"generated-due-{n}",
@@ -457,6 +462,7 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "legacy_memory_work_item": ("attempts", lambda i: 1),
     "registry": ("content_hash", lambda i: f"hash-{i}"),
     "graph_exchange": ("text", lambda i: f"Fixture: revised exchange {i}"),
+    "graph_deed": ("text", lambda i: f"Fixture: revised deed {i}"),
     "entity": ("name", lambda i: f"Revised entity {i}"),
     "claim": ("content", lambda i: {"text": f"Revised claim {i}"}),
     "intention": ("review_time", lambda i: T0 + timedelta(hours=100 + i)),

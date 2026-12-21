@@ -164,6 +164,8 @@ _SOURCE_CONTENT = {
     "nora_act": ("act_kind", "destination"),
     "nora_act_outcome": ("verdict", "result"),
     "nora_pass_output": ("output_kind", "content"),
+    "graph_deed": ("pass_id", "room_key", "revision", "text", "outcome", "incomplete",
+                   "needs_answer"),
     "computer_events": ("phase", "tool", "path", "status", "request", "result", "output_ref"),
     "tool_call_log": ("tool_name", "tool_input", "tool_result"),
     "watch_result": ("content_hash",),

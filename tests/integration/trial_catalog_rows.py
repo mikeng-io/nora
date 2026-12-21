@@ -32,6 +32,7 @@ _VALUES: dict[str, dict[str, object]] = {
     "reminders": {"platform": "signal", "conversation_type": "group", "state": "pending"},
     "registry": {"kind": "item", "table_name": "messages"},
     "graph_exchange": {"kind": "aggregate", "basis": "computed"},
+    "graph_deed": {"kind": "aggregate", "basis": "computed"},
     "room_roster": {"status": "ok", "members": [["probe"]]},
 }
 
@@ -161,9 +162,9 @@ async def seed_catalog_cut(
                     async with conn.begin_nested():
                         serial = cohort * 1000 + index
                         parents = refs
-                        if table.name == "graph_exchange":
+                        if table.name in ("graph_exchange", "graph_deed"):
                             exchange = {
-                                "id": f"generated-exchange-{serial}",
+                                "id": f"generated-{table.name}-{serial}",
                                 "unit": refs["registry"]["unit"], "kind": "aggregate",
                                 "table_name": table.name, "registered_at": tick,
                             }

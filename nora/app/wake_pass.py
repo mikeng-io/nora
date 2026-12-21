@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from nora.agent.dreamer import AdaptorBudget, as_strands_tools
+from nora.agent.pass_tools import PassToolRecorder
 from nora.agent.surface import deferred_surface
 from nora.app.cognition_agent_runner import CognitionAgentRunner
 from nora.domain.blocks import BlockDeclaration, ContextBlock, assemble
@@ -17,6 +18,7 @@ from nora.instructions.dreamer import DreamerInstructions
 from nora.language.catalogue_render import render_tool_catalogue
 from nora.memory import (
     ActAuthority,
+    ActEnvelope,
     AssembledPass,
     PassContext,
     PassName,
@@ -28,6 +30,7 @@ from nora.memory import (
     WakeOutcome,
     act_pass,
     seed_pass_shown,
+    settle_pass,
 )
 from nora.obs.tracing import current_trace_id
 
@@ -91,6 +94,7 @@ class WakePassRunner:
         model: str, revisions: Callable[[], Mapping[str, str | None]],
         clock: Callable[[], datetime] | None = None,
         lookups: WakeLookupTools | None = None, replaying: bool = False,
+        acts: ActEnvelope | None = None,
     ) -> None:
         self._rooms = rooms
         self._assembler = assembler
@@ -103,6 +107,7 @@ class WakePassRunner:
         self._clock = clock
         self._lookups = lookups
         self._replaying = replaying  # a replay clock: the store holds rows after it
+        self._acts = acts  # records what the pass did outside the graph, for its deed
 
     async def run(self, claimed: WakeClaim) -> WakeOutcome:
         try:
@@ -136,65 +141,71 @@ class WakePassRunner:
             nonlocal busy
             busy = True
 
-        with act_pass(authority) as active:
-            room_blocks, transcript_claims = await self._rooms.floor(claimed, scope, now)
-            room_inputs = {block.name: block for block in room_blocks}
-            floor = tuple(room_inputs[spec.name] for spec in _BLOCKS if spec.name in room_inputs)
-            assembled = await self._assembler.assemble(
-                "wake", WakeInput(claimed.stimuli, transcript_claims), floor, scope, now,
-            )
-            if assembled.status == "unavailable":
-                log.warning("Wake context unavailable: %s", assembled.cause)
-                return WakeFailed("error")
-            claimed_ids = tuple(stimulus.graph_id for stimulus in claimed.stimuli)
-            if assembled.agenda_stimuli != claimed_ids:
-                left_out = sorted(
-                    f"{stimulus.source}:{stimulus.kind}" for stimulus in claimed.stimuli
-                    if stimulus.graph_id not in assembled.agenda_stimuli
-                )
-                log.warning("Wake agenda left out %d of %d claimed stimuli (%s; read %s)",
-                            len(left_out), len(claimed_ids), ", ".join(left_out),
-                            assembled.status)
-                return WakeFailed("error")
-            seed_pass_shown(assembled.shown)
-            tools = as_strands_tools(self._surface.bind(scope, now, room_busy))
-            lookups = await self._lookups.bind(scope, now) if self._lookups is not None else ()
-            surface = deferred_surface(
-                (*tools, *lookups), resident=(tool.tool_name for tool in tools),
-            )
-            proactive = (
-                await self._lookups.proactive_summary(scope, now)
-                if self._lookups is not None and not self._replaying else ""
-            )
-            catalogue = "\n\n".join(filter(None, (surface.catalogue, proactive)))
-            blocks = (*assembled.blocks, render_tool_catalogue(catalogue))
-            deadline = asyncio.timeout(self._budget.timeout_seconds)
+        with act_pass(authority, self._acts) as active:
             try:
-                async with deadline:
-                    result = await self._agent.run(
-                        system_prompt=instruction.text,
-                        prompt=assemble(tuple(
-                            replace(block, order=_ORDER[block.name]) for block in blocks
-                        )),
-                        tools=surface, budget=self._budget,
-                        trace_attributes={
-                            "wake.unit": scope.unit, "wake.pass_id": context.pass_id,
-                            "wake.lane": wake_lane(scope.unit),
-                        },
+                room_blocks, transcript_claims = await self._rooms.floor(claimed, scope, now)
+                room_inputs = {block.name: block for block in room_blocks}
+                floor = tuple(
+                    room_inputs[spec.name] for spec in _BLOCKS if spec.name in room_inputs
+                )
+                assembled = await self._assembler.assemble(
+                    "wake", WakeInput(claimed.stimuli, transcript_claims), floor, scope, now,
+                )
+                if assembled.status == "unavailable":
+                    log.warning("Wake context unavailable: %s", assembled.cause)
+                    return WakeFailed("error")
+                claimed_ids = tuple(stimulus.graph_id for stimulus in claimed.stimuli)
+                if assembled.agenda_stimuli != claimed_ids:
+                    left_out = sorted(
+                        f"{stimulus.source}:{stimulus.kind}" for stimulus in claimed.stimuli
+                        if stimulus.graph_id not in assembled.agenda_stimuli
                     )
-                    if not busy and result.stop_reason == "end_turn":
-                        writes = active.wake_writes
-                        if writes is not None and await writes.confirmed():
-                            return WakeClosed(observed=assembled.observed)
-                        return WakeFailed("error")
-            except TimeoutError:
-                if busy:
-                    return WakeFailed("room_busy")
-                return WakeFailed("bound" if deadline.expired() else "timeout")
-            except Exception:
-                if busy:
-                    return WakeFailed("room_busy")
-                raise
+                    log.warning("Wake agenda left out %d of %d claimed stimuli (%s; read %s)",
+                                len(left_out), len(claimed_ids), ", ".join(left_out),
+                                assembled.status)
+                    return WakeFailed("error")
+                seed_pass_shown(assembled.shown)
+                tools = as_strands_tools(self._surface.bind(scope, now, room_busy))
+                lookups = await self._lookups.bind(scope, now) if self._lookups is not None else ()
+                surface = deferred_surface(
+                    (*tools, *lookups), resident=(tool.tool_name for tool in tools),
+                    hooks=(PassToolRecorder(),),
+                )
+                proactive = (
+                    await self._lookups.proactive_summary(scope, now)
+                    if self._lookups is not None and not self._replaying else ""
+                )
+                catalogue = "\n\n".join(filter(None, (surface.catalogue, proactive)))
+                blocks = (*assembled.blocks, render_tool_catalogue(catalogue))
+                deadline = asyncio.timeout(self._budget.timeout_seconds)
+                try:
+                    async with deadline:
+                        result = await self._agent.run(
+                            system_prompt=instruction.text,
+                            prompt=assemble(tuple(
+                                replace(block, order=_ORDER[block.name]) for block in blocks
+                            )),
+                            tools=surface, budget=self._budget,
+                            trace_attributes={
+                                "wake.unit": scope.unit, "wake.pass_id": context.pass_id,
+                                "wake.lane": wake_lane(scope.unit),
+                            },
+                        )
+                        if not busy and result.stop_reason == "end_turn":
+                            writes = active.wake_writes
+                            if writes is not None and await writes.confirmed():
+                                return WakeClosed(observed=assembled.observed)
+                            return WakeFailed("error")
+                except TimeoutError:
+                    if busy:
+                        return WakeFailed("room_busy")
+                    return WakeFailed("bound" if deadline.expired() else "timeout")
+                except Exception:
+                    if busy:
+                        return WakeFailed("room_busy")
+                    raise
+            finally:
+                await settle_pass()
         if busy:
             return WakeFailed("room_busy")
         if result.stop_reason in LIMIT_STOP_REASONS:
