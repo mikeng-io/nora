@@ -127,7 +127,7 @@ _REFUSALS = {
         "characters.",
     "not_deed_evidence": "Cite only deeds that got the result, plus at most one later message "
         "from a member showing how to do it. A request is not teaching.",
-    "deed_not_achieved": "Cite only deeds that answered a member's request nobody corrected for a "
+    "deed_not_achieved": "Cite only deeds that answered a member's request with no reply for a "
         "day, or that finished what you set out to do. A deed less than a day old does not "
         "count yet.",
     "tool_not_called": "Name only tools that every cited deed called successfully.",

@@ -19,7 +19,12 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.memory.adapters.skill_reads import deed_revoked, loaded_answers
+from nora.memory.adapters.skill_reads import (
+    RECOUNT,
+    deed_revoked,
+    loaded_answers,
+    loads_a_skill,
+)
 from nora.memory.domain.deeds import parse_tool_call
 from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, skill_content
 
@@ -61,16 +66,31 @@ async def rebuild_lessons_for_verdict(
         await rebuild_lesson_tally(conn, graph, unit=unit, claim_id=claim_id, at=at)
 
 
+def skills_to_recount(unit: str | None, now: datetime) -> sa.Select[str, str]:
+    """Live learned skills with a pass since they were written and within the recount window that
+    loaded a skill or served an intention, the only passes whose standing time can still change."""
+    skill, d, o = CLAIM.c, GRAPH_DEED.c, NORA_PASS_OUTPUT.c
+    loads = sa.exists().where(
+        o.unit == d.unit, o.graph_id == sa.any_(d["items"]), o.output_kind == "tool_call",
+        loads_a_skill(),
+    )
+    recent = sa.exists().where(
+        d.unit == skill.unit, d.state == "live", sa.or_(d.intention_id.is_not(None), loads),
+        sa.func.coalesce(d.occurred_at, d.asserted_at)
+        >= sa.func.greatest(skill.asserted_at, now - RECOUNT),
+    )
+    return sa.select(skill.unit, skill.id).where(
+        skill.part == SKILL_PART, skill.state == "live", visible_to_reads(CLAIM), recent,
+        *((skill.unit == unit,) if unit is not None else ()),
+    ).order_by(skill.unit, skill.id)
+
+
 async def rebuild_skill_tallies(
     conn: AsyncConnection, graph: SqlCognitiveGraph, *, unit: str | None, at: datetime,
 ) -> None:
-    """Re-tally every live learned skill: an answer given after loading one becomes support only
-    once a day has passed with no reply, which no row records, so the clock's tick looks again."""
-    skill = CLAIM.c
-    rows = (await conn.execute(sa.select(skill.unit, skill.id).where(
-        skill.part == SKILL_PART, skill.state == "live", visible_to_reads(CLAIM),
-        *((skill.unit == unit,) if unit is not None else ()),
-    ).order_by(skill.unit, skill.id))).all()
+    """Re-tally the skills whose recent passes may have changed: an answer becomes support only once
+    a day passes with no reply, which no row records, so the tick looks again while one may."""
+    rows = (await conn.execute(skills_to_recount(unit, _clock(conn) or at))).all()
     for skill_unit, claim_id in rows:
         await rebuild_lesson_tally(conn, graph, unit=skill_unit, claim_id=claim_id, at=at)
 

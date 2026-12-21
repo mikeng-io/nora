@@ -1,6 +1,7 @@
 """Apply the unit inventory and the independent law check to a lesson or learned skill."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from nora.domain.doctrine_check import CheckSubject, LawRule, Tension
@@ -9,6 +10,7 @@ from nora.memory.domain.admission_ports import AdmissionStore, LessonChecker, Te
 from nora.memory.domain.admission_proposals import CreateClaim, PassContext, RowFacts
 from nora.memory.domain.lesson_admission import lesson_inventory_refusal
 from nora.memory.domain.skill_admission import (
+    DeedRecord,
     SkillRules,
     skill_content,
     skill_evidence_refusal,
@@ -71,6 +73,7 @@ class SkillReview:
     async def review(
         self, store: AdmissionStore, data: CreateClaim, choice: Admitted,
         rows: Mapping[str, RowFacts], context: PassContext,
+        is_member: Callable[[str, str], Awaitable[bool]],
     ) -> Refusal | tuple[LawRule, ...]:
         skill = skill_content(data.content)
         if skill is None:
@@ -84,6 +87,8 @@ class SkillReview:
             context.unit, tuple(row.id for row in evidence if row.table == "graph_deed"),
             context.clock,
         )
+        deeds = {key: await _asked_by_member(deed, context.unit, is_member)
+                 for key, deed in deeds.items()}
         if found := skill_evidence_refusal(skill, evidence, deeds, min_deeds=rules.min_deeds):
             return Refusal(*found)
         inventory = await store.skill_inventory(context.unit)
@@ -92,3 +97,13 @@ class SkillReview:
         ):
             return Refusal(reason, "content")
         return await self._lessons.judge(skill.checked_text(), data.citations, context, "skill")
+
+
+async def _asked_by_member(
+    deed: DeedRecord, unit: str, is_member: Callable[[str, str], Awaitable[bool]],
+) -> DeedRecord:
+    """An answer counts only for an active member's request; an achieved intention still counts."""
+    if deed.requester is None or await is_member(deed.requester, unit):
+        return deed
+    return replace(deed, counts=deed.achieved_for is not None, request=deed.achieved_for,
+                   requester=None)

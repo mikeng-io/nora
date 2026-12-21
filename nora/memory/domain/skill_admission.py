@@ -88,8 +88,8 @@ class DeedCall:
 class DeedRecord:
     id: str
     pass_id: str
-    #: The deed got the result: its pass answered a member's request and nobody corrected the
-    #: answer within a day, or it closed an achieve intention achieved.
+    #: The deed got the result: its pass answered a request and nobody replied to the answer
+    #: within a day, or it closed an achieve intention achieved.
     counts: bool
     #: What it got the result for, which two counted deeds may not share: the request item when
     #: it answered one, else the achieved intention.
@@ -97,6 +97,11 @@ class DeedRecord:
     #: The member's message that started its pass, which is never also its teaching.
     request_item: str | None = None
     calls: tuple[DeedCall, ...] = ()
+    #: The person whose request it answered, when it counts as an answer that stood; admission
+    #: counts it only when that person is an active member of the unit.
+    requester: str | None = None
+    #: The achieve intention it closed achieved, which counts whoever asked.
+    achieved_for: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

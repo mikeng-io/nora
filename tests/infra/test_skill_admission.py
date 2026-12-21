@@ -140,12 +140,13 @@ def ms(at):
 
 
 async def answered_deed(
-    scenario, key, *, room=ROOM, request=None, answer=True, reply=None, said_at=AT, **deed,
+    scenario, key, *, room=ROOM, request=None, answer=True, reply=None, said_at=AT, person=None,
+    **deed,
 ):
     """A member asked in `room`, the pass fetched and answered; `reply` is a member's message
     quoting that answer, at the given time after it."""
     dm = room == DM
-    person = OTHER if dm else PERSON
+    person = person or (OTHER if dm else PERSON)
     asked = request or f"ask:{key}"
     if request is None:
         await scenario.item(asked, "How much did it rain today?", room=room, dm=dm,
@@ -157,7 +158,7 @@ async def answered_deed(
             said = await conn.scalar(sa.select(MESSAGES.c.id).where(
                 MESSAGES.c.graph_id == f"said:{key}"))
             await conn.execute(sa.insert(TAG_TRACE).values(
-                tag_id=f"pass:{key}", conversation_id=room, messages=[], transcript=[],
+                tag_id=f"pass:{key}", conversation_id=room, messages=[], transcript=[], unit=UNIT,
                 outcome="send_reply", created_at=ms(AT), sent_message_ids=[said],
             ))
     if reply is not None:
@@ -485,6 +486,15 @@ async def teaching(scenario, key="teaching", *, room=ROOM, at=AT + timedelta(hou
     ))
 
 
+async def written_before_its_loads(scenario, skill):
+    """Admission here runs on the wall clock while fixture passes run at AT; a real pass loads a
+    skill only after it is written, so move the skill's writing before them."""
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(CLAIM).where(CLAIM.c.id == skill.id).values(
+            asserted_at=AT - timedelta(minutes=5)))
+    return skill
+
+
 async def _claims(scenario):
     async with scenario.engine.connect() as conn:
         rows = (await conn.execute(sa.select(CLAIM).where(CLAIM.c.part == "skill"))).mappings()
@@ -561,16 +571,17 @@ async def test_a_skill_whose_tool_is_gone_holds_no_slot(scenario, checker):
     assert isinstance(outcome, Stored), outcome
 
 
-@pytest.mark.parametrize(("reply", "tally"), [(None, (1, 0)), (timedelta(hours=2), (0, 1))])
+# Code cannot tell thanks from a correction, so a replied-to answer counts for neither.
+@pytest.mark.parametrize(("reply", "tally"), [(None, (1, 0)), (timedelta(hours=2), (0, 0))])
 async def test_an_answer_given_after_loading_the_skill_grades_it(scenario, checker, reply, tally):
     deeds = await three_deeds(scenario)
-    skill = await admit(service(scenario, checker), deeds)
+    skill = await written_before_its_loads(scenario, await admit(service(scenario, checker), deeds))
     loaded = (("skills", {"skill_name": "rain-report"}),)
     await answered_deed(scenario, "used", reply=reply, calls=loaded)
     # An answer whose decision rests on the skill is graded by that decision's verdict alone.
     await answered_deed(scenario, "rested", rest_on=skill.id, calls=loaded, want=None,
                         said_at=AT - timedelta(seconds=20))
-    await _tick(scenario.engine, AT + timedelta(days=2))
+    await _tick(scenario.engine, AT + timedelta(days=1, hours=1))
     async with scenario.engine.connect() as conn:
         row = (await conn.execute(sa.select(LESSON_TALLY).where(
             LESSON_TALLY.c.claim_id == skill.id))).mappings().one()
@@ -612,7 +623,7 @@ async def test_a_down_tool_met_after_the_verdict_still_contradicts_the_skill(
     """The verdict was recorded before a later pass for the same decision found the skill's tool
     unavailable; the next tick re-tallies the skill. A forgotten call counts for nothing."""
     deeds = await three_deeds(scenario)
-    skill = await admit(service(scenario, checker), deeds)
+    skill = await written_before_its_loads(scenario, await admit(service(scenario, checker), deeds))
     await achieved_deed(scenario, "first", rest_on=skill.id)
     retry = await achieved_deed(scenario, "retry", want="want:first", status="unavailable")
     if forgotten:

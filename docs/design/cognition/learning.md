@@ -74,10 +74,10 @@ and Nora keeps getting it by the same path through her tools, that path is
 worth keeping.
 
 - **Induced from deeds that got the result.** A deed counts when its pass
-  answered a member's request through the tools the skill names and nobody
-  corrected that answer within a day, or when it closed an achieve intention
-  achieved. An ordinary request has no verdict of its own, so an uncorrected
-  answer is the evidence that it worked. Learn proposes a learned skill citing
+  answered an active member's request through the tools the skill names and
+  nobody replied to that answer within a day, or when it closed an achieve
+  intention achieved. An ordinary request has no verdict of its own, so an
+  answer left standing is the evidence that it worked. Learn proposes a learned skill citing
   several such deeds, each answering a different request, or one plus a
   member's later message teaching or correcting how to do it. A request is not
   teaching, and a message, page or tool result alone never grounds one.
@@ -98,10 +98,15 @@ worth keeping.
 - **Revised, not duplicated.** A proposal on a subject a learned skill already
   covers revises it, keeping both provenances.
 - **Graded like a lesson.** A decision that rests on it makes its verdict
-  evidence about it, and so does an answer given after loading it: corrected
-  is contradiction, uncorrected is support. Contradiction outrunning support
-  puts it before the next wake pass to revise or retire. A source that stops
-  answering is contradiction, not silence.
+  evidence about it, and so does a pass that loaded it: an answer that stood a
+  day with no reply is support, and a reply counts for neither, because code
+  cannot tell thanks from a correction. A member's correction reaches the skill
+  through the wake pass, as teaching that revises or retires it. Contradiction
+  outrunning support puts it before the next wake pass to revise or retire. A
+  source that stops answering is contradiction, not silence.
+  A correction sent as a plain message rather than a reply goes uncounted:
+  reading every later message as one would stop skills forming in any busy
+  room.
 - **Its body is procedure, never data about people.** What the deeds learned
   about people stays in claims and lessons.
 

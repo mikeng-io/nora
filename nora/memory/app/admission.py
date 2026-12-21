@@ -352,7 +352,8 @@ class AdmissionService:
         if data.part == SKILL_PART:
             if self._skill_review is None:
                 return Refusal("check_unavailable", "content")
-            return await self._skill_review.review(self._store, data, choice, rows, context)
+            return await self._skill_review.review(
+                self._store, data, choice, rows, context, self._identity.is_active_member)
         if self._lesson_review is None or not isinstance(data.content, str):
             return Refusal("check_unavailable", "content")
         return await self._lesson_review.review(
