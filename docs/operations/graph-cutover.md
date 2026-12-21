@@ -86,9 +86,10 @@ acceptable only if the result:
 
 - **holds production as it stood at the stop**: every row, edit, deletion, id and history version, with
   the identity tables that agree with the live `kratos` and `keto`, which the cutover never replaces;
-- **holds the whole graph**, apart from what production has since withdrawn or let expire;
-- **keeps each promise once**: one open intention for each open production reminder, and nothing else
-  that can speak first;
+- **holds the whole graph**, with the release's own rules applied to what production has since
+  withdrawn or let expire, and every claim's support counted again by the release's tally;
+- **keeps each promise once**: one open intention for each reminder obligation left after the operator's
+  rulings, and nothing else that can speak first;
 - **gives each input one owner**: the backfill worked it, or it waits for the live reflection loop;
 - **names only files that exist** in production's storage.
 
@@ -261,10 +262,12 @@ step 8, which takes it again. Record the time and the exit code of each step.
 
    When Ory is deployed, restore the dumps of `kratos` and `keto` too, for a private Kratos and Keto
    that registration can ask.
-5. **Catch up.** Register, import, settle and rebuild in `result`, as
-   [the catch-up](graph-cutover-catch-up.md) says. Rule on every list it gives the operator.
-6. **Prove, then dump.** All nine points of [the proof](graph-cutover-catch-up.md#the-proof) hold, and
-   the command exits 0. Then take the dump that is installed, with the baselines for the next steps:
+5. **Catch up.** Register, import and settle in `result`, as [the catch-up](graph-cutover-catch-up.md)
+   says. Rule on every list it gives the operator. Take `digest.sql` of `result` with `across=none`
+   right after registration, as `registered.txt`.
+6. **Check, then dump.** Every [check](graph-cutover-catch-up.md#the-checks) is zero, and production's
+   tables in `result.txt` below equal `registered.txt`, apart from the audit rows the import adds. Then
+   take the dump that is installed, with the baselines for the next steps:
 
    ```bash
    work psql -d result -X -v ON_ERROR_STOP=1 -c ANALYZE
@@ -309,7 +312,8 @@ Make the checks in section 3b of [the runbook](runbook.md), then:
 - Events a bridge captured before the stop are worked, and no bridge reports retained or uncertain work.
 - One permitted message per platform is recorded and answered. An old fact is recalled in its own
   unit and refused in another. A message deleted before the window stays gone.
-- No reminder or message from before the window is sent.
+- No reminder or message from before the window is sent, except a reminder the operator ruled is
+  still to be sent.
 - The reflection loop completes a wake for new messages, within its configured budget.
 
 Each platform can lose what it delivered while its bridge was stopped. Compare the room's history
