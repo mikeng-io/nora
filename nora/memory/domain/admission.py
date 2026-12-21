@@ -35,6 +35,7 @@ from nora.memory.domain.admission_proposals import (
     SourceReference,
 )
 from nora.memory.domain.conditions import IdentityEvent, condition_trigger_field, decode_condition
+from nora.memory.domain.deeds import is_self_act_record, self_act_citation_refusal
 from nora.memory.domain.lesson_admission import (
     LessonFormRefusal,
     LessonInventoryRefusal,
@@ -47,29 +48,12 @@ from nora.memory.domain.review_admission import (
 )
 
 FormRefusal = Literal[
-    "unknown_kind",
-    "unknown_edge_type",
-    "illegal_endpoints",
-    "illegal_basis",
-    "illegal_transition",
-    "citation_not_shown",
-    "unrooted_citation",
-    "missing_evidence",
-    "invalid_reasoning",
-    "invalid_confidence",
-    "told_without_identity",
-    "wrong_unit",
-    "scope_widening",
-    "unresolved_room",
-    "unresolved_identity",
-    "pointer_entity",
-    "orphan_entity",
-    "invalid_merge",
-    "trigger_without_evidence",
-    "occasion_basis",
-    "invalid_field",
-    "unbacked_page_reference",
-    "unpollable_watch_target",
+    "unknown_kind", "unknown_edge_type", "illegal_endpoints", "illegal_basis",
+    "illegal_transition", "citation_not_shown", "unrooted_citation", "missing_evidence",
+    "invalid_reasoning", "invalid_confidence", "told_without_identity", "wrong_unit",
+    "scope_widening", "unresolved_room", "unresolved_identity", "pointer_entity",
+    "orphan_entity", "invalid_merge", "trigger_without_evidence", "occasion_basis",
+    "invalid_field", "unbacked_page_reference", "unpollable_watch_target",
     LessonFormRefusal, ReviewRefusal,
 ]
 WriteRefusal = Literal[
@@ -290,6 +274,8 @@ class _Admission:
                 and data.part not in allowed_parts):
             raise _RefusalError("occasion_part", "part")
         evidence = self._citations(data, base.kind if survivor and base else kind)
+        if echo_id := self_act_citation_refusal(data, evidence, base, self.rows):
+            raise _RefusalError("echo", "citations", echo_id)
         unit_pass = self.context.room is None
         sourced_row = unit_pass and isinstance(data, (CreateClaim, CreateEntity, CreateIntention))
         if isinstance(data, CreateClaim) and (not unit_pass or data.part == "grade") and (
@@ -444,6 +430,8 @@ class _Admission:
 
     def _check_citation(self, kind: str, basis: str, row: RowFacts, field: str) -> None:
         if kind == "claim" and row.table == "nora_act_outcome" and row.author == "nora":
+            raise _RefusalError("echo", field, row.id)
+        if is_self_act_record(row) and kind != "claim":
             raise _RefusalError("echo", field, row.id)
         if not graph.endpoints_legal("cites", kind, row.kind) or not graph.cites_legal(
             basis, graph.Cited(row.kind, row.basis)
@@ -744,6 +732,11 @@ class _Admission:
             raise _RefusalError("illegal_basis", "basis")
         if link.basis not in _OCCASIONS.get(self.context.occasion, ()):
             raise _RefusalError("occasion_basis", "basis")
+        # A deed supports only a claim about Nora, whether cited or rested on.
+        if link.type in ("cites", "rests_on") and is_self_act_record(target) and not (
+            source.kind == "claim" and source.about_nora_only
+        ):
+            raise _RefusalError("echo", "target", target.id)
         if link.type == "cites":
             self._check_citation(source.kind, source.basis, target, "target")
             exposure = ExposureOrder

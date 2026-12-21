@@ -22,10 +22,10 @@ from nora.memory.adapters.query_engine_matches import (
     exchange_rows,
     ranked_matches,
 )
-from nora.memory.adapters.query_engine_ranges import settled_candidates
+from nora.memory.adapters.query_engine_ranges import deed_candidates, settled_candidates
 from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_session import SqlGraphRead
-from nora.memory.domain.presentations import SETTLED_LIMIT
+from nora.memory.domain.presentations import DEED_LIMIT, SETTLED_LIMIT
 from nora.memory.domain.query_engine import (
     GraphReadBudget,
     GraphReadResult,
@@ -181,6 +181,35 @@ class _EngineRetrieval:
         except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError):
             return Candidates(cause="settled_read_unavailable")
         return Candidates(tuple(settled[:SETTLED_LIMIT]))
+
+    async def recent_deeds(self) -> Candidates:
+        read = self._read
+        audience = read._audience
+        if audience is None:
+            return Candidates(cause="reading_room_unavailable")
+        scope = audience.scope
+        rooms = scope.search_rooms if scope.whole_unit else audience.aliases
+        origins = tuple(sorted(rooms or ()))
+        cap = read._budget.candidates
+        at = read._time.event_ceiling or read._time.system_at or read._time.clock
+        after = None
+        deeds: list[str] = []
+        try:
+            async with asyncio.timeout_at(read._deadline):
+                while len(deeds) < DEED_LIMIT:
+                    page = await deed_candidates(
+                        read._conn, read.unit, origins, scope.whole_unit, at, cap, after=after,
+                    )
+                    keys = tuple(key for key, _ in page)
+                    admitted = read._structural_rows(await read._read_structure(keys))
+                    deeds.extend(key for key in keys
+                                 if key in admitted and admitted[key].state == "live")
+                    if len(page) < cap:
+                        break
+                    after = page[-1]
+        except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError):
+            return Candidates(cause="deed_read_unavailable")
+        return Candidates(tuple(deeds[:DEED_LIMIT]))
 
     async def claim_seeds(self, subjects: tuple[str, ...]) -> Candidates:
         try:

@@ -38,7 +38,7 @@ from nora.domain.ports import (
 )
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, VALID_OUTCOMES, TagTrace
 from nora.domain.tool_call_log import ToolCallLogStore
-from nora.memory import record_pass_silence, seed_pass_shown, settle_pass
+from nora.memory import record_pass_failure, record_pass_silence, seed_pass_shown, settle_pass
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.tracing import (
     TRACE_KIND,
@@ -72,6 +72,36 @@ _EXHAUSTED_FALLBACK = "唔好意思，我一時搞唔掂，遲啲再問我啦 �
 _ENGAGEMENT_METRIC_OUTCOMES: frozenset[str] = (
     VALID_OUTCOMES - {TOOL_DELIVERY_OUTCOME}
 ) | {"message_send", "unattributed"}
+
+
+def _turn_failure_reason(
+    *, delivered: bool, real_outcome: str, stop_reason: str | None,
+) -> str | None:
+    if delivered:
+        return None
+    if real_outcome == "vetoed":
+        return "veto"
+    if stop_reason in deliver.BUDGET_STOP_REASONS:
+        return stop_reason
+    return "no_send_call"
+
+
+async def _settle_turn_pass(
+    *, failure_reason: str | None, handle: deliver.DeliveryHandle | None,
+    act_scope: ExitStack, tag_id: str,
+) -> None:
+    try:
+        if failure_reason is not None:
+            await record_pass_failure(reason=failure_reason)
+        elif handle is not None and not handle.deliverer.called:
+            await record_pass_silence()
+    except (Exception, asyncio.CancelledError):
+        log.exception("engagement outcome write failed (tag=%s)", tag_id)
+    finally:
+        try:
+            await settle_pass()
+        finally:
+            act_scope.close()
 
 
 def _outcome_label(trace: TagTrace | None) -> str:
@@ -357,6 +387,7 @@ class EngagementPipeline:
         # `completed` distinguishes a normal end from an unhandled fault.
         stop_reason: str | None = None
         completed = False
+        failure_reason: str | None = None
         # Bind before assembly so cleanup can count deliveries even on an early exception.
         handle: deliver.DeliveryHandle | None = None
         # Bound BEFORE the `try` for the same reason `handle` is: the
@@ -507,11 +538,14 @@ class EngagementPipeline:
                         # deliverer's actual state.
                     else:
                         # A delivery veto must leave the room silent.
+                        failure_reason = "veto"
                         if disposition is not None:
                             disposition["value"] = "vetoed"
                         return
                 else:
-                    # Generic provider recovery text is never a reply.
+                    failure_reason = stop_reason or (
+                        trace.outcome if trace is not None and trace.outcome else "llm_error"
+                    )
                     if disposition is not None:
                         disposition["value"] = "llm_error"
                     return
@@ -541,12 +575,14 @@ class EngagementPipeline:
                         "(tag=%s, reason=%s, %d chars)",
                         request.tag_id, stop_reason, len(drafted),
                     )
-                elif not handle.deliverer.delivered and await handle.deliverer.deliver(
-                    _EXHAUSTED_FALLBACK, source="fallback"
-                ):
-                    self._metrics.inc(
-                        "nora_loop_exhausted_fallbacks_total", reason=stop_reason,
-                    )
+                else:
+                    failure_reason = stop_reason or "cut_off"
+                    if not handle.deliverer.delivered and await handle.deliverer.deliver(
+                        _EXHAUSTED_FALLBACK, source="fallback"
+                    ):
+                        self._metrics.inc(
+                            "nora_loop_exhausted_fallbacks_total", reason=stop_reason,
+                        )
 
             # Some providers accept required tool choice but return only prose. Recover
             # a completed answer only when still owed and eligible for delivery.
@@ -603,40 +639,33 @@ class EngagementPipeline:
             if disposition is not None:
                 disposition["value"] = _outcome_label(trace)
             if not delivered:
+                failure_reason = failure_reason or _turn_failure_reason(
+                    delivered=False, real_outcome=real_outcome, stop_reason=stop_reason,
+                )
                 return                       # `finally` still resolves the indicator
 
             completed = True
-        except BaseException:
+        except BaseException as exc:
+            cancelled = isinstance(exc, asyncio.CancelledError)
+            failure_reason = "cancelled" if cancelled else "handler_error"
             if disposition is not None:
                 disposition["value"] = "handler_error"
             log.exception("tag pipeline failed (tag=%s); staying silent", request.tag_id)
-            # The handler-fault alarm selects the tag audience explicitly.
             self._metrics.inc(
                 "nora_silent_failures_total", reason="handler_error",
                 platform=msg.platform, audience="tag",
             )
-            # Record handler faults so other deciders can account for an interrupted
-            # tag turn.
             if self._decisions is not None:
                 await self._decisions.record(
-                    writer="tag", platform=msg.platform,
-                    conversation_id=msg.conversation_id,
+                    writer="tag", platform=msg.platform, conversation_id=msg.conversation_id,
                     verdict="failed", reason="handler_error",
                 )
-            # A delivery or outcome fault can leave a provisional trace. Drop it: what
-            # reached the group is unknown, and a wrong label is worse than none.
             trace = None
         finally:
-            try:
-                if handle is not None and not handle.deliverer.called:
-                    await record_pass_silence()
-            except (Exception, asyncio.CancelledError):
-                log.exception("engagement silence write failed (tag=%s)", request.tag_id)
-            finally:
-                try:
-                    await settle_pass()
-                finally:
-                    act_scope.close()
+            await _settle_turn_pass(
+                failure_reason=failure_reason, handle=handle,
+                act_scope=act_scope, tag_id=request.tag_id,
+            )
             # Settle the indicator on every exit, including timeouts and guard vetoes.
             indicate.resolve(
                 indicator=indicator, delivered=delivered, spawn=self._spawn,

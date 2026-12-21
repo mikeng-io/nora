@@ -674,4 +674,5 @@ def test_no_tool_asks_the_model_which_conversation_it_is_in(wiring):
     assert "room" not in transcript_schema.get("required", [])
     assert set(
         wiring["tools"]["message_send"].tool_spec["inputSchema"]["json"]["properties"]
-    ) == {"text", "room", "reply_to", "media", "reaction", "caption", "more", "heads_up"}
+    ) == {"text", "room", "reply_to", "media", "reaction", "caption", "more", "heads_up",
+          "handoff_note"}
