@@ -1,5 +1,5 @@
-"""The composed agent records the managed circles it reads; a process on a past clock
-records none.
+"""The composed agent records the managed circles it reads; a process on a past clock, or
+one booted without a config, records none.
 
 Built by the real `identity_backend` over Postgres. One local HTTP server stands in for
 the Ory listeners' boot probes and the collector's `/memberships`."""
@@ -53,13 +53,17 @@ def _boundary() -> web.Application:
 
 
 @pytest.mark.parametrize(
-    ("semantic_clock", "recorded"),
-    [(None, [{CIRCLE: []}]), (lambda: datetime(2026, 12, 1, tzinfo=UTC), [])],
-    ids=["live", "past clock"],
+    ("record", "semantic_clock", "recorded"),
+    [
+        (True, None, [{CIRCLE: []}]),
+        (True, lambda: datetime(2026, 12, 1, tzinfo=UTC), []),
+        (False, None, []),
+    ],
+    ids=["live", "past clock", "no boot config"],
 )
 async def test_the_composed_agent_records_the_circles_it_reads(
     example_config: Any, clean_pg_url: str, tmp_path: Path,
-    semantic_clock: Any, recorded: list[Any],
+    record: bool, semantic_clock: Any, recorded: list[Any],
 ) -> None:
     path = tmp_path / "policy.toml"
     path.write_text(POLICY)
@@ -76,7 +80,7 @@ async def test_the_composed_agent_records_the_circles_it_reads(
                             cfg.presence.directory_key_env: "generated-directory-key"}
         wired = await identity_backend(
             load_policy(path), cfg, Metrics(), None,
-            semantic_clock=semantic_clock)
+            record=record, semantic_clock=semantic_clock)
         engine = wired.database.engine
         try:
             assert await wired.access.life360_memberships() == ()  # read, nobody bound

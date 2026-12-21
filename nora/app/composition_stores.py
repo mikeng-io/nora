@@ -319,7 +319,7 @@ class IdentityBackendWiring:
 
 async def identity_backend(
     allowlist: Any, cfg: Any, metrics: Any, persons: Any, owner: Any = None,
-    *, semantic_clock: Callable[[], datetime] | None = None,
+    *, record: bool, semantic_clock: Callable[[], datetime] | None = None,
 ) -> IdentityBackendWiring:
     """Select one authority, building its database before identity services.
 
@@ -336,9 +336,10 @@ async def identity_backend(
 
     managed = await managed_identity(
         cfg, persons, allowlist, stores_database.engine, owner=owner,
-        # A past clock reads no current audience, so it records none.
-        record_circles=None if semantic_clock is not None else RecordingCircles(
-            SqlRevisionStore(stores_database.engine), metrics=metrics))
+        # Rosters' rule: only a process booted with a config records, and never on a past clock.
+        record_circles=RecordingCircles(
+            SqlRevisionStore(stores_database.engine), metrics=metrics,
+        ) if record and semantic_clock is None else None)
     access = managed.services.access
     await access.refresh_aliases(ttl_seconds=0)
     if not access.is_file_backend:
