@@ -154,6 +154,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "decision_log": "operational",
     "deploy_revision": "operational",
     "doctrine_revision": "operational",
+    "document_operation": "operational",
     "document_revision": "operational",
     "document_state": "operational",
     "documents": "operational",

@@ -8,15 +8,15 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
 from uuid import UUID
 
 from aiohttp import web
 
+from nora.documents import RestoreResult as RestoreResult
+from nora.documents import restore_revision as _restore_revision
 from nora.documents.check import check_document
-from nora.domain.documents import DocumentStore, RevisionIn, RoomKey, StoredDocument
+from nora.domain.documents import DocumentStore, RoomKey, StoredDocument
 from nora.persons import Persons
 from nora.web.data_context import data_context as _ctx
 from nora.web.documents import RoomLabel, _room_label
@@ -123,17 +123,6 @@ async def build_revision_payload(
     }
 
 
-@dataclass(frozen=True)
-class RestoreResult:
-    """Hide indistinguishable refusals behind not_found. Distinguish conflicts, archived or current
-    targets and invalid specs from checker outages. Success returns the new revision number."""
-
-    status: Literal[
-        "ok", "not_found", "conflict", "not_active", "current", "invalid", "unavailable"
-    ]
-    revision: int = 0
-
-
 async def restore_revision(
     *,
     store: DocumentStore,
@@ -143,48 +132,21 @@ async def restore_revision(
     revision: int,
     base_revision: int,
 ) -> RestoreResult:
-    current = await _readable(store, rooms_of, person_id, document_id)
-    if current is None:
-        return RestoreResult("not_found")
-    old = await store.revision(document_id=document_id, revision=revision)
-    if old is None:
-        return RestoreResult("not_found")
-    # An archived document is refused before anything else is judged, so asking to restore
-    # its current revision says the more specific reason (`not_active`), not `current`.
-    # `add_revision` refuses it again under its lock, for a change of state made since.
-    if current.summary.state != "active":
-        return RestoreResult("not_active")
-    if revision == current.summary.revision:
-        return RestoreResult("current")
-    checked = check_document(old.spec)
-    if checked.status == "error":
-        return RestoreResult("unavailable")
-    if not checked.ok or checked.document is None:
-        return RestoreResult("invalid")
-    outcome = await store.add_revision(
+    async def _named_rooms(viewer: str) -> frozenset[RoomKey]:
+        return rooms_of(viewer)
+
+    result = await _restore_revision(
+        store=store,
+        named_rooms=_named_rooms,
+        person_id=person_id,
         document_id=document_id,
+        revision=revision,
         base_revision=base_revision,
-        revision=RevisionIn(
-            title=checked.title,
-            spec=checked.document,
-            text=checked.text,
-            sha256=checked.sha256,
-            media=old.media,
-            written_by=f"{PORTAL_WRITER}{person_id}",
-        ),
+        check=check_document,
     )
-    if outcome.status == "ok" and outcome.document is not None:
-        return RestoreResult("ok", outcome.document.summary.revision)
-    if outcome.status == "not_active":
-        # Changed since the read above. Deleted in between is the viewer's
-        # 404 like any unreadable document; archived is `not_active`.
-        again = await store.get(document_id=document_id)
-        if again is None or again.summary.state == "deleted":
-            return RestoreResult("not_found")
-        return RestoreResult("not_active")
-    if outcome.status == "conflict":
-        return RestoreResult("conflict")
-    return RestoreResult("not_found")
+    if result.status == "no_such_revision":
+        return RestoreResult("not_found")
+    return result
 
 
 def _unavailable() -> web.Response:

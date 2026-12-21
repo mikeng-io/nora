@@ -622,6 +622,12 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
     "document_state": lambda n: {
         "document_id": _uuid("doc", n), "state": "archived", "set_by": "ken",
     },
+    # 0173_document_operation: one append-only record per document API operation.
+    "document_operation": lambda n: {
+        "actor": "ken", "id": _uuid("doc-op", n), "kind": "archive",
+        "subject": _uuid("doc", n), "digest": f"{n:064x}", "outcome": "complete",
+        "reason": None, "revision": 1, "state": "archived",
+    },
     # 0097_otp: a one-time code, and one check of it.
     "otp_challenge": lambda n: {
         "challenge_id": _uuid("otp", n), "person_id": "ken", "purpose": "sign_in",

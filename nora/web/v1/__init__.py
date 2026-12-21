@@ -17,6 +17,11 @@ from .envelope import (
 from .envelope import (
     ScopePayload as ScopePayload,
 )
+from .operations import OperationEnvelope as OperationEnvelope
+from .operations import OperationHandler as OperationHandler
+from .operations import OperationKindSpec as OperationKindSpec
+from .operations import OperationRoute as OperationRoute
+from .operations import RecordOperation as RecordOperation
 from .routes import CONTRACT_PATH as CONTRACT_PATH
 from .routes import CollectionRoute as CollectionRoute
 from .routes import ItemHandler as ItemHandler

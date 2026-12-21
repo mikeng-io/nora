@@ -68,6 +68,7 @@ def classify(
             "tests/integration/test_person_caller_ory.py",
             "tests/integration/test_sign_in_code_ory.py",
             "tests/integration/test_documents_api_ory.py",
+            "tests/integration/test_documents_operations_ory.py",
             "tests/integration/managed_ory.py",
             "tests/integration/test_platform_observation_ingest.py",
             "tests/unit/test_account_linking_state.py",

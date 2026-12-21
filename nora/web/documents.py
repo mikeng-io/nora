@@ -7,14 +7,13 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal, cast
+from typing import Literal
 from uuid import UUID
 
+from nora.documents import change_document_state as _change_document_state
 from nora.domain.documents import (
-    DOCUMENT_STATES,
-    DocumentState,
     DocumentStore,
     DocumentSummary,
     ListedState,
@@ -125,22 +124,24 @@ async def change_document_state(
     state: str,
     room_label: RoomLabel | None = None,
 ) -> StateChange:
-    if state not in DOCUMENT_STATES:
+    async def _named_rooms(viewer: str) -> frozenset[RoomKey]:
+        return rooms_of(viewer)
+
+    result = await _change_document_state(
+        store=store,
+        named_rooms=_named_rooms,
+        person_id=person_id,
+        document_id=document_id,
+        state=state,
+    )
+    if result.status == "bad_state":
         return StateChange("bad_state")
-    # The read gate IS the write gate: whoever may open it (its creator, or a person a
-    # room it was made in names) may archive, delete or restore it. A deleted document
-    # is not visible, so it cannot be restored from here.
-    rooms = rooms_of(person_id)
-    stored = await store.get_visible(document_id=document_id, person_id=person_id, rooms=rooms)
-    if stored is None:
+    if result.status != "ok" or result.document is None:
         return StateChange("not_found")
-    wanted = cast(DocumentState, state)
-    if stored.summary.state != wanted and not await store.set_state(
-        document_id=document_id, state=wanted, set_by=person_id
-    ):
-        return StateChange("not_found")
-    summary = replace(stored.summary, state=wanted)
-    return StateChange("ok", _summary(persons, summary, _room_label(rooms, room_label, summary)))
+    summary = result.document.summary
+    return StateChange(
+        "ok", _summary(persons, summary, _room_label(result.rooms, room_label, summary)),
+    )
 
 
 async def build_document_payload(

@@ -98,7 +98,7 @@ PRODUCTION_TABLES: frozenset[str] = frozenset({
     "cognition_wake_outcome", "comprehend_result", "comprehend_web_page", "compute_jobs",
     "computer_exports", "computer_sessions", "computer_tasks", "config_revision",
     "consolidation_watermark", "culture", "culture_revision", "decision_log", "deploy_revision",
-    "doctrine_revision", "document_revision", "document_state", "documents",
+    "doctrine_revision", "document_operation", "document_revision", "document_state", "documents",
     "dream_schedule_state", "event_revision", "event_rsvps", "events", "exchange_observation",
     "extraction", "extraction_attempt", "extraction_claim", "extraction_queue", "fact",
     "fact_asserter", "fact_candidate", "fact_entity", "fact_premise", "fetched_pages",
