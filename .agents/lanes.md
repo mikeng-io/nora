@@ -18,6 +18,7 @@ same bar as the lane it replaces.
 | reviewer of any other change (heavy) | Gemini 4 Neon medium when only Claude models are authors; Claude Opus 5.5 high (Claude Code) when only Gemini is; Kimi K3.1 Pro when both are; a re-check stays in the same reviewer conversation at its setting | Kimi K3.1 Pro; GPT-6.3 Astra high |
 | security reviewer of a change: a separate session from the code reviewer | Kimi K3.1 Pro (`kimi-code/k3.1-pro`), thinking max | Gemini 4 Neon medium; Claude Opus 5.5 high; GPT-6.3 Astra high |
 | reviewer of a brief and plan | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) | Kimi K3.1 Pro; GPT-6.3 Astra high |
+| architecture review on a tripped circuit breaker (independent, not advisory) | the heavy-review row's choice for the effort's authors, at its highest effort, in a fresh session that was none of the effort's reviewers | that row's fallbacks |
 | devil's advocate on a brief, design or architecture verdict (advisory; may share an author's vendor) | Claude Sonnet 5.5 high (fresh session) | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
 | adversarial review of a prompt or doctrine | DeepSeek V4.1 Flash (Nora's production model) | — |
 
@@ -49,5 +50,5 @@ Granted without asking:
 Mike is asked for: intent (a disputed or new Done-when item), spend beyond the
 scenario budget, a hand deploy or host config change, live accounts and
 signal-cli, destructive operations on host data, changing grading criteria,
-and an architecture verdict («Escalation» in
-[the lifecycle](skills/nora-work/references/lifecycle.md#escalation)).
+and the ruling on a tripped
+[circuit breaker](../docs/engineering/orchestration.md#circuit-breaker).

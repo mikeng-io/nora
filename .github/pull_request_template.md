@@ -20,7 +20,9 @@
 
 <!-- Give the tested commit, checks run, exit codes and limits.
      Distinguish the automatic baseline from a full CI run.
-     At the end, record the reviewed revision, coverage and any repairs. -->
+     At the end, under ### Review, lead with the circuit breaker's tally
+     (docs/engineering/orchestration.md «Circuit breaker»), then record the
+     reviewed revision, coverage and any repairs. -->
 
 ## Produced by
 
