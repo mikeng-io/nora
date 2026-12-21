@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from aiohttp import web
@@ -13,6 +13,8 @@ from nora.documents import documents_route
 from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
+from nora.domain.presence import PresencePositionsStore
+from nora.location import positions_route
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
@@ -29,6 +31,7 @@ from nora.people import (
     sessions_route,
     sign_in_steps,
 )
+from nora.policy import Policy
 from nora.web.v1 import CollectionRoute, build_door
 
 log = logging.getLogger("nora.app.api")
@@ -117,8 +120,20 @@ def build_public_door(
         identify_cookie=_identify_cookie,
         on_close=close_hooks,
     )
+    async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
+        response.headers["Cache-Control"] = "no-store"
+
+    app.on_response_prepare.append(_no_store)
     instrument_aiohttp_app(app)
     return app
+
+
+def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> str | None:
+    """Return a room's unit when the policy explicitly enables location disclosure, else None."""
+    convo = policy.conversation(platform, conversation_id)
+    if convo is None or convo.location is not True or not convo.unit:
+        return None
+    return convo.unit
 
 
 def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
@@ -141,13 +156,20 @@ def public_routes(
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
+    presence: PresencePositionsStore | None = None,
+    presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
+    location_unit: Callable[[str, str], str | None] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
         sessions_route(bindings=bindings, sessions=sessions),
     ]
-    if any(dep is not None for dep in (documents, topology, authority)):
-        if documents is None or topology is None or authority is None:
+    has_documents = documents is not None
+    has_presence = any(dep is not None for dep in (presence, presence_circles, location_unit))
+    if (topology is not None or authority is not None) and not (has_documents or has_presence):
+        raise ValueError("topology and authority require documents or presence dependencies")
+    if documents is not None:
+        if topology is None or authority is None:
             raise ValueError(
                 "documents, topology and authority must be provided together"
             )
@@ -159,6 +181,29 @@ def public_routes(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
                 room_label=room_label,
+            )
+        )
+    if has_presence:
+        if (
+            presence is None
+            or presence_circles is None
+            or location_unit is None
+            or topology is None
+            or authority is None
+        ):
+            raise ValueError(
+                "presence, presence_circles, location_unit, topology and authority "
+                "must be provided together"
+            )
+        routes.append(
+            positions_route(
+                store=presence,
+                bindings=bindings,
+                named_rooms=functools.partial(
+                    named_viewable_rooms, topology=topology, authority=authority,
+                ),
+                current_circles=presence_circles,
+                location_unit=location_unit,
             )
         )
     return tuple(routes)

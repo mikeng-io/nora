@@ -6,8 +6,10 @@ because a stationary phone can repeat a position.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Protocol, runtime_checkable
 
 _EARTH_RADIUS_M = 6_371_000.0
 
@@ -77,3 +79,31 @@ class PresenceFix:
 def recent_fix(fix: PresenceFix, as_of_ms: int) -> bool:
     """Whether the position is within the reflection's six-hour window."""
     return 0 <= as_of_ms - fix.ts <= 6 * 60 * 60 * 1000
+
+
+@dataclass(frozen=True, slots=True)
+class PositionTarget:
+    """One person to read current presence for: canonical id, identity family, shared circles
+    and the units of rooms that admit them."""
+
+    person_id: str
+    identity_ids: tuple[str, ...]
+    circles: frozenset[str]
+    units: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class MemberPositionData:
+    """Newest collector member state and newest admitted fix per shared circle."""
+
+    states: Mapping[str, WireState]
+    fixes: Mapping[str, PresenceFix]
+
+
+@runtime_checkable
+class PresencePositionsStore(Protocol):
+    async def read_positions(
+        self, targets: Sequence[PositionTarget],
+    ) -> dict[str, MemberPositionData]:
+        """Return each target's newest state and admitted fix per shared circle."""
+        ...

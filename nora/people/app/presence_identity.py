@@ -81,3 +81,19 @@ class ManagedPresenceAccounts:
     async def current_memberships(self) -> tuple[Life360Membership, ...]:
         async with self.reading() as rows:
             return rows
+
+    async def current_circles(self) -> dict[str, frozenset[str]]:
+        """Resolve each current observed circle to its active canonical people without taking
+        the managed mutation lock. Unresolved accounts are nobody; unreadable identity state
+        or circle inventory raises."""
+        if self._observations is None:
+            raise CircleUnavailableError("current provider circle source is unavailable")
+        observations = await self._observations.read()
+        circles: dict[str, set[str]] = {}
+        for circle in observations:
+            members = circles.setdefault(circle.circle_id, set())
+            for member_id in circle.member_ids:
+                person = await self._owner(member_id)
+                if person is not None:
+                    members.add(person)
+        return {circle_id: frozenset(people) for circle_id, people in circles.items()}

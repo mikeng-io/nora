@@ -12,14 +12,21 @@ from datetime import datetime
 from typing import Any, cast
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_registration import aggregate_graph_id
-from nora.domain.presence import PresenceFix, SavedPlace, WireState
+from nora.domain.presence import (
+    MemberPositionData,
+    PositionTarget,
+    PresenceFix,
+    SavedPlace,
+    WireState,
+)
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE
 from nora.infra.sql.engine import sql_clock
+from nora.infra.sql.fix_admission import admitted_fix
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration, epoch_ms
 from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
@@ -29,6 +36,7 @@ log = logging.getLogger("nora.presence.store")
 
 DEFAULT_RETENTION_DAYS = 180
 _MS_PER_DAY = 86_400_000
+_TEXTS = ARRAY(sa.Text)
 
 
 def fixes_at_clock(conn: AsyncConnection) -> sa.ColumnElement[bool]:
@@ -156,6 +164,43 @@ class PresenceStore:
         async with self._engine.connect() as conn:
             row = (await conn.execute(stmt.where(fixes_at_clock(conn)))).first()
         return _row_to_fix(row) if row is not None else None
+
+    async def read_positions(
+        self, targets: Sequence[PositionTarget],
+    ) -> dict[str, MemberPositionData]:
+        """Batched map read: newest member state and newest admitted visible fix per
+        `(person, circle)` in one connection and at most two statements, with no lock."""
+        state_keys = [
+            (target.person_id, circle_id, member_id)
+            for target in targets
+            for circle_id in sorted(target.circles)
+            for member_id in target.identity_ids
+        ]
+        fix_keys = [
+            (target.person_id, circle_id, member_id, unit)
+            for target in targets
+            for circle_id in sorted(target.circles)
+            for member_id in target.identity_ids
+            for unit in sorted(target.units)
+            if unit
+        ]
+        states_by_person: dict[str, dict[str, WireState]] = {t.person_id: {} for t in targets}
+        fixes_by_person: dict[str, dict[str, PresenceFix]] = {t.person_id: {} for t in targets}
+        async with self._engine.connect() as conn:
+            if not state_keys and not fix_keys:
+                await conn.execute(sa.select(1))
+            else:
+                if state_keys:
+                    await _read_member_states(conn, state_keys, states_by_person)
+                if fix_keys:
+                    await _read_admitted_fixes(conn, fix_keys, fixes_by_person)
+        return {
+            t.person_id: MemberPositionData(
+                states=states_by_person[t.person_id],
+                fixes=fixes_by_person[t.person_id],
+            )
+            for t in targets
+        }
 
     async def window(
         self, *, circle_id: str, person_id: str, since_ts: int, until_ts: int,
@@ -380,3 +425,95 @@ def _row_to_fix(row: Any) -> PresenceFix:
         address=row.address,
         speed_kmh=row.speed_kmh,
     )
+
+
+async def _read_member_states(
+    conn: AsyncConnection,
+    keys: Sequence[tuple[str, str, str]],
+    out: dict[str, dict[str, WireState]],
+) -> None:
+    s_in = (
+        sa.func.unnest(
+            sa.cast(sa.bindparam("s_canonical", [c for c, _, _ in keys], type_=_TEXTS), _TEXTS),
+            sa.cast(sa.bindparam("s_circle", [ci for _, ci, _ in keys], type_=_TEXTS), _TEXTS),
+            sa.cast(sa.bindparam("s_member", [m for _, _, m in keys], type_=_TEXTS), _TEXTS),
+        )
+        .table_valued("canonical", "circle_id", "person_id")
+        .render_derived(name="s_in")
+    )
+    m = PRESENCE_MEMBER_STATE.c
+    stmt = (
+        sa.select(s_in.c.canonical, m.circle_id, m.state)
+        .select_from(
+            s_in.join(
+                PRESENCE_MEMBER_STATE,
+                sa.and_(m.circle_id == s_in.c.circle_id, m.person_id == s_in.c.person_id),
+            )
+        )
+        .ext(distinct_on(s_in.c.canonical, m.circle_id))
+        .order_by(s_in.c.canonical, m.circle_id, m.at_ms.desc(), m.id.desc())
+    )
+    if (now := sql_clock(conn, None)) is not None:
+        stmt = stmt.where(m.at_ms <= int(now.timestamp() * 1000))
+    for row in (await conn.execute(stmt)).all():
+        out[row.canonical][row.circle_id] = WireState(row.state)
+
+
+async def _read_admitted_fixes(
+    conn: AsyncConnection,
+    keys: Sequence[tuple[str, str, str, str]],
+    out: dict[str, dict[str, PresenceFix]],
+) -> None:
+    f_in = (
+        sa.func.unnest(
+            sa.cast(
+                sa.bindparam("f_canonical", [c for c, _, _, _ in keys], type_=_TEXTS), _TEXTS,
+            ),
+            sa.cast(
+                sa.bindparam("f_circle", [ci for _, ci, _, _ in keys], type_=_TEXTS), _TEXTS,
+            ),
+            sa.cast(
+                sa.bindparam("f_member", [m for _, _, m, _ in keys], type_=_TEXTS), _TEXTS,
+            ),
+            sa.cast(sa.bindparam("f_unit", [u for _, _, _, u in keys], type_=_TEXTS), _TEXTS),
+        )
+        .table_valued("canonical", "circle_id", "person_id", "unit")
+        .render_derived(name="f_in")
+    )
+    f = PRESENCE_FIXES.c
+    stmt = (
+        sa.select(
+            f_in.c.canonical, f.circle_id, f.person_id, f.ts,
+            f.lat, f.lng, f.accuracy_m, f.is_driving, f.wire_state, f.recorded_at,
+        )
+        .select_from(
+            f_in.join(
+                PRESENCE_FIXES,
+                sa.and_(
+                    f.circle_id == f_in.c.circle_id,
+                    f.person_id == f_in.c.person_id,
+                    f.unit == f_in.c.unit,
+                ),
+            )
+        )
+        .where(
+            f.unit.is_not(None),
+            admitted_fix(),
+            graph_visible(PRESENCE_FIXES),
+            fixes_at_clock(conn),
+        )
+        .ext(distinct_on(f_in.c.canonical, f.circle_id))
+        .order_by(f_in.c.canonical, f.circle_id, f.ts.desc(), f.id.desc())
+    )
+    for row in (await conn.execute(stmt)).all():
+        out[row.canonical][row.circle_id] = PresenceFix(
+            circle_id=row.circle_id,
+            person_id=row.person_id,
+            ts=row.ts,
+            lat=row.lat,
+            lng=row.lng,
+            wire_state=WireState(row.wire_state),
+            recorded_at=row.recorded_at,
+            accuracy_m=row.accuracy_m,
+            is_driving=None if row.is_driving is None else bool(row.is_driving),
+        )
