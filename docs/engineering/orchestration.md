@@ -69,20 +69,29 @@ Keep merge, release, deployment and observed runtime behavior distinct.
 ## Circuit breaker
 
 Review rounds converge, or they show the design is wrong. A BLOCKER is first
-a signal, then a fix. Count rounds per effort: every PR in one stack or on one
-design, every reviewer, session and vendor, with the code and security
-reviews of one head as one round. A new PR, lane or reviewer resets nothing.
+a signal, then a fix.
+
+- An **effort** is the request Mike approved and every PR stacked on it or
+  continuing its unfinished acceptance. A later request on the same design
+  starts a new count; a new PR, lane, reviewer or vendor does not.
+- A **round** is a completed code-review verdict at one head, with any
+  security review of that head. A review that ends without a verdict is
+  recorded and not counted.
+- A BLOCKER's **class** is the requirement, standard or boundary it breaks;
+  its **root** is the one seam its reviewer names as the cause. Both are
+  recorded verbatim, and the conditions below compare those labels.
 
 Two rounds at most. A third needs Mike, asked with the tally; his yes buys
 one round and resets nothing.
 
 The breaker trips when any of these holds:
 
-- a re-check finds a BLOCKER of a class no earlier round named;
+- a re-check finds a BLOCKER of a class no earlier round recorded;
 - three BLOCKERs across the effort share one root, such as a path left
   unfollowed or a row judged by its absence;
 - a finding is still open after its second repair;
-- the approach or its design page changes after the first review;
+- after the first review, the reviewed approach is replaced or its design
+  takes an [architecture change](../../AGENTS.md#design-documents-and-comments);
 - Mike pauses the effort or doubts its architecture.
 
 When it trips, stop: no repair commit and no review round on any of the
@@ -96,14 +105,16 @@ rules before any more code; only his ruling restarts the count, and a second
 trip goes straight to him. He is asked for that ruling, never for another
 round.
 
-Each round's reviewer checks the breaker: it reads the tally, adds its round
-and leads its return with the breaker's state. The builder never rules that
-the breaker does not apply. The tally leads the PR's `### Review` and every
-report to Mike:
+Before each repair commit and each review request, the builder checks the
+conditions against the tally and records the result in it. Each round's
+reviewer verifies that record, adds its round and leads its return with the
+breaker's state. The builder never rules that the breaker does not apply.
+The tally leads the PR's `### Review` and every report to Mike:
 
 ```
 Rounds <n> on this effort (<PRs>). BLOCKERs <n> in <k> classes; <m> share <root>.
 Breaker: holds | tripped at round <n> (<condition>).
+- round <n> BLOCKER: class <requirement>; root <seam>
 ```
 
 ## Escalation
