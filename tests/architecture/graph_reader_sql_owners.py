@@ -147,8 +147,10 @@ WRITE_SQL_OWNERS = {
     # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
     ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
-    # Admission checks whether the cited outcome is a document write, or a claim is nora-only.
+    # Admission checks whether the cited outcome is a document write or a finished delegated
+    # job, or a claim is nora-only.
     ("nora.memory.adapters.admission_rows", "_document_write"),
+    ("nora.memory.adapters.admission_rows", "_finished_job"),
     ("nora.memory.adapters.admission_rows", "_about_nora_only"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
     # Counts today's reserved acts and folds deeds from stored pass items; no model read.

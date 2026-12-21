@@ -130,7 +130,6 @@ class PredicateTriggerInput(PredicateInput):
 
 class _IntentionFields(TypedDict):
     content: str
-    drop_when: NotRequired[DropWhenInput]
     deadline: NotRequired[str]
     review_time: NotRequired[str]
     delivery: DeliveryMode
@@ -147,11 +146,13 @@ class _IntentionFields(TypedDict):
 class _Achieve(_IntentionFields):
     form: Literal["achieve"]
     condition: DoneWhenInput
+    drop_when: NotRequired[DropWhenInput]
 
 
 class _Maintain(_IntentionFields):
     form: Literal["maintain"]
     condition: HoldsWhileInput
+    drop_when: DeadlineInput
 
 
 class _Open(TypedDict):

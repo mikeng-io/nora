@@ -199,6 +199,11 @@ class SqlAdmissionRows:
             output_kind=row.get("output_kind"),
             deed_revision=row.get("revision") if table == "graph_deed" else None,
             about_nora_only=bool(row.get("about_nora_only")),
+            deadline=row.get("deadline") if table == "intention" else None,
+            drop_when_form=row.get("drop_when_form") if table == "intention" else None,
+            drop_when=row.get("drop_when") if table == "intention" else None,
+            date_moves=row.get("date_moves") or 0,
+            finished_job=bool(row.get("finished_job")),
         )
 
 
@@ -207,6 +212,13 @@ def _document_write(table: sa.Table) -> sa.ColumnElement[bool]:
         NORA_ACT.c.id == table.c.act_id, NORA_ACT.c.unit == table.c.unit,
         NORA_ACT.c.executor == "document.write",
     ))
+
+
+def _finished_job(table: sa.Table) -> sa.ColumnElement[bool]:
+    return sa.and_(table.c.verdict == "done", sa.exists(sa.select(1).where(
+        NORA_ACT.c.id == table.c.act_id, NORA_ACT.c.unit == table.c.unit,
+        NORA_ACT.c.act_kind == "delegation",
+    )))
 
 
 def _about_nora_only(table: sa.Table) -> sa.ColumnElement[bool]:
@@ -252,11 +264,12 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         table.c[name]
         for name in ("form", "trigger", "delivery_mode", "pointer_kind", "pointer_ref",
                      "part", "ending", "source_ref_kind", "source_ref_value",
-                     "window_end")
+                     "window_end", "deadline", "drop_when_form", "drop_when", "date_moves")
         if name in table.c
     )
     if table.name == "nora_act_outcome":
         needed.append(_document_write(table).label("document_write"))
+        needed.append(_finished_job(table).label("finished_job"))
     if table.name == "nora_pass_output":
         needed.append(table.c.output_kind)
     if table.name == "graph_deed":

@@ -35,6 +35,7 @@ from nora.memory.domain.admission_proposals import (
     SourceReference,
 )
 from nora.memory.domain.conditions import IdentityEvent, condition_trigger_field, decode_condition
+from nora.memory.domain.date_moves import DATE_MOVE_BOUND, moves_after
 from nora.memory.domain.deeds import is_self_act_record, self_act_citation_refusal
 from nora.memory.domain.lesson_admission import (
     LessonFormRefusal,
@@ -52,7 +53,8 @@ FormRefusal = Literal[
     "illegal_transition", "citation_not_shown", "unrooted_citation", "missing_evidence",
     "invalid_reasoning", "invalid_confidence", "told_without_identity", "wrong_unit",
     "scope_widening", "unresolved_room", "unresolved_identity", "pointer_entity",
-    "orphan_entity", "invalid_merge", "trigger_without_evidence", "occasion_basis",
+    "orphan_entity", "invalid_merge", "trigger_without_evidence", "date_move_bound",
+    "occasion_basis",
     "invalid_field", "unbacked_page_reference", "unpollable_watch_target",
     LessonFormRefusal, ReviewRefusal,
 ]
@@ -313,6 +315,11 @@ class _Admission:
             not evidence
         ):
             raise _RefusalError("trigger_without_evidence", "citations")
+        date_moves = 0
+        if isinstance(data, CreateIntention) and base is not None:
+            date_moves = moves_after(base, data, evidence)
+            if date_moves > DATE_MOVE_BOUND:
+                raise _RefusalError("date_move_bound", "citations")
         if isinstance(data, CreateEntity) and not (
             topic_evidence or (sourced_row and base_is_source)
         ) and (
@@ -330,6 +337,7 @@ class _Admission:
             row,
             source_ref=source_ref,
             identities=self._claim_identities(data, row, base, links),
+            date_moves=date_moves,
             dependencies=tuple(
                 link.target
                 for link in links
@@ -528,13 +536,10 @@ class _Admission:
                 raise _RefusalError("invalid_field", "condition.value.text")
             if data.deadline is None:
                 raise _RefusalError("invalid_field", "deadline")
-        if data.condition.form == "untyped":
-            if data.form == "achieve" and data.deadline is None:
-                raise _RefusalError("invalid_field", "deadline")
-            if data.form == "maintain" and (
-                not data.drop_when or data.drop_when.form != "deadline"
-            ):
-                raise _RefusalError("invalid_field", "drop_when")
+        if data.condition.form == "untyped" and data.form == "achieve" and data.deadline is None:
+            raise _RefusalError("invalid_field", "deadline")
+        if data.form == "maintain" and (not data.drop_when or data.drop_when.form != "deadline"):
+            raise _RefusalError("invalid_field", "drop_when")
         if data.delivery_mode not in get_args(graph.DeliveryMode) or (
             (data.delivery_mode == "choose_moment") != (data.trigger is not None)
         ):

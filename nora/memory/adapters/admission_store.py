@@ -532,4 +532,5 @@ def _intention(decision: Admitted, proposal: CreateIntention) -> dict[str, Any]:
         "delivery_mode": proposal.delivery_mode,
         "deadline": proposal.deadline,
         "review_time": proposal.review_time,
+        "date_moves": decision.row.date_moves,
     }

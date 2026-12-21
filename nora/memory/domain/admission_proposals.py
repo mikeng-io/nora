@@ -103,6 +103,11 @@ class RowFacts:
     output_kind: str | None = None
     deed_revision: int | None = None
     about_nora_only: bool = False
+    deadline: datetime | None = None
+    drop_when_form: str | None = None
+    drop_when: object = None
+    date_moves: int = 0
+    finished_job: bool = False
 
 
 @dataclass(frozen=True, slots=True)
