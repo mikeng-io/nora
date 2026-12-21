@@ -20,15 +20,13 @@ from nora.memory.adapters.query_engine_held import place_at
 from nora.memory.adapters.query_engine_rows import MARKED_PLACE_KINDS
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_scope import scoped_names
-from nora.memory.domain.query_engine import GraphRow
+from nora.memory.domain.query_engine import ROW_UNAVAILABLE, GraphRow
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 
 #: How far past a place's own radius a stay still stands at it.
 NEAR_PLACE_M = 150.0
 #: Home places, and workplaces, a wake prefetches for each of its people.
 PREFETCH_PER_KIND = 2
-# Per-row outcomes that omit only that row's payload; any other failure stops the read.
-_ROW_UNAVAILABLE = ("aggregate_after_clock", "aggregate_input_revoked")
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,7 +88,7 @@ async def _member_places(
             read._conn, read.unit, read._time.event_ceiling, read._budget.rows,
         )
     opened = await read.open_rows(keys)
-    if opened.status == "unavailable" and opened.cause not in _ROW_UNAVAILABLE:
+    if opened.status == "unavailable" and opened.cause not in ROW_UNAVAILABLE:
         raise RetrievalUnavailableError(opened.cause or "place_read_unavailable")
     places = [
         row.image for row in opened.values

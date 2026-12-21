@@ -20,6 +20,7 @@ from nora.memory.domain.admission_proposals import (
     Scope,
 )
 from nora.memory.domain.conditions import (
+    Op,
     Scalar,
     condition_trigger_field,
     condition_value_field,
@@ -128,6 +129,26 @@ class PredicateTriggerInput(PredicateInput):
     kind: Literal["condition"]
 
 
+class FieldComparison(TypedDict, closed=True):
+    field: str
+    op: Op
+    value: NotRequired[str]
+
+
+class ItemMatchValue(TypedDict, closed=True):
+    #: Published from `MATCH_FAMILIES`, which a test holds this to.
+    family: Literal["presence", "social", "watch"]
+    about: str
+    kind: str
+    where: NotRequired[list[FieldComparison]]
+
+
+class ItemMatchTriggerInput(TypedDict):
+    kind: Literal["condition"]
+    form: Literal["item_match"]
+    value: ItemMatchValue
+
+
 class _IntentionFields(TypedDict):
     content: str
     deadline: NotRequired[str]
@@ -135,6 +156,7 @@ class _IntentionFields(TypedDict):
     delivery: DeliveryMode
     trigger: NotRequired[
         TimeTriggerInput | ActEventTriggerInput | IdentityEventTriggerInput | PredicateTriggerInput
+        | ItemMatchTriggerInput
     ]
     owner: str
     owed_to: str

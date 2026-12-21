@@ -15,6 +15,7 @@ from nora.app.graph_observe import graph_observe
 from nora.doctrine.loader import Doctrine
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.graph_registration import SourceKind
+from nora.domain.graph_stimuli import WATCH_TRIGGERED
 from nora.infra.search import TavilySearchProvider
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, REGISTRY, WATCH_RESULT
@@ -282,6 +283,25 @@ async def test_watch_polls_at_its_cadence_and_records_only_changes(world):
     assert len(await world.rows(WATCH_RESULT)) == 2
     assert len(set(await world.stimuli()) - before) == 2
 
+
+
+@pytest.mark.parametrize("trigger", [False, True])
+async def test_a_watch_result_rides_along_only_when_its_intention_has_a_condition_trigger(
+    world, trigger,
+):
+    await world.watch()
+    if trigger:
+        async with world.engine.begin() as conn:
+            await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == "maintain").values(
+                delivery_mode="choose_moment", trigger={
+                    "kind": "condition", "form": "item_match",
+                    "value": {"family": "watch", "about": "target", "kind": "changed"},
+                },
+            ))
+    before = set(await world.stimuli())
+    await _poller(world, _Page(["first"]), FakeClock(_AT.timestamp())).run_once()
+    (stimulus,) = set(await world.stimuli()) - before
+    assert stimulus.event_kind == (WATCH_TRIGGERED if trigger else None)
 
 @pytest.mark.parametrize("mode", ["live", "restored"])
 async def test_observe_never_polls_a_watch_whose_source_was_forgotten(

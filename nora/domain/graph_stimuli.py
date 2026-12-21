@@ -50,6 +50,13 @@ DEFAULT_EMISSION: Mapping[str, EmissionDisposition] = {
     "presence_event": "ordinary", "activity_event": "ordinary", "watch_result": "ordinary",
     "aggregate_crossing": "ride_along",
 }
+#: The event kind of a watch result whose intention has a condition delivery trigger.
+WATCH_TRIGGERED = "triggered"
+#: Fixed by what the event is, before any configuration: the trigger decides whether the change
+#: makes its intention due, so it never also wakes reflection alone.
+FIXED_EMISSION: Mapping[tuple[str, str], EmissionDisposition] = {
+    ("watch_result", WATCH_TRIGGERED): "ride_along",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +72,8 @@ class EmissionPolicy:
         self, source: str, platform: str | None = None, event_kind: str | None = None,
         *, urgent: bool = False,
     ) -> EmissionDisposition:
+        if (fixed := FIXED_EMISSION.get((source, event_kind or ""))) is not None:
+            return fixed
         found = DEFAULT_EMISSION.get(source, "record_only")
         if event_kind is not None and source not in PERSON_AUTHORED_SOURCES:
             for table in (f"{source}:{platform}", source):
