@@ -12,6 +12,38 @@ from nora.domain.api import Page, Read, ReadOutcome, ScopeKind
 ItemT = TypeVar("ItemT", bound=BaseModel)
 PayloadT = TypeVar("PayloadT")
 
+SCHEMA_REF_TEMPLATE = "#/components/schemas/{model}"
+UNIDENTIFIED_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"error": {"type": "string"}},
+    "required": ["error"],
+}
+UNAUTHORIZED_RESPONSE: dict[str, Any] = {
+    "description": "No known caller.",
+    "content": {"application/json": {"schema": UNIDENTIFIED_SCHEMA}},
+}
+
+
+def register_schema_defs(schemas: dict[str, Any], raw: dict[str, Any]) -> None:
+    """Merge a Pydantic JSON schema's `$defs` into `schemas`; refuse conflicting definitions."""
+    defs = raw.pop("$defs", None)
+    if isinstance(defs, dict):
+        for def_name, def_schema in defs.items():
+            if schemas.setdefault(def_name, def_schema) != def_schema:
+                raise ValueError(f"two different contract types are named {def_name!r}")
+
+
+def register_envelope_schema(
+    schemas: dict[str, Any],
+    name: str,
+    model: type[BaseModel],
+) -> dict[str, str]:
+    """Add a model and its `$defs` to the components; refuse two types under one name."""
+    raw = model.model_json_schema(by_alias=True, ref_template=SCHEMA_REF_TEMPLATE)
+    register_schema_defs(schemas, raw)
+    schemas[name] = raw
+    return {"$ref": f"#/components/schemas/{name}"}
+
 
 class ReadSourcePayload(BaseModel):
     """Wire representation of the read's `from` provenance block."""
@@ -54,6 +86,30 @@ def http_status_for(outcome: ReadOutcome) -> int:
     return 503 if outcome is ReadOutcome.UNAVAILABLE else 200
 
 
+def serialize_read_envelope(
+    read: Read[Any],
+    *,
+    payload: Any,
+    trace_id: str | None,
+) -> dict[str, Any]:
+    """Serialize a `Read`'s six-part envelope around an already-serialized payload."""
+    envelope = ReadEnvelope[Any].model_validate(
+        {
+            "outcome": read.outcome,
+            "payload": payload,
+            "when": read.observed_at,
+            "from": ReadSourcePayload(
+                source=read.source,
+                complete=read.complete,
+                failed=list(read.failed_sources),
+            ),
+            "scope": ScopePayload(kind=read.scope.kind),
+            "trace": trace_id,
+        },
+    )
+    return envelope.model_dump(mode="json", by_alias=True)
+
+
 def serialize_list_read(
     read: Read[Page[ItemT]],
     *,
@@ -71,21 +127,9 @@ def serialize_list_read(
             next_cursor=read.payload.next_cursor,
             complete=read.payload.complete,
         ).model_dump(mode="json")
-    envelope = ReadEnvelope[Any].model_validate(
-        {
-            "outcome": read.outcome,
-            "payload": payload,
-            "when": read.observed_at,
-            "from": ReadSourcePayload(
-                source=read.source,
-                complete=read.complete,
-                failed=list(read.failed_sources),
-            ),
-            "scope": ScopePayload(kind=read.scope.kind),
-            "trace": trace_id,
-        },
+    return http_status_for(read.outcome), serialize_read_envelope(
+        read, payload=payload, trace_id=trace_id,
     )
-    return http_status_for(read.outcome), envelope.model_dump(mode="json", by_alias=True)
 
 
 def serialize_item_read(
@@ -100,21 +144,9 @@ def serialize_item_read(
         if read.payload is not None
         else None
     )
-    envelope = ReadEnvelope[Any].model_validate(
-        {
-            "outcome": read.outcome,
-            "payload": payload,
-            "when": read.observed_at,
-            "from": ReadSourcePayload(
-                source=read.source,
-                complete=read.complete,
-                failed=list(read.failed_sources),
-            ),
-            "scope": ScopePayload(kind=read.scope.kind),
-            "trace": trace_id,
-        },
+    return http_status_for(read.outcome), serialize_read_envelope(
+        read, payload=payload, trace_id=trace_id,
     )
-    return http_status_for(read.outcome), envelope.model_dump(mode="json", by_alias=True)
 
 
 def unavailable_envelope(

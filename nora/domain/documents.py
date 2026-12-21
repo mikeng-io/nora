@@ -20,6 +20,31 @@ DOCUMENT_STATES: tuple[str, ...] = get_args(DocumentState)
 #: What a person's list can be filtered to. `deleted` is never listed.
 ListedState = Literal["active", "archived"]
 
+#: Closed set of operation kinds for the `documents` contract.
+DocumentOperationKind = Literal["publish", "revise", "restore", "archive", "delete"]
+DOCUMENT_OPERATION_KINDS: tuple[str, ...] = get_args(DocumentOperationKind)
+
+#: Outcomes persisted in `document_operation` (only complete and rejected are recorded).
+DocumentOperationOutcome = Literal["complete", "rejected"]
+DOCUMENT_OPERATION_OUTCOMES: tuple[str, ...] = get_args(DocumentOperationOutcome)
+
+#: Closed set of rejection reasons for document operations.
+DocumentRejectionReason = Literal[
+    "no_such_document",
+    "stale_revision",
+    "not_active",
+    "already_current",
+    "no_such_revision",
+    "invalid_document",
+    "operation_conflict",
+]
+DOCUMENT_REJECTION_REASONS: tuple[str, ...] = get_args(DocumentRejectionReason)
+
+#: Rejection reasons persisted in `document_operation` (operation_conflict never overwrites).
+STORED_REJECTION_REASONS: tuple[str, ...] = tuple(
+    r for r in DOCUMENT_REJECTION_REASONS if r != "operation_conflict"
+)
+
 #: Use a short hex prefix because UUIDs cannot pass egress. Resolve only among documents visible
 #: to the viewer.
 DOCUMENT_HANDLE_CHARS = 12
@@ -83,6 +108,10 @@ class NaiveDocumentDatetimeError(ValueError):
 
 class DocumentExistsError(Exception):
     """`create` was given an id that is already a document."""
+
+
+class DocumentCommitUncertainError(Exception):
+    """A document write's commit answer was lost; whether it committed is unknown."""
 
 
 def ensure_utc_document(value: datetime, *, field: str) -> datetime:
@@ -165,13 +194,70 @@ class StoredRevision:
 
 
 @dataclass(frozen=True, slots=True)
+class DocumentOperationIn:
+    """One operation record to persist atomically with its effect (or alone for a rejection)."""
+
+    actor: str
+    id: UUID
+    kind: DocumentOperationKind
+    subject: UUID
+    digest: str
+    outcome: DocumentOperationOutcome
+    reason: DocumentRejectionReason | None = None
+    revision: int | None = None
+    state: DocumentState | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentOperationRecord:
+    """One persisted document operation record (ids and numbers only, never document content)."""
+
+    actor: str
+    id: UUID
+    kind: DocumentOperationKind
+    subject: UUID
+    digest: str
+    outcome: DocumentOperationOutcome
+    reason: DocumentRejectionReason | None
+    revision: int | None
+    state: DocumentState | None
+    recorded_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class OperationWriteOutcome:
+    """Result of recording an operation alone (`record_operation`): `ok` carries the stored record
+    (newly inserted or identical repeat); `conflict` means the same id has another digest."""
+
+    status: Literal["ok", "conflict"]
+    record: DocumentOperationRecord | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StateChangeOutcome:
+    """Result of `change_state`: `ok` carries the document (and recorded operation when given);
+    `stale_revision` carries `current_revision`; `duplicate` carries the prior operation record."""
+
+    status: Literal[
+        "ok", "not_found", "stale_revision", "duplicate", "operation_conflict"
+    ]
+    document: StoredDocument | None = None
+    current_revision: int | None = None
+    operation: DocumentOperationRecord | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class RevisionOutcome:
     """A successful write returns the new head. Reread on conflict and restore inactive
     documents before retrying. A missing id cannot be revised.
     """
 
-    status: Literal["ok", "conflict", "not_found", "not_active"]
+    status: Literal[
+        "ok", "conflict", "not_found", "not_active", "duplicate", "operation_conflict"
+    ]
     document: StoredDocument | None = None
+    current_revision: int | None = None
+    operation: DocumentOperationRecord | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,9 +312,29 @@ class DocumentStore(Protocol):
         ...
 
     async def add_revision(
-        self, *, document_id: UUID, base_revision: int, revision: RevisionIn
+        self,
+        *,
+        document_id: UUID,
+        base_revision: int,
+        revision: RevisionIn,
+        operation: DocumentOperationIn | None = None,
     ) -> RevisionOutcome:
         """Write revision `base_revision + 1`, only while the document is `active`."""
+        ...
+
+    async def change_state(
+        self,
+        *,
+        document_id: UUID,
+        state: DocumentState,
+        set_by: str,
+        observed_revision: int | None = None,
+        allow_from_deleted: bool = False,
+        skip_if_unchanged: bool = False,
+        operation: DocumentOperationIn | None = None,
+    ) -> StateChangeOutcome:
+        """Change lifecycle state under the document lock, checking deletion, observed revision
+        and optional operation idempotency atomically."""
         ...
 
     async def set_state(
@@ -240,6 +346,19 @@ class DocumentStore(Protocol):
     ) -> bool:
         """Append a `document_state` row. `False` (and nothing written) when there is no
         such document. Who may do this is the caller's check, made before the call."""
+        ...
+
+    async def operation(
+        self, *, actor: str, operation_id: UUID,
+    ) -> DocumentOperationRecord | None:
+        """Read back one actor's recorded document operation by id, or `None` if absent."""
+        ...
+
+    async def record_operation(
+        self, record: DocumentOperationIn,
+    ) -> OperationWriteOutcome:
+        """Insert a document operation record that applied nothing; same digest returns the
+        existing record (`ok`), different digest returns `conflict`."""
         ...
 
     async def get(self, *, document_id: UUID) -> StoredDocument | None:

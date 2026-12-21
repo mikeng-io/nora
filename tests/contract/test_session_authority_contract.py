@@ -137,6 +137,26 @@ async def test_an_ended_session_is_refused_and_no_longer_listed(world: _World) -
     assert held is not None and [s.session_id for s in held] == [kept]
 
 
+async def test_ending_a_session_by_id_ends_only_it_and_ending_it_again_is_done(
+    world: _World,
+) -> None:
+    ada = _person()
+    await world.admit(ada)
+    token, ended = await world.sign_in(ada)
+    kept_token, kept = await world.sign_in(ada)
+
+    for _ in range(2):  # the second end finds it already ended
+        outcome = await world.authority.end_session(external_id=ada, session_id=ended)
+        assert outcome.status is OutcomeStatus.COMPLETE
+    unknown = await world.authority.end_session(external_id=ada, session_id=str(uuid.uuid4()))
+    assert unknown.status is OutcomeStatus.COMPLETE
+
+    assert (await world.authority.whoami(token))[0].status is OutcomeStatus.DENIED
+    assert (await world.authority.whoami(kept_token))[0].status is OutcomeStatus.COMPLETE
+    _, held = await world.authority.list_sessions(external_id=ada)
+    assert held is not None and [s.session_id for s in held] == [kept]
+
+
 async def test_no_sessions_is_empty_and_no_identity_is_absent(world: _World) -> None:
     ada = _person()
     await world.admit(ada)
@@ -161,3 +181,5 @@ async def test_an_authority_out_of_reach_is_unavailable_never_a_refusal(world: _
     assert outcome.status is OutcomeStatus.UNAVAILABLE and session is None
     outcome, held = await world.unreachable.list_sessions(external_id=_person())
     assert outcome.status is OutcomeStatus.UNAVAILABLE and held is None
+    ended = await world.unreachable.end_session(external_id=_person(), session_id="any-session")
+    assert ended.status is OutcomeStatus.UNAVAILABLE
