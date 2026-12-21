@@ -155,7 +155,7 @@ through the finished copy, which still has them:
    and its deletion records say whether each is unchanged, withdrawn or expired. Where they don't say,
    it is unexplained. A forget request counts on any of them, also one naming production's own copy
    of a post. An original the copy itself already pruned is found by its history there and judged the
-   same way, because rollups were built from it.
+   same way, because rollups were built from it. An edit or a reaction follows its message there too.
 2. **Withdraw them in the finished copy.** In one transaction there, with history on, each unit gets one
    forget request for its withdrawn items and for the unexplained ones nobody ruled expired. The running code's own
    rules then mark what came from them: media by its bytes, an exchange by its members, a rollup by its
@@ -187,6 +187,11 @@ nothing in it. That can hide a claim that was still right. A claim with other re
 
 An exchange counts as withdrawn when any message in it was, also where registration built a new one
 under the same id from the messages that are left: the claim was learned from the whole exchange.
+Its members are every message it ever held, because retiring or folding it again drops members. An
+exchange whose members nobody knows any more is listed.
+
+No rule marks a platform object's state, so a state goes when any observation folded into it, with the
+same platform, room, thread and object, was withdrawn.
 
 An edit, a page fetched again or a post's new count or place withdraws nothing. It is a new arrival,
 and [the gap](#who-works-the-gap) wakes a reflection that can revise the claim.

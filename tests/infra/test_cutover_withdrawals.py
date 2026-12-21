@@ -33,6 +33,8 @@ from nora.infra.sql.schema import (
     MESSAGE_DELETE,
     MESSAGE_EDIT,
     MESSAGES,
+    PLATFORM_OBJECT_STATE,
+    PLATFORM_OBSERVATION,
     PRESENCE_FIXES,
     PRESENCE_STAYS,
     PROFILE_DISPUTE,
@@ -1093,3 +1095,106 @@ async def test_a_paired_post_production_withdrew_is_traced(world, production) ->
             translations={**world.translations, (UNIT_A, old): post}, rulings=Rulings(),
         )
     assert changes.standing.get((UNIT_A, old)) == (None if production == "kept" else "withdrawn")
+
+
+@pytest.mark.parametrize(("forgotten", "message_pruned"), [
+    (False, False), (True, False), (False, True), (True, True),
+])
+async def test_an_edit_the_copy_pruned_follows_its_forgotten_message(
+    world, forgotten, message_pruned,
+) -> None:
+    """Edits have their own horizon, so the copy may prune them while their message stays."""
+    parent, edits = 281, (311, 312)
+    message = ""
+    for engine in (world.source, world.target):
+        async with engine.begin() as conn:
+            message = await _insert_message(conn, parent, UNIT_A, "Generated", parent, YOUNG)
+            for number in edits:
+                edit = item_graph_id("message_edit", (number,), UNIT_A)
+                await _reg(conn, edit, UNIT_A, "item", "message_edit", YOUNG)
+                await conn.execute(sa.insert(MESSAGE_EDIT).values(
+                    id=number, message_id=parent, body="Generated edit", ts=number,
+                    raw_json="{}", created_at=YOUNG.isoformat(), graph_id=edit,
+                    **_plane(UNIT_A, "item", "observed", "live", "SqlRecordStore", YOUNG,
+                             exposure="external"),
+                ))
+    moments = (parent, *edits)
+    async with world.source.begin() as conn:
+        for at in moments:
+            await _tie(conn, f"agg:pruned-tie-{at}", at)
+        await conn.execute(sa.delete(MESSAGE_EDIT).where(MESSAGE_EDIT.c.id.in_(edits)))
+        if message_pruned:
+            await conn.execute(sa.delete(MESSAGES).where(MESSAGES.c.id == parent))
+    async with world.target.begin() as conn:
+        for at in moments:
+            await _reg(conn, f"agg:pruned-tie-{at}", UNIT_A, "aggregate", "rollup_tie", YOUNG)
+            await _claim(conn, f"claim:pruned-tie-{at}", cites=[f"agg:pruned-tie-{at}"])
+        if forgotten:
+            await _forget(conn, message)
+    await _settle(world)
+    readable = await _readable_claims(world.target)
+    assert {f"claim:pruned-tie-{at}" for at in moments} & readable == (
+        set() if forgotten else {f"claim:pruned-tie-{at}" for at in moments}
+    )
+
+
+@pytest.mark.parametrize(("retire", "hide", "stands"), [
+    (False, True, False), (True, False, True), (True, True, False),
+])
+async def test_an_exchange_the_copy_retired_keeps_its_members(world, retire, hide, stands) -> None:
+    """Retiring an exchange keeps its row but clears its members."""
+    ids = {}
+    for engine in (world.source, world.target):
+        async with engine.begin() as conn:
+            for number in (400, 401):
+                ids[number] = await _insert_message(
+                    conn, number, UNIT_A, f"Generated {number}", number, YOUNG,
+                )
+    async with world.source.begin() as conn:
+        retired = await _exchange(conn, [(400, ids[400]), (401, ids[401])])
+        if retire:
+            await conn.execute(sa.update(GRAPH_EXCHANGE).where(
+                GRAPH_EXCHANGE.c.graph_id == retired,
+            ).values(state="tombstoned", text="", members=[]))
+    async with world.target.begin() as conn:
+        await _reg(conn, retired, UNIT_A, "aggregate", "graph_exchange", YOUNG)
+        await _claim(conn, "claim:retired", cites=[retired])
+        if hide:
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == 401).values(
+                hidden_at=int((STOP - DAY).timestamp() * 1000),
+            ))
+    await _settle(world)
+    assert ("claim:retired" in await _readable_claims(world.target)) is stands
+
+
+@pytest.mark.parametrize("forgotten", [False, True])
+async def test_an_object_state_goes_with_an_observation_it_folded(world, forgotten) -> None:
+    """No rule marks an object's state, so the observations folded into it decide."""
+    observation = item_graph_id("platform_observation", (7001,), UNIT_A)
+    ref = {"platform": "signal", "account_key": "generated", "conversation_id": ROOM_A,
+           "thread": "", "source_kind": "reaction", "object_ref": "generated-object"}
+    for engine in (world.source, world.target):
+        async with engine.begin() as conn:
+            await _reg(conn, observation, UNIT_A, "item", "platform_observation", YOUNG)
+            await conn.execute(sa.insert(PLATFORM_OBSERVATION).values(
+                id=7001, contract=1, event_id="generated-event", source_digest="d" * 64,
+                operation="add", actor_status="known", received_ms=1, time_quality="upstream",
+                payload={"emoji": "generated"}, coverage={}, occurred_ms=1, graph_id=observation,
+                **ref, **_plane(UNIT_A, "item", "observed", "live", "SqlObservationStore", YOUNG,
+                                exposure="external"),
+            ))
+    async with world.source.begin() as conn:
+        await _reg(conn, "agg:object", UNIT_A, "aggregate", "platform_object_state", YOUNG)
+        await conn.execute(sa.insert(PLATFORM_OBJECT_STATE).values(
+            id=7101, source_state={"emoji": "generated"}, applied=1, head_observation_id=7001,
+            graph_id="agg:object", **ref,
+            **_plane(UNIT_A, "aggregate", "computed", "live", "SqlObservationStore", YOUNG,
+                     exposure="external"),
+        ))
+    async with world.target.begin() as conn:
+        await _reg(conn, "agg:object", UNIT_A, "aggregate", "platform_object_state", YOUNG)
+        await _claim(conn, "claim:object", cites=["agg:object"])
+        if forgotten:
+            await _forget(conn, observation)
+    await _settle(world)
+    assert ("claim:object" in await _readable_claims(world.target)) is not forgotten

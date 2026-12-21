@@ -29,9 +29,12 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.history import CAPTURE_SETTING
+from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.schema import (
     MESSAGE_DELETE,
     METADATA,
+    PLATFORM_OBJECT_STATE,
+    PLATFORM_OBSERVATION,
     PRESENCE_FIXES,
     ROW_HISTORY,
     SOCIAL_ITEM_STATE,
@@ -67,6 +70,8 @@ class ProductionChanges:
     withdrawn_posts: frozenset[Key] = frozenset()
     #: Messages someone deleted, by id.
     unsent: frozenset[int] = frozenset()
+    #: The standing of each compared message, by id, for its edits and reactions.
+    messages: dict[int, Standing] = field(default_factory=dict)
 
     def add_expired(self, source: str, row: Mapping[str, Any]) -> None:
         at = row["occurred_at"] or row["asserted_at"]
@@ -88,7 +93,7 @@ async def compare_items(
     changes = ProductionChanges(
         withdrawn_posts=await _withdrawn_posts(target), unsent=await _unsent(target),
     )
-    by_message: dict[int, Standing] = {}
+    by_message = changes.messages
     unsent = changes.unsent
     for name in _COMPARED:
         table = METADATA.tables[name]
@@ -221,10 +226,21 @@ async def _withdrawn_gone(
     out = {
         item.graph_id for item in gone
         if (item.message is not None and item.message in changes.unsent)
+        or (item.message is not None and changes.messages.get(item.message) == "withdrawn")
         or (item.post is not None and item.post in changes.withdrawn_posts)
     }
-    revoked = await _revoked(target, {(item.unit, item.graph_id) for item in gone})
-    out.update(graph_id for _, graph_id in revoked)
+    # A forget request may name the item, or the message it belongs to.
+    items = {(item.unit, item.graph_id) for item in gone}
+    children: dict[Key, set[str]] = defaultdict(set)
+    for item in gone:
+        if item.message is not None and item.table != "messages":
+            children[item.unit, item_graph_id("messages", (item.message,), item.unit)].add(
+                item.graph_id,
+            )
+    for named in await _revoked(target, items | set(children)):
+        if named in items:
+            out.add(named[1])
+        out.update(children.get(named, ()))
     asked: dict[tuple[str, str], set[str]] = defaultdict(set)
     for item in gone:
         asked[item.table, row_key_json(item.key, tuple(item.key))].add(item.graph_id)
@@ -379,6 +395,8 @@ async def evidence_standing(
         held = await _readable(source if derived else target, unit, table, sorted(ids), changes)
         images = await _images(source, unit, table, sorted(ids)) if derived else {}
         marked = await _marked(source, unit, name, images) if derived else set()
+        if table is PLATFORM_OBJECT_STATE:
+            marked |= await _folded_withdrawn(source, unit, ids, changes)
         if name in _PRODUCTION_ASKS:
             marked |= await _marked(target, unit, name, images) - await _key_moved(
                 target, unit, table, images,
@@ -473,6 +491,8 @@ async def _images(
     c, h = table.c, ROW_HISTORY.c
     fields = [c[key] for key in _ORIGIN_FIELDS if key in c]
     out: dict[str, dict[str, Any]] = {}
+    if table is GRAPH_EXCHANGE:
+        return await _every_member(source, unit, ids)
     for chunk in chunks(ids, _CHUNK):
         for row in (await source.execute(sa.select(c.graph_id, *fields).where(
             c.unit == unit, c.graph_id.in_(chunk),
@@ -493,6 +513,61 @@ async def _images(
                 if value is not None
             })
     return out
+
+
+#: What folds platform observations into one object's state.
+_FOLD = ("platform", "conversation_id", "thread", "object_ref")
+
+
+async def _folded_withdrawn(
+    source: AsyncConnection, unit: str, ids: Sequence[str], changes: ProductionChanges,
+) -> set[str]:
+    """The object states that folded a withdrawn observation: no rule marks them."""
+    withdrawn = sorted(
+        graph_id for (owner, graph_id), standing in changes.standing.items()
+        if owner == unit and standing == "withdrawn"
+    )
+    o, st, h = PLATFORM_OBSERVATION.c, PLATFORM_OBJECT_STATE.c, ROW_HISTORY.c
+    folds: set[tuple[Any, ...]] = set()
+    for chunk in chunks(withdrawn, _CHUNK):
+        folds.update((await source.execute(sa.select(*(o[key] for key in _FOLD)).where(
+            o.unit == unit, o.graph_id.in_(chunk),
+        ))).tuples())
+        folds.update((await source.execute(sa.select(*(h.image[key].astext for key in _FOLD)).where(
+            h.table_name == PLATFORM_OBSERVATION.name, h.image["unit"].astext == unit,
+            h.image["graph_id"].astext.in_(chunk),
+        ))).tuples())
+    if not folds:
+        return set()
+    out: set[str] = set()
+    for chunk in chunks(ids, _CHUNK):
+        for graph_id, *fold in await source.execute(sa.select(
+            st.graph_id, *(st[key] for key in _FOLD),
+        ).where(st.unit == unit, st.graph_id.in_(chunk))):
+            if tuple(fold) in folds:
+                out.add(graph_id)
+    return out
+
+
+async def _every_member(
+    source: AsyncConnection, unit: str, ids: Sequence[str],
+) -> dict[str, dict[str, Any]]:
+    """Every message an exchange ever held: retiring or folding one again drops members."""
+    e, h = GRAPH_EXCHANGE.c, ROW_HISTORY.c
+    members: dict[str, set[str]] = defaultdict(set)
+    for chunk in chunks(ids, _CHUNK):
+        for graph_id, held in await source.execute(sa.select(e.graph_id, e.members).where(
+            e.unit == unit, e.graph_id.in_(chunk),
+        )):
+            members[graph_id].update(held or ())
+        for graph_id, held in await source.execute(sa.select(
+            h.image["graph_id"].astext, h.image["members"],
+        ).where(
+            h.table_name == GRAPH_EXCHANGE.name, h.image["unit"].astext == unit,
+            h.image["graph_id"].astext.in_(chunk),
+        )):
+            members[graph_id].update(held or ())
+    return {graph_id: {"members": sorted(refs)} for graph_id, refs in members.items() if refs}
 
 
 _ASKED = "SELECT e.key FROM jsonb_each(CAST(:asked AS jsonb)) AS e WHERE "
