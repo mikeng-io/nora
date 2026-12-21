@@ -24,19 +24,25 @@ class ManagedPresenceAccounts:
         self._registry = registry
         self._observations = observations
 
-    async def _owner(self, member_id: str) -> str | None:
-        account = await self._bindings.account_for("life360", "member_id", member_id)
-        if account is None:
-            return None
-        person = await self._bindings.canonical_person(account.person_id)
-        if person is None or await self._bindings.identity_held(person):
-            return None
-        if await self._bindings.person_lifecycle(person) is not PersonLifecycle.ACTIVE:
-            return None
-        state = await self._registry.identity_state(external_id=person)
-        if state.verdict is Verdict.UNAVAILABLE:
-            raise RuntimeError("managed presence identity is unavailable")
-        return person if state.verdict is Verdict.ALLOWED else None
+    async def _owner(self, member_id: str, *, recheck: bool = False) -> str | None:
+        for attempt in range(2 if recheck else 1):
+            account = await self._bindings.account_for("life360", "member_id", member_id)
+            if account is None:
+                return None
+            person = await self._bindings.canonical_person(account.person_id)
+            if person is None or await self._bindings.identity_held(person):
+                return None
+            if await self._bindings.person_lifecycle(person) is not PersonLifecycle.ACTIVE:
+                return None
+            state = await self._registry.identity_state(external_id=person)
+            if state.verdict is Verdict.UNAVAILABLE:
+                raise RuntimeError("managed presence identity is unavailable")
+            if recheck and await self._bindings.canonical_person(person) != person:
+                if attempt == 0:
+                    continue
+                raise RuntimeError("managed presence identity changed during resolution")
+            return person if state.verdict is Verdict.ALLOWED else None
+        raise RuntimeError("managed presence identity changed during resolution")
 
     @asynccontextmanager
     async def recording(self, member_id: str) -> AsyncIterator[str | None]:
@@ -81,3 +87,19 @@ class ManagedPresenceAccounts:
     async def current_memberships(self) -> tuple[Life360Membership, ...]:
         async with self.reading() as rows:
             return rows
+
+    async def current_circles(self) -> dict[str, frozenset[str]]:
+        """Resolve each current observed circle to its active canonical people without taking
+        the managed mutation lock. Unresolved accounts are nobody; unreadable identity state
+        or circle inventory raises."""
+        if self._observations is None:
+            raise CircleUnavailableError("current provider circle source is unavailable")
+        observations = await self._observations.read()
+        circles: dict[str, set[str]] = {}
+        for circle in observations:
+            members = circles.setdefault(circle.circle_id, set())
+            for member_id in circle.member_ids:
+                person = await self._owner(member_id, recheck=True)
+                if person is not None:
+                    members.add(person)
+        return {circle_id: frozenset(people) for circle_id, people in circles.items()}
