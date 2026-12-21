@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
-from scripts import affected_tests, ci_ledger, testmon_record
+from scripts import affected_tests, ci_ledger, ci_ory, testmon_record
 
 JOBS = (
     "python",
@@ -51,40 +51,7 @@ def classify(
         if (Path(path).suffix != ".md" and path.startswith((
             "deploy/ory/", "nora/infra/ory/", "nora/people/",
             "nora/domain/", "scripts/check_ory_", "tests/integration/test_managed_",
-        ))) or path in {
-            *_PYTHON_DEPS,
-            "tests/contract/test_statement_record_contract.py",
-            "tests/contract/test_grant_store_contract.py",
-            "tests/contract/test_admission_identity_contract.py",
-            "tests/contract/test_admission_probe_contract.py",
-            "tests/contract/test_binding_store_contract.py",
-            "tests/contract/test_binding_store_scoped_contract.py",
-            "tests/contract/test_session_authority_contract.py",
-            "tests/contract/test_session_opener_contract.py",
-            "tests/infra/test_managed_admission_sql.py",
-            "tests/infra/test_account_link_requests.py",
-            "tests/infra/test_roster_provisioning_sql.py",
-            "tests/integration/test_statement_record_ory.py",
-            "tests/integration/test_person_caller_ory.py",
-            "tests/integration/test_sign_in_code_ory.py",
-            "tests/integration/test_documents_api_ory.py",
-            "tests/integration/test_presence_positions_ory.py",
-            "tests/integration/test_documents_operations_ory.py",
-            "tests/integration/test_graph_claims_api_ory.py",
-            "tests/integration/test_graph_threads_api_ory.py",
-            "tests/integration/test_management_reads_ory.py",
-            "tests/integration/test_fresh_proof_ory.py",
-            "tests/web/test_fresh_proof_v1.py",
-            "tests/integration/managed_ory.py",
-            "tests/integration/test_platform_observation_ingest.py",
-            "tests/unit/test_account_linking_state.py",
-            "tests/unit/test_holder_link.py",
-            "tests/unit/test_grouped_account_observation.py",
-            "tests/unit/test_link_publication.py",
-            "tests/web/test_holder_links.py",
-            "tests/web/test_roster_provisioning.py",
-            "tests/web/test_managed_ory_credentials.py",
-        }:
+        ))) or path in _PYTHON_DEPS or ci_ory.needs_ory(path):
             plan["ory"] = True
         # These component contracts read shared generated schemas/fixtures.
         if path.startswith("nora/documents/"):
@@ -96,7 +63,7 @@ def classify(
         # Build and analyzer policy can affect every component.
         if (
             path.startswith(".github/") and not affected_tests._is_doc_or_data(path, repo)
-        ) or path in {"Makefile", "scripts/ci_plan.py"}:
+        ) or path in {"Makefile", "scripts/ci_plan.py", "scripts/ci_ory.py"}:
             plan = dict.fromkeys(JOBS, True)
             break
         dependency = name in {
