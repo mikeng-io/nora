@@ -10,6 +10,7 @@ import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { Frame } from "./shell/Frame";
+import { Broken, NoPage } from "./shell/Lost";
 import { ThreadPage } from "./threads/ThreadPage";
 import { ThreadsPage } from "./threads/ThreadsPage";
 import { YouPage } from "./you/YouPage";
@@ -99,6 +100,8 @@ const routeTree = root.addChildren([
 export const router = createRouter({
   routeTree,
   defaultViewTransition: true,
+  defaultNotFoundComponent: NoPage,
+  defaultErrorComponent: Broken,
   scrollRestoration: true,
   getScrollRestorationKey: (location) => location.pathname,
 });

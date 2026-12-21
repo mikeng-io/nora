@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
+import { CatchBoundary, Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import { FileText, MessageCircle, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
@@ -13,6 +13,7 @@ import { clock } from "../time";
 import { unitsOf } from "../threads/data";
 import { Spool } from "./icons";
 import { Jump, jump } from "./Jump";
+import { Broken } from "./Lost";
 import { useLiveChanges } from "./live";
 import { useOffline } from "./online";
 import { Avatar } from "./people";
@@ -103,7 +104,9 @@ export function Frame() {
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />
       <aside className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : undefined} aria-modal={sheet || undefined} aria-label={t("talk.label")}>
-        <Suspense><Conversation onClose={() => talk.open.set(false)} /></Suspense>
+        <CatchBoundary getResetKey={() => "talk"} errorComponent={Broken}>
+          <Suspense><Conversation onClose={() => talk.open.set(false)} /></Suspense>
+        </CatchBoundary>
       </aside>
       <Jump />
     </div>
