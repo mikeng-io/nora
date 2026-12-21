@@ -218,7 +218,8 @@ class SubjectClaimReads:
         platform, conversation_id = split_room(origin_room)
         if platform is None or (platform, conversation_id) not in rooms:
             return None
-        return self._room_label(platform, conversation_id) or None
+        label = self._room_label(platform, conversation_id)
+        return self._safe_text(label) if label else None
 
     async def _active_authors(
         self, raw_ids: set[str],

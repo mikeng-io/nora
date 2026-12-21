@@ -140,13 +140,7 @@ from nora.memory.domain.wake import WakePolicy as WakePolicy
 from nora.memory.domain.wake import WindowStep as WindowStep
 from nora.memory.domain.wake import next_wake as next_wake
 
-_API_EXPORTS = frozenset({
-    "ClaimItem",
-    "ClaimListParams",
-    "ClaimSource",
-    "ClaimSourceAuthor",
-    "claims_route",
-})
+_API_EXPORTS = frozenset({"claims_route"})
 
 
 def __getattr__(name: str) -> Any:

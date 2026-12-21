@@ -172,6 +172,7 @@ async def _setup_world(
     grant_store: FakeGrantStore | None = None,
     content_checks: bool = False,
     with_documents: bool = False,
+    room_labels: dict[tuple[str, str], str] | None = None,
 ) -> tuple[Any, ...]:
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
@@ -202,7 +203,7 @@ async def _setup_world(
         Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
     )
     subject_reader = reader if reader is not None else _FakeSubjectReader()
-    labels = {ROOM_A: "Kitchen", ROOM_OPEN: "Lobby"}
+    labels = room_labels if room_labels is not None else {ROOM_A: "Kitchen", ROOM_OPEN: "Lobby"}
     routes = public_routes(
         bindings=bindings,
         sessions=sessions,
@@ -497,6 +498,37 @@ async def test_coordinate_masking_and_screen_apply_under_both_modes(
     assert [s["text"] for s in by_id["c-coord"]["sources"]] == ["Pinned at [location withheld]"]
     assert by_id["c-canary"]["text"] is None
     assert by_id["c-canary"]["prediction"] is None
+
+
+@pytest.mark.parametrize("content_checks", [False, True])
+async def test_room_labels_are_coordinate_masked_and_screened_under_both_modes(
+    aiohttp_client: Any, content_checks: bool,
+) -> None:
+    lat_deg = 123456 / 10_000
+    lng_deg = 789012 / 10_000
+    coord = f"{lat_deg:.4f}, {lng_deg:.4f}"
+    claims = (
+        _raw_claim("c-room-coord", "Clean text", origin_room=f"{ROOM_A[0]}:{ROOM_A[1]}"),
+        _raw_claim("c-room-canary", "Clean text", origin_room=f"{ROOM_OPEN[0]}:{ROOM_OPEN[1]}"),
+    )
+    reader = _FakeSubjectReader({("family", "alice"): claims})
+    app, *_ = await _setup_world(
+        reader=reader,
+        content_checks=content_checks,
+        room_labels={ROOM_A: f"Base {coord}", ROOM_OPEN: f"Room {CANARY}"},
+    )
+    client = await aiohttp_client(app)
+
+    resp = await client.get("/v1/graph/claims?unit=family", headers=HEADERS_A)
+    assert resp.status == 200
+    body = await resp.json()
+    raw = json.dumps(body)
+    assert CANARY not in raw
+    assert "12.3456" not in raw
+
+    by_id = {item["id"]: item for item in body["payload"]["items"]}
+    assert by_id["c-room-coord"]["room"] == "Base [location withheld]"
+    assert by_id["c-room-canary"]["room"] is None
 
 
 async def test_unknown_and_unreadable_units_are_byte_equal_nothing_found(
