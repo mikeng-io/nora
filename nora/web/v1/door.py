@@ -26,8 +26,19 @@ from nora.domain.api import (
 )
 
 from .blobs import BlobRoute, is_blob_path, register_blob_routes
+from .body import CALLER_KEY as _CALLER_KEY
+from .body import COOKIE_AUTH_KEY as _COOKIE_AUTH_KEY
+from .body import SIGN_IN_MAX_BODY_BYTES as SIGN_IN_MAX_BODY_BYTES
+from .body import read_bounded_body as _read_bounded_body
 from .contract import build_contract_document
 from .envelope import serialize_item_read, serialize_list_read, unavailable_envelope
+from .operations import (
+    OperationRoute,
+    RecordOperation,
+    operation_callers_for_path,
+    register_operation_routes,
+    validate_operation_routes,
+)
 from .routes import (
     CONTRACT_PATH,
     CollectionRoute,
@@ -44,9 +55,7 @@ log = logging.getLogger("nora.web.v1")
 Identify = Callable[[str | None], Caller | Awaitable[Caller | None] | None]
 CloseHook = Callable[[], Awaitable[None]]
 
-_CALLER_KEY = "nora.api.caller"
 _NO_STORE = {"Cache-Control": "no-store"}
-SIGN_IN_MAX_BODY_BYTES = 4096
 
 
 def _unauthorized(*, no_store: bool = False) -> web.Response:
@@ -153,6 +162,7 @@ def _validate_portal_origin(origin: str) -> str:
 def _validate_unique(
     routes: Sequence[CollectionRoute[Any]],
     sign_in_steps: Sequence[SignInStep[Any, Any]] = (),
+    operations: Sequence[OperationRoute] = (),
 ) -> None:
     """Refuse duplicate stable names, duplicate steps or duplicate paths when building a door."""
     seen_names: set[str] = set()
@@ -196,11 +206,13 @@ def _validate_unique(
         if step.path in seen_paths:
             raise ValueError(f"duplicate route path: {step.path!r}")
         seen_paths.add(step.path)
+    validate_operation_routes(operations, seen_names=seen_names, seen_paths=seen_paths)
 
 
 def _callers_for_path(
     path: str,
     routes: Sequence[CollectionRoute[Any]],
+    operations: Sequence[OperationRoute] = (),
 ) -> frozenset[CallerKind] | None:
     """Return the allowed caller kinds for a concrete request path, or None if unmatched."""
     query_callers: dict[str, set[CallerKind]] = {}
@@ -221,24 +233,7 @@ def _callers_for_path(
                     return route.callers
     if path in query_callers:
         return frozenset(query_callers[path])
-    return None
-
-
-async def _read_bounded_body(
-    request: web.Request, *, limit: int = SIGN_IN_MAX_BODY_BYTES,
-) -> bytes | None:
-    """Read at most `limit` bytes; refuse a larger body before reading it whole."""
-    content_length = request.content_length
-    if content_length is not None and content_length > limit:
-        return None
-    chunks: list[bytes] = []
-    total = 0
-    async for chunk in request.content.iter_chunked(min(limit + 1, 4096)):
-        total += len(chunk)
-        if total > limit:
-            return None
-        chunks.append(chunk)
-    return b"".join(chunks)
+    return operation_callers_for_path(path, operations)
 
 
 async def _run_list_handler(
@@ -619,6 +614,7 @@ def _make_sign_in_view(
 def _make_auth_middleware(
     *,
     declared_routes: tuple[CollectionRoute[Any], ...],
+    declared_operations: tuple[OperationRoute, ...] = (),
     sign_in_paths: frozenset[str],
     identify: Identify,
     session_cookie: str | None,
@@ -637,10 +633,12 @@ def _make_auth_middleware(
         if request.method == "POST" and request.path in sign_in_paths:
             return await handler(request)
         authorization = auth_headers[0] if auth_headers else None
+        used_cookie = False
         if session_cookie is not None and identify_cookie is not None:
             if cookie_value is not None:
                 authenticator = identify_cookie
                 presented: str | None = cookie_value
+                used_cookie = True
             else:
                 authenticator = identify
                 presented = authorization
@@ -659,12 +657,13 @@ def _make_auth_middleware(
             log.error("api caller identification returned non-Caller: %s", type(caller).__name__)
             return _unavailable_auth()
         request[_CALLER_KEY] = caller
+        request[_COOKIE_AUTH_KEY] = used_cookie
         try:
             return await handler(request)
         except web.HTTPNotFound:
             return _not_found()
         except web.HTTPMethodNotAllowed:
-            allowed = _callers_for_path(request.path, declared_routes)
+            allowed = _callers_for_path(request.path, declared_routes, declared_operations)
             allowed = frozenset() if is_blob_path(request.path, declared_blobs) else allowed
             if allowed is not None and caller.kind not in allowed:
                 return _not_found()
@@ -721,12 +720,15 @@ def build_door(
     session_cookie: str | None = None,
     identify_cookie: Identify | None = None,
     on_close: Sequence[CloseHook] = (),
+    operations: Sequence[OperationRoute] = (),
+    record_operation: RecordOperation | None = None,
     blobs: Sequence[BlobRoute] = (),
 ) -> web.Application:
     """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract."""
     declared_routes = tuple(routes)
     declared_steps = tuple(sign_in_steps)
-    _validate_unique(declared_routes, declared_steps)
+    declared_operations = tuple(operations)
+    _validate_unique(declared_routes, declared_steps, declared_operations)
     if (session_cookie is None) != (identify_cookie is None):
         raise ValueError("session_cookie and identify_cookie must be set together")
     validated_origin: str | None = None
@@ -740,10 +742,13 @@ def build_door(
 
     sign_in_paths = frozenset(step.path for step in declared_steps)
     contract_doc = build_contract_document(
-        declared_routes, sign_in_steps=declared_steps, blobs=blobs)
+        declared_routes, sign_in_steps=declared_steps, operations=declared_operations,
+        blobs=blobs,
+    )
 
     auth_middleware = _make_auth_middleware(
         declared_routes=declared_routes,
+        declared_operations=declared_operations,
         sign_in_paths=sign_in_paths,
         identify=identify,
         session_cookie=session_cookie,
@@ -757,6 +762,14 @@ def build_door(
 
     app.router.add_get(CONTRACT_PATH, _contract)
     _register_collection_routes(app, declared_routes, record=record, trace_id=trace_id)
+    register_operation_routes(
+        app,
+        declared_operations,
+        portal_origin=validated_origin,
+        record_read=record,
+        record_operation=record_operation,
+        trace_id=trace_id,
+    )
     register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id)
     if declared_steps:
         if validated_origin is None or session_cookie is None:

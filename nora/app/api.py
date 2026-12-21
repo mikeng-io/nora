@@ -9,7 +9,11 @@ from typing import Any
 
 from aiohttp import web
 
-from nora.documents import documents_blob_route, documents_route
+from nora.documents import (
+    documents_blob_route,
+    documents_operations_route,
+    documents_route,
+)
 from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
@@ -38,7 +42,7 @@ from nora.people import (
     viewer_scopes,
 )
 from nora.policy import Policy
-from nora.web.v1 import BlobRoute, CollectionRoute, build_door
+from nora.web.v1 import BlobRoute, CollectionRoute, OperationRoute, build_door
 
 log = logging.getLogger("nora.app.api")
 
@@ -53,6 +57,18 @@ def _make_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
             "nora_api_reads_total",
             contract=contract,
             collection=collection,
+            outcome=outcome,
+        )
+
+    return _record
+
+
+def _make_operation_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
+    def _record(contract: str, kind: str, outcome: str) -> None:
+        metrics.inc(
+            "nora_api_operations_total",
+            contract=contract,
+            kind=kind,
             outcome=outcome,
         )
 
@@ -89,6 +105,7 @@ def build_public_door(
     sessions: SessionAuthority,
     sign_in: CodeSignIn | None = None,
     portal_origin: str | None = None,
+    operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
 ) -> web.Application:
     """Build the instrumented public door; accepts a person's session (cookie or bearer,
@@ -97,6 +114,11 @@ def build_public_door(
         if CallerKind.PERSON not in route.callers:
             raise ValueError(
                 f"public door serves only person routes; refusing {route.stable_name!r}"
+            )
+    for op_route in operations:
+        if CallerKind.PERSON not in op_route.callers:
+            raise ValueError(
+                f"public door serves only person routes; refusing {op_route.stable_name!r}"
             )
     for blob in blobs:
         if CallerKind.PERSON not in blob.callers:
@@ -131,6 +153,8 @@ def build_public_door(
         session_cookie=SESSION_COOKIE_NAME,
         identify_cookie=_identify_cookie,
         on_close=close_hooks,
+        operations=operations,
+        record_operation=_make_operation_recorder(metrics),
         blobs=blobs,
     )
 
@@ -243,6 +267,30 @@ def public_routes(
                 topology=topology,
                 authority=authority,
                 room_label=room_label,
+            )
+        )
+    return tuple(routes)
+
+
+def public_operations(
+    *,
+    documents: DocumentStore | None = None,
+    topology: TopologySource | None = None,
+    authority: AuthorityService | None = None,
+) -> tuple[OperationRoute, ...]:
+    """Every operation route the public door serves, gathered from its owners."""
+    routes: list[OperationRoute] = []
+    if any(dep is not None for dep in (documents, topology, authority)):
+        if documents is None or topology is None or authority is None:
+            raise ValueError(
+                "documents, topology and authority must be provided together"
+            )
+        routes.append(
+            documents_operations_route(
+                store=documents,
+                named_rooms=functools.partial(
+                    named_viewable_rooms, topology=topology, authority=authority,
+                ),
             )
         )
     return tuple(routes)

@@ -7,6 +7,7 @@ from nora.testing.decision_log import (
     DuplicateDecisionError,
     InMemoryDecisionLogStore,
 )
+from nora.testing.documents import FakeDocumentStore
 from nora.testing.eval_backends import (
     BACKED_TOOLS,
     EVAL_CIRCLE_ID,
@@ -29,7 +30,6 @@ from nora.testing.fakes import (
     FakeComputerExportStore,
     FakeComputerSessionStore,
     FakeComputerTaskStore,
-    FakeDocumentStore,
     FakeGeocodeCacheStore,
     FakeInstagramAccountLookup,
     FakeLinkPreviewSource,
