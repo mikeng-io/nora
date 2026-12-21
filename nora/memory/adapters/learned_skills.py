@@ -12,18 +12,13 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
-import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
-
 from nora.domain.learned_skills import LearnedSkill, SkillScope
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
-from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.query_engine_skills import LiveSkill, any_live_skill, live_skills
 from nora.memory.app.act_scope import graph_handles, seed_pass_shown
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalUnavailableError
-from nora.memory.domain.skill_admission import SKILL_PART, SkillContent, skill_content
 
 _BUDGET = GraphReadBudget(512, 512, 1, 512, 512, 10)
 #: How many live skills one unit may hold beyond the listing cap while scope filters them.
@@ -32,10 +27,9 @@ _READ_MARGIN = 4
 
 class SqlLearnedSkills:
     def __init__(
-        self, engine: AsyncEngine, reads: SqlGraphQueryEngine,
+        self, reads: SqlGraphQueryEngine,
         *, clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
-        self._engine = engine
         self._reads = reads
         self._clock = clock
 
@@ -56,20 +50,22 @@ class SqlLearnedSkills:
                             ref=handle)
 
     async def _scoped(
-        self, scope: SkillScope, read: int, name: str | None, limit: int,
+        self, scope: SkillScope, heads: int, name: str | None, limit: int,
     ) -> list[tuple[str, LearnedSkill]]:
         """Read live skills and their scope in one snapshot, in batches within the read budget."""
-        if not await self._any_live(scope.unit):
-            return []  # most units hold none: no audience read for them
+        now = self._clock()
+        async with self._reads.open_mechanical(scope.unit, GraphReadTime(now), _BUDGET) as probe:
+            if not await any_live_skill(probe._conn, scope.unit):
+                return []  # most units hold none: no audience read for them
         room = ReadingRoom(scope.platform, scope.conversation_id, expected_unit=scope.unit)
         found: list[tuple[str, LearnedSkill]] = []
         async with self._reads.open_audience(
-            room, frozenset(), GraphReadTime(self._clock()), _BUDGET,
+            room, frozenset(), GraphReadTime(now), _BUDGET,
         ) as session:
-            batch: list[tuple[str, SkillContent, tuple[str, ...]]] = []
+            batch: list[LiveSkill] = []
             size = 0
             # The same snapshot as the scope read, as the package's retrieval reads do.
-            for row in await self._live(session._conn, scope.unit, read, name):
+            for row in await live_skills(session._conn, scope.unit, now, heads, name):
                 keys = len(row[2]) + 1
                 if keys > _BUDGET.rows:
                     continue  # too much to check in one read; listed nowhere rather than unchecked
@@ -83,52 +79,9 @@ class SqlLearnedSkills:
             found.extend(await _in_scope(session, batch))
         return found[:limit]
 
-    async def _any_live(self, unit: str) -> bool:
-        c = CLAIM.c
-        async with self._engine.connect() as conn:
-            return bool(await conn.scalar(sa.select(sa.exists().where(
-                c.unit == unit, c.part == SKILL_PART, c.state == "live", visible_to_reads(CLAIM),
-            ))))
-
-    async def _live(
-        self, conn: AsyncConnection, unit: str, limit: int, name: str | None,
-    ) -> list[tuple[str, SkillContent, tuple[str, ...]]]:
-        """Live skill heads, newest first, each with every row cited along its revisions."""
-        c = CLAIM.c
-        now = self._clock()
-        heads = sa.select(c.id, c.content).where(
-            c.unit == unit, c.part == SKILL_PART, c.state == "live",
-            sa.or_(c.valid_to.is_(None), c.valid_to > now), c.exposure != "operator",
-            visible_to_reads(CLAIM),
-            *((c.content["name"].astext == name,) if name is not None else ()),
-        ).order_by(c.asserted_at.desc(), c.id).limit(limit)
-        older = CLAIM.alias("older")
-        found = (await conn.execute(heads)).all()
-        ids = [row.id for row in found]
-        if not ids:
-            return []
-        chain = sa.select(c.id.label("head"), c.id.label("member"), c.replaces).where(
-            c.unit == unit, c.id.in_(ids),
-        ).cte("skill_chain", recursive=True)
-        chain = chain.union_all(sa.select(chain.c.head, older.c.id, older.c.replaces).where(
-            older.c.unit == unit, older.c.id == chain.c.replaces,
-        ))
-        cited: dict[str, list[str]] = {}
-        for head, target in await conn.execute(
-            sa.select(chain.c.head, EDGE.c.dst_id).join(EDGE, sa.and_(
-                EDGE.c.unit == unit, EDGE.c.src_id == chain.c.member,
-                EDGE.c.type == "cites", EDGE.c.state == "live",
-            )).order_by(EDGE.c.dst_id),
-        ):
-            cited.setdefault(head, []).append(target)
-        return [
-            (row.id, content, tuple(dict.fromkeys(cited.get(row.id, ()))))
-            for row in found if (content := skill_content(row.content)) is not None
-        ]
-
 
 async def _in_scope(
-    session: SqlGraphRead, rows: list[tuple[str, SkillContent, tuple[str, ...]]],
+    session: SqlGraphRead, rows: list[LiveSkill],
 ) -> list[tuple[str, LearnedSkill]]:
     if not rows:
         return []

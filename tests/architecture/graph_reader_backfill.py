@@ -312,6 +312,9 @@ REVIEWED_OWNER_CHANGES: dict[Site, str] = {
     # The expiry read is the same; the absence written after it also stores its coverage.
     Site("nora.infra.sql.rollups", "SqlRollupStore.append_absence",
          "16ca47c22fabf9080526"): "727127a14e7f142e7a05",
+    # A learned skill is graded like a lesson; the existence bit after the target read is the same.
+    Site("nora.memory.adapters.review_grades", "check_grade",
+         "9d829b6a1a03017a859f"): "d79cad7000ab44264bbe",
 }
 REVIEWED_SITES = BACKFILL_SITES | AS_OF_SITES | SERIES_SITES | WAKE_SITES
 

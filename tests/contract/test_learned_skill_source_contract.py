@@ -39,7 +39,7 @@ class _Graph:
         access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
         lineage = LineagePolicy.from_policy(scenario.policy, access=access)
         self.source = SqlLearnedSkills(
-            scenario.engine, SqlGraphQueryEngine(scenario.engine, access, lineage),
+            SqlGraphQueryEngine(scenario.engine, access, lineage),
             clock=lambda: NOW,
         )
         self.count = 0

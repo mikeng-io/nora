@@ -30,6 +30,7 @@ from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_started
 from nora.memory.adapters import learned_skills
 from nora.memory.adapters.learned_skills import SqlLearnedSkills
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_skills import live_skills
 from nora.memory.adapters.skill_reads import skill_deeds
 from nora.memory.app.admission import Stored
 from nora.memory.domain.acts import Act, ActIdentity, Outcome
@@ -197,7 +198,7 @@ async def admit(svc, citations, *, shown=(), context=UNIT_WAKE, **changes):
 def catalogue_source(scenario, *, authored=None):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    return SqlLearnedSkills(scenario.engine, SqlGraphQueryEngine(scenario.engine, access, lineage),
+    return SqlLearnedSkills(SqlGraphQueryEngine(scenario.engine, access, lineage),
                             clock=lambda: NOW)
 
 
@@ -374,7 +375,7 @@ async def test_a_revision_keeps_both_provenances(scenario, checker):
     assert claims[first.id]["state"] == "superseded"
     assert claims[revised.id]["replaces"] == first.id
     async with scenario.engine.connect() as conn:
-        [(_, _, cited)] = await catalogue_source(scenario)._live(conn, UNIT, 8, None)
+        [(_, _, cited)] = await live_skills(conn, UNIT, NOW, 8)
     assert set(cited) == {*deeds, *more}
     assert await skills_in(scenario, ROOM) == ["rain-report"]
 

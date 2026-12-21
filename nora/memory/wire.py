@@ -111,7 +111,7 @@ def subject_claims(
 def learned_skills(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
 ) -> SqlLearnedSkills:
-    return SqlLearnedSkills(engine, graph_query_engine(engine, access, lineage))
+    return SqlLearnedSkills(graph_query_engine(engine, access, lineage))
 
 
 def graph_query_engine(
