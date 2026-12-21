@@ -1097,11 +1097,12 @@ async def test_a_paired_post_production_withdrew_is_traced(world, production) ->
     assert changes.standing.get((UNIT_A, old)) == (None if production == "kept" else "withdrawn")
 
 
-@pytest.mark.parametrize(("forgotten", "message_pruned"), [
-    (False, False), (True, False), (False, True), (True, True),
+@pytest.mark.parametrize(("withdrawn", "message_pruned"), [
+    (None, False), ("forgot", False), (None, True), ("forgot", True), ("hid", False),
+    ("hid", True),
 ])
-async def test_an_edit_the_copy_pruned_follows_its_forgotten_message(
-    world, forgotten, message_pruned,
+async def test_an_edit_the_copy_pruned_follows_its_withdrawn_message(
+    world, withdrawn, message_pruned,
 ) -> None:
     """Edits have their own horizon, so the copy may prune them while their message stays."""
     parent, edits = 281, (311, 312)
@@ -1129,12 +1130,16 @@ async def test_an_edit_the_copy_pruned_follows_its_forgotten_message(
         for at in moments:
             await _reg(conn, f"agg:pruned-tie-{at}", UNIT_A, "aggregate", "rollup_tie", YOUNG)
             await _claim(conn, f"claim:pruned-tie-{at}", cites=[f"agg:pruned-tie-{at}"])
-        if forgotten:
+        if withdrawn == "forgot":
             await _forget(conn, message)
+        elif withdrawn == "hid":
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == parent).values(
+                hidden_at=int((STOP - DAY).timestamp() * 1000),
+            ))
     await _settle(world)
     readable = await _readable_claims(world.target)
     assert {f"claim:pruned-tie-{at}" for at in moments} & readable == (
-        set() if forgotten else {f"claim:pruned-tie-{at}" for at in moments}
+        set() if withdrawn else {f"claim:pruned-tie-{at}" for at in moments}
     )
 
 
@@ -1167,12 +1172,14 @@ async def test_an_exchange_the_copy_retired_keeps_its_members(world, retire, hid
     assert ("claim:retired" in await _readable_claims(world.target)) is stands
 
 
+@pytest.mark.parametrize("case", ["held", "state-let-go", "observation-pruned", "other-kind"])
 @pytest.mark.parametrize("forgotten", [False, True])
-async def test_an_object_state_goes_with_an_observation_it_folded(world, forgotten) -> None:
+async def test_an_object_state_goes_with_an_observation_it_folded(world, case, forgotten) -> None:
     """No rule marks an object's state, so the observations folded into it decide."""
     observation = item_graph_id("platform_observation", (7001,), UNIT_A)
     ref = {"platform": "signal", "account_key": "generated", "conversation_id": ROOM_A,
            "thread": "", "source_kind": "reaction", "object_ref": "generated-object"}
+    seen = {**ref, "source_kind": "message_metadata"} if case == "other-kind" else ref
     for engine in (world.source, world.target):
         async with engine.begin() as conn:
             await _reg(conn, observation, UNIT_A, "item", "platform_observation", YOUNG)
@@ -1180,8 +1187,8 @@ async def test_an_object_state_goes_with_an_observation_it_folded(world, forgott
                 id=7001, contract=1, event_id="generated-event", source_digest="d" * 64,
                 operation="add", actor_status="known", received_ms=1, time_quality="upstream",
                 payload={"emoji": "generated"}, coverage={}, occurred_ms=1, graph_id=observation,
-                **ref, **_plane(UNIT_A, "item", "observed", "live", "SqlObservationStore", YOUNG,
-                                exposure="external"),
+                **seen, **_plane(UNIT_A, "item", "observed", "live", "SqlObservationStore", YOUNG,
+                                 exposure="external"),
             ))
     async with world.source.begin() as conn:
         await _reg(conn, "agg:object", UNIT_A, "aggregate", "platform_object_state", YOUNG)
@@ -1191,10 +1198,17 @@ async def test_an_object_state_goes_with_an_observation_it_folded(world, forgott
             **_plane(UNIT_A, "aggregate", "computed", "live", "SqlObservationStore", YOUNG,
                      exposure="external"),
         ))
+        if case == "state-let-go":
+            await conn.execute(sa.delete(PLATFORM_OBJECT_STATE))
+        elif case == "observation-pruned":
+            await conn.execute(sa.delete(PLATFORM_OBSERVATION))
     async with world.target.begin() as conn:
         await _reg(conn, "agg:object", UNIT_A, "aggregate", "platform_object_state", YOUNG)
         await _claim(conn, "claim:object", cites=["agg:object"])
         if forgotten:
             await _forget(conn, observation)
-    await _settle(world)
-    assert ("claim:object" in await _readable_claims(world.target)) is not forgotten
+    # Even an operator who rules the let-go state expired can't keep it past a withdrawal.
+    await _settle(world, Rulings({ListedItem("lost_row", UNIT_A, "agg:object"): "expired"}))
+    assert ("claim:object" in await _readable_claims(world.target)) is not (
+        forgotten and case != "other-kind"
+    )

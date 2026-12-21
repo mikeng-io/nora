@@ -7396,36 +7396,25 @@
   },
   {
     "module": "nora.memory.adapters.cutover_evidence",
-    "symbol": "_folded_withdrawn",
-    "fingerprint": "4d936c3beae9e9419a37",
+    "symbol": "_fold_keys",
+    "fingerprint": "3176768359ea3b46f275",
     "count": 1,
-    "owner": "71804f84bb6b5f496cfa",
+    "owner": "edb2f3949631cd527989",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
-    "proof": "Reads the platform, room, thread and object of withdrawn observations and of cited object states, from the finished copy and its history; returns ids only."
+    "proof": "Reads the fold key (platform, account, room, thread, kind and object) of withdrawn observations and of cited object states, held in the finished copy or recorded in its history; returns ids only."
   },
   {
     "module": "nora.memory.adapters.cutover_evidence",
-    "symbol": "_folded_withdrawn",
-    "fingerprint": "a4a0499a3bbace279417",
+    "symbol": "_fold_keys",
+    "fingerprint": "c201f1e771ebdf6e2c9c",
     "count": 1,
-    "owner": "71804f84bb6b5f496cfa",
+    "owner": "edb2f3949631cd527989",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
-    "proof": "Reads the platform, room, thread and object of withdrawn observations and of cited object states, from the finished copy and its history; returns ids only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_evidence",
-    "symbol": "_folded_withdrawn",
-    "fingerprint": "f997bfab9786f26fba0b",
-    "count": 1,
-    "owner": "71804f84bb6b5f496cfa",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads the platform, room, thread and object of withdrawn observations and of cited object states, from the finished copy and its history; returns ids only."
+    "proof": "Reads the fold key (platform, account, room, thread, kind and object) of withdrawn observations and of cited object states, held in the finished copy or recorded in its history; returns ids only."
   },
   {
     "module": "nora.memory.adapters.cutover_import",

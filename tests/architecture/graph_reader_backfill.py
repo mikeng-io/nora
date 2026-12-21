@@ -305,20 +305,17 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Reads the member ids each cited exchange held, from the finished copy's row and "
         "every version of its history; returns ids only.",
     ),
-    Site(_EVIDENCE, "_folded_withdrawn", "4d936c3beae9e9419a37"): (
-        "71804f84bb6b5f496cfa",
-        "Reads the platform, room, thread and object of withdrawn observations and of cited "
-        "object states, from the finished copy and its history; returns ids only.",
+    Site(_EVIDENCE, "_fold_keys", "3176768359ea3b46f275"): (
+        "edb2f3949631cd527989",
+        "Reads the fold key (platform, account, room, thread, kind and object) of withdrawn "
+        "observations and of cited object states, held in the finished copy or recorded in its "
+        "history; returns ids only.",
     ),
-    Site(_EVIDENCE, "_folded_withdrawn", "a4a0499a3bbace279417"): (
-        "71804f84bb6b5f496cfa",
-        "Reads the platform, room, thread and object of withdrawn observations and of cited "
-        "object states, from the finished copy and its history; returns ids only.",
-    ),
-    Site(_EVIDENCE, "_folded_withdrawn", "f997bfab9786f26fba0b"): (
-        "71804f84bb6b5f496cfa",
-        "Reads the platform, room, thread and object of withdrawn observations and of cited "
-        "object states, from the finished copy and its history; returns ids only.",
+    Site(_EVIDENCE, "_fold_keys", "c201f1e771ebdf6e2c9c"): (
+        "edb2f3949631cd527989",
+        "Reads the fold key (platform, account, room, thread, kind and object) of withdrawn "
+        "observations and of cited object states, held in the finished copy or recorded in its "
+        "history; returns ids only.",
     ),
     Site(_EVIDENCE, "_key_moved", "f412c306049a5e832a67"): (
         "ebf930102467e18c42b9",

@@ -190,8 +190,9 @@ under the same id from the messages that are left: the claim was learned from th
 Its members are every message it ever held, because retiring or folding it again drops members. An
 exchange whose members nobody knows any more is listed.
 
-No rule marks a platform object's state, so a state goes when any observation folded into it, with the
-same platform, room, thread and object, was withdrawn.
+No rule marks a platform object's state, so a state goes when any observation folded into it was
+withdrawn: one with the same platform, account, room, thread, kind and object. A state the copy let
+go is matched by its history, so no ruling keeps it.
 
 An edit, a page fetched again or a post's new count or place withdraws nothing. It is a new arrival,
 and [the gap](#who-works-the-gap) wakes a reflection that can revise the claim.

@@ -515,38 +515,47 @@ async def _images(
     return out
 
 
-#: What folds platform observations into one object's state.
-_FOLD = ("platform", "conversation_id", "thread", "object_ref")
+#: What folds platform observations into one object's state (an observation's kind is its
+#: state's).
+_FOLD = ("platform", "account_key", "conversation_id", "thread", "source_kind", "object_ref")
+
+
+async def _fold_keys(
+    source: AsyncConnection, table: sa.Table, unit: str, ids: Sequence[str],
+) -> set[tuple[Any, ...]]:
+    """The fold keys of rows held or recorded in history, with their graph ids."""
+    c, h = table.c, ROW_HISTORY.c
+    out: set[tuple[Any, ...]] = set()
+    for chunk in chunks(ids, _CHUNK):
+        for row in await source.execute(sa.select(c.graph_id, *(c[key] for key in _FOLD)).where(
+            c.unit == unit, c.graph_id.in_(chunk),
+        )):
+            out.add(tuple(row))
+        for row in await source.execute(sa.select(
+            h.image["graph_id"].astext, *(h.image[key].astext for key in _FOLD),
+        ).where(
+            h.table_name == table.name, h.image["unit"].astext == unit,
+            h.image["graph_id"].astext.in_(chunk),
+        )):
+            out.add(tuple(row))
+    return out
 
 
 async def _folded_withdrawn(
     source: AsyncConnection, unit: str, ids: Sequence[str], changes: ProductionChanges,
 ) -> set[str]:
-    """The object states that folded a withdrawn observation: no rule marks them."""
+    """The object states, held or let go, that folded a withdrawn observation."""
     withdrawn = sorted(
         graph_id for (owner, graph_id), standing in changes.standing.items()
         if owner == unit and standing == "withdrawn"
     )
-    o, st, h = PLATFORM_OBSERVATION.c, PLATFORM_OBJECT_STATE.c, ROW_HISTORY.c
-    folds: set[tuple[Any, ...]] = set()
-    for chunk in chunks(withdrawn, _CHUNK):
-        folds.update((await source.execute(sa.select(*(o[key] for key in _FOLD)).where(
-            o.unit == unit, o.graph_id.in_(chunk),
-        ))).tuples())
-        folds.update((await source.execute(sa.select(*(h.image[key].astext for key in _FOLD)).where(
-            h.table_name == PLATFORM_OBSERVATION.name, h.image["unit"].astext == unit,
-            h.image["graph_id"].astext.in_(chunk),
-        ))).tuples())
-    if not folds:
+    if not withdrawn:
         return set()
-    out: set[str] = set()
-    for chunk in chunks(ids, _CHUNK):
-        for graph_id, *fold in await source.execute(sa.select(
-            st.graph_id, *(st[key] for key in _FOLD),
-        ).where(st.unit == unit, st.graph_id.in_(chunk))):
-            if tuple(fold) in folds:
-                out.add(graph_id)
-    return out
+    folds = {key[1:] for key in await _fold_keys(source, PLATFORM_OBSERVATION, unit, withdrawn)}
+    return {
+        key[0] for key in await _fold_keys(source, PLATFORM_OBJECT_STATE, unit, ids)
+        if key[1:] in folds
+    }
 
 
 async def _every_member(
