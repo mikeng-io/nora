@@ -6,12 +6,21 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, TypeVar, cast
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from nora.documents.app.reads import DocumentReads, NamedRooms, RoomLabel, Shown
+from nora.documents.app.media import RASTER_MEDIA_TYPES, encode_blob_key, is_full_sha
+from nora.documents.app.reads import (
+    DocumentReads,
+    NamedRooms,
+    RevisionView,
+    RoomLabel,
+    Shown,
+)
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
+    Caller,
     CallerKind,
     ContractName,
     Page,
@@ -30,7 +39,8 @@ from nora.domain.documents import (
     normalize_query,
 )
 from nora.domain.managed_ports import BindingStore
-from nora.web.v1 import CollectionRoute, SubCollectionRoute
+from nora.domain.ports import BlobStore
+from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, SubCollectionRoute
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
@@ -89,11 +99,19 @@ class DocumentItem(BaseModel):
     platform: str
 
 
+class DocumentBlobRef(BaseModel):
+    """Opaque blob key and content hash for one picture a document revision names."""
+
+    key: str
+    hash: str
+
+
 class DocumentDetail(DocumentItem):
-    """One document with its checked specification and picture hashes."""
+    """One document with its checked specification, picture hashes and opaque blob keys."""
 
     spec: dict[str, Any]
     media: list[str]
+    blobs: list[DocumentBlobRef]
 
 
 class DocumentRevisionItem(BaseModel):
@@ -106,10 +124,11 @@ class DocumentRevisionItem(BaseModel):
 
 
 class DocumentRevisionDetail(DocumentRevisionItem):
-    """One revision snapshot with its checked specification and picture hashes."""
+    """One revision snapshot with its checked specification, picture hashes and blob keys."""
 
     spec: dict[str, Any]
     media: list[str]
+    blobs: list[DocumentBlobRef]
 
 
 def _summary_fields(shown: Shown[Any], summary: DocumentSummary) -> dict[str, Any]:
@@ -131,11 +150,20 @@ def _to_item(shown: Shown[DocumentSummary]) -> DocumentItem:
     return DocumentItem(**_summary_fields(shown, shown.stored))
 
 
+def _blob_refs(document_id: UUID, media: tuple[str, ...]) -> list[DocumentBlobRef]:
+    return [
+        DocumentBlobRef(key=encode_blob_key(document_id, sha), hash=sha)
+        for sha in media
+        if is_full_sha(sha)
+    ]
+
+
 def _to_detail(shown: Shown[StoredDocument]) -> DocumentDetail:
     return DocumentDetail(
         **_summary_fields(shown, shown.stored.summary),
         spec=shown.stored.spec,
         media=list(shown.stored.media),
+        blobs=_blob_refs(shown.stored.summary.id, shown.stored.media),
     )
 
 
@@ -152,9 +180,13 @@ def _to_revision_item(entry: RevisionRecord) -> DocumentRevisionItem:
     return DocumentRevisionItem(**_revision_fields(entry))
 
 
-def _to_revision_detail(entry: StoredRevision) -> DocumentRevisionDetail:
+def _to_revision_detail(view: RevisionView) -> DocumentRevisionDetail:
+    entry = view.stored
     return DocumentRevisionDetail(
-        **_revision_fields(entry), spec=entry.spec, media=list(entry.media),
+        **_revision_fields(entry),
+        spec=entry.spec,
+        media=list(entry.media),
+        blobs=_blob_refs(view.document_id, entry.media),
     )
 
 
@@ -272,4 +304,40 @@ def documents_route(
         query_body_type=DocumentQueryParams,
         query_handler=_query_documents,
         sub_collection=revisions,
+    )
+
+
+def documents_blob_route(
+    *,
+    store: DocumentStore,
+    bindings: BindingStore,
+    named_rooms: NamedRooms,
+    blobs: BlobStore | None = None,
+    clock: Callable[[], datetime] = _now_utc,
+) -> BlobRoute:
+    """Declare the `documents` picture blob read route (`GET /v1/documents/blobs/{key}`)."""
+    reads = DocumentReads(
+        store=store,
+        bindings=bindings,
+        named_rooms=named_rooms,
+        blobs=blobs,
+        clock=clock,
+    )
+
+    async def _get_blob(caller: Caller, key: str) -> Read[BlobPayload]:
+        person_id = caller.person_id
+        if person_id is None:
+            raise ValueError("documents blob route requires a person caller")
+        result = await reads.get_blob(person_id, key)
+        return _map_item_read(
+            result,
+            lambda pic: BlobPayload(media_type=pic.media_type, data=pic.data, sha256=pic.sha256),
+        )
+
+    return BlobRoute(
+        contract=ContractName.DOCUMENTS,
+        stable_name="document_blobs",
+        callers=frozenset({CallerKind.PERSON}),
+        media_types=RASTER_MEDIA_TYPES,
+        handler=_get_blob,
     )
