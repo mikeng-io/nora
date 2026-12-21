@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -113,9 +113,12 @@ class SkillRules:
     cap: int = 8
 
 
-#: The tools whose successful call went out to the address it named. Only these back an address
-#: in a skill: a message she sent or a row she wrote names an address without reaching it.
-FETCH_TOOLS = frozenset({"web_fetch", "web_browse"})
+#: The tools whose successful call went out to an address, and the one argument naming where.
+#: Only that argument backs an address in a skill: any other text in the call, or a message she
+#: sent or a row she wrote, names an address without reaching it.
+DESTINATIONS = {"web_fetch": "url", "web_browse": "start_url"}
+FETCH_TOOLS = frozenset(DESTINATIONS)
+_DEFAULT_PORTS = {"http": 80, "https": 443}
 
 _URL_CHAR = r"[^\s<>\"'`()\[\]{}|\\^]"
 #: A URL, its host a name or a bracketed IPv6 literal.
@@ -138,7 +141,8 @@ _TRAILING = ".,;:!?'\"*_~>"
 
 
 def _url(raw: str) -> str | None:
-    """`raw` normalized, or None when it does not parse as an address with a host."""
+    """`raw` with its scheme and host lowercased, its default port and one trailing slash
+    dropped, and nothing else changed; None when it does not parse as an address with a host."""
     raw = raw.rstrip(_TRAILING)
     try:
         parts = urlsplit(raw)
@@ -148,9 +152,13 @@ def _url(raw: str) -> str | None:
     host = (parts.hostname or "").rstrip(".")
     if not host:
         return None
+    scheme = parts.scheme.lower()
+    port = None if port == _DEFAULT_PORTS.get(scheme) else port
     netloc = (f"[{host}]" if ":" in host else host) + (f":{port}" if port else "")
+    path = parts.path[:-1] if parts.path.endswith("/") else parts.path
     query = f"?{parts.query}" if parts.query else ""
-    return f"{parts.scheme.lower()}://{netloc}{parts.path}{query}"
+    fragment = f"#{parts.fragment}" if parts.fragment else ""
+    return f"{scheme}://{netloc}{path}{query}{fragment}"
 
 
 def addresses(text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -168,26 +176,13 @@ def unparsed_address(text: str) -> bool:
     return any(_url(raw) is None for raw in _URL.findall(text))
 
 
-def call_addresses(arguments: object) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The addresses a call's arguments named, read from every string in them."""
-    found_urls: list[str] = []
-    found_hosts: list[str] = []
-    for text in _strings(arguments):
-        urls, hosts = addresses(text)
-        found_urls.extend(urls)
-        found_hosts.extend(hosts)
-    return tuple(dict.fromkeys(found_urls)), tuple(dict.fromkeys(found_hosts))
-
-
-def _strings(value: object) -> Iterable[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, Mapping):
-        for inner in value.values():
-            yield from _strings(inner)
-    elif isinstance(value, (list, tuple)):
-        for inner in value:
-            yield from _strings(inner)
+def call_addresses(tool: str, arguments: object) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Where a call went: its destination argument, normalized, and that address's host. A tool
+    with no destination, or one that does not parse, went nowhere a skill can name."""
+    field = DESTINATIONS.get(tool)
+    value = arguments.get(field) if field and isinstance(arguments, Mapping) else None
+    url = _url(value.strip()) if isinstance(value, str) else None
+    return ((url,), (_host(url),)) if url is not None else ((), ())
 
 
 def is_ok(status: object) -> bool:
@@ -196,14 +191,6 @@ def is_ok(status: object) -> bool:
 
 def _host(url: str) -> str:
     return (urlsplit(url).hostname or "").rstrip(".")
-
-
-def _reached(url: str, called: Iterable[str]) -> bool:
-    stem = url.rstrip("/")
-    return any(
-        c == url or c.rstrip("/") == stem or c.startswith((stem + "/", stem + "?", stem + "#"))
-        for c in called
-    )
 
 
 def learned_form(
@@ -227,7 +214,7 @@ def skill_evidence_refusal(
     """Every cited deed got the result through the skill's tools; enough of them answer distinct
     requests from distinct passes, or one does and a member taught it afterwards; every outside
     address the skill names was reached by a cited deed's successful call."""
-    reached_urls: list[str] = []
+    reached_urls: set[str] = set()
     reached_hosts: set[str] = set()
     passes: set[str] = set()
     requests: set[str] = set()
@@ -245,9 +232,8 @@ def skill_evidence_refusal(
             passes.add(record.pass_id)
             requests.add(record.request or record.id)
         for call in fetched:
-            reached_urls.extend(call.urls)
+            reached_urls.update(call.urls)
             reached_hosts.update(call.hosts)
-            reached_hosts.update(_host(url) for url in call.urls)
     asked = {record.request_item for record in deeds.values()}
     latest = max((row.evidence_at for row in evidence if row.table == "graph_deed"
                   and row.evidence_at is not None), default=None)
@@ -266,7 +252,7 @@ def skill_evidence_refusal(
         return "unbacked_address", "content", None
     urls, hosts = addresses(text)
     for url in urls:
-        if not _reached(url, reached_urls):
+        if url not in reached_urls:
             return "unbacked_address", "content", None
     for host in hosts:
         if host not in reached_hosts:

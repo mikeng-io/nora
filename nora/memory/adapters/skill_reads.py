@@ -141,9 +141,9 @@ async def skill_deeds(
             call = parse_tool_call(content)
             if call is None:
                 continue
-            urls, hosts = call_addresses(call.get("arguments"))
-            calls[key] = DeedCall(str(call.get("tool") or ""), is_ok(call.get("status")),
-                                  urls, hosts)
+            tool = str(call.get("tool") or "")
+            urls, hosts = call_addresses(tool, call.get("arguments"))
+            calls[key] = DeedCall(tool, is_ok(call.get("status")), urls, hosts)
     records: dict[str, DeedRecord] = {}
     for row in deeds:
         answered = not row.incomplete and await answer_standing(
