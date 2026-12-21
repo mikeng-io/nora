@@ -47,6 +47,10 @@ from nora.people.app.authentication import identify_person_token as identify_per
 from nora.people.app.client_sign_in import FRESH_PROOF_WINDOW as FRESH_PROOF_WINDOW
 from nora.people.app.client_sign_in import MAX_TOKEN_LIFETIME as MAX_TOKEN_LIFETIME
 from nora.people.app.client_sign_in import identify_bearer as identify_bearer
+from nora.people.app.fresh_proof import FreshProof as FreshProof
+from nora.people.app.fresh_proof import (
+    FreshProofUnavailableError as FreshProofUnavailableError,
+)
 from nora.people.app.holder_link import (
     HolderLinkService as HolderLinkService,
 )
