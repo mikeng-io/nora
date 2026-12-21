@@ -81,7 +81,7 @@ The operator rules all five in scope, none out.
 | the three-state tool result | [agent](../agent/tools.md) |
 | deny-by-default policy, which refuses to start when it allows nothing: who may talk to her, and where | [identity](../identity/README.md) |
 | sign-in, the identity check on every request, sign-in codes, fresh proof | [sign-in](../web/sign-in.md) |
-| client sign-in by OAuth, each token bound to the Nora that issued it | [callers](../api/callers.md#client-sign-in) |
+| client sign-in by OAuth, issued by each Nora's own Hydra, each token bound to her and asked about on every request | [callers](../api/callers.md#client-sign-in) |
 | what a card may name and do | [cards](../web/cards.md) |
 | sandbox egress rules and credentials by broker only | [computer](../computer/README.md) |
 | mutative social target provenance, risk-tiered occasion permits, isolated bridge write allowlist and anti-ban circuit breakers | [social actions](../social/actions.md) |

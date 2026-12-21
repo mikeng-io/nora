@@ -393,7 +393,7 @@ async def _compose_dependencies(
     cognition_context_screen = _documents_ground.cognition_context_screen
     cognition_shared_document_room = _documents_ground.cognition_shared_document_room
     _documents_service = service(
-        access=access,
+        access=access, managed=_stores_managed.services,
         allowlist=allowlist,
         audit=audit,
         cfg=cfg,
