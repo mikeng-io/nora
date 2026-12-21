@@ -6,8 +6,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql as pg
 
-revision = "0175_memory_operation"
-down_revision = "0174_document_operation"
+revision = "0177_memory_operation"
+down_revision = "0176_circle_record"
 branch_labels = None
 depends_on = None
 
