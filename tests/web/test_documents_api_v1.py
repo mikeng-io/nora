@@ -11,6 +11,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from opentelemetry import trace
+from opentelemetry.instrumentation import aiohttp_server
+from opentelemetry.instrumentation._semconv import _StabilityMode
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -745,5 +747,34 @@ async def test_query_metacharacters_and_planted_phrase_absent_from_logs_metrics_
                 for k, v in (ev.attributes or {}).items():
                     assert planted not in str(k)
                     assert planted not in str(v)
+    finally:
+        provider.shutdown()
+
+
+@pytest.mark.parametrize("semconv", [_StabilityMode.DEFAULT, _StabilityMode.HTTP_DUP])
+async def test_server_spans_name_the_route_template_never_the_path_or_query(
+    aiohttp_client: Any, monkeypatch: pytest.MonkeyPatch, semconv: _StabilityMode,
+) -> None:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
+    try:
+        app, *_ = await _setup_world()
+        # Set after the app is built, which initialises the instrumentation's own mode.
+        monkeypatch.setattr(aiohttp_server, "_sem_conv_opt_in_mode", semconv)
+        client = await aiohttp_client(app)
+        for path in ("/v1/documents/documents/planted-id", "/v1/nowhere/planted-id"):
+            await client.get(f"{path}?unit=planted-query", headers=HEADERS_A)
+
+        item, unmatched = exporter.get_finished_spans()
+        for span, route in ((item, "/v1/documents/documents/{id}"), (unmatched, "/{unmatched}")):
+            assert "planted" not in span.to_json()
+            assert span.attributes["http.target"] == route
+            assert span.attributes["http.url"].endswith(route)
+            if semconv is _StabilityMode.HTTP_DUP:
+                assert span.attributes["url.path"] == route
+        assert item.name == "GET /v1/documents/documents/{id}"
+        assert unmatched.name == "GET"
     finally:
         provider.shutdown()
