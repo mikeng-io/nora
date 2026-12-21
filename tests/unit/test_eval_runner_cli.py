@@ -475,7 +475,9 @@ def test_run_refuses_a_credential_too_short_to_redact(inputs_for, capsys, monkey
     assert model.requests == [] and not list(inputs.evidence.glob("run-*/receipt.json"))
 
 
-def test_restore_holds_the_run_lock_and_stops_on_validity_fail(tmp_path, inputs_for, capsys):
+def test_restore_holds_the_run_lock_and_stops_on_validity_fail(
+        tmp_path, inputs_for, capsys, monkeypatch):
+    monkeypatch.setenv("NORA_EVAL_MAX_CONCURRENT", "1")
     inputs = inputs_for(declared_case("a", smoke=True), family_status="fail")
     prefill, options = declare_restore(tmp_path)
     assert prepare(inputs, *options) == 0
@@ -488,7 +490,7 @@ def test_restore_holds_the_run_lock_and_stops_on_validity_fail(tmp_path, inputs_
 
         with ThreadPoolExecutor(max_workers=1) as pool:
             assert pool.submit(run, inputs).result() == 2
-        assert "another eval run holds" in capsys.readouterr().err
+        assert "eval slots" in capsys.readouterr().err
         diagnostics.append((check.argv, source, workdir))
         return False
 

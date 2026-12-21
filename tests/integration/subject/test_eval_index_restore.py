@@ -49,7 +49,7 @@ from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.evidence import EvidenceUnavailableError, evidence_at
 from nora.subject.sandbox import (
     _sibling,
-    eval_host_lock,
+    eval_live_slot,
     restored_room,
     sandbox_as_of,
     sandbox_database,
@@ -739,7 +739,7 @@ async def test_startup_sweep_preserves_connected_and_current_databases(clean_pg_
         await stack.enter_async_context(
             sandbox_database(clean_pg_url, template=pg_template, name=owned))
         engine = create_sql_engine(active_url)
-        with eval_host_lock():
+        with eval_live_slot():
             try:
                 async with engine.connect():
                     assert await current.sweep(clean_pg_url) == ()

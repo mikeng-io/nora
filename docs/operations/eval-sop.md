@@ -25,7 +25,7 @@ selected cases can establish.
   characters long.
 - Verify the source clone is reachable and that its database name, Alembic
   revision and message watermark match the intended cut. Keep that cut fixed
-  for both arms and leave shared templates alone while a run holds the host lock.
+  for both arms and leave shared templates alone while a run holds a live slot.
 - Keep the approval file, calibration evidence, plan, restore inputs and run
   evidence outside all checkouts and owner-only. The approvals file is
   `approvals.jsonl` under `${XDG_STATE_HOME:-~/.local/state}/nora/evals`.
@@ -53,7 +53,7 @@ selected cases can establish.
   and that its service recordings and other world inputs cover the stimuli.
   For a computer case, have a ready eval scope and supply it with
   `--computer-scope` on the run.
-- Check host load, the eval lock and the availability of the clone and
+- Check host load, the free live slots and the availability of the clone and
   dependencies before reserving the run window.
 
 If a host wrapper loads credentials and changes directories, capture the
@@ -218,8 +218,9 @@ account. Agents sharing that account must leave approval to the operator.
    ([lanes](../../.agents/lanes.md#standing-authorities)) covers the decision to
    spend, never that approval; check which budget applies before spending.
 
-   The run holds the host lock through receipt creation. Repeated trials
-   share one prepared cut and search index. Each runs on a disposable clone
+   The run holds a live slot and a shared lock on its source through receipt
+   creation; see [concurrent runs](../engineering/evaluation-subject.md#concurrent-runs-and-the-source-clone).
+   Repeated trials share one prepared cut and search index. Each runs on a disposable clone
    in a separate process. Use `--concurrency N` to limit simultaneous trials
    of the same case (default 3). Trials requiring the single reserved
    computer run one at a time. The approved caps cover the entire run.

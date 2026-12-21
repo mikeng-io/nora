@@ -46,7 +46,6 @@ _SCRIPTS_MAY_IMPORT: frozenset[str] = frozenset(
 
 _EVALS_MAY_IMPORT_SCRIPTS: frozenset[str] = frozenset(
     {
-        "__main__.py",
         "judge_controls.py",
         "rebuilt/autonomous_journey.py",
         "rebuilt/grading.py",
@@ -54,6 +53,7 @@ _EVALS_MAY_IMPORT_SCRIPTS: frozenset[str] = frozenset(
         "rebuilt/journey_turns.py",
         "rebuilt/journey_wakes.py",
         "report_html.py",
+        "source.py",
     }
 )
 

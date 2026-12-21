@@ -112,10 +112,11 @@ def eval_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument(
         "--source-url", default=os.environ.get("NORA_EVAL_SOURCE_URL", ""),
-        help="the deployment's CLONE (nora_eval), read and never written; "
+        help="the deployment's CLONE (`*_eval`), read and never written; "
              "every case composes against a sandbox database cloned beside "
-             "it. Defaults to the clone on the deploy host, derived from its "
-             "credentials (process env > .env > secret.toml). "
+             "it. Defaults to NORA_EVAL_SOURCE_URL, else the clone the "
+             "latest-source-db pointer names on the deploy host (else nora_eval), "
+             "derived from its credentials (process env > .env > secret.toml). "
              "A name that is not a clone's is refused.",
     )
     ap.set_defaults(revocation_authority_url=os.environ.get(REVOCATION_AUTHORITY_ENV))
@@ -166,7 +167,7 @@ def eval_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--allow-long", action="store_true",
         help=f"start a run estimated over {BUDGET_MINUTES} minutes. Only when the "
-             "operator asked for a full run: the host's eval lock is shared",
+             "operator asked for a full run: the host's eval slots are shared",
     )
     _run_args(ap)
     return ap
@@ -260,6 +261,7 @@ def lock_main(argv: list[str]) -> int:
 def subject_config_main(argv: list[str]) -> int:
     from evals.approvals import ApprovalError
     from evals.judge_lock import LOCK_PATH, LockError, load_lock
+    from evals.source import resolve_embedder_url
     from evals.subject_config import CutoverError, materialise_cutover
     from nora.subject.config_schema import ConfigError, PersonsError, StartupError
 
@@ -271,14 +273,20 @@ def subject_config_main(argv: list[str]) -> int:
     parser.add_argument(
         "--embedder-url", metavar="URL",
         help="the embedder as published to this host, when the deployment's URL names "
-             "a container network")
+             "a container network (else NORA_EVAL_EMBEDDER_URL from the environment, then "
+             "from the deployment's .env)")
     args = parser.parse_args(argv)
+    try:
+        embedder_url = resolve_embedder_url(args.embedder_url, args.deployment_config.parent)
+    except (OSError, ValueError) as exc:
+        print(f"subject config refused: {exc}", file=sys.stderr)
+        return 2
     try:
         lock = load_lock(LOCK_PATH)
         changed, digests = materialise_cutover(
             example=Path(__file__).resolve().parents[1] / "config.example.toml",
             deployment=args.deployment_config, identity=args.deployment_identity,
-            out=args.out, judge_model=args.judge_model, embedder_url=args.embedder_url,
+            out=args.out, judge_model=args.judge_model, embedder_url=embedder_url,
             subject_model=lock.subject_model if lock.receipt_id is not None else None,
         )
     except (ApprovalError, OSError, UnicodeError):
@@ -295,7 +303,7 @@ def subject_config_main(argv: list[str]) -> int:
 
 
 def calibrate_main(argv: list[str]) -> int:
-    """The live entry point: host lock, explicit finite dispatch budget, approval first."""
+    """The live entry point: a live slot, explicit finite dispatch budget, approval first."""
     import asyncio
 
     from opentelemetry import trace
@@ -318,7 +326,7 @@ def calibrate_main(argv: list[str]) -> int:
     from nora.subject.obtain import MIN_REDACTABLE_CREDENTIAL, model_endpoint, read_eval_credentials
     from nora.subject.run_budget_transport import bounded_http_client
     from nora.subject.run_id import new_run_id
-    from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
+    from nora.subject.sandbox import EvalLockHeldError, eval_live_slot
 
     args = calibrate_parser().parse_args(argv)
     try:
@@ -329,7 +337,7 @@ def calibrate_main(argv: list[str]) -> int:
         if budget is None:
             raise ValueError("calibration requires --run-budget")
         base_url, api_key, effective = model_endpoint(args.config, "eval_judge", args.judge)
-        with eval_host_lock() as lock_fd:
+        with eval_live_slot() as lock_fd:
             _prefill_capture()
             evidence_root = calibration_evidence_root().expanduser()
             if api_key and len(api_key) < MIN_REDACTABLE_CREDENTIAL:

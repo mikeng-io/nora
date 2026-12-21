@@ -30,7 +30,7 @@ from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import RunEvidence
 from nora.subject.obtain import default_policy
 from nora.subject.recorded_services import Playback
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 
 
 @pytest.fixture(autouse=True)
@@ -289,7 +289,7 @@ async def _draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=
         services=args.service_inputs.corpora["tool_selection"],
         overrides=_overrides(upstream, search=search), measurement=BEHAVIORAL)
     backbone._prefill_capture()
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = RunEvidence(
             run_id=f"routing-{label}", lock_fd=fd,
             private_root=tmp_path / f"evidence-{label}", metadata={})
@@ -367,7 +367,7 @@ async def test_tool_selection_behavioral_route_crosses_the_bound_gateway(
 async def _run_cli_draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=False):
     args = _bind_cli_selection(tmp_path, upstream, label, budget_text)
     backbone._prefill_capture()
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = RunEvidence(
             run_id=f"receipt-{label}", lock_fd=fd,
             private_root=tmp_path / f"receipt-{label}", metadata={})

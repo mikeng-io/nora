@@ -52,7 +52,7 @@ from nora.infra.sql.snapshot_at import materialise
 from nora.subject import SubjectSpec, obtain, sandbox_as_of
 from nora.subject.as_of import blocks_of, compare_blocks, render_tag_blocks
 from nora.subject.config_schema import ConfigError, PersonsError
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 
 _CAPTURE = """1. Pick a tag turn in Langfuse (nora-readback has the authenticated read)
    and note its trace's start time and its tag message. From its agent
@@ -164,7 +164,7 @@ async def _main(args: argparse.Namespace) -> int:
     from nora.subject.recorded_services import RecordedServices
     recording = RecordedServices.load(args.services)
     inherited = os.environ.get("NORA_EVAL_RESTORE_LOCK_FD")
-    with eval_host_lock(inherited=int(inherited) if inherited else None) as lock_fd:
+    with eval_live_slot(inherited=int(inherited) if inherited else None) as lock_fd:
         evidence = RunEvidence(
             run_id="snapshot-block-equivalence",
             metadata={"message_id": args.message_id, "at": at.isoformat(),

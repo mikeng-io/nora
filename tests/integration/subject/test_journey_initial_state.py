@@ -32,7 +32,7 @@ from nora.infra.sql import create_sql_engine
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import RunEvidence, read_events, validate_events
 from nora.subject.journey_state import JourneyState, journey_initial_state
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 
 ROOM = ("signal", "g-anchor")
 OTHER = ("signal", "g-elsewhere")
@@ -129,7 +129,7 @@ def _snapshot(seed: dict[str, Any], room: tuple[str, str] = ROOM) -> dict[str, A
 @pytest.fixture
 def evidence_capture(tmp_path):
     backbone._prefill_capture()
-    with eval_host_lock() as lock_fd:
+    with eval_live_slot() as lock_fd:
         evidence = RunEvidence(
             run_id="generated-journey-initial", lock_fd=lock_fd,
             private_root=tmp_path / "capture",
