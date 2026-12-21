@@ -292,8 +292,8 @@ reach outward and take their results back in.
 surfaces a stimulus; the model decides whether it means anything. Nothing calls a model
 because a clock advanced.
 
-**Watches**: an open intention names outside sources; code reads them while it
-is open; results enter through observe, where code alone decides what fires.
+**Watches**: a maintain intention names outside sources; code polls them while
+it holds; results enter through observe, where code alone decides what fires.
 
 **Bounds**: rounds, tokens and wall time per pass; spend controls on paid
 reads; the cap on unsolicited proposals; delivery re-judged at the moment it

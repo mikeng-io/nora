@@ -224,7 +224,7 @@ def _social(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
     return sa.select(
         *_planes(SOCIAL_ITEM), c.id, c.source_kind.label("event_kind"),
         sa.func.jsonb_strip_nulls(sa.func.jsonb_build_object(
-            "network", c.network, "account", c.account, "caption", c.caption,
+            "network", c.network, "account", c.account,
         )).label("fields"),
         sa.true().label("proved"),
     ).where(c.unit == unit, c.person == condition.about, c.source_kind == condition.kind,
@@ -238,8 +238,8 @@ def _watch(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
         *_planes(WATCH_RESULT), c.id, sa.literal("changed").label("event_kind"),
         sa.cast(sa.null(), JSONB).label("fields"), sa.true().label("proved"),
     ).join(EDGE, sa.and_(e.id == c.watch_edge, e.unit == c.unit)).where(
-        c.unit == unit, e.type == "watches", e.src_id == intention, e.dst_id == condition.about,
-        graph_visible(WATCH_RESULT), graph_visible(EDGE),
+        c.unit == unit, e.type == "watches", e.state == "live", e.src_id == intention,
+        e.dst_id == condition.about, graph_visible(WATCH_RESULT), graph_visible(EDGE),
     )
 
 

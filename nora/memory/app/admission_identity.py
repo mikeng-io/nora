@@ -93,14 +93,20 @@ class AdmissionIdentity:
         return await self._permits(row.unit, row.lineage, row.origin_room, destination)
 
     async def shows(self, unit: str, room: str, item: Mapping[str, object]) -> bool:
-        """Whether the delivery room may be shown a recorded item now, by the item's lineage."""
+        """Whether the delivery room may be shown a recorded item now, by its exposure and
+        lineage. What cannot be told is not shown."""
         destination = await self.room(room, unit)
-        if destination is None:
+        exposure = item.get("exposure")
+        if destination is None or exposure == "operator" or (
+            exposure == "location" and not destination.location
+        ):
             return False
         raw, origin = item.get("lineage"), item.get("origin_room")
         recorded = origin if isinstance(origin, str) else None
         lineage = Lineage.from_json(raw)
-        if not lineage.sections and recorded is not None:
+        if not lineage.sections:
+            if recorded is None:
+                return False  # Unknown limits and no room of its own: it shows nowhere.
             # Unknown limits keep an item in the room it was recorded in.
             lineage = Lineage.of({ROW: (unresolved(recorded),)})
         return await self._permits(unit, lineage, recorded, destination)

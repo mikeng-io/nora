@@ -136,11 +136,13 @@ class _World:
                 unit=_UNIT, asserted_at=at, lineage=_PRESENCE, exposure="location",
             ))
 
-    async def post(self, graph_id: str, at, *, lineage=_SOCIAL, origin_room=None) -> None:
+    async def post(
+        self, graph_id: str, at, *, lineage=_SOCIAL, origin_room=None, **values,
+    ) -> None:
         await self.insert(
             SOCIAL_ITEM, graph_id, at, network="x", item_id=graph_id, person=_PERSON,
             account="generated-account", source_kind="post", taken_at=at, seen_at=at,
-            origin="poll", lineage=lineage, origin_room=origin_room,
+            origin="poll", lineage=lineage, origin_room=origin_room, **values,
         )
 
 
@@ -288,6 +290,15 @@ async def test_an_item_from_a_direct_room_never_fires_a_group_room_trigger(world
     await world.post("item:direct", _AT + timedelta(minutes=1), lineage=direct,
                      origin_room=f"signal:{_DM}")
     await world.post("item:public", _AT + timedelta(minutes=2))
+    await world.matcher().run_once()
+    assert await world.due() == ["item:public"]
+
+
+async def test_an_item_whose_limits_cannot_be_told_never_fires(world):
+    await _repeating(world.engine, _trigger("social", "post"))
+    await world.post("item:no-lineage", _AT + timedelta(minutes=1), lineage=Lineage().to_json())
+    await world.post("item:operator", _AT + timedelta(minutes=2), exposure="operator")
+    await world.post("item:public", _AT + timedelta(minutes=3))
     await world.matcher().run_once()
     assert await world.due() == ["item:public"]
 
