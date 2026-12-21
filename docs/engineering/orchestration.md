@@ -122,8 +122,10 @@ Breaker: holds | tripped at round <n> (<condition>).
 Proceed within the [standing authorities](../../.agents/lanes.md). Ask Mike
 only to settle intent or authority, authorize spend, approve a deploy or
 authorize a destructive host operation, or rule on a tripped
-[circuit breaker](#circuit-breaker). Honor existing limits and continue
-independent work while a decision is pending.
+[circuit breaker](#circuit-breaker). Never stop for a yes or no, a
+"continue?" or a merge: a PR whose required review passed merges once its
+required checks are green, and the report says so after. Honor existing
+limits and continue independent work while a decision is pending.
 
 The repo owns the rules. When a ruling changes, edit or delete the old rule
 in place the same day. Git keeps the history.
