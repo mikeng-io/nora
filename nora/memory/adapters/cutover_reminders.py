@@ -1,7 +1,7 @@
 """Leave one open intention for each reminder production would still keep.
 
 It runs on the target alone, after the withdrawals, and writes in one transaction with history on.
-It runs once on a fresh restore: a second run with rulings finds them answered and refuses them.
+It runs once on a fresh restore, and refuses a database it has already settled.
 Every change of an intention is a revision, so its earlier wording and schedule stay readable.
 """
 
@@ -33,6 +33,7 @@ from nora.memory.domain.cutover_reminder import (
     ReminderRulings,
     plan_reminders,
 )
+from nora.memory.domain.cutover_rules import GraphImportError
 from nora.memory.domain.time_trigger import decode_time_trigger
 
 _WRITER = "cutover_reminders"
@@ -63,6 +64,8 @@ async def settle_reminders(
     """
     async with engine.begin() as conn:
         await check_head(conn, head_revision(), "target")
+        if await conn.scalar(sa.select(sa.exists().where(INTENTION.c.writer == _WRITER))):
+            raise GraphImportError("reminders_settled", "this database's reminders are settled")
         hidden = await _hidden_open(conn, person)
         plan = plan_reminders(
             await _reminders(conn, places, person), await _open_intentions(conn, person),
@@ -173,13 +176,15 @@ async def _create(conn: AsyncConnection, item: Kept) -> None:
     row = item.reminder
     owed = row.requester_person_id
     source = row.series.id if row.series else row.id
-    await insert_agenda_intention(conn, _derived("reminder", str(source)), {
+    graph_id = _derived("reminder", str(source))
+    if not await insert_agenda_intention(conn, graph_id, {
         "unit": item.place.unit, "origin_room": item.place.room,
         "lineage": Lineage.of({BODY: ()}).to_json(), "identities": [owed],
         "owner": "nora", "owed_to": owed, "asserted_at": row.created_at,
         "done_when_form": "act_event", "done_when": {"own_delivery": True},
         "delivery_mode": "choose_moment", "trigger": item.trigger,
-    }, text=row.text, writer=_WRITER)
+    }, text=row.text, writer=_WRITER):
+        raise GraphImportError("reminders_settled", f"{graph_id} is there already")
 
 
 async def _revise(

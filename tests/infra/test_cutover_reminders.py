@@ -231,9 +231,11 @@ async def test_a_refused_ruling_changes_nothing(engine) -> None:
     assert await _intentions(engine) == before
 
 
-async def test_a_second_run_changes_nothing(engine) -> None:
+async def test_a_second_run_is_refused_and_changes_nothing(engine) -> None:
+    """Each run starts from a fresh restore; a settled database can't be told from a new one."""
     await _settle(engine)
     before = await _intentions(engine)
-    report = await _settle(engine)
-    assert (report.kept, report.revised, report.created, report.silenced) == (3, 0, 0, 0)
+    with pytest.raises(GraphImportError) as refused:
+        await _settle(engine)
+    assert refused.value.code == "reminders_settled"
     assert await _intentions(engine) == before

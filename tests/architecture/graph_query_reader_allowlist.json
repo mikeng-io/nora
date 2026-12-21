@@ -7912,6 +7912,28 @@
     "proof": "Reads the schedule, place and person of intention tombstones from their history, so that no promise is made again from them; returns no wording."
   },
   {
+    "module": "nora.memory.adapters.cutover_reminders",
+    "symbol": "settle_reminders",
+    "fingerprint": "371387d0d47aa166f985",
+    "count": 1,
+    "owner": "a9b160717f5607e8095b",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads whether this step has already written an intention, to refuse a database it settled; returns yes or no."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_reminders",
+    "symbol": "settle_reminders",
+    "fingerprint": "af907d8b442d2dac9035",
+    "count": 1,
+    "owner": "a9b160717f5607e8095b",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads whether this step has already written an intention, to refuse a database it settled; returns yes or no."
+  },
+  {
     "module": "nora.memory.adapters.cutover_withdrawals",
     "symbol": "_evidence_tables",
     "fingerprint": "72a86d46f6b730ed73ed",

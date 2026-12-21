@@ -374,6 +374,16 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Reads the schedule, place and person of open intentions a read may no longer show, "
         "to end them and so that no promise is made again from them; returns no wording.",
     ),
+    Site(_REMINDERS, "settle_reminders", "371387d0d47aa166f985"): (
+        "a9b160717f5607e8095b",
+        "Reads whether this step has already written an intention, to refuse a database it "
+        "settled; returns yes or no.",
+    ),
+    Site(_REMINDERS, "settle_reminders", "af907d8b442d2dac9035"): (
+        "a9b160717f5607e8095b",
+        "Reads whether this step has already written an intention, to refuse a database it "
+        "settled; returns yes or no.",
+    ),
     Site(_WITHDRAWALS, "_evidence_tables", "72a86d46f6b730ed73ed"): (
         "180e69e9d9c68f0d636f",
         "Names the table of each cited id from the registry; returns ids and table names "

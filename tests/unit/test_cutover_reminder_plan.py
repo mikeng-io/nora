@@ -118,12 +118,37 @@ def test_an_ended_reminder_ends_its_intention_when_production_did(state, ending)
     assert result.kept == result.silenced == ()
 
 
-def test_an_open_promise_takes_the_intention_before_an_ended_one():
-    result = plan(
-        [reminder(1, state="cancelled"), reminder(2)], [intention("i", reminder())],
+def test_an_intention_an_ended_promise_also_matches_is_asked_about():
+    """A changed reminder is a cancelled one and a new one: the schedule can't say whose words."""
+    rows = [reminder(1, state="cancelled"), reminder(2)]
+    held = [intention("i", reminder())]
+    result = plan(rows, held)
+    assert (result.unruled, result.kept, result.ended) == (
+        (ReminderQuestion("shared", TWO),), (), (),
     )
-    assert kept(result) == [(TWO, "i")]
-    assert result.ended == ()
+    assert [i.id for i in result.silenced] == ["i"]
+    assert kept(plan(rows, held, shared={TWO: "take"})) == [(TWO, "i")]
+    result = plan(rows, held, shared={TWO: "new"})
+    assert kept(result) == [(TWO, None)]
+    assert [(e.intention, e.ending) for e in result.ended] == [("i", "dropped")]
+
+
+def test_two_promises_in_one_minute_wait_to_be_told_apart():
+    rows, held = [reminder(1), reminder(2)], [intention("i", reminder())]
+    result = plan(rows, held)
+    assert result.unruled == (ReminderQuestion("shared", ONE), ReminderQuestion("shared", TWO))
+    assert result.kept == ()
+    assert kept(plan(rows, held, shared={ONE: "new", TWO: "take"})) == [(ONE, None), (TWO, "i")]
+    with pytest.raises(GraphImportError):
+        plan(rows, held, shared={ONE: "take", TWO: "take"})
+
+
+def test_questions_after_a_due_ruling_name_production_s_reminder():
+    held = [intention("i", daily(0, 9)), intention("j", daily(0, 8))]
+    result = plan([daily(2)], held, due={ONE: "send"})
+    assert result.unruled == (ReminderQuestion("several", ONE),)
+    result = plan([daily(2)], gone=[intention("i", daily(0, 9))], due={ONE: "send"})
+    assert result.unruled == (ReminderQuestion("withdrawn", ONE),)
 
 
 def test_several_matches_wait_for_a_choice_and_say_nothing_until_then():

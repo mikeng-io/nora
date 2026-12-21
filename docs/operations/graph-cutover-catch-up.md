@@ -225,6 +225,7 @@ series. So the unit of comparison is the series, or the single reminder when it 
 | an open reminder for a person | one open intention with the same unit, room, person, next due minute and repetition | that intention is kept, because it has the evidence; a series is revised to start at its next occurrence, with the number that remain |
 | an open reminder for a person | none | one is created, its id derived from the series or the reminder, starting at the next occurrence with the number that remain |
 | an open reminder for a person | several | listed for the operator |
+| an open reminder, and another open or ended one with the same schedule | one intention both match | listed for the operator, who says whether it stands for the open one or a new one is made from production's words: a schedule can't say whose words it holds. Until then it is silenced, not ended |
 | an open reminder for a person | only one whose words were withdrawn from the graph | listed for the operator, who says whether the promise stands; none is created before that |
 | a series or a reminder that ended | a matching open intention | it is ended, with the outcome and the time production recorded |
 | a reminder interrupted while being sent, or due at or before the stop and still open | any | listed for the operator, who rules that it was sent or that it is still to be sent. Either way a series goes on from its first occurrence after the stop, as production's would; one still to be sent is sent once, on its own |
@@ -236,8 +237,7 @@ The revision goes through the graph, so the earlier wording stays in its history
 that a read may no longer show, hidden by a forget request for example, is ended: hidden, it keeps its
 schedule and would speak again if it were ever shown.
 
-It runs once on a fresh restore, like every step here. A second run without rulings changes nothing;
-one with rulings finds their questions answered and refuses them.
+It runs once on a fresh restore, like every step here, and refuses a database it has already settled.
 
 The release's clock makes due every occurrence that fell while it was down, as after any restart. So a
 series that repeats more often than the cutover window lasts comes due more than once when the release

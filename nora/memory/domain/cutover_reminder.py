@@ -22,7 +22,9 @@ DueVerdict = Literal["sent", "send"]
 Ending = Literal["achieved", "dropped", "leaked"]
 #: Whether a promise stands although its words were withdrawn from the graph.
 WithdrawnVerdict = Literal["keep", "drop"]
-Question = Literal["due", "several", "no_room", "withdrawn"]
+#: Which of several promises an intention stands for: it, or a new one from production's words.
+SharedVerdict = Literal["take", "new"]
+Question = Literal["due", "several", "no_room", "withdrawn", "shared"]
 _ENDINGS: Mapping[ReminderState, Ending] = {
     ReminderState.DONE: "achieved",
     ReminderState.CANCELLED: "dropped",
@@ -68,6 +70,7 @@ class ReminderRulings:
     #: The intention that stands for a reminder several intentions match.
     chosen: Mapping[str, str] = field(default_factory=dict)
     withdrawn: Mapping[str, WithdrawnVerdict] = field(default_factory=dict)
+    shared: Mapping[str, SharedVerdict] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,16 +187,16 @@ class _Planner:
         """`asked` is the row as production holds it, before the operator moved it on."""
         chosen = matched[0] if len(matched) == 1 else None
         if len(matched) > 1:
-            wanted = self.rulings.chosen.get(str(row.id))
+            wanted = self.rulings.chosen.get(str(asked.id))
             chosen = next((item for item in matched if item.id == wanted), None)
-            self.ask("several", row, ruled=chosen is not None)
+            self.ask("several", asked, ruled=chosen is not None)
             if chosen is None:
                 return
         if chosen is not None:
             del self.free[chosen.id]
         elif _matching(asked, place, self.withdrawn):
-            verdict = self.rulings.withdrawn.get(str(row.id))
-            self.ask("withdrawn", row, ruled=verdict is not None)
+            verdict = self.rulings.withdrawn.get(str(asked.id))
+            self.ask("withdrawn", asked, ruled=verdict is not None)
             if verdict != "keep":
                 return
         self.kept.append(Kept(
@@ -245,12 +248,31 @@ def plan_reminders(
     for item in opened:
         if item.place is not None:
             spoken[str(item.row.id)] = planner.matching(item.row, item.place)
+    contested = _contested(planner, opened, [
+        item for key, item in closed.items() if key not in open_series
+    ])
+    held: set[str] = set()
     for item in opened:
         if item.place is None:
             planner.ask("no_room", item.row, ruled=False)
             continue
         matched = [i for i in spoken[str(item.row.id)] if i.id in planner.free]
+        shared = [i.id for i in spoken[str(item.row.id)] if i.id in contested]
+        verdict = rulings.shared.get(str(item.row.id))
+        if shared:
+            planner.ask("shared", item.row, ruled=verdict is not None)
+            if verdict == "take" and any(i not in planner.free for i in shared):
+                raise GraphImportError(
+                    "invalid_ruling", "two promises take one intention",
+                    details=(f"shared:{item.row.id}",),
+                )
+            if verdict == "new":
+                matched = [i for i in matched if i.id not in contested]
         going_on, once = planner.settle_due(item)
+        if shared and verdict is None:
+            # Unruled, it says nothing, and what it might stand for is silenced, not ended.
+            held.update(shared)
+            continue
         if going_on is not None:
             planner.keep(going_on, item.place, matched, item.row)
         if once is not None:
@@ -260,7 +282,7 @@ def plan_reminders(
             planner.end(matched, "achieved", item.row)
     for key, item in closed.items():
         if key not in open_series and item.place is not None:
-            matched = planner.matching(item.row, item.place)
+            matched = [i for i in planner.matching(item.row, item.place) if i.id not in held]
             planner.end(matched, _ENDINGS[item.row.state], item.row)
     _refuse_unused(planner, rulings)
     questions = planner.questions
@@ -269,6 +291,18 @@ def plan_reminders(
         tuple(sorted(questions)), tuple(sorted(q for q, ruled in questions.items() if not ruled)),
         proactive,
     )
+
+
+def _contested(
+    planner: _Planner, opened: Iterable[ProductionReminder], closed: Iterable[ProductionReminder],
+) -> set[str]:
+    """Intentions more than one promise matches: a schedule can't tell whose words they hold."""
+    claimants: dict[str, int] = defaultdict(int)
+    for item in (*opened, *closed):
+        if item.place is not None:
+            for intention in planner.matching(item.row, item.place):
+                claimants[intention.id] += 1
+    return {intention for intention, count in claimants.items() if count > 1}
 
 
 def _refuse_unused(planner: _Planner, rulings: ReminderRulings) -> None:
@@ -280,6 +314,7 @@ def _refuse_unused(planner: _Planner, rulings: ReminderRulings) -> None:
         f"withdrawn:{r}" for r in rulings.withdrawn
         if ReminderQuestion("withdrawn", r) not in ruled
     ]
+    wrong += [f"shared:{r}" for r in rulings.shared if ReminderQuestion("shared", r) not in ruled]
     if wrong:
         raise GraphImportError(
             "invalid_ruling", f"{len(wrong)} reminder ruling(s) don't fit a listed case",
