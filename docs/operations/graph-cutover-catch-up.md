@@ -73,6 +73,9 @@ setting that stops history being recorded is on during the import, because the t
 every version with the time of the import. The same setting silences the revocation triggers, which is
 why step 4 rebuilds the overlays before anything reads them.
 
+An audit row the graph names is refused when production's history holds its deletion, because the copy
+would stand beside the record of its removal.
+
 A finished copy with a wake in flight, or with a partial wake nobody ruled on, is refused. So is one
 with input that no wake worked, counted per unit and month, unless the operator rules on that exact
 number. A unit's `done` record doesn't prove it: a run can pass over a stretch while every wake is held
@@ -159,9 +162,15 @@ through the finished copy, which still has them:
    a topic names, whether a read may still show it. The answers are kept, and the transaction rolls back.
 4. **Settle the result** by those answers.
 
-Evidence that the finished copy itself no longer holds is judged by its history there, which still names
-a media item's bytes and message. Evidence that this doesn't explain is listed and taken as withdrawn.
-Bytes that production withdrew with a message the finished copy never had count as withdrawn too.
+Original items are judged in production, which may cite its own copy of a post. Derived evidence that
+the finished copy no longer holds is judged by its last image in the copy's history: a media item by
+its bytes and an exchange by its members, as the trace left them. The trace can't mark a rollup or
+another aggregate the copy no longer holds, so such a one is listed and taken as withdrawn.
+Production's own marks count too: bytes it withdrew with a message the finished copy never had, and
+a mark on an aggregate's key, unless production gave that key to another row.
+
+The forget requests and every rollup build carry the real time, also in a backfill on a simulated
+clock. So each build is older than the requests, and the rules mark its rows.
 
 Expired and replaced are descriptions. Neither is a reason to keep a claim before the trace has cleared
 what the evidence was made from.

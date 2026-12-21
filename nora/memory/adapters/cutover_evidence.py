@@ -1,16 +1,17 @@
 """Find what production did, since the finished copy, to the evidence the imported graph cites.
 
-Both databases are compared row by row, because production may have removed a message without a
-trace, and an exchange or a media item of a hidden message isn't built again. Only the finished copy
-still says which messages an exchange held.
+The original items of both databases are compared row by row, because production may have removed a
+message without a trace. What was made from them is judged by a trace in the finished copy: its
+withdrawn items go into a forget request there, and the running rules mark what came from them.
 """
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
@@ -18,10 +19,23 @@ from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.social_stream import HIDING_STATES
-from nora.infra.sql.aggregate_revocations import aggregate_key, aggregate_unavailable
-from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, GRAPH_EXCHANGE, MEDIA_ITEM
+from nora.infra.sql.aggregate_revocations import aggregate_unavailable
+from nora.infra.sql.cognitive_graph_schema import (
+    EXPIRED_COVERAGE,
+    FORGET_REQUEST,
+    GRAPH_EXCHANGE,
+    MEDIA_ITEM,
+    REGISTRY,
+)
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.schema import MESSAGE_DELETE, METADATA, ROW_HISTORY, SOCIAL_ITEM_STATE
+from nora.infra.sql.schema import (
+    MESSAGE_DELETE,
+    METADATA,
+    PRESENCE_FIXES,
+    ROW_HISTORY,
+    SOCIAL_ITEM_STATE,
+    SOURCE_HEALTH,
+)
 from nora.memory.adapters.cutover_import_io import chunks, keyset_batches, pk_columns
 from nora.memory.adapters.support_revocation import derived_revoked
 from nora.memory.domain.cutover_plan import row_key_json
@@ -37,8 +51,8 @@ Span = tuple[datetime, datetime]
 _CHUNK = 2_000
 #: The columns that name a social post, in its own row and in those about it.
 _POST = ("network", "item_id")
-#: Messages come first, because their edits, reactions and media follow them.
-_COMPARED = ("messages", *(t for t in BACKFILL_ITEM_SOURCES if t != "messages"), "media_item")
+#: The original items, messages first, because their edits and reactions follow them.
+_COMPARED = ("messages", *(t for t in BACKFILL_ITEM_SOURCES if t != "messages"))
 
 
 @dataclass(slots=True)
@@ -90,7 +104,7 @@ async def compare_items(
             removed = await _removed(target, table, pk, [
                 row for row in batch if tuple(row[col] for col in pk) not in held
             ])
-            # A forgotten message takes its edits, reactions and media with it.
+            # A forgotten message takes its edits and reactions with it.
             forgotten = set() if name != "messages" else await _revoked(
                 target, [(row["unit"], row["graph_id"]) for row in batch],
             )
@@ -113,8 +127,6 @@ async def compare_items(
                 elif there is not None:
                     if (there["unit"], there["graph_id"]) == key:
                         continue
-                    standing = "replaced"
-                elif name == "media_item":
                     standing = "replaced"
                 elif (
                     gone is not None and days is not None and min(gone.at, stop)
@@ -215,11 +227,44 @@ async def _removed(
     return out
 
 
+#: Items made from other items: the trace in the finished copy judges them, never their absence.
+_DERIVED = frozenset({MEDIA_ITEM.name, GRAPH_EXCHANGE.name, *AGGREGATE_FAMILIES})
+#: Derived evidence production's own marks also speak for. An exchange isn't asked there: it
+#: counts a member that merely expired as revoked, and the trace carries what production withdrew.
+_PRODUCTION_ASKS = frozenset({MEDIA_ITEM.name, *AGGREGATE_FAMILIES}) - {GRAPH_EXCHANGE.name}
+_TRACE_AUTHOR = "cutover-trace"
+
+
+async def withdraw_in_copy(source: AsyncConnection, changes: ProductionChanges) -> int:
+    """File one forget request per unit for its withdrawn items, inside the caller's transaction.
+
+    The running rules then mark what came from them: media by its bytes, an exchange by its
+    members, a rollup by its rooms and time. The caller rolls the transaction back.
+    """
+    by_unit: dict[str, list[str]] = defaultdict(list)
+    for (unit, graph_id), standing in changes.standing.items():
+        if standing == "withdrawn":
+            by_unit[unit].append(graph_id)
+    for unit, targets in sorted(by_unit.items()):
+        graph_id = f"cutover-trace:{unit}"
+        await source.execute(sa.insert(REGISTRY).values(
+            id=graph_id, unit=unit, kind="item", table_name=FORGET_REQUEST.name,
+        ))
+        await source.execute(sa.insert(FORGET_REQUEST).values(
+            graph_id=graph_id, unit=unit, kind="item", basis="observed", writer=_TRACE_AUTHOR,
+            author=_TRACE_AUTHOR, targets=sorted(targets), delete_now=False,
+        ))
+    return len(by_unit)
+
+
 async def evidence_standing(
     source: AsyncConnection, target: AsyncConnection, unit: str, cited: Mapping[str, str],
-    changes: ProductionChanges,
+    changes: ProductionChanges, rulings: Rulings,
 ) -> dict[str, Standing]:
-    """Judge each cited id, given the table its registry entry names."""
+    """Judge each cited id: an original in production, derived evidence in the traced copy.
+
+    `source` must hold the forget requests of `withdraw_in_copy`.
+    """
     by_table: dict[str, list[str]] = defaultdict(list)
     for graph_id, name in cited.items():
         by_table[name].append(graph_id)
@@ -227,43 +272,50 @@ async def evidence_standing(
     # A tombstone from before tables were recorded names none.
     out.update(dict.fromkeys(by_table.pop("", ()), "expired"))
     for name, ids in sorted(by_table.items()):
-        held = await _readable(target, unit, METADATA.tables[name], sorted(ids), changes)
-        members = await _members(source, unit, ids) if name == "graph_exchange" else {}
+        table = METADATA.tables[name]
+        derived = name in _DERIVED
+        held = await _readable(source if derived else target, unit, table, sorted(ids), changes)
+        images = await _images(source, unit, table, sorted(ids)) if derived else {}
+        marked = await _marked(source, unit, name, images) if derived else set()
+        if name in _PRODUCTION_ASKS:
+            marked |= await _marked(target, unit, name, images) - await _key_moved(
+                target, unit, table, images,
+            )
         for graph_id in ids:
-            known = changes.standing.get((unit, graph_id))
-            if name == "graph_exchange":
-                known = _exchange_standing(
-                    [changes.standing.get((unit, m)) for m in members.get(graph_id, ())],
-                    readable=held.get(graph_id),
-                )
+            known = None if derived else changes.standing.get((unit, graph_id))
             if known is not None:
                 out[graph_id] = known
+            elif graph_id in marked:
+                out[graph_id] = "withdrawn"
             elif graph_id in held:
                 out[graph_id] = "readable" if held[graph_id] else "withdrawn"
+            elif not derived or (
+                graph_id in images and name in (MEDIA_ITEM.name, GRAPH_EXCHANGE.name)
+            ):
+                # The finished copy let it go, and the trace finds nothing withdrawn in it.
+                out[graph_id] = "expired"
             else:
-                # The finished copy had already let an item go, or an aggregate was built again.
-                out[graph_id] = "replaced" if name in AGGREGATE_FAMILIES else "expired"
-    gone = {graph_id for graph_id, found in out.items() if found in ("expired", "replaced")}
-    withdrawn = {graph_id for _, graph_id in await _revoked(target, {(unit, ref) for ref in gone})}
-    for name, ids in sorted(by_table.items()):
-        left = sorted(gone.intersection(ids) - withdrawn)
-        if name == MEDIA_ITEM.name:
-            withdrawn |= await _revoked_media(source, target, unit, left)
-        elif name in AGGREGATE_FAMILIES and _has_key(METADATA.tables[name]):
-            withdrawn |= await _revoked_aggregates(source, target, unit, name, left)
-    out.update(dict.fromkeys(withdrawn, "withdrawn"))
+                # Nothing left in the copy says what this was made from.
+                item = ListedItem("lost_row", unit, graph_id)
+                changes.listed.add(item)
+                out[graph_id] = "expired" if rulings.verdicts.get(item) == "expired" else (
+                    "withdrawn"
+                )
+    gone = {(unit, graph_id) for graph_id, found in out.items() if found == "expired"}
+    revoked = await _revoked(source, gone) | await _revoked(target, gone)
+    out.update(dict.fromkeys((graph_id for _, graph_id in revoked), "withdrawn"))
     return out
 
 
-async def _revoked(target: AsyncConnection, keys: Iterable[Key]) -> set[Key]:
-    """Which ids, held or gone, a hide or a forget request in the result names."""
+async def _revoked(conn: AsyncConnection, keys: Iterable[Key]) -> set[Key]:
+    """Which ids, held or gone, a hide or a forget request in that database names."""
     out: set[Key] = set()
     for chunk in chunks(sorted(keys), _CHUNK):
         asked = sa.func.unnest(
             sa.literal([unit for unit, _ in chunk], pg.ARRAY(sa.Text)),
             sa.literal([graph_id for _, graph_id in chunk], pg.ARRAY(sa.Text)),
         ).table_valued("unit", "graph_id").render_derived()
-        out.update((unit, graph_id) for unit, graph_id in await target.execute(
+        out.update((unit, graph_id) for unit, graph_id in await conn.execute(
             sa.select(asked.c.unit, asked.c.graph_id).where(
                 sa.func.nora_graph_revoked(asked.c.unit, asked.c.graph_id),
             ),
@@ -271,75 +323,89 @@ async def _revoked(target: AsyncConnection, keys: Iterable[Key]) -> set[Key]:
     return out
 
 
-async def _revoked_media(
-    source: AsyncConnection, target: AsyncConnection, unit: str, gone: Sequence[str],
-) -> set[str]:
-    """The missing media whose bytes were withdrawn, perhaps with another message."""
-    c = MEDIA_ITEM.c
-    out: set[str] = set()
-    for chunk in chunks(gone, _CHUNK):
-        digests = dict((await source.execute(sa.select(c.graph_id, c.sha256).where(
+#: The fields of a derived row that say what it was made from.
+_ORIGIN_FIELDS = ("sha256", "members", "id", "subject_id", "place_id")
+
+
+async def _images(
+    source: AsyncConnection, unit: str, table: sa.Table, ids: Sequence[str],
+) -> dict[str, dict[str, Any]]:
+    """What each derived row was made from: its row in the finished copy, else its last history."""
+    c, h = table.c, ROW_HISTORY.c
+    fields = [c[key] for key in _ORIGIN_FIELDS if key in c]
+    out: dict[str, dict[str, Any]] = {}
+    for chunk in chunks(ids, _CHUNK):
+        for row in (await source.execute(sa.select(c.graph_id, *fields).where(
             c.unit == unit, c.graph_id.in_(chunk),
-        ))).tuples().all())
-        asked = sa.func.unnest(
-            sa.literal(sorted(set(digests.values())), pg.ARRAY(sa.Text)),
-        ).column_valued("sha256")
-        revoked = set(await target.scalars(
-            sa.select(asked).where(sa.func.nora_media_revoked(unit, asked)),
-        ))
-        out.update(graph_id for graph_id, digest in digests.items() if digest in revoked)
+        ))).mappings():
+            out[row["graph_id"]] = {key: row[key] for key in _ORIGIN_FIELDS if key in row}
+        missing = [graph_id for graph_id in chunk if graph_id not in out]
+        if not missing:
+            continue
+        rows = await source.execute(sa.select(h.image["graph_id"].astext, h.image).where(
+            h.table_name == table.name, h.image["unit"].astext == unit,
+            h.image["graph_id"].astext.in_(missing),
+        ).order_by(h.recorded_at.desc(), h.id.desc()))
+        for graph_id, image in rows:
+            out.setdefault(graph_id, {key: image[key] for key in _ORIGIN_FIELDS if key in image})
     return out
 
 
-async def _revoked_aggregates(
-    source: AsyncConnection, target: AsyncConnection, unit: str, name: str, gone: Sequence[str],
+_ASKED = "SELECT e.key FROM jsonb_each(CAST(:asked AS jsonb)) AS e WHERE "
+_ASK_MEDIA = sa.text(_ASKED + "nora_media_revoked(:unit, e.value->>'sha256')")
+_ASK_EXCHANGE = sa.text(_ASKED + "nora_exchange_revoked(:unit, e.value->'members')")
+_ASK_AGGREGATE = sa.text(
+    _ASKED + "nora_aggregate_unavailable(:unit, :family, CASE WHEN e.value ? 'id' "
+    "THEN e.value->>'id' ELSE jsonb_build_array(e.value->'subject_id', "
+    "e.value->'place_id')::text END)",
+)
+
+
+async def _marked(
+    conn: AsyncConnection, unit: str, name: str, images: Mapping[str, Mapping[str, Any]],
 ) -> set[str]:
-    """The missing aggregates that either side marks as built from withdrawn input."""
-    table = METADATA.tables[name]
-    c, key = table.c, aggregate_key(table.c)
+    """Which derived rows that database's rules mark: bytes, members, or an aggregate's key."""
+    if name == MEDIA_ITEM.name:
+        ask = _ASK_MEDIA
+    elif name == GRAPH_EXCHANGE.name:
+        ask = _ASK_EXCHANGE
+    elif _has_key(METADATA.tables[name]):
+        ask = _ASK_AGGREGATE
+    else:
+        return set()
     out: set[str] = set()
-    for chunk in chunks(gone, _CHUNK):
-        rows = (await source.execute(sa.select(
-            c.graph_id, key, aggregate_unavailable(table),
-        ).where(c.unit == unit, c.graph_id.in_(chunk)))).tuples().all()
-        asked = sa.func.unnest(
-            sa.literal(sorted(native for _, native, _ in rows), pg.ARRAY(sa.Text)),
-        ).column_valued("native")
-        # A row that holds the key now is another one, so the mark isn't about the missing row.
-        marked = set(await target.scalars(sa.select(asked).where(
-            sa.func.nora_aggregate_unavailable(unit, name, asked), ~sa.exists().where(key == asked),
-        )))
-        out.update(graph_id for graph_id, native, unavailable in rows
-                   if unavailable or native in marked)
+    for chunk in chunks(sorted(images), _CHUNK):
+        asked = json.dumps({graph_id: images[graph_id] for graph_id in chunk}, default=str)
+        out.update(await conn.scalars(ask, {"unit": unit, "family": name, "asked": asked}))
+    return out
+
+
+async def _key_moved(
+    target: AsyncConnection, unit: str, table: sa.Table, images: Mapping[str, Mapping[str, Any]],
+) -> set[str]:
+    """The aggregates whose key production gave to another row, so its mark is about that one."""
+    c = table.c
+    names = ("id",) if "id" in c else ("subject_id", "place_id")
+    if not set(names) <= set(c.keys()):
+        return set()
+    keys = [c[name] for name in names]
+    wanted = {tuple(image.get(name) for name in names): graph_id
+              for graph_id, image in images.items()}
+    out: set[str] = set()
+    for chunk in chunks(sorted(wanted, key=str), _CHUNK):
+        where = keys[0].in_([key[0] for key in chunk]) if len(keys) == 1 else (
+            sa.tuple_(*keys).in_(chunk)
+        )
+        for *key, graph_id in await target.execute(
+            sa.select(*keys, c.graph_id).where(c.unit == unit, where),
+        ):
+            if (cited := wanted.get(tuple(key))) is not None and cited != graph_id:
+                out.add(cited)
     return out
 
 
 def _has_key(table: sa.Table) -> bool:
     return "id" in table.c or {"subject_id", "place_id"} <= set(table.c.keys())
-
-
-def _exchange_standing(
-    members: Sequence[Standing | None], *, readable: bool | None,
-) -> Standing | None:
-    """An exchange leaves with any message withdrawn from it, also where a new one took its id."""
-    if "withdrawn" in members:
-        return "withdrawn"
-    if readable is None and "expired" in members:
-        return "expired"
-    return None
-
-
-async def _members(
-    source: AsyncConnection, unit: str, ids: Sequence[str],
-) -> dict[str, Sequence[str]]:
-    e = GRAPH_EXCHANGE.c
-    out: dict[str, Sequence[str]] = {}
-    for chunk in chunks(ids, _CHUNK):
-        rows = await source.execute(
-            sa.select(e.graph_id, e.members).where(e.unit == unit, e.graph_id.in_(chunk)),
-        )
-        out.update({row.graph_id: row.members for row in rows})
-    return out
 
 
 async def _readable(
@@ -365,6 +431,42 @@ async def _readable(
             for row in rows
         })
     return out
+
+
+async def collect_pruned_readings(
+    source: AsyncConnection, target: AsyncConnection, changes: ProductionChanges,
+) -> None:
+    """Add the span of each source reading and location fix production pruned since the copy.
+
+    Neither is graph evidence, so nothing else follows from them. A row counts as pruned when
+    production holds no row with its id and time, because both sides number new rows alike.
+    """
+    for table, when, unit_of in (
+        (SOURCE_HEALTH, SOURCE_HEALTH.c.at_ms, lambda row: [(u, None) for u in row["units"] or ()]),
+        (PRESENCE_FIXES, PRESENCE_FIXES.c.ts, lambda row: (
+            [(row["unit"], row["person_id"])] if row["unit"] is not None else []
+        )),
+    ):
+        c = table.c
+        columns = [c.id, when, *(c[key] for key in ("units", "unit", "person_id") if key in c)]
+        async for batch in keyset_batches(source, table, columns=columns):
+            held: set[tuple[int, int]] = set()
+            for chunk in chunks([row["id"] for row in batch], _CHUNK):
+                held.update((await target.execute(
+                    sa.select(c.id, when).where(c.id.in_(chunk)),
+                )).tuples())
+            for row in batch:
+                if (row["id"], row[when.key]) in held:
+                    continue
+                at = _from_millis(row[when.key])
+                for unit, identity in unit_of(row):
+                    key = unit, table.name, identity
+                    first, last = changes.expired.get(key, (at, at))
+                    changes.expired[key] = min(first, at), max(last, at)
+
+
+def _from_millis(ms: int) -> datetime:
+    return datetime.fromtimestamp(ms / 1000, tz=UTC)
 
 
 async def record_expired_coverage(target: AsyncConnection, changes: ProductionChanges) -> int:

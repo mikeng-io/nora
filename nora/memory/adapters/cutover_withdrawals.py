@@ -34,9 +34,11 @@ from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.cutover_evidence import (
     Key,
     ProductionChanges,
+    collect_pruned_readings,
     compare_items,
     evidence_standing,
     record_expired_coverage,
+    withdraw_in_copy,
 )
 from nora.memory.adapters.cutover_import import check_head
 from nora.memory.adapters.cutover_import_io import chunks, keyset_batches
@@ -98,38 +100,44 @@ async def settle_withdrawals(
     support = SqlClaimSupport(target_engine, graph, timezone=timezone)
     evidence: Counter[Standing] = Counter()
     hidden = tombstoned = topics = recounted = 0
+    # The finished copy is written only to trace, in a transaction that always rolls back.
     async with source_engine.connect() as raw_source:
         source = await raw_source.execution_options(isolation_level="REPEATABLE READ")
-        await source.exec_driver_sql("SET TRANSACTION READ ONLY")
-        async with target_engine.begin() as target:
-            head = head_revision()
-            await check_head(source, head, "source")
-            await check_head(target, head, "target")
-            changes = await compare_items(
-                source, target, stop=stop, horizon_days=horizon_days,
-                translations=translations, rulings=rulings,
-            )
-            listed = set(changes.listed)
-            disputes = await _new_disputes(source, target)
-            listed.update(disputes)
-            reached = _disputed_claims(disputes, rulings)
-            units = await target.scalars(sa.union(
-                sa.select(CLAIM.c.unit), sa.select(INTENTION.c.unit), sa.select(ENTITY.c.unit),
-            ).order_by("unit"))
-            for unit in list(units):
-                await lock_claim_unit(target, unit)
-                result = await _settle_unit(
-                    source, target, graph, support, unit, changes, rulings,
-                    disputed=reached.pop(unit, set()), scope=scopes.get(unit), at=stop,
+        try:
+            async with target_engine.begin() as target:
+                head = head_revision()
+                await check_head(source, head, "source")
+                await check_head(target, head, "target")
+                changes = await compare_items(
+                    source, target, stop=stop, horizon_days=horizon_days,
+                    translations=translations, rulings=rulings,
                 )
-                evidence.update(result.standing)
-                listed.update(result.listed)
-                hidden += result.hidden
-                tombstoned += result.tombstoned
-                topics += result.topics
-                recounted += result.recounted
-            _require_known(reached)
-            coverage = await record_expired_coverage(target, changes)
+                await collect_pruned_readings(source, target, changes)
+                await withdraw_in_copy(source, changes)
+                listed = set(changes.listed)
+                disputes = await _new_disputes(source, target)
+                listed.update(disputes)
+                reached = _disputed_claims(disputes, rulings)
+                units = await target.scalars(sa.union(
+                    sa.select(CLAIM.c.unit), sa.select(INTENTION.c.unit), sa.select(ENTITY.c.unit),
+                ).order_by("unit"))
+                for unit in list(units):
+                    await lock_claim_unit(target, unit)
+                    result = await _settle_unit(
+                        source, target, graph, support, unit, changes, rulings,
+                        disputed=reached.pop(unit, set()), scope=scopes.get(unit), at=stop,
+                    )
+                    evidence.update(result.standing)
+                    listed.update(result.listed)
+                    hidden += result.hidden
+                    tombstoned += result.tombstoned
+                    topics += result.topics
+                    recounted += result.recounted
+                _require_known(reached)
+                listed.update(changes.listed)
+                coverage = await record_expired_coverage(target, changes)
+        finally:
+            await source.rollback()
     ruled = set(rulings.verdicts) | set(rulings.disputes)
     return WithdrawalReport(
         dict(evidence), hidden, tombstoned, topics, recounted, coverage, tuple(sorted(listed)),
@@ -177,7 +185,7 @@ async def _settle_unit(
     tables = await _evidence_tables(target, unit, {
         ref for node in (*claims, *intentions, *topics) for ref in node.cites | node.rests
     })
-    standing = await evidence_standing(source, target, unit, tables, changes)
+    standing = await evidence_standing(source, target, unit, tables, changes, rulings)
     plan = plan_withdrawals(
         unit, claims=claims, intentions=intentions, topics=topics, standing=standing,
         withdrawn=withdrawn | disputed, rulings=rulings,

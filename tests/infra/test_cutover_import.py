@@ -702,3 +702,32 @@ async def test_register_without_search_then_import_resolves_live_media_and_excha
         finally:
             await source.dispose()
             await target.dispose()
+
+
+@pytest.mark.parametrize("history", [True, False])
+async def test_import_graph_refuses_an_audit_row_whose_deletion_production_recorded(
+    cutover_dbs, history: bool,
+) -> None:
+    """Copied back, a named tool call would stand beside the record of its own deletion."""
+    source, target, ids = cutover_dbs
+    async with source.connect() as conn:
+        row = (await conn.execute(sa.select(TOOL_CALL_LOG).where(
+            TOOL_CALL_LOG.c.graph_id == ids.tool_named_gid,
+        ))).mappings().one()
+    async with target.begin() as conn:
+        if not history:
+            await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
+        await conn.execute(sa.insert(TOOL_CALL_LOG).values(**{key: row[key] for key in (
+            "id", "conversation_id", "conversation_type", "tag_id", "tool_name", "tool_input",
+            "tool_result", "created_at",
+        )}))
+        await conn.execute(sa.delete(TOOL_CALL_LOG).where(TOOL_CALL_LOG.c.id == row["id"]))
+    before = await target_snapshot(target)
+    if not history:
+        await import_graph(source, target, now=T_IMPORT)
+        return
+    with pytest.raises(GraphImportError) as exc_info:
+        await import_graph(source, target, now=T_IMPORT)
+    assert exc_info.value.code == "audit_deleted"
+    assert exc_info.value.details == (f'tool_call_log:{{"id": "{row["id"]}"}}',)
+    assert await target_snapshot(target) == before

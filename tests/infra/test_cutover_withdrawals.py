@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
@@ -33,13 +33,16 @@ from nora.infra.sql.schema import (
     MESSAGE_DELETE,
     MESSAGE_EDIT,
     MESSAGES,
+    PRESENCE_FIXES,
     PRESENCE_STAYS,
     PROFILE_DISPUTE,
     ROLLUP_BUILD,
+    ROLLUP_TIE,
     ROW_HISTORY,
     SOCIAL_ITEM,
     SOCIAL_ITEM_COUNT,
     SOCIAL_ITEM_STATE,
+    SOURCE_HEALTH,
 )
 from nora.memory.adapters import cutover_import_io
 from nora.memory.adapters.cutover_import import import_graph
@@ -731,3 +734,181 @@ async def test_an_expired_page_someone_asked_to_forget_is_withdrawn(world, forgo
             await _forget(conn, page)
     await _settle(world)
     assert ("claim:page" in await _readable_claims(world.target)) is not forgotten
+
+
+async def _tie(conn: AsyncConnection, graph_id: str, at_ms: int) -> None:
+    """A weekly tie built from the room's messages around one moment."""
+    build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
+        code_version="t", params_sha256=graph_id, status="superseded", through_ms=999,
+    ).returning(ROLLUP_BUILD.c.id))
+    await _reg(conn, graph_id, UNIT_A, "aggregate", "rollup_tie", YOUNG)
+    await conn.execute(sa.insert(ROLLUP_TIE).values(
+        build_id=build, build_lineage=[["message", None, f"signal:{ROOM_A}"]], as_of_ms=999,
+        valid_from_ms=at_ms, valid_to_ms=at_ms, person_a="a", person_b="b", iso_week="2026-W01",
+        replies_ab=1, replies_ba=0, mentions_ab=0, mentions_ba=0, reactions_ab=0,
+        reactions_ba=0, colocation_ms=0, graph_id=graph_id,
+        **_plane(UNIT_A, "aggregate", "computed", "live", "SqlRollups", YOUNG,
+                 exposure="external"),
+    ))
+
+
+async def _copy_state(engine: AsyncEngine) -> dict[str, int]:
+    async with engine.connect() as conn:
+        return {table: await conn.scalar(sa.text(f"SELECT count(*) FROM {table}"))  # noqa: S608
+                for table in ("forget_request", "registry", "graph_aggregate_revocation",
+                              "graph_media_revocation", "graph_claim_revocation", "row_history")}
+
+
+async def test_a_rollup_over_a_withdrawn_message_goes_and_the_copy_is_left_as_it_was(
+    world,
+) -> None:
+    """Production rebuilds a rollup in the normal course too, so its absence says nothing."""
+    async with world.source.begin() as conn:
+        await _tie(conn, "agg:tie", HIDDEN)
+        await _tie(conn, "agg:fine", 5)
+    async with world.target.begin() as conn:
+        for name in ("agg:tie", "agg:fine"):
+            await _reg(conn, name, UNIT_A, "aggregate", "rollup_tie", YOUNG)
+            await _claim(conn, f"claim:{name[4:]}", cites=[name])
+    before = await _copy_state(world.source)
+    await _settle(world)
+    readable = await _readable_claims(world.target)
+    assert "claim:tie" not in readable
+    assert "claim:fine" in readable
+    assert await _copy_state(world.source) == before
+
+
+async def test_a_retired_aggregate_keeps_the_mark_production_gave_it(world) -> None:
+    for engine in (world.source, world.target):
+        async with engine.begin() as conn:
+            await _stay(conn, "agg:stay", 9_000)
+    async with world.target.begin() as conn:
+        await conn.execute(sa.update(PRESENCE_STAYS).where(PRESENCE_STAYS.c.id == 9_000).values(
+            state="tombstoned",
+        ))
+        await _claim(conn, "claim:stay", cites=["agg:stay"])
+        await conn.execute(sa.insert(GRAPH_AGGREGATE_REVOCATION).values(
+            unit=UNIT_A, family="presence_stays", native_key="9000", build_id=1,
+            revoked_at=YOUNG, restored=False,
+        ))
+    await _settle(world)
+    assert "claim:stay" not in await _readable_claims(world.target)
+
+
+@pytest.mark.parametrize("left", [False, True])
+async def test_media_goes_with_bytes_production_withdrew_from_another_message(
+    world, left: bool,
+) -> None:
+    """The bytes left with a message the finished copy never had, also where the copy let go."""
+    digest, other, cited = "e" * 64, 260, 261
+    attached = json.dumps([{"sha256": digest, "media_type": "image/png", "size": 8}])
+    async with world.target.begin() as conn:
+        await _insert_message(conn, other, UNIT_A, "Generated", other, YOUNG)
+        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == other).values(
+            media_json=attached,
+        ))
+    photo = item_graph_id("media_item", (cited, digest), UNIT_A)
+    async with world.source.begin() as conn:
+        await _insert_message(conn, other, UNIT_A, "Generated", other, YOUNG)
+        await _insert_message(conn, cited, UNIT_A, "Generated", cited, OLD)
+        await _reg(conn, photo, UNIT_A, "item", "media_item", YOUNG)
+        await conn.execute(sa.insert(MEDIA_ITEM).values(
+            message_id=cited, sha256=digest, media_type="image/png", graph_id=photo,
+            **_plane(UNIT_A, "item", "observed", "live", "SqlRecordStore", YOUNG,
+                     exposure="external"),
+        ))
+        if left:
+            await conn.execute(sa.delete(MEDIA_ITEM).where(MEDIA_ITEM.c.graph_id == photo))
+    async with world.target.begin() as conn:
+        await _reg(conn, photo, UNIT_A, "item", "media_item", YOUNG)
+        await _claim(conn, "claim:photo", cites=[photo])
+        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == other).values(
+            hidden_at=1,
+        ))
+    await _settle(world)
+    assert "claim:photo" not in await _readable_claims(world.target)
+
+
+async def test_a_derived_row_nothing_in_the_copy_explains_is_listed(world) -> None:
+    async with world.target.begin() as conn:
+        await _reg(conn, "agg:unknown", UNIT_A, "aggregate", "rollup_tie", YOUNG)
+        await _claim(conn, "claim:unknown", cites=["agg:unknown"])
+    item = ListedItem("lost_row", UNIT_A, "agg:unknown")
+    report = await _settle(world)
+    assert item in report.unruled
+    assert "claim:unknown" not in await _readable_claims(world.target)
+
+
+async def test_readings_and_fixes_production_pruned_leave_their_coverage(world) -> None:
+    at, later = 1_700_000_000_000, 1_700_000_060_000
+    reading = {"source": "generated", "event": "poll", "outcome": "ok"}
+    fix = {"circle_id": "generated", "lat": 1.0, "lng": 2.0, "wire_state": "{}",
+           "recorded_at": 1_700_000_000_000}
+    async with world.source.begin() as conn:
+        await conn.execute(sa.insert(SOURCE_HEALTH), [
+            {"id": 9_001, "at_ms": at, "units": [UNIT_A, UNIT_B], **reading},
+            {"id": 9_002, "at_ms": later, "units": [UNIT_A], **reading},
+            {"id": 9_003, "at_ms": later, "units": [UNIT_A], **reading},
+        ])
+        await conn.execute(sa.insert(PRESENCE_FIXES), [
+            {"id": 9_001, "unit": UNIT_A, "person_id": PERSON_A, "ts": at, **fix},
+            {"id": 9_002, "unit": None, "person_id": PERSON_A, "ts": at, **fix},
+        ])
+    async with world.target.begin() as conn:
+        await conn.execute(sa.insert(SOURCE_HEALTH), [
+            # The same id under another time is another reading.
+            {"id": 9_002, "at_ms": at, "units": [UNIT_A], **reading},
+            {"id": 9_003, "at_ms": later, "units": [UNIT_A], **reading},
+        ])
+    await _settle(world)
+    e = EXPIRED_COVERAGE.c
+    async with world.target.connect() as conn:
+        rows = set((await conn.execute(sa.select(e.unit, e.source, e.identity, e["from"], e["to"])
+                    .where(e.source.in_(("source_health", "presence_fixes"))))).tuples())
+    first, last = (datetime.fromtimestamp(ms / 1000, tz=UTC) for ms in (at, later))
+    assert rows == {
+        (UNIT_A, "source_health", None, first, last),
+        (UNIT_B, "source_health", None, first, first),
+        (UNIT_A, "presence_fixes", PERSON_A, first, first),
+    }
+
+
+@pytest.mark.parametrize(("member", "stands"), [(KEPT, True), (HIDDEN, False)])
+async def test_an_exchange_the_copy_let_go_is_judged_by_its_members(
+    world, member, stands,
+) -> None:
+    async with world.source.begin() as conn:
+        # Production let the first message expire: that withdraws nothing.
+        gone = await _exchange(conn, [
+            (EXPIRED, world.messages[EXPIRED]), (member, world.messages[member]),
+        ])
+        await conn.execute(sa.delete(GRAPH_EXCHANGE).where(GRAPH_EXCHANGE.c.graph_id == gone))
+    async with world.target.begin() as conn:
+        await _reg(conn, gone, UNIT_A, "aggregate", "graph_exchange", YOUNG)
+        await _claim(conn, "claim:let-go", cites=[gone])
+    report = await _settle(world)
+    assert ListedItem("lost_row", UNIT_A, gone) not in report.listed
+    assert ("claim:let-go" in await _readable_claims(world.target)) is stands
+
+
+@pytest.mark.parametrize(("message", "stands"), [(SEEN, True), (HIDDEN, False)])
+async def test_media_the_copy_let_go_is_judged_by_its_message(world, message, stands) -> None:
+    digest = "f" * 64
+    photo = item_graph_id("media_item", (message, digest), UNIT_A)
+    async with world.source.begin() as conn:
+        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == message).values(
+            media_json=json.dumps([{"sha256": digest, "media_type": "image/png", "size": 8}]),
+        ))
+        await _reg(conn, photo, UNIT_A, "item", "media_item", YOUNG)
+        await conn.execute(sa.insert(MEDIA_ITEM).values(
+            message_id=message, sha256=digest, media_type="image/png", graph_id=photo,
+            **_plane(UNIT_A, "item", "observed", "live", "SqlRecordStore", YOUNG,
+                     exposure="external"),
+        ))
+        await conn.execute(sa.delete(MEDIA_ITEM).where(MEDIA_ITEM.c.graph_id == photo))
+    async with world.target.begin() as conn:
+        await _reg(conn, photo, UNIT_A, "item", "media_item", YOUNG)
+        await _claim(conn, "claim:photo", cites=[photo])
+    report = await _settle(world)
+    assert ListedItem("lost_row", UNIT_A, photo) not in report.listed
+    assert ("claim:photo" in await _readable_claims(world.target)) is stands

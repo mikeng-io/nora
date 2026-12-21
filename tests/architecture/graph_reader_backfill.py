@@ -141,18 +141,23 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Probes target edge rows only for non-rebuilt source key batches to verify about-edge "
         "agreement; returns edge key and endpoint columns only.",
     ),
+    Site(_IMPORT, "_refuse_deleted_audit", "e6e7eb48797c14621c9c"): (
+        "8aeaae42571e05cfb19a",
+        "Reads whether production's row history holds the deletion of each audit row the "
+        "import would copy; returns row keys only.",
+    ),
     Site(_IMPORT, "_select_named_audit_rows", "1d29838721bff967366d"): (
-        "21c1899c877a55c4f4ff",
+        "430da9f3ff349f06c50a",
         "Probes target audit tables by matched primary keys to detect conflicts; returns id, "
         "unit and graph_id only.",
     ),
     Site(_IMPORT, "_select_named_audit_rows", "3b96b942006523c5ce96"): (
-        "21c1899c877a55c4f4ff",
+        "430da9f3ff349f06c50a",
         "Reads only source audit rows named by unresolved staged graph references during "
         "offline cutover import; never reaches a model.",
     ),
     Site(_IMPORT, "_select_named_audit_rows", "baecb8ad5443717ce86c"): (
-        "21c1899c877a55c4f4ff",
+        "430da9f3ff349f06c50a",
         "Anti-joins staged target temp refs against target registry to find candidate named "
         "audit keys; returns (unit, ref_id) pairs only.",
     ),
@@ -263,10 +268,23 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Reads, by primary key, the unit, graph id and hidden flag production holds for a "
         "batch of the finished copy's items, to tell hidden from gone; returns no content.",
     ),
-    Site(_EVIDENCE, "_members", "3a72f155fb8072c3cc63"): (
-        "3e4fdcedb2f99c0efe5b",
-        "Reads the member ids of cited exchanges from the finished copy, to trace a "
-        "withdrawal to the claims it supported; returns ids only.",
+    Site(_EVIDENCE, "_images", "2b25fa512a08571f42a3"): (
+        "379a5b9b770548af011e",
+        "Reads, for cited derived rows, the fields that say what each was made from (digest, "
+        "member ids or native key), from the finished copy's row or its last history; returns "
+        "ids only.",
+    ),
+    Site(_EVIDENCE, "_images", "fe2f85a47577f649a449"): (
+        "379a5b9b770548af011e",
+        "Reads, for cited derived rows, the fields that say what each was made from (digest, "
+        "member ids or native key), from the finished copy's row or its last history; returns "
+        "ids only.",
+    ),
+    Site(_EVIDENCE, "_key_moved", "f412c306049a5e832a67"): (
+        "ebf930102467e18c42b9",
+        "Reads which graph id production's row holds under each cited aggregate's native key, "
+        "so a mark on a key given to another row is not taken for the cited one; returns ids "
+        "only.",
     ),
     Site(_EVIDENCE, "_readable", "e7f5882fff7f124968c2"): (
         "876fa834343993e60451",
@@ -288,38 +306,13 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Reads which posts were taken down or hidden, from the history of their state rows;"
         " returns network and item ids only.",
     ),
-    Site(_EVIDENCE, "_revoked_aggregates", "8fe96ea5bf3a5c8e3ba6"): (
-        "310cccedb2d3544c3614",
-        "Reads the native keys of missing aggregates and whether either side marks them as "
-        "built from withdrawn input; returns ids only.",
-    ),
-    Site(_EVIDENCE, "_revoked_aggregates", "a27b56a848bf1969b1ce"): (
-        "310cccedb2d3544c3614",
-        "Reads the native keys of missing aggregates and whether either side marks them as "
-        "built from withdrawn input; returns ids only.",
-    ),
-    Site(_EVIDENCE, "_revoked_aggregates", "a79520850e81226a9365"): (
-        "310cccedb2d3544c3614",
-        "Reads the native keys of missing aggregates and whether either side marks them as "
-        "built from withdrawn input; returns ids only.",
-    ),
-    Site(_EVIDENCE, "_revoked_media", "0f84151fe457ee430bb0"): (
-        "bb1b9238447e21790f9a",
-        "Reads the digests of missing media and whether those bytes were withdrawn; returns"
-        " ids only.",
-    ),
-    Site(_EVIDENCE, "_revoked_media", "c953057c2b26888d27c6"): (
-        "bb1b9238447e21790f9a",
-        "Reads the digests of missing media and whether those bytes were withdrawn; returns"
-        " ids only.",
-    ),
     Site(_WITHDRAWALS, "_evidence_tables", "72a86d46f6b730ed73ed"): (
         "180e69e9d9c68f0d636f",
         "Names the table of each cited id from the registry; returns ids and table names "
         "only.",
     ),
     Site(_WITHDRAWALS, "_settle_unit", "d0badfc763106cf31cda"): (
-        "ab22fa235b4cf750332d",
+        "4ffc220d7371d6bef9c8",
         "Lists the ids of the unit's revoked claims, so that each counts as hidden already;"
         " returns ids only.",
     ),
@@ -329,17 +322,17 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "whether anything readable is left about a topic; returns ids only.",
     ),
     Site(_WITHDRAWALS, "settle_withdrawals", "2181e1e575950ff15156"): (
-        "d66f7c3f21dcff13850a",
+        "7831f6314848d1f93f06",
         "Lists the units that hold intentions, to settle them one by one; returns unit "
         "names only.",
     ),
     Site(_WITHDRAWALS, "settle_withdrawals", "d4dfa5ef58bae2a7e0b9"): (
-        "d66f7c3f21dcff13850a",
+        "7831f6314848d1f93f06",
         "Lists the units that hold claims, to settle them one by one; returns unit names "
         "only.",
     ),
     Site(_WITHDRAWALS, "settle_withdrawals", "a520433b237067cf7ba1"): (
-        "d66f7c3f21dcff13850a",
+        "7831f6314848d1f93f06",
         "Lists the units that hold topics, to settle them one by one; returns unit names "
         "only.",
     ),

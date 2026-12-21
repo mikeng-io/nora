@@ -314,6 +314,7 @@ GraphImportRefusalCode = Literal[
     "ambiguous_social_pair",
     "derived_conflict",
     "target_conflict",
+    "audit_deleted",
     "unresolved_reference",
     "invalid_ruling",
     "unknown_claim",

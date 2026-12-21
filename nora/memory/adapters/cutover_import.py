@@ -14,6 +14,7 @@ from typing import Any
 from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_stimuli import EmissionPolicy
@@ -29,8 +30,9 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS_CLAIM,
     REGISTRY,
 )
+from nora.infra.sql.history import HISTORY_TABLES
 from nora.infra.sql.migrations_runner import head_revision
-from nora.infra.sql.schema import METADATA
+from nora.infra.sql.schema import METADATA, ROW_HISTORY
 from nora.memory.adapters.cutover_import_io import (
     PK_BATCH_SIZE,
     advance_sequences,
@@ -56,6 +58,7 @@ from nora.memory.domain.cutover_plan import (
     check_derived_entity_match,
     classify_unworked_stimuli,
     pair_social_candidates,
+    row_key_json,
     social_pairing_key,
 )
 from nora.memory.domain.cutover_rules import (
@@ -455,6 +458,9 @@ async def _select_named_audit_rows(
                 )).all()
                 for row_id, unit, gid in found:
                     tgt_existing[_canon(row_id)] = (unit, gid)
+            await _refuse_deleted_audit(target_conn, table, [
+                row for row in matched if _canon(row["id"]) not in tgt_existing
+            ])
             owned: list[tuple[str, str, str, str]] = []
             refs: list[tuple[str, str, str]] = []
             hist_keys: list[tuple[str, str, str, str]] = []
@@ -491,6 +497,29 @@ async def _select_named_audit_rows(
             table_name, "audit_if_named", copied=copied, skipped=total - copied,
         )
     return selected_pks, translated_total
+
+
+async def _refuse_deleted_audit(
+    target_conn: AsyncConnection, table: sa.Table, rows: list[dict[str, Any]],
+) -> None:
+    """Refuse to copy back an audit row whose deletion production's history holds."""
+    keys = HISTORY_TABLES.get(table.name)
+    if keys is None or not rows:
+        return
+    h = ROW_HISTORY.c
+    deleted: list[str] = []
+    for chunk in chunks([row_key_json(row, keys) for row in rows], 2_000):
+        deleted.extend(await target_conn.scalars(sa.select(sa.cast(h.row_key, sa.Text)).where(
+            h.table_name == table.name, h.op == "delete",
+            h.row_key.in_([sa.cast(sa.literal(key), pg.JSONB) for key in chunk]),
+        ).distinct()))
+    if deleted:
+        raise GraphImportError(
+            "audit_deleted",
+            f"production's history holds the deletion of {len(deleted)} {table.name} row(s) "
+            "the import would copy",
+            details=tuple(sorted(f"{table.name}:{key}" for key in deleted)),
+        )
 
 
 async def _count_production_and_skipped(
