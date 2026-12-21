@@ -32,13 +32,13 @@ def plugin_skill_dirs(cfg: Config, core_dir: Path) -> list[Path]:
 
 def plugin_geocoder(
     cfg: Config, environ: Mapping[str, str], cache_store: Any, area_screen: Callable[..., Any],
-) -> tuple[bool, Any]:
-    """`(found, geocoder)` for `[presence] geocode_provider` when an enabled plugin supplies it."""
+) -> Any:
+    """The geocoder an enabled plugin supplies for `[presence] geocode_provider`, or None."""
     for active in cfg.active_plugins:
         build = active.plugin.geocoders.get(cfg.presence.geocode_provider)
         if build is not None:
-            return True, build(active.context(cfg, environ), cache_store, area_screen)
-    return False, None
+            return build(active.context(cfg, environ), cache_store, area_screen)
+    return None
 
 
 def plugin_eval_dirs(enabled: Sequence[str] | None) -> tuple[Path, ...]:
