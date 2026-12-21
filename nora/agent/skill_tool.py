@@ -21,8 +21,9 @@ SKILLS_TOOL = "skills"
 
 def build_skills_tool(catalogue: SkillCatalogue) -> Any:
     async def skills(skill_name: str) -> dict:
-        """Load the full instructions of one skill in your available_skills list. Call this when a
-        task matches a skill's when_to_load line.
+        """Load the full instructions of one skill in your available_skills list. Call this once,
+        when a task takes several steps and matches a skill's when_to_load line. Your other
+        instructions come first.
 
         Only a listed name loads. Returns status `ok` with the instructions and their source,
         `nothing_found` when the name is not listed here, or `unavailable` when the skill

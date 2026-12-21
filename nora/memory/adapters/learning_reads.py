@@ -21,6 +21,7 @@ from nora.memory.domain.learning import (
     share,
     track_record,
 )
+from nora.memory.domain.skill_admission import LEARNED_PARTS
 
 T = TypeVar("T")
 _I, _V = INTENTION.c, INTENTION_VERDICT.c
@@ -120,5 +121,5 @@ def _rests_on_lesson(unit: str, intention_id: sa.ColumnElement[str]) -> sa.Colum
         CLAIM, sa.and_(c.unit == e.unit, c.id == e.dst_id),
     ).where(
         e.unit == unit, e.src_id == intention_id, e.type == "rests_on", e.state == "live",
-        c.part == "lesson", visible_to_reads(EDGE), visible_to_reads(CLAIM),
+        c.part.in_(LEARNED_PARTS), visible_to_reads(EDGE), visible_to_reads(CLAIM),
     ))

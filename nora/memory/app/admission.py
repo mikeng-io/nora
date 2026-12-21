@@ -42,6 +42,7 @@ from nora.memory.domain.admission_proposals import (
     CloseIntention,
     CreateClaim,
     CreateIntention,
+    IdentityAuthor,
     MergeEntities,
     PassContext,
     Proposal,
@@ -214,6 +215,18 @@ class AdmissionService:
                             if isinstance(proposal, Retire) and isinstance(outcome, Stored))
         return AdmissionResult(ordered, revisions, retirements)
 
+    async def _members(
+        self, rows: Mapping[str, RowFacts], unit: str,
+    ) -> dict[str, RowFacts]:
+        """Mark a cited message's author when an active member of the unit wrote it."""
+        marked = dict(rows)
+        for key, row in rows.items():
+            author = row.author
+            if (row.aimed_at_nora and isinstance(author, IdentityAuthor)
+                    and await self._identity.is_active_member(author.id, unit)):
+                marked[key] = replace(row, author_member=True)
+        return marked
+
     async def _context(self, context: PassContext) -> PassContext | Refusal:
         if self._identity.resolve_admission_unit(context.unit) is None:
             return Refusal("wrong_unit", "unit")
@@ -271,7 +284,9 @@ class AdmissionService:
                 for ref in principals if identities.get(ref) is None
             }
             readable = ids.union(entities.values()) & shown
-            rows = await self._store.read(context.unit, frozenset(readable))
+            rows = await self._members(
+                await self._store.read(context.unit, frozenset(readable)), context.unit,
+            )
             for ref, key in entities.items():
                 row = rows.get(key)
                 if (key in readable and row is not None and row.unit == context.unit

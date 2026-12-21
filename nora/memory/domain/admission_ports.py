@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 
 from nora.domain.doctrine_check import CheckSubject, CheckVerdict, LawRule, Tension
@@ -64,7 +65,9 @@ class AdmissionStore(Protocol):
 
     async def skill_inventory(self, unit: str) -> SkillInventory: ...
 
-    async def skill_deeds(self, unit: str, ids: tuple[str, ...]) -> Mapping[str, DeedRecord]: ...
+    async def skill_deeds(
+        self, unit: str, ids: tuple[str, ...], at: datetime | None,
+    ) -> Mapping[str, DeedRecord]: ...
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]: ...
 

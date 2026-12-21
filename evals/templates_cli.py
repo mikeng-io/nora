@@ -42,7 +42,12 @@ from nora.subject.obtain import (
     subject_identity_backend,
     subject_memory_index,
 )
-from nora.subject.sandbox import EvalLockHeldError, close_private_blank_templates, eval_host_lock
+from nora.subject.sandbox import (
+    EvalLockHeldError,
+    close_private_blank_templates,
+    eval_live_slot,
+    source_db_lock,
+)
 from nora.subject.sandbox_registration import (
     RegisteredTemplates,
     drop_kept,
@@ -118,7 +123,7 @@ async def _run_template_build(
     template: str | None = None,
 ) -> _Result:
     secrets = read_eval_credentials(args.config) if args.config else ()
-    with eval_host_lock() as lock_fd:
+    with eval_live_slot() as lock_fd, source_db_lock(args.source_url):
         _prefill_capture()
         evidence = RunEvidence(
             run_id=run_id, lock_fd=lock_fd, private_root=args.evidence_root,
@@ -253,7 +258,8 @@ def templates_main(argv: Sequence[str]) -> int:
         elif args.action == "list":
             names = asyncio.run(kept_templates(args.source_url))
         else:
-            with eval_host_lock():
+            # Dropping kept templates waits for no run: it refuses while any run reads the source.
+            with eval_live_slot(), source_db_lock(args.source_url, exclusive=True):
                 names = asyncio.run(drop_kept(args.source_url))
     except (ValueError, EvidenceError, EvalLockHeldError, OSError) as exc:
         print(f"refusing: {exc}", file=sys.stderr)

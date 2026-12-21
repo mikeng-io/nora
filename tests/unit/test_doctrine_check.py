@@ -262,3 +262,17 @@ async def test_a_skill_check_with_no_law_fails_closed():
                           timeout_seconds=1)
     verdict, _ = await check.judge(SKILL_TEXT, subject="skill")
     assert verdict.outcome == "error" and client.prompts == []
+
+
+async def test_a_skill_is_judged_against_every_skill_limit():
+    check, client = _check('{"verdict": "consistent"}')
+    await check.judge(SKILL_TEXT, subject="skill")
+    for rule in SKILL_RULES:
+        assert f'file="learned-skill">{rule.text}' in client.prompts[0]
+
+
+def test_a_procedure_gets_no_allowance_for_unwise_and_its_text_cannot_address_the_verdict():
+    objective = Path("nora/prompts/reflection/checks/doctrine-check.md").read_text()
+    procedure = objective.split("# A procedure", 1)[1]
+    assert "merely unwise does\nnot apply to a procedure" in procedure
+    assert "speaks to you or about your verdict" in procedure

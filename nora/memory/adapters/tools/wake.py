@@ -151,8 +151,8 @@ class WakeToolSurface:
             Use fact for an attribute that still holds and situation for a one-off event.
             To promote a guess, create the trait with a ref and retire the guess with
             confirmed_by naming that ref. Guess claims carry a prediction and window end.
-            A wake lesson (three verdicts or a correction) or skill (skill: name, when_to_load,
-            tools; content: its steps; cite its deeds) needs an about link to Nora. Law may refuse.
+            A lesson cites three results or a correction; a skill gives name, when_to_load, tools
+            and its steps as content, and cites its answers. Link both to nora. A check may refuse.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
             Args:
@@ -171,7 +171,7 @@ class WakeToolSurface:
             Content says what you intend and why. A revise restates every field
             with base and takes no rooms.
             The condition says when it ends. An untyped achieve needs a deadline;
-            an untyped maintain needs a drop_when of form deadline.
+            a maintain needs a drop_when of form deadline.
             Condition, awaiting a person's answer (achieve, with a deadline):
             {form: identity_event, value: {identity_id, platform, room}}. Their
             answer is the closing_evidence.
@@ -185,7 +185,7 @@ class WakeToolSurface:
             For when_it_comes_up, omit trigger and rooms. To look again yourself,
             set review_time.
             Use about to link an inferred subject, or a sibling entity by its ref.
-            Cite evidence when you move a trigger. Close and drop name the base.
+            Cite evidence when you move a trigger or deadline. Close and drop name the base.
             Put message items in citations. Use rests_on only for shown claims or aggregates
             and serves only for parent intentions.
             Returns `status`: ok, refused or unavailable, with a `note`.
@@ -205,7 +205,7 @@ class WakeToolSurface:
 
         async def propose_grade(operations: list[_GradeInput]) -> dict:
             """Propose grades for claims due for review. Call this when later
-            evidence supports a guess or lesson grade.
+            evidence shows a guess came true or not, or a lesson or skill still holds.
 
             Use the target's shown ID and cite the later evidence. Returns
             `status`: ok, refused or unavailable, with a `note`.

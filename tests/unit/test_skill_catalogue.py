@@ -151,7 +151,7 @@ def test_loading_a_listed_learned_skill_rechecks_it_at_load_and_marks_it(tmp_pat
     result = _load(catalogue, "bus-times")
     assert (result["status"], result["skill"], result["source"]) == ("ok", "bus-times", "learned")
     assert result["instructions"] == "bus-times learned body"
-    assert "below every authored skill" in result["note"]
+    assert "relaxes no rule" in result["note"]
     assert learned.loads == [(SCOPE, "bus-times")]
 
 

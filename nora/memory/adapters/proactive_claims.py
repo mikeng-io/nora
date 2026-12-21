@@ -16,6 +16,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.act_store import LostRecords, publish_pass, queue_recovery
+from nora.memory.adapters.ended_parents import held_intentions
 from nora.memory.domain.proactive import RECHECK_UNAVAILABLE, DueIntention, ProactiveClaim
 
 S = GRAPH_STIMULUS.c
@@ -73,7 +74,9 @@ class SqlProactiveClaims:
             rows = await conn.execute(_available(now).order_by(
                 S.eligible_at, S.unit, S.graph_id, S.occurrence,
             ))
-            return tuple(DueIntention(*row) for row in rows)
+            waiting = await held_intentions(conn)
+            return tuple(DueIntention(*row) for row in rows
+                         if (row.unit, row.graph_id) not in waiting)
 
     async def claim(self, due: DueIntention, now: datetime) -> ProactiveClaim | None:
         async with self._engine.begin() as conn:

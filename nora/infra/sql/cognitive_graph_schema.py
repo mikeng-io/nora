@@ -263,7 +263,9 @@ INTENTION = sa.Table(
     sa.Column("trigger", pg.JSONB(none_as_null=True)),
     sa.Column("ending", sa.Text),
     sa.Column("ended_at", sa.DateTime(timezone=True)),
+    sa.Column("date_moves", sa.Integer, nullable=False, server_default="0"),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_intention"),
+    sa.CheckConstraint("date_moves >= 0", name="ck_intention_date_moves"),
     sa.CheckConstraint("form IN ('achieve', 'maintain')", name="ck_intention_form"),
     sa.CheckConstraint(
         "done_when_form IS NULL OR done_when_form IN "
@@ -672,6 +674,8 @@ sa.Index(
     "idx_q_due_guess_window", CLAIM.c.unit, CLAIM.c.window_end, CLAIM.c.id,
     postgresql_where=sa.text("part = 'guess' AND state IN ('live', 'awaiting_weighing')"),
 )
+sa.Index("idx_q_live_skill", CLAIM.c.unit, CLAIM.c.asserted_at.desc(), CLAIM.c.id,
+         postgresql_where=sa.text("part = 'skill' AND state = 'live'"))
 sa.Index("idx_q_intention_review", INTENTION.c.unit, INTENTION.c.state,
          INTENTION.c.review_time, INTENTION.c.id)
 sa.Index("idx_q_entity_pointer", ENTITY.c.unit, ENTITY.c.pointer_kind, ENTITY.c.pointer_ref)

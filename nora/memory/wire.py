@@ -24,6 +24,7 @@ from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.condition_matcher import SqlConditionMatcher
 from nora.memory.adapters.cutover_import import import_graph as import_graph
 from nora.memory.adapters.delivery_arbitration import SqlDeliveryHistory
+from nora.memory.adapters.ended_parents import held_intentions as held_intentions
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.graph_search import (
     projected_graph_search_rows as projected_graph_search_rows,
@@ -110,7 +111,7 @@ def subject_claims(
 def learned_skills(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
 ) -> SqlLearnedSkills:
-    return SqlLearnedSkills(engine, graph_query_engine(engine, access, lineage))
+    return SqlLearnedSkills(graph_query_engine(engine, access, lineage))
 
 
 def graph_query_engine(

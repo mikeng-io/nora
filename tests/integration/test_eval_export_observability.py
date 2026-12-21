@@ -12,7 +12,7 @@ from strands_evals import Case, Experiment
 import evals.__main__ as cli
 import evals.backbone as backbone
 from nora.subject.eval_evidence import EvidenceError
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 from tests.integration.eval_observability_env import (
     capture,
     model_round_trip,
@@ -62,7 +62,7 @@ async def test_authorized_signoz_sdk_export(
     export = evaluation_export({"enabled": True, "exporter": "otlp_http",
                                 "endpoint": "http://127.0.0.1:14318/v1/traces"})
     requests_seen = []
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         if export_fails:
             with (pytest.raises((EvidenceError, EvaluationExportError)),
@@ -155,7 +155,7 @@ async def test_dropped_eval_content_invalidates_visibility(evidence_root, monkey
     backbone._prefill_capture()
     export = evaluation_export({"enabled": True, "exporter": "otlp_http",
                                 "endpoint": "http://127.0.0.1:14318/v1/traces"})
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with (
             pytest.raises(EvidenceError),
@@ -176,7 +176,7 @@ def test_truncating_sdk_limits_refuse_before_work(evidence_root, monkeypatch):
     export = evaluation_export({"enabled": True, "exporter": "otlp_http",
                                 "endpoint": "http://127.0.0.1:14318/v1/traces"})
     reached = []
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with pytest.raises(EvidenceError, match="truncation"), evidence.capture(
                 provider, export=export):
@@ -228,7 +228,7 @@ def test_full_corpus_and_long_sdk_stream_export_without_drops(
     before_format = [getattr(tracer, k) for k in fields]
     export = evaluation_export({"enabled": True, "exporter": "otlp_http",
                                 "endpoint": "http://127.0.0.1:14318/v1/traces"})
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(provider, export=export):
             cli._run_one("generated", source_url="", judge=None, sample=1)
@@ -286,7 +286,7 @@ def test_failed_run_terminal_is_exported_while_root_records(
     before_processors = provider._active_span_processor._span_processors
     export = evaluation_export({"enabled": True, "exporter": "otlp_http",
                                 "endpoint": "http://127.0.0.1:14318/v1/traces"})
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with (
             pytest.raises((EvidenceError, ValueError)),

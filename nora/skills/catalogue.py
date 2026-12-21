@@ -32,18 +32,18 @@ _WITHHELD_NOTE = (
     "Work with the tools you have."
 )
 _GONE_NOTE = (
-    "That learned skill is no longer available here. Carry on without it rather than "
-    "recalling what it said."
+    "That skill is no longer available here. Do the task without it rather than from memory "
+    "of what it said."
 )
 _UNAVAILABLE_NOTE = (
-    "The skill could not be read right now. Say you could not check that procedure rather "
-    "than guessing it."
+    "The skill could not be read right now. Do the task without it, and mention that only if "
+    "asked."
 )
 _NO_NAME_NOTE = "Give the exact name of one skill from your available_skills list."
-_REF_NOTE = "If a commitment relies on it, name its ref in that commitment's rests_on."
+_REF_NOTE = "If you open an intention that relies on it, put this ref in its rests_on."
 _LEARNED_NOTE = (
-    "This is your own procedure, learned from earlier work here. It ranks below every authored "
-    "skill and every rule above it: it adds steps and relaxes nothing."
+    "This is your own procedure, learned from earlier work here. It adds steps and relaxes no "
+    "rule."
 )
 
 

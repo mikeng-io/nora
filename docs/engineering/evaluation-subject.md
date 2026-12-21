@@ -123,9 +123,10 @@ module docstring. It prints counts by marker and exits nonzero for any metadata
 leak, unavailable measurement, or zero captured requests; a date someone wrote
 is counted as content and never fails it.
 
-Under the eval host lock, startup removes disconnected E6 databases owned by
-earlier runs and records their names in `registration-sweep.json` before the
-restore diagnostic. The sweep leaves kept templates alone. Managed identity returns a named trial error before
+When no other run holds a live slot, startup removes disconnected E6
+databases owned by earlier runs and records their names in
+`registration-sweep.json` before the restore diagnostic. The sweep leaves kept
+templates alone, and with another run live it removes only its own. Managed identity returns a named trial error before
 restoration.
 
 When the source is behind the migration head, restoration uses one prepared
@@ -144,6 +145,41 @@ transient failure cancels the build and cleans up its newly created databases.
 Before building it waits for a 60-second host IO-wait sample at or below
 30%. `--production-container` selects the container, and
 `--no-production-watch` disables log and IO monitoring.
+
+## Concurrent runs and the source clone
+
+Runs on one host share what they only read and take turns at what they
+change, through advisory locks in `nora/subject/sandbox_lock.py`:
+
+- **Live slots.** Each run, template build, calibration or rejudge holds one
+  of `NORA_EVAL_MAX_CONCURRENT` slots (1 to 8, default 2) and refuses when all
+  are held. A restore diagnostic shares its parent's slot. Run evidence records
+  the slot index, the slot count and how many sibling slots were held, so a
+  latency or rate-limit difference can be attributed.
+- **Source.** A run holds a shared lock on the source clone it reads for its
+  whole life; a clone is replaced or dropped only under the exclusive lock,
+  which refuses while any run reads it. Locks are keyed by host, port and
+  database, so a different database never waits on an eval source.
+- **Templates.** Creating the blank template and each file-copy clone of a
+  template run one at a time per template, with a bounded wait. Every clone
+  gets its own name, so one run never terminates or drops another's trial
+  databases. Sweeps of databases left by earlier runs wait until the run has
+  the host to itself.
+
+`scripts/refresh_eval_clone.sh` makes a new immutable clone per refresh,
+named `<source>_<UTC date>_<time>_eval`, and then points
+`latest-source-db` under `NORA_EVAL_STATE_DIR` (default
+`~/.local/state/nora/evals`) at it. A run without `--source-url` or
+`NORA_EVAL_SOURCE_URL` reads that clone, else `nora_eval`; the name must end in
+`_eval` either way. The refresh keeps the newest `NORA_EVAL_KEEP_CLONES`
+(default 2) and drops an older one only when its exclusive lock is free and
+Postgres shows no connection to it. The legacy `python -m evals` writes its
+generated subject config into the run's private evidence directory.
+
+`subject-config` takes the embedder URL from `--embedder-url`, else
+`NORA_EVAL_EMBEDDER_URL` from the environment, else from the deployment's
+`.env`, else the deployment's config, and refuses anything but a plain
+http(s) URL. Plan and run read it back from the generated config.
 
 ## Time
 

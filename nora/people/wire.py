@@ -20,7 +20,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.agent.whereis import circles_from_persons
 from nora.domain.live import LiveMapping, LiveSequence
 from nora.domain.ports import SteamPresenceProvider
-from nora.domain.presence_circles import CircleObservations
+from nora.domain.presence_circles import CircleObservations, CircleRecord
 from nora.people.adapters.tools import build as _build
 
 """Compose this area's tool adapters from shared dependencies."""
@@ -133,6 +133,7 @@ def managed_services(
     engine: AsyncEngine, credentials: Mapping[str, str],
     freshness: ObservationFreshness | None = None,
     circle_observations: CircleObservations | None = None,
+    record_circles: CircleRecord | None = None,
 ) -> ManagedServices:
     """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials
     including explicit environment overrides. Policy retains topology across backends because
@@ -175,6 +176,7 @@ def managed_services(
         registry=KratosIdentityRegistry(kratos_client),
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,
+        record_circles=record_circles,
     )
 
 

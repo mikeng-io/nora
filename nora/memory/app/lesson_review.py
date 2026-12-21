@@ -82,6 +82,7 @@ class SkillReview:
         evidence = tuple(rows[ref] for ref in dict.fromkeys(data.citations))
         deeds = await store.skill_deeds(
             context.unit, tuple(row.id for row in evidence if row.table == "graph_deed"),
+            context.clock,
         )
         if found := skill_evidence_refusal(skill, evidence, deeds, min_deeds=rules.min_deeds):
             return Refusal(*found)

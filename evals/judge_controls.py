@@ -27,7 +27,7 @@ from nora.subject.eval_evidence import (
     revision,
     validate_events,
 )
-from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
+from nora.subject.sandbox import EvalLockHeldError, eval_live_slot
 from scripts import memory_graph_spike as spike
 from scripts.memory_graph_facts import smoke_fact_support
 
@@ -160,7 +160,7 @@ async def execute(job: dict, controls: list, oracle: dict, contracts: dict,
 
     from evals.backbone import _prefill_capture
 
-    with eval_host_lock() as lock_fd:
+    with eval_live_slot() as lock_fd:
         export = evaluation_export_for(config)
         _prefill_capture()
         output = spike.private_directory(output)
@@ -257,7 +257,7 @@ def main() -> int:
         print(json.dumps({"status": report["status"], "subjects": 0}))
         return {"PASS": 0, "FAIL": 1, "ERROR": 2}[report["status"]]
     except EvalLockHeldError:
-        print("calibration refused: another evaluation holds the host lock")
+        print("calibration refused: every eval slot on this host is held")
         return 2
     except (OSError, ValueError, KeyError, TypeError, EvidenceError):
         print("calibration refused: invalid or changed job; no success claimed")

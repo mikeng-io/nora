@@ -19,6 +19,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.memory.adapters.skill_reads import deed_revoked, loaded_answers
 from nora.memory.domain.deeds import parse_tool_call
 from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, skill_content
 
@@ -60,6 +61,20 @@ async def rebuild_lessons_for_verdict(
         await rebuild_lesson_tally(conn, graph, unit=unit, claim_id=claim_id, at=at)
 
 
+async def rebuild_skill_tallies(
+    conn: AsyncConnection, graph: SqlCognitiveGraph, *, unit: str | None, at: datetime,
+) -> None:
+    """Re-tally every live learned skill: an answer given after loading one becomes support only
+    once a day has passed with no reply, which no row records, so the clock's tick looks again."""
+    skill = CLAIM.c
+    rows = (await conn.execute(sa.select(skill.unit, skill.id).where(
+        skill.part == SKILL_PART, skill.state == "live", visible_to_reads(CLAIM),
+        *((skill.unit == unit,) if unit is not None else ()),
+    ).order_by(skill.unit, skill.id))).all()
+    for skill_unit, claim_id in rows:
+        await rebuild_lesson_tally(conn, graph, unit=skill_unit, claim_id=claim_id, at=at)
+
+
 async def rebuild_lesson_tally(
     conn: AsyncConnection, graph: SqlCognitiveGraph,
     *, unit: str, claim_id: str, at: datetime,
@@ -83,9 +98,12 @@ async def rebuild_lesson_tally(
     edges = (await conn.execute(sa.select(EDGE).where(
         EDGE.c.unit == unit, EDGE.c.id.in_(edge_ids), visible_to_reads(EDGE),
     ).order_by(EDGE.c.id))).mappings().all() if edge_ids else ()
-    down = (await _source_down(conn, unit, lesson, resting)
-            if lesson["part"] == SKILL_PART else set())
-    await _write(conn, graph, lesson, verdicts, edges, at, down)
+    down: set[str] = set()
+    loads = (0, 0)
+    if lesson["part"] == SKILL_PART:
+        down = await _source_down(conn, unit, lesson, resting)
+        loads = await loaded_answers(conn, unit, lesson, resting, _clock(conn) or at)
+    await _write(conn, graph, lesson, verdicts, edges, at, down, loads)
 
 
 async def _source_down(
@@ -99,8 +117,9 @@ async def _source_down(
     rows = await conn.execute(sa.select(d.intention_id, o.content).select_from(GRAPH_DEED.join(
         NORA_PASS_OUTPUT, sa.and_(o.unit == d.unit, o.graph_id == sa.any_(d["items"])),
     )).where(
-        d.unit == unit, d.state == "live", o.output_kind == "tool_call",
+        d.unit == unit, d.state == "live", o.output_kind == "tool_call", o.state == "live",
         d.intention_id.in_(sa.select(resting.c.intention_id)), visible_to_reads(GRAPH_DEED),
+        visible_to_reads(NORA_PASS_OUTPUT), ~deed_revoked(),
     ))
     down: set[str] = set()
     for intention, raw in rows:
@@ -110,24 +129,30 @@ async def _source_down(
     return down
 
 
+def _clock(conn: AsyncConnection) -> datetime | None:
+    sync = conn.sync_connection
+    clock = sync.get_execution_options().get("semantic_clock") if sync is not None else None
+    return clock() if clock is not None else None
+
+
 async def _write(
     conn: AsyncConnection, graph: SqlCognitiveGraph, lesson: RowData,
     verdicts: Sequence[sa.RowMapping], edges: Sequence[sa.RowMapping], at: datetime,
-    down: set[str],
+    down: set[str], loads: tuple[int, int],
 ) -> None:
     unit, claim_id = lesson["unit"], lesson["id"]
     support = sum(row["ending"] == "achieved" and row["intention_id"] not in down
-                  for row in verdicts)
-    contradiction = len(verdicts) - support + len(down - {row["intention_id"] for row in verdicts})
+                  for row in verdicts) + loads[0]
+    contradiction = (len(verdicts) - support + loads[0] + loads[1]
+                     + len(down - {row["intention_id"] for row in verdicts}))
     row = LESSON_TALLY.c
     prior = (await conn.execute(sa.select(row.support, row.contradiction, row.asserted_at).where(
         row.unit == unit, row.claim_id == claim_id, visible_to_reads(LESSON_TALLY),
     ))).one_or_none()
     if prior is not None and (prior.support, prior.contradiction) == (support, contradiction):
         return
-    clock = conn.sync_connection.get_execution_options().get("semantic_clock")
-    asserted_at = (clock() if clock is not None
-                   else (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one())
+    asserted_at = _clock(conn) or (
+        await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
     if prior is not None:
         asserted_at = max(asserted_at, prior.asserted_at + timedelta(microseconds=1))
     evidence_at = verdicts[-1]["ended_at"] if verdicts else lesson["asserted_at"]

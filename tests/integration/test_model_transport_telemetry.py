@@ -18,7 +18,7 @@ from strands.types.exceptions import ContextWindowOverflowException, EventLoopEx
 
 from nora.agent import factory
 from nora.app.raw_clients import _StructuredCompletionClient
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 from tests.integration import eval_observability_env as env
 from tests.integration.eval_observability_env import evidence_root as evidence_root
 
@@ -315,7 +315,7 @@ async def test_gzip_capture_flushes_once_when_sdk_closes_at_done(evidence_root, 
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
         env.backbone._prefill_capture()
-        with eval_host_lock() as fd:
+        with eval_live_slot() as fd:
             evidence = env.capture(fd)
             with evidence.capture(trace.get_tracer_provider()):
                 stream = await _client(transport).chat.completions.create(

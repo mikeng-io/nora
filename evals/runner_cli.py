@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Awaitable, Callable, Sequence
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, ExitStack
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from itertools import groupby
@@ -62,7 +62,12 @@ from nora.subject.case_identity import case_room_member
 from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.eval_evidence import CredentialRedactor, EvidenceError, RunEvidence
 from nora.subject.obtain import SubjectSpec, read_eval_credentials, read_eval_model_config
-from nora.subject.sandbox import EvalLockHeldError, close_private_blank_templates, eval_host_lock
+from nora.subject.sandbox import (
+    EvalLockHeldError,
+    close_private_blank_templates,
+    eval_live_slot,
+    source_db_lock,
+)
 from nora.subject.sandbox_registration import RegisteredTemplates
 from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV
 
@@ -249,10 +254,12 @@ class OfflineRun:
         return subject, trials
 
     async def run(self, args: argparse.Namespace) -> int:
-        with eval_host_lock() as lock_fd:
-            return await self._locked_run(args, lock_fd)
+        with eval_live_slot() as lock_fd, ExitStack() as reading:
+            return await self._locked_run(args, lock_fd, reading)
 
-    async def _locked_run(self, args: argparse.Namespace, lock_fd: int) -> int:
+    async def _locked_run(
+        self, args: argparse.Namespace, lock_fd: int, reading: ExitStack,
+    ) -> int:
         if getattr(args, "resave_checkpoints", False):
             raise ValueError("checkpoints are frozen")
         concurrency = getattr(args, "concurrency", 3)
@@ -272,6 +279,8 @@ class OfflineRun:
             s.window is not None for _, case, _ in prepared.trials for s in case.stimuli
         ):
             raise ValueError("window stimuli require --saved-database")
+        # Concurrent runs share the source they read; replacing it waits for every reader.
+        reading.enter_context(source_db_lock(args.source_url))
         plan = prepared.plan
         directory = ReceiptDirectory(args.evidence_root)
         stack = AsyncExitStack()
