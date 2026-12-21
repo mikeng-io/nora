@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from datetime import timedelta
 from typing import Any
 
 from aiohttp import web
@@ -26,6 +27,7 @@ from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.people import (
+    FRESH_PROOF_WINDOW,
     OPERATOR_TOKEN_ENV,
     AuthorityService,
     CodeSignIn,
@@ -114,11 +116,11 @@ def build_public_door(
     issuer: Issuer | None = None,
     issuer_url: str | None = None,
     resource_url: str | None = None,
+    fresh_proof_window: timedelta = FRESH_PROOF_WINDOW,
 ) -> web.Application:
-    """Build the instrumented public door; accepts a person's session (cookie or bearer,
-    never both) and person routes only, plus optional sign-in steps bound to `portal_origin`.
-    With an `issuer`, it also accepts that issuer's tokens for `resource_url`, serves the
-    issuer's hand-offs and publishes the metadata naming `issuer_url`."""
+    """Build the instrumented public door for person routes: a session (cookie or bearer, never
+    both), optional sign-in steps bound to `portal_origin`, and with an `issuer` its tokens for
+    `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
         raise ValueError("issuer, issuer_url and resource_url must be set together")
     if issuer is not None and portal_origin is None:
@@ -179,7 +181,8 @@ def build_public_door(
     app.on_response_prepare.append(_no_store)
     if issuer is not None and issuer_url and resource_url and portal_origin:
         register_issuer_hand_offs(app, issuer=issuer, sessions=sessions,
-                                  portal_origin=portal_origin, audience=resource_url)
+                                  portal_origin=portal_origin, audience=resource_url,
+                                  fresh_proof_window=fresh_proof_window)
         app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
     instrument_aiohttp_app(app)
     return app

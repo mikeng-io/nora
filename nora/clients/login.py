@@ -1,26 +1,26 @@
-"""Stdlib-only `nora login {server}` and `nora logout {server}`: a client sign-in at one Nora.
+"""Stdlib-only `nora login {server}` / `nora logout {server}`: this device's client sign-in.
 
-`nora login` finds the server's issuer from the resource metadata it publishes, registers
-this device as its own client, starts OAuth's device authorization and waits while the
-person types the code shown here into the browser where they are signed in. The sign-in is
-kept in a file only this user can read; a file anyone else can read is refused, never used.
-`nora logout` removes the registration at the issuer, which ends the sign-in, checks that
-Nora now refuses it, and forgets it.
+Login registers the device at the issuer the server names and waits for the person's
+approval in the browser; the sign-in is kept where only this user can read it. Logout
+removes the registration, reads back that Nora refuses it, and forgets it.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
 import stat
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -98,16 +98,30 @@ def _file_for(origin: str) -> Path:
     return sign_in_dir() / (hashlib.sha256(origin.encode()).hexdigest()[:32] + ".json")
 
 
-def _save(origin: str, record: dict[str, Any]) -> None:
+def _folder() -> Path:
     folder = sign_in_dir()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     folder.chmod(0o700)
-    target = _file_for(origin)
-    temporary = target.with_suffix(".tmp")
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    return folder
+
+
+def _save(origin: str, record: dict[str, Any]) -> None:
+    fd, temporary = tempfile.mkstemp(dir=_folder(), suffix=".tmp")  # new, 0600, O_EXCL
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         json.dump(record, handle)
-    os.replace(temporary, target)
+    os.replace(temporary, _file_for(origin))
+
+
+@contextlib.contextmanager
+def _locked(origin: str) -> Iterator[None]:
+    """Hold this server's sign-in alone: a rotated refresh token used twice ends it."""
+    lock = _folder() / (_file_for(origin).stem + ".lock")
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def _load(origin: str) -> tuple[dict[str, Any] | None, str | None]:
@@ -181,6 +195,9 @@ def run_login(
     if origin is None:
         err.write(f"wrong use: invalid server address {server!r}; pass https://host\n")
         return EXIT_WRONG_USE
+    if _file_for(origin).exists():
+        err.write(f"wrong use: already signed in to {origin}; run 'nora logout {origin}' first\n")
+        return EXIT_WRONG_USE
     meta, missing = _discover(origin, timeout_seconds)
     if meta is None:
         err.write(f"unavailable: cannot find how to sign in to {origin} ({missing})\n")
@@ -222,12 +239,27 @@ def _token_fields(tokens: dict[str, Any]) -> dict[str, Any]:
             "expires_at": time.time() + float(tokens.get("expires_in") or 0)}
 
 
-def _unregister(record: dict[str, Any], timeout: float) -> bool:
+def _unregister(record: dict[str, Any], timeout: float) -> int | None:
+    """Remove this device's registration; the issuer's status, or `None` without one."""
     uri, token = record.get("registration_client_uri"), record.get("registration_access_token")
     if not isinstance(uri, str) or not isinstance(token, str):
-        return False
-    status, _, _ = _call("DELETE", uri, token=token, timeout_seconds=timeout)
-    return status in (204, 401, 404)  # gone, or already gone
+        return None
+    return _call("DELETE", uri, token=token, timeout_seconds=timeout)[0]
+
+
+def _live_token(
+    origin: str, record: dict[str, Any], timeout: float, *, renew: bool = False,
+) -> tuple[str | None, int]:
+    """A live access token, renewed and saved when needed or asked, under the caller's lock."""
+    if not renew and float(record.get("expires_at") or 0) - _REFRESH_MARGIN_SECONDS > time.time():
+        return str(record.get("access_token") or ""), 200
+    status, body, _ = _call("POST", str(record.get("token_endpoint")), form={
+        "grant_type": "refresh_token", "refresh_token": str(record.get("refresh_token") or ""),
+        "client_id": str(record.get("client_id") or "")}, timeout_seconds=timeout)
+    if status == 200 and isinstance(body, dict) and isinstance(body.get("access_token"), str):
+        _save(origin, {**record, **_token_fields(body)})
+        return body["access_token"], 200
+    return None, status or 0
 
 
 def signed_in_token(
@@ -238,53 +270,53 @@ def signed_in_token(
     origin = _origin(server)
     if origin is None:
         return None, None, EXIT_OK
-    record, why = _load(origin)
-    if why is not None:
-        return None, why, EXIT_NOT_SIGNED_IN
-    if record is None:
-        return None, None, EXIT_OK
-    if float(record.get("expires_at") or 0) - _REFRESH_MARGIN_SECONDS > time.time():
-        return str(record.get("access_token") or ""), None, EXIT_OK
-    status, body, why = _call("POST", str(record.get("token_endpoint")), form={
-        "grant_type": "refresh_token", "refresh_token": str(record.get("refresh_token") or ""),
-        "client_id": str(record.get("client_id") or "")}, timeout_seconds=timeout_seconds)
-    if status == 200 and isinstance(body, dict) and isinstance(body.get("access_token"), str):
-        _save(origin, {**record, **_token_fields(body)})
-        return body["access_token"], None, EXIT_OK
+    with _locked(origin):
+        record, why = _load(origin)  # read under the lock: another process may have renewed it
+        if why is not None:
+            return None, why, EXIT_NOT_SIGNED_IN
+        if record is None:
+            return None, None, EXIT_OK
+        token, status = _live_token(origin, record, timeout_seconds)
+    if token is not None:
+        return token, None, EXIT_OK
     if status in (400, 401):
         return None, f"the sign-in at {origin} has ended; run 'nora login {origin}'", \
             EXIT_NOT_SIGNED_IN
-    return None, f"cannot renew the sign-in at {origin} ({why or status})", EXIT_UNAVAILABLE
+    return None, f"cannot renew the sign-in at {origin} (status {status})", EXIT_UNAVAILABLE
 
 
 def run_logout(
     *, server: str, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     stderr: TextIO | None = None,
 ) -> int:
-    """End this device's sign-in at `server`, check Nora refuses it, then forget it. When
-    that cannot be done, the file is still removed and the sign-in may still be live."""
+    """End this device's sign-in at `server`, read back with a token just issued that Nora
+    refuses it, then forget it. Otherwise the file is still removed and it may be live."""
     err = sys.stderr if stderr is None else stderr
     origin = _origin(server)
     if origin is None:
         err.write(f"wrong use: invalid server address {server!r}; pass https://host\n")
         return EXIT_WRONG_USE
     path = _file_for(origin)
-    try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
+    if not path.exists():
         err.write(f"not signed in to {origin}\n")
         return EXIT_OK
-    except (OSError, json.JSONDecodeError):
-        record = {}
-    ended = isinstance(record, dict) and _unregister(record, timeout_seconds)
-    refused = False
+    with _locked(origin):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            record = None
+        ended = False
+        if isinstance(record, dict):
+            token, status = _live_token(origin, record, timeout_seconds, renew=True)
+            removed = _unregister(record, timeout_seconds) in (204, 404)
+            if token is None:  # a refused refresh means the grant is already gone
+                ended = status in (400, 401) and removed
+            else:
+                read_back = _call("GET", origin + CONTRACT_PATH, token=token,
+                                  timeout_seconds=timeout_seconds)[0]
+                ended = read_back == 401
+        path.unlink(missing_ok=True)
     if ended:
-        token = str(record.get("access_token") or "")
-        status, _, _ = _call("GET", origin + CONTRACT_PATH, token=token,
-                             timeout_seconds=timeout_seconds)
-        refused = status == 401
-    path.unlink(missing_ok=True)
-    if refused:
         err.write(f"signed out of {origin}\n")
         return EXIT_OK
     err.write(f"unavailable: could not end the sign-in at {origin}; it may still be live, "

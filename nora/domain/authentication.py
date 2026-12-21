@@ -95,6 +95,7 @@ class IssuedToken:
     subject: str
     client_id: str
     audience: tuple[str, ...]
+    approved: bool = False  # carries the mark Nora puts on what a person approved
 
     def __post_init__(self) -> None:
         if not self.subject.strip() or not self.client_id.strip():
@@ -111,6 +112,10 @@ class ConsentRequest:
     client_name: str
     scopes: tuple[str, ...]
     audience: tuple[str, ...]
+    grant_types: tuple[str, ...] = ()
+    redirect_uris: tuple[str, ...] = ()
+    public: bool = False
+    own_lifespans: bool = True
 
 
 @dataclass(frozen=True)

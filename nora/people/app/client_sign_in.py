@@ -27,19 +27,23 @@ from nora.people.domain.sessions import Issuer, SessionAuthority
 ISSUED_TOKEN_PREFIX = "ory_at_"  # noqa: S105 — a prefix, not a credential
 # How long ago a session may have been proven and still approve a client sign-in.
 FRESH_PROOF_WINDOW = timedelta(minutes=5)
+DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+# The only scope an approval grants: it lets the command line renew its own token.
+GRANTED_SCOPES = frozenset({"offline_access"})
 
 
 async def identify_client_token(
     token: str, *, bindings: BindingStore, issuer: Issuer, audience: str,
 ) -> Caller | None:
-    """The person an issued access token speaks for, asked of the issuer on every request.
-    A token that is not live, or names another audience, is nobody; one the issuer could not
-    answer for raises, so the door answers unavailable."""
+    """The person an issued token speaks for, asked of the issuer on every request. One no
+    person approved here, or for another audience, is nobody; no answer raises (503)."""
     outcome, issued = await issuer.introspect(token)
     if outcome.status is OutcomeStatus.DENIED:
         return None
     if outcome.status is not OutcomeStatus.COMPLETE or issued is None:
         raise PersonAuthenticationError("token check unavailable")
+    if not issued.approved or issued.subject == issued.client_id:
+        return None  # a client's own token (client credentials) speaks for no person
     if audience not in issued.audience:
         return None
     return await person_caller(issued.subject, session_id=None, bindings=bindings)
@@ -61,8 +65,8 @@ async def identify_bearer(
 
 
 def has_fresh_proof(session: PersonSession, *, now: datetime, window: timedelta) -> bool:
-    """Whether the session was proven moments ago. Nora offers no second factor yet, so a
-    proof is signing in again."""
+    """Whether the session was proven within `window`. A stand-in: #1441's fresh-proof check
+    must replace it before anything is live."""
     return timedelta(0) <= now - session.authenticated_at <= window
 
 
@@ -96,6 +100,14 @@ async def answer_login(caller: Caller, *, challenge: str, issuer: Issuer) -> Han
     return HandOff(outcome, target)
 
 
+def approvable(asked: ConsentRequest) -> bool:
+    """Only the command line is approvable: a public device-grant client with no redirect and
+    no token lifetimes of its own. Its name is its own claim and decides nothing."""
+    return (asked.public and not asked.redirect_uris and not asked.own_lifespans
+            and DEVICE_GRANT in asked.grant_types
+            and set(asked.grant_types) <= {DEVICE_GRANT, "refresh_token"})
+
+
 async def _own_request(caller: Caller, challenge: str, issuer: Issuer) -> HandOff:
     outcome, asked = await issuer.consent_request(challenge=challenge)
     if outcome.status is not OutcomeStatus.COMPLETE or asked is None:
@@ -107,7 +119,10 @@ async def _own_request(caller: Caller, challenge: str, issuer: Issuer) -> HandOf
 
 async def describe_consent(caller: Caller, *, challenge: str, issuer: Issuer) -> HandOff:
     """The client sign-in waiting for this person's approval, so the page can name it."""
-    return await _own_request(caller, challenge, issuer)
+    found = await _own_request(caller, challenge, issuer)
+    if found.asked is not None and not approvable(found.asked):
+        return HandOff(denied("refused"))
+    return found
 
 
 async def decide_consent(
@@ -134,10 +149,10 @@ async def decide_consent(
         return HandOff(denied("refused"))
     if not has_fresh_proof(session, now=now, window=window):
         return HandOff(denied("fresh-proof-needed"))
-    if audience not in found.asked.audience:
+    if audience not in found.asked.audience or not approvable(found.asked):
         return HandOff(denied("refused"))
     outcome, target = await issuer.accept_consent(
-        challenge=challenge, asked=found.asked, audience=(audience,),
-        approved_with=session.session_id,
+        challenge=challenge, scopes=tuple(sorted(GRANTED_SCOPES & set(found.asked.scopes))),
+        audience=(audience,), approved_with=session.session_id,
     )
     return HandOff(outcome, target)

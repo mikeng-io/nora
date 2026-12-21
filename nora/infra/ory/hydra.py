@@ -1,9 +1,7 @@
-"""Ory Hydra admin client: the issuer of client sign-ins.
+"""Ory Hydra admin client: the issuer of client sign-ins, which knows no person.
 
-Hydra holds the clients, approvals and tokens and knows no person; Nora answers its
-hand-offs. Every remote answer is an `Outcome`: an unknown or used challenge and an
-inactive token are `denied`, anything that could not establish an answer is `unavailable`.
-No token, code or challenge enters a log, error, metric or trace.
+An unknown challenge or an inactive token is `denied`; no answer is `unavailable`. Hydra
+accepts a used challenge again: single use holds where the browser redeems the verifier.
 """
 
 from __future__ import annotations
@@ -18,6 +16,7 @@ from nora.domain.managed import Outcome, complete, denied, unavailable
 from nora.infra.ory.http import HttpStatus, request
 from nora.infra.ory.kratos import _path, _valid_token_text
 
+APPROVAL_MARK = "nora_approved"  # set at consent, carried by every token of that approval
 _REFUSED = {200: HttpStatus.OK, 400: HttpStatus.DENIED, 404: HttpStatus.DENIED,
             410: HttpStatus.DENIED}
 
@@ -46,7 +45,10 @@ def _parse_token(body: Any) -> IssuedToken | None:
         return None
     if not isinstance(client_id, str) or not client_id.strip():
         return None
-    return IssuedToken(subject=subject, client_id=client_id, audience=audience)
+    ext = body.get("ext")
+    approved = isinstance(ext, dict) and ext.get(APPROVAL_MARK) is True
+    return IssuedToken(subject=subject, client_id=client_id, audience=audience,
+                       approved=approved)
 
 
 def _parse_consent(body: Any) -> ConsentRequest | None:
@@ -57,12 +59,18 @@ def _parse_consent(body: Any) -> ConsentRequest | None:
     name = client.get("client_name") or ""
     scopes = _strings(body.get("requested_scope"))
     audience = _strings(body.get("requested_access_token_audience"))
+    grants, redirects = _strings(client.get("grant_types")), _strings(client.get("redirect_uris"))
     if not isinstance(subject, str) or not isinstance(client_id, str) or not client_id:
         return None
-    if not isinstance(name, str) or scopes is None or audience is None:
+    if not isinstance(name, str) or None in (scopes, audience, grants, redirects):
         return None
-    return ConsentRequest(subject=subject, client_id=client_id, client_name=name,
-                          scopes=scopes, audience=audience)
+    own_lifespans = any(key.endswith("_lifespan") and value is not None
+                        for key, value in client.items())
+    return ConsentRequest(
+        subject=subject, client_id=client_id, client_name=name, scopes=scopes or (),
+        audience=audience or (), grant_types=grants or (), redirect_uris=redirects or (),
+        public=client.get("token_endpoint_auth_method") == "none",
+        own_lifespans=own_lifespans)
 
 
 @dataclass(frozen=True)
@@ -148,16 +156,17 @@ class HydraClient:
         return complete(), parsed
 
     async def accept_consent(
-        self, *, challenge: str, asked: ConsentRequest, audience: tuple[str, ...],
+        self, *, challenge: str, scopes: tuple[str, ...], audience: tuple[str, ...],
         approved_with: str,
     ) -> tuple[Outcome, str | None]:
-        """Grant what was asked within `audience`, remembered so that it is listed and can be
-        ended; `approved_with` names the session that approved it."""
+        """Grant `scopes` for `audience`, remembered so it is listed and can be ended, and
+        mark its tokens as approved; `approved_with` names the approving session."""
         return await self._put("consent", "accept", challenge, {
-            "grant_scope": list(asked.scopes),
+            "grant_scope": list(scopes),
             "grant_access_token_audience": list(audience),
             "remember": True,
             "context": {"approved_with": approved_with},
+            "session": {"access_token": {APPROVAL_MARK: True}},
         })
 
     async def refuse_consent(self, *, challenge: str) -> tuple[Outcome, str | None]:

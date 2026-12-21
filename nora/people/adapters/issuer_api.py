@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, TypeVar
 
 from aiohttp import web
@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from nora.domain.api import SESSION_COOKIE_NAME, Caller
 from nora.domain.managed import OutcomeStatus
 from nora.people.app.client_sign_in import (
+    FRESH_PROOF_WINDOW,
     HandOff,
     answer_login,
     decide_consent,
@@ -116,7 +117,8 @@ def _view(
 
 def register_issuer_hand_offs(
     app: web.Application, *, issuer: Issuer, sessions: SessionAuthority, portal_origin: str,
-    audience: str, clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    audience: str, fresh_proof_window: timedelta = FRESH_PROOF_WINDOW,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> None:
     """Serve the issuer's hand-offs behind the door's own check of the browser's session."""
 
@@ -134,7 +136,7 @@ def register_issuer_hand_offs(
         return await decide_consent(
             caller, challenge=body.challenge, client_id=body.client_id, approve=body.approve,
             session_token=token, sessions=sessions, issuer=issuer, audience=audience,
-            now=clock(),
+            now=clock(), window=fresh_proof_window,
         )
 
     app.router.add_post(f"{HAND_OFF_PREFIX}/code", _view(CodeHandOff, portal_origin, _code))

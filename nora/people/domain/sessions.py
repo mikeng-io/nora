@@ -54,10 +54,11 @@ class Issuer(Protocol):
         ...
 
     async def accept_consent(
-        self, *, challenge: str, asked: ConsentRequest, audience: tuple[str, ...],
+        self, *, challenge: str, scopes: tuple[str, ...], audience: tuple[str, ...],
         approved_with: str,
     ) -> tuple[Outcome, str | None]:
-        """Approve it for `audience`, recording the approving session."""
+        """Approve `scopes` for `audience`, recording the approving session and marking
+        every token of the approval."""
         ...
 
     async def refuse_consent(self, *, challenge: str) -> tuple[Outcome, str | None]:
