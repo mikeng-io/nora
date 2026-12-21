@@ -25,7 +25,7 @@ from nora.domain.api import (
     decode_cursor,
 )
 
-from .blobs import BlobRoute, blob_callers, register_blob_routes
+from .blobs import BlobRoute, is_blob_path, register_blob_routes
 from .contract import build_contract_document
 from .envelope import serialize_item_read, serialize_list_read, unavailable_envelope
 from .routes import (
@@ -33,15 +33,15 @@ from .routes import (
     CollectionRoute,
     ItemHandler,
     ListHandler,
+    RecordRead,
     SignInStep,
     SignInStepResult,
+    TraceId,
 )
 
 log = logging.getLogger("nora.web.v1")
 
 Identify = Callable[[str | None], Caller | Awaitable[Caller | None] | None]
-RecordRead = Callable[[str, str, str], None]
-TraceId = Callable[[], str | None]
 CloseHook = Callable[[], Awaitable[None]]
 
 _CALLER_KEY = "nora.api.caller"
@@ -665,7 +665,7 @@ def _make_auth_middleware(
             return _not_found()
         except web.HTTPMethodNotAllowed:
             allowed = _callers_for_path(request.path, declared_routes)
-            allowed = blob_callers(request.path, declared_blobs) if allowed is None else allowed
+            allowed = frozenset() if is_blob_path(request.path, declared_blobs) else allowed
             if allowed is not None and caller.kind not in allowed:
                 return _not_found()
             raise

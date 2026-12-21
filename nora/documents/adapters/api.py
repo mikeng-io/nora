@@ -310,6 +310,7 @@ def documents_route(
 def documents_blob_route(
     *,
     store: DocumentStore,
+    bindings: BindingStore,
     named_rooms: NamedRooms,
     blobs: BlobStore | None = None,
     clock: Callable[[], datetime] = _now_utc,
@@ -317,6 +318,7 @@ def documents_blob_route(
     """Declare the `documents` picture blob read route (`GET /v1/documents/blobs/{key}`)."""
     reads = DocumentReads(
         store=store,
+        bindings=bindings,
         named_rooms=named_rooms,
         blobs=blobs,
         clock=clock,

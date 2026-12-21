@@ -14,9 +14,6 @@ if TYPE_CHECKING:
         documents_route as documents_route,
     )
     from nora.documents.app.media import (
-        decode_blob_key as decode_blob_key,
-    )
-    from nora.documents.app.media import (
         encode_blob_key as encode_blob_key,
     )
     from nora.documents.app.media import (
@@ -25,17 +22,12 @@ if TYPE_CHECKING:
     from nora.documents.app.media import (
         load_document_picture as load_document_picture,
     )
-    from nora.documents.app.media import (
-        sniff_raster as sniff_raster,
-    )
 
 _API_EXPORTS = frozenset({"documents_route", "documents_blob_route"})
 _MEDIA_EXPORTS = frozenset({
-    "decode_blob_key",
     "encode_blob_key",
     "is_full_sha",
     "load_document_picture",
-    "sniff_raster",
 })
 
 

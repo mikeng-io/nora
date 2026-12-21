@@ -526,7 +526,11 @@ async def test_documents_blobs_isolation_earlier_revision_etag_and_keto_outage(
                         authority=authority,
                     ),
                     blobs=public_blobs(
-                        documents=store, topology=topology, authority=authority, blobs=blobs,
+                        bindings=bindings,
+                        documents=store,
+                        topology=topology,
+                        authority=authority,
+                        blobs=blobs,
                     ),
                     metrics=Metrics(),
                     bindings=bindings,

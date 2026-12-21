@@ -189,7 +189,7 @@ class DocumentReads:
         self,
         *,
         store: DocumentStore,
-        bindings: BindingStore | None = None,
+        bindings: BindingStore,
         named_rooms: NamedRooms,
         blobs: BlobStore | None = None,
         room_label: RoomLabel | None = None,
@@ -267,8 +267,6 @@ class DocumentReads:
         creator_ids: set[str],
     ) -> dict[str, _Creator]:
         """Resolve the creators on this answer whom `viewer` may see, and through which rooms."""
-        if self._bindings is None:
-            raise RuntimeError("binding store is not configured")
         visible_scopes = _scopes(rooms)
         creators: dict[str, _Creator] = {}
         for raw_id in creator_ids:

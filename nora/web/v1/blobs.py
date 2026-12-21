@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -20,12 +19,18 @@ from nora.domain.api import (
     ReadOutcome,
 )
 
-from .envelope import ReadEnvelope, ReadSourcePayload, ScopePayload, unavailable_envelope
+from .envelope import (
+    UNAUTHORIZED_RESPONSE,
+    UNIDENTIFIED_SCHEMA,
+    ReadEnvelope,
+    register_envelope_schema,
+    serialize_read_envelope,
+    unavailable_envelope,
+)
+from .routes import STABLE_NAME_RE, RecordRead, TraceId
 
 log = logging.getLogger("nora.web.v1.blobs")
 
-_STABLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_.-]*$")
-_REF_TEMPLATE = "#/components/schemas/{model}"
 _NO_STORE = {"Cache-Control": "no-store"}
 _BLOB_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -34,18 +39,6 @@ _BLOB_HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
     "Cache-Control": "private, no-store",
 }
-_UNIDENTIFIED: dict[str, Any] = {
-    "type": "object",
-    "properties": {"error": {"type": "string"}},
-    "required": ["error"],
-}
-_UNAUTHORIZED: dict[str, Any] = {
-    "description": "No known caller.",
-    "content": {"application/json": {"schema": _UNIDENTIFIED}},
-}
-
-RecordRead = Callable[[str, str, str], None]
-TraceId = Callable[[], str | None]
 
 
 @dataclass(frozen=True)
@@ -81,7 +74,7 @@ class BlobRoute:
     def __post_init__(self) -> None:
         if not isinstance(self.contract, ContractName):
             raise ValueError(f"unknown contract: {self.contract!r}")
-        if not _STABLE_NAME_RE.fullmatch(self.stable_name):
+        if not STABLE_NAME_RE.fullmatch(self.stable_name):
             raise ValueError(f"invalid stable name: {self.stable_name!r}")
         if not isinstance(self.callers, frozenset) or any(
             not isinstance(caller, CallerKind) for caller in self.callers
@@ -102,15 +95,15 @@ class BlobRoute:
         return f"/v1/{self.contract.value}/blobs/{{key}}"
 
 
-def blob_callers(path: str, blobs: Sequence[BlobRoute]) -> frozenset[CallerKind] | None:
-    """Return the allowed caller kinds for a concrete blob request path, or None if unmatched."""
+def is_blob_path(path: str, blobs: Sequence[BlobRoute]) -> bool:
+    """Return True when `path` matches a declared blob route's single-segment path shape."""
     for blob in blobs:
         prefix = f"/v1/{blob.contract.value}/blobs/"
         if path.startswith(prefix):
             rest = path[len(prefix) :]
             if rest and "/" not in rest:
-                return blob.callers
-    return None
+                return True
+    return False
 
 
 def _etag_matches(values: Sequence[str], etag: str) -> bool:
@@ -120,35 +113,6 @@ def _etag_matches(values: Sequence[str], etag: str) -> bool:
             if part.strip() in (etag, weak, "*"):
                 return True
     return False
-
-
-def _serialize_non_ok(read: Read[Any], *, trace_id: str | None) -> dict[str, Any]:
-    envelope = ReadEnvelope[Any].model_validate(
-        {
-            "outcome": read.outcome,
-            "payload": None,
-            "when": read.observed_at,
-            "from": ReadSourcePayload(
-                source=read.source,
-                complete=read.complete,
-                failed=list(read.failed_sources),
-            ),
-            "scope": ScopePayload(kind=read.scope.kind),
-            "trace": trace_id,
-        },
-    )
-    return envelope.model_dump(mode="json", by_alias=True)
-
-
-def _register_blob_envelope_schema(schemas: dict[str, Any], name: str) -> dict[str, str]:
-    raw = ReadEnvelope[None].model_json_schema(by_alias=True, ref_template=_REF_TEMPLATE)
-    defs = raw.pop("$defs", None)
-    if isinstance(defs, dict):
-        for def_name, def_schema in defs.items():
-            if schemas.setdefault(def_name, def_schema) != def_schema:
-                raise ValueError(f"two different contract types are named {def_name!r}")
-    schemas[name] = raw
-    return {"$ref": f"#/components/schemas/{name}"}
 
 
 def add_blob_paths(
@@ -179,7 +143,8 @@ def add_blob_paths(
         seen_names.add(blob.stable_name)
         seen_paths.add(blob.path)
 
-        env_ref = _register_blob_envelope_schema(schemas, f"{blob.stable_name}.envelope")
+        env_model: Any = ReadEnvelope[None]
+        env_ref = register_envelope_schema(schemas, f"{blob.stable_name}.envelope", env_model)
         etag_hdr = {"description": "Quoted content hash.", "schema": {"type": "string"}}
         cache_hdr = {"description": "private, no-store", "schema": {"type": "string"}}
         paths[blob.path] = {
@@ -215,9 +180,9 @@ def add_blob_paths(
                     },
                     "400": {
                         "description": "Unexpected query parameters.",
-                        "content": {"application/json": {"schema": _UNIDENTIFIED}},
+                        "content": {"application/json": {"schema": UNIDENTIFIED_SCHEMA}},
                     },
-                    "401": _UNAUTHORIZED,
+                    "401": UNAUTHORIZED_RESPONSE,
                     "404": {
                         "description": "Nothing found (outcome is nothing_found).",
                         "content": {"application/json": {"schema": env_ref}},
@@ -225,7 +190,9 @@ def add_blob_paths(
                     "503": {
                         "description": "Unavailable: the read, or the check of who is calling.",
                         "content": {
-                            "application/json": {"schema": {"anyOf": [env_ref, _UNIDENTIFIED]}},
+                            "application/json": {
+                                "schema": {"anyOf": [env_ref, UNIDENTIFIED_SCHEMA]},
+                            },
                         },
                     },
                 },
@@ -268,7 +235,7 @@ def _make_blob_view(
                     content_type=payload.media_type,
                     headers=headers,
                 )
-            body = _serialize_non_ok(read, trace_id=trace_id())
+            body = serialize_read_envelope(read, payload=None, trace_id=trace_id())
             status = 404 if read.outcome is ReadOutcome.NOTHING_FOUND else 503
             record(route.contract.value, "blobs", read.outcome.value)
             return web.json_response(body, status=status, headers=_NO_STORE)
@@ -299,9 +266,10 @@ def register_blob_routes(
     record: RecordRead,
     trace_id: TraceId,
 ) -> None:
-    """Register GET handlers for all declared blob routes on `app`."""
+    """Register GET-only handlers for all declared blob routes on `app`."""
     for blob in tuple(blobs):
         app.router.add_get(
             blob.path,
             _make_blob_view(blob, caller_key=caller_key, record=record, trace_id=trace_id),
+            allow_head=False,
         )

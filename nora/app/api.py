@@ -174,6 +174,7 @@ def public_routes(
 
 def public_blobs(
     *,
+    bindings: BindingStore,
     documents: DocumentStore | None = None,
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
@@ -187,6 +188,7 @@ def public_blobs(
     return (
         documents_blob_route(
             store=documents,
+            bindings=bindings,
             named_rooms=functools.partial(
                 named_viewable_rooms, topology=topology, authority=authority,
             ),

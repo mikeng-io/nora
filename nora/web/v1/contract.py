@@ -15,30 +15,26 @@ from nora.domain.api import (
 )
 
 from .blobs import BlobRoute, add_blob_paths
-from .envelope import PagePayload, ReadEnvelope
+from .envelope import (
+    SCHEMA_REF_TEMPLATE as _REF_TEMPLATE,
+)
+from .envelope import (
+    UNAUTHORIZED_RESPONSE as _UNAUTHORIZED,
+)
+from .envelope import (
+    UNIDENTIFIED_SCHEMA as _UNIDENTIFIED,
+)
+from .envelope import (
+    PagePayload,
+    ReadEnvelope,
+)
+from .envelope import (
+    register_envelope_schema as _register_envelope_schema,
+)
+from .envelope import (
+    register_schema_defs as _register_defs,
+)
 from .routes import CONTRACT_PATH, CollectionRoute, SignInStep, SubCollectionRoute
-
-_REF_TEMPLATE = "#/components/schemas/{model}"
-
-
-def _register_defs(schemas: dict[str, Any], raw: dict[str, Any]) -> None:
-    defs = raw.pop("$defs", None)
-    if isinstance(defs, dict):
-        for def_name, def_schema in defs.items():
-            if schemas.setdefault(def_name, def_schema) != def_schema:
-                raise ValueError(f"two different contract types are named {def_name!r}")
-
-
-def _register_envelope_schema(
-    schemas: dict[str, Any],
-    name: str,
-    model: type[BaseModel],
-) -> dict[str, str]:
-    """Add a model and its `$defs` to the components; refuse two types under one name."""
-    raw = model.model_json_schema(by_alias=True, ref_template=_REF_TEMPLATE)
-    _register_defs(schemas, raw)
-    schemas[name] = raw
-    return {"$ref": f"#/components/schemas/{name}"}
 
 
 def _query_parameters(
@@ -121,17 +117,6 @@ def _register_query_body_schema(
         "additionalProperties": False,
     }
     return {"$ref": f"#/components/schemas/{schema_name}"}
-
-
-_UNIDENTIFIED: dict[str, Any] = {
-    "type": "object",
-    "properties": {"error": {"type": "string"}},
-    "required": ["error"],
-}
-_UNAUTHORIZED: dict[str, Any] = {
-    "description": "No known caller.",
-    "content": {"application/json": {"schema": _UNIDENTIFIED}},
-}
 
 
 def _read_responses(

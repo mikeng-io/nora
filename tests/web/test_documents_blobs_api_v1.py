@@ -193,6 +193,7 @@ async def _setup_world(
             room_label=lambda p, c: labels.get((p, c), ""),
         ),
         blobs=public_blobs(
+            bindings=bindings,
             documents=store,
             topology=topology,
             authority=authority,
@@ -205,7 +206,11 @@ async def _setup_world(
     return app, store, blobs, grants, authority, door_metrics
 
 
-async def test_contract_document_matches_router_and_rejects_writes_and_disallowed_callers(
+def _stable_headers(resp: Any) -> list[tuple[str, str]]:
+    return sorted((k.lower(), v) for k, v in resp.headers.items() if k.lower() != "date")
+
+
+async def test_contract_document_matches_router_and_rejects_invalid_registrations(
     aiohttp_client: Any,
 ) -> None:
     app, *_ = await _setup_world()
@@ -239,14 +244,86 @@ async def test_contract_document_matches_router_and_rejects_writes_and_disallowe
         "image/png", "image/jpeg", "image/gif", "image/webp",
     }
 
-    # Unauthenticated -> 401; PUT/POST -> 405; query params -> 400.
     assert (await client.get("/v1/documents/blobs/any-key")).status == 401
-    assert (await client.put("/v1/documents/blobs/any-key", headers=HEADERS_A)).status == 405
-    assert (await client.post("/v1/documents/blobs/any-key", headers=HEADERS_A)).status == 405
     bad_qs = await client.get("/v1/documents/blobs/any-key?extra=1", headers=HEADERS_A)
     assert bad_qs.status == 400
 
-    # Disallowed caller on a blob route gets 404 (not 405), identical to an unknown path.
+    async def _noop(_caller: Caller, _key: str) -> Read[BlobPayload]:
+        return Read(
+            outcome=ReadOutcome.NOTHING_FOUND,
+            payload=None,
+            observed_at=NOW,
+            source="test.blobs",
+            scope=ApiScope(ApiScopeKind.SELF),
+        )
+
+    person_only = BlobRoute(
+        contract=ContractName.DOCUMENTS,
+        stable_name="document_blobs",
+        callers=frozenset({CallerKind.PERSON}),
+        media_types=("image/png",),
+        handler=_noop,
+    )
+    op_only = BlobRoute(
+        contract=ContractName.DOCUMENTS,
+        stable_name="op_blobs",
+        callers=frozenset({CallerKind.OPERATOR}),
+        media_types=("image/png",),
+        handler=_noop,
+    )
+    # Public door refuses operator-only blob routes; build_door refuses duplicate blob routes.
+    with pytest.raises(ValueError, match="person routes"):
+        build_public_door(
+            routes=(),
+            blobs=(op_only,),
+            metrics=Metrics(),
+            bindings=FakeBindingStore(),
+            sessions=FakeSessionAuthority(),
+        )
+    with pytest.raises(ValueError, match="duplicate"):
+        build_door(
+            routes=(),
+            blobs=(person_only, person_only),
+            identify=lambda _auth: Caller(kind=CallerKind.OPERATOR),
+            record=lambda *_: None,
+            trace_id=lambda: None,
+        )
+
+
+async def test_non_get_methods_and_disallowed_callers_equal_unknown_path(
+    aiohttp_client: Any,
+) -> None:
+    app, store, blobs, *_ = await _setup_world()
+    client = await aiohttp_client(app)
+
+    sha = await blobs.put(data=PNG)
+    doc_a = uuid4()
+    await store.create(
+        document_id=doc_a, platform=ROOM_A[0], conversation_id=ROOM_A[1],
+        created_by="alice", revision=_rev("Alice Doc", media=(sha,)),
+    )
+    own_key = encode_blob_key(doc_a, sha)
+
+    # Positive control: GET on own_key returns 200 with bytes.
+    ok_get = await client.get(f"/v1/documents/blobs/{own_key}", headers=HEADERS_A)
+    assert ok_get.status == 200 and await ok_get.read() == PNG
+
+    # HEAD, PUT, POST and DELETE on a declared blob path equal an unknown path byte for byte.
+    for method in ("head", "put", "post", "delete"):
+        r_unknown = await client.request(
+            method, "/v1/documents/does-not-exist/abc", headers=HEADERS_A,
+        )
+        u_body = await r_unknown.read()
+        for path in (f"/v1/documents/blobs/{own_key}", "/v1/documents/blobs/any-key"):
+            r_blob = await client.request(method, path, headers=HEADERS_A)
+            b_body = await r_blob.read()
+            assert r_blob.status == r_unknown.status == 404, (method, path)
+            assert b_body == u_body, (method, path)
+            assert _stable_headers(r_blob) == _stable_headers(r_unknown), (method, path)
+            assert "allow" not in {k.lower() for k in r_blob.headers}, (method, path)
+            assert "etag" not in {k.lower() for k in r_blob.headers}, (method, path)
+
+    # Disallowed caller gets 404 identical to an unknown path for GET and every non-GET method.
     called = 0
 
     async def _never(_caller: Caller, _key: str) -> Read[BlobPayload]:
@@ -278,37 +355,13 @@ async def test_contract_document_matches_router_and_rejects_writes_and_disallowe
         trace_id=lambda: None,
     )
     op_client = await aiohttp_client(op_app)
-    for method in ("get", "put"):
-        r_blob = await op_client.request(method, "/v1/documents/blobs/abc")
+    for method in ("get", "head", "put", "post", "delete"):
+        r_blob = await op_client.request(method, f"/v1/documents/blobs/{own_key}")
         r_unknown = await op_client.request(method, "/v1/documents/missing/abc")
-        assert r_blob.status == r_unknown.status == 404
-        assert await r_blob.text() == await r_unknown.text()
+        assert r_blob.status == r_unknown.status == 404, method
+        assert await r_blob.read() == await r_unknown.read(), method
+        assert _stable_headers(r_blob) == _stable_headers(r_unknown), method
     assert called == 0
-
-    # Public door refuses operator-only blob routes; build_door refuses duplicate blob routes.
-    op_only = BlobRoute(
-        contract=ContractName.DOCUMENTS,
-        stable_name="op_blobs",
-        callers=frozenset({CallerKind.OPERATOR}),
-        media_types=("image/png",),
-        handler=_never,
-    )
-    with pytest.raises(ValueError, match="person routes"):
-        build_public_door(
-            routes=(),
-            blobs=(op_only,),
-            metrics=Metrics(),
-            bindings=FakeBindingStore(),
-            sessions=FakeSessionAuthority(),
-        )
-    with pytest.raises(ValueError, match="duplicate"):
-        build_door(
-            routes=(),
-            blobs=(person_only, person_only),
-            identify=lambda _auth: Caller(kind=CallerKind.OPERATOR),
-            record=lambda *_: None,
-            trace_id=lambda: None,
-        )
 
 
 async def test_room_isolation_not_found_parity_and_detail_blobs(aiohttp_client: Any) -> None:

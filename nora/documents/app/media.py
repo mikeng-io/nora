@@ -35,7 +35,8 @@ def is_full_sha(value: str) -> bool:
 
 
 def sniff_raster(data: bytes) -> str | None:
-    """Trust signatures alone for PNG, JPEG, GIF and WebP; reject non-raster bytes."""
+    """Trust signatures alone for PNG, JPEG, GIF and WebP. Return None for anything else because
+    mislabeled HTML or SVG can execute scripts."""
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
     if data.startswith(b"\xff\xd8\xff"):
@@ -88,7 +89,9 @@ async def load_document_picture(
     """
     if not is_full_sha(sha256):
         return None
-    # Named by the current revision or an earlier one the history shows.
+    # Readable, AND named by one of ITS revisions (the current one, or an earlier one the
+    # history view shows): being able to open a document is not a licence to read any
+    # picture Nora holds.
     if sha256 not in stored.media:
         history = await store.history(document_id=stored.summary.id)
         if not any(sha256 in entry.media for entry in history):
