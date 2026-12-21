@@ -28,7 +28,8 @@ a change. No model decides what is recorded.
 | what a person does in the [portal](../web/README.md) or another client: a message, a pick, a stop, a dispute | [Nora's API](../api/contracts.md#telling-nora-something), as the signed-in person | items; the picks of one offer folded into a current head |
 | sources that cannot push | a collector polls | items |
 | presence events: a stay or a trip began or ended | episode emission over the collector's fixes ([presence](../presence/README.md#episodes-what-the-graph-records)) | items |
-| outside sources a maintain intention watches | the watch poller polls while the intention holds | items citing the watch |
+| outside sources an open intention [watches](../agenda/README.md#watches) | the watch poller reads each on its kind's cadence while the intention is open | items citing the watch, carrying the records that changed |
+| an outside system's event, such as a webhook | the system pushes it to [Nora's API](../api/contracts.md#telling-nora-something), translated into Nora's own typed event where it was received | items |
 | Nora's own acts and tool outcomes, silence included | the executor that performed them | items |
 | source health | collector polls and adapter transitions | [coverage evidence](#source-coverage) held by the source |
 
@@ -39,10 +40,6 @@ adapter, never a new store, table family or write path.
 
 - An adapter records a change of state, never a repeated read of the same one.
 - A failed read is an unhealthy source, never an empty one.
-- A watched source is polled only through an adapter that can read one
-  source reference on demand, so a watch never opens a path the intake lacks.
-  Each poll is a read under its spend controls and the outside-query rule
-  ([boundaries](boundaries.md)).
 
 Every item of Nora's own acts carries the pass that produced it, so her sent
 rows render with that pass and a pass's items can be opened whole. What a pass
@@ -199,7 +196,7 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 |---|---|
 | a new item | record |
 | the first successful media perception of a recorded social item | record the attempt and raise the visible post again at that instant |
-| a watched source changed | a watch result item |
+| a watched source changed | a watch result item; when a delivery trigger decides what it means, it only rides along |
 | an aggregate crossed its baseline | compute |
 | a presence or activity change: arriving at or leaving a place, starting or ending travel, a settled play or voice session, or a discrete activity milestone | record: a presence event or an activity event admitted by [wake policy](wake-policy.md); never a computed episode or a raw availability flap |
 | an intention due, a review time, a valid-to time ending, a deadline passing | the clock |

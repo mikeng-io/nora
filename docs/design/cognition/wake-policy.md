@@ -34,7 +34,7 @@ closed dispositions:
 |---|---|---|---|---|
 | **ignore** | no (stays operational) | no | no | collector polls, raw position fixes, availability flaps (online, away, idle, offline) |
 | **record-only** | yes | no | no | routine solo activity start, low-signal metadata updates |
-| **ride-along** | yes | yes (marked ride-along) | no | baseline crossings, routine listening sessions when configured not to wake alone |
+| **ride-along** | yes | yes (marked ride-along) | no | baseline crossings, routine listening sessions when configured not to wake alone, watch results a delivery trigger decides |
 | **ordinary** | yes | yes (non-urgent) | yes, under its source wake rule | settled play or voice sessions, bounded discrete milestones, recorded social items, ordinary room messages |
 | **urgent** | yes | yes (urgent) | yes, under the short cue quiet period | structural urgency only: direct messages, mentions, replies to Nora, unresolved non-called leftovers |
 
@@ -63,6 +63,10 @@ replay — never model judgement:
   activity or telemetry event defaults to `record-only` (or `ignore` for raw
   operational telemetry), never to unbounded `ordinary` waking. Onboarding a
   new platform cannot cause a wake storm by omission.
+- **A delivery trigger decides, not a wake.** A watch result for an intention
+  with a delivery trigger rides along: the trigger makes the intention due, and
+  the change does not also wake reflection alone. A watch with no trigger keeps
+  its source's disposition.
 - **Urgency stays structural and excludes passive feeds.** Passive feeds and
   digital activity sources never receive the `urgent` disposition — even when
   structurally bound to an open intention, they promote only to `ordinary`
