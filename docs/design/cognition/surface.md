@@ -35,7 +35,7 @@ person's request as an item.
 | **graph_commit** | decide | intentions (committed): open, revise, drop, and close — a close names the `closing_evidence` its condition requires ([graph](graph.md)), and observe's compute writes the closed-by edge; a deadline ending is never proposed, study's verify writes it |
 | **graph_dispute** | act, on request | nothing directly: records a dispute or forget request as an item, which hides or flags the claim ([claims](claims.md)) |
 | **message_send** | act | nothing; delivery is recorded by observe |
-| **act tools**: effects (music, a document, the computer, permitted social actions `social_engage`, `social_relation` and `social_publish`) and delegations (a sub-agent job) | act | nothing; each passes the [act envelope](acts.md) and its outcome is recorded by observe |
+| **act tools**: effects (music, a document, the computer, permitted social actions `social_engage`, `social_relation` and `social_publish`) and delegations (a sub-agent job, or a service job such as a video) | act | nothing; each passes the [act envelope](acts.md) and its outcome is recorded by observe |
 
 `graph_dispute` is offered on called passes only. A proactive pass works on
 the [documents](../documents/lifecycle.md) of its destination, under the
@@ -91,7 +91,7 @@ beside it.
 | **workspace** | her own computer, browser and files | yes | yes | yes |
 | **shared work** | what a room keeps: creating, revising, archiving, restoring and removing [documents](../documents/lifecycle.md); sharing one with the unit only when a person asks | yes | yes | no |
 | **noticed** | people, at once: a message, reaction, image, exported file, music, a social action | yes | as each tool's permits allow unasked; music never | no |
-| **delegation** | work that reports later: a sub-agent job, a video, or stopping a queued computer task | yes | no, while a job reports to a requester | no |
+| **delegation** | work that reports later: a sub-agent job, a service job such as a video, or stopping a queued computer task | yes | no, while a job reports to a requester | no |
 | **people** | who someone is or what they may do; a person's dispute | on the asker's own authority | no | no |
 | **graph** | the graph, through admission | below | below | below |
 

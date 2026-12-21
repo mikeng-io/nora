@@ -89,7 +89,7 @@ executor and reports once, when it ends. Every job is one of three kinds.
 | kind | is | runs on | holds |
 |---|---|---|---|
 | **service job** | one bounded call to trusted code, Nora's own or a provider's, with no model choosing its steps: a video, an image, a document rendered to a file | a job runner on Nora's side | the one service's credential; its inputs and outputs are objects in custody |
-| **sub-agent job** | a model loop over many steps, Nora behind the scenes ([sub-agents](../subagents/README.md)) | its own executor on Nora's side | a closed tool list; no files of its own |
+| **sub-agent job** | a model loop over many steps, Nora behind the scenes ([sub-agents](../subagents/README.md)) | its own executor on Nora's side | a closed tool list; no files on Nora's side, only what the computer or custody holds |
 | **computer task** | untrusted code run: a command, a model-written script, a browser on a page, a coding worker | the scope's [computer](../computer/README.md) | no Nora credential |
 
 - The kind is decided by two questions, in order. Does the work run code Nora
@@ -101,7 +101,7 @@ executor and reports once, when it ends. Every job is one of three kinds.
 - The kind follows from what the work is, never from how long it takes: a long
   browser session is a computer task, a slow render is a service job.
 - A handed-over tool call is not a kind. It is timing: the call keeps running
-  as the kind it already was.
+  as whichever kind the two questions name for that work.
 
 The split is by trust and by who chooses the next step, because those decide
 what the work must be kept away from: untrusted code from every credential, a
