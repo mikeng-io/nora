@@ -22,21 +22,38 @@ rows belong together beyond the edges they already have.
 
 **The anchor** is an open intention that serves no other, or an open
 [situation](../cognition/claims.md#situations) no such intention rests on. The
-thread is the anchor and what its edges reach, within the read's bounds.
+thread is the anchor and what its edges reach, within the read's bounds. An open
+intention that serves an ended one is no anchor: it is what comes next in that
+settled thread.
 
 | part | read from |
 |---|---|
 | **what it is** | the anchor's own sentence |
 | **who is in it** | the people the anchor concerns or is owed to |
 | **what it rests on** | the rows it rests on, draws on or cites: what was said, seen or counted, each with who and when |
-| **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for |
+| **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for. A wait that is not an offer is not shown as one |
 | **what comes next** | the child intentions that serve it, and when the next delivery is due |
-| **what happened** | closed children, with how they ended and what closed them, and the [deeds](../cognition/observation.md#deeds) of the passes that worked on it, never their handoff notes |
+| **what happened** | closed children, with how they ended and what closed them, and the [deeds](../cognition/observation.md#deeds) of the passes that worked on it: each deed's sentence, outcome and time, never its handoff note or anything a model wrote |
 
-- A thread keeps its address when its anchor is revised; it follows the revision
-  chain. When an anchor ends, its thread is settled and stays readable.
-- It is ordered by what is owed soonest, then by what waits on the viewer, then by
-  the latest change. Code computes the order; no model scores it.
+- **Its address** is an opaque id holding its unit and its anchor. The id of any
+  revision of the anchor reaches the thread at its current revision, so the address
+  holds when the anchor is revised. An address that reaches no thread the viewer may
+  see is [nothing found](../api/conventions.md#answers). When an anchor ends, its
+  thread is settled and stays readable.
+- A thread whose anchor's current revision the viewer may not see does not exist for
+  them: an earlier revision is never shown as the current one.
+- **Order.** Code computes it from the rows the viewer may see, at the time of the
+  read; no model scores it. Each key only breaks ties of the one before:
+  1. owed soonest: the earliest due time of a scheduled delivery or deadline among
+     the thread's open intentions, past or future; a thread with neither follows
+     every thread with one;
+  2. waits on the viewer: first, a thread with an unanswered offer put to them or
+     an open intention whose condition waits on something they do;
+  3. the latest change: the newest time a row of the thread was asserted, newest first;
+  4. the thread's address, so the order is total.
+- A list of threads is paged by [cursor](../api/conventions.md#paging) in that order.
+  A thread whose place moved between pages may be missed or seen twice, and the next
+  read places it.
 - A belief reads as a belief. A guess is marked as one, and each row shows its age
   and how many items have arrived since.
 
@@ -50,7 +67,7 @@ private plan never removes or moves a shared one.
 
 A row is shown to a person when one room they may view could be shown it by
 itself, under [that room's rules](../cognition/boundaries.md#scope), or when it
-comes from their own direct room. This is the
+comes only from their own direct room. This is the
 [member authority](../cognition/query-engine.md#authority).
 
 - The test is made for each row, not for the thread. A thread whose anchor the
@@ -58,9 +75,13 @@ comes from their own direct room. This is the
   left out, and the thread does not say so: that more was said elsewhere is itself
   something said elsewhere.
 - The words of a message are shown only in a thread seen by someone who may view
-  the room it was said in, now.
-- A guess or trait about someone else is never part of a thread. Those are read
-  by that person alone, under You.
+  the room it was said in, now. A direct room's words stay in it: a thread shows
+  none, even to its holder ([boundaries](../cognition/boundaries.md#scope)).
+- A fact, trait or guess about anyone but the viewer, alone or with them, is never
+  part of a thread. Those are read under You by the people they are about.
+- A source deleted by [retention](../cognition/storage.md#retention-and-forgetting)
+  is left out like a row the viewer may not see: its tombstone no longer says where
+  it was said, and the thread does not say that a source is gone.
 
 ## What a person can do
 

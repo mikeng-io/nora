@@ -188,6 +188,11 @@ ends, so the next pass already has it.
 - **Scope is its room's.** It inherits every limit of the items it folds, and a
   direct room's deed stays in that room. A reflection pass that worked for the
   whole unit has no room, and neither has its deed: only reflection reads it.
+- **Its account is shown; the rest stays internal.** A deed is internal, yet a
+  [thread](../web/threads.md#what-a-thread-is-made-of) shows a person who may see it
+  there its sentence, its outcome and its time, because code wrote them from forms and
+  Nora keeps nothing from the members of her unit ([boundaries](boundaries.md#scope)).
+  Its handoff note, the items it folds and anything a model wrote are never shown.
 
 ## Stimuli
 

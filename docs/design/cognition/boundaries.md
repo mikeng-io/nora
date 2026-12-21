@@ -61,7 +61,8 @@ people's responses to her acts, never only her own earlier words.
   someone in its room shared with the unit.
 - **Exposure**: external rows may reach a room through the guards. Location rows
   may reach rooms with location enabled and stay internal elsewhere. Nora reads
-  internal rows without sharing them. Operator rows are outside her reads.
+  internal rows without sharing them, but for a [deed's account](observation.md#deeds)
+  on a thread. Operator rows are outside her reads.
 - A person in two units has independent state in each.
 - **Opening a pass's items** re-applies each item's origin rules against where
   it would now be shown: a withheld item is counted, never shown, and an item

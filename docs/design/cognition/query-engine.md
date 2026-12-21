@@ -53,6 +53,23 @@ chooses or widens its authority.
   exchanges only from rooms known not to be direct; a room it cannot place is
   refused. A wake of a direct room's own changes, or a review of its own rows,
   reads that room as its holder would.
+- **The member authority shows only what it can establish.** A limit it cannot
+  decide leaves the row out; a verdict it cannot reach makes the read unavailable
+  ([access](../identity/access.md#outcomes)).
+- Member never lets a row out of a direct room: what a direct room contributed
+  reaches its holder alone, though the audience authority may show the model a
+  claim citing it ([boundaries](boundaries.md#scope)). A row drawn from the
+  viewer's direct room and any other room is not shown.
+- A row drawn from several rooms is shown to a member only through a room they may
+  view where all its evidence may show ([boundaries](boundaries.md#scope)). That,
+  and any other limit that needs a room's roster, is decided from a roster read
+  without waiting on a writer ([cost](../api/conventions.md#what-a-request-may-cost));
+  where there is none, the row is left out.
+- A fact, trait or guess passes for a member only when everyone it is about is the
+  viewer, and a situation is judged by its evidence alone. A lesson is the
+  operator's ([contracts](../api/contracts.md#reading)).
+- The viewer is their identity and each retired id now an
+  [alias](../identity/linking.md#after-a-link) of it.
 - No authority receives content that a forget request, a hide or retention
   removed. A retention tombstone keeps its identity and its citations for
   every authority, so a citation of it reads as a deleted source

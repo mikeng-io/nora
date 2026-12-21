@@ -115,7 +115,8 @@ endpoint kinds. A new meaning is a reviewed edge type, never a new store.
   DM origin ([boundaries](boundaries.md)).
 - **exposure** — **external** (may reach a room through the guards),
   **location** (may reach rooms with location enabled and stays internal elsewhere),
-  **internal** (Nora reads it, it never egresses), or **operator** (Nora never reads it).
+  **internal** (Nora reads it, it never egresses, but for a [deed's account](observation.md#deeds)
+  on a thread), or **operator** (Nora never reads it).
 
 A boundary is drawn by scope, never by a filter applied inside it.
 
