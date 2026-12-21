@@ -86,8 +86,9 @@ acceptable only if the result:
 
 - **holds production as it stood at the stop**: every row, edit, deletion, id and history version, with
   the identity tables that agree with the live `kratos` and `keto`, which the cutover never replaces;
-- **holds the whole graph**, apart from what production has since withdrawn or let expire;
-- **keeps each promise once**: one open intention for each open production reminder, and nothing else
+- **holds the whole graph**, with the release's own rules applied to what production has since withdrawn
+  or let expire, as they would be on the day after the cutover;
+- **keeps each promise once**: one open intention for each open production promise, and nothing else
   that can speak first;
 - **gives each input one owner**: the backfill worked it, or it waits for the live reflection loop;
 - **names only files that exist** in production's storage.
