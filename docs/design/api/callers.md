@@ -71,9 +71,9 @@ to: the command line, an MCP client, and in future another agent.
   authorization server's own metadata then tells any client how to sign in.
 - **The person approves it in the browser**, signed in by any [way in](../web/sign-in.md)
   they have. The client never sees the person's password, sign-in code or passkey.
-  Approving it needs [fresh proof](../web/sign-in.md#fresh-proof), and the page names the
-  client asking and the code it shows, so a code from someone else's device is not
-  approved by mistake.
+  Approving it needs [fresh proof](../web/sign-in.md#fresh-proof) and names the client
+  asking. For the command line, the person also confirms that the code shown matches the
+  one on their own device, so a code from someone else's is not approved by mistake.
 - **A token is bound to the Nora that issued it.** It names her as its audience, and no
   other Nora accepts it.
 - **A token grants nothing.** It says who is asking, through which client. What they may
