@@ -1,0 +1,40 @@
+{
+  "name": "nora-portal",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "contract": "openapi-typescript contract/v1.json -o src/api/contract.gen.ts",
+    "dev": "npm run contract && vite",
+    "check": "npm run contract && tsc --noEmit && vitest run",
+    "build": "npm run contract && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "5.3.2",
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/noto-sans-hk": "5.3.2",
+    "@tanstack/react-query": "5.108.9",
+    "@tanstack/react-router": "1.171.0",
+    "lucide-react": "1.94.0",
+    "openapi-fetch": "0.17.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "jsdom": "31.3.0",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

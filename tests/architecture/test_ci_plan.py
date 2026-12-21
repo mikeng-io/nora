@@ -26,6 +26,7 @@ def _explicit_event_environment(monkeypatch):
         (["nora/doctrine/core.md"], {"python", "contracts"}, {"portal", "codeql-python"}),
         (["nora/app.py"], {"python", "codeql-python"}, {"portal", "go"}),
         (["app/src/page.tsx"], {"portal", "codeql-javascript"}, {"python"}),
+        (["portal/src/main.tsx"], {"portal-static", "codeql-javascript"}, {"portal", "python"}),
         (["deploy/instagram-bridge/main.go"], {"go", "codeql-go"}, {"python"}),
         (["deploy/http-egress/main.go"], {"go", "codeql-go"}, {"python"}),
         *[

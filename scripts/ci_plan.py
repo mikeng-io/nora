@@ -28,6 +28,7 @@ JOBS = (
     "ory-journey",
     "portal",
     "portal-browser",
+    "portal-static",
     "whatsapp-bridge",
     "go",
     "dependency-review",
@@ -105,9 +106,13 @@ def classify(
         }
         if dependency:
             plan["dependency-review"] = True
-        if path.startswith("app/"):
+        web_job = (
+            "portal" if path.startswith("app/")
+            else "portal-static" if path.startswith("portal/") else None
+        )
+        if web_job:
             if suffix != ".md" or dependency:
-                plan["portal"] = True
+                plan[web_job] = True
                 if (
                     suffix in {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mdx"}
                     or dependency
