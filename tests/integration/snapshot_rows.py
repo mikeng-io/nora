@@ -628,7 +628,7 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
     "document_state": lambda n: {
         "document_id": _uuid("doc", n), "state": "archived", "set_by": "ken",
     },
-    # 0173_document_operation: one append-only record per document API operation.
+    # 0174_document_operation: one append-only record per document API operation.
     "document_operation": lambda n: {
         "actor": "ken", "id": _uuid("doc-op", n), "kind": "archive",
         "subject": _uuid("doc", n), "digest": f"{n:064x}", "outcome": "complete",
