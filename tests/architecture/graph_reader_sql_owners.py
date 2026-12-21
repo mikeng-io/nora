@@ -171,6 +171,8 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.admission_rows", "_finished_job"),
     ("nora.memory.adapters.admission_rows", "_about_nora_only"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
+    # A deleting forget reads the ids of the touches it removes, for the support recount.
+    ("nora.memory.adapters.memory_intake", "_touches_of"),
     # Counts today's reserved acts and folds deeds from stored pass items; no model read.
     ("nora.memory.adapters.act_store", "SqlActStore.count_since"),
     ("nora.memory.adapters.act_store", "_settled_deed_id"),
@@ -237,7 +239,7 @@ WRITE_SQL_OWNERS = {
     for name in (
         "_reject_unknown_sources", "_mark_messages", "_mark_media_items", "_mark_edits",
         "_mark_touches", "_mark_plain_source", "_mark_social_items", "_mark_disputes",
-        "_mark_watch_results", "_mark_failed_acts",
+        "_mark_watch_results", "_mark_failed_acts", "mark_gap", "_still_there",
     )
 } | {
     ("nora.subject.window_presence", name)

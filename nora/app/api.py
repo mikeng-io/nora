@@ -5,16 +5,24 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 from aiohttp import web
 
+from nora.computer import (
+    computer_exports_blob_route,
+    computer_exports_route,
+    is_export_blob_key,
+)
+from nora.conversation import DirectScopeSource, TranscriptRows, messages_route
 from nora.documents import (
     documents_blob_route,
     documents_operations_route,
     documents_route,
 )
-from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
+from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, Read
+from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.ports import BlobStore
@@ -43,7 +51,7 @@ from nora.people import (
     viewer_scopes,
 )
 from nora.policy import Policy
-from nora.web.v1 import BlobRoute, CollectionRoute, OperationRoute, build_door
+from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, OperationRoute, build_door
 
 log = logging.getLogger("nora.app.api")
 
@@ -200,6 +208,9 @@ def public_routes(
     location_unit: Callable[[str, str], str | None] | None = None,
     subject_claims: SubjectClaimsRead | None = None,
     screen: Callable[[str], str | None] | None = None,
+    exports: ComputerExportStore | None = None,
+    direct_scope: DirectScopeSource | None = None,
+    transcript: TranscriptRows | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -216,6 +227,18 @@ def public_routes(
             documents_route(
                 store=documents,
                 bindings=bindings,
+                named_rooms=functools.partial(
+                    named_viewable_rooms, topology=topology, authority=authority,
+                ),
+                room_label=room_label,
+            )
+        )
+    if exports is not None:
+        if topology is None or authority is None:
+            raise ValueError("exports, topology and authority must be provided together")
+        routes.append(
+            computer_exports_route(
+                store=exports,
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
@@ -245,8 +268,8 @@ def public_routes(
                 location_unit=location_unit,
             )
         )
-    if any(dep is not None for dep in (subject_claims, screen)):
-        if subject_claims is None or screen is None or topology is None or authority is None:
+    if subject_claims is not None:
+        if screen is None or topology is None or authority is None:
             raise ValueError(
                 "subject_claims, screen, topology and authority must be provided together"
             )
@@ -260,6 +283,12 @@ def public_routes(
                 screen=screen,
                 room_label=room_label,
             )
+        )
+    if direct_scope is not None or transcript is not None:
+        if direct_scope is None or transcript is None or screen is None:
+            raise ValueError("direct_scope, transcript and screen must be provided together")
+        routes.append(
+            messages_route(scope=direct_scope, rows=transcript, bindings=bindings, screen=screen)
         )
     if topology is not None and authority is not None and room_label is not None:
         routes.append(
@@ -303,6 +332,20 @@ def public_operations(
     return tuple(routes)
 
 
+def _documents_blobs(documents: BlobRoute, exports: BlobRoute) -> BlobRoute:
+    """One `documents` blob route for two owners, chosen by key shape; each checks access."""
+
+    async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
+        owner = exports if is_export_blob_key(key) else documents
+        return await owner.handler(caller, key)
+
+    return replace(
+        documents,
+        media_types=tuple(dict.fromkeys((*documents.media_types, *exports.media_types))),
+        handler=_get,
+    )
+
+
 def public_blobs(
     *,
     bindings: BindingStore,
@@ -310,22 +353,25 @@ def public_blobs(
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     blobs: BlobStore | None = None,
+    exports: ComputerExportStore | None = None,
 ) -> tuple[BlobRoute, ...]:
     """Every blob route the public door serves, gathered from its owners."""
-    if not any(dep is not None for dep in (documents, topology, authority, blobs)):
+    if not any(dep is not None for dep in (documents, topology, authority, blobs, exports)):
         return ()
     if documents is None or topology is None or authority is None:
         raise ValueError("documents, topology and authority must be provided together")
-    return (
-        documents_blob_route(
-            store=documents,
-            bindings=bindings,
-            named_rooms=functools.partial(
-                named_viewable_rooms, topology=topology, authority=authority,
-            ),
-            blobs=blobs,
-        ),
+    named_rooms = functools.partial(
+        named_viewable_rooms, topology=topology, authority=authority,
     )
+    route = documents_blob_route(
+        store=documents, bindings=bindings, named_rooms=named_rooms, blobs=blobs,
+    )
+    if exports is not None:
+        route = _documents_blobs(
+            route,
+            computer_exports_blob_route(store=exports, named_rooms=named_rooms, blobs=blobs),
+        )
+    return (route,)
 
 
 async def open_private_door(

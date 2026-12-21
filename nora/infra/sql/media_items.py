@@ -148,14 +148,14 @@ async def derive_media_items(conn: Any, *, message_id: int | None = None) -> int
     return len(added)
 
 
-async def _raise_stimuli(conn: Any, added: Sequence[Any]) -> None:
+async def _raise_stimuli(conn: Any, added: Sequence[Any]) -> int:
     # Each added item takes its message's stimulus, of the same kind and instant;
-    # a message that raised none (Nora's own) gives its items none.
+    # a message that raised none (Nora's own) gives its items none. Returns how many it raised.
     by_message: dict[int, list[Any]] = defaultdict(list)
     for item in added:
         by_message[item.message_id].append(item)
     if not by_message:
-        return
+        return 0
     m, s = MESSAGES.c, GRAPH_STIMULUS.c
     raised = await conn.execute(
         sa.select(m.id, s.kind, s.eligible_at, s.room, s.identity, s.cues, s.occurrence,
@@ -164,6 +164,7 @@ async def _raise_stimuli(conn: Any, added: Sequence[Any]) -> None:
         .where(m.id.in_(tuple(by_message)), s.kind.in_(REPLAY_ITEM_STIMULI))
         .order_by(m.id, s.kind, s.occurrence),
     )
+    count = 0
     for message in raised:
         for item in by_message[message.id]:
             await SqlGraphStimuli.append_in(conn, GraphStimulus(
@@ -171,6 +172,8 @@ async def _raise_stimuli(conn: Any, added: Sequence[Any]) -> None:
                 message.room, message.identity, tuple(message.cues),
                 occurrence=message.occurrence, platform=message.platform,
             ))
+            count += 1
+    return count
 
 
 def carries_visual(blobs: Iterable[MediaBlob]) -> bool:
