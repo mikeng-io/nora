@@ -254,6 +254,26 @@ async def test_the_same_send_twice_acts_once_and_another_effect_on_its_id_confli
     assert await _count(engine, MEMORY_OPERATION) == 2
 
 
+async def test_a_claim_its_subject_disputed_can_still_be_forgotten_once(
+    engine: Any, client: Any,
+) -> None:
+    assert (await _send(client, "claim-1"))[1]["outcome"] == "complete"
+    assert "claim-1" not in await _shown(client)
+
+    status, body = await _send(client, "claim-1", kind="forget", headers=HEADERS_B)
+    assert body["payload"]["reason"] == "no_such_claim", body
+    status, body = await _send(client, "claim-1")  # a second dispute finds nothing
+    assert body["payload"]["reason"] == "no_such_claim", body
+    assert await _count(engine, FORGET_REQUEST) == 0
+
+    status, body = await _send(client, "claim-1", kind="forget")
+    assert status == 200 and body["outcome"] == "complete", body
+    assert await _count(engine, FORGET_REQUEST, FORGET_REQUEST.c.author == "alice") == 1
+    status, body = await _send(client, "claim-1", kind="forget")
+    assert body["payload"]["reason"] == "no_such_claim", body
+    assert await _count(engine, FORGET_REQUEST) == 1
+
+
 @pytest.mark.parametrize("kind", ["dispute", "forget"])
 async def test_a_claim_the_actor_cannot_see_is_one_no_such_claim(
     engine: Any, client: Any, kind: str,

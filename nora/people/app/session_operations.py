@@ -131,29 +131,49 @@ class SessionOperations:
         )
         return self._answer(OperationOutcome.REJECTED, refused, observed_at)
 
-    async def _record_done(
-        self, record: OperationRecord, observed_at: datetime,
-    ) -> OperationAnswer[ManagementOperation]:
-        """Record the end as done; a record that cannot say so leaves the answer uncertain."""
+    async def _reads_ended(self, actor: str, session_id: str) -> bool:
+        """Whether `actor`'s session list reads back without `session_id` live."""
+        try:
+            read, held = await self._sessions.list_sessions(external_id=actor)
+        except Exception as exc:  # noqa: BLE001 — fail closed: not seen to have ended
+            log.error("end session not read back: error=%s", type(exc).__name__)
+            return False
+        return (read.status is OutcomeStatus.COMPLETE and held is not None
+                and all(item.external_id == actor for item in held)
+                and not any(item.session_id == session_id and item.active for item in held))
+
+    async def _recorded_done(self, record: OperationRecord) -> OperationRecord:
+        """`record` written complete, or unchanged when the journal cannot say so."""
         final = _final(record, OperationOutcome.COMPLETE, "")
         try:
             written = await self._bindings.update_operation(final)
         except Exception as exc:  # noqa: BLE001 — the effect stands; the record cannot say so
             log.error("end session record not finished: error=%s", type(exc).__name__)
-            written = None
-        if written is None or written.status is not OutcomeStatus.COMPLETE:
-            return self._answer(OperationOutcome.UNCERTAIN, None, observed_at)
-        return self._answer(OperationOutcome.COMPLETE, _from_record(final), observed_at)
+            return record
+        return final if written.status is OutcomeStatus.COMPLETE else record
 
-    def _replay(
+    async def _settled(self, record: OperationRecord) -> OperationRecord:
+        """Record a pending end complete once it reads back; never send it again."""
+        if record.state is OperationJournalState.COMPLETE or not await self._reads_ended(
+            record.snapshot["actor"], record.snapshot["subject"],
+        ):
+            return record
+        return await self._recorded_done(record)
+
+    def _answer_from(
+        self, record: OperationRecord, observed_at: datetime,
+    ) -> OperationAnswer[ManagementOperation]:
+        found = _from_record(record)
+        return self._answer(found.outcome, found, observed_at)
+
+    async def _replay(
         self, recorded: OperationRecord, pending: OperationRecord, operation_id: UUID,
         session_id: str, observed_at: datetime,
     ) -> OperationAnswer[ManagementOperation]:
         """Answer from what the journal holds for this id: its record, or a conflict."""
         if recorded.kind != END_SESSION or dict(recorded.snapshot) != dict(pending.snapshot):
             return self._conflict(operation_id, session_id, observed_at)
-        found = _from_record(recorded)
-        return self._answer(found.outcome, found, observed_at)
+        return self._answer_from(await self._settled(recorded), observed_at)
 
     async def end(
         self, caller: Caller, *, operation_id: UUID, session_id: str,
@@ -172,7 +192,8 @@ class SessionOperations:
         try:
             recorded = await self._bindings.operation(pending.operation_id)
             if recorded is not None:
-                return self._replay(recorded, pending, operation_id, session_id, observed_at)
+                return await self._replay(
+                    recorded, pending, operation_id, session_id, observed_at)
             # Ownership is asked here, just before the end, not only when the request arrived.
             listed, live = await list_own_sessions(
                 caller, bindings=self._bindings, sessions=self._sessions,
@@ -195,7 +216,7 @@ class SessionOperations:
         if stored is None:
             return self._answer(OperationOutcome.UNAVAILABLE, None, observed_at)
         if intended is not pending or stored.state is not OperationJournalState.PENDING:
-            return self._replay(stored, pending, operation_id, session_id, observed_at)
+            return await self._replay(stored, pending, operation_id, session_id, observed_at)
         return await self._end_and_read_back(pending, actor, session_id, observed_at)
 
     async def _end_and_read_back(
@@ -204,18 +225,15 @@ class SessionOperations:
         """The read-back decides: still live after an attempt is uncertain, it may yet land."""
         try:
             await self._sessions.end_session(external_id=actor, session_id=session_id)
-            read, held = await self._sessions.list_sessions(external_id=actor)
         except Exception as exc:  # noqa: BLE001 — the end may have been sent
-            log.error("end session not read back: error=%s", type(exc).__name__)
+            log.error("end session not confirmed: error=%s", type(exc).__name__)
             return self._answer(OperationOutcome.UNCERTAIN, None, observed_at)
-        if (read.status is not OutcomeStatus.COMPLETE or held is None
-                or any(item.external_id != actor for item in held)
-                or any(item.session_id == session_id and item.active for item in held)):
+        if not await self._reads_ended(actor, session_id):
             return self._answer(OperationOutcome.UNCERTAIN, None, observed_at)
-        return await self._record_done(pending, observed_at)
+        return self._answer_from(await self._recorded_done(pending), observed_at)
 
     async def get(self, caller: Caller, *, operation_id: str) -> Read[ManagementOperation]:
-        """Read back one of the caller's own `management` operations."""
+        """Read back one of the caller's own `management` operations, settling a pending one."""
         observed_at = self._clock()
 
         def _read(
@@ -242,4 +260,4 @@ class SessionOperations:
         if (record is None or record.kind != END_SESSION
                 or record.snapshot.get("actor") != caller.person_id):
             return _read(ReadOutcome.NOTHING_FOUND)
-        return _read(ReadOutcome.OK, _from_record(record))
+        return _read(ReadOutcome.OK, _from_record(await self._settled(record)))

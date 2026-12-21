@@ -19,6 +19,8 @@ STORED_MEMORY_REJECTIONS: tuple[str, ...] = ("no_such_claim", "stale_claim")
 
 #: Claim states a dispute or forget may still act on; any other applies nothing.
 ACTIONABLE_CLAIM_STATES: frozenset[str] = frozenset({"live", "awaiting_weighing", "retired"})
+#: A forget also takes a claim a dispute hid.
+FORGETTABLE_CLAIM_STATES: frozenset[str] = ACTIONABLE_CLAIM_STATES | {"hidden"}
 
 
 class MemoryCommitUncertainError(Exception):

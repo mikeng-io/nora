@@ -397,7 +397,34 @@ async def test_an_uncertain_record_read_late_is_never_ended_again(aiohttp_client
     sessions.list_down = sessions.lost_after_end = False
     bindings.miss_once = True  # the late duplicate finds no record, then finds sess-a2 gone
     late = await client.post(OPERATIONS, json=_end(op_id, "sess-a2"), headers=_bearer(TOKEN_A1))
-    assert (await late.json())["outcome"] == "uncertain"
+    assert (await late.json())["outcome"] == "complete"
+    assert sessions.ends == 1
+
+
+@pytest.mark.parametrize("ask", ["read", "resend"])
+async def test_an_uncertain_end_settles_once_the_session_reads_back_ended(
+    aiohttp_client: Any, ask: str,
+) -> None:
+    client, bindings, sessions = await _door(aiohttp_client)
+    op_id = str(uuid4())
+    headers = _bearer(TOKEN_A1)
+
+    async def _outcome() -> str:
+        resp = await (
+            client.get(f"{OPERATIONS}/{op_id}", headers=headers) if ask == "read"
+            else client.post(OPERATIONS, json=_end(op_id, "sess-a2"), headers=headers))
+        body = await resp.json()
+        return str(body["payload"]["outcome"] if ask == "read" else body["outcome"])
+
+    sessions.end_fails = True
+    first = await client.post(OPERATIONS, json=_end(op_id, "sess-a2"), headers=headers)
+    assert (await first.json())["outcome"] == "uncertain"
+    assert await _outcome() == "uncertain"  # the session still lives
+    assert [r.outcome for r in _journal(bindings)] == [""]
+
+    sessions.end("sess-a2")  # it ends after all
+    assert await _outcome() == "complete"
+    assert [r.outcome for r in _journal(bindings)] == ["complete"]
     assert sessions.ends == 1
 
 

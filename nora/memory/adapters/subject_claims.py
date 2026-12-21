@@ -41,9 +41,14 @@ class SqlSubjectClaims:
 
     async def read(
         self, *, unit: str, viewer: str, viewer_rooms: Collection[tuple[str, str]],
-        claim_id: str | None = None,
+        claim_id: str | None = None, with_hidden: bool = False,
     ) -> tuple[dict[str, Any], ...]:
         # design/cognition/claims.md:60 gives the subject this inspection read.
+        shown = visible_to_reads(CLAIM)
+        if with_hidden:
+            shown = sa.or_(shown, sa.and_(
+                CLAIM.c.state == "hidden", visible_to_reads(CLAIM, keep_hidden=True),
+            ))
         async with self._engine.connect() as raw:
             conn = await raw.execution_options(isolation_level="REPEATABLE READ")
             claims = (await conn.execute(sa.select(
@@ -54,7 +59,7 @@ class SqlSubjectClaims:
             ).where(
                 CLAIM.c.unit == unit, sa.any_(CLAIM.c.identities) == viewer,
                 CLAIM.c.exposure == "external",
-                CLAIM.c.state != "superseded", visible_to_reads(CLAIM),
+                CLAIM.c.state != "superseded", shown,
                 *(() if claim_id is None else (CLAIM.c.id == claim_id,)),
             ).order_by(CLAIM.c.asserted_at, CLAIM.c.id))).mappings().all()
             if not claims:

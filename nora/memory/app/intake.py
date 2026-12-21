@@ -48,7 +48,7 @@ class ClaimSight(Protocol):
 
     def __call__(
         self, *, unit: str, viewer: str, viewer_rooms: Collection[RoomKey],
-        claim_id: str | None = None,
+        claim_id: str | None = None, with_hidden: bool = False,
     ) -> Awaitable[tuple[dict[str, Any], ...]]: ...
 
 
@@ -120,13 +120,17 @@ class ClaimOperations:
         return result
 
     async def _sees(
-        self, actor: str, unit: str, claim_id: str, access: ViewerScopeSnapshot,
+        self, actor: str, unit: str, claim_id: str, access: ViewerScopeSnapshot, *,
+        with_hidden: bool = False,
     ) -> bool:
         """Whether the claims read would show `actor` this claim under `access`."""
         if unit not in access.units:
             return False
         rows = await asyncio.wait_for(
-            self._sight(unit=unit, viewer=actor, viewer_rooms=access.rooms, claim_id=claim_id),
+            self._sight(
+                unit=unit, viewer=actor, viewer_rooms=access.rooms, claim_id=claim_id,
+                with_hidden=with_hidden,
+            ),
             timeout=self._read_timeout,
         )
         return any(str(row["id"]) == claim_id and row.get("part") in _SHOWN_PARTS for row in rows)
@@ -143,6 +147,14 @@ class ClaimOperations:
             if current is not None and await self._sees(actor, unit, current, access):
                 return "stale_claim", current
         return "no_such_claim", None
+
+    async def _recorded(
+        self, actor: str, operation_id: UUID,
+    ) -> MemoryOperationRecord | None:
+        return await asyncio.wait_for(
+            self._store.operation(actor=actor, operation_id=operation_id),
+            timeout=self._read_timeout,
+        )
 
     async def _reject(
         self, op: MemoryOperationIn, reason: Literal["no_such_claim", "stale_claim"],
@@ -167,7 +179,7 @@ class ClaimOperations:
         )
         try:
             # Before anything else: a claim the first send hid must still answer complete.
-            existing = await self._store.operation(actor=actor, operation_id=operation_id)
+            existing = await self._recorded(actor, operation_id)
             if existing is not None:
                 return self._from_write(
                     MemoryOperationWrite("repeat", existing)
@@ -175,13 +187,14 @@ class ClaimOperations:
                     op, observed_at,
                 )
             before = await self._access(actor)
-            if not await self._sees(actor, unit, subject, before):
+            hidden = kind == "forget"
+            if not await self._sees(actor, unit, subject, before, with_hidden=hidden):
                 reason, current = await self._refusal(actor, unit, subject, before)
                 return await self._reject(op, reason, current, observed_at)
             # Asked again as the effect applies, outside any transaction.
             after = await self._access(actor)
             changed = (after.units, after.rooms) != (before.units, before.rooms)
-            if changed and not await self._sees(actor, unit, subject, after):
+            if changed and not await self._sees(actor, unit, subject, after, with_hidden=hidden):
                 return await self._reject(op, "no_such_claim", None, observed_at)
             written = await self._store.apply(op, at=observed_at)
             if written.status == "gone":
@@ -204,10 +217,7 @@ class ClaimOperations:
         observed_at = self._clock()
         parsed = _parse_uuid(operation_id)
         try:
-            record = (
-                None if parsed is None
-                else await self._store.operation(actor=actor, operation_id=parsed)
-            )
+            record = None if parsed is None else await self._recorded(actor, parsed)
         except Exception as exc:  # noqa: BLE001 — fail closed as unavailable
             log.error("intake operation read failed: error=%s", type(exc).__name__)
             return Read(

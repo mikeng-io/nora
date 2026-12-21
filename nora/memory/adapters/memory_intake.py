@@ -24,6 +24,7 @@ from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.query_engine import open_mechanical_graph
 from nora.memory.domain.operations import (
     ACTIONABLE_CLAIM_STATES,
+    FORGETTABLE_CLAIM_STATES,
     MemoryCommitUncertainError,
     MemoryOperationIn,
     MemoryOperationRecord,
@@ -177,7 +178,11 @@ class SqlMemoryIntake:
                 if existing is not None:
                     return _held(existing, record.digest)
                 claim = await _lock_claim(conn, record.unit, record.subject)
-                if claim is None or claim["state"] not in ACTIONABLE_CLAIM_STATES:
+                states = (
+                    FORGETTABLE_CLAIM_STATES if record.kind == "forget"
+                    else ACTIONABLE_CLAIM_STATES
+                )
+                if claim is None or claim["state"] not in states:
                     return MemoryOperationWrite("gone")
                 if record.kind == "forget":
                     await self._forget_in(

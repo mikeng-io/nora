@@ -9,6 +9,7 @@ from uuid import UUID
 
 from nora.memory import (
     ACTIONABLE_CLAIM_STATES,
+    FORGETTABLE_CLAIM_STATES,
     MemoryCommitUncertainError,
     MemoryOperationIn,
     MemoryOperationRecord,
@@ -78,7 +79,10 @@ class FakeMemoryOperations:
             if held is not None:
                 return self._store(record)
             claim = self.claims.get((record.unit, record.subject))
-            if claim is None or claim.state not in ACTIONABLE_CLAIM_STATES:
+            states = (
+                FORGETTABLE_CLAIM_STATES if record.kind == "forget" else ACTIONABLE_CLAIM_STATES
+            )
+            if claim is None or claim.state not in states:
                 return MemoryOperationWrite("gone")
             if record.kind == "forget" and record.actor in claim.identities:
                 claim.state = "hidden"

@@ -66,6 +66,9 @@ from nora.memory.domain.operations import (
     ACTIONABLE_CLAIM_STATES as ACTIONABLE_CLAIM_STATES,
 )
 from nora.memory.domain.operations import (
+    FORGETTABLE_CLAIM_STATES as FORGETTABLE_CLAIM_STATES,
+)
+from nora.memory.domain.operations import (
     MemoryCommitUncertainError as MemoryCommitUncertainError,
 )
 from nora.memory.domain.operations import MemoryOperationIn as MemoryOperationIn

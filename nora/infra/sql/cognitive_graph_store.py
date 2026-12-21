@@ -191,15 +191,19 @@ def content_digest(source: str, row: RowData) -> str:
 
 def visible_to_reads(
     table: FromClause, *, registry_at: FromClause | None = None,
-    registry_state: str = "live",
+    registry_state: str = "live", keep_hidden: bool = False,
 ) -> sa.ColumnElement[bool]:
-    """Visibility for a registered row on a subject-facing read or tally."""
+    """Visibility for a registered row on a subject-facing read or tally. `keep_hidden` sets
+    aside the hide alone, never a forget: a disputed claim is still its subject's to forget."""
     c = table.c
     identity = c.graph_id if "graph_id" in c else c.id
     registry = (registry_at if registry_at is not None else REGISTRY.alias()).c
     claim = CLAIM.alias().c
     excluded_claim_states = ("hidden", "tombstoned") if registry_at is None else ("hidden",)
     request = FORGET_REQUEST.alias().c
+    revoked: sa.ColumnElement[bool] = sa.func.nora_graph_revoked(c.unit, identity)
+    if keep_hidden:
+        excluded_claim_states, revoked = ("tombstoned",), sa.false()
     targets: list[sa.ColumnElement[str]] = [identity]
     if "support_count" in c or "contradiction" in c:
         targets.append(c.claim_id)
@@ -214,7 +218,7 @@ def visible_to_reads(
             request.unit == c.unit, request.state == "live",
             request.targets.overlap(array(targets)),
         ),
-        ~sa.func.nora_graph_revoked(c.unit, identity),
+        ~revoked,
     )
 
 

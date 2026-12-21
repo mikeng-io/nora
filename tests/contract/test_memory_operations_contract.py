@@ -128,6 +128,17 @@ async def test_a_claim_past_acting_on_applies_nothing(world: Any) -> None:
     assert await world.state("claim-new") == "live"
 
 
+async def test_a_forget_takes_a_disputed_claim_and_a_second_dispute_does_not(
+    world: Any,
+) -> None:
+    await world.claim("claim-1")
+    assert (await world.store.apply(_op("claim-1"), at=AT)).status == "written"
+    assert (await world.store.apply(_op("claim-1"), at=AT)).status == "gone"
+    assert (await world.store.apply(_op("claim-1", kind="forget"), at=AT)).status == "written"
+    assert (await world.effects(), await world.records()) == (2, 2)
+    assert await world.state("claim-1") == "hidden"
+
+
 async def test_current_claim_follows_revisions_to_the_latest(world: Any) -> None:
     await world.claim("claim-a")
     await world.claim("claim-b", replaces="claim-a")
