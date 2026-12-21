@@ -120,3 +120,48 @@ async def test_room_membership_excludes_a_sibling_units_members():
 
     assert [m.person_id for m in await case.access.members_of(other_room)] == [outsider]
     assert [r.person_id for r in await case.access.room_refs("signal", "g1")] == [person, peer]
+
+
+@pytest.mark.parametrize("circle_source", [True, False])
+async def test_lineage_snapshot_answers_while_a_writer_holds_the_mutation_lock(circle_source):
+    import asyncio
+
+    from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
+    from nora.domain.identity import Identifier
+    from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
+    from nora.domain.presence_circles import CircleObservation
+    from nora.people.app.managed import ManagedServices
+    from nora.testing.grant_store import FakeGrantStore
+    from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeLinkRequests
+    from nora.testing.managed import FakeTopologySource as Topology
+    from nora.testing.statement_record import FakeStatementRecord
+
+    class _Circles:
+        async def read(self):
+            return (CircleObservation("generated-circle", 1, ("generated-member",)),)
+
+    bindings, registry = FakeBindingStore(), FakeIdentityRegistry()
+    await bindings.register(
+        person=ManagedPerson(_M_PERSON, PersonLifecycle.ACTIVE, display_name="Generated"),
+        account=ManagedAccount("generated-l360", _M_PERSON, "life360",
+            frozenset({Identifier("life360", "member_id", "generated-member")}),
+            AccountState.BOUND))
+    await registry.ensure_identity(external_id=_M_PERSON, traits={"display_name": "Generated"})
+    statements = FakeStatementRecord()
+    services = ManagedServices(
+        bindings, statements, FakeGrantStore(),
+        Topology(rooms={_M_ROOM.id: (_M_UNIT.id, False)}, units={_M_UNIT.id: "generated-ws"},
+                 workspaces={"generated-ws"}),
+        registry, FakeLinkRequests(), circle_observations=_Circles() if circle_source else None)
+    room = await services.topology.address_of(_M_ROOM)
+    await statements.change(add=(Statement(
+        Identity(_M_PERSON), Action.VIEW, room, Effect.ALLOW, authored()),),
+        operation_id="generated-view")
+    await services.authority.publish()
+
+    async with bindings.mutation():
+        snapshot = await asyncio.wait_for(
+            services.access.lineage_snapshot((_M_ROOM,)), timeout=10)
+
+    assert snapshot.members[_M_ROOM.id] == frozenset({_M_PERSON})
+    assert snapshot.circles == ((frozenset({_M_PERSON}),) if circle_source else ())
