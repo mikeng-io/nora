@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
-from ipaddress import ip_address
+import re
+from ipaddress import ip_address, ip_network
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+# A compose service name starts with a letter, which no numeric spelling of an address does.
+_SERVICE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9-]*")
+_PRIVATE_NETWORKS = tuple(ip_network(block) for block in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7",
+))
 
 
 class TavilyBackendConfig(BaseModel):
@@ -62,9 +69,9 @@ class FirecrawlBackendConfig(BaseModel):
         try:
             address = ip_address(host)
         except ValueError:
-            local = bool(host) and "." not in host
+            local = _SERVICE_NAME.fullmatch(host) is not None
         else:
-            local = address.is_private and not address.is_link_local
+            local = any(address in block for block in _PRIVATE_NETWORKS)
         if parts.scheme not in ("http", "https") or parts.username or not local:
             raise ValueError(
                 "search.firecrawl.url must be Nora's own scraper: http(s) to a compose service "

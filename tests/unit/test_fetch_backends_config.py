@@ -83,6 +83,15 @@ def test_a_malformed_fetch_order_stops_the_process(example_config_path, monkeypa
         "http://169.254.169.254",
         "firecrawl-relay:3002",
         "http://key@firecrawl-relay:3002",
+        # 8.8.8.8 and its neighbours written as one number, in hex, in octal and short.
+        "http://134744072:3002",
+        "http://0x08080808:3002",
+        "http://01002004010:3002",
+        "http://0x8.0x8.0x8.0x8",
+        "http://010.010.010.010",
+        "http://8.8.2056",
+        "http://[::ffff:8.8.8.8]:3002",
+        "http://[2002:808:808::1]:3002",
     ],
 )
 def test_a_scraper_that_is_not_noras_own_stops_the_process(
@@ -93,7 +102,10 @@ def test_a_scraper_that_is_not_noras_own_stops_the_process(
 
 
 @pytest.mark.parametrize(
-    "url", ["http://firecrawl-relay:3002", "http://127.0.0.1:3002", "http://172.20.0.5:3002"],
+    "url", [
+        "http://firecrawl-relay:3002", "http://127.0.0.1:3002", "http://172.20.0.5:3002",
+        "http://[::1]:3002",
+    ],
 )
 def test_a_service_name_or_private_address_is_accepted(example_config_path, monkeypatch, url):
     wiring = _wiring(example_config_path, monkeypatch, {"firecrawl": {"url": url}})

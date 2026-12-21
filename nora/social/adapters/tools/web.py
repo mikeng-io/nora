@@ -207,6 +207,8 @@ async def _web_fetch__guards(c):
         except Exception:
             log.exception("web_fetch failed")
             c.out = dict(_FETCH_OFF)
+        if fallback := c.out.pop("fallback", None):
+            c.metrics.inc("nora_web_fetch_fallback_total", reason=fallback)
         if c.out.get("status") != "ok":
             _record(c.metrics, "web_fetch", c.out.get("status", "unavailable"))
             return (True, None, _with_note(dict(c.out), _FETCH_NOTES))

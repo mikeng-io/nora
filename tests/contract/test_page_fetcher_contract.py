@@ -29,6 +29,11 @@ from tests.contract.test_search_provider_contract import (
 )
 
 _DEAD = "http://127.0.0.1:1"
+# An address no other backend may learn, since it names a person.
+_PRIVATE = "https://refused.example/Alice/home?note=private-plan"
+# Situations where the destination was refused or not reached: what the chain answers over HTTP
+# (a page status from the scraper) and over HTTPS (only that every engine failed).
+_REFUSALS = ["gateway_refused", "private_literal", "proxy_down", "engines_failed", "bad_address"]
 # Situations where the scraper reached an answer about the page: (status, the chain's status).
 _PAGE_ANSWERS = [
     ("missing", "nothing_found"),
@@ -37,11 +42,26 @@ _PAGE_ANSWERS = [
     ("gateway_refused", "nothing_found"),
     ("private_literal", "nothing_found"),
     ("page_error", "unavailable"),
+    ("proxy_down", "unavailable"),
+    ("engines_failed", "unavailable"),
+    ("bad_address", "unavailable"),
 ]
-# Situations where the scraper could not answer at all.
+# Situations where the scraper itself could not answer: (situation, the reason counted).
 _BACKEND_FAILURES = [
-    "api_error", "engines_failed", "proxy_down", "notjson", "no_metadata", "hang",
+    ("api_error", "error"),
+    ("rate_limited", "error"),
+    ("scrape_timeout", "timeout"),
+    ("notjson", "error"),
+    ("no_metadata", "error"),
+    ("hang", "timeout"),
 ]
+_SCRAPER_ERRORS = {
+    "bad_address": (400, "BAD_REQUEST"),
+    "engines_failed": (500, "SCRAPE_ALL_ENGINES_FAILED"),
+    "api_error": (500, "UNKNOWN_ERROR"),
+    "scrape_timeout": (408, "SCRAPE_TIMEOUT"),
+    "rate_limited": (429, None),
+}
 
 
 class _Firecrawl:
@@ -66,9 +86,9 @@ class _Firecrawl:
                 "success": False, "code": "BAD_REQUEST",
                 "error": "URL targets a private, loopback, or reserved address",
             }, status=400)
-        if self.mode in ("api_error", "engines_failed"):
-            code = "UNKNOWN_ERROR" if self.mode == "api_error" else "SCRAPE_ALL_ENGINES_FAILED"
-            return web.json_response({"success": False, "code": code}, status=500)
+        if self.mode in _SCRAPER_ERRORS:
+            status, code = _SCRAPER_ERRORS[self.mode]
+            return web.json_response({"success": False, "code": code}, status=status)
         if self.mode == "notjson":
             return web.Response(text="<html>gateway</html>", content_type="text/html")
         if self.mode == "no_metadata":
@@ -90,9 +110,11 @@ class _CountingVendors(_Vendors):
     def __init__(self) -> None:
         super().__init__()
         self.fetches = 0
+        self.asked: list[object] = []
 
     async def tavily_extract(self, request: web.Request) -> web.Response:
         self.fetches += 1
+        self.asked.append(await request.json())
         return await super().tavily_extract(request)
 
 
@@ -160,7 +182,7 @@ async def test_the_first_backend_that_answers_is_named_and_the_next_is_not_asked
     _firecrawl, vendors, build = backends
     out = await _chain(build, "firecrawl", "tavily").fetch(url=_URL)
     assert (out["status"], out["backend"]) == ("ok", "firecrawl")
-    assert vendors.fetches == 0
+    assert vendors.fetches == 0 and "fallback" not in out
 
 
 @pytest.mark.parametrize(("mode", "status"), _PAGE_ANSWERS)
@@ -174,12 +196,24 @@ async def test_an_answer_about_the_page_is_never_asked_again_elsewhere(backends,
     assert "Upstream" not in str(out) and "proxy" not in str(out)
 
 
-@pytest.mark.parametrize("mode", _BACKEND_FAILURES)
-async def test_a_backend_that_cannot_answer_hands_on_to_the_next(backends, mode):
+@pytest.mark.parametrize("mode", _REFUSALS)
+async def test_a_refused_address_naming_a_person_never_reaches_a_hosted_backend(backends, mode):
+    firecrawl, vendors, build = backends
+    firecrawl.mode = mode
+    out = await _chain(build, "firecrawl", "tavily").fetch(url=_PRIVATE)
+    assert vendors.asked == []
+    assert (out["backend"], out["status"] in ("nothing_found", "unavailable")) == (
+        "firecrawl", True,
+    )
+    assert "reason" not in out and "fallback" not in out
+
+
+@pytest.mark.parametrize(("mode", "reason"), _BACKEND_FAILURES)
+async def test_a_backend_that_cannot_answer_hands_on_to_the_next(backends, mode, reason):
     firecrawl, vendors, build = backends
     firecrawl.mode = mode
     out = await _chain(build, "firecrawl", "tavily").fetch(url=_URL)
-    assert (out["status"], out["backend"]) == ("ok", "tavily")
+    assert (out["status"], out["backend"], out["fallback"]) == ("ok", "tavily", reason)
     assert vendors.fetches == 1
 
 
@@ -187,7 +221,7 @@ async def test_a_refused_connection_hands_on_to_the_next(backends):
     _firecrawl, vendors, build = backends
     chain = FetchChain([("firecrawl", build("firecrawl", host=_DEAD)), ("tavily", build("tavily"))])
     out = await chain.fetch(url=_URL)
-    assert (out["status"], out["backend"]) == ("ok", "tavily")
+    assert (out["status"], out["backend"], out["fallback"]) == ("ok", "tavily", "unreachable")
     assert vendors.fetches == 1
 
 

@@ -952,11 +952,12 @@ services:
   # - Its own Redis: the queue one holds Nora's inbound messages behind `nq:*`
   #   ACLs, and Firecrawl needs a whole keyspace from inside this network.
   # - No volumes: nothing it holds outlives a scrape, so data directories are tmpfs.
-  # Images are upstream's, pinned by digest, outside the release cohort: an
-  # operator starts them like `db` (deploy/README.md).
+  # Images are upstream's, pinned by digest, outside the release cohort, and behind
+  # the `firecrawl` profile: an operator who wants them starts them (deploy/README.md).
   firecrawl-relay:
     image: alpine/socat@sha256:9377a8c05fe81402d2f68885eb417d485c02c1456b9ca6b8b60ce09064252908
     restart: unless-stopped
+    profiles: [firecrawl]
     networks: [firecrawl, firecrawl-front]
     command: ["TCP-LISTEN:3002,fork,reuseaddr", "TCP:firecrawl-api:3002"]
     read_only: true
@@ -969,6 +970,7 @@ services:
   firecrawl-api:
     image: ghcr.io/firecrawl/firecrawl@sha256:5623387f26458d55a15963feb3f40198f617cdfc0353918ab5060fe4dc9b432e
     restart: unless-stopped
+    profiles: [firecrawl]
     networks: [firecrawl]
     # The API role alone: it runs a single-page scrape itself, and the queue workers
     # (with their RabbitMQ and Postgres) serve only crawls and batches.
@@ -995,6 +997,7 @@ services:
   firecrawl-playwright:
     image: ghcr.io/firecrawl/playwright-service@sha256:937fd57c1f093a2117d40ce0493bee4c9743ecc37f79564653b67425750903d6
     restart: unless-stopped
+    profiles: [firecrawl]
     networks: [firecrawl]
     # The image's `pnpm start` downloads pnpm on first run; there is no route for it.
     command: ["node", "dist/api.js"]
@@ -1016,6 +1019,7 @@ services:
   firecrawl-redis:
     image: redis:7.4-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
     restart: unless-stopped
+    profiles: [firecrawl]
     networks: [firecrawl]
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     user: redis

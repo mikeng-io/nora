@@ -546,6 +546,12 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         f"(caller={' / '.join(MEDIA_FETCH_CALLERS)}).",
         ("status", "cached", "caller"),
     ),
+    _CounterSpec(
+        "nora_web_fetch_fallback_total",
+        "web_fetch reads answered by a later backend because an earlier one could not, by why "
+        "(unreachable / timeout / error).",
+        ("reason",),
+    ),
     # A person's alias can occur in a legitimate query. Count the overlap without
     # blocking it.
     _CounterSpec(

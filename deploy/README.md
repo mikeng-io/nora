@@ -137,8 +137,9 @@ Alembic's version table to force a rollback.
 
 `web_search` uses the configured Tavily or Exa provider. Enable `[search]` and
 supply that provider's API key. `web_fetch` reads through Nora's own Firecrawl
-first when `[search.firecrawl] url` is set, and that provider when Firecrawl cannot
-answer. A model-selected URL is never requested from Nora's own network: the
+first when `[search.firecrawl] url` is set, and that provider only when Firecrawl
+itself cannot answer: an address the gateway refuses or cannot reach is never sent
+on. `nora_web_fetch_fallback_total` counts those fallbacks. A model-selected URL is never requested from Nora's own network: the
 `firecrawl-*` services sit on an internal network whose only way out is
 `http-egress`, and Nora reaches them through `firecrawl-relay`.
 
@@ -147,12 +148,13 @@ To install them on a host:
 1. Require Docker Engine 28 or later. The scraper network's
    `gateway_mode_ipv4: isolated` keeps its containers off the host's own ports.
 2. Update the runtime root's Compose file, then, under the shared deploy lock:
-   `docker compose up -d firecrawl-relay firecrawl-api firecrawl-playwright firecrawl-redis`.
+   `docker compose --profile firecrawl up -d firecrawl-relay firecrawl-api firecrawl-playwright firecrawl-redis`.
 3. `http-egress` and `nora` join new networks, so the release that ships this
    recreates both. Read back that each is on its networks.
 4. Set `[search.firecrawl] url = "http://firecrawl-relay:3002"`.
 
-The services keep no data between restarts and take no API key.
+The services keep no data between restarts and take no API key. They are in the
+`firecrawl` Compose profile, so an install that does not name them starts none.
 
 ## Container-era sidecars in this tree
 

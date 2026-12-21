@@ -27,11 +27,15 @@ class FetchChain:
         return FetchChain(self.backends[:1])
 
     async def fetch(self, *, url: str, max_chars: int | None = None) -> dict[str, Any]:
+        """One backend's answer, named. `fallback` says why an earlier one could not answer."""
         out = dict(UNAVAILABLE_FETCH)
+        missed = None
         for name, backend in self.backends:
             out = await backend.fetch(url=url, max_chars=max_chars)
-            # A page found missing, refused, empty or erroring is the answer.
+            reason = out.pop("reason", "error")
+            # A page found missing, refused, empty, erroring or not reached is the answer.
             if out.pop("final", False) or out.get("status") != "unavailable":
-                return {**out, "backend": name}
+                return {**out, "backend": name, **({"fallback": missed} if missed else {})}
+            missed = reason
             log.warning("fetch backend %s is unavailable", name)
         return out
