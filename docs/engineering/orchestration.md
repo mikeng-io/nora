@@ -146,7 +146,9 @@ only to settle intent or authority, authorize spend, approve a deploy or
 authorize a destructive host operation, or rule on a tripped
 [circuit breaker](#circuit-breaker). Never stop for a yes or no, a
 "continue?" or a merge: a PR whose required review passed merges once its
-required checks are green, and the report says so after. Honor existing
+required checks and `acceptance` are green, and the report says so after. It
+never waits its turn behind another PR: `nora-land` says when a moved master
+needs a new run and how several PRs land together. Honor existing
 limits and continue independent work while a decision is pending.
 
 The repo owns the rules. When a ruling changes, edit or delete the old rule
