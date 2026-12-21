@@ -6,7 +6,7 @@ state.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -182,24 +182,19 @@ def _revision_values(document_id: UUID, number: int, revision: RevisionIn) -> di
     }
 
 
-# Revision writers still open: a row they add is stamped no earlier than their start.
-_OPEN_WRITERS = sa.text(
-    "SELECT min(a.xact_start), bool_or(a.xact_start IS NULL) FROM pg_locks l"
-    " LEFT JOIN pg_stat_activity a ON a.pid = l.pid"
-    " WHERE l.locktype = 'relation' AND l.relation = 'document_revision'::regclass"
-    " AND l.mode = 'RowExclusiveLock' AND l.granted AND l.pid <> pg_backend_pid()"
-)
+#: How long a walk's first page waits for open revision writers before it is unavailable.
+_WALK_LOCK_WAIT = "750ms"
 
 
 async def _walk_start(conn: AsyncConnection) -> datetime:
     """The newest instant whose revisions are all committed, so later pages see the same set."""
-    clock = await conn.scalar(sa.select(sa.func.clock_timestamp()))
-    # Read after the clock: a writer stamping at or before it already holds its table lock.
-    oldest, unknown = (await conn.execute(_OPEN_WRITERS)).one()
-    if not isinstance(clock, datetime) or unknown:
-        raise RuntimeError("the walk's start cannot be fixed")
-    if isinstance(oldest, datetime):
-        clock = min(clock, oldest - timedelta(microseconds=1))
+    async with conn.begin():
+        # SHARE waits out open revision writers; a later writer stamps its row after the clock.
+        await conn.execute(sa.text(f"SET LOCAL lock_timeout = '{_WALK_LOCK_WAIT}'"))
+        await conn.execute(sa.text("LOCK TABLE document_revision IN SHARE MODE"))
+        clock = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    if not isinstance(clock, datetime):
+        raise RuntimeError("the database gave no clock reading")
     return ensure_utc_document(clock, field="as_of")
 
 
