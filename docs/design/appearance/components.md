@@ -50,9 +50,12 @@ radius, 16 to 24px padding, no eyebrow labels.
 
 ## Map
 
-A warm paper basemap by day and a navy basemap by night, never a provider's
-default; people in their person hue; routes as a single 2px line; Nora in
-petal. The live-position pulse is the map's only loop.
+The city as a paper model, never a provider's default: warm paper in the light
+theme and navy in the dark one, with hills and buildings standing up and shadows
+from where the sun is at the moment shown. People and their one route take their
+person hue, the route dotted along rail; events are copper flags, solid when
+settled and outlined while a place is open; places are indigo or paper marks;
+Nora is petal. The live-position pulse is the map's only loop.
 
 ## Data and states
 

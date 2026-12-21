@@ -37,7 +37,7 @@ export type Progress = { step: "reading" | "looking" | "drafting" | "writing" } 
 export type LngLat = [number, number];
 /** What a place is to the people on the map: a home, one somebody saved, or one they go to. */
 export type MapPlace = {
-  id: string; name: string; kind: "home" | "saved" | "venue"; use: "food" | "coffee" | "sport" | "work" | "outdoors" | null;
+  id: string; name: string; kind: "home" | "saved" | "public"; use: "food" | "coffee" | "sport" | "work" | "outdoors" | null;
   /** Whose home it is or who saved it, and the words they saved it with. */
   by: Person[]; note: string | null;
   /** The room whose location circle may see it; none for a public place. */

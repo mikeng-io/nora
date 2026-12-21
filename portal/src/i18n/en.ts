@@ -213,7 +213,7 @@ export const en = {
 
   "place.home": "Homes",
   "place.saved": "Saved places",
-  "place.venue": "Places you go",
+  "place.public": "Places you go",
   "place.yourHome": "Your home",
   "place.yourHomeWith": "Your home, with {names}",
   "place.homeOf": "{names}'s home",

@@ -183,7 +183,7 @@ export const sampleProposed = {
   async addEvent(e: { title: string; from: string; at: LngLat; spot: string; room: string; place: string | null; invited: string[] }): Promise<Act & { id: string }> {
     await pause(250);
     const id = `thread-added-${seq++}`;
-    if (!e.place) sampleState.places.push({ id: `place-${id}`, name: e.spot, kind: "venue", use: null, by: [], note: null, circle: null, at: e.at, radius_m: null });
+    if (!e.place) sampleState.places.push({ id: `place-${id}`, name: e.spot, kind: "public", use: null, by: [], note: null, circle: null, at: e.at, radius_m: null });
     sampleState.events.push({ thread: id, title: e.title, room: e.room, from: e.from, place: e.place ?? `place-${id}`, invited: e.invited });
     threadRoom[id] = e.room;
     announce("map");

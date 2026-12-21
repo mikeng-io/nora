@@ -97,7 +97,7 @@ function Everyone({ week }: { week: Week }) {
           <ul className="list">{week.events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} />)}</ul>
         </Block>
       )}
-      {!off.includes("places") && (["home", "saved", "venue"] as const).map((kind) => {
+      {!off.includes("places") && (["home", "saved", "public"] as const).map((kind) => {
         const places = week.read.places.filter((p) => p.kind === kind);
         return places.length > 0 && (
           <Block key={kind} title={t(`place.${kind}`)}>
@@ -115,7 +115,7 @@ function usePlaceLine(): (p: MapPlace) => string {
   const names = useNames();
   const me = useQuery(q.me).data?.payload?.person.id;
   return (p) => {
-    if (p.kind === "venue") return t(p.use ? `place.use.${p.use}` : "place.use.other");
+    if (p.kind === "public") return t(p.use ? `place.use.${p.use}` : "place.use.other");
     if (p.kind === "saved") return p.note ? t("place.savedWith", { names: names(p.by, true), note: p.note }) : t("place.savedBy", { names: names(p.by, true) });
     const others = p.by.filter((b) => b.id !== me);
     if (others.length === p.by.length) return t("place.homeOf", { names: names(others) });
