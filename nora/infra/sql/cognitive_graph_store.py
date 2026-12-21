@@ -698,8 +698,7 @@ class SqlCognitiveGraph:
 def _same_room(
     destination: str | None, room: str | None, rooms: Mapping[str, str] | None,
 ) -> bool:
-    """Whether a delivery's destination is the room: the same platform and id, or one known
-    room both name; a reference no one room has is not."""
+    """Whether the destination is the room: same platform and id, or one known room both name."""
     if not destination or not room:
         return False
     (to_platform, to_id), (platform, id_) = split_room(destination), split_room(room)
