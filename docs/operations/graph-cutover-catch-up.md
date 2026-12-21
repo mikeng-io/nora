@@ -147,13 +147,18 @@ still to be sent. Nothing is left for the backfill's finalize to close, so it is
 
 A gap arrival is found by its missing stimulus, not by its time and not by whether the finished copy had
 registered it. Both of those miss something: the copy registered items that lie after the point where
-the backfill ended, and an item can reach production late with an old time.
+the backfill ended, and an item can reach production late with an old time. One whose time is before
+the unit's backfill began is the exception: it gets no stimulus, like any item that old.
 
 Registration raises no stimulus. So the writers that a backfill window uses, with the same view of
 Nora's own accounts and the release's configured wake rules, go once over every live item since the
 unit's backfill began. They decide whether an item should wake a reflection: Nora's own messages, for
 example, don't. An item that already has a
-stimulus of its own, of whatever kind, is left alone.
+stimulus of its own, of whatever kind, is left alone. A media reading of a post is an arrival of its own,
+so one that landed in the gap is raised for a post the backfill worked. An item whose clock runs ahead of
+the stop is marked too. The gap is worked now, so a post removed at its source since, or of someone who
+has opted out since, wakes nobody, and neither do its counts and states or the person's polls. A state
+that removes a post is news of the removal and still wakes one.
 
 The stimulus is the record of ownership, because one wake claims it. Each input is so worked by the
 backfill or left for the live loop, never both and never neither.

@@ -120,8 +120,8 @@ async def achieved_deed(
     with act_pass(auth, envelope):
         if request is not None:
             await record_pass_started_by(request)
-        for n, (extra, arguments) in enumerate(calls, start=1):
-            await envelope.record_tool(auth, n, tool_use(extra, key=f"use-{n}", **arguments),
+        for n, (extra, extra_arguments) in enumerate(calls, start=1):
+            await envelope.record_tool(auth, n, tool_use(extra, key=f"use-{n}", **extra_arguments),
                                        "success", {}, native=True)
         await envelope.record_tool(auth, 0, tool_use(tool, url=url, **(arguments or {})), status,
                                    {"content": [{"text": "Rain 3mm"}]}, native=True)

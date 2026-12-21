@@ -48,6 +48,13 @@ async def _make(store, title, *, room=ROOM, by="ken") -> UUID:
     return doc_id
 
 
+def _names(*rooms):
+    async def rooms_of(person):
+        return frozenset(rooms)
+
+    return rooms_of
+
+
 def _reader(store, *, now=NOW, **kw):
     # A room that names every asker, so the block tests below read the room's whole list as
     # they always did; the creator-only shape is tested on its own (`_wildcard_reader`).
@@ -57,7 +64,7 @@ def _reader(store, *, now=NOW, **kw):
             frozenset({"g-docs", ALIAS}) if cid in {"g-docs", ALIAS} else frozenset({cid})
         ),
         clock=lambda: now, metrics=kw.pop("metrics", Metrics()),
-        rooms_of=kw.pop("rooms_of", lambda person: frozenset({ROOM})), **kw,
+        rooms_of=kw.pop("rooms_of", _names(ROOM)), **kw,
     )
 
 
@@ -215,6 +222,18 @@ async def test_a_store_slower_than_the_bound_is_no_block_not_a_stalled_turn():
     assert view.unavailable and view.lines == ()
 
 
+async def test_naming_the_rooms_slower_than_the_bound_is_no_block_not_a_stalled_turn():
+    async def slow_rooms(person):
+        await asyncio.sleep(1)
+        return frozenset({ROOM})
+
+    store = FakeDocumentStore()
+    await _make(store, "Saturday dinner")
+    view = await _reader(store, rooms_of=slow_rooms, timeout=0.05).read(
+        person_id="ken", platform=ROOM[0], conversation_id=ROOM[1])
+    assert view.unavailable and view.lines == ()
+
+
 async def test_the_age_is_against_the_turns_clock():
     store = FakeDocumentStore()
     doc_id = await _make(store, "Old")
@@ -293,7 +312,7 @@ async def test_nothing_put_away_renders_exactly_what_it_did_before():
 
 def _wildcard_reader(store):
     """A `persons = "*"` room: its explicit list names nobody (`rooms_of` is empty for everyone)."""
-    return _reader(store, rooms_of=lambda person: frozenset())
+    return _reader(store, rooms_of=_names())
 
 
 async def test_a_wildcard_room_block_lists_only_the_askers_own_documents():

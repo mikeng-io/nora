@@ -98,6 +98,11 @@ _NOT_A_BUILDER = {
     "nora/subagents/adapters/tools.py": (
         "reads the subagent job store, not message bodies"
     ),
+    # `GET /v1/graph/messages` returns the person's own direct room to them: attachments go out
+    # as content keys beside the text, and no line reaches a model.
+    "nora/conversation/app/direct_transcript.py": (
+        "the person's own direct-room read for the portal; renders no transcript for a model"
+    ),
     "nora/subject/effect_capture.py": (
         "custody of the raw canonical effects bound for the judge; its one "
         "model-bound projection renders through grading.bind_evidence"
