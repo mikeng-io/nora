@@ -22,10 +22,13 @@ from nora.people import (
     AuthorityService,
     CodeSignIn,
     SessionAuthority,
+    accounts_route,
     identify_operator,
     identify_person,
     identify_person_token,
+    identities_route,
     named_viewable_rooms,
+    rooms_route,
     sessions_route,
     sign_in_steps,
 )
@@ -144,6 +147,8 @@ def public_routes(
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
+        identities_route(bindings=bindings),
+        accounts_route(bindings=bindings),
         sessions_route(bindings=bindings, sessions=sessions),
     ]
     if any(dep is not None for dep in (documents, topology, authority)):
@@ -158,6 +163,15 @@ def public_routes(
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
+                room_label=room_label,
+            )
+        )
+    if topology is not None and authority is not None and room_label is not None:
+        routes.append(
+            rooms_route(
+                bindings=bindings,
+                topology=topology,
+                authority=authority,
                 room_label=room_label,
             )
         )
