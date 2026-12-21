@@ -40,6 +40,11 @@ from nora.people.domain.grant_store import GrantStore
 ANYONE_SUBJECT_ID = "anyone"
 _IDENTITY_PREFIX = "identity:"
 
+#: How often one answer is asked before writes that keep overtaking it make it unavailable,
+#: and the pause between tries that lets a short write land.
+_ASK_TRIES = 3
+_ASK_RETRY_PAUSE_SECONDS = 0.02
+
 _RESOURCE_NAMESPACE: dict[ResourceKind, str] = {
     ResourceKind.WORKSPACE: "Workspace",
     ResourceKind.UNIT: "Unit",
@@ -120,6 +125,7 @@ class KetoGrantStore(GrantStore):
     def __init__(self, client: KetoClient) -> None:
         self._client = client
         self._writing = asyncio.Lock()
+        #: Odd while a write is in flight; moves on twice per write.
         self._writes = 0
 
     async def ask(
@@ -127,22 +133,25 @@ class KetoGrantStore(GrantStore):
         questions: Sequence[Question],
         registry: ResourceRegistry,
     ) -> tuple[CheckResult, ...]:
-        # One verdict takes several checks, so an answer that a write overlapped is asked
-        # once more with writes held back.
+        # A verdict takes several checks, so an answer is kept only if no write was in flight or
+        # began meanwhile; a reader takes no lock, and writes that keep overtaking it fail closed.
         # ponytail: sees this process's writes only; share a revision if a second process writes.
-        async with self._writing:
+        if not questions:
+            return ()
+        for attempt in range(_ASK_TRIES):
+            if attempt:
+                await asyncio.sleep(_ASK_RETRY_PAUSE_SECONDS)
             before = self._writes
-        answers = await self._ask(questions, registry)
-        if self._writes == before:
-            return answers
-        async with self._writing:
-            return await self._ask(questions, registry)
+            if before % 2:
+                continue
+            answers = await self._ask(questions, registry)
+            if self._writes == before:
+                return answers
+        return tuple(check_unavailable("grants-changing") for _ in questions)
 
     async def _ask(
         self, questions: Sequence[Question], registry: ResourceRegistry
     ) -> tuple[CheckResult, ...]:
-        if not questions:
-            return ()
         tuple_index: dict[RelationTuple, int] = {}
         pending: list[RelationTuple] = []
 
@@ -219,10 +228,13 @@ class KetoGrantStore(GrantStore):
             return complete()
         async with self._writing:
             self._writes += 1
-            applied = await self._client.patch_tuples(
-                inserts=sorted(to_insert, key=_tuple_sort_key),
-                deletes=sorted(to_delete, key=_tuple_sort_key),
-            )
+            try:
+                applied = await self._client.patch_tuples(
+                    inserts=sorted(to_insert, key=_tuple_sort_key),
+                    deletes=sorted(to_delete, key=_tuple_sort_key),
+                )
+            finally:
+                self._writes += 1
         # From here the store may have changed, so a failure is owed a retry, never «nothing done».
         if applied.status is not OutcomeStatus.COMPLETE:
             return incomplete(applied.detail)
