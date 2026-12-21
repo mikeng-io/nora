@@ -306,7 +306,8 @@ def fold_deed(
     origin_room = next((item.room for item in items if item.room is not None), None)
     collected = _collect_items(items)
     if occasion == "wake":
-        worked_outside = bool(collected.acts) or any(
+        # A lost record may have been outside work, so it never reads as a graph-only wake.
+        worked_outside = collected.incomplete or bool(collected.acts) or any(
             not str(call.get("tool") or "").startswith("graph_") and call.get("tool") != "tool_load"
             for call in collected.tool_calls
         )

@@ -48,19 +48,32 @@ _ORDER = (S.eligible_at, S.kind, S.graph_id, S.occurrence)
 _MATCH = sa.and_(*(C[key] == S[key] for key in KEY), C.claimant == "wake")
 
 
-async def _deed_forgotten(conn: AsyncConnection, unit: str) -> set[tuple[str, str, str]]:
-    """A forgotten deed is never claimed, so it can neither be owed nor fail its batch."""
+async def _deed_forgotten(
+    conn: AsyncConnection, unit: str | None, now: datetime | None = None,
+) -> list[Any]:
+    """Waiting deed stimuli whose deed is forgotten: no wake schedules, claims or owes them."""
     d = GRAPH_DEED.c
-    rows = await conn.execute(
-        sa.select(S.kind, S.graph_id, S.occurrence)
+    statement = (
+        sa.select(S.unit, S.room, S.kind, S.graph_id, S.occurrence, S.source, S.platform,
+                  S.event_kind)
         .select_from(GRAPH_STIMULUS.join(
             GRAPH_DEED, (d.unit == S.unit) & (d.graph_id == S.graph_id),
-        ))
-        .where(S.unit == unit, S.kind.in_(("leftovers", "job_outcome")), sa.func.nora_deed_revoked(
-            d.unit, d.started_by, d.intention_id, sa.func.to_jsonb(d["items"]),
-        )),
+        ).outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))
+        .where(S.kind.in_(("leftovers", "job_outcome")),
+               sa.or_(C.state.is_(None), C.state == "released"),
+               sa.func.nora_deed_revoked(
+                   d.unit, d.started_by, d.intention_id, sa.func.to_jsonb(d["items"]),
+               ))
     )
-    return {(kind, graph_id, occurrence) for kind, graph_id, occurrence in rows}
+    if unit is not None:
+        statement = statement.where(S.unit == unit)
+    if now is not None:
+        statement = statement.where(S.eligible_at <= now)
+    return list(await conn.execute(statement))
+
+
+async def _forgotten_keys(conn: AsyncConnection, unit: str) -> set[tuple[str, str, str]]:
+    return {_key(row) for row in await _deed_forgotten(conn, unit)}
 
 
 def _available(now: datetime | None, *where: sa.ColumnElement[bool]) -> sa.Select:
@@ -200,7 +213,10 @@ class SqlWakeClaims:
                 return False
             # Read schedules first so each clock occurrence is seen here or in the later batch read.
             publication = await next_clock_publication(conn, unit)
-            rows = (await conn.execute(_available(None, S.unit == unit).order_by(*_ORDER))).all()
+            forgotten = await _forgotten_keys(conn, unit)
+            rows = [row for row in await conn.execute(
+                _available(None, S.unit == unit).order_by(*_ORDER),
+            ) if _key(row) not in forgotten]
             _, keys, direct = await self._access.unit_room_index(unit)
             if any(origin is not None and origin not in keys for origin in rooms):
                 raise ValueError("target room is outside the unit")
@@ -245,11 +261,12 @@ class SqlWakeClaims:
             publication = await next_clock_publication(conn, unit)
             if publication is not None and publication > until:
                 publication = None
+            forgotten = await _forgotten_keys(conn, unit)
             rows = [row for row in await conn.execute(
                 _available(None, S.unit == unit, S.eligible_at <= until)
                 .add_columns(C.state.label("claim_state"))
                 .order_by(*_ORDER),
-            ) if not policy.suppresses(_stimulus(row))]
+            ) if not policy.suppresses(_stimulus(row)) and _key(row) not in forgotten]
             _, keys, direct = await self._access.unit_room_index(unit)
             pending: dict[str | None, list[tuple[GraphStimulus, int]]] = defaultdict(list)
             for row in rows:
@@ -289,6 +306,13 @@ class SqlWakeClaims:
                    .order_by(first, S.unit, S.room))
         async with self._engine.connect() as conn:
             rows = (await conn.execute(pending)).all()
+            forgotten = Counter(
+                (row.unit, row.room, row.source, row.platform, row.event_kind)
+                for row in await _deed_forgotten(conn, None, now)
+            )
+        rows = [row for row in rows if row.crossing or row.total > forgotten[
+            (row.unit, row.room, row.source, row.platform, row.event_kind)
+        ]]
         units = {row.unit for row in rows}
         topology = {unit: await self._access.unit_room_index(unit) for unit in units}
         groups: dict[WakeGroup, None] = {}
@@ -331,7 +355,7 @@ class SqlWakeClaims:
                 aliases = sorted(ref for ref in direct if keys[ref] == group.room)
                 origin = S.room.in_(aliases) & (S.kind != "aggregate_crossing")
             available = _available(now, S.unit == group.unit, origin)
-            lost = await _deed_forgotten(conn, group.unit)
+            lost = await _forgotten_keys(conn, group.unit)
             while True:
                 waiting = [(_stimulus(row), row.attempts or 0)
                            for row in await conn.execute(available.order_by(*_ORDER))

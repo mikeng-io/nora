@@ -23,7 +23,7 @@ from nora.infra.sql.item_registration import (
     RuntimeRevisions,
     SqlItemRegistration,
 )
-from nora.memory import PassScope, ReadingRoom, WakeClosed, wire
+from nora.memory import ActEnvelope, PassScope, ReadingRoom, WakeClosed, wire
 from nora.obs.metrics import Metrics
 from nora.testing import (
     FakeBlobStore,
@@ -218,11 +218,19 @@ def test_a_private_act_is_a_real_tool(name):
     assert name in NATIVE_TOOLS and not NATIVE_TOOLS[name].read_only
 
 
-@pytest.mark.parametrize(("call", "deeds"), [
-    (("member_list", {"room": FIRST}), 1),
-    (("graph_search", {"exact_terms": ["venue"]}), 0),
+@pytest.mark.parametrize(("call", "lost", "deeds"), [
+    (("member_list", {"room": FIRST}), False, [(False,)]),
+    (("graph_search", {"exact_terms": ["venue"]}), False, []),
+    (("member_list", {"room": FIRST}), True, [(True,)]),
 ])
-async def test_a_wake_leaves_a_deed_only_when_it_worked_outside_the_graph(scenario, call, deeds):
+async def test_a_wake_leaves_a_deed_only_when_it_worked_outside_the_graph(
+    scenario, monkeypatch, call, lost, deeds,
+):
+    async def unwritable(*_args, **_kwargs):
+        raise RuntimeError("receipt write failed")
+
+    if lost:
+        monkeypatch.setattr(ActEnvelope, "record_tool", unwritable)
     await scenario.item("claimed-row")
     rig = Rig(scenario)
     model = WakeModel([ScriptedTurn(tool_calls=[call])])
@@ -231,5 +239,7 @@ async def test_a_wake_leaves_a_deed_only_when_it_worked_outside_the_graph(scenar
         claim(observation("claimed-row")),
     ) == WakeClosed()
     async with scenario.engine.connect() as conn:
-        rows = (await conn.execute(sa.select(GRAPH_DEED.c.occasion))).scalars().all()
-    assert rows == ["wake"] * deeds
+        rows = (await conn.execute(
+            sa.select(GRAPH_DEED.c.incomplete).where(GRAPH_DEED.c.occasion == "wake"),
+        )).all()
+    assert [tuple(row) for row in rows] == deeds

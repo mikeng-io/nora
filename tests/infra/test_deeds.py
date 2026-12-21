@@ -702,8 +702,15 @@ async def test_forgetting_what_a_deed_came_from_withholds_it_everywhere(scenario
     assert await searched() == "nothing_found"
 
     # A wake never claims it, so it can neither be owed for ever nor fail the batch it rides.
-    wake = await _claims_store(scenario).claim(GROUP, AT + timedelta(minutes=5), POLICY)
-    assert wake is None or key not in {stimulus.graph_id for stimulus in wake.stimuli}
+    # The forget request's own stimulus is claimed beside it; the deed is not.
+    store, later = _claims_store(scenario), AT + timedelta(minutes=5)
+    wake = await store.claim(GROUP, later, POLICY)
+    assert wake is not None and key not in {stimulus.graph_id for stimulus in wake.stimuli}
+    await store.settle(wake, WakeClosed(), later)
+    # Nor is it scheduled once alone: a replay window would otherwise wake for nothing.
+    assert await store.groups(later, POLICY) == ((), 0)
+    step = await store.next_window_step(UNIT, later, later + timedelta(days=1), POLICY)
+    assert step.status == "done", step
 
 
 def _graph_access(scenario):

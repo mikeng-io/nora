@@ -355,11 +355,18 @@ async def record_pass_lost_tools() -> None:
     active = _active_pass.get()
     if active is None or active.envelope is None or not active.lost_tool_records:
         return
-    count, active.lost_tool_records = active.lost_tool_records, 0
-    try:
-        await active.envelope.record_lost_tool(active.authority, count)
-    except (Exception, asyncio.CancelledError):
-        logging.getLogger(__name__).exception("Pass lost-tool marker write unavailable")
+    # The count stays until stored: without the marker the deed would look whole.
+    for _ in range(2):
+        try:
+            await active.envelope.record_lost_tool(active.authority, active.lost_tool_records)
+        except asyncio.CancelledError:
+            logging.getLogger(__name__).exception("Pass lost-tool marker write cancelled")
+            return
+        except Exception:
+            logging.getLogger(__name__).exception("Pass lost-tool marker write unavailable")
+            continue
+        active.lost_tool_records = 0
+        return
 
 
 async def settle_pass() -> None:

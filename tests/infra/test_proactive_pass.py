@@ -730,11 +730,20 @@ async def test_a_proactive_timeout_leaves_one_urgent_stimulus(scenario):
     assert [row.cues for row in await stimuli(scenario)] == [["unresolved"]]
 
 
+@pytest.mark.parametrize("marker_failures", [0, 1])
 async def test_a_proactive_pass_that_lost_a_tool_record_leaves_an_incomplete_deed(
-    scenario, monkeypatch,
+    scenario, monkeypatch, marker_failures,
 ):
     async def unwritable(*_args, **_kwargs):
         raise RuntimeError("receipt write failed")
+
+    record_lost_tool = ActEnvelope.record_lost_tool
+    failures = iter(range(marker_failures))
+
+    async def flaky_marker(self, *args, **kwargs):
+        if next(failures, None) is not None:
+            raise RuntimeError("marker write failed")
+        return await record_lost_tool(self, *args, **kwargs)
 
     class LostReceipt(ScriptedRunner):
         async def invoke(self, **call):
@@ -744,6 +753,7 @@ async def test_a_proactive_pass_that_lost_a_tool_record_leaves_an_incomplete_dee
             return await super().invoke(**call)
 
     monkeypatch.setattr(ActEnvelope, "record_tool", unwritable)
+    monkeypatch.setattr(ActEnvelope, "record_lost_tool", flaky_marker)
     await seed_due(scenario)
     worker, _, _ = setup(scenario, LostReceipt([]))
     await worker.poll()
