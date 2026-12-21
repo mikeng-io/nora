@@ -10,6 +10,7 @@ import ipaddress
 import json
 import os
 import select
+import signal
 import socket
 import socketserver
 import ssl
@@ -20,6 +21,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import suppress
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -140,6 +142,9 @@ assert not any((name + '=').encode() in parent_environment for name in credentia
                     parent.kill()
                 parent.wait(timeout=5)
                 for descriptor in descriptors:
+                    # A broken kill chain must not leave the never-exiting fixtures behind.
+                    with suppress(ProcessLookupError):
+                        signal.pidfd_send_signal(descriptor, signal.SIGKILL)
                     os.close(descriptor)
 
     def test_real_ytdlp_ffmpeg_and_direct_subprocess_boundary(self):
