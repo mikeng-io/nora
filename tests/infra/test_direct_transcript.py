@@ -302,6 +302,53 @@ async def test_a_direct_room_that_names_another_person_is_refused(world, binding
                                access=access, bindings=bindings)
 
 
+async def test_an_id_another_room_also_uses_is_refused_not_dropped(world, bindings, tmp_path):
+    _, access = world
+    (tmp_path / "shared-id.toml").write_text(_POLICY + '''
+[[conversations]]
+platform = "discord"
+id = "+85200000001"
+label = "Same id elsewhere"
+persons = ["p1"]
+unit = "u1"
+''')
+
+    with pytest.raises(DirectScopeUnavailableError):
+        await direct_scope_for("p1", policy=load_policy(tmp_path / "shared-id.toml"),
+                               access=access, bindings=bindings)
+
+
+async def test_a_person_no_longer_allowed_direct_finds_nothing(
+    engine, bindings, said, tmp_path,
+):
+    (tmp_path / "policy.toml").write_text(_POLICY.replace(
+        'persons = ["p1", "p2"]\n\n[units', 'persons = ["p2"]\n\n[units'))
+    (tmp_path / "identity.toml").write_text(_IDENTITY)
+    policy = load_policy(tmp_path / "policy.toml")
+    world = policy, IdentityAccess.for_files(load_persons(tmp_path / "identity.toml"), policy)
+
+    read = await _reads(engine, world, bindings, _Clock()).list_messages("p1")
+
+    assert read.outcome is ReadOutcome.NOTHING_FOUND
+
+
+async def test_a_line_unsent_mid_walk_is_gone_from_the_next_page(
+    engine, world, bindings, said,
+):
+    reads = _reads(engine, world, bindings, _Clock())
+    first = await reads.list_messages("p1", limit=2)
+    assert first.payload is not None
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "INSERT INTO message_delete (message_id, sender_id, ts) VALUES (:id, 's', :ts)"
+        ), {"id": said["ada_sig"], "ts": T0 + 9_000})
+
+    second = await reads.list_messages("p1", cursor=first.payload.next_cursor, limit=2)
+
+    assert second.payload is not None
+    assert [m.text for m in second.payload.items] == ["nora to ada"]
+
+
 async def test_a_line_by_another_person_in_a_direct_room_is_unavailable(
     engine, world, bindings, store, said,
 ):

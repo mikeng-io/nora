@@ -71,8 +71,12 @@ async def direct_scope_for(
     index = memory.wire.RetrievalAccess(access, LineagePolicy.from_policy(policy, access=access))
     _, keys, direct = await index.unit_room_index(unit)
     own = {room_key(room.platform, room.primary_id) for room in mine}
+    aliases = frozenset(ref for ref in direct if keys[ref] in own)
+    # An id the unit's index drops as ambiguous would hide its lines from the read: refuse.
+    if any({id_, room_key(room.platform, id_)} - aliases for room in mine for id_ in room.ids):
+        raise DirectScopeUnavailableError("a direct room's id names another room too")
     return DirectScope(
         unit=unit,
         rooms=tuple(sorted({(room.platform, id_) for room in mine for id_ in room.ids})),
-        aliases=frozenset(ref for ref in direct if keys[ref] in own),
+        aliases=aliases,
     )

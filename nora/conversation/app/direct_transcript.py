@@ -68,7 +68,6 @@ class ShownMessage:
 
 @dataclass(frozen=True)
 class _Place:
-    as_of_ms: int
     ts: int
     row_id: int
 
@@ -89,17 +88,17 @@ def _ms(raw: object) -> int:
 
 
 def encode_message_cursor(place: _Place) -> str:
-    """Encode a place in the walk: its start and the last row released, by time and id."""
-    return encode_cursor({"v": 1, "s": place.as_of_ms, "t": place.ts, "id": place.row_id})
+    """Encode a place in the walk: the last row read, by time and id."""
+    return encode_cursor({"v": 1, "t": place.ts, "id": place.row_id})
 
 
 def decode_message_cursor(token: str) -> _Place:
     """Decode an opaque message cursor into its place in a walk or raise."""
     data = decode_cursor(token)
-    if set(data) != {"v", "s", "t", "id"} or type(data["v"]) is not int or data["v"] != 1:
+    if set(data) != {"v", "t", "id"} or type(data["v"]) is not int or data["v"] != 1:
         raise InvalidCursorError("invalid message cursor")
-    place = _Place(as_of_ms=_ms(data["s"]), ts=_ms(data["t"]), row_id=_ms(data["id"]))
-    if place.ts > place.as_of_ms or place.row_id < 1:
+    place = _Place(ts=_ms(data["t"]), row_id=_ms(data["id"]))
+    if place.row_id < 1:
         raise InvalidCursorError("invalid message cursor")
     return place
 
@@ -145,7 +144,8 @@ class DirectTranscriptReads:
 
     def _shown(self, viewer: str, hit: RecordHit) -> ShownMessage | None:
         row = hit.row
-        if hit.deleted or (row.is_nora and row.delivery_status is DeliveryStatus.FAILED):
+        # Nora's line is shown once it was delivered; a pending or uncertain send is not yet said.
+        if hit.deleted or (row.is_nora and row.delivery_status is not DeliveryStatus.SENT):
             return None
         text = mask_coordinates(row.body) if row.body else None
         if text is not None and self._screen(text):
@@ -169,14 +169,15 @@ class DirectTranscriptReads:
     async def list_messages(
         self, viewer: str, *, cursor: str | None = None, limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Read[Page[ShownMessage]]:
-        """Return the next `limit` lines older than `cursor`, as of the walk's start."""
+        """Return the next `limit` lines older than `cursor`. Every page reads the room as it
+        is now, so an edit or an unsend is current; the cursor's place keeps the walk stable."""
         place = decode_message_cursor(cursor) if cursor is not None else None
         observed_at = self._clock()
 
         async def _work() -> Page[ShownMessage]:
             scope = await self._direct(viewer)
-            as_of = place.as_of_ms if place else int(observed_at.timestamp() * 1000)
-            end = place.ts + 1 if place else as_of + 1
+            as_of = int(observed_at.timestamp() * 1000)
+            end = min(place.ts, as_of) + 1 if place else as_of + 1
             # Same-millisecond rows the last page already released come back first; the slack
             # leaves room for them before this page's own rows.
             hits, more, _ = await self._rows.context_rows(
@@ -199,7 +200,7 @@ class DirectTranscriptReads:
             return Page(
                 items=tuple(s for h in taken if (s := self._shown(viewer, h)) is not None),
                 order=_ORDER,
-                next_cursor=(encode_message_cursor(_Place(as_of, last.ts, last.id))
+                next_cursor=(encode_message_cursor(_Place(last.ts, last.id))
                              if has_more and last is not None else None),
                 complete=not has_more,
             )
