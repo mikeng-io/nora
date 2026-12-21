@@ -303,16 +303,28 @@ RULE_TESTS = {
     "R-131": "test_the_retired_write_is_absent_from_general_specs",
 }
 
-def _collected() -> set[str]:
+def _collected() -> tuple[set[str], list[str], list[str]]:
+    """The collected test names, the files that failed to collect, and why."""
     out = subprocess.run(["uv", "run", "pytest", "--collect-only", "-q"],
                          cwd=ROOT, capture_output=True, text=True).stdout
-    return {line.split("::")[-1].split("[")[0] for line in out.splitlines() if "::" in line}
+    lines = out.splitlines()
+    names = {line.split("::")[-1].split("[")[0] for line in lines if "::" in line}
+    failed = [line.removeprefix("ERROR ").strip() for line in lines if line.startswith("ERROR ")]
+    causes = sorted({line.removeprefix("E").strip() for line in lines
+                     if line.startswith("E ") and "Error" in line})
+    return names, failed, causes
 
 
 def test_every_enforced_rule_has_a_named_test():
-    collected = _collected()
+    collected, failed, causes = _collected()
     missing = {rule: name for rule, name in RULE_TESTS.items() if name not in collected}
-    assert not missing, f"rules without their named test: {missing}"
+    # A file that cannot be imported hides its tests; that is not a rule losing its test.
+    shown = ", ".join(failed[:5]) + (f" and {len(failed) - 5} more" if len(failed) > 5 else "")
+    hidden = "" if not failed else (
+        f"\n{len(failed)} test file(s) failed to collect, so these tests may exist but be "
+        f"hidden.\ncause: {causes}\nfiles: {shown}\nAn ImportError usually means a missing "
+        "optional dependency: run `make setup` (uv sync --extra evals) and re-run.")
+    assert not missing, f"rules without their named test: {missing}{hidden}"
 
 
 def test_rule_tests_name_only_rows_of_the_decision_index():
