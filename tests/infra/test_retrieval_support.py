@@ -4,12 +4,13 @@
 
 from datetime import timedelta
 
+import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM_SUPPORT, MEDIA_ITEM, REGISTRY
 from nora.infra.sql.media_items import write_media_items
-from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES
+from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
 from nora.memory.domain.retrieval import RetrievedSupport
 from nora.memory.wire import claim_support, memory_intake
 from tests.infra.test_graph_propose import BASIS, claim_payload, propose, wake_scope
@@ -105,32 +106,51 @@ async def test_exchange_citation_counts_as_support_then_loses_its_revoked_messag
     assert (await _read(scenario, admitted["id"]))[admitted["id"]].support is None
 
 
-async def test_an_edit_stops_counting_when_its_message_is_hidden(scenario):
+_TOUCHES = {
+    "message_edit": (MESSAGE_EDIT, {"body": "Generated correction"}),
+    "message_reaction": (MESSAGE_REACTION, {"sender_id": "generated", "emoji": "+1"}),
+    "message_delete": (MESSAGE_DELETE, {"sender_id": "generated"}),
+}
+
+
+@pytest.mark.parametrize("touch", sorted(_TOUCHES))
+@pytest.mark.parametrize("how", ["hidden", "forgotten", "forgotten-and-deleted"])
+async def test_a_touch_stops_counting_when_its_message_is_withdrawn(scenario, touch, how):
     later = AT + timedelta(days=1)
-    await scenario.item("edited-message")
+    await scenario.item("touched-message")
     await scenario.item("other-evidence", at=later)
+    table, values = _TOUCHES[touch]
     async with scenario.engine.begin() as conn:
         message_id = await conn.scalar(sa.select(MESSAGES.c.id).where(
-            MESSAGES.c.unit == UNIT, MESSAGES.c.graph_id == "edited-message",
+            MESSAGES.c.unit == UNIT, MESSAGES.c.graph_id == "touched-message",
         ))
         await conn.execute(sa.insert(REGISTRY).values(
-            id="generated-edit", unit=UNIT, kind="item", table_name="message_edit",
+            id="generated-touch", unit=UNIT, kind="item", table_name=touch,
         ))
-        await conn.execute(sa.insert(MESSAGE_EDIT).values(
-            message_id=message_id, body="Generated correction", ts=int(AT.timestamp() * 1000),
-            unit=UNIT, graph_id="generated-edit", occurred_at=AT, asserted_at=AT,
-            writer="SqlRecordStore",
+        await conn.execute(sa.insert(table).values(
+            message_id=message_id, ts=int(AT.timestamp() * 1000), unit=UNIT,
+            graph_id="generated-touch", occurred_at=AT, asserted_at=AT, writer="SqlRecordStore",
+            **values,
         ))
     await scenario.claim("trait", part="trait")
-    await write_edge(scenario, "trait", "generated-edit", "cites")
+    await write_edge(scenario, "trait", "generated-touch", "cites")
     await write_edge(scenario, "trait", "other-evidence", "cites")
     support = claim_support(scenario.engine)
     assert await support.rebuild(unit=UNIT, claim_id="trait", at=later) == 2
 
-    record = SqlRecordStore(
-        scenario.engine, registration=_registration(), on_evidence_revoked=support.rebuild_revoked,
-    )
-    assert await record.hide_message(message_id=message_id, now_ms=int(later.timestamp() * 1000))
+    if how == "hidden":
+        record = SqlRecordStore(
+            scenario.engine, registration=_registration(),
+            on_evidence_revoked=support.rebuild_revoked,
+        )
+        assert await record.hide_message(
+            message_id=message_id, now_ms=int(later.timestamp() * 1000),
+        )
+    else:
+        await memory_intake(scenario.engine, _registration()).forget(
+            unit=UNIT, author="generated-person", targets=["touched-message"], at=later,
+            delete_now=how == "forgotten-and-deleted",
+        )
     assert await _stored_support(scenario, "trait") == (1, later)
 
 
