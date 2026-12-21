@@ -32,20 +32,11 @@ class Evaluation:
     witness: Witness | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class DeliveryAudience:
-    """A delivery room as a background read sees it: its configured roster stands in for the
-    live one, which delivery reads again."""
-
-    room: ReadingRoom
-    #: Whether the room shares location.
-    location: bool
-
-
 class DeliveryAudiences(Protocol):
-    async def audience(self, unit: str, room: str) -> DeliveryAudience | None:
-        """The room's audience, or None when it is not a room of the unit; raises when it
-        cannot tell."""
+    async def audience(self, unit: str, room: str) -> ReadingRoom | None:
+        """The delivery room as a background read sees it: its configured roster stands in for
+        the live one, which delivery reads again. None when it is not a room of the unit;
+        raises when it cannot tell."""
 
 
 class IntentionBatch(Protocol):

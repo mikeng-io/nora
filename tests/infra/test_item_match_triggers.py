@@ -35,6 +35,7 @@ from nora.infra.sql.schema import (
     SOCIAL_POLL,
 )
 from nora.infra.sql.social_item_writes import SocialItemWrites
+from nora.memory.adapters import condition_matcher as condition_matcher_module
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.condition_matcher import SqlIntentionBatch
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -366,6 +367,53 @@ async def test_a_post_its_source_withdrew_before_the_tick_never_fires(world):
     await world.matcher().run_once()
     assert withdrawn not in await world.due()
     assert await world.due() == [visible]
+
+
+async def test_items_the_room_may_not_show_never_hide_a_later_one(world, monkeypatch):
+    monkeypatch.setattr(condition_matcher_module, "_ITEM_PAGE", 2)
+    await _repeating(world.engine, _trigger("social", "post"))
+    # Two full pages, the first sharing one instant: the page turns on the key, not the time.
+    for index, minutes in enumerate((1, 1, 1, 2)):
+        await world.post(f"item:operator-{index}", _AT + timedelta(minutes=minutes),
+                         exposure="operator")
+    await world.post("item:public", _AT + timedelta(minutes=3))
+    await world.matcher().run_once()
+    assert await world.due() == ["item:public"]
+
+
+async def test_items_that_do_not_match_are_never_opened(world, monkeypatch):
+    await _repeating(world.engine)
+    for index in range(3):
+        await world.arrival(f"item:elsewhere-{index}", _AT + timedelta(minutes=index + 1),
+                            place="item:generated-work-place")
+    await world.arrival("item:home", _AT + timedelta(minutes=5))
+    pages = []
+    seek = condition_matcher_module.item_keys
+
+    async def seen(*args, **kwargs):
+        pages.append(tuple(key.graph_id for key in await seek(*args, **kwargs)))
+        return await seek(*args, **kwargs)
+
+    monkeypatch.setattr(condition_matcher_module, "item_keys", seen)
+    await world.matcher().run_once()
+    assert (pages, await world.due()) == ([("item:home",)], ["item:home"])
+
+
+async def test_an_arrival_whose_stay_was_revoked_never_blocks_a_later_one(world):
+    await _repeating(world.engine, _trigger(where=[{"field": "place", "op": "present"}]))
+    revoked = _AT + timedelta(minutes=1)
+    await world.arrival("item:revoked", revoked, place="item:generated-old-place")
+    ms = int(revoked.timestamp() * 1000)
+    async with world.engine.begin() as conn:
+        # As a forgotten location fix marks the rollups derived from it.
+        await conn.execute(sa.select(sa.func.nora_mark_presence_rollups(
+            _UNIT, _PERSON, sa.cast(ms, sa.BigInteger), sa.cast(ms, sa.BigInteger),
+            sa.func.now(), False)))
+    await world.matcher().run_once()
+    assert await world.due() == []
+    await world.arrival("item:later", _AT + timedelta(minutes=2))
+    await world.matcher().run_once()
+    assert await world.due() == ["item:later"]
 
 
 async def test_without_a_room_check_an_item_match_never_fires(world):

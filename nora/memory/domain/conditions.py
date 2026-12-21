@@ -84,16 +84,8 @@ def declares(family: MatchFamily, field: str) -> bool:
 class Comparison:
     field: str
     op: Op
-    value: Scalar = None
-
-    def holds(self, fields: Mapping[str, Scalar]) -> bool:
-        """A missing field fails every comparison but `present` alike: it never matches."""
-        if self.field not in fields or fields[self.field] is None:
-            return False
-        found = fields[self.field]
-        if self.op == "present":
-            return True
-        return isinstance(found, bool) == isinstance(self.value, bool) and found == self.value
+    #: Every declared field is text; None only with `present`.
+    value: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,16 +95,8 @@ class ItemMatch:
     kind: str
     where: tuple[Comparison, ...] = ()
 
-    def matches(self, fields: Mapping[str, Scalar]) -> bool:
-        return all(comparison.holds(fields) for comparison in self.where)
-
 
 ConditionValue = ActEvent | OwnDelivery | IdentityEvent | Predicate | ItemMatch
-
-
-def _scalar(value: object) -> bool:
-    """A value a comparison can hold: a missing field never matches, so null is never one."""
-    return type(value) in (bool, str, int, float)
 
 
 def _comparison(raw: object) -> tuple[Comparison | None, str]:
@@ -122,9 +106,9 @@ def _comparison(raw: object) -> tuple[Comparison | None, str]:
     op, value = raw.get("op"), raw.get("value")
     if not isinstance(op, str) or op not in get_args(Op):
         return None, ".op"
-    if not ("value" not in raw if op == "present" else _scalar(value)):
+    if not ("value" not in raw if op == "present" else _strings(raw, "value")):
         return None, ".value"
-    return Comparison(str(raw.get("field")), cast(Op, op), cast(Scalar, value)), ""
+    return Comparison(str(raw.get("field")), cast(Op, op), cast(str | None, value)), ""
 
 
 def _item_match(value: Mapping[str, object]) -> tuple[ItemMatch | None, str]:

@@ -52,13 +52,18 @@ from nora.memory.domain.conditions import (
     OwnDelivery,
     Predicate,
 )
-from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, GraphRow
+from nora.memory.domain.query_engine import (
+    ROW_UNAVAILABLE,
+    GraphReadBudget,
+    GraphReadTime,
+    GraphRow,
+)
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.memory.domain.time_trigger import decode_time_trigger
 
 _FORMS = ("act_event", "identity_event", "predicate")
-#: Items one item match weighs per tick, each opened with up to three rows it rests on.
-_ITEM_CAP = 64
+#: Items one item match opens at a time, each with up to two rows it matches through.
+_ITEM_PAGE = 64
 _ITEM_READ = GraphReadBudget(256, 256, 1, 256, 256, 10)
 #: The row states an opened row counts in: a live item or edge, an admitted entity.
 _OPEN_STATES = frozenset({"live", "admitted"})
@@ -259,30 +264,25 @@ class SqlIntentionBatch:
             return Evaluation("unknown")
         family = ITEM_FAMILIES[condition.family]
         now = self._semantic_now()
-        keys = await item_keys(self._conn, intention, condition, now, _ITEM_CAP)
-        opened = await self._open(intention, keys, now) if keys else ({}, True)
-        if opened is None:
-            return Evaluation("unknown")
-        rows, location = opened
-        unproved = False
-        for key in keys:
-            fields = {**key.fields, **{
-                name: path[-1] for name, path in key.refs.items() if all(p in rows for p in path)
-            }}
-            if not condition.matches(fields):
-                continue
-            if not key.proved:
-                unproved = True  # An unproved event proves nothing either way.
-                continue
-            row = rows.get(key.graph_id)
-            if row is None or not all(required in rows for required in key.requires):
-                continue
-            if (row.image or {}).get("media_withheld") or (
-                row.exposure == "location" and not location
-            ):
-                continue
-            witness = Witness(key.graph_id, key.asserted_at, {}, family.table.name)
-            return Evaluation("true", witness)
+        unproved, page, last = False, True, None
+        while page:
+            keys = await item_keys(self._conn, intention, condition, now, _ITEM_PAGE, after=last)
+            rows = await self._open(intention, keys, now) if keys else {}
+            if rows is None:
+                return Evaluation("unknown")
+            for key in keys:
+                row = rows.get(key.graph_id)
+                if row is None or not all(required in rows for required in key.requires):
+                    continue
+                if not key.proved:
+                    unproved = True  # An unproved event proves nothing either way.
+                    continue
+                if not (row.image or {}).get("media_withheld"):
+                    return Evaluation("true", Witness(
+                        key.graph_id, key.asserted_at, {}, family.table.name))
+            # Items this room may not show stay unfired, so the next page looks past them.
+            page = len(keys) == _ITEM_PAGE
+            last = keys[-1] if keys else None
         expired = unproved or await self._expired_since(
             intention, sources=(family.table.name,),
             identities=(condition.about,) if family.by_subject else None,
@@ -291,16 +291,13 @@ class SqlIntentionBatch:
 
     async def _open(
         self, intention: Mapping[str, Any], keys: tuple[ItemKey, ...], now: datetime | None,
-    ) -> tuple[dict[str, GraphRow], bool] | None:
-        # The rows the delivery room's audience read opens, and whether that room shares
-        # location; None when that read cannot be made.
+    ) -> dict[str, GraphRow] | None:
+        # The rows the delivery room's audience read opens; None when that read cannot be made.
         room, unit = intention["origin_room"], intention["unit"]
         if self._queries is None or self._rooms is None or room is None:
             return None
         ids = tuple(dict.fromkeys(
-            row for key in keys for row in (
-                key.graph_id, *key.requires, *(p for path in key.refs.values() for p in path),
-            )
+            row for key in keys for row in (key.graph_id, *key.requires)
         ))
         time = GraphReadTime(now or datetime.now(UTC), event_ceiling=now)
         try:
@@ -310,18 +307,18 @@ class SqlIntentionBatch:
             # Its own snapshot: the engine reads only at repeatable read, and sees no less than
             # this transaction does.
             async with self._queries.open_audience(
-                audience.room, frozenset(), time, _ITEM_READ,
+                audience, frozenset(), time, _ITEM_READ,
             ) as read:
                 result = await read.open_rows(ids)
         except (AdmissionUnavailableError, RetrievalUnavailableError):
             return None
-        if result.status != "ok":
+        if result.status != "ok" and result.cause not in ROW_UNAVAILABLE:
             return None
-        rows = {
+        return {
             row.graph_id: row for row in result.values
-            if row.state in _OPEN_STATES and not row.revoked and not row.deleted_source
+            if row.state in _OPEN_STATES and row.image is not None
+            and not row.revoked and not row.deleted_source
         }
-        return rows, audience.location
 
     async def _expired_since(
         self, intention: Mapping[str, Any], *, sources: tuple[str, ...],

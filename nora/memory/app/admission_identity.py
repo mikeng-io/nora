@@ -16,7 +16,6 @@ from nora.domain.lineage import (
 )
 from nora.domain.live import LiveSequence
 from nora.domain.managed import PersonLifecycle
-from nora.memory.app.condition_matcher import DeliveryAudience
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import RoomReference, RowFacts
 from nora.memory.domain.retrieval import ReadingRoom
@@ -40,7 +39,7 @@ class AdmissionIdentity:
             access = IdentityAccess.for_files(persons, policy)
         self._access = access
         self._units = frozenset(policy.unit_workspaces())
-        self._rooms = policy.rooms()
+        self._rooms = LiveSequence(policy.rooms)  # Re-read: a room's location can turn off.
         self._nora_accounts = frozenset(nora_accounts)
         self._lineage = LineagePolicy.from_policy(
             policy, access=access, mode="on", content_checks=content_checks,
@@ -89,7 +88,7 @@ class AdmissionIdentity:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
         return person.person_id if person is not None else None
 
-    async def audience(self, unit: str, room: str) -> DeliveryAudience | None:
+    async def audience(self, unit: str, room: str) -> ReadingRoom | None:
         """The delivery room read as admission reads it: its configured roster, for a
         background read; delivery reads the live room again."""
         destination = await self.room(room, unit)
@@ -104,8 +103,7 @@ class AdmissionIdentity:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
         if target is None or target.live is None:
             return None
-        reading = ReadingRoom(platform, room_id, live=target.live, expected_unit=unit)
-        return DeliveryAudience(reading, destination.location)
+        return ReadingRoom(platform, room_id, live=target.live, expected_unit=unit)
 
     async def _configured(
         self, platform: str, room_id: str, unit: str, destination: RoomReference,

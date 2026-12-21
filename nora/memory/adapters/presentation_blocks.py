@@ -75,7 +75,8 @@ class GraphPresentationBlocks:
         if witness is not None:
             related.add(witness.graph_id)
         rows = () if head is None else (head, *(
-            row for row in result.rows if row.graph_id in related and row.unavailable is None
+            row for row in result.rows
+            if row.graph_id in related and row.unavailable is None and not row.withdrawn
         ))
         at = stamp(int(eligible_at.timestamp() * 1000), self._now) if eligible_at else "unknown"
         ids = frozenset(row.graph_id for row in rows)

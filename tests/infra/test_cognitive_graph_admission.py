@@ -14,6 +14,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.agent.egress import LeakGuard
+from nora.config_reload import LivePolicy
 from nora.doctrine.loader import Doctrine
 from nora.domain import graph_registration
 from nora.domain.models import PersonRef
@@ -278,10 +279,15 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
 
 async def _admit_trigger(engine, *, location: bool, about: str):
     persons, policy, guard = _authority()
-    rooms = tuple(replace(room, persons=frozenset({PERSON.person_id}), location=location)
-                  if room.primary_id == "room-1" else room for room in policy.rooms())
-    service = admission(engine, persons, Policy(rooms), guard, content_checks=False,
+    def held(location: bool) -> Policy:
+        return Policy(tuple(
+            replace(room, persons=frozenset({PERSON.person_id}), location=location)
+            if room.primary_id == "room-1" else room for room in policy.rooms()))
+
+    live = LivePolicy(held(not location))
+    service = admission(engine, persons, live, guard, content_checks=False,
                         room_slots=FakeRoomSlots({}))
+    live.swap(held(location))  # The policy file reloads after start.
     proposal = CreateIntention(
         content="Say hello when they get home.", id="arrival", basis="committed", owner="nora",
         owed_to=PERSON.person_id, form="achieve", delivery_mode="choose_moment",

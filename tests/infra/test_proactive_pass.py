@@ -21,6 +21,7 @@ from nora.app.graph_observe import graph_observe
 from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
 from nora.doctrine.loader import DoctrineStore
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, message
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import SendResult
@@ -37,8 +38,9 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
     REGISTRY,
 )
+from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import RegistrationScope
-from nora.infra.sql.schema import FETCHED_PAGES
+from nora.infra.sql.schema import FETCHED_PAGES, SOCIAL_ITEM_STATE
 from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_tool, wire
 from nora.memory.adapters.act_store import recover_pass_stimuli
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
@@ -515,6 +517,28 @@ async def test_observe_and_the_proactive_poller_deliver_a_condition_trigger_once
     assert len(sender.sent) == len(runner.calls) == 1
     due = runner.calls[0]["tag_message"].split("<intention_due_now ", 1)[1]
     assert 'evidence_that_made_it_due="witness"' in due and "[witness]" in due
+
+
+@pytest.mark.parametrize("withdrawn", [False, True])
+async def test_a_post_withdrawn_after_it_fired_reaches_neither_the_model_nor_the_room(
+    scenario, withdrawn,
+):
+    await intention(scenario, "waiting", origin_room=f"signal:{ROOM}",
+                    delivery_mode="choose_moment", trigger={
+        "kind": "condition", "form": "item_match",
+        "value": {"family": "social", "about": PERSON, "kind": "post"}})
+    await scenario.social("post", PERSON)
+    async with scenario.engine.begin() as conn:
+        await SqlGraphStimuli.append_in(conn, GraphStimulus(
+            UNIT, "intention_due", "waiting", DUE, "condition_matcher", occurrence="post"))
+        if withdrawn:
+            await conn.execute(sa.insert(SOCIAL_ITEM_STATE).values(
+                network="instagram", item_id="post", source_state="gone", recorded_at=DUE))
+    runner = ScriptedRunner((_SEND,))
+    poller, sender, _ = setup(scenario, runner)
+    await poller.poll()
+    assert (len(runner.calls), len(sender.sent)) == ((0, 0) if withdrawn else (1, 1))
+    assert withdrawn or "Generated social item" in runner.calls[0]["tag_message"]
 
 
 async def test_a_due_reminder_closes_by_its_recorded_delivery_and_cannot_be_claimed_again(scenario):

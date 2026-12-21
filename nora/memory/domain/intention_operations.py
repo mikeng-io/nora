@@ -132,7 +132,7 @@ class PredicateTriggerInput(PredicateInput):
 class FieldComparison(TypedDict, closed=True):
     field: str
     op: Op
-    value: NotRequired[Scalar | list[Scalar]]
+    value: NotRequired[str]
 
 
 class ItemMatchValue(TypedDict, closed=True):

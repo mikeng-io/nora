@@ -16,7 +16,7 @@ from nora.memory.adapters.query_engine_items import ITEM_FAMILIES
 from nora.memory.adapters.tools.intentions import _make_graph_commit, _parse_commit
 from nora.memory.adapters.tools.wake import _parse_wake_commit
 from nora.memory.domain.admission import Admitted, Refusal
-from nora.memory.domain.conditions import MATCH_FAMILIES, Comparison, Op
+from nora.memory.domain.conditions import MATCH_FAMILIES, Comparison, ItemMatch, Op
 from nora.memory.domain.intention_operations import ItemMatchValue, RepeatUnit
 from nora.memory.domain.time_trigger import decode_time_trigger
 from nora.obs.metrics import Metrics
@@ -224,8 +224,9 @@ def test_an_admitted_series_uses_its_end_bound(
             {"field": "place", "op": "present", "value": "home"}]}, "trigger.value.where.0.value"),
         *((f"event-op-{op}", {"where": [{"field": "place", "op": op, "value": "ho"}]},
            "trigger.value.where.0.op") for op in ("prefix", "contains", "one_of", "at_least")),
-        ("event-equals-null", {"where": [{"field": "place", "op": "equals", "value": None}]},
-         "trigger.value.where.0.value"),
+        *((f"event-equals-{type(value).__name__}", {"where": [
+            {"field": "place", "op": "equals", "value": value}]}, "trigger.value.where.0.value")
+          for value in (None, 1, True, 1.5, ["home"], " ")),
     )),
     pytest.param(_operation(condition={"form": "item_match", "value": _ARRIVAL}),
                  "condition.form", id="event-match-is-a-trigger-only"),
@@ -295,15 +296,11 @@ def test_the_published_match_families_are_the_registry() -> None:
     assert set(get_args(Op)) == {"equals", "present"}
 
 
-@pytest.mark.parametrize(("op", "value", "found", "holds"), [
-    ("equals", 1, 1, True), ("equals", 1, True, False), ("equals", "home", "Home", False),
-    ("present", None, "x", True), ("present", None, None, False),
-])
-def test_a_comparison_holds_only_on_a_value_of_its_own_type(op, value, found, holds) -> None:
-    assert Comparison("field", op, value).holds({"field": found}) is holds
-
-
-@pytest.mark.parametrize("op", ["equals", "present"])
-def test_a_field_missing_from_the_record_never_matches(op) -> None:
-    comparison = Comparison("data.price", op, "x")
-    assert comparison.holds({"kind": "x"}) is False
+def test_every_declared_field_and_kind_has_a_seek() -> None:
+    for name, family in MATCH_FAMILIES.items():
+        where = tuple(Comparison(field, op, "x" if op == "equals" else None)
+                      for field in family.fields for op in get_args(Op))
+        for kind in family.kinds:
+            condition = ItemMatch(name, "about", kind, where)
+            compiled = str(ITEM_FAMILIES[name].keys("unit", condition, "intention"))
+            assert compiled.count("IS NOT NULL") >= len(family.fields), name
