@@ -18,6 +18,7 @@ from nora.agent import factory
 from nora.agent.dream_guard import DreamGuard
 from nora.agent.dreamer import AdaptorBudget
 from nora.agent.reasoning_strip import ReasoningStripWatch
+from nora.agent.skill_tool import offered_tool_names
 from nora.agent.subagent_progress import SubagentProgress
 from nora.agent.subagent_tools import SKILLS_TOOL, SubagentToolsError, SubagentToolSource
 from nora.domain.errors import PartialReplyError
@@ -38,6 +39,7 @@ from nora.language.subagent_render import render_brief
 from nora.obs.logging import bind_tag_id
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, span
+from nora.skills.catalogue import SkillCatalogueSource
 
 log = logging.getLogger("nora.app.subagent_runner")
 
@@ -87,18 +89,16 @@ def load_system_prompt(doctrine: Path, constraints: Path) -> str:
 class SubagentRunner:
     def __init__(
         self, *, models: Any, retry: factory.RetryPolicy, metrics: Metrics,
-        tools: SubagentToolSource, system_prompt: str, skills_dir: Path,
+        tools: SubagentToolSource, system_prompt: str, skills: SkillCatalogueSource | None,
         budget: AdaptorBudget, clock: Callable[[], datetime], tz: str,
         result_caps: Mapping[str, int] | None = None,
-        skill_variants: Mapping[str, str] | None = None,
     ) -> None:
         self._models = models
         self._retry = retry
         self._metrics = metrics
         self._tools = tools
         self._system_prompt = system_prompt
-        self._skills_dir = skills_dir
-        self._skill_variants: dict[str, str] = dict(skill_variants or {})
+        self._skills = skills
         self._budget = budget
         self._clock = clock
         self._tz = tz
@@ -235,10 +235,13 @@ class SubagentRunner:
         self, *, tools: list[Any], guard: DreamGuard, progress: SubagentProgress, prompt: str,
         trace: Mapping[str, str],
     ) -> Any:
+        # A worker's catalogue is the authored skills its own tools admit; it carries no unit.
+        skills = None
+        if self._skills is not None:
+            skills = await self._skills.for_pass(offered=offered_tool_names(tools), scope=None)
         agent = factory.create_subagent(
             model=self._models.create(), system_prompt=self._system_prompt, tools=tools,
-            guard=guard, progress=progress, skills_dir=self._skills_dir,
-            skill_variants=self._skill_variants,
+            guard=guard, progress=progress, skills=skills,
             reasoning_watch=ReasoningStripWatch(
                 path=dreamer_path("subagent"), metrics=self._metrics,
             ),

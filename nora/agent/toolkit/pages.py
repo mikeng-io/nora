@@ -62,9 +62,12 @@ def _serve_page(
     images: list[str],
     truncated: bool,
     saved_copy: bool,
+    backend: str | None = None,
 ) -> dict:
     """The bounded view `web_fetch` returns over a stored page: one `offset`"""
     out: dict[str, Any] = {"status": "ok", "url": url}
+    if backend:
+        out["backend"] = backend
     if saved_copy:
         out["saved_copy"] = True
     if truncated:
@@ -82,6 +85,8 @@ def _serve_page(
             if truncated:
                 note += " What I have is cut short, so it may be further on."
             miss: dict[str, Any] = {"status": "nothing_found", "url": url, "note": note}
+            if backend:
+                miss["backend"] = backend
             if truncated:
                 miss["truncated"] = True
             return miss

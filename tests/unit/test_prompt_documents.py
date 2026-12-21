@@ -14,6 +14,7 @@ import yaml
 from nora.agent.prefill import engagement_floor, engagement_prefill
 from nora.domain.block_types import BLOCK_TYPES
 from nora.domain.framing import TAG_HEADER
+from nora.domain.learned_skills import NullLearnedSkills
 from nora.domain.models import (
     DeliveryStatus,
     NormalizedMessage,
@@ -25,7 +26,7 @@ from nora.domain.models import (
 from nora.domain.prompt import one_line
 from nora.domain.standing import Standing
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
-from nora.infra.transit.arrivals import Answer, Departure, Direction, describe
+from nora.skills.catalogue import SkillCatalogue
 from nora.skills.loader import SkillStore
 
 HKT = ZoneInfo("Asia/Hong_Kong")
@@ -143,23 +144,9 @@ def standing() -> Standing:
 
 
 def skills(body: str = "when someone asks the way", *, name: str = "navigation") -> str:
-    """The installed-skill catalogue. Operator-authored — class 2 throughout —
-    and included here for exactly that reason: the adversarial sweep needs a
-    builder whose correct answer is «no marker», or it only ever proves that
-    blocks which already carry one keep it.
-
-    **The frontmatter is DUMPED, not interpolated.** A naive
-    `f"description: {body}"` makes the fixture a test of PyYAML: `&` opens an
-    anchor, a line break ends the mapping, and the payload never reaches
-    `render_available` at all. `safe_dump` quotes whatever it is handed, so what
-    is measured below is the renderer rather than the file format in front of
-    it.
-
-    `name` lands in the skill's INSTRUCTIONS, which this block withholds by
-    design — progressive disclosure is «`when_to_load` is the whole of what you
-    get here» — so the second slot's correct behaviour for this builder is that
-    it changes nothing in the output.
-    """
+    """The installed-skill catalogue, operator-authored: the sweep's case that expects «no marker».
+    The frontmatter is DUMPED, because interpolating would test PyYAML (`&`, a line break), not
+    the renderer. `name` lands in the withheld instructions, so it changes no output."""
     with tempfile.TemporaryDirectory() as directory:
         skill = Path(directory) / "navigation"
         skill.mkdir()
@@ -170,25 +157,10 @@ def skills(body: str = "when someone asks the way", *, name: str = "navigation")
         (skill / "SKILL.md").write_text(
             f"---\n{front}---\n\n{name}\n", encoding="utf-8",
         )
-        return SkillStore(Path(directory)).render_available()
-
-
-def arrivals(body: str = "Diverted via Castle Peak Road", *, name: str = "KMB") -> str:
-    """`describe`'s one free-text field, which is its only model-facing block.
-
-    The rest of that answer is a typed envelope — numbers, instants and
-    destinations off a published route table — so `operator_note` is the whole
-    of what this builder contributes to a prompt.
-    """
-    answer = Answer(
-        operator=name, reachable=True, as_of="2026-09-08T23:00:00+08:00",
-        directions=(Direction(towards="Tin Shui Chi", departures=(
-            Departure(at="2026-09-08T23:05:00+08:00", in_minutes=5,
-                      scheduled=False),
-        )),),
-        remark=body,
-    )
-    return describe("969P", True, [name], [answer]).get("operator_note", "")
+        return SkillCatalogue(
+            authored=SkillStore(Path(directory)).available(), learned=(), withheld=(),
+            authored_names=(), offered=(), scope=None, source=NullLearnedSkills(),
+        ).render()
 
 
 def prefill_header(body: str = "去邊食", *, name: str = "Grant") -> str:
@@ -231,7 +203,6 @@ BUILDERS = {
     "prefill.volatile": prefill_volatile,
     "prefill.message_to_consider": message_to_consider,
     "skills": skills,
-    "arrivals": arrivals,
 }
 
 
@@ -249,8 +220,6 @@ async def render(name: str, body: str = "去邊食", *, who: str = "Grant") -> s
 #: attribute value, so eval-graded wording can change without touching this dict. They pin the
 #: structure: which elements exist, what contains what, where the marker is, the framing clause.
 SHAPES = {
-    "arrivals": """
-<transit_remark description fields source>""",
     "prefill.header": """
 <why_you_are_here description>""",
     "prefill.message_to_consider": """
@@ -270,7 +239,7 @@ SHAPES = {
 <clock>""",
     "skills": """
 <available_skills description fields>
-  <skill name when_to_load>""",
+  <skill name source when_to_load>""",
 }
 
 

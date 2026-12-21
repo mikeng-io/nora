@@ -318,7 +318,7 @@ async def run_case(
         # shape production answers in an unpolled room.
         obs_store = FakeObservationStore()
         tool_registry = (
-            build_eval_tool_registry(observations=obs_store)
+            build_eval_tool_registry(observations=obs_store, plugins=cfg.plugins.enabled)
             if live else None
         )
         # A named roster lets a scripted lookup measure a miss in a known room.

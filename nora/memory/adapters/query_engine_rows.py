@@ -72,6 +72,7 @@ _EXTRA_SCOPE = {
     "presence_event": ("subject_id", "event"),
     "edge": ("src_id", "dst_id", "type"),
     "entity": ("pointer_kind", "pointer_ref"),
+    "claim": ("part",),
     "nora_pass_output": ("output_kind",),
 }
 

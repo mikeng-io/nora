@@ -3362,7 +3362,7 @@ SELF_TENSION = sa.Table(
     sa.Column("check_model", sa.Text),
     _recorded_at(),
     sa.CheckConstraint("length(btrim(unit)) > 0", name="ck_self_tension_has_a_unit"),
-    sa.CheckConstraint("source IN ('lesson')", name="ck_self_tension_source"),
+    sa.CheckConstraint("source IN ('lesson', 'skill')", name="ck_self_tension_source"),
     sa.CheckConstraint(
         "length(btrim(doctrine_text)) > 0", name="ck_self_tension_quotes_the_law",
     ),

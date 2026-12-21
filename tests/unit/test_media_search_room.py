@@ -52,7 +52,7 @@ def _tool(persons, world, room_id: str = ROOM_B, platform: str = "signal", **ext
         persons=persons, deliverer=None, metrics=Metrics(),
         room=Room(platform=platform, conversation_id=room_id,
                   roster_source=FakeRosterSource(groups={}), persons=persons),
-        transit_source=None, media_store=world["media"], clock=lambda: NOW, **extra,
+        media_store=world["media"], clock=lambda: NOW, **extra,
     )
     return next(s for s in specs if s.name == "media_search").call
 
@@ -256,7 +256,7 @@ def _fetch(persons, world, room_id: str = ROOM_B):
         persons=persons, deliverer=None, metrics=Metrics(),
         room=Room(platform="signal", conversation_id=room_id,
                   roster_source=FakeRosterSource(groups={}), persons=persons),
-        transit_source=None, media_store=world["media"], clock=lambda: NOW,
+        media_store=world["media"], clock=lambda: NOW,
         vision_source=CountingVision(), blob_store=blobs,
         describe_models={"image": "test/image-model"}, context_window=40,
     )

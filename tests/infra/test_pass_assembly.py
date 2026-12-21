@@ -48,7 +48,6 @@ from tests.infra.test_retrieval_scope import (
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 from tests.infra.test_situation_staleness import intention, refuse_count
 from tests.unit.test_fire_path import _fire_path, _send_turns
-from tests.unit.test_room_list_and_read import _UNREACHABLE_TRANSIT
 
 scenario = scope_scenario
 
@@ -256,7 +255,7 @@ def _room_list(scenario: Scenario, *, assembler: PassAssembler | None = None, st
         conversation_id=ROOM,
         conversation_type="group", deliverer=SinkSender(), metrics=Metrics(),
         room=Room(platform="signal", conversation_id=ROOM, roster_source=None, persons=persons),
-        transit_source=_UNREACHABLE_TRANSIT, rooms=directory,
+        rooms=directory,
         profile_reader=assembler if assembler is not None else _assembler(scenario),
         clock=lambda: NOW,
     )

@@ -5,6 +5,7 @@ description: >-
   archive or delete one, and what to tell the room. Load before you publish or
   change a document. Not for a quick answer, a data file or a picture: reply,
   computer_export and image_create do those without it.
+tools: [document_publish, document_read]
 ---
 
 # Making a document

@@ -6,6 +6,7 @@ description: >-
   asks you to plan a journey or weigh how to get somewhere. Not for a single
   live check such as when the next bus comes. That is one tool call, not a
   plan, and loading this skill costs a turn.
+tools: []
 ---
 
 # Wayfinding

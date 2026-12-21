@@ -17,7 +17,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from nora.agent.room import tell_apart
-from nora.infra.transit import TransitClient
 from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.testing import FakeRosterSource
@@ -56,10 +55,6 @@ aliases = ["Benny"]
 phone = "+85200000003"
 '''
 
-_UNREACHABLE = TransitClient(
-    kmb_base_url="http://127.0.0.1:1", mtr_schedule_url="http://127.0.0.1:1/s",
-    mtr_routes_url="http://127.0.0.1:1/r.csv", timeout_seconds=0.5,
-)
 _ROSTER = FakeRosterSource(groups={"group-1": (
     frozenset({"+85200000001"}), frozenset({"+85200000002"}), frozenset({"+85200000003"}),
 )})

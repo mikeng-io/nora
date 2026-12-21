@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from nora._file_access import check_file_scope
 from nora.domain.access_contract import Action
-from nora.domain.identity import BoundAccount, Identifier
+from nora.domain.identity import BoundAccount, Identifier, listed_units
 from nora.domain.lineage import LineageSnapshot
 from nora.domain.managed import (
     AccessQuestion,
@@ -437,7 +437,12 @@ class IdentityAccess:
         return await self._bindings.identity_held(person_id)
 
     async def member_units(self, person_id: str) -> tuple[str, ...]:
-        """Current managed membership projected into its containing units."""
+        """Current membership projected into its containing units: the file's conversations, or
+        managed membership."""
+        if self._persons is not None:
+            return (listed_units(self._policy.conversations, person_id,
+                                 self._persons.subject_id_for)
+                    if self._policy is not None else ())
         canonical = await self.canonical_person(person_id)
         if canonical is None:
             return ()

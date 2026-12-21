@@ -71,7 +71,6 @@ _AREAS = (
 _ORDER = [
     "clock_read",
     "math_run",
-    "transit_read",
     "route_search",
     "place_read",
     "place_list",
@@ -113,9 +112,6 @@ _ORDER = [
     "instagram_search",
     "social_engage",
     "social_relation",
-    "weather_read",
-    "parking_read",
-    "parking_search",
     "music_play",
     "music_cancel",
     "music_update",
@@ -154,7 +150,6 @@ def build_tool_specs(
     deliverer,
     metrics,
     room: Room,
-    transit_source,
     route_source=None,
     vision_source=None,
     blob_store=None,
@@ -177,9 +172,6 @@ def build_tool_specs(
     fetched_pages=None,
     social_source=None,
     linkedin_source=None,
-    weather_source=None,
-    parking_source=None,
-    street_parking_source=None,
     presence_source=None,
     presence_circles=(),
     location_trusted: bool = False,
@@ -284,6 +276,8 @@ def build_tool_specs(
     room_management=None,
     message=None,
     content_checks: bool = True,
+    # The enabled plugins' tools: `(plugin, sources)`, each building its declared specs.
+    plugins: Sequence[tuple[Any, Any]] = (),
 ) -> tuple[ToolSpec, ...]:
     """Build native specs closed over one turn's collaborators.
 
@@ -297,7 +291,6 @@ def build_tool_specs(
         deliverer=deliverer,
         metrics=metrics,
         room=room,
-        transit_source=transit_source,
         route_source=route_source,
         vision_source=vision_source,
         blob_store=blob_store,
@@ -314,9 +307,6 @@ def build_tool_specs(
         fetched_pages=fetched_pages,
         social_source=social_source,
         linkedin_source=linkedin_source,
-        weather_source=weather_source,
-        parking_source=parking_source,
-        street_parking_source=street_parking_source,
         presence_source=presence_source,
         presence_circles=presence_circles,
         location_trusted=location_trusted,
@@ -388,12 +378,13 @@ def build_tool_specs(
         _wire = importlib.import_module(area).wire
         for spec in _wire.tool_specs(deps):
             built[spec.name] = spec
-    if set(built) != _ORDER_SET:
+    order = _with_plugins(built, plugins, deps)
+    if set(built) != set(order):
         raise RuntimeError(
-            f"tool surface drifted: missing {sorted(_ORDER_SET - set(built))} "
-            f"extra {sorted(set(built) - _ORDER_SET)}"
+            f"tool surface drifted: missing {sorted(set(order) - set(built))} "
+            f"extra {sorted(set(built) - set(order))}"
         )
-    specs = tuple(built[n] for n in _ORDER)
+    specs = tuple(built[n] for n in order)
     return _apply_link_owners(
         tuple(
             (
@@ -409,6 +400,23 @@ def build_tool_specs(
         metrics=deps.metrics,
         unwired=deps.unwired_owners,
     )
+
+
+def _with_plugins(built: dict, plugins: Sequence[tuple[Any, Any]], deps: ToolDeps) -> list[str]:
+    """Add each plugin's specs to `built`; its tools join the order before the loader, last."""
+    # A spec the plugin did not declare, or a name already built, would replace core's tool or
+    # another plugin's.
+    from nora.agent.plugins import PluginError
+
+    order = list(_ORDER)
+    for plugin, sources in plugins:
+        for spec in plugin.tool_specs(deps, sources):
+            if spec.name not in plugin.tools or spec.name in built:
+                raise PluginError(f"plugin {plugin.name!r} built tool {spec.name!r}, which it "
+                                  "does not declare or which is already on the surface")
+            built[spec.name] = spec
+        order[-1:-1] = list(plugin.tools)
+    return order
 
 
 def _on_surface(name: str, deps: ToolDeps) -> bool:
@@ -427,7 +435,6 @@ def build_tools(
     deliverer,
     metrics,
     room: Room,
-    transit_source,
     route_source=None,
     vision_source=None,
     blob_store=None,
@@ -446,9 +453,6 @@ def build_tools(
     fetched_pages=None,
     social_source=None,
     linkedin_source=None,
-    weather_source=None,
-    parking_source=None,
-    street_parking_source=None,
     presence_source=None,
     presence_circles=(),
     location_trusted: bool = False,
@@ -496,17 +500,17 @@ def build_tools(
     room_management=None,
     message=None,
     content_checks: bool = True,
+    plugins: Sequence[tuple[Any, Any]] = (),
 ) -> list:
     """Adapt native specs to Strands, deriving missing descriptions/schemas from callables."""
     specs = build_tool_specs(
         store=store, conversation_id=conversation_id, conversation_type=conversation_type,
         persons=persons, deliverer=deliverer, metrics=metrics, room=room,
-        transit_source=transit_source, route_source=route_source, vision_source=vision_source,
+        route_source=route_source, vision_source=vision_source,
         blob_store=blob_store, vision_cache=vision_cache, video_readings=video_readings,
         describe_models=describe_models, describe_providers=describe_providers,
-        search_source=search_source, weather_source=weather_source, fetch_source=fetch_source,
-        fetched_pages=fetched_pages, parking_source=parking_source,
-        street_parking_source=street_parking_source, social_source=social_source,
+        search_source=search_source, fetch_source=fetch_source,
+        fetched_pages=fetched_pages, social_source=social_source,
         linkedin_source=linkedin_source, presence_source=presence_source,
         presence_circles=presence_circles, location_trusted=location_trusted, mobility=mobility,
         refresher=refresher, geocoder=geocoder, question=question, context_window=context_window,
@@ -526,6 +530,6 @@ def build_tools(
         intention_admission=intention_admission, memory_intake=memory_intake,
         relay=relay, relay_turn=relay_turn,
         room_management=room_management, message=message,
-        content_checks=content_checks
+        content_checks=content_checks, plugins=plugins,
     )
     return [adapt(spec) for spec in specs]

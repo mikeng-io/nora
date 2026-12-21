@@ -55,6 +55,7 @@ from nora.app.composition_platforms import (
 )
 from nora.app.composition_proactive import build_proactive
 from nora.app.composition_runtime import build_slots, tasks
+from nora.app.composition_skills import skill_dirs
 from nora.app.composition_social import expiry, inbox, poller, summons
 from nora.app.composition_stores import (
     build_audit,
@@ -79,6 +80,7 @@ from nora.app.memory_routing import (
 )
 from nora.app.oauth_keepalive import OAuthKeepalive
 from nora.app.otp import OtpService
+from nora.app.plugins import plugin_skill_dirs
 from nora.app.proactive_fire import FireAgent, FireRoom
 from nora.app.proactive_poller import ProactivePoller
 from nora.app.social_expiry import StoryMediaExpiry
@@ -212,7 +214,7 @@ class Dependencies:
     # presence. It has no independent lifecycle; audit closes the shared pool.
     mobility: SqlMobilityStore
     # Point the portal at the same skills directory as agent construction.
-    skills_dir: Path
+    skills_dir: list[Path]
     dreamer_instructions: DreamerInstructions
     dreamer_runtime: DreamerRuntime | None
     # What instructions, config and code were in force when. The store only:
@@ -303,6 +305,7 @@ async def _compose_dependencies(
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
+    plugin_skill_dirs(cfg, cfg.doctrine.dir.parent / "skills")  # a shared skill name stops here
     metrics = Metrics()
     _computer_wire = importlib.import_module("nora.computer").wire
     _conversation_wire = importlib.import_module("nora.conversation").wire
@@ -531,10 +534,12 @@ async def _compose_dependencies(
         route_model=route_model,
     )
     browser = _browse_wiring.browser
-    _models_runner = build_runner(cfg=cfg, metrics=metrics, models=models, tier=tier)
+    lineage = _people_wire.lineage(allowlist, cfg, persons_view, access=access).lineage
+    _models_runner = build_runner(cfg=cfg, metrics=metrics, models=models, tier=tier,
+                                  learned=_memory_wire.learned_skills(engine, access, lineage))
     runner = _models_runner.runner
     _models_runners = runners(
-        cfg=cfg, metrics=metrics, model_client_for=model_client_for,
+        cfg=cfg, metrics=metrics, model_client_for=model_client_for, skills=_models_runner.skills,
         route_model=route_model, summons_wired=summons_wired, tier=tier,
     )
     limits = _models_runners.limits
@@ -585,8 +590,6 @@ async def _compose_dependencies(
         recorded_items=_memory_wire.recorded_social_items(engine, clock, persons_view),
     )
     social_client, social_subjects = _sc.social_client, _sc.social_subjects
-    _location_weather = _location_wire.weather(cfg=cfg)
-    weather_client = _location_weather.weather_client
     _people_steam = _people_wire.steam(cfg=cfg)
     steam_client = _people_steam.steam_client
     _location_presence = _location_wire.presence(
@@ -642,8 +645,6 @@ async def _compose_dependencies(
     discord_presence = _voice_platforms.discord_presence
     music_bridge = _voice_platforms.music_bridge
     voice_presence = _voice_platforms.voice_presence
-    _people_lineage = _people_wire.lineage(allowlist, cfg, persons_view, access=access)
-    lineage = _people_lineage.lineage
     _agent_desk = desk(
         cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service
     )
@@ -655,7 +656,7 @@ async def _compose_dependencies(
     graph_admission = build_graph_admission(
         _memory_wire, dreamer_instructions, cfg, engine, access, persons_view,
         allowlist, doctrine_store, content_checks, metrics, slots, model_client_for,
-    )
+        skills=_models_runner.skills)
     engagement_graph = EngagementGraph(
         access, _memory_wire.message_graph_ids(engine, access, lineage), graph_assembler,
         timeout_seconds=12 if graph_read_timeout_seconds is None else graph_read_timeout_seconds,
@@ -701,7 +702,6 @@ async def _compose_dependencies(
         version_manifest=version_manifest,
         video_desk=video_desk,
         vision_client=vision_client, voice_presence=voice_presence,
-        weather_client=weather_client,
     )
     tool_registry = _agent_registry.tool_registry
     _agent_subagent_backend = backend(
@@ -995,7 +995,7 @@ async def _compose_dependencies(
         presence=presence_store,
         presence_circles=presence_circles,
         mobility=mobility,
-        skills_dir=cfg.doctrine.dir.parent / "skills",
+        skills_dir=skill_dirs(cfg),
         dreamer_instructions=dreamer_instructions,
         dreamer_runtime=dreamer_runtime,
         revisions=SqlRevisionStore(engine),
@@ -1032,7 +1032,7 @@ async def _compose_dependencies(
         social_poller=social_poller,
         social_perception=social_perception,
         story_expiry=story_expiry,
-        graph_observe=graph_observe(engine, clock, metrics, fetch_client or search_client,
+        graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics,
             room_slots=WakeRoomSlots(policy, slots)),
         memory_embed=(

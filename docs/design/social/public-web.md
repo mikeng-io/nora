@@ -3,11 +3,13 @@ class: design
 subject: how Nora searches the public web and fetches a known page as untrusted evidence
 owns:
   - public web read: a web search or page fetch whose result is untrusted public material with its source and age
+  - fetch backend: one of the ordered adapters a page fetch runs through, a self-hosted scraper first and a hosted provider after it
 area: social
 links:
   - {to: docs/design/social/README.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/cognition/observation.md, rel: uses}
+  - {to: docs/design/computer/README.md, rel: uses}
 ---
 
 # Public web
@@ -27,6 +29,26 @@ for links no network claims ([link owners](README.md#link-owners)).
 The two compose with other kinds of source and never fail over into a different
 question: a live reading answers what is true now, a route answers a journey,
 a page answers what its author wrote.
+
+## Fetch backends
+
+A fetch runs through one port with ordered backends: a **self-hosted scraper**
+first, because it is free and close, then a **hosted provider**.
+
+- **No model-chosen address is requested from Nora's network.** The scraper
+  reaches the web only through the shared HTTP egress gateway that the
+  [computer](../computer/README.md#invariants) uses, which refuses private
+  ranges and Nora's services when it connects, including a hostname that
+  resolves to one. The scraper has no other route out.
+- **Fall back on unavailable only.** The next backend is tried when one cannot
+  run: it is not configured, unreachable, timed out or erroring itself. A page
+  a backend reached and found missing, refused or empty is the answer, and is
+  never re-asked elsewhere. A destination the scraper could not reach through
+  the gateway is not re-asked either, because a refused address and an
+  unreadable public page look the same from the scraper, and re-asking would
+  send a refused address outside.
+- **The result names its backend**, and the backends share one result shape and
+  one failure wording, so switching never changes what the model reads.
 
 ## Rules
 

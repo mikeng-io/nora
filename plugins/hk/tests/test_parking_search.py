@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from nora.infra.parking.nearby import _parse_nearby
+from nora_hk.parking.nearby import _parse_nearby
 
 
 def _payload():
@@ -83,8 +83,9 @@ _HERE = SimpleNamespace(status="ok", place=SimpleNamespace(lat=22.28, lng=114.18
 
 
 def _parking_search(route_source, *, parking_source=None, street=None, presence=None):
+    from hk_tools import hk_specs
+
     from nora.agent.room import Room
-    from nora.agent.tools import build_tools
     from nora.agent.whereis import Circle
     from nora.domain.models import PersonRef
     from nora.obs.metrics import Metrics
@@ -93,18 +94,19 @@ def _parking_search(route_source, *, parking_source=None, street=None, presence=
     tyler = PersonRef(person_id="p_tyler", name="Tyler",
                       first_name="Tyler", aliases=("陳生",))
     persons = Persons(by_person={"p_tyler": tyler}, index={})
-    tools = build_tools(
-        store=None, conversation_id="g1", conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
+    from nora_hk.sources import HkSources
+
+    # The route fake answers both the place resolution and the nearby search.
+    specs = hk_specs(
+        HkSources(parking=parking_source, street_parking=street, nearby=route_source),
+        conversation_id="g1", persons=persons, metrics=Metrics(),
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
-        transit_source=None, route_source=route_source,
-        parking_source=parking_source, street_parking_source=street,
-        presence_source=presence,
+        route_source=route_source, presence_source=presence,
         presence_circles=(Circle(circle_id="c1", person_ids=frozenset()),)
         if presence is not None else (),
     )
-    return {t.tool_name: t for t in tools}["parking_search"]._tool_func
+    return specs["parking_search"].call
 
 
 async def test_every_non_ok_parking_search_carries_a_dash_free_note():
@@ -139,8 +141,8 @@ async def test_a_parking_search_ok_note_carries_each_clause_only_with_its_field(
     """The vacancy, distance and street-meter rules left the description; each
     arrives only when the field it is about is in THIS answer. Live vacancy
     comes from the real `ParkingClient` over the feed's captured shape."""
-    from nora.infra.parking.client import ParkingClient
-    from tests.test_parking_client import _FakeSession
+    from nora_hk.parking.client import ParkingClient
+    from test_parking_client import _FakeSession
 
     monkeypatch.setattr("aiohttp.ClientSession", _FakeSession)
     lots = [SimpleNamespace(name="Sai Kung Government Offices Carpark",

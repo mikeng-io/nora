@@ -130,6 +130,8 @@ class GraphRow:
     # Removed by a revocation: its content, origin room and time are withheld.
     revoked: bool = False
     valid_to: datetime | None = None
+    #: A claim's part, so a read can keep learned skills to the passes that list them.
+    part: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
