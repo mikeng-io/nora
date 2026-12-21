@@ -60,7 +60,8 @@ gh pr view "$BRANCH" --json baseRefName,headRefOid,isDraft
 Run the same check before every later change of the title or body, by you or a
 subagent. Each miss on GitHub fails `pr-metadata` and emails the owner. Keep to the
 template's `##` headings: review rounds go under `### Review` at the end of the
-gate section.
+gate section, led by the
+[circuit breaker](../../../docs/engineering/orchestration.md#circuit-breaker)'s tally.
 
 ```bash
 uv run python -m scripts.check_pr_text "$LOG/pr.md" --title "$TITLE" --base "origin/$BASE" &&
