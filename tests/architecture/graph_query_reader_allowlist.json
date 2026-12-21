@@ -7266,6 +7266,72 @@
     "proof": "Lists other units with a wake claim in flight or an unruled partial, so a unit switch waits for settled state; returns unit names only."
   },
   {
+    "module": "nora.memory.adapters.cutover_check",
+    "symbol": "_broken_constraints",
+    "fingerprint": "8df7ff5c21ed75014fd7",
+    "count": 1,
+    "owner": "34309198db0d84167936",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists the constraints left NOT VALID on the offline cutover result, to validate each in a rolled-back transaction; returns names only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_check",
+    "symbol": "_claimable_before",
+    "fingerprint": "fa6f8183fbde946f37a9",
+    "count": 1,
+    "owner": "72082cbb7ebc3198a738",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts unclaimed due stimuli from before the stop whose intention is a visible open head the settle didn't write, on the offline cutover result; returns one count."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_check",
+    "symbol": "_count",
+    "fingerprint": "d68bb746b6958098dd14",
+    "count": 1,
+    "owner": "bd64223d036fb01fa5bb",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Runs one of the cutover check's count statements on the offline result; returns one count."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_check",
+    "symbol": "_hidden_searchable",
+    "fingerprint": "500138f28fb92fcd6a9c",
+    "count": 1,
+    "owner": "241b85a40d49fe5b4f9f",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts search rows of hidden messages on the offline cutover result; returns one count."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_check",
+    "symbol": "_speakers",
+    "fingerprint": "1bd681ef7e64110d99ec",
+    "count": 1,
+    "owner": "aeb5f715b8b614fe2c14",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts open, visible intentions that choose their moment, by writer, on the offline cutover result; returns one count."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_check",
+    "symbol": "check_settled",
+    "fingerprint": "e48f8e987f213379a31d",
+    "count": 1,
+    "owner": "73ccc8c444a8a656738b",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts claimed wake claims on the offline cutover result; returns one count."
+  },
+  {
     "module": "nora.memory.adapters.cutover_import",
     "symbol": "_check_source_wakes",
     "fingerprint": "7777dec7cbc54ac484bd",
