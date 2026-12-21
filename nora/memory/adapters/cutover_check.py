@@ -22,7 +22,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.schema import MESSAGES
-from nora.memory.adapters.cutover_settle import WRITER, SettleInputs
+from nora.memory.adapters.cutover_settle import WRITER, SettleInputs, settle_finished
 from nora.subject.window_mark import mark_gap
 
 
@@ -38,6 +38,7 @@ async def check_settled(engine: AsyncEngine, inputs: SettleInputs, *, owed: int)
     """`owed` is the number of intentions the settle's plan owed production's reminders."""
     async with engine.connect() as conn:
         counts = {
+            "unfinished_settle": int(not await settle_finished(conn)),
             "simulated_clock": await _count(conn, sa.text(
                 "SELECT count(*) FROM pg_namespace WHERE nspname = 'nora_eval_clock'")),
             "hidden_messages_searchable": await _hidden_searchable(conn),

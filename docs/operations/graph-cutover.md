@@ -281,8 +281,9 @@ step 8, which takes it again. Record the time and the exit code of each step.
    catch_up cutover settle --cutover /candidate/cutover.json
    ```
 
-   With managed identity, also pass the credentials that the settings name for the private Kratos and
-   Keto of step 4.
+   With managed identity, `config.toml` in a copy of `$CANDIDATE` must name the private Kratos and Keto
+   of step 4 at addresses the work server's network reaches, because that network has no other host.
+   Pass their credentials with `-e`. The copy is only for this step, never installed.
 
 6. **Check, then dump.** `catch_up cutover check --cutover /candidate/cutover.json` exits 0, so every
    [check](graph-cutover-catch-up.md#the-checks) is zero, and production's

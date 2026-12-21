@@ -181,7 +181,9 @@ Reflection never sends a message to a person, so working the gap late answers no
 `plan` writes nothing and lists what waits for a ruling. It takes the policy, identity and wake rules
 from the candidate settings, the result from the database URL those settings name, and the finished
 copy from `CUTOVER_FINISHED_URL`. It refuses a result named `nora`, which is the live database's name,
-one database given as both, and any step before the import.
+one database given as both, the two given the wrong way round, and any step before the import. It
+also refuses a requester or a disputing person that the identity settings don't know, by current or
+former id: add the person, or the former id, and run it again.
 
 The operator's JSON holds what no file of production says. An unknown key or value is refused:
 
@@ -202,6 +204,8 @@ step finished and nothing waits.
 
 The checks read the result alone and write nothing; each is a count that must be zero.
 
+- **Settle.** It ran to its end; one that stopped halfway fails here. A case without a ruling is
+  refused as in the settle.
 - **Database.** Every constraint left `NOT VALID`, which the import's rows bypassed, validates; the
   simulated clock is absent.
 - **Withdrawals.** No hidden message is in search.

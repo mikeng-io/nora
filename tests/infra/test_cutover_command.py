@@ -10,12 +10,11 @@ from uuid import UUID
 import pytest
 import sqlalchemy as sa
 
-from nora.access import IdentityAccess
 from nora.domain.reminders import Reminder, ReminderState
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.schema import METADATA
-from nora.memory.adapters import cutover
+from nora.memory.adapters import cutover, cutover_settle
 from nora.memory.adapters.cutover import read_file, run_step
 from nora.memory.adapters.register_stored import _registration_policy
 from nora.subject import backfill_state
@@ -168,20 +167,55 @@ async def test_the_live_database_and_the_copy_itself_are_refused(window, monkeyp
     with pytest.raises(SystemExit, match="the live one"):
         await window.run("settle")
     monkeypatch.undo()
-    window.result = window.finished
+    window.finished, window.result = window.result, window.finished
+    with pytest.raises(SystemExit, match="is a finished copy"):
+        await window.run("import")
+    window.finished = window.result
     with pytest.raises(SystemExit, match="one database"):
         await window.run("settle")
 
 
-async def test_a_requester_the_identity_backend_lost_is_listed(window, monkeypatch) -> None:
+async def test_a_requester_the_identity_file_lost_is_listed(window) -> None:
     assert (await window.run("import")).ok
+    window.cfg.identity_file.write_text(
+        _IDENTITY.replace(f'former_person_ids = ["{RETIRED}"]\n', ""), encoding="utf-8",
+    )
+    for step in ("plan", "settle"):
+        report = await window.run(step, due={str(LATE): "send"})
+        assert (report.ok, report.waiting) == (False, (f"person:{RETIRED}",))
 
-    async def unknown(self, person_id: str) -> None:
-        return None
 
-    monkeypatch.setattr(IdentityAccess, "canonical_person", unknown)
+async def test_the_check_fails_before_the_settle_has_finished(window, monkeypatch) -> None:
+    assert (await window.run("import")).ok
+    unruled = await window.run("check")
+    assert (unruled.ok, unruled.counts) == (False, {"refused": "unruled"})
+    unsettled = await window.run("check", due={str(LATE): "send"})
+    assert (unsettled.ok, "unfinished_settle" in unsettled.waiting) == (False, True)
+
+    async def broken(engine, emission) -> None:
+        raise RuntimeError("generated failure")
+
+    monkeypatch.setattr(cutover_settle, "bootstrap_ready", broken)
+    with pytest.raises(RuntimeError):
+        await window.run("settle")
+    monkeypatch.undo()
+    assert (await window.run("check")).waiting == ("unfinished_settle",)
+
+
+async def test_a_ruling_or_a_start_that_fits_nothing_is_refused_by_the_plan(window) -> None:
+    assert (await window.run("import")).ok
+    ruling = await window.run("plan", due={str(LATE): "send", str(LATER): "send"})
+    assert (ruling.counts, ruling.waiting) == ({"refused": "invalid_ruling"}, (f"due:{LATER}",))
+    start = await window.run("plan", due={}, backfill_began={"generated-typo": T0.isoformat()})
+    assert start.waiting == ("backfill_began:generated-typo",)
+
+
+async def test_a_finished_copy_without_cursors_needs_every_start(window) -> None:
+    assert (await window.run("import")).ok
+    async with window.finished.begin() as conn:
+        await conn.execute(sa.text("DROP TABLE nora_eval_clock.backfill_cursor"))
     report = await window.run("plan")
-    assert report.waiting == tuple(sorted((f"person:{PERSON_A}", f"person:{RETIRED}")))
+    assert report.waiting == (f"backfill_began:{UNIT_A}", f"backfill_began:{UNIT_B}")
 
 
 def test_an_unknown_key_or_a_time_without_a_zone_is_refused(tmp_path) -> None:

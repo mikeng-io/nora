@@ -39,12 +39,14 @@ from nora.memory.domain.cutover_settle import (
     SettleQuestion,
     SettleRulings,
     plan_reminders,
+    refuse_wrong_rulings,
     require_ruled,
 )
 from nora.subject.window_mark import mark_gap
 
 WRITER = "cutover_settle"
 _MARK = "nora cutover settle"
+_DONE = "nora cutover settle: finished"
 _SILENT = {"delivery_mode": "when_it_comes_up", "trigger": None}
 
 
@@ -101,7 +103,7 @@ class SettleReport:
 async def plan_settle(
     engine: AsyncEngine, inputs: SettleInputs, rulings: SettleRulings = SettleRulings(),  # noqa: B008
 ) -> SettlePlan:
-    """Read the reminders and disputes and list what the operator must rule on. Writes nothing."""
+    """List what waits for the operator, and refuse a ruling that fits nothing. Writes nothing."""
     async with engine.connect() as conn:
         rows = [_row_to_reminder(row) for row in await conn.execute(sa.select(REMINDERS))]
         disputes = await _disputes(conn, inputs.snapshot_at)
@@ -114,7 +116,10 @@ async def plan_settle(
     owed = tuple(replace(item, reminder=replace(
         item.reminder, requester_person_id=inputs.person(item.reminder.requester_person_id),
     )) for item in plan.owed)
-    return SettlePlan(owed, tuple(sorted(asked)), plan.proactive)
+    questions = tuple(sorted(asked))
+    refuse_wrong_rulings(questions, rulings)
+    await _dispute_targets(engine, inputs, rulings, _intake(engine, inputs))
+    return SettlePlan(owed, questions, plan.proactive)
 
 
 async def settle(
@@ -123,10 +128,7 @@ async def settle(
     """Settle the result once. Refuses an unruled case before writing, and a settled database."""
     plan = await plan_settle(engine, inputs, rulings)
     require_ruled(plan.questions, rulings)
-    graph = SqlCognitiveGraph(engine)
-    intake = SqlMemoryIntake(
-        engine, inputs.registration, graph, support=_RecountAfter(engine, graph),
-    )
+    intake = _intake(engine, inputs)
     targets = await _dispute_targets(engine, inputs, rulings, intake)
     async with engine.begin() as conn:
         await _claim_the_run(conn)
@@ -153,6 +155,8 @@ async def settle(
             await rebuild_graph_search(conn, unit)
     await backfill_receipt_inputs(engine)
     await bootstrap_ready(engine, inputs.emission)
+    async with engine.begin() as conn:
+        await _set_mark(conn, _DONE)
     return SettleReport(
         recounted, changed, disputes, forgets, refused, silenced, len(plan.owed), plan.proactive,
         gap,
@@ -176,17 +180,37 @@ class _RecountAfter(SqlClaimSupport):
         del conn, unit, targets, at
 
 
+def _intake(engine: AsyncEngine, inputs: SettleInputs) -> SqlMemoryIntake:
+    graph = SqlCognitiveGraph(engine)
+    return SqlMemoryIntake(
+        engine, inputs.registration, graph, support=_RecountAfter(engine, graph),
+    )
+
+
 async def _claim_the_run(conn: AsyncConnection) -> None:
     """A database the settle has started on is never settled again: the next run takes a new one."""
     await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(sa.func.hashtextextended(_MARK, 0))))
-    name = await conn.scalar(sa.select(sa.func.current_database()))
-    mark = await conn.scalar(sa.text(
-        "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = :name",
-    ), {"name": name})
-    if mark == _MARK:
+    if await _mark(conn) in (_MARK, _DONE):
         raise GraphImportError("already_settled", "this database's settle has started before")
+    await _set_mark(conn, _MARK)
+
+
+async def settle_finished(conn: AsyncConnection) -> bool:
+    """Whether a settle ran to its end here. One that stopped halfway leaves only its first mark."""
+    return await _mark(conn) == _DONE
+
+
+async def _mark(conn: AsyncConnection) -> str | None:
+    return await conn.scalar(sa.text(
+        "SELECT shobj_description(oid, 'pg_database') FROM pg_database"
+        " WHERE datname = current_database()",
+    ))
+
+
+async def _set_mark(conn: AsyncConnection, mark: str) -> None:
+    name = await conn.scalar(sa.select(sa.func.current_database()))
     quoted = conn.dialect.identifier_preparer.quote(str(name))
-    await conn.exec_driver_sql(f"COMMENT ON DATABASE {quoted} IS '{_MARK}'")
+    await conn.exec_driver_sql(f"COMMENT ON DATABASE {quoted} IS '{mark}'")
 
 
 async def _recount(engine: AsyncEngine) -> tuple[int, int]:
@@ -239,7 +263,7 @@ async def _dispute_targets(
         rows = await _disputes(conn, inputs.snapshot_at)
     targets = []
     for row in rows:
-        for claim_id in rulings.disputes[row["id"]]:
+        for claim_id in rulings.disputes.get(row["id"], ()):
             identities = await intake.claim_identities(unit=row["unit"], claim_id=claim_id)
             if identities is None:
                 raise GraphImportError(

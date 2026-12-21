@@ -49,7 +49,7 @@ from nora.memory.adapters.cutover_import import import_graph
 from nora.memory.adapters.cutover_settle import SettleInputs, plan_settle, settle
 from nora.memory.adapters.register_stored import _registration_policy
 from nora.memory.domain.cutover_rules import GraphImportError
-from nora.memory.domain.cutover_settle import SettleRulings
+from nora.memory.domain.cutover_settle import SettleRulings, require_ruled, waiting
 from nora.persons import load_persons
 from nora.policy import Policy
 from nora.subject.backfill_state import saved_since
@@ -102,19 +102,18 @@ async def run_step(
             inputs = await _inputs(cfg, policy, file, finished, result, access, persons)
             if step == "plan":
                 plan = await plan_settle(result, inputs, file.rulings())
-                ruled = {*(f"due:{key}" for key in file.due),
-                         *(f"dispute:{key}" for key in file.disputes)}
-                waiting = tuple(
-                    case for q in plan.questions if (case := f"{q.question}:{q.row}") not in ruled
-                )
-                return Report(step, not waiting, {
+                left = tuple(f"{q.question}:{q.row}" for q in waiting(
+                    plan.questions, file.rulings(),
+                ))
+                return Report(step, not left, {
                     "owed": len(plan.owed), "questions": len(plan.questions),
                     "proactive": plan.proactive,
-                }, waiting)
+                }, left)
             if step == "settle":
                 return Report(step, True, asdict(await settle(result, inputs, file.rulings())))
-            owed = len((await plan_settle(result, inputs, file.rulings())).owed)
-            check = await check_settled(result, inputs, owed=owed)
+            plan = await plan_settle(result, inputs, file.rulings())
+            require_ruled(plan.questions, file.rulings())
+            check = await check_settled(result, inputs, owed=len(plan.owed))
             return Report(step, not check.failures, check.counts, check.failures)
     except GraphImportError as exc:
         return Report(step, False, {"refused": exc.code}, exc.details or (str(exc),))
@@ -138,15 +137,18 @@ async def _import(
 
 
 async def _refuse_wrong_databases(finished: AsyncEngine, result: AsyncEngine) -> None:
-    """The steps write to the result, so it can be neither the live name nor the copy it reads."""
-    names = []
+    """The steps write to the result, so it is never the live database or a finished copy."""
+    names, clocks = [], []
     for engine in (finished, result):
         async with engine.connect() as conn:
             names.append(await conn.scalar(sa.select(sa.func.current_database())))
+            clocks.append(await conn.scalar(sa.select(sa.func.to_regnamespace("nora_eval_clock"))))
     if names[1] == _LIVE:
         raise SystemExit(f"refused: the result database is named {_LIVE!r}, the live one")
     if names[0] == names[1]:
         raise SystemExit("refused: the finished copy and the result are one database")
+    if clocks[1] is not None:
+        raise SystemExit("refused: the result has the backfill clock, so it is a finished copy")
 
 
 async def _refuse_unimported(finished: AsyncEngine, result: AsyncEngine) -> None:
@@ -201,8 +203,10 @@ async def _inputs(
             "missing_input", "Nora's own accounts aren't named on every platform",
             details=tuple(f"self_ids:{platform}" for platform in missing),
         )
-    people = {person: await access.canonical_person(person) for person in sorted(named)}
-    if unknown := [person for person, canonical in people.items() if canonical is None]:
+    # `canonical_person` returns an unknown id unchanged under the file backend; this doesn't.
+    known = {person: await access.identity_ids(person) for person in sorted(named)}
+    people = {person: ids[0] for person, ids in known.items() if ids}
+    if unknown := sorted(named - people.keys()):
         raise GraphImportError(
             "missing_input", "the identity backend doesn't know who asked",
             details=tuple(f"person:{person}" for person in unknown),
@@ -213,7 +217,7 @@ async def _inputs(
     return SettleInputs(
         stop=file.stop, snapshot_at=file.snapshot_at,
         backfill_began=await _began(file, finished, _units(policy)), rooms=policy,
-        person=lambda person: people.get(person) or person,
+        person=lambda person: people.get(person, person),
         registration=SqlItemRegistration(
             registered, RuntimeRevisions(cfg.model_dump(), policy, persons), emission=emission,
         ),
@@ -231,10 +235,19 @@ async def _began(
     file: CutoverFile, finished: AsyncEngine, units: Iterable[str],
 ) -> dict[str, datetime]:
     """Each unit's gap start: the finished copy's own cursor, else the operator's word."""
+    if stray := sorted(file.backfill_began.keys() - set(units)):
+        raise GraphImportError(
+            "invalid_ruling", "a start names a unit the policy doesn't have",
+            details=tuple(f"backfill_began:{unit}" for unit in stray),
+        )
+    async with finished.connect() as conn:
+        cursors = await conn.scalar(sa.select(
+            sa.func.to_regclass("nora_eval_clock.backfill_cursor").is_not(None),
+        ))
     began: dict[str, datetime] = {}
     missing = []
     for unit in units:
-        since = await saved_since(finished, unit)
+        since = await saved_since(finished, unit) if cursors else None
         if since is not None and unit in file.backfill_began:
             raise GraphImportError(
                 "invalid_ruling", "the finished copy says when this unit's backfill began",
