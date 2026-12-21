@@ -49,10 +49,10 @@ claim is exclusive and at-most-once, so two processes never fire one delivery.
 ## Delivery triggers
 
 A delivery trigger is **source → match → fire**, and only code takes part in it.
-The model sets the trigger when it opens or revises the intention; code decides
-when it holds; the proactive pass it starts decides only what to say, or to stay
-silent. "Tell me when Ana gets home" and "tell me when this account posts" are
-the same machine with different sources.
+The model sets it when it opens or revises the intention; code decides when it
+holds; the proactive pass it starts decides only what to say, or to stay silent.
+"Tell me when Ana gets home" and "tell me when this game is discounted" are one
+machine with different sources.
 
 | part | is |
 |---|---|
@@ -64,13 +64,11 @@ the same machine with different sources.
   an event match, an aggregate for a state reached, the clock for a time. A new
   source is a new intake adapter or watch kind, never a new trigger form.
 - **An event match fires on changes, not on states.** Only items recorded after
-  the intention opened match. A state already true when someone asks is answered by the pass
-  that took the request.
+  the intention opened match; a state already true is answered when asked.
 - **Each matching item fires once per intention**, recorded as that delivery's
   occurrence. A one-shot intention is done when delivered; a repeating one fires
   on every match until its drop-when.
-- **An unhealthy source fires nothing and proves nothing.** While a source the
-  trigger depends on is unhealthy the trigger is unknown, never false.
+- **An unhealthy source fires nothing:** the trigger is unknown, never false.
 - **A trigger matches only what its delivery room may show, at the time it
   matches.** Admission refuses a trigger whose items could never be shown where
   it would deliver, such as a presence event in a room without location, and the
@@ -79,19 +77,21 @@ the same machine with different sources.
 
 ## Watches
 
-A watch reads one **source reference** (a page address, a social account) for as
-long as its intention is open, achieve or maintain, and stops when it ends.
+A watch reads one **source reference** (a page address, a public API or feed
+address, a social account) for as long as its intention is open, achieve or
+maintain, and stops when it ends.
 
-- **A watch reads through its kind's intake adapter**, on that kind's cadence and
-  within its spend controls and the outside-query rule
-  ([boundaries](../cognition/boundaries.md#egress)), so a watch never opens a path
-  the intake lacks.
+- **A watch reads through its kind's intake adapter**, at that kind's cadence,
+  under its spend controls and the [outside-query rule](../cognition/boundaries.md#egress).
 - **A watch records what changed, as typed records.** An adapter returns records
-  with stable identities and fields, such as posts, and the watch records those
-  new or changed since its last read, so a trigger can compare their fields. A
-  source with no records reports only that its content changed.
-- **Nothing is watched twice.** A subject Nora already observes, such as a
-  member's recorded posts, is matched where it is recorded and not read again.
+  with stable identities and fields, such as posts, a feed's entries or the
+  fields of an API's answer, and the watch records those new or changed since its
+  last read, so a trigger can compare their fields. Any public API or feed is read
+  by one generic adapter, never one per site; a source with no records reports
+  only that its content changed. The first read sets the baseline and must find
+  the fields the trigger names, or the watch is refused.
+- **Nothing is watched twice:** what Nora already records, such as a member's
+  posts, is matched where it is recorded.
 - **Setting a watch grants its reads.** The pass that sets a watch grants standing
   authority to read that one reference until the intention ends, only what a live
   read in its delivery room could read, under current access, budgets and egress
