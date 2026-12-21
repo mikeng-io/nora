@@ -127,6 +127,10 @@ ENGINE_SQL_OWNERS = (
 # These readers supply transaction inputs for observation, registry repair, or admission.
 # Their payloads do not go to a model. Graph reads enter the engine above.
 WRITE_SQL_OWNERS = {
+    # The cutover settle's own transaction inputs on the offline result: claim, intention and
+    # edge keys it then recounts or revises. Nothing reaches a model.
+    *(("nora.memory.adapters.cutover_settle", name)
+      for name in ("_recount", "_revise", "_silence", "_units")),
     ("nora.infra.sql.activity", "_promote"),
     ("nora.infra.sql.activity", "SqlActivityStore._coplay"),
     # Transaction input for closing one named witness. No row goes to a model.
@@ -233,7 +237,7 @@ WRITE_SQL_OWNERS = {
     for name in (
         "_reject_unknown_sources", "_mark_messages", "_mark_media_items", "_mark_edits",
         "_mark_touches", "_mark_plain_source", "_mark_social_items", "_mark_disputes",
-        "_mark_watch_results", "_mark_failed_acts",
+        "_mark_watch_results", "_mark_failed_acts", "mark_gap", "_still_there",
     )
 } | {
     ("nora.subject.window_presence", name)

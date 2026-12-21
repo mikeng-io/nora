@@ -38,7 +38,7 @@ from nora.domain.computer import (
     ComputerToolSettings,
     computer_unit_scope,
 )
-from nora.domain.computer_exports import sniff_export_type
+from nora.domain.computer_exports import EXPORT_MEDIA_TYPES, sniff_export_type
 from nora.domain.media import MediaBlob, resolve_room_media
 from nora.domain.models import ConversationTarget, NormalizedMessage
 from nora.obs.metrics import Metrics
@@ -360,6 +360,8 @@ async def test_a_refused_page_is_called_a_page_in_its_note(persons):
 ])
 def test_the_type_is_read_off_the_bytes(data, path, expected):
     assert sniff_export_type(data, path) == expected
+    # The blob route serves only declared types.
+    assert expected is None or expected in EXPORT_MEDIA_TYPES
 
 
 # -- the size cap --------------------------------------------------------------

@@ -73,6 +73,8 @@ def classify(
             "tests/integration/test_graph_claims_api_ory.py",
             "tests/integration/test_graph_threads_api_ory.py",
             "tests/integration/test_management_reads_ory.py",
+            "tests/integration/test_fresh_proof_ory.py",
+            "tests/web/test_fresh_proof_v1.py",
             "tests/integration/managed_ory.py",
             "tests/integration/test_platform_observation_ingest.py",
             "tests/unit/test_account_linking_state.py",

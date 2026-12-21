@@ -1,0 +1,181 @@
+"""Route declarations for what the computer made, in the `documents` contract of Nora's v1 API."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Any, Literal, TypeVar, cast
+
+from pydantic import BaseModel
+
+from nora.computer.app.export_reads import (
+    ExportReads,
+    ExportView,
+    NamedRooms,
+    RoomLabel,
+    encode_export_key,
+)
+from nora.domain.api import (
+    DEFAULT_PAGE_LIMIT,
+    Caller,
+    CallerKind,
+    ContractName,
+    Page,
+    Read,
+    ReadRequest,
+)
+from nora.domain.computer_exports import EXPORT_MEDIA_TYPES, ComputerExportStore, export_ref
+from nora.domain.ports import BlobStore
+from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute
+
+T = TypeVar("T")
+ItemT = TypeVar("ItemT")
+
+
+def _now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+class ExportItem(BaseModel):
+    """One file Nora sent in a room. Never the room's chat id or the workspace path."""
+
+    id: str
+    kind: Literal["chat", "link"]
+    title: str
+    media_type: str
+    size: int
+    platform: str
+    room: str | None = None
+    created_at: datetime
+    revised: bool
+
+
+class ExportBlobRef(BaseModel):
+    """Opaque blob key and content hash of an export's current content."""
+
+    key: str
+    hash: str
+
+
+class ExportDetail(ExportItem):
+    """One export with the key its bytes are read under."""
+
+    blob: ExportBlobRef
+
+
+def _item_fields(view: ExportView) -> dict[str, Any]:
+    export = view.export
+    return {
+        "id": export_ref(export),
+        "kind": export.destination,
+        "title": export.title,
+        "media_type": export.media_type,
+        "size": export.size_bytes,
+        "platform": export.platform,
+        "room": view.room,
+        "created_at": export.created_at,
+        "revised": export.revised,
+    }
+
+
+def _to_item(view: ExportView) -> ExportItem:
+    return ExportItem(**_item_fields(view))
+
+
+def _to_detail(view: ExportView) -> ExportDetail:
+    export = view.export
+    return ExportDetail(
+        **_item_fields(view),
+        blob=ExportBlobRef(
+            key=encode_export_key(export_ref(export), export.sha256), hash=export.sha256,
+        ),
+    )
+
+
+def _map_read(read: Read[T], project: Callable[[T], ItemT]) -> Read[ItemT]:
+    payload = project(read.payload) if read.payload is not None else None
+    mapped: Read[ItemT] = replace(cast("Any", read), payload=payload)
+    return mapped
+
+
+def _map_page(page: Page[ExportView]) -> Page[ExportItem]:
+    mapped: Page[ExportItem] = replace(
+        cast("Any", page), items=tuple(_to_item(view) for view in page.items),
+    )
+    return mapped
+
+
+def _viewer_id(caller: Caller) -> str:
+    if caller.person_id is None:
+        raise ValueError("computer exports require a person caller")
+    return caller.person_id
+
+
+def computer_exports_route(
+    *,
+    store: ComputerExportStore,
+    named_rooms: NamedRooms,
+    room_label: RoomLabel | None = None,
+    clock: Callable[[], datetime] = _now_utc,
+) -> CollectionRoute[ExportItem]:
+    """Declare the `documents` `exports` collection."""
+    reads = ExportReads(
+        store=store, named_rooms=named_rooms, room_label=room_label, clock=clock,
+    )
+
+    async def _list(request: ReadRequest) -> Read[Page[ExportItem]]:
+        result = await reads.list_exports(
+            _viewer_id(request.caller),
+            cursor=request.cursor,
+            limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
+        )
+        return _map_read(result, _map_page)
+
+    async def _get(request: ReadRequest) -> Read[ExportDetail]:
+        if request.item_id is None:
+            raise ValueError("get_export requires item_id")
+        result = await reads.get_export(_viewer_id(request.caller), ref=request.item_id)
+        return _map_read(result, _to_detail)
+
+    return CollectionRoute(
+        contract=ContractName.DOCUMENTS,
+        collection="exports",
+        stable_name="computer_exports",
+        item_type=ExportItem,
+        detail_type=ExportDetail,
+        callers=frozenset({CallerKind.PERSON}),
+        list_handler=_list,
+        item_handler=_get,
+        paged=True,
+    )
+
+
+def computer_exports_blob_route(
+    *,
+    store: ComputerExportStore,
+    named_rooms: NamedRooms,
+    blobs: BlobStore | None = None,
+    clock: Callable[[], datetime] = _now_utc,
+) -> BlobRoute:
+    """Declare how an export's bytes are read. It shares the `documents` blob path, so the
+    composition root gathers it with that contract's other owner."""
+    reads = ExportReads(store=store, named_rooms=named_rooms, blobs=blobs, clock=clock)
+
+    async def _get_blob(caller: Caller, key: str) -> Read[BlobPayload]:
+        result = await reads.get_blob(_viewer_id(caller), key)
+        return _map_read(
+            result,
+            lambda file: BlobPayload(
+                media_type=file.media_type, data=file.data, sha256=file.sha256,
+                filename=file.filename, attachment=not file.inline,
+            ),
+        )
+
+    return BlobRoute(
+        contract=ContractName.DOCUMENTS,
+        stable_name="computer_export_blobs",
+        callers=frozenset({CallerKind.PERSON}),
+        media_types=EXPORT_MEDIA_TYPES,
+        handler=_get_blob,
+    )
