@@ -6,7 +6,7 @@ state.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -180,6 +180,27 @@ def _revision_values(document_id: UUID, number: int, revision: RevisionIn) -> di
         "media": list(revision.media),
         "written_by": revision.written_by,
     }
+
+
+# Revision writers still open: a row they add is stamped no earlier than their start.
+_OPEN_WRITERS = sa.text(
+    "SELECT min(a.xact_start), bool_or(a.xact_start IS NULL) FROM pg_locks l"
+    " LEFT JOIN pg_stat_activity a ON a.pid = l.pid"
+    " WHERE l.locktype = 'relation' AND l.relation = 'document_revision'::regclass"
+    " AND l.mode = 'RowExclusiveLock' AND l.granted AND l.pid <> pg_backend_pid()"
+)
+
+
+async def _walk_start(conn: AsyncConnection) -> datetime:
+    """The newest instant whose revisions are all committed, so later pages see the same set."""
+    clock = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    # Read after the clock: a writer stamping at or before it already holds its table lock.
+    oldest, unknown = (await conn.execute(_OPEN_WRITERS)).one()
+    if not isinstance(clock, datetime) or unknown:
+        raise RuntimeError("the walk's start cannot be fixed")
+    if isinstance(oldest, datetime):
+        clock = min(clock, oldest - timedelta(microseconds=1))
+    return ensure_utc_document(clock, field="as_of")
 
 
 class SqlDocumentStore:
@@ -375,11 +396,7 @@ class SqlDocumentStore:
         limit = min(max(limit, 0), _MAX_LIMIT)
         async with self._engine.connect() as conn:
             # The walk keeps each document where its last revision put it when the walk began.
-            started = after.as_of if after is not None else await conn.scalar(
-                sa.select(sa.func.clock_timestamp()))
-            if not isinstance(started, datetime):
-                raise RuntimeError("the database gave no clock reading")
-            as_of = ensure_utc_document(started, field="as_of")
+            as_of = after.as_of if after is not None else await _walk_start(conn)
             placed = (
                 sa.select(_R.document_id.label("doc"), sa.func.max(_R.recorded_at).label("at"))
                 .where(_R.recorded_at <= as_of).group_by(_R.document_id).subquery()

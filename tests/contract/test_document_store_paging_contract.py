@@ -242,3 +242,30 @@ async def test_page_history_walks_revisions_newest_first(store_and_clock: Any) -
     last = await store.page_history(document_id=doc, before=2, limit=2)
     assert [r.revision for r in last.items] == [1] and last.has_more is False
     assert (await store.page_history(document_id=uuid4(), before=None, limit=2)).items == ()
+
+
+async def test_a_revision_open_when_the_walk_starts_cannot_skip_its_document(
+    _pg_engine_scope: Any, clean_pg_url: str,
+) -> None:
+    run_migrations(clean_pg_url)
+    engine = create_sql_engine(clean_pg_url)
+    store = SqlDocumentStore(engine)
+    try:
+        doc_b = await _create(store, title="b")
+        doc_a = await _create(store, title="a")
+        rooms = frozenset({ROOM_A})
+        async with engine.connect() as writer:
+            # B's second revision is stamped now but commits only after page one is read.
+            await writer.execute(sa.insert(DOCUMENT_REVISION).values(
+                document_id=doc_b, revision=2, title="b2", spec=_rev("b2").spec, text="b2",
+                sha256=SHA_B, media=[], written_by="tag:1"))
+            first = await store.page_visible(person_id="person_a", rooms=rooms, limit=1)
+            await writer.commit()
+        assert [d.id for d in first.items] == [doc_a] and first.next is not None
+        rest = await store.page_visible(
+            person_id="person_a", rooms=rooms, limit=1, after=first.next)
+        assert [d.id for d in rest.items] == [doc_b]
+        fresh = await store.page_visible(person_id="person_a", rooms=rooms, limit=2)
+        assert [d.id for d in fresh.items] == [doc_b, doc_a]
+    finally:
+        await store.aclose()
