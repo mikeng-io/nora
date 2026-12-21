@@ -18,7 +18,8 @@ from scripts.check_contribution_content import (
 )
 
 REPOSITORY = "mikeng-io/nora"
-BOTS = {"app/nora-releases", "app/dependabot", "app/devin-ai-integration"}
+# The authors the content check exempts (release-please and Dependabot).
+BOTS = {"app/nora-releases", "app/dependabot", "app/github-actions"}
 
 
 def github(_method: str, path: str):

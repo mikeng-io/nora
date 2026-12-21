@@ -248,17 +248,24 @@ CORPUS_PATH = re.compile(r"evals/corpora/[a-z0-9_]+\.yaml")
 V1_CORPUS = re.compile(r"^schema_version\s*:\s*1\s*(?:#.*)?$", re.M)
 
 
-# What a PR must carry scales with what its diff touches (docs/engineering/orchestration.md,
-# What a change carries). The thresholds are first guesses, revised on evidence.
+# What a PR must carry scales with its diff (docs/engineering/orchestration.md, What a change
+# carries); thresholds are first guesses. Governance is the files that own the workflow, not
+# every engineering document: the code map changes with the code it describes.
 GOVERNANCE_PATH = re.compile(
-    r"^(?:\.agents/|docs/engineering/|AGENTS\.md$|CLAUDE\.md$|\.github/pull_request_template\.md$)"
+    r"^(?:AGENTS\.md|CLAUDE\.md|\.github/pull_request_template\.md|\.agents/lanes\.md"
+    r"|docs/engineering/(?:orchestration|review|conventions)\.md)$"
+    r"|^\.agents/(?:runtimes|skills/nora-(?:work|dispatch|review|land|decision))/"
 )
 NOT_CODE_PATH = re.compile(r"^(?:tests/|docs/|\.agents/)|\.md$")
-NOT_PRODUCT_PATH = re.compile(r"^(?:tests/|scripts/|\.github/|docs/)|\.md$")
+NOT_PRODUCT_PATH = re.compile(
+    r"^(?:tests/|scripts/|\.github/|\.githooks/|docs/|\.agents/|\.claude/|\.codex/)|\.md$"
+)
 MIGRATION_PATH = re.compile(r"^nora/infra/sql/migrations/")
 SECURITY_PATH = re.compile(
-    r"^(?:app/|nora/web/|nora/app/api|deploy/ory/|nora/(?:access|policy|persons)\w*\.py$)"
-    r"|egress|auth|secret|credential|disclos"
+    r"^app/src/(?:app/api/|app/\[locale\]/login/|server/|proxy\.ts$)"
+    r"|^(?:nora/web/|nora/app/api|deploy/ory/|nora/infra/ory/)"
+    r"|^nora/.*(?:access|polic|persons|security|guards)\w*\.py$"
+    r"|(?:^|[/_.-])o?auth(?!or)|egress|secret|credential|disclos"
 )
 REAL_CHANGE_LINES = 50
 EFFORT_RE = re.compile(r"\bNOR-\d+\b")
@@ -297,8 +304,8 @@ def requirement_problems(body: str, draft: bool, requirements: frozenset[str]) -
         )
     if "mixed-governance" in requirements:
         errors.append(
-            "Workflow rules (`.agents/`, `docs/engineering/`, `AGENTS.md`) land in their own PR, "
-            "apart from product code."
+            "Workflow rules (`AGENTS.md`, `.agents/lanes.md`, orchestration, review, conventions "
+            "and their skills) land in their own PR, apart from product code."
         )
     if draft:
         return errors
@@ -310,7 +317,8 @@ def requirement_problems(body: str, draft: bool, requirements: frozenset[str]) -
             "This change touches auth, access, disclosure or egress: add a `security reviewer` "
             "row (docs/engineering/orchestration.md, Review once before merging)."
         )
-    if not re.search(r"^### Review\b.*?^Breaker:", body, re.M | re.S):
+    review = dict(sections(body, levels=(2, 3))).get("Review", "")
+    if not re.search(r"^Breaker:", review, re.M):
         errors.append(
             "A ready PR leads `### Review` with the circuit breaker's tally, including its "
             "`Breaker:` line (docs/engineering/orchestration.md, Circuit breaker)."

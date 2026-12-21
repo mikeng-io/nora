@@ -22,9 +22,41 @@ def _file(path, lines=1):
         ([_file("nora/infra/sql/migrations/versions/0300_x.py")], {"effort"}),
         ([_file("tests/unit/test_x.py", 900), _file("docs/design/x.md", 900)], set()),
         ([_file("nora/agent/egress.py")], {"security"}),
-        ([_file("app/src/page.tsx")], {"security"}),
+        ([_file("app/src/server/session.ts")], {"security"}),
+        ([_file("app/src/app/api/v1/downloads/route.ts")], {"security"}),
+        ([_file("app/src/components/ui/page-header.tsx")], set()),
         ([_file("nora/access.py")], {"security"}),
         ([_file("tests/unit/test_author_names.py"), _file("docs/design/auth.md")], set()),
+        ([_file("nora/memory/domain/authored_output.py")], set()),
+        ([_file("nora/infra/ory/keto.py")], {"security"}),
+        ([_file("nora/agent/security.py")], {"security"}),
+        ([_file("nora/people/app/portal_access.py")], {"security"}),
+        ([_file("nora/app/oauth_client.py")], {"security"}),
+        (
+            [
+                _file("AGENTS.md"),
+                _file(".agents/skills/nora-x/run.py"),
+                _file(".claude/skills/nora-x"),
+            ],
+            set(),
+        ),
+        (
+            [_file(".agents/skills/nora-dispatch/references/brief.md"), _file("nora/agenda/x.py")],
+            {"mixed-governance"},
+        ),
+        (
+            [_file("docs/engineering/orchestration.md"), _file("nora/agenda/x.py")],
+            {"mixed-governance"},
+        ),
+        (
+            [
+                _file("docs/engineering/code-map.md"),
+                _file("docs/engineering/lessons.md"),
+                _file(".agents/skills/nora-eval/SKILL.md"),
+                _file("nora/agenda/x.py"),
+            ],
+            set(),
+        ),
         ([_file(".agents/lanes.md"), _file("nora/agenda/x.py")], {"mixed-governance"}),
         (
             [
@@ -71,3 +103,7 @@ def test_a_ready_pr_names_a_reviewer_and_leads_review_with_the_tally():
     assert _problems(no_reviewer, draft=True) == []
     no_tally = BODY.replace("Breaker: holds.\n", "")
     assert any("Breaker:" in e for e in _problems(no_tally))
+    fenced = no_tally + "\n## Also\n\n```\n### Review\nBreaker: holds.\n```\n"
+    assert any("Breaker:" in e for e in _problems(fenced))
+    elsewhere = no_tally.replace("## Produced by", "## Also\n\nBreaker: holds.\n\n## Produced by")
+    assert any("Breaker:" in e for e in _problems(elsewhere))

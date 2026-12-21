@@ -57,7 +57,9 @@ def changed_files(base: str) -> list[dict]:
     """The PR's files in GitHub's response shape, with line counts (binary counts as zero)."""
     fields = git("diff", "-z", "--no-renames", "--name-status", f"{base}...HEAD").split("\0")
     counts = {}
-    for line in git("diff", "--no-renames", "--numstat", f"{base}...HEAD").splitlines():
+    for line in git("diff", "-z", "--no-renames", "--numstat", f"{base}...HEAD").split("\0"):
+        if not line:
+            continue
         added, deleted, path = line.split("\t", 2)
         counts[path] = (
             int(added) if added.isdigit() else 0,

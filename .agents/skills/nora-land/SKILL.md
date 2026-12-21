@@ -94,6 +94,8 @@ number and `FINAL_SHA` to the reviewed commit. Check
 draft ready: the Affected checks start only on a non-draft PR, so required checks
 are read after this, never before. First run `scripts.check_pr_text` with
 `--ready`: a ready PR must name its reviewer and lead `### Review` with the tally.
+The draft's green `pr-metadata` does not count: read `RC` only after the run that
+`ready_for_review` starts has finished.
 
 ```bash
 gh pr ready "$PR" && gh pr checks "$PR" --required; RC=$?; echo "RC=$RC"   # 0 pass, 8 pending

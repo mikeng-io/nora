@@ -39,8 +39,9 @@ Governance scales with what a change touches; there are no routes to choose.
   belongs to an effort with one Linear issue whose description is the brief
   ([Linear execution](conventions.md#linear-execution)). The PR cites `NOR-n`.
 - A change to auth, access, disclosure or egress takes a security round.
-- Workflow rules (`.agents/`, `docs/engineering/`, `AGENTS.md`) land in their own
-  PR, never inside product code.
+- Workflow rules (`AGENTS.md`, the lanes, this page, `review.md`,
+  `conventions.md` and their skills) land in their own PR, never inside product
+  code. Other engineering documents change with the code they describe.
 - A ready PR names its reviewer and leads `### Review` with the breaker's tally.
 
 The PR content check enforces these from the diff. The reviewer reads the
