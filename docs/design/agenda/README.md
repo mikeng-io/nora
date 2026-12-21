@@ -77,21 +77,22 @@ machine with different sources.
 
 ## Watches
 
-A watch reads one **source reference** (a page address, a public API or feed
-address, a social account) for as long as its intention is open, achieve or
-maintain, and stops when it ends.
+A watch calls one **read-only tool**, Nora's own or an MCP server's, with arguments
+fixed when it is set, while its intention is open, achieve or maintain. A source
+that can push reaches Nora as a webhook instead; neither needs code for one site.
 
-- **A watch reads through its kind's intake adapter**, at that kind's cadence,
-  under its spend controls and the [outside-query rule](../cognition/boundaries.md#egress).
-- **A watch records what changed, as typed records.** An adapter returns records
-  with stable identities and fields, such as posts, a feed's entries or the
-  fields of an API's answer, and the watch records those new or changed since its
-  last read, so a trigger can compare their fields. Any public API or feed is read
-  by one generic adapter, never one per site; a source with no records reports
-  only that its content changed. The first read sets the baseline and must find
-  the fields the trigger names, or the watch is refused.
+- **A watch calls its tool as a live call would**, through the same path and
+  guards, at the tool's cadence, under its spend controls and the
+  [outside-query rule](../cognition/boundaries.md#egress).
+- **A watch records what changed, as typed records**: the structured result's
+  entries, such as posts with their ids, or its fields, such as a price, new or
+  changed since the last call, so a trigger compares fields, never words. The
+  first call only sets the baseline. A failed or unavailable call is an
+  unhealthy source.
 - **Nothing is watched twice:** what Nora already records, such as a member's
   posts, is matched where it is recorded.
+- **Judgement is not a trigger.** When noticing the moment needs meaning, not a
+  field, the intention gets a time trigger and its proactive pass looks and judges.
 - **Setting a watch grants its reads.** The pass that sets a watch grants standing
   authority to read that one reference until the intention ends, only what a live
   read in its delivery room could read, under current access, budgets and egress
@@ -146,4 +147,4 @@ intention's scheduled delivery, of kind gathering.
   scheduled delivery is not a sent one.
 - An agenda that cannot read its schedule is unavailable, never empty.
 - A delivery trigger fires only on what is recorded, and only code decides that it fired.
-- A watch reads only through an intake adapter, and stops when its intention ends.
+- A watch calls only a read-only tool, as a live call would, and stops when its intention ends.
