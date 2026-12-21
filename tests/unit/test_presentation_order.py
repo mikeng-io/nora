@@ -10,6 +10,7 @@ from nora.memory.domain.presentations import (
     lessons,
     order_rows,
     profile,
+    related,
     standing,
 )
 from nora.memory.domain.retrieval import (
@@ -114,3 +115,10 @@ def test_standing_shows_ended_room_and_unit_intentions_newest_first_at_any_age()
     assert tuple(entry.row for entry in standing(result, "room", {"entity"}, NOW).settled) == (
         local, shared, old,
     )
+
+
+def test_a_learned_skill_is_never_a_connected_record() -> None:
+    skill = replace(CLAIM, graph_id="skill", part="skill", distance=1)
+    lesson = replace(CLAIM, graph_id="lesson", part="lesson", distance=1)
+    result = RetrievalResult("ok", RetrievalBounds(1, 4, 10, NOW, NOW), (skill, lesson))
+    assert [row.graph_id for row in related(result, ())] == ["lesson"]

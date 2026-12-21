@@ -328,10 +328,13 @@ def standing(
     )
 
 
-def lessons(result: RetrievalResult) -> tuple[RetrievedRow, ...]:
-    """Read the unit's lesson claims, including exact references to retired lessons."""
+def lessons(result: RetrievalResult, *, skills: bool = False) -> tuple[RetrievedRow, ...]:
+    """Read the unit's lesson claims, including exact references to retired lessons. `skills`
+    adds its learned skills, whole, for the pass that revises them; a conversation lists them
+    only through its skill catalogue."""
+    parts = ("lesson", "skill") if skills else ("lesson",)
     rows = (
-        row for row in result.rows if row.kind == "claim" and row.part == "lesson"
+        row for row in result.rows if row.kind == "claim" and row.part in parts
         and row.state in ("live", "retired")
     )
     def key(row: RetrievedRow) -> tuple[int, bool, int, timedelta, str]:
@@ -346,7 +349,8 @@ def lessons(result: RetrievalResult) -> tuple[RetrievedRow, ...]:
 
 
 def related(result: RetrievalResult, shown: Collection[str]) -> tuple[RetrievedRow, ...]:
-    """Read reached rows outside the other presentations, with exchanges before items."""
+    """Read reached rows outside the other presentations, with exchanges before items. A learned
+    skill is never one: a pass reads it whole in its lessons or loads it from its catalogue."""
     messages = {
         cite.graph_id for row in result.rows if row.source == "graph_exchange"
         for cite in row.evidence
@@ -355,5 +359,5 @@ def related(result: RetrievalResult, shown: Collection[str]) -> tuple[RetrievedR
     return tuple(sorted(order_rows(
         row for row in result.rows
         if row.kind in {*derived, "item"} and row.graph_id not in shown
-        and row.graph_id not in messages
+        and row.graph_id not in messages and not (row.kind == "claim" and row.part == "skill")
     ), key=lambda row: row.kind not in derived))

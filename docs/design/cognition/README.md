@@ -98,7 +98,7 @@ Areas follow [ADR 0037](../../adr/0037-code-is-grouped-by-area-and-depends-inwar
 | aggregates | `analytics/` for rollups; each area for its own current heads |
 | people, rooms, units, the primary unit | `people/` |
 | delivery triggers, schedules, watches | `agenda/` |
-| delegated work | `subagents/` and `computer/` |
+| delegated work | `subagents/` for sub-agent jobs, `computer/` for computer tasks, the job runner in `app/` for service jobs |
 | the engagement loop | `engagement/`, with the fire path in `app/` |
 | the reflection loop | `app/` runs each pass. `instructions/` combines shared rules with one job from `prompts/reflection/`. The independent doctrine check reads its own instruction alone. |
 | context assembly | `agent/` |

@@ -24,10 +24,9 @@ MODELS = ("generated-a", "generated-b")
 
 @pytest.fixture
 def frozen_run(tmp_path, example_config_path, monkeypatch):
-    from nora.subject import sandbox
 
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-only")
-    monkeypatch.setattr(sandbox, "EVAL_HOST_LOCK", tmp_path / "eval.lock")
+    monkeypatch.setattr("nora.subject.sandbox_lock.EVAL_LOCK_DIR", tmp_path)
     case = replace(generated_case(), expectations=tuple(
         Expectation(wake=i, polarity="must", kind="note", text="The generated note is retained.")
         for i in range(2)))
@@ -323,11 +322,10 @@ async def test_rejudge_prerequisite_gap_spends_no_judge_on_the_affected(
 def behavior_run(tmp_path, example_config_path, monkeypatch):
     """A frozen version-2 run: two produced turns, one behavior claim on
     the second, sound artifacts a rejudge can stand on."""
-    from nora.subject import sandbox
     from scripts.cognition_loop.cases import generated_behavior_case
 
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-only")
-    monkeypatch.setattr(sandbox, "EVAL_HOST_LOCK", tmp_path / "eval.lock")
+    monkeypatch.setattr("nora.subject.sandbox_lock.EVAL_LOCK_DIR", tmp_path)
     case = generated_behavior_case()
     write_case(case, tmp_path / "case.json")
     turns = [

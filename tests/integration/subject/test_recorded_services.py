@@ -119,11 +119,11 @@ async def test_unmatched_does_not_consume(tmp_path, method, path, body):
 
     from evals.backbone import _prefill_capture
     from nora.subject.eval_evidence import RunEvidence, read_events
-    from nora.subject.sandbox import eval_host_lock
+    from nora.subject.sandbox import eval_live_slot
 
     _prefill_capture()
     recorded = fixture(tmp_path, [row(status=200, json={"ok": True})])
-    with eval_host_lock() as lock_fd:
+    with eval_live_slot() as lock_fd:
         evidence = RunEvidence(run_id="generated-mismatch", metadata={}, lock_fd=lock_fd,
                                private_root=tmp_path / "capture")
         with (evidence.capture(trace.get_tracer_provider()),

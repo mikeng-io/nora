@@ -28,7 +28,6 @@ from nora.infra.sql.schema import (
     ROLLUP_BUILD,
     ROLLUP_OUTING,
 )
-from nora.infra.transit import TransitClient
 from nora.memory import GraphReadBudget, GraphReadTime, ReadingRoom, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.obs.metrics import Metrics
@@ -87,10 +86,6 @@ name = "Ben"
 phone = "+85200000002"
 '''
 
-_UNREACHABLE = TransitClient(
-    kmb_base_url="http://127.0.0.1:1", mtr_schedule_url="http://127.0.0.1:1/s",
-    mtr_routes_url="http://127.0.0.1:1/r.csv", timeout_seconds=0.5,
-)
 _BOTH = FakeRosterSource(groups={"group-1": (frozenset({"+85200000001"}),
                                              frozenset({"+85200000002"}))})
 _ADA_ONLY = FakeRosterSource(groups={"group-2": (frozenset({"1001"}),)})
@@ -126,7 +121,7 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
     tools = build_tools(
         store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
         persons=persons, deliverer=SinkSender(),
-        metrics=metrics or Metrics(), room=room, transit_source=_UNREACHABLE,
+        metrics=metrics or Metrics(), room=room,
         clock=lambda: now,
         mobility=SqlMobilityStore(engine) if name == "location_query" else None,
         supplied_unit="friends" if name == "location_query" else None,

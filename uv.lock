@@ -14,6 +14,10 @@ resolution-markers = [
 ]
 
 [manifest]
+members = [
+    "nora",
+    "nora-plugin-hk",
+]
 overrides = [{ name = "pynacl", specifier = ">=1.6.2" }]
 
 [[package]]
@@ -2055,6 +2059,9 @@ dependencies = [
 evals = [
     { name = "strands-agents-evals" },
 ]
+hk = [
+    { name = "nora-plugin-hk" },
+]
 sentry = [
     { name = "sentry-sdk" },
 ]
@@ -2066,6 +2073,7 @@ dev = [
     { name = "import-linter" },
     { name = "mcp" },
     { name = "mypy" },
+    { name = "nora-plugin-hk" },
     { name = "pytest" },
     { name = "pytest-aiohttp" },
     { name = "pytest-asyncio" },
@@ -2092,6 +2100,7 @@ requires-dist = [
     { name = "discord-py", extras = ["voice"], specifier = ">=2.7.1" },
     { name = "greenlet", specifier = ">=3.5.4" },
     { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "nora-plugin-hk", marker = "extra == 'hk'", editable = "plugins/hk" },
     { name = "openai", specifier = ">=3.48.0" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.45.2" },
     { name = "opentelemetry-instrumentation-aiohttp-server", specifier = ">=0.66b2" },
@@ -2114,7 +2123,7 @@ requires-dist = [
     { name = "typing-extensions", specifier = ">=4.16.0" },
     { name = "yt-dlp", specifier = ">=2026.10.26" },
 ]
-provides-extras = ["evals", "sentry"]
+provides-extras = ["evals", "hk", "sentry"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2123,6 +2132,7 @@ dev = [
     { name = "import-linter", specifier = ">=2.0" },
     { name = "mcp", specifier = ">=2.3.0" },
     { name = "mypy", specifier = ">=2.4.1" },
+    { name = "nora-plugin-hk", editable = "plugins/hk" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-aiohttp", specifier = ">=1.0" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
@@ -2138,6 +2148,17 @@ dev = [
     { name = "types-pyyaml", specifier = ">=6.0.12.20260724" },
     { name = "types-yt-dlp", specifier = ">=2026.8.19.20260823" },
 ]
+
+[[package]]
+name = "nora-plugin-hk"
+version = "0.1.0"
+source = { editable = "plugins/hk" }
+dependencies = [
+    { name = "nora" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "nora", editable = "." }]
 
 [[package]]
 name = "openai"

@@ -425,8 +425,9 @@ async def test_guess_profile_renders_its_refuted_grade(scenario):
     assert "Graded refuted" in str(profile.body)
 
 
-async def test_weakened_grade_publishes_dependency_on_the_lesson(scenario):
-    tally = await lesson(scenario)
+@pytest.mark.parametrize("part", ["lesson", "skill"])
+async def test_weakened_grade_publishes_dependency_on_the_lesson_or_skill(scenario, part):
+    tally = await lesson(scenario, part)
     now = await scenario.now()
     model = _model("lesson", "weakened", tally["graph_id"])
     review = _review(scenario, model)

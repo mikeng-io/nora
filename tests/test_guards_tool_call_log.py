@@ -12,7 +12,7 @@ from nora.obs.metrics import Metrics
 from nora.testing import FakeAgentRunner, FakeToolCallLogStore, ScriptedTurn
 from tests.fakes import SinkSender
 
-CACHEABLE = frozenset({"place_read", "route_search", "web_search", "weather_read", "transit_read"})
+CACHEABLE = frozenset({"place_read", "route_search", "web_search", "web_fetch", "x_read"})
 
 
 def _wrapped(payload: dict) -> dict:

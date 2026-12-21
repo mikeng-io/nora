@@ -178,7 +178,7 @@ def bound_journey_services(
 
 
 def _bind_routing_measurement(args: Any, only: Any) -> None:
-    from evals.scenarios import selected_cases
+    from evals.scenarios import enabled_plugins, selected_cases
     from evals.services import ROUTING_CORPUS
     from nora.subject.recorded_services import RecordedServices
 
@@ -190,7 +190,9 @@ def _bind_routing_measurement(args: Any, only: Any) -> None:
         raise ValueError("behavioral tool_selection admits no judge")
     if args.sample != 1:
         raise ValueError("behavioral tool_selection requires --sample 1")
-    cases = selected_cases(ROUTING_CORPUS, only=only)
+    # The subject is composed from the deployment's config, so its enabled plugins decide.
+    plugins = enabled_plugins(Path(args.deployment_config))
+    cases = selected_cases(ROUTING_CORPUS, only=only, plugins=plugins)
     selected = {case.name for case in cases}
     plans = args.service_inputs.corpora.get(ROUTING_CORPUS, {}) if args.service_inputs else {}
     if any(not isinstance(plans.get(name), RecordedServices)

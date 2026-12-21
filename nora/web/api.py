@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -176,7 +176,7 @@ def register_web_routes(
     app: web.Application, *, store: RecordStore,
     persons: Persons, started_at: float,
     presence: PresenceReader | None, presence_circles: tuple[Circle, ...],
-    skills_dir: Path, doctrine_store: DoctrineStore,
+    skills_dir: Path | Sequence[Path], doctrine_store: DoctrineStore,
     mobility: SqlMobilityStore | None = None,
     workspaces_of: Callable[[str], tuple[str, ...]] | None = None,
     documents: DocumentStore | None = None,

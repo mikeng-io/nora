@@ -130,7 +130,7 @@ avatar app. The split keeps the body theirs and the reading hers.
 
 Nora decides; the pipeline makes. She never models anything: she writes a spec,
 and everything after is code and models with no agent in the loop, run as a
-deferred job through the job runner the way a video is
+[service job](../cognition/acts.md#delegated-work) through the job runner the way a video is
 ([generation](../media/generation.md)). The placement shows the closest library
 object until the job finishes, then swaps.
 

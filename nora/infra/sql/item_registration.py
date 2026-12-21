@@ -21,6 +21,7 @@ from sqlalchemy.sql.dml import Insert
 
 from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
+from nora.domain.identity import listed_units
 from nora.domain.managed import MembershipState, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
@@ -364,13 +365,7 @@ class RegistrationScope:
         persons = self._persons
         if persons is None:
             return ()
-        subject = persons.subject_id_for(person)
-        return tuple(sorted({
-            c.unit for c in self._policy.conversations
-            if c.unit and any(
-                persons.subject_id_for(member) == subject for member in c.persons or ()
-            )
-        }))
+        return listed_units(self._policy.conversations, person, persons.subject_id_for)
 
     async def circle_placements(
         self, circle: str, *, observed_persons: Iterable[str] | None = None,

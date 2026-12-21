@@ -87,6 +87,7 @@ TOOLS = {
     "message_send": NativeTool(
         6,
         tool_class="noticed",
+        room_disclosed=True,
         terminal=True,
         side_effect_state="unknown",
         idempotency="non_idempotent",
@@ -97,6 +98,7 @@ TOOLS = {
     "gif_search": NativeTool(
         2,
         tool_class="look",
+        room_disclosed=True,
         outside=True,
         read_only=True,
         side_effect_state="none",

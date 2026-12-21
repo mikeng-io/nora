@@ -47,12 +47,16 @@ async def _lesson(engine, id_, *, state="live"):
     })
 
 
-async def _seed(engine):
+async def _seed(engine, part="lesson"):
     graph = SqlCognitiveGraph(engine)
+    content = {"text": "Generated lesson"} if part == "lesson" else {
+        "name": "generated-skill", "when_to_load": "Generated request.",
+        "body": "Generated step.", "tools": ["web_fetch"],
+    }
     await graph.create(CLAIM, {
         "id": "generated-lesson", "unit": _UNIT, "kind": "claim", "basis": "inferred",
         "state": "live", "exposure": "internal", "writer": "fixture", "asserted_at": _AT,
-        "part": "lesson", "content": {"text": "Generated lesson"},
+        "part": part, "content": content,
         "reasoning": "induced", "confidence": "high",
     })
     for id_, ending in (
@@ -75,8 +79,10 @@ async def _seed(engine):
     ).run_once()
 
 
-async def test_all_learning_reads_use_one_unit_interval_and_their_own_denominator(engine):
-    await _seed(engine)
+@pytest.mark.parametrize("part", ["lesson", "skill"])
+async def test_all_learning_reads_use_one_unit_interval_and_their_own_denominator(engine, part):
+    """A decision resting on a learned skill depends on what she learned as one on a lesson."""
+    await _seed(engine, part)
     reads = SqlLearningReads(engine)
 
     assert await reads.verdict_coverage(_UNIT, _START, _END) == LearningValue(0.5)

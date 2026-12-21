@@ -29,7 +29,7 @@ async def turn(subject: Subject, context: SummonsContext) -> tuple[tuple[str, ..
     runner = LiveAgentRunner(
         models=factory.ModelSource(client=client,
             spec=replace(models._spec, model=model, tool_choice=tool_choice.AFTER_SPEAKING)),
-        retry=room_runner._retry, skills_dir=None,
+        retry=room_runner._retry, skills=None,
         agent_name=subject.cfg.agent.name, metrics=subject.deps.metrics,
     )
     occasion = SummonsOccasion(
@@ -38,7 +38,6 @@ async def turn(subject: Subject, context: SummonsContext) -> tuple[tuple[str, ..
         registry=ToolRegistry(
             display_name=subject.cfg.doctrine.display_name,
             content_checks=subject.cfg.content_checks.enabled,
-            transit=None, parking=None, street_parking=None,
         ),
         runner=runner, metrics=subject.deps.metrics, canary=subject.cfg.doctrine.canary,
         handle='noraexample', mode='dry_run', max_age=timedelta(hours=1),

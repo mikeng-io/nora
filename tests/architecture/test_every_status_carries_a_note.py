@@ -48,7 +48,7 @@ RESULT_MODULES = (
     "nora/agent/link_owners.py",
     "nora/infra/search/_shared.py",
     "nora/infra/routes/directions.py",
-    "nora/infra/transit/arrivals.py",
+    "plugins/hk/nora_hk/transit/arrivals.py",
     "nora/agent/arithmetic.py",
 )
 

@@ -371,7 +371,6 @@ async def test_the_tool_result_note_explains_the_counts_are_recorded_only(tmp_pa
     the note beside the annotation — and no note on a reaction-free read."""
     from nora.agent.room import Room as AgentRoom
     from nora.agent.tools import build_tools
-    from nora.infra.transit import TransitClient
     from nora.obs.metrics import Metrics
     from nora.persons import load_persons
     from tests.fakes import SinkSender
@@ -394,12 +393,6 @@ async def test_the_tool_result_note_explains_the_counts_are_recorded_only(tmp_pa
             room=AgentRoom(
                 platform="signal", conversation_id="g1",
                 roster_source=None, persons=persons,
-            ),
-            transit_source=TransitClient(
-                kmb_base_url="http://127.0.0.1:1",
-                mtr_schedule_url="http://127.0.0.1:1/s",
-                mtr_routes_url="http://127.0.0.1:1/r.csv",
-                timeout_seconds=0.5,
             ),
             clock=lambda: NOW,
         )

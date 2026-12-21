@@ -113,10 +113,9 @@ endpoint kinds. A new meaning is a reviewed edge type, never a new store.
   DM-origin evidence the raw items stay in the DM, while a claim citing them
   may be shown to the model in any room of the primary unit, marked with its
   DM origin ([boundaries](boundaries.md)).
-- **exposure** — **external** (may reach a room through the guards),
-  **location** (may reach rooms with location enabled and stays internal elsewhere),
-  **internal** (Nora reads it, it never egresses, but for a [deed's account](observation.md#deeds)
-  on a thread and never to [MCP](../api/callers.md#mcp)), or **operator** (Nora never reads it).
+- **exposure** — **external** (may reach a room through the guards), **location** (may reach rooms with
+  location enabled, internal elsewhere), **internal** (Nora reads it, it never egresses but for a
+  [deed's account](observation.md#deeds) on a thread, never to [MCP](../api/callers.md#mcp)), or **operator** (Nora never reads it).
 
 A boundary is drawn by scope, never by a filter applied inside it.
 
@@ -274,7 +273,8 @@ presentation.
   newest first, never by age. It reads intentions and the reflection loop's claims,
   showing each situation claim's age and how many items arrived since it was
   asserted, so a stale claim reads as stale. Nothing writes it.
-- **lessons** — the claims about Nora's own practice in a unit.
+- **lessons** — the claims about Nora's own practice in a unit; its learned
+  skills render in the [skill catalogue](../agent/skills.md), not here.
 - **likes** — the claims about what people enjoy, for a fixed destination
   audience.
 
@@ -295,5 +295,6 @@ presentation.
 | live thread | its state is a claim with a valid-to time; its question is an achieve intention |
 | Character, culture | profile presentation |
 | lesson | claim about Nora's practice |
+| learned skill | claim about how Nora gets one kind of result, in a unit |
 | Intentions and situations, Register | presentations over intentions and claims |
 | assess report, tension | aggregate or claim with operator exposure |

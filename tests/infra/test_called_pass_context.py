@@ -23,11 +23,14 @@ from nora.infra.sql.item_registration import (
     item_graph_id,
 )
 from nora.memory import wire
+from nora.memory.adapters.pass_assembly import PassAssembler
 from nora.memory.app.act_scope import graph_handles
+from nora.memory.app.retrieval import RetrievalService
 from nora.obs.metrics import Metrics
-from tests.infra.test_pass_anchors import pointers
-from tests.infra.test_pass_assembly import _counted
-from tests.infra.test_retrieval_scope import PERSON, ROOM, UNIT, write_edge
+from nora.testing.memory_index import FakeQueryEmbedder
+from tests.infra.test_pass_anchors import pointers, reader
+from tests.infra.test_pass_assembly import CountedRetrieval, _counted
+from tests.infra.test_retrieval_scope import DM, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scope_scenario
 from tests.infra.test_situation_staleness import intention
 from tests.unit.test_engagement_pipeline import _msg, _request
@@ -266,3 +269,37 @@ async def test_a_different_stimulus_reuses_every_byte_before_the_clock(scenario,
     # A later call must not age unchanged evidence in the cached prefix.
     _, later, _ = await _prompt(graph, changed, row, now + timedelta(minutes=10))
     assert later != second and later.encode().partition(clock)[0] == prefix
+
+
+@pytest.mark.parametrize("origin", [ROOM, DM])
+async def test_a_learned_skill_reaches_a_conversation_only_through_its_catalogue(
+    scenario, called, origin,
+):
+    """Skills are claims about nora, which every engagement pass walks from; their bodies must
+    not arrive in any block, so a skill grounded in a direct room never shows in a group."""
+    access, ctx, row, now = called
+    body = "Generated skill step: fetch the private feed."
+    await scenario.claim("learned-skill", part="skill", origin_room=origin, content={
+        "name": "rain-report", "when_to_load": "Someone asks about rain.", "body": body,
+        "tools": ["web_fetch"],
+    })
+    await write_edge(scenario, "learned-skill", "nora-pointer", "about")
+    walked: list[str] = []
+
+    class Walk(RetrievalService):
+        async def retrieve(self, *args, **kwargs):
+            result = await super().retrieve(*args, **kwargs)
+            walked.extend(row.graph_id for row in result.rows)
+            return result
+
+    assembler = PassAssembler(reader(scenario), Walk(CountedRetrieval(scenario),
+                                                     FakeQueryEmbedder()))
+
+    _, rendered, shown = await _prompt(
+        EngagementGraph(access, message_graph_ids(scenario, access), assembler),
+        ctx, row, now,
+    )
+
+    assert body not in rendered and "rain-report" not in rendered
+    assert "learned-skill" not in shown
+    assert walked and "learned-skill" not in walked  # the walk does not step onto it either

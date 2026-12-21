@@ -478,6 +478,18 @@ def _submission_body(fn, file_defs):
     return fn
 
 
+def _per_pass_skills_tool():
+    """The `skills` tool as a pass builds it; its text is ours, held to the same policy."""
+    from nora.agent.skill_tool import build_skills_tool
+    from nora.domain.learned_skills import NullLearnedSkills
+    from nora.skills.catalogue import SkillCatalogue
+
+    return build_skills_tool(SkillCatalogue(
+        authored=(), learned=(), withheld=(), authored_names=(), offered=(), scope=None,
+        source=NullLearnedSkills(),
+    ))
+
+
 def _sent_specs() -> dict[str, str]:
     """Tool specifications as sent by Strands, including parameters."""
     import json
@@ -502,8 +514,10 @@ def _sent_specs() -> dict[str, str]:
         persons=_Persons(), deliverer=None,
         metrics=Metrics(), room=room, dream_adaptor="policy",
     )
+    skills = _per_pass_skills_tool()
     return {
-        s.name: json.dumps(adapt(s).tool_spec, ensure_ascii=False) for s in specs
+        skills.tool_name: json.dumps(skills.tool_spec, ensure_ascii=False),
+        **{s.name: json.dumps(adapt(s).tool_spec, ensure_ascii=False) for s in specs},
     }
 
 

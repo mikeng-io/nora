@@ -34,7 +34,6 @@ import sqlalchemy as sa
 
 import evals.__main__ as cli
 from nora.agent import factory
-from nora.subject import sandbox
 from tests.integration.test_grading_contract import eval_contract_flags
 from tests.integration.test_spike_visibility import configured_sink, exported_spans
 from tests.integration.test_spike_visibility import otlp_wire as otlp_wire
@@ -219,7 +218,7 @@ def _run_one_case(tmp_path, monkeypatch, pg_admin, pg_template,
     # --- private evidence + the run's own lock, on the synthetic source ---
     evidence_root = tmp_path / "evidence"
     monkeypatch.setenv("NORA_EVAL_EXCHANGES", str(evidence_root))
-    monkeypatch.setattr(sandbox, "EVAL_HOST_LOCK", tmp_path / "eval.lock")
+    monkeypatch.setattr("nora.subject.sandbox_lock.EVAL_LOCK_DIR", tmp_path)
     monkeypatch.setenv("NORA_COMPUTER_TOKEN", "generated-token")
     monkeypatch.setenv("NORA_COMPUTER_REDIS_URL", "redis://127.0.0.1:6390")
     registry = tmp_path / "scope-endpoints"

@@ -173,8 +173,8 @@ class AuthorityService:
             return await self._check_many(questions)
         except ManagedError:
             raise
-        except Exception:
-            log.exception("authority check failed")
+        except Exception as exc:  # noqa: BLE001 — fail closed without logging SQL parameters
+            log.error("authority check failed: error=%s", type(exc).__name__)
             return tuple(check_unavailable("store-failure") for _ in questions)
 
     async def _check_many(

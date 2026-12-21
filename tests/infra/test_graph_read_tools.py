@@ -47,7 +47,7 @@ from tests.infra.test_retrieval_scope import (
     scenario,  # noqa: F401
     write_edge,
 )
-from tests.test_room_tools import _UNREACHABLE_TRANSIT, MILES
+from tests.test_room_tools import MILES
 
 
 def specs(scenario, *, clock=lambda: NOW, room_id=ROOM, scope=SCOPE, metrics=None,
@@ -70,7 +70,7 @@ def specs(scenario, *, clock=lambda: NOW, room_id=ROOM, scope=SCOPE, metrics=Non
     built = build_tool_specs(
         store=None, conversation_id=room_id, conversation_type="group", room=room,
         persons=people, deliverer=SinkSender(),
-        metrics=metrics or Metrics(), transit_source=_UNREACHABLE_TRANSIT, clock=clock,
+        metrics=metrics or Metrics(), clock=clock,
         display_name="Nora", graph_retrieval=graph_retrieval, pass_scope=scope,
         content_checks=content_checks,
     )
@@ -476,7 +476,7 @@ def _managed_tools(scenario, access, roster):
         spec.name: spec.call for spec in build_tool_specs(
             store=None, conversation_id=ROOM, conversation_type="group", room=room,
             persons=access.persons_view(), deliverer=SinkSender(),
-            metrics=Metrics(), transit_source=_UNREACHABLE_TRANSIT, clock=lambda: NOW,
+            metrics=Metrics(), clock=lambda: NOW,
             graph_retrieval=reader,
         )
     }

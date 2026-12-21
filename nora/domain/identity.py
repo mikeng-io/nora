@@ -4,9 +4,11 @@ requires a schema change.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
+from typing import Protocol
 
 from nora.domain.observations import object_handle
 
@@ -173,3 +175,22 @@ class Membership(Enum):
 
     ADMIN = "admin"
     MEMBER = "member"
+
+
+class ListsPersons(Protocol):
+    @property
+    def unit(self) -> str | None: ...
+
+    @property
+    def persons(self) -> Collection[str] | None: ...
+
+
+def listed_units(
+    conversations: Iterable[ListsPersons], person: str, subject_of: Callable[[str], str],
+) -> tuple[str, ...]:
+    """The units whose file conversations list this person, through any id that folds into it."""
+    subject = subject_of(person)
+    return tuple(sorted({
+        c.unit for c in conversations
+        if c.unit and any(subject_of(member) == subject for member in c.persons or ())
+    }))

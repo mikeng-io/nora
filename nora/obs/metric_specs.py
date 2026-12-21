@@ -238,7 +238,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_revision_record_failures_total",
         "Revision writes that failed (kind: deploy, config, doctrine, dreamer, roster, "
-        "history_size); each is retried on the next 30s tick, a roster on its next read.",
+        "circles, history_size); each is retried on the next 30s tick, a roster or the "
+        "circles on their next read.",
         ("kind",),
     ),
     # Track Dreamer instructions separately because they can fail independently of
@@ -545,6 +546,12 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "from the content-hash cache (cached=true/false), and who asked "
         f"(caller={' / '.join(MEDIA_FETCH_CALLERS)}).",
         ("status", "cached", "caller"),
+    ),
+    _CounterSpec(
+        "nora_web_fetch_fallback_total",
+        "web_fetch reads answered by a later backend because an earlier one could not, by why "
+        "(unreachable / timeout / error).",
+        ("reason",),
     ),
     # A person's alias can occur in a legitimate query. Count the overlap without
     # blocking it.

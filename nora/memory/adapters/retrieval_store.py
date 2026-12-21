@@ -45,6 +45,7 @@ from nora.memory.domain.retrieval import (
     ScopedGraph,
     SearchMatches,
 )
+from nora.memory.domain.skill_admission import SKILL_PART
 
 _INACTIVE = frozenset({"retired", "ended", "superseded", "merged", "tombstoned"})
 
@@ -283,6 +284,8 @@ class _EngineRetrieval:
         if not links.values:
             return {anchor: Candidates(cause=cause) for anchor in frontier}
         by_anchor: dict[str, set[str]] = {anchor: set() for anchor in frontier}
+        # A conversation meets a learned skill only through its skill catalogue.
+        whole_unit = self._read._audience is not None and self._read._audience.scope.whole_unit
         for candidate in links.values:
             edge = candidate.edge
             if edge is None:
@@ -294,6 +297,7 @@ class _EngineRetrieval:
                     or other in seen
                     or other not in rows
                     or rows[other].state in _INACTIVE
+                    or (rows[other].part == SKILL_PART and not whole_unit)
                 ):
                     continue
                 # Item index edges connect the subject lookup to evidence.

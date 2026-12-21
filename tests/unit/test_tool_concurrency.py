@@ -14,7 +14,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import AsyncIterable
-from pathlib import Path
 from typing import Any
 
 from strands.models.model import Model
@@ -25,7 +24,6 @@ from nora.agent.ports import ToolSpec, adapt
 from nora.obs.metrics import Metrics
 
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
-SKILLS_DIR = Path(__file__).resolve().parent.parent.parent / "nora" / "skills"
 
 
 class _BatchModel(Model):
@@ -219,7 +217,7 @@ async def test_every_production_agent_takes_the_one_shared_executor_by_default()
     )
     sub = factory.create_subagent(
         model=model, system_prompt="p", tools=[], guard=guard, progress=guard,
-        skills_dir=SKILLS_DIR, trace_attributes={}, retry=RETRY,
+        skills=None, trace_attributes={}, retry=RETRY,
     )
     assert tag.tool_executor is shared
     assert dream.tool_executor is background and sub.tool_executor is background

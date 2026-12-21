@@ -319,7 +319,7 @@ async def test_hide_window_deliveries_records_evidence(
 
     from evals import window_stimulus
     from nora.subject.eval_evidence import RunEvidence
-    from nora.subject.sandbox import eval_host_lock
+    from nora.subject.sandbox import eval_live_slot
     from nora.subject.window_hide import HiddenDeliveries
 
     cut = _AT
@@ -348,7 +348,7 @@ async def test_hide_window_deliveries_records_evidence(
         return HiddenDeliveries(count=4, message_ids=(10, 11, 12, 13), reminder_count=5)
 
     monkeypatch.setattr(window_stimulus, "hide_clone_recorded_reminder_deliveries", fake_hide)
-    with eval_host_lock() as lock_fd:
+    with eval_live_slot() as lock_fd:
         evidence = RunEvidence(
             run_id="generated-hide-test", metadata={},
             lock_fd=lock_fd, private_root=tmp_path / "capture",
