@@ -126,16 +126,18 @@ _URL_CHAR = r"[^\s<>\"'`()\[\]{}|\\^]"
 _URL = re.compile(
     r"https?://(?:\[[^\]\s]*\]?" + _URL_CHAR + "*|" + _URL_CHAR + "+)", re.IGNORECASE,
 )
-#: A bare host ends in a country code or a common generic top-level label. Code names such as
-#: `math.sqrt`, `result.json` or `response.status` end in neither, so they are not hosts; a host
-#: under a rarer label is still caught when the text writes it as a URL with a scheme.
-_GENERIC_TLDS = (
-    "com|net|org|gov|edu|mil|int|info|biz|io|ai|app|dev|co|me|tv|xyz|site|online|tech|cloud|"
-    "news|page|link|top|club|shop|store|blog|live|website|web"
-)
+#: A dotted name followed by a path or a port is a host under any top-level label. Without one,
+#: it is a host only under a country code or a listed generic label, so code names such as
+#: `math.sqrt` or `response.status` and file names such as `report.csv` are not hosts.
+_GENERIC_TLDS = frozenset({
+    "com", "net", "org", "gov", "edu", "mil", "int", "info", "biz", "io", "ai", "app", "dev",
+    "co", "me", "tv", "xyz", "site", "online", "tech", "cloud", "news", "page", "link", "top",
+    "club", "shop", "store", "blog", "live", "website", "web", "zip", "mov", "tools", "cfd",
+    "sbs", "icu", "cyou", "buzz", "lol", "bond", "digital",
+})
 _HOST = re.compile(
-    r"(?<![\w@.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2}|"
-    + _GENERIC_TLDS + r")|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f]*:[0-9a-f:.]*\])(?![\w.-]*\w)",
+    r"(?<![\w@.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63})"
+    r"|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f]*:[0-9a-f:.]*\])(?![\w.-]*\w)(/|:\d)?",
     re.IGNORECASE,
 )
 _TRAILING = ".,;:!?'\"*_~>"
@@ -167,6 +169,8 @@ def addresses(text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     rest = _URL.sub(" ", text)
     hosts = tuple(dict.fromkeys(
         m.group(1).lower().rstrip(".").strip("[]") for m in _HOST.finditer(rest)
+        if not m.group(2) or m.group(3) or len(m.group(2)) == 2
+        or m.group(2).lower() in _GENERIC_TLDS
     ))
     return urls, hosts
 

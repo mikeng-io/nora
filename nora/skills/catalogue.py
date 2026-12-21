@@ -43,7 +43,7 @@ _NO_NAME_NOTE = "Give the exact name of one skill from your available_skills lis
 _REF_NOTE = "If you open an intention that relies on it, put this ref in its rests_on."
 _LEARNED_NOTE = (
     "This is your own procedure, learned from earlier work here. It adds steps and relaxes no "
-    "rule."
+    "rule. Where it differs from an `authored` skill or your other instructions, follow those."
 )
 
 

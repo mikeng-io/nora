@@ -152,7 +152,7 @@ class WakeToolSurface:
             To promote a guess, create the trait with a ref and retire the guess with
             confirmed_by naming that ref. Guess claims carry a prediction and window end.
             A lesson cites three results or a correction; a skill gives name, when_to_load, tools
-            and its steps as content, and cites its answers. Link both to nora. A check may refuse.
+            and its steps as content, and cites its deeds. Link both to nora. A check may refuse.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
             Args:

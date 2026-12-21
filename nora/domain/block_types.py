@@ -87,7 +87,8 @@ BLOCK_TYPES: dict[str, BlockType] = {
        "said, computed, judgement and found; evidence counts are not proof. "
        "Validity and state determine whether a relation is current. more=available "
        "means the result is partial; node identifiers are handles for graph_read."),
-    _t("due_for_review", "Due guesses and lessons with the later evidence the judge can cite.",
+    _t("due_for_review",
+       "Due guesses, lessons and skills with the later evidence the judge can cite.",
        "cause", "limit", store="cognitive_graph.review"),
     _t("cited_sources", "the original cited observations, their speakers and assertion/event "
        "times when readable. A repeated report of one occasion is still one occasion. "
@@ -372,8 +373,9 @@ BLOCK_TYPES: dict[str, BlockType] = {
        "instruction to load any of them.",
        name="what the skill is called",
        when_to_load="when to reach for it",
-       source="who wrote it: `authored`, the operator; `learned`, you, from earlier work "
-              "here, adding steps and relaxing no rule"),
+       source="who wrote it: `authored`, given to you; `learned`, you, from earlier work "
+              "here. Where a learned skill differs from an `authored` skill or your other "
+              "instructions, follow those"),
     # A skill is an element of available_skills, so its fields belong to the enclosing block.
     _t("recent_chat",
        "the last few messages of the room, one per line as `name: message`, "
