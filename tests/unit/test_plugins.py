@@ -209,3 +209,34 @@ def test_a_skill_name_shared_with_core_or_another_plugin_stops_the_process(tmp_p
              for name in ("twin", "other")]
     with pytest.raises(PluginError, match="'other' authors skill 'feeds', which 'twin'"):
         plugins.skill_dirs(twins, tmp_path / "core")
+
+
+def test_the_skill_catalogue_reads_a_plugins_skills_and_admits_its_tools(tmp_path):
+    """The catalogue lists an enabled plugin's skills after core's, and a skill (authored or
+    learned) may name the plugin's tools even before the registry joins them to the catalogue."""
+    from types import SimpleNamespace
+
+    from nora.app import composition_skills
+
+    _skill(tmp_path / "skills", "navigation")
+    _skill(tmp_path / "sample", "feeds")
+    authored = Plugin(name="sample", tools=SAMPLE.tools, skill_dirs=(tmp_path / "sample",))
+    cfg = SimpleNamespace(
+        doctrine=SimpleNamespace(dir=tmp_path / "doctrine"),
+        active_plugins=(plugins.ActivePlugin(authored, None),),
+    )
+    assert composition_skills.skill_dirs(cfg) == [tmp_path / "skills", tmp_path / "sample"]
+    assert "sample_read" not in NATIVE_TOOLS
+    assert "sample_read" in composition_skills.known_tools(cfg)
+
+
+def test_the_portal_lists_a_plugins_skills_beside_cores(tmp_path):
+    import asyncio
+
+    from nora.web.skills import build_skills_payload
+
+    _skill(tmp_path / "skills", "navigation")
+    _skill(tmp_path / "sample", "feeds")
+    dirs = [tmp_path / "skills", tmp_path / "sample"]
+    payload = asyncio.run(build_skills_payload(skills_dir=dirs))
+    assert sorted(s["name"] for s in payload) == ["feeds", "navigation"]

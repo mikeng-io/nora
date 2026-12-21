@@ -43,7 +43,7 @@ _NOT_A_TRANSCRIPT = {
     # when-to-load as attributes. Operator-installed metadata, not a message
     # anybody sent, so the transcript rule does not apply; it is here because
     # "calls an element renderer" is the net this gate casts.
-    "nora/skills/loader.py": "renders the skill catalogue, not a transcript",
+    "nora/skills/catalogue.py": "renders the skill catalogue, not a transcript",
     # The EVENT INDEX renders one element per recorded event, no message; the SUB-AGENT'S BRIEF
     # (objective, inputs, documents, decisions as elements) starts the worker with no conversation.
     # The BROWSE TASK'S BRIEF renders the objective and start page as `part` elements, like it.

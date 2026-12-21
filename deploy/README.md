@@ -12,7 +12,7 @@ A service appearing in that manifest does not make Komodo its lifecycle owner.
 | Scope | Source and owner | Entry point |
 |---|---|---|
 | Application | Generated `deployments` branch `compose.json` + `release.json`; installed Komodo Stack `nora-releases` | Ordinary release/image/poller flow; explicit maintenance uses the [Komodo procedure](komodo/README.md) |
-| Infrastructure: `redis`, `db`, `rustfs`, `embedder` | Root Compose file in the persistent runtime checkout | Explicit service maintenance under the shared deploy lock; outside application reconciliation |
+| Infrastructure: `redis`, `db`, `rustfs`, `embedder`, `firecrawl-*` | Root Compose file in the persistent runtime checkout | Explicit service maintenance under the shared deploy lock; outside application reconciliation |
 | Telemetry-backend wiring | `compose.d/*.yaml` under the runtime root, installed by the backend's own repo (`nora-observability`) | Layered on by `scripts/secret_delivery.py`; nothing here names the backend |
 | Computer VM image and lifecycle | [`computer/`](computer/README.md), outside root Compose | `nora-computer` and its documented systemd lifecycle |
 | Memory graph experiment | [`memory-graph-spike/compose.yaml`](memory-graph-spike/compose.yaml), isolated experiment project | Its [experiment procedure](memory-graph-spike/README.md); never production memory storage |
@@ -135,11 +135,24 @@ and the [runbook's rollback constraints](../docs/operations/runbook.md#3-rollbac
 An older image must remain compatible with both schema and config; never clear
 Alembic's version table to force a rollback.
 
-`web_search` and `web_fetch` use the configured remote Tavily or Exa provider.
-Enable `[search]` and supply that provider's API key. The former local Firecrawl
-egress script is retired. Any separately operated local scraper needs its own
-network isolation: a model-selected URL must not reach private services through
-redirects or DNS rebinding.
+`web_search` uses the configured Tavily or Exa provider. Enable `[search]` and
+supply that provider's API key. `web_fetch` reads through Nora's own Firecrawl
+first when `[search.firecrawl] url` is set, and that provider when Firecrawl cannot
+answer. A model-selected URL is never requested from Nora's own network: the
+`firecrawl-*` services sit on an internal network whose only way out is
+`http-egress`, and Nora reaches them through `firecrawl-relay`.
+
+To install them on a host:
+
+1. Require Docker Engine 28 or later. The scraper network's
+   `gateway_mode_ipv4: isolated` keeps its containers off the host's own ports.
+2. Update the runtime root's Compose file, then, under the shared deploy lock:
+   `docker compose up -d firecrawl-relay firecrawl-api firecrawl-playwright firecrawl-redis`.
+3. `http-egress` and `nora` join new networks, so the release that ships this
+   recreates both. Read back that each is on its networks.
+4. Set `[search.firecrawl] url = "http://firecrawl-relay:3002"`.
+
+The services keep no data between restarts and take no API key.
 
 ## Container-era sidecars in this tree
 

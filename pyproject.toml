@@ -156,7 +156,7 @@ warn_unused_ignores = true
 [[tool.mypy.overrides]]
 module = [
     "nora.domain.*", "nora.config", "nora.config_google_cloud", "nora.config_identity",
-    "nora.config_plugins",
+    "nora.config_plugins", "nora.config_search", "nora.config_skills",
     "nora.config_social_actions", "nora.config_wake",
     "nora.app.*", "nora.infra.*", "nora.presence.*",
     "nora.ingest.*", "nora.analytics.*", "nora.doctrine.*", "nora.language.*",
@@ -301,7 +301,7 @@ type = "forbidden"
 source_modules = ["nora.documents.check"]
 forbidden_modules = [
     "nora.access", "nora.agent", "nora.analytics", "nora.app", "nora.clients",
-    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_plugins",
+    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_plugins", "nora.config_search", "nora.config_skills",
     "nora.config_social_actions", "nora.config_wake",
     "nora.doctrine", "nora.domain", "nora.prompts", "nora.engagement", "nora.infra",
     "nora.ingest", "nora.instructions", "nora.language", "nora.obs", "nora.persons",
@@ -330,7 +330,7 @@ source_modules = [
     "nora.skills", "nora.instructions", "nora.documents",
 ]
 forbidden_modules = [
-    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_plugins",
+    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_plugins", "nora.config_search", "nora.config_skills",
     "nora.config_social_actions", "nora.config_wake",
 ]
 # An operator command with its own `main`: it validates the `[cognition.wake]` section it is given.
@@ -348,7 +348,7 @@ type = "forbidden"
 # packages, which sidesteps that overlap rule and actually checks nora/__init__.py.
 source_modules = ["nora"]
 forbidden_modules = [
-    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_plugins",
+    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_plugins", "nora.config_search", "nora.config_skills",
     "nora.config_social_actions", "nora.config_wake",
 ]
 as_packages = false

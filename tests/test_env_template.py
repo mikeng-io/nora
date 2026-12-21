@@ -31,7 +31,7 @@ def test_config_example_exists_and_parses():
         "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage",
         "documents", "external_files", "google", "google_cloud",
         "identity_file", "policy_file",
-        "obs", "evals",
+        "obs", "evals", "skills",
     }
     assert data["content_checks"] == {"enabled": False}
 

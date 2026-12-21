@@ -31,7 +31,7 @@ file owns the registry the surface is drawn from and the contract of a tool's re
   ([resources](../identity/resources.md#settings)): a gate on the room itself, neither an access
   statement nor a delegation grant. A direct room uses its primary unit's setting, and an occasion
   with no room admits no tool-server tool.
-  Capabilities reserved for a person's turn, for a worker or for one platform are removed before any
+  Capabilities reserved for a person's turn, for a sub-agent or for one platform are removed before any
   prompt or loader sees them, so a surface cannot advertise what its permit refuses.
 - **The tool pool** is that admitted set. The **surface** derives the resident tools, any shelf of
   deferred ones and the catalogue from it, so the three can never disagree.

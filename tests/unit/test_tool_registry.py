@@ -281,12 +281,12 @@ def test_specs_carry_the_same_budgets_as_budgets():
         # The DECLARED surface — see `_built_tools`.
         metrics=Metrics(), room=_room(), dream_adaptor="proactive",
     )
-    # Every BUILT spec's budget matches `budgets`, a superset that also carries the plugin-provided
-    # `skills` budget (admitted but not built), so compare against the non-plugin budgets.
+    # Every BUILT spec's budget matches `budgets`, a superset that also carries the per-pass
+    # `skills` budget (admitted but not built here), so compare against the rest.
     # No Cognitive Graph reader or active intention surface is wired here.
     non_plugin_budgets = {
         name: spec.budget for name, spec in NATIVE_TOOLS.items()
-        if not spec.plugin and name not in {*GRAPH_TOOLS, "graph_commit"}
+        if not spec.per_pass and name not in {*GRAPH_TOOLS, "graph_commit"}
     }
     assert {s.name: s.budget for s in specs} == non_plugin_budgets
 
@@ -348,7 +348,7 @@ def test_every_tool_declares_whether_it_can_be_asked_about_another_moment():
     assert {s.name: s.time_shiftable for s in specs} == {
         name: spec.time_shiftable
         for name, spec in NATIVE_TOOLS.items()
-        if not spec.plugin  # `skills` is not built as a spec (DEC-50)
+        if not spec.per_pass  # `skills` is not built as a spec (DEC-50)
         # the Honcho memory surface: no index wired (DEC-316)
         and name not in {*GRAPH_TOOLS, "graph_commit"}
     }
@@ -454,7 +454,7 @@ def test_skills_is_budgeted_so_r7_admits_it_but_the_registry_does_not_build_it()
 def test_skills_declares_terminal_false_and_no_time_dimension():
     from nora.agent.catalog.entries import NATIVE_TOOLS
     spec = NATIVE_TOOLS["skills"]
-    assert spec.plugin is True
+    assert spec.per_pass is True
     assert spec.terminal is False
     assert spec.time_shiftable is None
 
@@ -573,23 +573,19 @@ def test_no_act_verb_is_ever_read_only():
 
 
 def test_every_registered_tool_declares_whether_it_only_reads():
-    """A tool that neither reads nor acts does not exist.
-
-    `skills` is the one exception and it is not a hole: `plugin=True` marks a
-    tool this table gives a BUDGET but does not build or describe (DEC-50) —
-    the activation is registered by Strands' own plugin, so there is nothing
-    here to classify. It is excluded from the Dreamer by the fail-closed
-    default, which is the correct answer for a tool nobody here builds."""
+    """A tool that neither reads nor acts does not exist. `skills` (`per_pass=True`) is the one
+    exception: budgeted here, built by each pass from its own catalogue, and kept out of the
+    Dreamer's read-only ceiling, which has no skill layer."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
 
     unclassified = {
         name for name, spec in NATIVE_TOOLS.items()
-        if not spec.plugin and not spec.read_only and name not in ACT_VERBS
+        if not spec.per_pass and not spec.read_only and name not in ACT_VERBS
     }
     assert unclassified == set(), (
         "every native tool must be a read or an act: " + ", ".join(sorted(unclassified))
     )
-    assert {n for n, s in NATIVE_TOOLS.items() if s.plugin} == {"skills"}
+    assert {n for n, s in NATIVE_TOOLS.items() if s.per_pass} == {"skills"}
 
 
 def test_read_only_tools_is_the_declared_set():

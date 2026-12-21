@@ -50,6 +50,7 @@ from ..domain.ports import (
     MediaDescriptionStore,
     MediaObjectStore,
     MusicToolBridge,
+    PageFetcher,
     SandboxRuntime,
     SearchProvider,
     SocialProvider,
@@ -115,9 +116,9 @@ class ToolRegistry:
         descriptions: MediaDescriptionStore | None = None,
         video_readings: VideoReadingStore | None = None,
         search: SearchProvider | None = None,
-        # `web_fetch`'s OWN backend ([search] fetch_provider): None means the
-        # `search` provider serves both verbs, the pre-split shape.
-        fetch: SearchProvider | None = None,
+        # `web_fetch`'s ordered backends ([search] fetch_provider): None means the
+        # `search` provider serves both verbs.
+        fetch: PageFetcher | None = None,
         # `web_fetch`'s page index (fetched_pages): None leaves every call
         # serving straight from the provider's text with no persistence.
         fetched_pages: Any = None,
@@ -386,7 +387,7 @@ class ToolRegistry:
 
     def tool_names(self) -> tuple[str, ...]:
         """Supply names to the doctrine gate without reversing the import boundary."""
-        return tuple(name for name, spec in NATIVE_TOOLS.items() if not spec.plugin)
+        return tuple(name for name, spec in NATIVE_TOOLS.items() if not spec.per_pass)
 
     def _digest_lines(
         self, names: Iterable[str], *, hot: Container[str] = frozenset()

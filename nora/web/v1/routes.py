@@ -26,10 +26,12 @@ RespT = TypeVar("RespT", bound=BaseModel)
 CONTRACT_PATH = "/v1/contract"
 
 _COLLECTION_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
-_STABLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_.-]*$")
+STABLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_.-]*$")
 _PARAM_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _PAGING_FIELDS = frozenset({"cursor", "limit"})
 
+RecordRead = Callable[[str, str, str], None]
+TraceId = Callable[[], str | None]
 ListHandler = Callable[[ReadRequest], Awaitable[Read[Page[ItemT]]]]
 ItemHandler = Callable[[ReadRequest], Awaitable[Read[ItemT]]]
 
@@ -124,7 +126,7 @@ class SubCollectionRoute(Generic[ItemT]):
     def __post_init__(self) -> None:
         if not _COLLECTION_RE.fullmatch(self.name):
             raise ValueError(f"invalid sub-collection name: {self.name!r}")
-        if not _STABLE_NAME_RE.fullmatch(self.stable_name):
+        if not STABLE_NAME_RE.fullmatch(self.stable_name):
             raise ValueError(f"invalid stable name: {self.stable_name!r}")
         if not _PARAM_RE.fullmatch(self.item_param) or self.item_param == "id":
             raise ValueError(f"invalid sub-collection item_param: {self.item_param!r}")
@@ -173,7 +175,7 @@ class CollectionRoute(Generic[ItemT]):
             raise ValueError(f"unknown contract: {self.contract!r}")
         if not _COLLECTION_RE.fullmatch(self.collection):
             raise ValueError(f"invalid collection name: {self.collection!r}")
-        if not _STABLE_NAME_RE.fullmatch(self.stable_name):
+        if not STABLE_NAME_RE.fullmatch(self.stable_name):
             raise ValueError(f"invalid stable name: {self.stable_name!r}")
         _validate_model_type(self.item_type, field_name="CollectionRoute.item_type")
         if self.detail_type is not None:

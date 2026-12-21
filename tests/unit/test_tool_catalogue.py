@@ -61,7 +61,7 @@ def test_every_registered_tool_has_a_catalogue_line():
     # load, and a line for the loader would be a line spent on itself.
     expected = {
         name for name, spec in NATIVE_TOOLS.items()
-        if not spec.plugin and name != LOADER_TOOL
+        if not spec.per_pass and name != LOADER_TOOL
     }
     assert named == expected
 

@@ -29,7 +29,7 @@ settles.
 | **tag pipeline** | the engagement loop's called pass for one room |
 | **fire path** | the proactive pass for a due intention and delivery of compute results, lost job notices and relays |
 | **bridge work runner** | durable intake from transport bridges: owns each event before acknowledging it, and launches the pass |
-| **job executors** | delegated work: sub-agent jobs, computer and browser tasks, handed-over tool calls ([acts](acts.md)) |
+| **job executors** | delegated work of each kind: service jobs, sub-agent jobs and computer tasks, including tool calls handed over to them ([acts](acts.md#delegated-work)) |
 | **verifier** | study's verify and report |
 | **judge** | study's grade, on a model independent of the writer |
 

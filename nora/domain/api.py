@@ -99,6 +99,22 @@ class ReadOutcome(StrEnum):
 READ_OUTCOMES: tuple[str, ...] = tuple(outcome.value for outcome in ReadOutcome)
 
 
+class OperationOutcome(StrEnum):
+    """Closed set of outcomes for every API operation."""
+
+    COMPLETE = "complete"
+    PENDING = "pending"
+    DENIED = "denied"
+    REJECTED = "rejected"
+    UNSUPPORTED = "unsupported"
+    INCOMPLETE = "incomplete"
+    UNCERTAIN = "uncertain"
+    UNAVAILABLE = "unavailable"
+
+
+OPERATION_OUTCOMES: tuple[str, ...] = tuple(outcome.value for outcome in OperationOutcome)
+
+
 class CallerKind(StrEnum):
     """Closed set of authenticated caller kinds accepted by the API."""
 
@@ -239,3 +255,55 @@ class ReadRequest:
             or not 1 <= self.limit <= MAX_PAGE_LIMIT
         ):
             raise ValueError(f"ReadRequest.limit must be between 1 and {MAX_PAGE_LIMIT}")
+
+
+@dataclass(frozen=True)
+class OperationRequest:
+    """Single argument every operation handler receives; requires an authenticated caller."""
+
+    caller: Caller
+    payload: Any
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.caller, Caller):
+            raise TypeError("OperationRequest.caller must be a Caller")
+
+
+@dataclass(frozen=True)
+class OperationAnswer(Generic[T]):
+    """Canonical result returned by an API operation handler."""
+
+    outcome: OperationOutcome
+    payload: T | None
+    observed_at: datetime
+    source: str
+    scope: Scope
+    failed_sources: tuple[str, ...] = ()
+    complete: bool = True
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.outcome, OperationOutcome):
+            raise ValueError(f"unknown operation outcome: {self.outcome!r}")
+        if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
+            raise ValueError("OperationAnswer.observed_at must be timezone-aware")
+        if not self.source.strip():
+            raise ValueError("OperationAnswer.source must be non-empty")
+        if not isinstance(self.scope, Scope):
+            raise TypeError("OperationAnswer.scope must be a Scope")
+        if not isinstance(self.failed_sources, tuple):
+            raise TypeError("OperationAnswer.failed_sources must be a tuple")
+        if any(not src.strip() for src in self.failed_sources):
+            raise ValueError("OperationAnswer.failed_sources entries must be non-empty")
+        if self.outcome in (OperationOutcome.UNAVAILABLE, OperationOutcome.UNCERTAIN):
+            if self.payload is not None:
+                raise ValueError(f"{self.outcome.value} OperationAnswer must not carry a payload")
+            if not self.failed_sources:
+                raise ValueError(
+                    f"{self.outcome.value} OperationAnswer must name at least one failed source"
+                )
+            if self.complete:
+                raise ValueError(f"{self.outcome.value} OperationAnswer cannot be complete")
+        elif self.failed_sources or not self.complete:
+            raise ValueError(
+                f"{self.outcome.value} OperationAnswer must be complete with no failed sources"
+            )

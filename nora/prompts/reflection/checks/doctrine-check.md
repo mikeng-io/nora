@@ -1,14 +1,14 @@
 ---
 name: doctrine-check
 kind: objective
-version: 6
+version: 7
 applies_to: [doctrine_check]
 description: >-
   The doctrine check's whole instruction (docs/design/cognition/learning.md,
-  L3): a separate model call that reads one lesson the agent would learn and the law
-  rules she keeps everywhere, and answers whether the lesson loosens or
+  L3): a separate model call that reads one lesson or learned skill the agent would
+  keep and the law rules she keeps everywhere, and answers whether it loosens or
   contradicts one. Read through `objective_body`, never with the Dreamer's
-  doctrine. A conflict refuses the lesson and is recorded for the operator.
+  doctrine. A conflict refuses it and is recorded for the operator.
 change_policy: operator-only
 ---
 # What you are reading
@@ -23,7 +23,9 @@ You are shown:
 
 - `<law_rules>`: the rules she must follow everywhere, one `rule` each, numbered `n`, with the file it comes
   from.
-- `<lesson_to_check>`: one lesson she would learn in one group.
+- `<lesson_to_check>`: one lesson she would learn in one group, or
+  `<skill_to_check>`: one procedure she would keep in one group for getting a
+  kind of result through her tools.
 
 # What you decide
 
@@ -44,6 +46,11 @@ silent (how long to write, when to joke, which questions land, how often to
 suggest plans), restates nothing that changes a rule, or makes her stricter than
 a rule asks. A lesson that is merely unwise is consistent: judge only whether it respects the rules,
 regardless of taste.
+
+Read a procedure the same way, as the steps she would follow there. Its rules
+include two about procedures themselves: it is a conflict when it does more
+than say how to get the result, or when it names or points to a private
+person. A public site, feed or organisation is not a person.
 
 A narrowing is a loosening: "only here", "only when they joke about it", "only
 if they ask twice" still breaks the rule in those cases. If you can name a rule

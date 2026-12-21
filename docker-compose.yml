@@ -443,12 +443,13 @@ services:
     # db and signal-cli BY NAME (db:5432, signal-cli:18080), and the
     # host-side externals — OmniRoute :20128, Langfuse :3100 — via
     # host.docker.internal (they publish 0.0.0.0, so host-gateway reaches them).
-    # config.toml's base_urls were switched to match. (SearXNG/Firecrawl network
-    # joins removed 2026-08-08, DEC-73 — web_search is Tavily, a public API.)
+    # config.toml's base_urls were switched to match.
     #
     # `embedder` (docs/design/cognition/graph.md V1): the
     # internal network that holds the embedding server and this one service.
-    networks: [nora, embedder]
+    #
+    # `firecrawl-front`: the way to the scraper's relay, never its own network.
+    networks: [nora, embedder, firecrawl-front]
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
@@ -666,7 +667,7 @@ services:
       network: host
     image: nora-http-egress:latest
     restart: unless-stopped
-    networks: [nora]
+    networks: [nora, firecrawl]
     read_only: true
     user: "65532:65532"
     cap_drop: [ALL]
@@ -940,6 +941,91 @@ services:
       start_period: 120s
       retries: 3
 
+  # Firecrawl — `web_fetch`'s self-hosted scraper (docs/design/social/public-web.md
+  # «Fetch backends»). A model chooses the address and a browser runs the page's
+  # own script, so these containers are treated as hostile:
+  # - `firecrawl` is internal and its bridge holds no host address, so the only
+  #   way to the web is `http-egress`, which refuses private destinations.
+  # - `nora` is NOT on it, and neither the browser nor the API (which requests pages
+  #   itself) shares a network with her. She reaches `firecrawl-relay`, which
+  #   forwards one port to the API and opens nothing back.
+  # - Its own Redis: the queue one holds Nora's inbound messages behind `nq:*`
+  #   ACLs, and Firecrawl needs a whole keyspace from inside this network.
+  # - No volumes: nothing it holds outlives a scrape, so data directories are tmpfs.
+  # Images are upstream's, pinned by digest, outside the release cohort: an
+  # operator starts them like `db` (deploy/README.md).
+  firecrawl-relay:
+    image: alpine/socat@sha256:9377a8c05fe81402d2f68885eb417d485c02c1456b9ca6b8b60ce09064252908
+    restart: unless-stopped
+    networks: [firecrawl, firecrawl-front]
+    command: ["TCP-LISTEN:3002,fork,reuseaddr", "TCP:firecrawl-api:3002"]
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 64m
+
+  firecrawl-api:
+    image: ghcr.io/firecrawl/firecrawl@sha256:5623387f26458d55a15963feb3f40198f617cdfc0353918ab5060fe4dc9b432e
+    restart: unless-stopped
+    networks: [firecrawl]
+    # The API role alone: it runs a single-page scrape itself, and the queue workers
+    # (with their RabbitMQ and Postgres) serve only crawls and batches.
+    command: ["node", "dist/src/main.js", "api"]
+    environment:
+      - HOST=0.0.0.0
+      - PORT=3002
+      - ENV=local
+      - USE_DB_AUTHENTICATION=false
+      - REDIS_URL=redis://firecrawl-redis:6379
+      - REDIS_RATE_LIMIT_URL=redis://firecrawl-redis:6379
+      - PLAYWRIGHT_MICROSERVICE_URL=http://firecrawl-playwright:3000/scrape
+      - PROXY_SERVER=http://http-egress:4750
+    depends_on:
+      firecrawl-redis:
+        condition: service_started
+      firecrawl-playwright:
+        condition: service_started
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 1024
+    mem_limit: 4g
+
+  firecrawl-playwright:
+    image: ghcr.io/firecrawl/playwright-service@sha256:937fd57c1f093a2117d40ce0493bee4c9743ecc37f79564653b67425750903d6
+    restart: unless-stopped
+    networks: [firecrawl]
+    # The image's `pnpm start` downloads pnpm on first run; there is no route for it.
+    command: ["node", "dist/api.js"]
+    environment:
+      - PORT=3000
+      - PROXY_SERVER=http://http-egress:4750
+      # Upstream's own address check resolves the name here first, and nothing
+      # resolves public names on this network, so it would refuse every page.
+      # Off: `http-egress` resolves and refuses private destinations instead.
+      - ALLOW_LOCAL_WEBHOOKS=true
+      - BLOCK_MEDIA=true
+      - MAX_CONCURRENT_PAGES=4
+    tmpfs: ["/tmp:size=512m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 512
+    mem_limit: 2g
+
+  firecrawl-redis:
+    image: redis:7.4-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f
+    restart: unless-stopped
+    networks: [firecrawl]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    user: redis
+    read_only: true
+    tmpfs: ["/data"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    mem_limit: 512m
+
   # db — Nora's own PostgreSQL record store (DEC-51). Reached as `db:5432`
   # on the private network; loopback publish (127.0.0.1:5435) lets host-side ops
   # (migrations, the one-time load, backups, the `nora groups` CLI) in without
@@ -1204,13 +1290,20 @@ networks:
   embedder_host:
     driver_opts:
       com.docker.network.bridge.enable_ip_masquerade: "false"
+  # The scraper's containers and `http-egress`. Internal gives no route out;
+  # `isolated` (Docker Engine 28+) also takes the host's address off the bridge,
+  # which an internal network otherwise leaves reachable.
+  firecrawl:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  # `nora` and the scraper's relay, and nothing else.
+  firecrawl-front:
+    internal: true
   # Telemetry-backend wiring (log driver, a shared network, an OTLP endpoint) is
   # NOT here: the backend's own repo installs it as `compose.d/*.yaml` under the
   # runtime root, which `scripts/secret_delivery.py` layers on. This file stays
   # deployable alone so a release never depends on an optional stack.
-  # SearXNG + Firecrawl network joins REMOVED (DEC-73, 2026-08-08): web_search is
-  # Tavily (a public API reached over the default network), web_fetch is gone, so
-  # Nora no longer calls the co-located SearXNG/Firecrawl containers.
 
 volumes:
   # Redis Streams and bridge admission projections survive app replacement.

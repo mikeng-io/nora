@@ -330,3 +330,10 @@ async def test_a_checker_that_fails_is_unavailable_and_stores_nothing(history_cl
     resp = await _restore(client, world, 1, base=3)
     assert resp.status == 503 and (await resp.json())["status"] == "unavailable"
     assert len(await _numbers(world)) == 3
+
+
+async def test_restore_of_current_revision_with_stale_base_still_says_current(history_client):
+    client, world = history_client
+    resp = await _restore(client, world, 3, base=2)
+    assert resp.status == 400 and (await resp.json())["status"] == "refused"
+    assert len(await _numbers(world)) == 3

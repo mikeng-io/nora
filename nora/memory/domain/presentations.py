@@ -328,10 +328,13 @@ def standing(
     )
 
 
-def lessons(result: RetrievalResult) -> tuple[RetrievedRow, ...]:
-    """Read the unit's lesson claims, including exact references to retired lessons."""
+def lessons(result: RetrievalResult, *, skills: bool = False) -> tuple[RetrievedRow, ...]:
+    """Read the unit's lesson claims, including exact references to retired lessons. `skills`
+    adds its learned skills, whole, for the pass that revises them; a conversation lists them
+    only through its skill catalogue."""
+    parts = ("lesson", "skill") if skills else ("lesson",)
     rows = (
-        row for row in result.rows if row.kind == "claim" and row.part == "lesson"
+        row for row in result.rows if row.kind == "claim" and row.part in parts
         and row.state in ("live", "retired")
     )
     def key(row: RetrievedRow) -> tuple[int, bool, int, timedelta, str]:

@@ -8,7 +8,7 @@ from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
 from nora.domain.live import LiveSet
 from nora.domain.memory_index import QueryEmbedder
-from nora.domain.ports import SearchProvider
+from nora.domain.ports import PageFetcher
 from nora.domain.time_text import ZONE
 from nora.infra.embedder import QUERY_TIMEOUT_SECONDS, LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql.item_registration import (
@@ -32,6 +32,7 @@ from nora.memory.adapters.graph_search import rebuild_graph_search as rebuild_gr
 from nora.memory.adapters.graph_state import entity_anchor_aliases as entity_anchor_aliases
 from nora.memory.adapters.graph_state import unit_edges as unit_edges
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
+from nora.memory.adapters.learned_skills import SqlLearnedSkills
 from nora.memory.adapters.legacy_agenda import (
     seed_scheduled_intention as seed_scheduled_intention,
 )
@@ -92,6 +93,7 @@ from nora.memory.app.watches import WatchPoller
 from nora.memory.domain.admission_ports import LessonChecker, RoomSlots
 from nora.memory.domain.graph_operations import REVIEW_PARTS as REVIEW_PARTS
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS as WAKE_OPERATIONS
+from nora.memory.domain.skill_admission import SkillRules as SkillRules
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Policy
@@ -103,6 +105,12 @@ def subject_claims(
     engine: AsyncEngine, access: IdentityAccess | None = None,
 ) -> SqlSubjectClaims:
     return SqlSubjectClaims(engine, access=access)
+
+
+def learned_skills(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+) -> SqlLearnedSkills:
+    return SqlLearnedSkills(engine, graph_query_engine(engine, access, lineage))
 
 
 def graph_query_engine(
@@ -139,6 +147,7 @@ def admission(
     nora_accounts: Iterable[tuple[str, str]] = (),
     access: IdentityAccess | None = None,
     lesson_checker: LessonChecker | None = None,
+    skill_rules: Callable[[], SkillRules] | None = None,
     timezone: str = ZONE,
     metrics: Metrics | None = None,
 ) -> AdmissionService:
@@ -154,7 +163,8 @@ def admission(
     review = LessonReview(lesson_checker, SqlTensionStore(engine)) if lesson_checker else None
     return AdmissionService(
         store, identity, leak_guard, content_checks=content_checks, room_slots=room_slots,
-        watch_kinds=WATCH_ADAPTERS.keys(), lesson_review=review, metrics=metrics,
+        watch_kinds=WATCH_ADAPTERS.keys(), lesson_review=review, skill_rules=skill_rules,
+        metrics=metrics,
     )
 
 
@@ -183,7 +193,7 @@ def graph_clock(engine: AsyncEngine, clock: Callable[[], datetime]) -> GraphCloc
 
 
 def watch_poller(
-    engine: AsyncEngine, clock: Callable[[], datetime], provider: SearchProvider,
+    engine: AsyncEngine, clock: Callable[[], datetime], provider: PageFetcher,
 ) -> WatchPoller:
     registration = engine.get_execution_options()["item_registration"]
     return WatchPoller(

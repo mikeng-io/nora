@@ -45,3 +45,11 @@ class FakeSessionAuthority:
         return complete(), tuple(
             s for s in self.by_token.values() if s.external_id == external_id and s.active
         )
+
+    async def end_session(self, *, external_id: str, session_id: str) -> Outcome:
+        if self.down:
+            return unavailable("down")
+        if external_id not in self.admitted:
+            return denied("absent")
+        self.end(session_id)
+        return complete()
