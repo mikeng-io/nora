@@ -169,7 +169,8 @@ def test_a_directory_exception_keeps_known_rooms_and_other_servers_refresh(
     rooms = {room.primary_id: room for room in policy.rooms()}
     assert rooms.get(f"{unavailable}/{DISCOVERED}") == registered
     assert rooms[f"{healthy}/{DISCOVERED}"].label == "Renamed"
-    assert f"channel directory read unavailable for server {unavailable} (OSError)" in caplog.text
+    assert "channel directory read unavailable (OSError)" in caplog.text
+    assert unavailable not in caplog.text
 
 
 def test_discovery_never_registers_an_empty_id_or_blank_name(shape):

@@ -14,6 +14,7 @@ from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.ports import BlobStore
+from nora.memory import SubjectClaimsRead, claims_route
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
@@ -23,12 +24,16 @@ from nora.people import (
     AuthorityService,
     CodeSignIn,
     SessionAuthority,
+    accounts_route,
     identify_operator,
     identify_person,
     identify_person_token,
+    identities_route,
     named_viewable_rooms,
+    rooms_route,
     sessions_route,
     sign_in_steps,
+    viewer_scopes,
 )
 from nora.web.v1 import BlobRoute, CollectionRoute, build_door
 
@@ -149,13 +154,17 @@ def public_routes(
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
+    subject_claims: SubjectClaimsRead | None = None,
+    screen: Callable[[str], str | None] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
+        identities_route(bindings=bindings),
+        accounts_route(bindings=bindings),
         sessions_route(bindings=bindings, sessions=sessions),
     ]
-    if any(dep is not None for dep in (documents, topology, authority)):
-        if documents is None or topology is None or authority is None:
+    if documents is not None:
+        if topology is None or authority is None:
             raise ValueError(
                 "documents, topology and authority must be provided together"
             )
@@ -166,6 +175,31 @@ def public_routes(
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
+                room_label=room_label,
+            )
+        )
+    if any(dep is not None for dep in (subject_claims, screen)):
+        if subject_claims is None or screen is None or topology is None or authority is None:
+            raise ValueError(
+                "subject_claims, screen, topology and authority must be provided together"
+            )
+        routes.append(
+            claims_route(
+                read=subject_claims,
+                bindings=bindings,
+                viewer_access=functools.partial(
+                    viewer_scopes, topology=topology, authority=authority,
+                ),
+                screen=screen,
+                room_label=room_label,
+            )
+        )
+    if topology is not None and authority is not None and room_label is not None:
+        routes.append(
+            rooms_route(
+                bindings=bindings,
+                topology=topology,
+                authority=authority,
                 room_label=room_label,
             )
         )

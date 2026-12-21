@@ -1,0 +1,216 @@
+---
+class: adr
+subject: Nora runs in two deployment lanes, local self-hosted and serverless AWS, to scale elastically on demand over one cloud-agnostic cognitive core
+owns: []
+---
+
+# 0046 · Nora runs in two deployment lanes: local self-hosted and serverless AWS
+
+- **Status:** proposed (two-lane direction accepted by operator, 2026-12-21; AWS service bindings
+  held `proposed` pending verification probes)
+- **Date:** 2026-12-21
+- **Extends:** [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md),
+  [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)
+- **Partially reverses:** [0043](0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md)
+  (extends trace custody from the operator's host to the operator's own cloud account in the AWS lane)
+- **Index:** none until built
+
+## Context
+
+Nora's cognitive architecture is sessionless: every engagement or reflection pass assembles fresh
+context from the Cognitive Graph in PostgreSQL, runs one bounded Strands agent, records its
+outcome and debrief, and exits. Her modules follow hexagonal boundaries
+([0037](0037-code-is-grouped-by-area-and-depends-inward.md)), her media custody speaks the S3 API,
+and her traces are pure OpenTelemetry.
+
+Today Nora runs as one always-on monolithic asyncio process on a single host with four in-process
+pollers, an in-memory room-slot set (`nora/engagement/slots.py`), single-process boot recovery
+(`nora/app/composition_fire.py`), a local GGUF embedder, and a local microVM sandbox whose eval
+computers share one host port. That shape fits a single home host, but cannot scale elastically
+when multi-room, multi-unit, or parallel eval concurrency rises.
+
+The operator ruled on 2026-12-21 to split deployment into two first-class lanes — **local
+self-hosted** and **serverless AWS** — over one cloud-agnostic codebase, holding implementation
+until active API, debrief, and backfill work settles. The motivation for full serverless compute in
+the AWS lane is **elastic scaling when demand rises**, not chasing a zero-dollar idle bill: a
+minimal, low-cost always-on base holds persistent protocols and identity while the cognition plane
+scales on demand.
+
+## Decision
+
+### Accepted direction
+
+1. **One cognitive core, two deployment lanes, no fork.** Both lanes run the same `domain/` and
+   `app/` packages and satisfy the same behavioral and contract suites. Cloud bindings live
+   strictly in optional adapters, slim runtime entrypoints, and deployment infrastructure (with
+   operational topology documented under `docs/operations/` when built).
+2. **Multi-process safety becomes a core prerequisite.** Before any horizontal AWS lane runs:
+   - The room conversation slot (`docs/design/cognition/execution.md`) moves from process memory
+     into durable PostgreSQL locks shared by engagement, proactive, relay, compute-result delivery,
+     and reflection's room-busy check.
+   - Executor startup never fails live `PENDING` work owned by peer processes; only expired leases
+     enter recovery, and schema migrations run as an explicit deploy step rather than on cold boot.
+3. **Planned partial reversal of ADR 0043 for cloud installs (takes effect on acceptance).** Local
+   installations keep exporting traces only to their host-local sink. When this ADR is accepted and
+   R-73 is amended alongside it, cloud installations may export unredacted traces to a sink the
+   operator owns and controls access to (including IAM principals) inside the operator's own cloud
+   account, preserving the custody invariant that trace content never reaches a third-party SaaS
+   outside operator control.
+
+### Proposed AWS lane bindings (gated on verification probes)
+
+4. **Low-cost always-on base: two minimal ECS Fargate tasks.**
+   - **One minimal Fargate task for persistent platform bridges** (Signal, Discord Gateway,
+     WhatsApp, Instagram) with durable storage for bridge journals and Signal device state, and
+     zero model logic.
+   - **One minimal Fargate task for the self-hosted Ory stack** (Kratos + Keto, VPC-local on AWS),
+     avoiding external cross-cloud hops on every room admission check. If Nora's Cognitive Graph
+     Aurora cluster is configured to auto-pause at `0 ACU`, Ory uses its own small store (because
+     an always-on Kratos courier polling a shared cluster prevents auto-pause); if Ory shares
+     Nora's Aurora cluster, the cluster stays warm at `≥ 0.5 ACU`. **Ory Network** remains an
+     optional cloud-portable alternative for operators willing to accept its non-AWS hosting and
+     non-SLA tier trade-offs.
+5. **Direct per-room intake, single Engagement SQS FIFO queue, and event-driven waking.**
+   - Because each platform bridge in Fargate Task #1 already drains its per-room durable journal in
+     order, it posts normalized events sequentially per room to **`POST /v1/intake`** on the warm
+     Unified API Lambda ([0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)). Intake
+     commits the message or edit to PostgreSQL (~50 ms) and returns immediately — preserving strict
+     per-room arrival order without an Ingest SQS queue or a second cold-start hop, while never
+     waiting on an in-flight model turn (`docs/design/platform/README.md`).
+   - Only when an intake event requires a reply does `/v1/intake` enqueue a lightweight trigger
+     onto **one Engagement SQS FIFO queue** (`MessageGroupId = room_id`), while durable
+     `bridge_work` rows in PostgreSQL remain the authority for retry and outage waiting so SQS
+     receive-count DLQs never drop human input during an outage.
+   - **EventBridge Scheduler** drives mutable due intentions, reminders, and scheduled reviews
+     (which may be revised or dropped in PostgreSQL before due time); cross-loop exclusion between
+     room-keyed engagement and unit-keyed reflection is enforced by the durable PostgreSQL
+     room-slot locks (Decision 2).
+6. **Full serverless cognition and API compute via Lambda Durable Functions.**
+   - **Unified API:** The unmodified `aiohttp` v1 API runs on **Standard AWS Lambda** via **AWS
+     Lambda Web Adapter** (API Gateway / Function URLs act strictly as HTTP transport; Nora's doors
+     decide access per [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md)).
+   - **Engagement, reflection, and backfills on AWS Lambda Durable Functions:** Durable Functions
+     run Nora's Python orchestration directly in code using checkpointed `step()` transitions and
+     `$0`-compute `wait()` pauses (up to 1 year), staying 100% scale-to-zero without Step Functions
+     ASL JSON or provisioned EC2 Lambda Managed Instances:
+     - *Engagement:* `step(reply)` → `step(debrief)` guarantees a failed debrief retries on its own
+       without ever re-sending the checkpointed reply.
+     - *Reflection (`Dreamer`, 60-minute budget) and backfills:* each batch or turn runs as a
+       `step()` and upstream model cooldowns pause in `$0`-compute `wait()`, keeping live wake
+       batches sized cleanly inside Nora's pass bounds (hitting a bound remains a failed pass in
+       `execution.md`).
+     - *Wait-window handoff (not yet implemented in `nora/`):* when implemented, potentially long
+       tools dispatch from `t=0` to an external Lambda MicroVM and a Durable Function waits for the
+       completion callback at `$0` idle compute before triggering proactive delivery, avoiding both
+       killed background coroutines and replayed side effects.
+   - **Strict truth boundary:** Durable execution history is strictly transient checkpoint state,
+     never Nora's memory; the Cognitive Graph in PostgreSQL remains the sole truth, and all
+     nondeterministic I/O (model calls, DB operations, clocks, IDs) runs inside `step()` so replay
+     remains deterministic.
+7. **Strictly separated AWS Lambda MicroVMs for trusted vs. untrusted delegated work.**
+   - **Trusted sub-agent MicroVMs** (holding model and database access) and **untrusted computer /
+     worker MicroVMs** (holding **zero** Nora credentials, enforcing deny-by-default egress over
+     Lambda MicroVM's public-internet default, and persisting scope workspaces outside the 8-hour
+     MicroVM lifespan via external storage sync) use separate container images, IAM roles, and
+     Lambda Network Connectors (`docs/design/security/README.md`).
+8. **Aurora PostgreSQL Serverless v2 with direct `asyncpg` connections (no RDS Proxy).**
+   - Nora connects directly over wire-protocol `asyncpg` with small per-Lambda pools
+     (`pool_size=1`) and explicit **Lambda reserved-concurrency caps** sized to Aurora's
+     `max_connections` for the configured ACU range so elastic bursts cannot exhaust connections.
+   - Dropping RDS Proxy removes its fixed hourly floor, enables Aurora `0 ACU` auto-pause (when
+     Ory does not poll the same cluster and no frequent poller keeps it awake), preserves
+     `default_transaction_read_only` startup enforcement, and avoids proxy session pinning on
+     advisory locks and `nextval`.
+9. **AWS-native Bedrock models (`Amazon Nova` and `Amazon Ergo`) and multimodal embeddings.**
+   - A native Strands `BedrockModel` (Converse API) adapter behind `nora/agent/factory.py` replaces
+     static API keys with IAM/SigV4 auth (`Nova 2 Lite` lacks OpenAI Chat Completions, and
+     `Ergo-1.0` rejects `reasoning_effort="none"`).
+   - Because `Ergo-1.0` is text-only and cross-Region only, multimodal rooms route visual/audio
+     comprehension to **Nova** while deep reasoning/coding uses **Ergo**.
+   - **Amazon Nova Multimodal Embeddings** (`3072/1024/384/256` MRL dimensions, currently
+     `us-east-1` / GovCloud) requires configurable stored vector width per installation (replacing
+     the fixed `2048` column assumption) while preserving the `256`-dimension indexed prefix and
+     strict model-fingerprint isolation.
+10. **CloudWatch GenAI Observability / Omni and remaining runtime surfaces.**
+    - The AWS lane exports OTLP traces to CloudWatch / X-Ray using per-request SigV4 signing with
+      an explicit pre-freeze flush before Lambda returns, and emits CloudWatch EMF or OTLP metrics
+      instead of Prometheus scraping.
+    - Remaining surfaces — voice, social and presence pollers, embedding worker, retention sweeps,
+      and the computer job queue — are mapped under `docs/operations/` before the AWS lane moves
+      out of `proposed`.
+
+## Consequences
+
+- Nora scales elastically across concurrent rooms, units, and parallel computer/eval runs without
+  forking her codebase or leaking AWS dependencies into `domain/` or `app/`.
+- Moving room-slot locks to PostgreSQL and making boot recovery peer-safe strengthens correctness
+  even for local upgrades and multi-worker testing.
+- Dropping RDS Proxy and running Ory on a minimal VPC-local Fargate task cuts fixed monthly floor
+  costs while keeping identity inside AWS and preserving Aurora `0 ACU` auto-pause.
+
+**Worse**
+
+- **Not a zero-dollar idle floor — and direct-connection / Durable Function constraints.** Two
+  minimal Fargate tasks (bridges + Ory), VPC networking, and either a separate tiny Ory database or
+  a warm Aurora ACU floor (`≥ 0.5 ACU` when shared with Ory) carry continuous cost. Scaling a
+  dedicated Cognitive Graph Aurora cluster to `0 ACU` trades that floor for ~15-second cold resumes
+  and evicted `pgvector` HNSW / `pg_trgm` GIN shared buffers, while direct connections require
+  reserved concurrency caps so elastic bursts do not exceed Aurora `max_connections`. Lambda
+  Durable Functions add checkpoint operation/storage charges and require deterministic code between
+  `step()` boundaries.
+- **Prerequisite core work before serverless passes.** Slim composition entrypoints (splitting
+  `nora/app/composition.py`), durable Postgres room locks, peer-safe boot recovery, configurable
+  vector widths, and a native Strands `BedrockModel` adapter must land before the AWS lane works.
+- **Regional and language constraints on Bedrock.** Nova Multimodal Embeddings currently pins the
+  embedding Region to `us-east-1` (or GovCloud), and Nova/Ergo quality on Traditional Chinese and
+  Cantonese mixed chats is unverified until replay evals run.
+- **Two adapter and IaC surfaces to keep honest.** Every AWS adapter must pass Nora's shared
+  contract suites alongside its local counterpart.
+- **No cross-lane vector mixing.** Moving an install between local GGUF embeddings and Bedrock
+  Nova Multimodal Embeddings requires a full vector re-index.
+
+## Rejected
+
+- **Double-SQS ingest (Ingest SQS FIFO + separate Ingest Lambda before Engagement SQS FIFO).**
+  Adds an avoidable cold-start hop on the chat hot path when each platform bridge already drains
+  its per-room journal sequentially and can call `POST /v1/intake` directly.
+- **AWS Step Functions (ASL JSON) for pass orchestration.** Leaks Python cognitive loop wiring into
+  external AWS-only JSON and charges per state transition ($25/M on Standard workflows) where
+  Lambda Durable Functions keep orchestration in Python and locally unit-testable.
+- **AWS Lambda Managed Instances (LMI) for reflection.** Requires provisioned EC2 capacity (an
+  always-on compute floor) that Lambda Durable Functions avoid while supporting longer reflection
+  and backfill runs via checkpointed steps and zero-cost waits.
+- **Amazon RDS Proxy.** Disables Aurora Serverless v2 `0 ACU` auto-pause, adds a ~$88/month minimum
+  floor (8 ACU proxy floor), drops unrecognized `default_transaction_read_only` startup parameters,
+  and still pins sessions on Nora's advisory locks and `nextval` usage.
+- **Amazon RDS Data API.** HTTP JSON SQL breaks Nora's `SQLAlchemy`/`asyncpg` layer and
+  transaction-scoped settings, is writer-only, and imposes 1 MiB response and 64 KB row caps.
+- **Amazon Bedrock AgentCore Memory.** Violates Nora's invariant that the Cognitive Graph is her
+  only memory (`docs/design/cognition/storage.md`).
+- **Live mid-flight Lambda-to-MicroVM migration.** Fragile and risks replaying side effects;
+  replaced by `t=0` external MicroVM dispatch for potentially long tools.
+- **API Gateway as a second authorization authority.** Violates
+  [0045](0045-nora-has-one-api-and-every-client-derives-from-it.md).
+- **A separate AWS fork of Nora.** Doubles governance and evaluation cost and risks cognitive drift.
+
+## Open comparisons and verification probes (required before accepting bindings)
+
+Two credible alternatives stay open for measurement rather than premature rejection:
+- **Amazon Bedrock AgentCore Runtime vs. Lambda Durable Functions:** Using a unique session ID per
+  pass makes AgentCore Runtime effectively sessionless, with 8-hour lifespans and zero CPU billing
+  during LLM I/O wait — directly competing with Lambda Durable Function economics on model-bound
+  passes.
+- **Single Fargate core + MicroVM computer** as the low-churn operational baseline against full
+  serverless passes.
+
+Three bounded probes gate moving the AWS bindings from `proposed` to `accepted`:
+1. **Local two-process probe (zero AWS cost):** hold a room slot in process A while running a
+   reflection write, proactive pass, and peer cold boot in process B to verify durable locking and
+   peer-safe recovery.
+2. **Direct Aurora Serverless v2 probe:** run Nora's SQL store suite directly via `asyncpg` (no
+   proxy), verify `default_transaction_read_only` refusal, confirm connection-limit behavior under
+   concurrent Lambda bursts with reserved concurrency, and measure `0 ACU` wake + `pgvector` /
+   `pg_trgm` warm-up latency (with Ory isolated from the cluster) vs. a shared `0.5 ACU` floor.
+3. **Bedrock model and recall replay (eval budget required):** replay recorded Cantonese /
+   Traditional Chinese and multimodal cases on `Nova` + `Ergo` + `Nova Multimodal Embeddings`
+   against Nora's current baseline (with Cohere Embed 4 as fallback if CJK recall lags).

@@ -103,3 +103,8 @@ _KEY_ORDER = [
     "skills",
 ]
 NATIVE_TOOLS = {k: _ALL[k] for k in _KEY_ORDER}
+
+
+def is_own_tool(name: str) -> bool:
+    """Whether Nora's own code chose this name; an outside server chooses its tools' names."""
+    return name in NATIVE_TOOLS or name == "graph_propose"  # a wake's, declared beside its surface

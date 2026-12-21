@@ -57,7 +57,7 @@ of several owners; a collection is never shared by two.
 | `documents` | documents, revisions | publish, revise, restore, archive, delete | documents |
 | | exports, what the computer made | none | computer |
 | | media, what was sent, and what Nora generated | none | media |
-| `management` | identities, accounts, sessions, grants to MCP clients, rooms, statements | register, profile, link, unlink, grant, retract, suspend, end a session | people |
+| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, statements | register, profile, link, unlink, grant, retract, suspend, end a session | people |
 | | admission projections, each read only by the bridge of its account | none | people |
 | `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw | the shared runtime |

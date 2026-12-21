@@ -1,10 +1,11 @@
 """The proactive occasion through the real graph, tool surface and settlement."""
 
+import asyncio
 import contextlib
 import json
 import re
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,6 +30,7 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
+    GRAPH_DEED,
     INTENTION,
     NORA_ACT,
     NORA_ACT_OUTCOME,
@@ -37,7 +39,8 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.item_registration import RegistrationScope
 from nora.infra.sql.schema import FETCHED_PAGES
-from nora.memory import ActAuthority, ActEnvelope, act_pass, wire
+from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_tool, wire
+from nora.memory.adapters.act_store import recover_pass_stimuli
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.tools.intentions import _make_graph_commit
@@ -727,3 +730,48 @@ async def test_a_proactive_timeout_leaves_one_urgent_stimulus(scenario):
     worker, _, _ = setup(scenario, Timeout())
     await worker.poll()
     assert [row.cues for row in await stimuli(scenario)] == [["unresolved"]]
+
+
+@pytest.mark.parametrize("marker_failures", [
+    [], [RuntimeError], [asyncio.CancelledError], [RuntimeError] * 3,
+])
+async def test_a_proactive_pass_that_lost_a_tool_record_never_leaves_a_whole_deed(
+    scenario, monkeypatch, marker_failures,
+):
+    record_tool, record_lost_tool = ActEnvelope.record_tool, ActEnvelope.record_lost_tool
+
+    async def unwritable(self, authority, ordinal, tool_use, *args, **kwargs):
+        if tool_use["toolUseId"] == "lost-1":
+            raise RuntimeError("receipt write failed")
+        return await record_tool(self, authority, ordinal, tool_use, *args, **kwargs)
+
+    failures = iter(marker_failures)
+
+    async def flaky_marker(self, *args, **kwargs):
+        if (failure := next(failures, None)) is not None:
+            raise failure("marker write failed")
+        return await record_lost_tool(self, *args, **kwargs)
+
+    class LostReceipt(ScriptedRunner):
+        async def invoke(self, **call):
+            use = {"name": "web_search", "toolUseId": "lost-1", "input": {}}
+            with contextlib.suppress(RuntimeError):
+                await record_pass_tool(use, "ok", {})
+            await record_pass_tool({**use, "toolUseId": "kept-1"}, "ok", {})
+            return await super().invoke(**call)
+
+    monkeypatch.setattr(ActEnvelope, "record_tool", unwritable)
+    monkeypatch.setattr(ActEnvelope, "record_lost_tool", flaky_marker)
+    await seed_due(scenario)
+    worker, _, _ = setup(scenario, LostReceipt([]))
+    await worker.poll()
+
+    async def deeds():
+        async with scenario.engine.connect() as conn:
+            return (await conn.execute(sa.select(GRAPH_DEED.c.incomplete))).scalars().all()
+
+    assert False not in await deeds()
+    # Every marker write failed: recovery stores the marker before it folds the deed.
+    async with scenario.engine.begin() as conn:
+        await recover_pass_stimuli(conn, datetime.now(UTC) + timedelta(days=3650), None, set())
+    assert await deeds() == [True]

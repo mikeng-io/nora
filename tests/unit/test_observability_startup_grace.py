@@ -112,7 +112,7 @@ async def test_pollers_surface_first_tick_stall_after_startup_grace():
 def test_bounded_unavailable_counters_are_seeded_at_zero_and_match_domain_enums():
     assert set(_PASS_NAMES) == set(get_args(PassName))
     assert set(_ADMISSION_KINDS) == set(_PROPOSAL_KINDS.values())
-    assert len(_SEEDED_UNAVAILABLE_SERIES) == 18
+    assert len(_SEEDED_UNAVAILABLE_SERIES) == 19
 
     metrics = Metrics()
     rendered = metrics.render()
