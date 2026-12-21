@@ -1,0 +1,188 @@
+"""The catch-up settles one generated result with the release's own code, once, and checks it."""
+
+from __future__ import annotations
+
+# ruff: noqa: F811 - pytest resolves the imported scenario fixture.
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+import pytest
+import sqlalchemy as sa
+
+from nora.domain.reminders import PROACTIVE_KIND, Reminder, ReminderState
+from nora.domain.ticks import due_tick_of_at
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    CLAIM_SUPPORT,
+    FORGET_REQUEST,
+    GRAPH_STIMULUS,
+    INTENTION,
+)
+from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
+from nora.infra.sql.reminders import SqlReminderStore
+from nora.infra.sql.schema import MESSAGES, PROFILE_DISPUTE
+from nora.memory.adapters.cutover_check import check_settled
+from nora.memory.adapters.cutover_settle import SettleInputs, plan_settle, settle
+from nora.memory.adapters.graph_clock import SqlDueSchedules
+from nora.memory.adapters.legacy_agenda import insert_agenda_intention
+from nora.memory.domain.cutover_rules import GraphImportError
+from nora.memory.domain.cutover_settle import SettleQuestion, SettleRulings
+from nora.memory.wire import claim_support
+from tests.infra.test_item_registration import _FixedRevisions
+from tests.infra.test_retrieval_scope import (
+    AT,
+    OTHER,
+    PERSON,
+    ROOM,
+    UNIT,
+    scenario,  # noqa: F401
+    write_edge,
+)
+
+pytestmark = pytest.mark.fresh_database
+
+STOP = AT + timedelta(days=2)
+HOUR = timedelta(hours=1)
+LATER, LATE, IDEA = UUID(int=1), UUID(int=2), UUID(int=3)
+FORGET, NOT_THEIRS, DISPUTE = (str(UUID(int=n)) for n in (11, 12, 13))
+RULINGS = SettleRulings(
+    due={str(LATE): "send"},
+    disputes={FORGET: ("mine",), NOT_THEIRS: ("mine",), DISPUTE: ("fact",)},
+)
+
+
+def _inputs(scenario) -> SettleInputs:
+    registration = SqlItemRegistration(
+        RegistrationScope(scenario.policy, scenario.persons), _FixedRevisions(),
+    )
+    return SettleInputs(
+        stop=STOP, snapshot_at=AT - timedelta(days=1), backfill_began={UNIT: AT - HOUR},
+        room_unit=lambda _platform, room: UNIT if room == ROOM else None,
+        person=lambda person: person, registration=registration,
+        self_ids=lambda _platform: frozenset({"generated-nora"}), opted_out=frozenset(),
+    )
+
+
+def _reminder(number: UUID, due, **extra) -> Reminder:
+    return Reminder(
+        id=number, requester_person_id=PERSON, platform="signal", conversation_id=ROOM,
+        conversation_type="group", text="Generated reminder", created_at=AT, due_at=due,
+        state=ReminderState.PENDING, fired_at=None, outcome=None, **extra,
+    )
+
+
+async def _dispute(engine, dispute_id: str, kind: str, by: str) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(PROFILE_DISPUTE).values(
+            id=dispute_id, profile_key=f"profile:{by}", disputed_by=by, kind=kind,
+            claim="Generated words", message_id=1, unit=UNIT,
+            written_at=int((AT + HOUR).timestamp() * 1000),
+        ))
+
+
+@pytest.fixture
+async def result(scenario):
+    """An import's result: a stale tally, open reminders, pre-graph disputes and a timed head."""
+    engine = scenario.engine
+    await scenario.item("said", body="Generated words later hidden")
+    await scenario.item("kept", body="Generated words that stay", at=AT + timedelta(days=1))
+    await scenario.claim("trait", part="trait")
+    for evidence in ("said", "kept"):
+        await write_edge(scenario, "trait", evidence, "cites")
+    assert await claim_support(engine).rebuild(unit=UNIT, claim_id="trait", at=AT) == 2
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id == "said").values(
+            hidden_at=int((AT + HOUR).timestamp() * 1000),
+        ))
+    await scenario.claim("mine", identities=[PERSON])
+    await scenario.claim("fact", identities=[PERSON])
+    store = SqlReminderStore(engine)
+    await store.create(_reminder(LATER, STOP + HOUR))
+    await store.create(_reminder(LATE, STOP - HOUR))
+    await store.create(_reminder(IDEA, STOP + HOUR, kind=PROACTIVE_KIND, payload={}))
+    await _dispute(engine, FORGET, "forget", PERSON)
+    await _dispute(engine, NOT_THEIRS, "forget", OTHER)
+    await _dispute(engine, DISPUTE, "dispute", OTHER)
+    async with engine.begin() as conn:
+        await insert_agenda_intention(conn, "intention:imported", {
+            "unit": UNIT, "origin_room": ROOM, "lineage": {}, "identities": [PERSON],
+            "owner": "nora", "owed_to": PERSON, "asserted_at": AT,
+            "done_when_form": "act_event", "done_when": {"own_delivery": True},
+            "delivery_mode": "choose_moment",
+            "trigger": {"kind": "time", "at": (STOP - 2 * HOUR).isoformat(), "zone": "UTC"},
+        }, text="Generated model words", writer="Admission")
+    await SqlDueSchedules(engine).publish_due(due_tick_of_at(STOP))
+    return scenario
+
+
+async def _rows(engine, table, *columns):
+    async with engine.connect() as conn:
+        return {row[0]: tuple(row[1:]) for row in await conn.execute(sa.select(*columns))}
+
+
+async def test_the_release_settles_what_production_changed_and_the_check_passes(result) -> None:
+    engine, inputs = result.engine, _inputs(result)
+    plan = await plan_settle(engine, inputs)
+    assert plan.questions == tuple(sorted((
+        SettleQuestion("due", str(LATE)), *(SettleQuestion("dispute", d) for d in (
+            FORGET, NOT_THEIRS, DISPUTE,
+        )),
+    )))
+
+    report = await settle(engine, inputs, RULINGS)
+
+    assert (report.support_changed, report.proactive, report.owed) == (1, 1, 2)
+    assert (report.disputes, report.forgets, report.forgets_refused) == (1, 1, 1)
+    assert report.silenced == 1
+    assert report.gap[UNIT]["messages"] == 1, "the hidden message wakes nobody"
+    support = await _rows(engine, CLAIM_SUPPORT, CLAIM_SUPPORT.c.claim_id,
+                          CLAIM_SUPPORT.c.support_count)
+    assert support["trait"] == (1,)
+    claims = await _rows(engine, CLAIM, CLAIM.c.id, CLAIM.c.state)
+    assert (claims["mine"], claims["fact"]) == (("hidden",), ("awaiting_weighing",))
+    forgets = await _rows(engine, FORGET_REQUEST, FORGET_REQUEST.c.author)
+    assert list(forgets.values()) == [()]
+    i = INTENTION.c
+    heads = await _rows(engine, INTENTION, i.id, i.state, i.delivery_mode, i.writer, i.replaces)
+    assert heads["intention:imported"][0] == "superseded"
+    [silent] = [row for row in heads.values() if row[3] == "intention:imported"]
+    assert silent[:2] == ("open", "when_it_comes_up")
+    assert sorted(row[2] for row in heads.values() if row[2] == "cutover_settle") == [
+        "cutover_settle", "cutover_settle", "cutover_settle",
+    ]
+
+    check = await check_settled(engine, inputs, owed=report.owed)
+    assert check.failures == (), check.counts
+
+    with pytest.raises(GraphImportError) as again:
+        await settle(engine, inputs, RULINGS)
+    assert again.value.code == "already_settled"
+
+
+async def test_an_unruled_case_refuses_before_anything_is_written(result) -> None:
+    engine, inputs = result.engine, _inputs(result)
+    with pytest.raises(GraphImportError) as refused:
+        await settle(engine, inputs, SettleRulings(due={str(LATE): "send"}))
+    assert refused.value.code == "unruled"
+    claims = await _rows(result.engine, CLAIM, CLAIM.c.id, CLAIM.c.state)
+    assert claims["mine"] == ("live",)
+    assert (await settle(engine, inputs, RULINGS)).owed == 2
+
+
+async def test_the_check_catches_a_second_speaker_and_an_unmarked_arrival(result) -> None:
+    engine, inputs = result.engine, _inputs(result)
+    report = await settle(engine, inputs, RULINGS)
+    async with engine.begin() as conn:
+        await insert_agenda_intention(conn, f"intention:{uuid4().hex}", {
+            "unit": UNIT, "origin_room": ROOM, "lineage": {}, "identities": [PERSON],
+            "owner": "nora", "owed_to": PERSON, "asserted_at": AT,
+            "done_when_form": "act_event", "done_when": {"own_delivery": True},
+            "delivery_mode": "choose_moment",
+            "trigger": {"kind": "time", "at": (STOP - 3 * HOUR).isoformat(), "zone": "UTC"},
+        }, text="Generated planted words", writer="Admission")
+        await conn.execute(sa.delete(GRAPH_STIMULUS).where(GRAPH_STIMULUS.c.graph_id == "kept"))
+    await SqlDueSchedules(engine).publish_due(due_tick_of_at(STOP))
+    check = await check_settled(engine, inputs, owed=report.owed + 1)
+    assert check.failures == (
+        "claimable_before_stop", "gap_unmarked", "other_speakers", "owed_mismatch",
+    ), check.counts
