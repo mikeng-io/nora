@@ -19,8 +19,6 @@ from nora.testing import (
     CannedPresenceReader,
     CannedRouteSource,
     CannedSearchProvider,
-    CannedTransitSource,
-    CannedWeatherProvider,
     FakeRosterSource,
 )
 
@@ -32,12 +30,6 @@ def _persons():
         path = Path(tmp) / "identity.toml"
         path.write_text(_IDENTITY)
         return load_persons(path)
-
-
-async def test_canned_weather_answers_ok():
-    obs = await CannedWeatherProvider().current(place="Hong Kong")
-    assert obs is not None
-    assert obs.temperatures  # non-empty → the weather tool renders a real answer
 
 
 async def test_canned_search_answers_ok():
@@ -52,11 +44,9 @@ async def test_canned_fetch_answers_ok():
     assert out["text"]
 
 
-async def test_canned_place_and_transit_answer_ok():
+async def test_canned_place_answers_ok():
     place = await CannedRouteSource().place_read("Festival Walk")
     assert place["name"] == "Festival Walk" and place.get("open_now") is True
-    arr = await CannedTransitSource().arrivals("K73")
-    assert arr["status"] == "ok"
 
 
 async def test_presence_subset_gate_discloses_the_saved_place():

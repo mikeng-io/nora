@@ -66,7 +66,7 @@ async def _tool_sees_place(store, people, registration, room_id, tool_name):
     tools = {spec.name: spec for spec in build_tool_specs(
         store=None, conversation_id=room_id, conversation_type="group",
         persons=people, deliverer=None, metrics=Metrics(), room=room,
-        transit_source=None, presence_source=store, presence_circles=(CIRCLE,),
+        presence_source=store, presence_circles=(CIRCLE,),
         route_source=route, unit_for=registration.scope.room_unit,
     )}
     if tool_name == "location_read":
@@ -180,7 +180,7 @@ def _mobility_tools(people, registration, store, room_id):
     tools = {spec.name: spec.call for spec in build_tool_specs(
         store=None, conversation_id=room_id, conversation_type="group",
         persons=people, deliverer=None, metrics=Metrics(), room=room,
-        transit_source=None, presence_circles=(CIRCLE,), mobility=store,
+        presence_circles=(CIRCLE,), mobility=store,
         route_source=route, unit_for=registration.scope.room_unit, clock=lambda: ROUTINE_NOW,
     )}
     return tools, route

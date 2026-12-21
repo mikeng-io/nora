@@ -103,7 +103,6 @@ class ToolDeps:
     deliverer: Any
     metrics: Any
     room: Room
-    transit_source: Any
     route_source: Any = None
     vision_source: Any = None
     blob_store: Any = None
@@ -120,9 +119,6 @@ class ToolDeps:
     fetched_pages: Any = None
     social_source: Any = None
     linkedin_source: Any = None
-    weather_source: Any = None
-    parking_source: Any = None
-    street_parking_source: Any = None
     presence_source: Any = None
     presence_circles: Any = ()
     location_trusted: bool = False

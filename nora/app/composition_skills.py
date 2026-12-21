@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.app.plugins import plugin_skill_dirs
 from nora.domain.learned_skills import LearnedSkillSource, NullLearnedSkills
 from nora.memory import SkillRules
 from nora.skills.catalogue import SkillCatalogueSource
@@ -14,8 +15,17 @@ from nora.skills.loader import SkillStore, skill_variants_for
 
 
 def skill_dirs(cfg: Any) -> list[Path]:
-    """The authored skill directories, core's first. An installed plugin appends its own."""
-    return [cfg.doctrine.dir.parent / "skills"]
+    """The authored skill directories, core's first, then each enabled plugin's."""
+    core = cfg.doctrine.dir.parent / "skills"
+    return [core, *plugin_skill_dirs(cfg, core)]
+
+
+def known_tools(cfg: Any) -> frozenset[str]:
+    """Core's tools and every enabled plugin's, whether or not the registry has joined them to
+    the catalogue yet: a plugin's skill or a learned skill may name a plugin tool."""
+    return frozenset(NATIVE_TOOLS) | {
+        name for active in cfg.active_plugins for name in active.plugin.tools
+    }
 
 
 def skill_catalogue_source(
@@ -27,7 +37,7 @@ def skill_catalogue_source(
         authored=SkillStore(
             skill_dirs(cfg), strict=False,
             variants=skill_variants_for(image_gen_provider=cfg.image_gen.provider),
-            known_tools=frozenset(NATIVE_TOOLS),
+            known_tools=known_tools(cfg),
         ),
         learned=learned if learned is not None else NullLearnedSkills(),
         learned_cap=cfg.skills.learned_per_unit,
@@ -37,7 +47,7 @@ def skill_catalogue_source(
 def learned_skill_rules(cfg: Any, skills: SkillCatalogueSource) -> Callable[[], SkillRules]:
     """What admission holds a learned skill to: registered tools, the authored names it may not
     shadow, and the same per-unit cap the catalogue lists."""
-    tools = frozenset(NATIVE_TOOLS)
+    tools = known_tools(cfg)
 
     def rules() -> SkillRules:
         return SkillRules(

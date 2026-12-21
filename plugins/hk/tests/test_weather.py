@@ -12,8 +12,7 @@ from __future__ import annotations
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-
-from nora.infra.weather.hko import HkoWeatherProvider
+from nora_hk.weather.hko import HkoWeatherProvider
 
 # Real-shaped bodies (trimmed) captured from the live endpoint.
 _RHRREAD = {
@@ -142,8 +141,8 @@ def test_render_always_carries_warnings_and_omits_empty_fields():
     """`_weather_result` keeps the input lean (the fetch-token lesson): warnings
     ride EVERY result (may be []), but an empty outlook / absent typhoon / absent
     forecast are dropped rather than sent as blanks re-billed each turn."""
-    from nora.domain.models import WeatherObservation
-    from nora.location.adapters.tools.shared import _weather_result
+    from nora_hk.tools.weather import _weather_result
+    from nora_hk.weather.records import WeatherObservation
 
     obs = WeatherObservation(
         as_of="2026-08-08T18:00:00+08:00",
@@ -167,8 +166,8 @@ def test_render_always_carries_warnings_and_omits_empty_fields():
 
 
 def test_render_no_warnings_still_carries_an_empty_list():
-    from nora.domain.models import WeatherObservation
-    from nora.location.adapters.tools.shared import _weather_result
+    from nora_hk.tools.weather import _weather_result
+    from nora_hk.weather.records import WeatherObservation
 
     obs = WeatherObservation(
         as_of="t", temperatures=(("HKO", 30.0),), humidity_pct=None,
@@ -186,8 +185,8 @@ def test_render_no_warnings_still_carries_an_empty_list():
 def test_an_ok_note_leads_with_a_warning_only_when_there_is_one():
     """«Lead with the warning» and «use the nearest station» left the
     description; each arrives only with the field it is about."""
-    from nora.domain.models import WeatherObservation
-    from nora.location.adapters.tools.shared import _weather_result
+    from nora_hk.tools.weather import _weather_result
+    from nora_hk.weather.records import WeatherObservation
 
     def obs(warnings, temperatures):
         return WeatherObservation(
@@ -214,20 +213,32 @@ async def test_every_non_ok_weather_read_carries_a_dash_free_note():
     """Both `unavailable` paths (unwired, provider down) carry a note. The
     provider is a fault-only double: the tool folds a raise and a `None` into
     the same `_WEATHER_OFF`."""
-    from nora.agent.tools import build_tool_specs
-    from nora.obs.metrics import Metrics
+    from hk_tools import hk_specs
+    from nora_hk.sources import HkSources
 
     class _Down:
         async def current(self, *, place=None, forecast=False):
             raise RuntimeError("HKO is down")
 
     for source in (None, _Down()):
-        specs = build_tool_specs(
-            store=None, conversation_id="c", conversation_type="group",
-            persons=None, deliverer=None, room=None,
-            transit_source=None, weather_source=source, metrics=Metrics(),
-        )
-        out = await next(s for s in specs if s.name == "weather_read").call()
+        out = await hk_specs(HkSources(weather=source))["weather_read"].call()
         assert out["status"] == "unavailable"
         assert out["note"].strip()
         assert "—" not in out["note"] and "–" not in out["note"]
+
+
+async def test_canned_weather_answers_ok():
+    from nora_hk.testing import CannedWeatherProvider
+
+    obs = await CannedWeatherProvider().current(place="Hong Kong")
+    assert obs is not None
+    assert obs.temperatures  # non-empty → the weather tool renders a real answer
+
+
+def test_hko_provider_satisfies_the_weather_provider_port():
+    """`HkoWeatherProvider` is `WeatherProvider`'s only implementation. `isinstance` on the
+    Protocol checks only the `current` name."""
+    from nora_hk.weather import HkoWeatherProvider
+    from nora_hk.weather.records import WeatherProvider
+
+    assert isinstance(HkoWeatherProvider(), WeatherProvider)

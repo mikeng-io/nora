@@ -89,8 +89,8 @@ class PlaceResolver:
         api_key: str,
         search_url: str = PLACES_SEARCH_URL,
         timeout_seconds: float,
-        region_code: str = "HK",
-        language_code: str = "zh-HK",
+        region_code: str = "",
+        language_code: str = "",
     ) -> None:
         self._api_key = api_key
         self._search_url = search_url
@@ -109,8 +109,7 @@ class PlaceResolver:
             field_mask=PLACES_FIELD_MASK,
             body={
                 "textQuery": text,
-                "regionCode": self._region_code,
-                "languageCode": self._language_code,
+                **bias(self._region_code, self._language_code),
                 "maxResultCount": MAX_RESULTS,
             },
             timeout_seconds=self._timeout_seconds,
@@ -123,6 +122,12 @@ class PlaceResolver:
             # nothing. Distinct from `unavailable`: the query was answered.
             return PlaceResolution(status="not_found", asked=text)
         return _resolve_from(text, places)
+
+
+def bias(region_code: str, language_code: str) -> dict[str, str]:
+    """Google's `regionCode`/`languageCode` request fields, each sent only when configured."""
+    return {key: value for key, value in (("regionCode", region_code),
+                                          ("languageCode", language_code)) if value}
 
 
 def parse_places(payload: Any) -> tuple[Place, ...]:

@@ -15,6 +15,7 @@ from evals.backbone import SNAPSHOT_KEYS, MeetsGrader, Spec, nora_task
 from evals.grading_contract import GradingContract
 from evals.recall import evidence_problems
 from evals.route_grader import ToolRouteGrader
+from nora.app.plugins import installed_eval_dirs
 from nora.subject.transport import TRANSPORT_STATES
 
 _CORPORA = Path(__file__).parent / "corpora"
@@ -51,7 +52,20 @@ class Census:
 
 
 def _rows(name: str) -> list[dict[str, Any]]:
-    doc = yaml.safe_load((_CORPORA / f"{name}.yaml").read_text(encoding="utf-8")) or []
+    """The corpus's cases, then those of each installed plugin's corpus of the same name."""
+    rows = _file_rows(name, _CORPORA / f"{name}.yaml")
+    for directory in installed_eval_dirs():
+        if (directory / f"{name}.yaml").is_file():
+            rows += _file_rows(name, directory / f"{name}.yaml")
+    names = [row.get("name") for row in rows if isinstance(row, dict)]
+    duplicated = sorted({n for n in names if names.count(n) > 1})
+    if duplicated:
+        raise ValueError(f"{name}: a case name is stated twice: {duplicated}")
+    return rows
+
+
+def _file_rows(name: str, path: Path) -> list[dict[str, Any]]:
+    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or []
     if isinstance(doc, dict):
         stale = sorted(set(doc) - {"cases"})
         if stale:

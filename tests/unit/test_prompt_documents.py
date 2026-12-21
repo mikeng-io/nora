@@ -26,7 +26,6 @@ from nora.domain.models import (
 from nora.domain.prompt import one_line
 from nora.domain.standing import Standing
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
-from nora.infra.transit.arrivals import Answer, Departure, Direction, describe
 from nora.skills.catalogue import SkillCatalogue
 from nora.skills.loader import SkillStore
 
@@ -178,24 +177,6 @@ def skills(body: str = "when someone asks the way", *, name: str = "navigation")
         ).render()
 
 
-def arrivals(body: str = "Diverted via Castle Peak Road", *, name: str = "KMB") -> str:
-    """`describe`'s one free-text field, which is its only model-facing block.
-
-    The rest of that answer is a typed envelope — numbers, instants and
-    destinations off a published route table — so `operator_note` is the whole
-    of what this builder contributes to a prompt.
-    """
-    answer = Answer(
-        operator=name, reachable=True, as_of="2026-09-08T23:00:00+08:00",
-        directions=(Direction(towards="Tin Shui Chi", departures=(
-            Departure(at="2026-09-08T23:05:00+08:00", in_minutes=5,
-                      scheduled=False),
-        )),),
-        remark=body,
-    )
-    return describe("969P", True, [name], [answer]).get("operator_note", "")
-
-
 def prefill_header(body: str = "去邊食", *, name: str = "Grant") -> str:
     return engagement_prefill(TAG_HEADER)[0]["content"][0]["text"]
 
@@ -236,7 +217,6 @@ BUILDERS = {
     "prefill.volatile": prefill_volatile,
     "prefill.message_to_consider": message_to_consider,
     "skills": skills,
-    "arrivals": arrivals,
 }
 
 
@@ -254,8 +234,6 @@ async def render(name: str, body: str = "去邊食", *, who: str = "Grant") -> s
 #: attribute value, so eval-graded wording can change without touching this dict. They pin the
 #: structure: which elements exist, what contains what, where the marker is, the framing clause.
 SHAPES = {
-    "arrivals": """
-<transit_remark description fields source>""",
     "prefill.header": """
 <why_you_are_here description>""",
     "prefill.message_to_consider": """

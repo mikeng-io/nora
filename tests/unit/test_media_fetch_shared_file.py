@@ -156,7 +156,7 @@ class _World:
             metrics=Metrics(),
             room=Room(platform="signal", conversation_id=GROUP, roster_source=None,
                       persons=_NoPersons()),
-            transit_source=None, vision_source=self.vision, blob_store=self.blobs,
+            vision_source=self.vision, blob_store=self.blobs,
             vision_cache=self.cache, video_readings=self.readings,
             describe_models=models, media_store=self.index, external_files=source,
             google_account="nora@example.org",

@@ -484,7 +484,7 @@ def _whereis_tool(persons, *, room, presence_source=None, presence_circles=(),
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
-        room=room, transit_source=None,
+        room=room,
         presence_source=presence_source, presence_circles=presence_circles,
         location_trusted=location_trusted, supplied_unit=PLACE_UNIT, **extra,
     )
@@ -985,7 +985,7 @@ def _route_search_tool(persons, store, *, members):
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=members),
-        transit_source=None, route_source=rec,
+        route_source=rec,
         presence_source=store, presence_circles=(CIRCLE,), supplied_unit=PLACE_UNIT,
         question="點去", context_window=40,
     )
@@ -1024,7 +1024,6 @@ def _place_list_tool(persons, store, *, members, location_trusted=False,
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
         room=_room(persons, members=members),
-        transit_source=None,
         presence_source=store, presence_circles=(CIRCLE,), supplied_unit=PLACE_UNIT,
         location_trusted=location_trusted,
         question="", context_window=40,
@@ -1088,7 +1087,7 @@ async def test_place_list_unavailable_when_presence_not_wired(persons):
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=(MILES, NORA)),
-        transit_source=None, question="", context_window=40,
+        question="", context_window=40,
     )
     tool = {t.tool_name: t for t in tools}["place_list"]
     out = await tool._tool_func()
@@ -1102,7 +1101,7 @@ async def test_every_non_ok_place_list_carries_a_dash_free_note(persons):
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=(MILES, NORA)),
-        transit_source=None, question="", context_window=40,
+        question="", context_window=40,
     )}["place_list"]
     failed = _place_list_tool(persons, _ThrowingPresence(), members=(MILES, GRANT, NORA))
     for case, tool in (("unwired", unwired), ("failed", failed)):

@@ -6,6 +6,8 @@ TOOLS = {
     "clock_read": NativeTool(
         8,
         tool_class="look",
+        room_disclosed=True,
+        same_from_any_room=True,
         as_of=True,
         time_shiftable=False,
         source_tier="confirmed",
@@ -18,6 +20,8 @@ TOOLS = {
     "math_run": NativeTool(
         16,
         tool_class="look",
+        room_disclosed=True,
+        same_from_any_room=True,
         as_of=True,
         read_only=True,
         side_effect_state="none",
