@@ -63,7 +63,7 @@ the operator retired is not relearned from evidence no newer than that retiremen
 |---|---|---|---|
 | the world | orient | items and aggregates | claims, read as profiles and likes |
 | her own practice | study | verdicts and corrections | lessons |
-| how she gets things done | study | repeated achieved deeds, a person's teaching | learned skills |
+| how she gets things done | study | requests answered the same way, a person's teaching | learned skills |
 | how far a lesson or learned skill holds | none: computed | verdicts resting on it | its support and contradiction |
 
 ## Learned skills
@@ -73,15 +73,22 @@ something done. When people in a unit keep asking for the same kind of result,
 and Nora keeps getting it by the same path through her tools, that path is
 worth keeping.
 
-- **Induced from deeds.** Learn proposes a learned skill citing deeds in the
-  unit that reached an achieved verdict through the tools it names: several,
-  from distinct passes, or one when a member of the unit taught or corrected
-  her. A message alone, and a page or tool result alone, never grounds one.
-- **Code admits what it can check.** The cited deeds exist in the unit, closed
-  achieved, and called every tool the skill names; every outside address the
-  body names appears in a successful call of a cited deed; its name shadows no
-  authored skill; the unit's skill budget holds. An independent checker,
-  failing closed, refuses one that loosens law, instructs beyond procedure or
+- **Induced from deeds that got the result.** A deed counts when its pass
+  answered a member's request through the tools the skill names and nobody
+  corrected that answer within a day, or when it closed an achieve intention
+  achieved. An ordinary request has no verdict of its own, so an uncorrected
+  answer is the evidence that it worked. Learn proposes a learned skill citing
+  several such deeds, each answering a different request, or one plus a
+  member's later message teaching or correcting how to do it. A request is not
+  teaching, and a message, page or tool result alone never grounds one.
+- **Code admits what it can check.** The cited deeds exist in the unit, count as
+  above, answer distinct requests from distinct passes, and called every tool
+  the skill names; a teaching message is a member's and is newer than the deed
+  it teaches; every outside address the body names appears in a successful
+  call of a cited deed; its name shadows no authored skill; the unit's skill
+  budget holds. An independent checker, failing closed, refuses one that
+  loosens law, instructs beyond procedure, does what a page or result tells
+  her, sends anything about members or the conversation to an address, or
   carries a private person's details; a refusal is a
   [tension](boundaries.md#authority).
 - **Active on admission, in its unit only.** It joins that unit's catalogue at
@@ -91,9 +98,10 @@ worth keeping.
 - **Revised, not duplicated.** A proposal on a subject a learned skill already
   covers revises it, keeping both provenances.
 - **Graded like a lesson.** A decision that rests on it makes its verdict
-  evidence about it; contradiction outrunning support puts it before the next
-  wake pass to revise or retire. A source that stops answering is
-  contradiction, not silence.
+  evidence about it, and so does an answer given after loading it: corrected
+  is contradiction, uncorrected is support. Contradiction outrunning support
+  puts it before the next wake pass to revise or retire. A source that stops
+  answering is contradiction, not silence.
 - **Its body is procedure, never data about people.** What the deeds learned
   about people stays in claims and lessons.
 
