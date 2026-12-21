@@ -327,7 +327,7 @@ class PublishDocumentOperation(BaseModel):
     id: UUID
     kind: Literal["publish"]
     subject: UUID
-    observed_revision: Annotated[int, Field(ge=1, le=_MAX_REVISION)] | None = None
+    observed_revision: Annotated[int, Field(ge=1, le=_MAX_REVISION)]
 
 
 class ReviseDocumentOperation(BaseModel):
@@ -404,14 +404,13 @@ def documents_operations_route(
             ),
         ):
             raise TypeError("unexpected documents operation payload")
-        obs_rev = body.observed_revision if body.observed_revision is not None else 1
         target_rev = body.revision if isinstance(body, RestoreDocumentOperation) else None
         result = await ops.apply(
             actor=_actor_id(request),
             operation_id=body.id,
             kind=body.kind,
             subject=body.subject,
-            observed_revision=obs_rev,
+            observed_revision=body.observed_revision,
             revision=target_rev,
         )
         return _map_operation_answer(result)

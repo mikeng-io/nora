@@ -27,10 +27,6 @@ PORTAL_WRITER = "portal:"
 Checker = Callable[[dict[str, Any]], Checked]
 
 
-class CommitUncertainError(Exception):
-    """The mutating store call raised after pre-checks; whether it committed is unknown."""
-
-
 @dataclass(frozen=True)
 class StateChangeResult:
     """Result of changing a document's lifecycle state under the change gate."""
@@ -120,20 +116,15 @@ async def change_document_state(
         return StateChangeResult("stale_revision", current_revision=stored.summary.revision)
     if operation is None and stored.summary.state == wanted:
         return StateChangeResult("ok", document=stored, rooms=rooms_after)
-    try:
-        outcome = await store.change_state(
-            document_id=document_id,
-            state=wanted,
-            set_by=person_id,
-            observed_revision=observed_revision,
-            allow_from_deleted=False,
-            skip_if_unchanged=True,
-            operation=operation,
-        )
-    except Exception as exc:
-        if operation is not None:
-            raise CommitUncertainError("state change commit outcome unknown") from exc
-        raise
+    outcome = await store.change_state(
+        document_id=document_id,
+        state=wanted,
+        set_by=person_id,
+        observed_revision=observed_revision,
+        allow_from_deleted=False,
+        skip_if_unchanged=True,
+        operation=operation,
+    )
     if outcome.status == "ok" and outcome.document is not None:
         return StateChangeResult(
             "ok", document=outcome.document, rooms=rooms_after, operation=outcome.operation,
@@ -175,11 +166,6 @@ async def restore_revision(
     if current.summary.state != "active":
         verdict, _ = await _recheck_access(named_rooms, person_id, current)
         return RestoreResult("not_active") if verdict == "ok" else RestoreResult(verdict)
-    if base_revision != current.summary.revision:
-        verdict, _ = await _recheck_access(named_rooms, person_id, current)
-        if verdict != "ok":
-            return RestoreResult(verdict)
-        return RestoreResult("conflict", current_revision=current.summary.revision)
     if revision == current.summary.revision:
         verdict, _ = await _recheck_access(named_rooms, person_id, current)
         return RestoreResult("current") if verdict == "ok" else RestoreResult(verdict)
@@ -191,24 +177,19 @@ async def restore_revision(
         return RestoreResult(verdict)
     if not checked.ok or checked.document is None:
         return RestoreResult("invalid")
-    try:
-        outcome = await store.add_revision(
-            document_id=document_id,
-            base_revision=base_revision,
-            revision=RevisionIn(
-                title=checked.title,
-                spec=checked.document,
-                text=checked.text,
-                sha256=checked.sha256,
-                media=old.media,
-                written_by=f"{PORTAL_WRITER}{person_id}",
-            ),
-            operation=operation,
-        )
-    except Exception as exc:
-        if operation is not None:
-            raise CommitUncertainError("revision restore commit outcome unknown") from exc
-        raise
+    outcome = await store.add_revision(
+        document_id=document_id,
+        base_revision=base_revision,
+        revision=RevisionIn(
+            title=checked.title,
+            spec=checked.document,
+            text=checked.text,
+            sha256=checked.sha256,
+            media=old.media,
+            written_by=f"{PORTAL_WRITER}{person_id}",
+        ),
+        operation=operation,
+    )
     if outcome.status == "ok" and outcome.document is not None:
         return RestoreResult(
             "ok", revision=outcome.document.summary.revision, operation=outcome.operation,

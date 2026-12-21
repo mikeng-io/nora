@@ -33,14 +33,13 @@ from .envelope import (
     serialize_item_read,
     unavailable_envelope,
 )
-from .routes import ItemHandler
+from .routes import STABLE_NAME_RE, ItemHandler
 
 log = logging.getLogger("nora.web.v1.operations")
 
 PayloadT = TypeVar("PayloadT")
 
 _KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
-_STABLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_.-]*$")
 _REF_TEMPLATE = "#/components/schemas/{model}"
 _UNIDENTIFIED: dict[str, Any] = {
     "type": "object",
@@ -100,7 +99,7 @@ class OperationRoute:
     def __post_init__(self) -> None:
         if not isinstance(self.contract, ContractName):
             raise ValueError(f"unknown contract: {self.contract!r}")
-        if not _STABLE_NAME_RE.fullmatch(self.stable_name):
+        if not STABLE_NAME_RE.fullmatch(self.stable_name):
             raise ValueError(f"invalid stable name: {self.stable_name!r}")
         if not isinstance(self.callers, frozenset) or any(
             not isinstance(c, CallerKind) for c in self.callers

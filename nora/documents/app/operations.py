@@ -7,11 +7,10 @@ import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from nora.documents.app.changes import (
-    CommitUncertainError,
     RestoreResult,
     StateChangeResult,
     change_document_state,
@@ -27,6 +26,7 @@ from nora.domain.api import (
     ScopeKind,
 )
 from nora.domain.documents import (
+    DocumentCommitUncertainError,
     DocumentOperationIn,
     DocumentOperationKind,
     DocumentOperationRecord,
@@ -132,20 +132,13 @@ class DocumentOperations:
         self._named_rooms = named_rooms
         self._clock = clock
 
-    def _unavailable(self, observed_at: datetime) -> OperationAnswer[DocumentOperationRecord]:
+    def _failed(
+        self,
+        outcome: Literal[OperationOutcome.UNAVAILABLE, OperationOutcome.UNCERTAIN],
+        observed_at: datetime,
+    ) -> OperationAnswer[DocumentOperationRecord]:
         return OperationAnswer(
-            outcome=OperationOutcome.UNAVAILABLE,
-            payload=None,
-            observed_at=observed_at,
-            source=_OPS_SOURCE,
-            scope=_SELF_SCOPE,
-            failed_sources=(_OPS_SOURCE,),
-            complete=False,
-        )
-
-    def _uncertain(self, observed_at: datetime) -> OperationAnswer[DocumentOperationRecord]:
-        return OperationAnswer(
-            outcome=OperationOutcome.UNCERTAIN,
+            outcome=outcome,
             payload=None,
             observed_at=observed_at,
             source=_OPS_SOURCE,
@@ -191,22 +184,16 @@ class DocumentOperations:
             )
         )
         if written.status == "conflict":
-            return OperationAnswer(
-                outcome=OperationOutcome.REJECTED,
-                payload=_conflict_record(
-                    actor=actor,
-                    operation_id=operation_id,
-                    kind=kind,
-                    subject=subject,
-                    digest=digest,
-                    recorded_at=observed_at,
-                ),
+            return self._conflict(
+                actor=actor,
+                operation_id=operation_id,
+                kind=kind,
+                subject=subject,
+                digest=digest,
                 observed_at=observed_at,
-                source=_OPS_SOURCE,
-                scope=_SELF_SCOPE,
             )
         if written.record is None:
-            return self._unavailable(observed_at)
+            return self._failed(OperationOutcome.UNAVAILABLE, observed_at)
         return self._from_record(written.record, observed_at)
 
     def _conflict(
@@ -279,14 +266,6 @@ class DocumentOperations:
     ) -> OperationAnswer[DocumentOperationRecord]:
         """Apply one document operation with per-actor idempotency and transactional recording."""
         observed_at = self._clock()
-        if kind in _UNSUPPORTED_KINDS:
-            return OperationAnswer(
-                outcome=OperationOutcome.UNSUPPORTED,
-                payload=None,
-                observed_at=observed_at,
-                source=_OPS_SOURCE,
-                scope=_SELF_SCOPE,
-            )
         digest = operation_digest(
             kind=kind,
             subject=subject,
@@ -302,6 +281,14 @@ class DocumentOperations:
                     actor=actor, operation_id=operation_id, kind=kind,
                     subject=subject, digest=digest, observed_at=observed_at,
                 )
+            if kind in _UNSUPPORTED_KINDS:
+                return OperationAnswer(
+                    outcome=OperationOutcome.UNSUPPORTED,
+                    payload=None,
+                    observed_at=observed_at,
+                    source=_OPS_SOURCE,
+                    scope=_SELF_SCOPE,
+                )
             op_in = DocumentOperationIn(
                 actor=actor, id=operation_id, kind=kind,
                 subject=subject, digest=digest, outcome="complete",
@@ -311,7 +298,7 @@ class DocumentOperations:
                 observed_revision=observed_revision, revision=revision, op_in=op_in,
             )
             if res.status == "unavailable":
-                return self._unavailable(observed_at)
+                return self._failed(OperationOutcome.UNAVAILABLE, observed_at)
             if res.status in ("ok", "duplicate") and res.operation is not None:
                 return self._from_record(res.operation, observed_at)
             if res.status == "operation_conflict":
@@ -328,16 +315,16 @@ class DocumentOperations:
                 actor=actor, operation_id=operation_id, kind=kind, subject=subject,
                 digest=digest, reason=reason, revision=current_rev, observed_at=observed_at,
             )
-        except CommitUncertainError as exc:
+        except DocumentCommitUncertainError as exc:
             log.error(
                 "document operation commit uncertain: kind=%s error=%s",
                 kind,
                 type(exc.__cause__ or exc).__name__,
             )
-            return self._uncertain(observed_at)
+            return self._failed(OperationOutcome.UNCERTAIN, observed_at)
         except Exception as exc:  # noqa: BLE001 — fail closed without logging inputs
             log.error("document operation failed: kind=%s error=%s", kind, type(exc).__name__)
-            return self._unavailable(observed_at)
+            return self._failed(OperationOutcome.UNAVAILABLE, observed_at)
 
     async def get_operation(
         self, actor: str, *, operation_id: str,

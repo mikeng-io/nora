@@ -110,6 +110,10 @@ class DocumentExistsError(Exception):
     """`create` was given an id that is already a document."""
 
 
+class DocumentCommitUncertainError(Exception):
+    """A document write's commit answer was lost; whether it committed is unknown."""
+
+
 def ensure_utc_document(value: datetime, *, field: str) -> datetime:
     if value.tzinfo is None or value.utcoffset() is None:
         raise NaiveDocumentDatetimeError(f"{field} must be timezone-aware; got naive {value!r}.")

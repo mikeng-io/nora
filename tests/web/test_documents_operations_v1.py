@@ -21,7 +21,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.api import OPERATION_OUTCOMES, SESSION_COOKIE_NAME
 from nora.domain.authentication import PersonSession
-from nora.domain.documents import RevisionIn
+from nora.domain.documents import DocumentCommitUncertainError, RevisionIn
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -446,6 +446,18 @@ async def test_stale_revision_rejections_and_not_yours_equals_unknown(aiohttp_cl
                                     headers=HEADERS_A)).json()
     assert saved["outcome"] == "ok" and saved["payload"] == b_stale["payload"]
 
+    # Stale observed_revision on revision restore still reports stale_revision with head.
+    r_stale_rev = await client.post(
+        "/v1/documents/operations",
+        json={"id": str(uuid4()), "kind": "restore", "subject": str(doc_a),
+              "observed_revision": 1, "revision": 1},
+        headers=HEADERS_A,
+    )
+    b_stale_rev = await r_stale_rev.json()
+    assert r_stale_rev.status == 200 and b_stale_rev["outcome"] == "rejected"
+    assert b_stale_rev["payload"]["reason"] == "stale_revision"
+    assert b_stale_rev["payload"]["revision"] == 2
+
     # Already-current and missing-revision rejections on restore.
     r_cur = await client.post(
         "/v1/documents/operations",
@@ -595,7 +607,9 @@ async def test_losing_access_between_first_check_and_write_blocks_change(
     assert read_back.status == 200 and (await read_back.json())["outcome"] == "ok"
 
 
-async def test_commit_failure_answers_uncertain_503(aiohttp_client: Any) -> None:
+async def test_pre_transaction_failure_is_unavailable_and_lost_commit_is_uncertain(
+    aiohttp_client: Any,
+) -> None:
     app, store, *_ = await _setup_world()
     client = await aiohttp_client(app)
     doc_id = uuid4()
@@ -604,18 +618,33 @@ async def test_commit_failure_answers_uncertain_503(aiohttp_client: Any) -> None
         created_by="alice", revision=_rev("Doc"),
     )
 
-    async def boom(**_kwargs: Any) -> Any:
-        raise RuntimeError("connection dropped mid-commit")
+    async def refused(**_kwargs: Any) -> Any:
+        raise ConnectionRefusedError("refused before begin")
 
-    store.change_state = boom  # type: ignore[method-assign]
-    resp = await client.post(
+    store.change_state = refused  # type: ignore[method-assign]
+    pre_id = str(uuid4())
+    r_pre = await client.post(
+        "/v1/documents/operations",
+        json={"id": pre_id, "kind": "archive", "subject": str(doc_id), "observed_revision": 1},
+        headers=HEADERS_A,
+    )
+    b_pre = await r_pre.json()
+    assert r_pre.status == 503 and b_pre["outcome"] == "unavailable" and b_pre["payload"] is None
+    assert (await store.get(document_id=doc_id)).summary.state == "active"
+    assert await store.operation(actor="alice", operation_id=UUID(pre_id)) is None
+
+    async def lost_commit(**_kwargs: Any) -> Any:
+        raise DocumentCommitUncertainError("commit answer lost")
+
+    store.change_state = lost_commit  # type: ignore[method-assign]
+    r_unc = await client.post(
         "/v1/documents/operations",
         json={"id": str(uuid4()), "kind": "archive", "subject": str(doc_id),
               "observed_revision": 1},
         headers=HEADERS_A,
     )
-    body = await resp.json()
-    assert resp.status == 503 and body["outcome"] == "uncertain" and body["payload"] is None
+    b_unc = await r_unc.json()
+    assert r_unc.status == 503 and b_unc["outcome"] == "uncertain" and b_unc["payload"] is None
 
 
 async def test_cookie_requires_matching_origin_while_bearer_and_read_need_none(
@@ -696,3 +725,38 @@ async def test_publish_and_revise_answer_unsupported_and_store_nothing(
         )
         assert (await read_back.json())["outcome"] == "nothing_found"
     assert store._operations == {}
+
+    # publish without observed_revision is malformed (400).
+    missing_rev = await client.post(
+        "/v1/documents/operations",
+        json={"id": str(uuid4()), "kind": "publish", "subject": str(uuid4())},
+        headers=HEADERS_A,
+    )
+    assert missing_rev.status == 400
+
+    # Reusing an already-recorded operation id for publish or revise is operation_conflict.
+    doc_id = uuid4()
+    await store.create(
+        document_id=doc_id, platform=ROOM_A[0], conversation_id=ROOM_A[1],
+        created_by="alice", revision=_rev("Doc"),
+    )
+    recorded_id = str(uuid4())
+    archived = await client.post(
+        "/v1/documents/operations",
+        json={"id": recorded_id, "kind": "archive", "subject": str(doc_id), "observed_revision": 1},
+        headers=HEADERS_A,
+    )
+    assert archived.status == 200 and (await archived.json())["outcome"] == "complete"
+    for kind in ("publish", "revise"):
+        reuse = await client.post(
+            "/v1/documents/operations",
+            json={"id": recorded_id, "kind": kind, "subject": str(doc_id), "observed_revision": 1},
+            headers=HEADERS_A,
+        )
+        body = await reuse.json()
+        assert reuse.status == 200 and body["outcome"] == "rejected"
+        assert body["payload"]["reason"] == "operation_conflict"
+    kept = await (await client.get(
+        f"/v1/documents/operations/{recorded_id}", headers=HEADERS_A,
+    )).json()
+    assert kept["outcome"] == "ok" and kept["payload"]["kind"] == "archive"

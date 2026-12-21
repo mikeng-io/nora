@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -13,6 +14,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
 from nora.domain.documents import (
+    DocumentCommitUncertainError,
     DocumentOperationIn,
     RevisionIn,
 )
@@ -316,5 +318,93 @@ async def test_sql_document_operation_checks_enforce_vocabularies(
             with pytest.raises(IntegrityError, match=constraint):
                 async with engine.begin() as conn:
                     await conn.execute(sa.insert(DOCUMENT_OPERATION).values(**values))
+    finally:
+        await engine.dispose()
+
+
+class _FaultEngine:
+    """Thin proxy around a real `AsyncEngine` to inject a pre-connect refusal or a commit drop."""
+
+    def __init__(self, inner: Any, *, mode: str) -> None:
+        self._inner = inner
+        self._mode = mode
+
+    @asynccontextmanager
+    async def connect(self) -> Any:
+        if self._mode == "refuse_connect":
+            raise ConnectionRefusedError("postgres unreachable")
+        async with self._inner.connect() as conn:
+            yield _CommitDropConn(conn) if self._mode == "drop_commit" else conn
+
+    async def dispose(self) -> None:
+        await self._inner.dispose()
+
+
+class _CommitDropConn:
+    """Proxy around a real `AsyncConnection` whose transaction commit drops after rollback."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    async def execute(self, *args: Any, **kwargs: Any) -> Any:
+        return await self._inner.execute(*args, **kwargs)
+
+    async def begin(self) -> Any:
+        return _CommitDropTrans(await self._inner.begin())
+
+
+class _CommitDropTrans:
+    """Proxy around a real `AsyncTransaction` that raises on `commit()`."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    @property
+    def is_active(self) -> bool:
+        return bool(self._inner.is_active)
+
+    async def commit(self) -> None:
+        await self._inner.rollback()
+        raise ConnectionResetError("lost commit reply")
+
+    async def rollback(self) -> None:
+        await self._inner.rollback()
+
+
+async def test_sql_pre_transaction_failure_is_not_uncertain_and_commit_failure_is_uncertain(
+    _pg_engine_scope: Any, request: pytest.FixtureRequest,
+) -> None:
+    """SQL only: failing to enter a transaction propagates as a plain error (unavailable),
+    leaving no record; an error leaving `commit()` raises `DocumentCommitUncertainError`."""
+    clean_pg_url = request.getfixturevalue("clean_pg_url")
+    run_migrations(clean_pg_url)
+    engine = create_sql_engine(clean_pg_url)
+    s = SqlDocumentStore(engine)
+    try:
+        doc = await _make(s)
+        refused_store = SqlDocumentStore(_FaultEngine(engine, mode="refuse_connect"))  # type: ignore[arg-type]
+        pre_op = DocumentOperationIn(
+            actor="alice", id=uuid4(), kind="archive", subject=doc, digest=DIGEST_1,
+            outcome="complete",
+        )
+        with pytest.raises(ConnectionRefusedError):
+            await refused_store.change_state(
+                document_id=doc, state="archived", set_by="alice",
+                observed_revision=1, allow_from_deleted=False, operation=pre_op,
+            )
+
+        assert (await s.get(document_id=doc)).summary.state == "active"
+        assert await s.operation(actor="alice", operation_id=pre_op.id) is None
+
+        drop_store = SqlDocumentStore(_FaultEngine(engine, mode="drop_commit"))  # type: ignore[arg-type]
+        lost_op = DocumentOperationIn(
+            actor="alice", id=uuid4(), kind="archive", subject=doc, digest=DIGEST_2,
+            outcome="complete",
+        )
+        with pytest.raises(DocumentCommitUncertainError):
+            await drop_store.change_state(
+                document_id=doc, state="archived", set_by="alice",
+                observed_revision=1, allow_from_deleted=False, operation=lost_op,
+            )
     finally:
         await engine.dispose()
