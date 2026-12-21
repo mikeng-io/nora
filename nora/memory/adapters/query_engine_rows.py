@@ -375,7 +375,7 @@ def _social_content(c: Any, at: datetime | None) -> sa.ColumnElement[Any]:
         "location", current_place(c, at=at), "media", media, "media_outcome", outcome, type_=JSONB,
     )
     return sa.case(
-        (social_item_hidden(c["network"], c["item_id"], at=at),
+        (social_item_hidden(c["network"], c["item_id"]),
          sa.cast({"media_withheld": True, "location": None}, JSONB)),
         else_=details,
     )
