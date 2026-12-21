@@ -171,7 +171,7 @@ class WakeToolSurface:
             Content says what you intend and why. A revise restates every field
             with base and takes no rooms.
             The condition says when it ends. An untyped achieve needs a deadline;
-            an untyped maintain needs a drop_when of form deadline.
+            a maintain needs a drop_when of form deadline.
             Condition, awaiting a person's answer (achieve, with a deadline):
             {form: identity_event, value: {identity_id, platform, room}}. Their
             answer is the closing_evidence.
@@ -185,7 +185,7 @@ class WakeToolSurface:
             For when_it_comes_up, omit trigger and rooms. To look again yourself,
             set review_time.
             Use about to link an inferred subject, or a sibling entity by its ref.
-            Cite evidence when you move a trigger. Close and drop name the base.
+            Cite evidence when you move a trigger or deadline. Close and drop name the base.
             Put message items in citations. Use rests_on only for shown claims or aggregates
             and serves only for parent intentions.
             Returns `status`: ok, refused or unavailable, with a `note`.

@@ -130,7 +130,6 @@ class PredicateTriggerInput(PredicateInput):
 
 class _IntentionFields(TypedDict):
     content: str
-    drop_when: NotRequired[DropWhenInput]
     deadline: NotRequired[str]
     review_time: NotRequired[str]
     delivery: DeliveryMode
@@ -147,11 +146,13 @@ class _IntentionFields(TypedDict):
 class _Achieve(_IntentionFields):
     form: Literal["achieve"]
     condition: DoneWhenInput
+    drop_when: NotRequired[DropWhenInput]
 
 
 class _Maintain(_IntentionFields):
     form: Literal["maintain"]
     condition: HoldsWhileInput
+    drop_when: DeadlineInput
 
 
 class _Open(TypedDict):
@@ -343,15 +344,14 @@ def _intention(
         raise InvalidFieldError("form")
     rooms = _ids(raw, "rooms")
     condition = _condition(raw.get("condition"), "condition", rooms=rooms)
-    if form == "achieve" and condition.form == "deadline":
+    if (form, condition.form) in (("achieve", "deadline"), ("maintain", "identity_event")):
         raise InvalidFieldError("condition.form")
     drop = _condition(raw["drop_when"], "drop_when") if "drop_when" in raw else None
     deadline = _instant(raw, "deadline")
-    if condition.form == "untyped":
-        if form == "achieve" and deadline is None:
-            raise InvalidFieldError("deadline")
-        if form == "maintain" and (drop is None or drop.form != "deadline"):
-            raise InvalidFieldError("drop_when")
+    if condition.form == "untyped" and form == "achieve" and deadline is None:
+        raise InvalidFieldError("deadline")
+    if form == "maintain" and (drop is None or drop.form != "deadline"):
+        raise InvalidFieldError("drop_when")
     mode, trigger = raw.get("delivery"), raw.get("trigger")
     if mode not in ("when_it_comes_up", "choose_moment"):
         raise InvalidFieldError("delivery")

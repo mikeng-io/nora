@@ -70,6 +70,8 @@ _REFUSALS = {
     "uncertain_prior": "A matching delivery may already have happened.",
     "stale_base": "Read the current row and use its current ID as the base.",
     "trigger_without_evidence": "Cite what warrants changing the trigger.",
+    "date_move_bound": "Its dates moved three times with no news from a person, a source "
+        "or a finished job. Drop it, or ask the person it is owed to and cite their answer.",
     "scope_widening": "Use evidence and links that share the intended scope.",
     "closing_evidence_not_met": "Use the record that meets the closing condition.",
     "untyped_condition": "An untyped condition needs a typed revision before a mechanical close.",
@@ -402,7 +404,7 @@ def _invalid_field(field: str, raw: dict) -> str:
                     "or untyped with a deadline.")
         return "Give the condition a form and a value."
     if field == "drop_when":
-        return "Give drop_when a form and a value. Untyped maintain requires a deadline drop_when."
+        return "Give drop_when a form and a value. A maintain intention needs a deadline drop_when."
     if part in ("condition", "drop_when") and leaf == "value" and isinstance(form, str):
         return {
             "act_event": "Give an act_id or set own_delivery to true.",
