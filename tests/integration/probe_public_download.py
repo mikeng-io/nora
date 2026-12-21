@@ -9,6 +9,8 @@ import importlib.util
 import ipaddress
 import json
 import os
+import select
+import signal
 import socket
 import socketserver
 import ssl
@@ -19,6 +21,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import suppress
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,15 +70,25 @@ assert not any((name + '=').encode() in parent_environment for name in credentia
 
     def test_cancellation_kills_namespace_descendants(self):
         with tempfile.TemporaryDirectory() as temporary:
-            marker = Path(temporary) / "descendant"
+
+            def publish_status(name):
+                path = str(Path(temporary) / name)
+                # The rename publishes the whole status at once, never a half-written file.
+                return (
+                    f"Path({path + '.part'!r}).write_text(Path('/proc/self/status').read_text()); "
+                    f"os.replace({path + '.part'!r}, {path!r}); "
+                )
+
+            # Neither fixture ever exits on its own, so only the kill path can end them.
             grandchild = (
-                "from pathlib import Path; import time; "
-                f"Path({str(marker)!r}).write_text(Path('/proc/self/status').read_text()); "
-                "time.sleep(60)"
+                "import os, signal; from pathlib import Path; "
+                + publish_status("descendant")
+                + "signal.pause()"
             )
             command = (
-                "import subprocess,sys,time; "
-                f"subprocess.Popen([sys.executable, '-c', {grandchild!r}]); time.sleep(60)"
+                "import os, signal, subprocess, sys; from pathlib import Path; "
+                + publish_status("child")
+                + f"subprocess.Popen([sys.executable, '-c', {grandchild!r}]); signal.pause()"
             )
             parent = subprocess.Popen(  # noqa: S603 -- local lifecycle fixture
                 [
@@ -86,33 +99,53 @@ assert not any((name + '=').encode() in parent_environment for name in credentia
                     command,
                 ],
             )
+            descriptors = []
             try:
-                deadline = time.monotonic() + 5
-                while not marker.exists() and time.monotonic() < deadline:
+                markers = [Path(temporary) / name for name in ("child", "descendant")]
+                deadline = time.monotonic() + 30
+                while not all(m.exists() for m in markers) and time.monotonic() < deadline:
                     time.sleep(0.02)
-                self.assertTrue(marker.exists(), "namespace descendant did not start")
-                pid = next(
-                    line for line in marker.read_text().splitlines() if line.startswith("NSpid:")
-                ).split()[1]
-                status = Path(f"/proc/{pid}/status")
-                self.assertTrue(status.exists(), "positive descendant control missing")
+                started = all(m.exists() for m in markers)
+                self.assertTrue(started, "namespace descendant did not start")
+
+                def field(path, name):
+                    return next(
+                        line.split()[1:]
+                        for line in Path(path).read_text().splitlines()
+                        if line.startswith(name + ":")
+                    )
+
+                # The inherited procfs reports host PIDs, so PPid names the namespace init.
+                init = field(markers[0], "PPid")[0]
+                descendant = field(markers[1], "NSpid")[0]
+                descriptors = [os.pidfd_open(int(pid)) for pid in (init, descendant)]
+                init_fd, descendant_fd = descriptors
+                namespace_pid = field(f"/proc/{init}/status", "NSpid")[-1]
+                self.assertEqual(namespace_pid, "1", "PPid is not the namespace init")
+
+                def exited(descriptor, timeout):
+                    poller = select.poll()
+                    poller.register(descriptor, select.POLLIN)
+                    return bool(poller.poll(int(timeout * 1000)))
+
+                self.assertFalse(exited(descendant_fd, 0), "positive descendant control missing")
                 parent.kill()
                 parent.wait(timeout=5)
-
-                def live():
-                    try:
-                        return "State:\tZ" not in status.read_text()
-                    except (FileNotFoundError, ProcessLookupError):
-                        return False
-
-                deadline = time.monotonic() + 5
-                while live() and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                self.assertFalse(live(), "live downloader descendant survived cancellation")
+                # A PID-namespace init reaps every member before it exits itself, so its exit
+                # is the teardown-complete event; the deadline only bounds a stalled kill.
+                self.assertTrue(exited(init_fd, 30), "downloader namespace outlived cancellation")
+                self.assertTrue(
+                    exited(descendant_fd, 0), "live downloader descendant survived cancellation"
+                )
             finally:
                 if parent.poll() is None:
                     parent.kill()
                 parent.wait(timeout=5)
+                for descriptor in descriptors:
+                    # A broken kill chain must not leave the never-exiting fixtures behind.
+                    with suppress(ProcessLookupError):
+                        signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+                    os.close(descriptor)
 
     def test_real_ytdlp_ffmpeg_and_direct_subprocess_boundary(self):
         # RFC6455 section 1.3's independent handshake vector checks the public constant.
