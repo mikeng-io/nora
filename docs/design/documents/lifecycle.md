@@ -51,7 +51,7 @@ belong to the room; platform conversation ids never appear in payloads.
 
 ## Keeping rooms apart
 
-Rooms are kept apart where the text is written, not where it is read.
+Rooms are kept apart when a document is written and whenever it is read.
 
 - Reflection reads the whole unit and writes no document. It commits an intention, which shows
   only [where all its evidence may show](../cognition/boundaries.md#scope).
