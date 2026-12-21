@@ -2906,9 +2906,9 @@ IDX_DOCTRINE_REVISION_CORPUS_LOADED = sa.Index(
     DOCTRINE_REVISION.c.corpus, DOCTRINE_REVISION.c.loaded_at,
 )
 
-#: One row per config file per load: each at start, and each accepted reload
-#: of `policy.toml`/`identity.toml` that changed it. Host-only files, keyed to
-#: `revision_blob` by content hash.
+#: One row per config file per load (at start, and each accepted `policy.toml`/`identity.toml`
+#: reload that changed it), keyed to `revision_blob` by content hash. File `circles` is the
+#: managed circles' membership, one row per change (`nora.app.audience.RecordingCircles`).
 CONFIG_REVISION = sa.Table(
     "config_revision",
     METADATA,
@@ -2920,7 +2920,7 @@ CONFIG_REVISION = sa.Table(
     sa.Column("hostname", sa.Text, nullable=False, server_default=""),
     _recorded_at(),
     sa.CheckConstraint(
-        "file IN ('config.toml', 'policy.toml', 'identity.toml')",
+        "file IN ('config.toml', 'policy.toml', 'identity.toml', 'circles')",
         name="config_revision_file_check",
     ),
 )

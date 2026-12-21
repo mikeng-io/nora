@@ -1,13 +1,16 @@
 """The audience presence is read through is recorded, and read back as of τ.
 
-A roster read is appended to `room_roster` only when its membership or its
-members' names change, an unreadable read is recorded as unreadable, and `audience_at` answers the
-location setting, roster and circles in effect at τ from those rows and the
-recorded config loads, or `unavailable` before any record.
+A roster read is appended to `room_roster` only when its membership or its members'
+names change, a managed backend's circles likewise, an unreadable read is recorded as
+unreadable, and `audience_at` answers the location setting, roster and circles in effect
+at τ from those rows and the recorded config loads, or `unavailable` before any record.
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -15,13 +18,18 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
-from nora.app.audience import RecordedRosterAt, RecordingRoster, audience_at
+from nora.app.audience import RecordedRosterAt, RecordingCircles, RecordingRoster, audience_at
+from nora.domain.identity import Identifier
+from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
 from nora.domain.ports import Roster
+from nora.domain.presence_circles import CircleObservation, CircleUnavailableError
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.room_roster import SqlRoomRosterStore
 from nora.obs.metrics import Metrics
+from nora.people import ManagedPresenceAccounts
 from nora.testing.fakes import FakeRosterSource
+from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
 
 pytestmark = pytest.mark.asyncio
 
@@ -213,15 +221,17 @@ async def test_a_failed_roster_write_serves_an_unavailable_roster_and_retries(
 
 
 async def _record(engine: Any, *, at: datetime, location: bool,
-                  members: tuple[frozenset[str], ...], backend: str = "file") -> None:
+                  members: tuple[frozenset[str], ...], backend: str = "file",
+                  identity: bool = True) -> None:
     store = SqlRevisionStore(engine)
     await store.record_config(file="config.toml", path="/c",
                               content=f'[identity]\nbackend = "{backend}"\n',
                               loaded_at=at, hostname="h")
     await store.record_config(file="policy.toml", path="/p", content=_policy(location=location),
                               loaded_at=at, hostname="h")
-    await store.record_config(file="identity.toml", path="/i", content=IDENTITY,
-                              loaded_at=at, hostname="h")
+    if identity:
+        await store.record_config(file="identity.toml", path="/i", content=IDENTITY,
+                                  loaded_at=at, hostname="h")
     await SqlRoomRosterStore(engine).record(
         platform="signal", conversation_id=ROOM,
         roster=Roster(available=True, members=members), observed_at=at)
@@ -283,3 +293,198 @@ async def test_no_message_body_or_position_reaches_a_roster_row(engine: Any) -> 
     assert columns == {"id", "platform", "conversation_id", "status", "members",
                        "member_names", "observed_at", "recorded_at", "rebuilt"}
     assert row["members"] == [sorted(MILES)]
+
+
+CIRCLE = "circle-1"
+T0 = T1 - timedelta(hours=1)
+MILES_MEMBER = "planted-member-miles-7731"
+ADA_MEMBER = "planted-member-ada-9912"
+
+
+class _Circles:
+    """The provider's circle: scripted members, an outage, or a read held open."""
+
+    def __init__(self, *members: str) -> None:
+        self.members = members
+        self.fail = False
+        self.hold: asyncio.Event | None = None
+        self.held = asyncio.Event()
+
+    async def read(self) -> tuple[CircleObservation, ...]:
+        if self.fail:
+            raise CircleUnavailableError("circle source is unavailable")
+        members, hold, self.hold = self.members, self.hold, None
+        if hold is not None:
+            self.held.set()
+            await hold.wait()
+        return (CircleObservation(CIRCLE, 1, members),)
+
+
+async def _managed(
+    engine: Any, source: _Circles, *, store: SqlRevisionStore | None = None,
+    at: list[datetime] | None = None,
+) -> tuple[ManagedPresenceAccounts, FakeBindingStore, FakeIdentityRegistry, Metrics]:
+    """Miles and Ada bound to their provider accounts, reads recorded as the agent records."""
+    bindings, registry, metrics = FakeBindingStore(), FakeIdentityRegistry(), Metrics()
+    for person, member in (("p-miles", MILES_MEMBER), ("p-ada", ADA_MEMBER)):
+        await bindings.register(
+            person=ManagedPerson(person, PersonLifecycle.ACTIVE, display_name=person),
+            account=ManagedAccount(
+                f"acct-{person}", person, "life360",
+                frozenset({Identifier("life360", "member_id", member)}), AccountState.BOUND),
+        )
+        await registry.ensure_identity(external_id=person, traits={})
+    record = RecordingCircles(
+        store or SqlRevisionStore(engine), metrics=metrics,
+        **({} if at is None else {"clock": lambda: at[0]}))
+    accounts = ManagedPresenceAccounts(bindings, registry, source, record)
+    return accounts, bindings, registry, metrics
+
+
+async def _circle_rows(engine: Any) -> list[Any]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(sa.text(
+            "SELECT b.content FROM config_revision r JOIN revision_blob b "
+            "ON b.sha256 = r.content_sha256 WHERE r.file = 'circles' ORDER BY r.id"))
+        return [json.loads(row[0]) for row in rows]
+
+
+async def test_the_circles_are_recorded_once_per_change(engine: Any) -> None:
+    source = _Circles(MILES_MEMBER)
+    accounts, bindings, _, _ = await _managed(engine, source)
+    await accounts.current_memberships()
+    await accounts.current_circles()  # the other read of the same membership
+    assert await _circle_rows(engine) == [{CIRCLE: ["p-miles"]}]
+    source.members = (MILES_MEMBER, ADA_MEMBER)
+    await accounts.current_circles()
+    assert await _circle_rows(engine) == [{CIRCLE: ["p-miles"]}, {CIRCLE: ["p-ada", "p-miles"]}]
+    # The provider reports the same members: only the binding changes.
+    await bindings.revoke_binding(account=Identifier("life360", "member_id", ADA_MEMBER))
+    await accounts.current_memberships()
+    assert (await _circle_rows(engine))[2:] == [{CIRCLE: ["p-miles"]}]
+
+
+async def test_a_managed_audience_at_tau_is_the_circles_recorded_by_then(engine: Any) -> None:
+    await _record(engine, at=T0, location=True, members=(MILES,), backend="managed",
+                  identity=False)
+    source, at = _Circles(MILES_MEMBER), [T1]
+    accounts, *_ = await _managed(engine, source, at=at)
+    await accounts.current_circles()
+    source.members, at[0] = (MILES_MEMBER, ADA_MEMBER), T2
+    await accounts.current_circles()
+    got = [await audience_at(engine, platform="signal", conversation_id=ROOM, at=tau)
+           for tau in (T0, T1, T2)]
+    assert (got[0].status, got[0].missing) == ("unavailable", ("circles",))
+    assert [(a.status, a.circles) for a in got[1:]] == [
+        ("ok", (frozenset({"p-miles"}),)), ("ok", (frozenset({"p-ada", "p-miles"}),))]
+
+
+async def test_the_file_backend_ignores_a_recorded_circle(engine: Any) -> None:
+    accounts, *_ = await _managed(engine, _Circles(MILES_MEMBER), at=[T0])
+    await accounts.current_circles()
+    await _record(engine, at=T1, location=True, members=(MILES,))
+    got = await audience_at(engine, platform="signal", conversation_id=ROOM, at=T1)
+    assert (got.status, got.circles) == ("ok", (frozenset({"miles"}),))
+
+
+@pytest.mark.parametrize("outage", ["circle source", "identity"])
+async def test_unreadable_circles_are_recorded_once_and_read_as_unavailable(
+    engine: Any, outage: str,
+) -> None:
+    await _record(engine, at=T0, location=True, members=(MILES,), backend="managed")
+    source = _Circles(MILES_MEMBER)
+    accounts, _, registry, _ = await _managed(engine, source)
+    await accounts.current_circles()
+    source.fail, registry.down = outage == "circle source", outage == "identity"
+    for read in (accounts.current_circles, accounts.current_memberships):
+        with pytest.raises(RuntimeError, match="unavailable"):
+            await read()
+    assert await _circle_rows(engine) == [{CIRCLE: ["p-miles"]}, None]
+    got = await audience_at(engine, platform="signal", conversation_id=ROOM,
+                            at=datetime.now(UTC))
+    assert (got.status, got.missing) == ("unavailable", ("circles",))
+    source.fail = registry.down = False
+    await accounts.current_circles()
+    assert (await _circle_rows(engine))[2:] == [{CIRCLE: ["p-miles"]}]
+
+
+@pytest.mark.fresh_database  # renames config_revision mid-test
+async def test_an_unrecorded_circle_is_not_served_and_the_next_read_records_it(
+    engine: Any,
+) -> None:
+    accounts, _, _, metrics = await _managed(engine, _Circles(MILES_MEMBER))
+    async with engine.begin() as conn:
+        await conn.execute(sa.text("ALTER TABLE config_revision RENAME TO config_revision_away"))
+    for read in (accounts.current_circles, accounts.current_memberships):
+        with pytest.raises(CircleUnavailableError, match="not recorded"):
+            await read()
+    async with engine.begin() as conn:
+        await conn.execute(sa.text("ALTER TABLE config_revision_away RENAME TO config_revision"))
+    assert metrics.get("nora_revision_record_failures_total", kind="circles") == 2
+    assert await accounts.current_circles() == {CIRCLE: frozenset({"p-miles"})}
+    assert await _circle_rows(engine) == [{CIRCLE: ["p-miles"]}]
+
+
+async def test_a_write_whose_reply_is_lost_is_not_assumed_to_have_failed(engine: Any) -> None:
+    class _LostReply(SqlRevisionStore):
+        lose = False
+
+        async def record_config(self, **row: Any) -> str:
+            digest = await super().record_config(**row)
+            if self.lose:
+                raise ConnectionError("reply lost after commit")
+            return digest
+
+    source, store = _Circles(MILES_MEMBER), _LostReply(engine)
+    accounts, *_ = await _managed(engine, source, store=store)
+    await accounts.current_circles()
+    source.members, store.lose = (MILES_MEMBER, ADA_MEMBER), True
+    with pytest.raises(CircleUnavailableError):
+        await accounts.current_circles()
+    source.members, store.lose = (MILES_MEMBER,), False
+    await accounts.current_circles()  # the earlier state again: it must become the newest
+    assert (await _circle_rows(engine))[-1] == {CIRCLE: ["p-miles"]}
+
+
+async def test_an_older_read_finishing_last_is_never_recorded_as_newer(engine: Any) -> None:
+    source = _Circles(MILES_MEMBER)
+    accounts, *_ = await _managed(engine, source)
+
+    async def overtaken(newer: tuple[str, ...]) -> asyncio.Task[dict[str, frozenset[str]]]:
+        release = source.hold = asyncio.Event()
+        source.held.clear()
+        older = asyncio.create_task(accounts.current_circles())
+        await source.held.wait()
+        source.members = newer
+        await accounts.current_circles()
+        release.set()
+        return older
+
+    with pytest.raises(CircleUnavailableError, match="not recorded"):
+        await (await overtaken((MILES_MEMBER, ADA_MEMBER)))
+    assert await _circle_rows(engine) == [{CIRCLE: ["p-ada", "p-miles"]}]
+    # One that saw what the newer read recorded is served.
+    served = await (await overtaken((MILES_MEMBER, ADA_MEMBER)))
+    assert served == {CIRCLE: frozenset({"p-ada", "p-miles"})}
+
+
+@pytest.mark.fresh_database  # renames config_revision mid-test
+async def test_no_provider_member_id_reaches_a_row_or_a_log(
+    engine: Any, caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    source = _Circles(MILES_MEMBER, ADA_MEMBER, "planted-member-unbound-4410")
+    accounts, *_ = await _managed(engine, source)
+    await accounts.current_circles()
+    source.members = (MILES_MEMBER,)
+    async with engine.begin() as conn:
+        await conn.execute(sa.text("ALTER TABLE config_revision RENAME TO config_revision_away"))
+    with pytest.raises(CircleUnavailableError):
+        await accounts.current_circles()
+    async with engine.begin() as conn:
+        await conn.execute(sa.text("ALTER TABLE config_revision_away RENAME TO config_revision"))
+        stored = str((await conn.execute(sa.text(
+            "SELECT b.content, r.file, r.path, r.hostname FROM revision_blob b "
+            "JOIN config_revision r ON r.content_sha256 = b.sha256"))).all())
+    assert "p-miles" in stored and "circle_record_failed" in caplog.text  # both paths ran
+    assert "planted-member" not in stored and "planted-member" not in caplog.text

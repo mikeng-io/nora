@@ -17,6 +17,7 @@ from nora.doctrine.loader import DoctrineError, DoctrineStore
 from nora.domain.compute import ComputeJobStore
 from nora.domain.decision_log import DecisionLogRecorder
 from nora.domain.graph_stimuli import EmissionPolicy
+from nora.domain.presence_circles import CircleRecord
 from nora.domain.tool_call_log import ToolCallLogStore
 from nora.infra.sql import SqlRecordStore, create_sql_engine, run_migrations
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
@@ -30,6 +31,7 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.otp import SqlOtpStore
 from nora.infra.sql.reasoning_strip import SqlReasoningStripStore
+from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.tag_traces import SqlTagTraceStore
 from nora.infra.sql.tool_call_log import SqlToolCallLogStore
 from nora.instructions.dreamer import DreamerInstructions
@@ -330,8 +332,13 @@ async def identity_backend(
         persons=persons if cfg.identity.backend == "file" else EmptyPersons(),
         semantic_clock=semantic_clock,
     )
+    from nora.app.audience import RecordingCircles
+
     managed = await managed_identity(
-        cfg, persons, allowlist, stores_database.engine, owner=owner)
+        cfg, persons, allowlist, stores_database.engine, owner=owner,
+        # A past clock reads no current audience, so it records none.
+        record_circles=None if semantic_clock is not None else RecordingCircles(
+            SqlRevisionStore(stores_database.engine), metrics=metrics))
     access = managed.services.access
     await access.refresh_aliases(ttl_seconds=0)
     if not access.is_file_backend:
@@ -351,6 +358,7 @@ async def identity_backend(
 
 async def managed_identity(
     cfg: Any, persons: Any, policy: Any, engine: Any, owner: Any = None,
+    record_circles: CircleRecord | None = None,
 ) -> ManagedIdentityWiring:
     """Choose one backend at boot so file and managed grants cannot mix. Require both managed
     listeners before startup because file fallback could silently serve stale permissions."""
@@ -370,7 +378,7 @@ async def managed_identity(
         services = _people_wire.managed_services(
             managed=cfg.identity.managed, session=session,
             policy=policy, engine=engine, credentials=cfg.credentials,
-            circle_observations=_circle_observations(cfg),
+            circle_observations=_circle_observations(cfg), record_circles=record_circles,
             freshness=ObservationFreshness(
                 max_age_ms=int(
                     cfg.identity.onboarding.interval_seconds * 1000)),

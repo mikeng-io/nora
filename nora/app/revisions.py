@@ -37,7 +37,9 @@ MEASURE_EVERY_TICKS = 120
 
 #: The `kind` label of `nora_revision_record_failures_total`, derived here
 #: and declared from here (`nora.obs.metric_specs` help text names them).
-RecordKind = Literal["deploy", "config", "doctrine", "dreamer", "history_size", "roster"]
+RecordKind = Literal[
+    "deploy", "config", "doctrine", "dreamer", "history_size", "roster", "circles",
+]
 
 
 class _Corpus(Protocol):
