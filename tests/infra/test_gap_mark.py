@@ -142,6 +142,28 @@ async def test_a_post_removed_or_opted_out_since_wakes_nobody(engine, since) -> 
         assert not await conn.scalar(sa.select(sa.func.count()).where(s.source == "social_item"))
 
 
+@pytest.mark.parametrize("source", ["social_item_count", "social_item_state", "social_poll"])
+async def test_nothing_of_someone_opted_out_since_wakes_anybody(engine, source) -> None:
+    await _Writer(engine, _registration()).write(source)
+    await _clear_stimuli(engine)
+    marked = await _mark(engine, opted_out=frozenset({_PERSON}))
+    assert (marked[source], marked["social_item"]) == (0, 0)
+    assert await _raised(engine) == []
+
+
+async def test_a_count_of_a_post_removed_since_wakes_nobody(engine) -> None:
+    await _Writer(engine, _registration()).write("social_item_count")
+    await _clear_stimuli(engine)
+    async with engine.connect() as conn:
+        [network] = set(await conn.scalars(sa.select(SOCIAL_ITEM.c.network)))
+        [item] = set(await conn.scalars(sa.select(SOCIAL_ITEM.c.item_id)))
+    await SocialItemWrites(engine).record_state(
+        network=network, item_id=item, state=HIDING_STATES[0],
+    )
+    marked = await _mark(engine)
+    assert (marked["social_item_count"], marked["social_item"]) == (0, 0)
+
+
 async def test_the_gap_needs_an_aware_start(engine) -> None:
     with pytest.raises(EvidenceError):
         await _mark(engine, since=_BEGAN.replace(tzinfo=None))

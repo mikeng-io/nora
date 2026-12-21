@@ -240,6 +240,7 @@ async def chat_stimuli(
 async def _mark_plain_source(
     conn: AsyncConnection, table: sa.Table, *, unit: str, since: datetime, until: datetime,
     emission: EmissionPolicy, with_room: bool = True, announced: Announced = _NOBODY,
+    current: tuple[sa.ColumnElement[bool], ...] = (),
 ) -> int:
     c = table.c
     rows = (await conn.execute(sa.select(
@@ -247,7 +248,7 @@ async def _mark_plain_source(
         *emission_names(table),
     ).where(
         c.unit == unit, c.state == "live", graph_visible(table),
-        _in_window(table, since, until),
+        _in_window(table, since, until), *current,
     ).order_by(_event_time(table), c.graph_id))).all()
     count = 0
     for row in rows:
@@ -304,16 +305,19 @@ async def _mark_social_items(
         .subquery()
     )
     readings = (await conn.execute(sa.select(
-        first_ok.c.network, first_ok.c.item_id, first_ok.c.landed, s.graph_id,
+        first_ok.c.network, first_ok.c.item_id, first_ok.c.landed,
+        sa.func.array_agg(s.graph_id).label("posts"),
     ).join(SOCIAL_ITEM, sa.and_(
         s.unit == unit, s.network == first_ok.c.network, s.item_id == first_ok.c.item_id,
     )).where(
         first_ok.c.landed > since, first_ok.c.landed <= until, *current,
+    ).group_by(
+        first_ok.c.landed, first_ok.c.network, first_ok.c.item_id,
     ).order_by(first_ok.c.landed, first_ok.c.network, first_ok.c.item_id))).all()
     if readings:
         writes = SocialItemWrites(engine, opted_out=opted_out, registration=registration)
         for reading in readings:
-            if (reading.graph_id, "media_reading") in announced:
+            if all((post, "media_reading") in announced for post in reading.posts):
                 continue
             async with at_clock(conn, reading.landed) as clocked:
                 count += await writes._raise_reading(
@@ -431,12 +435,31 @@ async def _mark_recorded(
         conn, engine, opted_out=opted_out, registration=registration, now=now, **marking,
     )
     for table in (SOCIAL_ITEM_COUNT, SOCIAL_ITEM_STATE, SOCIAL_POLL, FORGET_REQUEST):
-        counts[table.name] = await _mark_plain_source(conn, table, with_room=False, **plain)
+        counts[table.name] = await _mark_plain_source(
+            conn, table, with_room=False, current=_still_there(table, opted_out) if now else (),
+            **plain,
+        )
     counts["dispute"] = await _mark_disputes(conn, **marking)
     counts["fetched_pages"] = await _mark_plain_source(conn, FETCHED_PAGES, **plain)
     counts["watch_result"] = await _mark_watch_results(conn, **marking)
     counts["nora_act_outcome"] = await _mark_failed_acts(conn, **marking)
     return counts
+
+
+def _still_there(table: sa.Table, opted_out: Set[str]) -> tuple[sa.ColumnElement[bool], ...]:
+    """A post's counts and states once it is gone, or of someone who has opted out since."""
+    c, s = table.c, SOCIAL_ITEM.c
+    if table is SOCIAL_POLL:
+        return (c.person.not_in(sorted(opted_out)),)
+    if table not in (SOCIAL_ITEM_COUNT, SOCIAL_ITEM_STATE):
+        return ()
+    opted = sa.exists().where(
+        s.network == c.network, s.item_id == c.item_id, s.person.in_(sorted(opted_out)),
+    )
+    # A state that removes its post is news of the removal, so only a count waits on it.
+    if table is SOCIAL_ITEM_STATE:
+        return (~opted,)
+    return (~opted, ~social_item_hidden(c.network, c.item_id))
 
 
 async def mark_gap(
