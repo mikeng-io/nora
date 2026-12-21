@@ -44,9 +44,13 @@ TOOLS = {
         tool_class="runtime",
         terminal=False,
         time_shiftable=None,
-        plugin=True,
-        side_effect_state="unknown",
-        idempotency="non_idempotent",
-        retry="never",
+        per_pass=True,
+        # Reads only, but not `read_only`: that flag is the ceiling unattended research may be
+        # granted, and the Dreamer has no skill layer.
+        side_effect_state="none",
+        idempotency="idempotent",
+        retry="safe",
+        output_contract="three_state",
+        level=2,
     ),
 }

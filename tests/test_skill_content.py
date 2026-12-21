@@ -536,3 +536,19 @@ def test_the_document_skill_passes_the_egress_scan() -> None:
         (SKILLS_DIR / "document-creation" / "SKILL.md").read_text(encoding="utf-8").split()
     )
     assert scan_reply(body) is None, "the skill itself carries something egress would block"
+
+
+def test_every_skill_declares_each_tool_it_names_and_each_is_registered() -> None:
+    """A skill naming a tool the pass is not offered is left out of that pass's catalogue
+    (docs/design/agent/skills.md), which only works if its `tools` key lists every tool its
+    description and body name. The strict store refuses a declared name the registry lacks."""
+    from nora.agent.catalog.entries import NATIVE_TOOLS
+
+    store = SkillStore(SKILLS_DIR, known_tools=NATIVE_TOOLS)
+    for skill in store.available():
+        text = skill.description + "\n" + skill.instructions
+        named = {
+            tool for tool in NATIVE_TOOLS
+            if re.search(rf"(?<![a-z0-9_]){re.escape(tool)}(?![a-z0-9_])", text)
+        }
+        assert named <= set(skill.tools), (skill.name, sorted(named - set(skill.tools)))

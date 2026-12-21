@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
-from strands import Agent
-
-from nora.agent.factory import _build_skills_plugin
+from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.domain.learned_skills import NullLearnedSkills
+from nora.skills.catalogue import SkillCatalogueSource
 from nora.skills.loader import SkillStore, skill_variants_for
 from nora.web.skills import build_skills_payload
 
@@ -53,19 +54,21 @@ def test_every_image_skill_variant_stays_within_budget_and_isolated(example_conf
     assert example_config.image_gen.xai.model not in vertex.instructions
 
 
-def test_strands_plugin_preserves_native_paths_for_unrelated_skills():
-    plugin = _build_skills_plugin(
-        SKILLS_DIR,
-        skill_variants=skill_variants_for(image_gen_provider="vertex"),
+def test_the_live_catalogue_loads_the_selected_variant_and_leaves_other_skills_plain():
+    source = SkillCatalogueSource(
+        authored=SkillStore(
+            SKILLS_DIR, variants=skill_variants_for(image_gen_provider="vertex"),
+            known_tools=NATIVE_TOOLS,
+        ),
+        learned=NullLearnedSkills(), learned_cap=0,
     )
-    agent = Agent(plugins=[plugin])
-    by_name = {s.name: s for s in plugin.get_available_skills(agent)}
+    catalogue = asyncio.run(source.for_pass(offered=frozenset(NATIVE_TOOLS), scope=None))
+    image = asyncio.run(catalogue.load("image-generation"))
+    navigation = asyncio.run(catalogue.load("navigation"))
 
-    assert "image-generation" in by_name
-    assert "navigation" in by_name
-    assert by_name["navigation"].path == SKILLS_DIR / "navigation"
-    assert by_name["image-generation"].path == SKILLS_DIR / "image-generation"
-    assert "gemini-3.1-flash-image" in (by_name["image-generation"].instructions or "")
+    assert "gemini-3.1-flash-image" in image["instructions"]
+    assert "gpt-image" not in image["instructions"]
+    assert navigation["instructions"] == SkillStore(SKILLS_DIR).resolve("navigation").instructions
 
 
 async def test_portal_skills_payload_includes_selected_provider_variant():
@@ -76,31 +79,3 @@ async def test_portal_skills_payload_includes_selected_provider_variant():
     by_name = {item["name"]: item for item in payload}
     assert "gemini-3.1-flash-image" in by_name["image-generation"]["instructions"]
     assert "gpt-image" not in by_name["image-generation"]["instructions"]
-
-
-def test_skill_sources_passes_unmodified_nonconformant_siblings_through_raw(tmp_path: Path):
-    from nora.skills.loader import skill_sources
-
-    img_dir = tmp_path / "image-generation"
-    (img_dir / "providers").mkdir(parents=True)
-    (img_dir / "SKILL.md").write_text(
-        "---\nname: image-generation\ndescription: Draw images.\n---\nCore body.\n",
-        encoding="utf-8",
-    )
-    (img_dir / "providers" / "vertex.md").write_text("### Vertex\nProse.\n", encoding="utf-8")
-
-    # Sibling whose directory name does not match frontmatter name — SkillStore
-    # would skip it, but Strands strict=False should still receive its raw Path.
-    weird_dir = tmp_path / "custom-sibling"
-    weird_dir.mkdir()
-    (weird_dir / "SKILL.md").write_text(
-        "---\nname: mismatched-name\ndescription: Custom sibling.\n---\nBody.\n",
-        encoding="utf-8",
-    )
-
-    sources = skill_sources(tmp_path, {"image-generation": "vertex"})
-    assert weird_dir in sources
-    composed = [item for item in sources if isinstance(item, tuple)]
-    assert len(composed) == 1
-    assert composed[0][0].name == "image-generation"
-    assert "### Vertex" in composed[0][0].instructions

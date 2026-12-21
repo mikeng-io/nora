@@ -8,7 +8,6 @@ import functools
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from openai import AsyncOpenAI, DefaultAsyncHttpxClient
@@ -19,17 +18,16 @@ from strands.agent.conversation_manager import (
 )
 from strands.hooks import HookCallback, HookProvider
 from strands.models.openai import OpenAIModel
-from strands.plugins import Plugin
 from strands.tools.executors import ConcurrentToolExecutor
 from strands.tools.executors._executor import ToolExecutor
 from strands.types.exceptions import MaxTokensReachedException
-from strands.vended_plugins.skills import AgentSkills
-from strands.vended_plugins.skills import Skill as StrandsSkill
 
 from ..domain.errors import PartialReplyError
+from ..skills.catalogue import SkillCatalogue
 from .guards import ReplyGuard, ToolCallLog
 from .reasoning_carry import ReasoningCarryingOpenAIModel
 from .replay_capture import hooks as replay_hooks
+from .skill_tool import build_skills_tool
 from .span_parity import SpanParityHooks
 from .tool_choice import FIRST_CALL
 
@@ -274,18 +272,15 @@ def _background_executor_or_shared(tool_executor: ToolExecutor | None) -> ToolEx
     return tool_executor if tool_executor is not None else shared_background_executor()
 
 
-def _build_skills_plugin(
-    skills_dir: str | Path, skill_variants: Mapping[str, str] | None = None,
-) -> AgentSkills:
-    if not skill_variants:
-        return AgentSkills(str(skills_dir), strict=False)
-    from nora.skills.loader import skill_sources
-    loaded: list[str | Path | StrandsSkill] = [
-        StrandsSkill(item[0].name, item[0].description, item[0].instructions, item[1])
-        if isinstance(item, tuple) else item
-        for item in skill_sources(skills_dir, skill_variants)
-    ]
-    return AgentSkills(skills=loaded, strict=False)
+def _with_skills(
+    system_prompt: str, tools: list, skills: SkillCatalogue | None,
+) -> tuple[str, list]:
+    """Append the catalogue to the prompt and its `skills` tool; an empty one adds neither."""
+    if not skills:
+        return system_prompt, tools
+    block = skills.render()
+    prompt = f"{system_prompt}\n\n{block}" if system_prompt else block
+    return prompt, [*tools, build_skills_tool(skills)]
 
 
 def create_agent(
@@ -293,17 +288,12 @@ def create_agent(
     guard: ReplyGuard, tool_call_log: ToolCallLog | None = None,
     reasoning_watch: HookProvider | None = None, tool_hooks: Sequence[HookProvider] = (),
     trace_attributes: dict, retry: RetryPolicy,
-    skills_dir: str | Path | None = None, skill_variants: Mapping[str, str] | None = None,
+    skills: SkillCatalogue | None = None,
     agent_name: str = DEFAULT_AGENT_NAME, tool_executor: ToolExecutor | None = None,
 ) -> Agent:
-    """Build a fresh agent and skill plugin per turn so activation state cannot cross tags. Omit the
-    plugin and discovery when no directory is configured. `skill_variants` composes only the
-    configured provider variant; sibling skill directories pass to Strands unchanged."""
-    # Skills resolve only from this operator directory, never a name a message supplies;
-    # strict=False skips a malformed operator skill with a warning instead of failing the turn.
-    plugins: list[Plugin] = (
-        [_build_skills_plugin(skills_dir, skill_variants)] if skills_dir is not None else []
-    )
+    """Build a fresh agent per turn so no state crosses tags. `skills` is this pass's catalogue;
+    None or empty leaves the on-demand skill layer out."""
+    system_prompt, tools = _with_skills(system_prompt, tools, skills)
     # Annotated explicitly: `[guard] + ([tool_call_log] if ... else [])` infers
     # `list[ToolCallLog | ReplyGuard]`, which mypy's invariant-list check refuses
     # to hand to `Agent(hooks=...)` even though both are `HookProvider`s.
@@ -319,7 +309,6 @@ def create_agent(
         hooks.append(reasoning_watch)
     return Agent(
         model=model,
-        plugins=plugins,
         # Keep agent identity stable across traces because the tag is already a separate attribute.
         name=agent_name,
         agent_id=agent_name,
@@ -395,15 +384,15 @@ SUBAGENT_WINDOW_MESSAGES = 40
 def create_subagent(
     *, model: OpenAIModel, system_prompt: str, tools: list,
     guard: HookProvider, progress: HookProvider,
-    reasoning_watch: HookProvider | None = None, skills_dir: str | Path,
-    skill_variants: Mapping[str, str] | None = None, trace_attributes: dict,
+    reasoning_watch: HookProvider | None = None, skills: SkillCatalogue | None,
+    trace_attributes: dict,
     retry: RetryPolicy, agent_name: str = "subagent", tool_executor: ToolExecutor | None = None,
 ) -> Agent:
     """Build a worker with one objective. Register progress after the guard and restore the
     checkpoint after each window trim. Let the model stop without a tool call."""
+    system_prompt, tools = _with_skills(system_prompt, tools, skills)
     return Agent(
         model=model,
-        plugins=[_build_skills_plugin(skills_dir, skill_variants)],
         name=agent_name,
         agent_id=agent_name,
         retry_strategy=ModelRetryStrategy(

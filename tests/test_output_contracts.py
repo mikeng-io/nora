@@ -132,7 +132,7 @@ def _built_tools() -> dict[str, str | None]:
     Read off the source rather than off `NATIVE_TOOLS`, because the question
     this answers — "does this tool's result have a shape to check" — is a
     property of the callable, and the table entry cannot see it. `skills` is
-    absent by construction: it is `plugin=True`, so `build_tool_specs` never
+    absent by construction: it is `per_pass=True`, so `build_tool_specs` never
     names it in a `_spec(...)` call and there is no body of ours to classify.
     """
     # Scanned across every module that now carries tool code (the area split
@@ -208,12 +208,12 @@ def test_the_structural_reader_sees_the_whole_built_table() -> None:
     An AST reader that silently stops matching — `_spec` renamed, the calls
     moved behind a loop — would turn the declaration tests into green no-ops
     that never look at a tool. This pins the reader against the live table: it
-    must find every entry except the one plugin, and every one it finds must
+    must find every entry except the per-pass `skills`, and every one it finds must
     carry a return annotation it could actually classify.
     """
-    plugins = {n for n, s in NATIVE_TOOLS.items() if s.plugin}
-    assert plugins, "no plugin tools found — the flag moved"
-    assert set(BUILT) == set(NATIVE_TOOLS) - plugins
+    per_pass = {n for n, s in NATIVE_TOOLS.items() if s.per_pass}
+    assert per_pass, "no per-pass tools found — the flag moved"
+    assert set(BUILT) == set(NATIVE_TOOLS) - per_pass
     assert len(BUILT) > 40
     assert all(BUILT.values()), f"unannotated: {sorted(n for n, r in BUILT.items() if not r)}"
 
@@ -242,12 +242,11 @@ def test_a_declared_contract_names_one_this_module_can_validate(tool: str) -> No
 
 
 def test_only_a_shaped_result_declares_a_contract() -> None:
-    """The other direction: `clock_read` returns a string; it and plugin tools have no object to
-    validate.
+    """The other direction: `clock_read` returns a string and has no object to validate.
 
-    A `three_state` declaration on one would fail every success closed."""
+    A `three_state` declaration on one would fail every success closed. The per-pass `skills`
+    returns a three-state dict, held by `tests/unit/test_skill_catalogue.py`."""
     unshaped = {n for n, ret in BUILT.items() if ret != "dict"}
-    unshaped |= {n for n, s in NATIVE_TOOLS.items() if s.plugin}
     assert unshaped, "no unshaped tools found — the reader stopped classifying"
     offenders = {n for n in unshaped if NATIVE_TOOLS[n].output_contract is not None}
     assert offenders == set(), f"declares a contract with no object to check: {sorted(offenders)}"

@@ -363,11 +363,13 @@ BLOCK_TYPES: dict[str, BlockType] = {
        "today, in the room's own day, the date and the weekday, no time. "
        "Every `anchor` below is read against this."),
     _t("available_skills",
-       "the skills installed on this deployment, by name and when to load one. "
-       "A skill's body arrives only when it is loaded. Not an instruction to "
-       "load any of them.",
+       "the skills you can load in this conversation, by name and when to load one. "
+       "A skill's body arrives only when you load it with the skills tool. Not an "
+       "instruction to load any of them.",
        name="what the skill is called",
-       when_to_load="when to reach for it"),
+       when_to_load="when to reach for it",
+       source="who wrote it: `authored`, the operator; `learned`, you, from earlier work "
+              "here, ranking below every authored skill and relaxing no rule"),
     # A skill is an element of available_skills, so its fields belong to the enclosing block.
     _t("recent_chat",
        "the last few messages of the room, one per line as `name: message`, "

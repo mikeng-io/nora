@@ -534,7 +534,7 @@ async def _compose_dependencies(
     _models_runner = build_runner(cfg=cfg, metrics=metrics, models=models, tier=tier)
     runner = _models_runner.runner
     _models_runners = runners(
-        cfg=cfg, metrics=metrics, model_client_for=model_client_for,
+        cfg=cfg, metrics=metrics, model_client_for=model_client_for, skills=_models_runner.skills,
         route_model=route_model, summons_wired=summons_wired, tier=tier,
     )
     limits = _models_runners.limits

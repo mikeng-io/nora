@@ -111,7 +111,7 @@
  "tests/test_env_template.py": 11,
  "tests/test_evals_rubric.py": 5,
  "tests/test_exa.py": 3,
- "tests/test_factory.py": 12,
+ "tests/test_factory.py": 10,
  "tests/test_guards_deliverer.py": 27,
  "tests/test_guards_hooks.py": 8,
  "tests/test_guards_leak.py": 1,

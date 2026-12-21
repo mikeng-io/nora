@@ -90,7 +90,7 @@ def _shape(verbs: tuple[str, ...] = VERBS) -> re.Pattern[str]:
 def _misnamed(tools: Mapping[str, NativeTool]) -> list[str]:
     shape = _shape()
     return sorted(
-        name for name, spec in tools.items() if not spec.plugin and not shape.fullmatch(name)
+        name for name, spec in tools.items() if not spec.per_pass and not shape.fullmatch(name)
     )
 
 
