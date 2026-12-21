@@ -1032,7 +1032,7 @@ async def _compose_dependencies(
         social_poller=social_poller,
         social_perception=social_perception,
         story_expiry=story_expiry,
-        graph_observe=graph_observe(engine, clock, metrics, fetch_client or search_client,
+        graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics,
             room_slots=WakeRoomSlots(policy, slots)),
         memory_embed=(

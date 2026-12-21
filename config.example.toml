@@ -410,14 +410,18 @@ api_key_env = "GOOGLE_MAPS_API_KEY"
 [search]
 enabled = false
 provider = "tavily"              # "tavily" | "exa"
-# fetch_provider = "tavily"       # "" = same as provider; the backend web_fetch
-                                # extracts through. Tavily returns full pages
-                                # (materialized into fetched_pages); Exa caps
-                                # at 10k chars and reads as truncated.
 # max_results = 5                 # at most 20
 # content_max_chars = 1500        # per-result snippet clamp
 # extract_max_chars = 3000        # fetched-page clamp
-# timeout_seconds = 12.0
+timeout_seconds = 12.0
+# fetch_provider = ""             # web_fetch's backend: a name, or a list tried in order.
+                                # "" = Firecrawl when its url is set, then provider. The next
+                                # is asked only when one cannot answer, never about the page.
+
+[search.firecrawl]
+# Nora's own scraper (deploy/README.md): no key, only a service name or private address.
+# url = "http://firecrawl-relay:3002"
+# timeout_seconds = 20.0          # above 2; the scrape itself gets 2 s less
 
 [search.tavily]
 api_key_env = "TAVILY_API_KEY"   # names the env var; the key never lives here (DEC-8)

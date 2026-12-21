@@ -30,6 +30,7 @@ from nora.config_google_cloud import (
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
+from nora.config_search import SearchConfig
 from nora.config_skills import SkillsConfig
 from nora.config_social_actions import SocialActionsConfig
 from nora.config_wake import WakeConfig
@@ -604,60 +605,6 @@ class AnalyticsConfig(BaseModel):
                 "corridor could ever be created"
             )
         return self
-
-
-class TavilyBackendConfig(BaseModel):
-    """Tavily search options. Resolve the API key from the named environment variable."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    api_key_env: str = "TAVILY_API_KEY"
-    url: str = "https://api.tavily.com/search"
-    extract_url: str = "https://api.tavily.com/extract"
-    search_depth: Literal["basic", "advanced"] = "basic"
-    extract_depth: Literal["basic", "advanced"] = "basic"
-    # Tavily relevance scores support a cutoff. Exa uses its own ranking without a
-    # comparable floor. 0.0 disables it; if every result drops, the read is nothing_found.
-    min_score: float = Field(default=0.1, ge=0.0, le=1.0)
-
-
-class ExaBackendConfig(BaseModel):
-    """Exa search and extraction options with an environment-supplied key."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    api_key_env: str = "EXA_API_KEY"
-    url: str = "https://api.exa.ai/search"
-    contents_url: str = "https://api.exa.ai/contents"
-    # The deep* modes routinely outrun [search] timeout_seconds: raise it before choosing one.
-    type: Literal[
-        "instant", "fast", "auto", "deep-lite", "deep", "deep-reasoning"
-    ] = "auto"
-    # Exa maxAgeHours: cached page age before a fresh fetch; 0 always crawls, -1 always cached.
-    fetch_max_age_hours: int = Field(default=24, ge=-1, le=720)
-
-
-class SearchConfig(BaseModel):
-    """Providers fetch URLs on their own network. Keep size clamps independent of backend selection
-    so changing search or extraction providers cannot silently change prompt budgets."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    provider: Literal["tavily", "exa"] = "tavily"
-    # Empty means the same as `provider`.
-    fetch_provider: Literal["", "tavily", "exa"] = ""
-    max_results: int = Field(default=5, ge=1, le=20)
-    content_max_chars: int = Field(default=1500, ge=1)
-    extract_max_chars: int = Field(default=3000, ge=1)
-    timeout_seconds: float = 12.0
-    tavily: TavilyBackendConfig = TavilyBackendConfig()
-    exa: ExaBackendConfig = ExaBackendConfig()
-
-    @property
-    def api_key_env(self) -> str:
-        """Derive the key variable from the selected backend to avoid conflicting settings."""
-        return self.exa.api_key_env if self.provider == "exa" else self.tavily.api_key_env
 
 
 class InstagramSummonsConfig(BaseModel):

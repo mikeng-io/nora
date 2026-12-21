@@ -19,15 +19,17 @@ async def post_json(
     timeout_seconds: float,
     log: logging.Logger,
     label: str,
+    accept: tuple[int, ...] = (200,),
 ) -> Any:
-    """Return a 200 JSON payload; status and decode failures remain unavailable."""
+    """Return the JSON payload of an accepted status; other statuses and decode failures
+    remain unavailable."""
     timeout = aiohttp.ClientTimeout(total=timeout_seconds)
     async with (
         aiohttp.ClientSession(timeout=timeout) as session,
         session.post(url, json=body, headers=headers) as response,
     ):
         text = await response.text()
-        if response.status != 200:
+        if response.status not in accept:
             log.warning("%s answered %s", label, response.status)
             return POST_FAILED
     try:
