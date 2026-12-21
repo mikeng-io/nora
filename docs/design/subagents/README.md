@@ -43,7 +43,8 @@ brief Nora writes once.
 | documents | documents to revise |
 | deliverable | what done looks like |
 
-Code adds the room, requester, originating pass and time; the model never chooses them. One renderer
+Code adds the room, requester, originating pass, the other rooms that pass had looked into, and the
+time; the model never chooses them. One renderer
 makes the prompt, and every block says what it is and who wrote it, so "the operator decided" is
 distinguishable from "Nora assumed". The brief is kept whole.
 
@@ -52,14 +53,14 @@ distinguishable from "Nora assumed". The brief is kept whole.
 - **One room, fixed at launch.** The job's room and requester are written by code from the launching
   pass. The job has no send path of any kind: its result reaches that room only, through Nora. To
   share it elsewhere, someone asks Nora in a turn, under her guards. A document it publishes follows
-  the [document's own scope](../documents/lifecycle.md#unit-scope), kept to the room unless the launch
-  asked for the unit.
+  the [document's own audience](../documents/lifecycle.md#owner-and-audience): it belongs to the job's
+  room, and is shared with the unit only when a person asks.
 - **A closed tool list.** The computer, with export to a kept copy only; documents, read and publish;
   the read-only lookups a turn in that room holds; the open-web reads; skills; and its own checkpoint.
   Never a send, a link or chat export, a reminder, or a write to the graph. Hers to make; the job
   reports and she decides.
 - **Launching counts as asking** for the document tools, whose results reach the room only through
-  Nora's own message. It does not count for an export to a link or chat, which needs a person who
+  Nora's own message, but never for sharing a document with the unit. It does not count for an export to a link or chat, which needs a person who
   asked in that turn.
 - **The job's computer work runs in its own folder under its own lease,** so a turn in the room never
   blocks it. It shares the scope's workspace with the room's turns and is separated from them by

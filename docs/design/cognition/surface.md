@@ -38,7 +38,7 @@ person's request as an item.
 | **act tools**: effects (music, a document, the computer, permitted social actions `social_engage`, `social_relation` and `social_publish`) and delegations (a sub-agent job) | act | nothing; each passes the [act envelope](acts.md) and its outcome is recorded by observe |
 
 `graph_dispute` is offered on called passes only. A proactive pass works on
-the [shared documents](../documents/lifecycle.md) of its destination, under the
+the [documents](../documents/lifecycle.md) of its destination, under the
 intention it carries out. A lookup refused at the call limit supplies
 no result, even when earlier calls to the same tool succeeded.
 
@@ -54,7 +54,7 @@ the engagement loop, and reflection reaches them by committing an intention.
 - The graph tools are loaded from the start; the rest are listed in the
   catalogue and loaded when she wants them.
 - A direct room's reflection holds the same looks, within what that room may
-  read: its own documents, the unit's while its person may read them, the public
+  read: its own documents, the unit's shared ones its person may read, the public
   web, and no lookup reported to its subject. An outside query from it carries only the minimum public
   question ([boundaries](boundaries.md#egress)). It holds no workspace, because
   the unit's computer is shared.
@@ -89,7 +89,7 @@ beside it.
 |---|---|---|---|---|
 | **look** | nothing; a lookup its platform reports to its subject is declared so by its adapter and refused unless a person asked | yes | yes | yes |
 | **workspace** | her own computer, browser and files | yes | yes | yes |
-| **shared work** | what a room keeps: creating, revising, archiving, restoring and removing [documents](../documents/lifecycle.md) | yes | yes | no |
+| **shared work** | what a room keeps: creating, revising, archiving, restoring and removing [documents](../documents/lifecycle.md); sharing one with the unit only when a person asks | yes | yes | no |
 | **noticed** | people, at once: a message, reaction, image, exported file, music, a social action | yes | as each tool's permits allow unasked; music never | no |
 | **delegation** | work that reports later: a sub-agent job, a video, or stopping a queued computer task | yes | no, while a job reports to a requester | no |
 | **people** | who someone is or what they may do; a person's dispute | on the asker's own authority | no | no |

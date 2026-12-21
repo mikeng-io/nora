@@ -45,7 +45,7 @@
 | design | [design/conversation/README.md](design/conversation/README.md) | how a platform message becomes one typed value and how an edit or quote is recorded and shown |
 | design | [design/documents/README.md](design/documents/README.md) | a document is a closed JSON specification Nora writes for a reader and a fixed portal renders |
 | design | [design/documents/catalog.md](design/documents/catalog.md) | the document catalog, its closed vocabulary and the checking every document passes |
-| design | [design/documents/lifecycle.md](design/documents/lifecycle.md) | document publication, unit scope, revisions and lifecycle |
+| design | [design/documents/lifecycle.md](design/documents/lifecycle.md) | document publication, owner and audience, revisions and lifecycle |
 | design | [design/identity/README.md](design/identity/README.md) | identity and access, who Nora recognises, what they may do, and where she speaks with them |
 | design | [design/identity/access.md](design/identity/access.md) | the access contract, the store that evaluates it and the one management boundary that changes it |
 | design | [design/identity/direct-messages.md](design/identity/direct-messages.md) | a person's private conversation with Nora across their linked accounts |
