@@ -27,7 +27,9 @@ same bar as the lane it replaces.
   fallback: its quota is kept for Nora's image generation and Mike's own use.
 - A fallback replaces a lane that is out of quota, errors twice, or returns no
   verdict, without asking. Skip any fallback that shares a vendor with an
-  author of the work; Blocked only when the chain is exhausted.
+  author of the work. When the chain is exhausted, the last resort is a
+  model of an author's vendor that authored nothing in the effort, in a
+  fresh session; its reviewer row and the tally say "same vendor".
 - Devin runs SWE-2.1 only. Never MiniMax M3;
   M3.1-Flash only when Mike names it.
 - A Done-when item, a brief or a running delegate keeps the lane it launched

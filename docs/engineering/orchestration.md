@@ -46,6 +46,8 @@ complete results. Run the full suite locally only at the end of a phase.
 At the end, review the whole change once against the request and the evidence.
 Use a reviewer in its own session, separate from the builder, from a
 different vendor than every author, including any orchestrator who committed.
+When no lane of another vendor is available, the lanes' same-vendor last
+resort applies and the PR says so.
 The builder that implemented the change fixes its findings and the same
 reviewer re-checks the whole repair delta, each in its running conversation,
 within the [circuit breaker](#circuit-breaker); a
@@ -81,11 +83,10 @@ a signal, then a fix.
   its **root** is the one seam its reviewer names as the cause. Both are
   recorded verbatim, and the conditions below compare those labels.
 
-Two rounds at most. A third needs Mike, asked with the tally; his yes buys
-one round and resets nothing.
+Two rounds at most; no third round is asked for. The breaker trips when
+any of these holds:
 
-The breaker trips when any of these holds:
-
+- the second round ends with a BLOCKER still open;
 - a re-check finds a BLOCKER of a class no earlier round recorded;
 - three BLOCKERs across the effort share one root, such as a path left
   unfollowed or a row judged by its absence;
