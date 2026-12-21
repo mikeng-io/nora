@@ -1,61 +1,68 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Bookmark, ChevronLeft, MapPin, MessageCircle } from "lucide-react";
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { CalendarDays, MapPin, MessageCircle, UsersRound, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { demo } from "../api/demo";
-import type { MapDay, MapPlace, Person } from "../api/proposed";
+import type { MapPlace, Person } from "../api/proposed";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
 import { nowMs } from "../now";
 import { Avatar, Avatars, hue, platformName, useNames } from "../shell/people";
-import { clock, hourMinute, weekdayOf } from "../time";
+import { hourMinute, weekdayOf } from "../time";
+import { Add } from "./Add";
 import { known, useWeek, type Week } from "./data";
-import { instant, MINUTE, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, useInstant, view } from "./moment";
+import { EventRow, EventView } from "./Events";
+import { instant, MINUTE, pickPerson, pickPlace, seek, showAt, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
 import { legAt, type Leg, type Track } from "./movement";
+import { Block, Head, PlaceMark } from "./parts";
 import { legHow, legName, spanOf, whereabouts } from "./words";
 
-/** Everything on the map, in words: everyone, or the person, place or day being looked at. */
+const KINDS: [Kind, LucideIcon][] = [["people", UsersRound], ["events", CalendarDays], ["places", MapPin]];
+
+/** Everything on the map, in words: everyone, or the person, place, event or day being looked at. */
 export function Panel() {
   const week = useWeek();
-  const { who, place, day } = view.use();
+  const { who, place, event, adding, day } = view.use();
   const box = useRef<HTMLDivElement>(null);
-  const shown = who ?? place ?? (day > 0 ? `day${day}` : "all");
+  const shown = adding ?? who ?? place ?? event ?? (day > 0 ? `day${day}` : "all");
   useEffect(() => { box.current?.scrollTo({ top: 0 }); }, [shown]);
   const track = week?.tracks(day).find((tr) => tr.person.id === who);
   const at = place ? week?.placeOf(place) : undefined;
+  const coming = week?.events.find((c) => c.event.thread === event);
+  const body = !week ? null
+    : adding ? <Add week={week} kind={adding} />
+    : track ? <PersonDay week={week} track={track} />
+    : at ? <PlaceView week={week} place={at} />
+    : coming ? <EventView week={week} coming={coming} />
+    : day > 0 ? <DayAhead week={week} day={day} />
+    : <Everyone week={week} />;
   return (
     <div className="panel" ref={box}>
-      {week && (
-        <div className="in swap" key={shown}>
-          {track ? <PersonDay week={week} track={track} /> : at ? <PlaceView week={week} place={at} /> : day > 0 ? <DayAhead week={week} day={day} /> : <Everyone week={week} />}
-        </div>
-      )}
+      {body && <div className="in swap" key={adding ? "add" : shown}>{body}</div>}
     </div>
   );
 }
 
-function Block({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="blk">
-      <h2>{title}</h2>
-      {children}
-    </section>
-  );
-}
-
 function Everyone({ week }: { week: Week }) {
-  const { day } = view.use();
-  const names = useNames();
+  const { day, hidden: off } = view.use();
   const positions = useQuery(q.positions).data?.payload?.items ?? [];
   const hidden = positions.filter((p) => p.sharing === "not_sharing");
   const d = week.day(day);
   const now = useInstant();
   const together = d?.together.filter((g) => Date.parse(g.from) <= now || day < 0) ?? [];
-  const ahead = [0, 1, 2, 3].flatMap((n) => week.day(n)?.coming.map((e) => ({ e, n })) ?? []);
+  const people = !off.includes("people");
   return (
     <>
-      <Block title={t("circle.people")}>
+      <div className="kinds" role="group" aria-label={t("circle.shown")}>
+        {KINDS.map(([kind, Icon]) => (
+          <button key={kind} aria-pressed={!off.includes(kind)} onClick={() => toggleKind(kind)}>
+            <Icon className="i" aria-hidden="true" />
+            {t(`circle.${kind}`)}
+          </button>
+        ))}
+      </div>
+      {people && <Block title={t("circle.people")}>
         <ul className="list">
           {week.tracks(day).map((tr) => <PersonRow key={tr.person.id} week={week} track={tr} />)}
           {hidden.map((p) => (
@@ -67,8 +74,8 @@ function Everyone({ week }: { week: Week }) {
             </li>
           ))}
         </ul>
-      </Block>
-      {together.length > 0 && (
+      </Block>}
+      {people && together.length > 0 && (
         <Block title={t("circle.together")}>
           <ul className="list">
             {together.map((g) => (
@@ -85,39 +92,51 @@ function Everyone({ week }: { week: Week }) {
           </ul>
         </Block>
       )}
-      {day === 0 && ahead.length > 0 && (
+      {day === 0 && !off.includes("events") && week.events.length > 0 && (
         <Block title={t("circle.coming")}>
-          <ul className="list">{ahead.map(({ e, n }) => <ComingRow key={e.thread} week={week} event={e} day={n} />)}</ul>
+          <ul className="list">{week.events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} />)}</ul>
         </Block>
       )}
-      <Block title={t("circle.places")}>
-        <ul className="list">
-          {week.read.places.map((p) => {
-            const here = peopleAt(week, p.id, now);
-            return (
-              <li key={p.id}>
-                <button className="li" onClick={() => pickPlace(p.id)}>
-                  <PlaceMark place={p} />
-                  <div>
-                    <b>{p.name}</b>
-                    <div className="small soft">{here.length ? t("place.here", { names: names(here, true) }) : placeKind(p)}</div>
-                  </div>
-                  <Avatars people={here} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </Block>
+      {!off.includes("places") && (["home", "saved", "venue"] as const).map((kind) => {
+        const places = week.read.places.filter((p) => p.kind === kind);
+        return places.length > 0 && (
+          <Block key={kind} title={t(`place.${kind}`)}>
+            <ul className="list">{places.map((p) => <PlaceRow key={p.id} place={p} here={peopleAt(week, p.id, now)} />)}</ul>
+          </Block>
+        );
+      })}
       <Rooms />
     </>
   );
 }
 
-const placeKind = (p: MapPlace) => (p.kind === "saved" && p.circle ? t("circle.savedIn", { circle: p.circle }) : t("circle.publicPlace"));
+/** What a place is and to whom, in a few words. */
+function usePlaceLine(): (p: MapPlace) => string {
+  const names = useNames();
+  const me = useQuery(q.me).data?.payload?.person.id;
+  return (p) => {
+    if (p.kind === "venue") return t(p.use ? `place.use.${p.use}` : "place.use.other");
+    if (p.kind === "saved") return p.note ? t("place.savedWith", { names: names(p.by, true), note: p.note }) : t("place.savedBy", { names: names(p.by, true) });
+    const others = p.by.filter((b) => b.id !== me);
+    if (others.length === p.by.length) return t("place.homeOf", { names: names(others) });
+    return others.length ? t("place.yourHomeWith", { names: names(others) }) : t("place.yourHome");
+  };
+}
 
-function PlaceMark({ place }: { place: MapPlace }) {
-  return <span className="pm">{place.kind === "saved" ? <Bookmark className="i" aria-hidden="true" /> : <MapPin className="i" aria-hidden="true" />}</span>;
+function PlaceRow({ place, here }: { place: MapPlace; here: Person[] }) {
+  const line = usePlaceLine();
+  return (
+    <li>
+      <button className="li" onClick={() => pickPlace(place.id)}>
+        <PlaceMark place={place} />
+        <div>
+          <b>{place.name}</b>
+          <div className="small soft">{line(place)}</div>
+        </div>
+        <Avatars people={here} />
+      </button>
+    </li>
+  );
 }
 
 function peopleAt(week: Week, place: string, ms: number): Person[] {
@@ -146,28 +165,6 @@ function PersonRow({ week, track }: { week: Week; track: Track }) {
   );
 }
 
-function ComingRow({ week, event, day }: { week: Week; event: MapDay["coming"][number]; day: number }) {
-  return (
-    <li>
-      <Link className="li" to="/threads/$id" params={{ id: event.thread }} viewTransition>
-        <div>
-          <b>{event.title}</b>
-          <div className="small soft">
-            <span className="will-t">{event.when ? clock(event.when) : `${weekdayOf(startOf(day), true)} · ${t("circle.morning")}`}</span>
-            {" · "}
-            {where(week, event)}
-          </div>
-        </div>
-      </Link>
-    </li>
-  );
-}
-
-function where(week: Week, event: MapDay["coming"][number]): string {
-  const [a, b] = event.places.map(week.nameOf);
-  return b ? t("circle.unsettled", { places: t("circle.or", { a: a!, b }) }) : a ?? "";
-}
-
 function Rooms() {
   const rooms = useQuery(q.rooms);
   return (
@@ -182,22 +179,6 @@ function Rooms() {
         ))}
       </ul>
     </Block>
-  );
-}
-
-function Head({ mark, title, line, side }: { mark: ReactNode; title: string; line: string; side?: string }) {
-  return (
-    <div className="who">
-      <button className="ib" onClick={showEveryone} aria-label={t("circle.everyone")}>
-        <ChevronLeft className="i" aria-hidden="true" />
-      </button>
-      {mark}
-      <div>
-        <h2>{title}</h2>
-        <div className="small soft swap" key={line}>{line}</div>
-        {side && <div className="mono soft">{side}</div>}
-      </div>
-    </div>
   );
 }
 
@@ -266,17 +247,19 @@ function PlaceView({ week, place }: { week: Week; place: MapPlace }) {
     }
     return groups.reverse().map((g) => ({ ...g, day }));
   });
-  const coming = [0, 1, 2, 3].flatMap((n) => week.day(n)?.coming.filter((e) => e.places.includes(place.id)).map((e) => ({ e, n })) ?? []);
+  const line = usePlaceLine();
+  const coming = week.events.filter(({ event }) => event.places.includes(place.id));
   return (
     <>
-      <Head mark={<PlaceMark place={place} />} title={place.name} line={placeKind(place)} />
+      <Head mark={<PlaceMark place={place} />} title={place.name} line={line({ ...place, note: null })} />
+      {place.note && <p className="said">{place.note}</p>}
       <p className="hereline">
-        <Avatars people={here} />
+        {here.length > 0 && <Avatars people={here} />}
         <span className={here.length ? undefined : "soft"}>{here.length ? t("place.here", { names: names(here, true) }) : t("place.nobody")}</span>
       </p>
       {coming.length > 0 && (
         <Block title={t("place.next")}>
-          <ul className="list">{coming.map(({ e, n }) => <ComingRow key={e.thread} week={week} event={e} day={n} />)}</ul>
+          <ul className="list">{coming.map((c) => <EventRow key={c.event.thread} week={week} coming={c} />)}</ul>
         </Block>
       )}
       <Block title={t("place.thisWeek")}>
@@ -295,6 +278,7 @@ function PlaceView({ week, place }: { week: Week; place: MapPlace }) {
           ))}
         </ul>
       </Block>
+      {place.circle && <p className="small soft" style={{ marginTop: 24 }}>{t("place.seenBy", { circle: place.circle })}</p>}
       <div className="acts">
         <button className="b" onClick={() => askAbout({ kind: "place", id: place.id, label: place.name })}>
           <MessageCircle className="i" aria-hidden="true" />
@@ -306,19 +290,12 @@ function PlaceView({ week, place }: { week: Week; place: MapPlace }) {
 }
 
 function DayAhead({ week, day }: { week: Week; day: number }) {
-  const events = week.day(day)?.coming ?? [];
+  const events = week.events.filter((c) => c.day === day);
   return (
     <>
       <h2>{weekdayOf(startOf(day), true)}</h2>
       {events.length === 0 && <p className="soft" style={{ marginTop: 8 }}>{t("circle.nothingAhead")}</p>}
-      {events.map((e) => (
-        <div key={e.thread} className="aheadc">
-          <span className="will-t">{e.when ? hourMinute(Date.parse(e.when)) : t("circle.morning")}</span>
-          <h3>{e.title}</h3>
-          <p className="soft">{where(week, e)}</p>
-          <Link className="b" to="/threads/$id" params={{ id: e.thread }} viewTransition>{t("circle.openThread")}</Link>
-        </div>
-      ))}
+      <ul className="list">{events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} />)}</ul>
     </>
   );
 }

@@ -128,6 +128,14 @@ export class City {
     else if (this.hills) (this.hills = false, this.setHills());
   }
 
+  /** The ground in the middle of what the page leaves free. */
+  middle(): LngLat {
+    const c = this.map.getCenter();
+    return [c.lng, c.lat];
+  }
+
+  onPress(press: (at: LngLat) => void) { this.map.on("click", (e) => press([e.lngLat.lng, e.lngLat.lat])); }
+
   project(at: LngLat): [number, number] {
     const p = this.map.project(at);
     return [p.x, p.y];

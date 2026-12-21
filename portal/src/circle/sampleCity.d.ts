@@ -1,6 +1,6 @@
-import type { LngLat } from "../api/proposed";
+import type { LngLat, MapPlace } from "../api/proposed";
 
-type Place = { name: string; kind: "saved" | "public"; circle: string | null; at: LngLat; radius_m: number | null };
+type Place = Omit<MapPlace, "id" | "by"> & { by: string[] };
 export const PLACES: Record<string, Place>;
 export const STATIONS: Record<string, { name: string; at: LngLat }>;
 export const TRACK: [string, string, LngLat[]][];

@@ -35,8 +35,23 @@ export type Progress = { step: "reading" | "looking" | "drafting" | "writing" } 
 
 /** Longitude, then latitude. */
 export type LngLat = [number, number];
-/** A place on the map. A saved one belongs to the location circle it was saved in. */
-export type MapPlace = { id: string; name: string; kind: "saved" | "public"; circle: string | null; at: LngLat; radius_m: number | null };
+/** What a place is to the people on the map: a home, one somebody saved, or one they go to. */
+export type MapPlace = {
+  id: string; name: string; kind: "home" | "saved" | "venue"; use: "food" | "coffee" | "sport" | "work" | "outdoors" | null;
+  /** Whose home it is or who saved it, and the words they saved it with. */
+  by: Person[]; note: string | null;
+  /** The room whose location circle may see it; none for a public place. */
+  circle: string | null;
+  at: LngLat; radius_m: number | null;
+};
+export type Answer = "going" | "maybe" | "no";
+/** Something with a place and a time: a thread, seen on the map. Several places are a choice still open. */
+export type MapEvent = {
+  thread: string; title: string; use: "food" | "sport" | "repair" | "gathering";
+  from: string | null; part: "morning" | null; places: string[];
+  /** Who made it, and what each person invited has answered. */
+  by: Person; people: { person: Person; answer: Answer | null }[];
+};
 export type Stay = { kind: "stay"; place: string; from: string; to: string };
 /** A trip's one line. By train, the stations the line passes, in the order it reaches them. */
 export type Trip = {
@@ -47,7 +62,7 @@ export type MapDay = {
   date: string;
   people: { person: Person; segments: (Stay | Trip)[] }[];
   together: { label: string; place: string; from: string; to: string; people: Person[] }[];
-  coming: { thread: string; title: string; when: string | null; part: "morning" | null; places: string[]; icon: "repair" | "meal" }[];
+  events: MapEvent[];
 };
 export type MapWeek = {
   places: MapPlace[];

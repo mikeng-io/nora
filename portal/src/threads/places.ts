@@ -10,6 +10,6 @@ export function useThreadPlaces(id: string): MapPlace[] {
   const offer = useQuery({ ...q.offer(extra?.offer ?? ""), enabled: !!extra?.offer }).data?.payload;
   const offered = offer?.options.flatMap((o) => o.place ?? []) ?? [];
   if (offered.length) return offered;
-  const planned = week?.read.days.flatMap((d) => d.coming).find((e) => e.thread === id)?.places ?? [];
+  const planned = week?.events.find(({ event }) => event.thread === id)?.event.places ?? [];
   return planned.flatMap((p) => week?.placeOf(p) ?? []);
 }

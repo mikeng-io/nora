@@ -46,7 +46,7 @@ const circle = createRoute({
   getParentRoute: () => frame,
   path: "/circle",
   validateSearch: (s: Record<string, unknown>): CircleSearch =>
-    Object.fromEntries((["who", "place", "at"] as const).flatMap((k) => (typeof s[k] === "string" ? [[k, s[k]]] : []))),
+    Object.fromEntries((["who", "place", "event", "at"] as const).flatMap((k) => (typeof s[k] === "string" ? [[k, s[k]]] : []))),
   component: function Circle() {
     return <CirclePage search={circle.useSearch()} />;
   },

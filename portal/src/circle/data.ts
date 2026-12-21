@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { demo } from "../api/demo";
-import type { LngLat, MapDay, MapPlace, MapWeek } from "../api/proposed";
+import type { LngLat, MapDay, MapEvent, MapPlace, MapWeek } from "../api/proposed";
 import { q } from "../api/queries";
 import { nowMs } from "../now";
-import { dayOf } from "./moment";
+import { dayOf, MINUTE, startOf } from "./moment";
 import { tracksOf, type Leg, type Track } from "./movement";
 
 export type Week = {
@@ -14,7 +14,13 @@ export type Week = {
   nameOf: (id: string) => string;
   day: (day: number) => MapDay | undefined;
   tracks: (day: number) => Track[];
+  /** What is still to come, soonest first, and the day each is on. */
+  events: Coming[];
 };
+export type Coming = { event: MapEvent; day: number };
+
+/** When an event begins; one known only as in the morning counts from nine. */
+export const beginsAt = ({ event, day }: Coming) => (event.from ? Date.parse(event.from) : startOf(day) + 9 * 60 * MINUTE);
 
 export function useWeek(): Week | null {
   const read = useQuery(q.week).data?.payload;
@@ -29,6 +35,8 @@ export function useWeek(): Week | null {
       nameOf: (id) => places.get(id)?.name ?? id,
       day: (n) => days.get(n)?.day,
       tracks: (n) => days.get(n)?.tracks ?? [],
+      events: [0, 1, 2, 3].flatMap((n) => (days.get(n)?.day.events ?? []).map((event) => ({ event, day: n })))
+        .sort((a, b) => beginsAt(a) - beginsAt(b)),
     };
   }, [read]);
 }

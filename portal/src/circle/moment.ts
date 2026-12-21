@@ -5,13 +5,20 @@ import type { LngLat } from "../api/proposed";
 import { nowMs } from "../now";
 import { store } from "../shell/store";
 
+export type Kind = "people" | "events" | "places";
 export type View = {
-  day: number; live: boolean; playing: boolean; who: string | null; place: string | null;
+  day: number; live: boolean; playing: boolean;
+  /** The one person, place or event looked at. An event is named by its thread. */
+  who: string | null; place: string | null; event: string | null;
+  /** What is being put on the map, if anything. */
+  adding: "event" | "place" | null;
+  /** The kinds taken off the map and its list for now. */
+  hidden: readonly Kind[];
   /** Points to have in view instead of what the rest of the view would show. */
   look: LngLat[] | null;
 };
 
-export const view = store<View>({ day: 0, live: true, playing: false, who: null, place: null, look: null });
+export const view = store<View>({ day: 0, live: true, playing: false, who: null, place: null, event: null, adding: null, hidden: [], look: null });
 export const change = (to: Partial<View>) => {
   const was = view.get();
   if (Object.entries(to).some(([k, v]) => was[k as keyof View] !== v)) view.set({ ...was, ...to });
@@ -47,9 +54,19 @@ export function seek(ms: number, playing = false) {
   change({ day, live: day === 0 && ms >= to - MINUTE, playing });
 }
 
-export const pickPerson = (who: string) => change({ who, place: null, look: null, ...(view.get().day > 0 && { day: 0, live: true }) });
-export const pickPlace = (place: string) => change({ place, who: null, look: null });
-export const showEveryone = () => change({ who: null, place: null, look: null });
+const NOBODY = { who: null, place: null, event: null, adding: null, look: null };
+export const pickPerson = (who: string) => change({ ...NOBODY, who, ...(view.get().day > 0 && { day: 0, live: true }) });
+export const pickPlace = (place: string) => change({ ...NOBODY, place });
+/** An event is still to come, so a day gone by gives way to now. */
+export const pickEvent = (event: string) => change({ ...NOBODY, event, ...(view.get().day <= 0 && { day: 0, live: true, playing: false }) });
+export const showEveryone = () => change(NOBODY);
+export const startAdding = (adding: "event" | "place") => change({ ...NOBODY, adding, day: 0, live: true, playing: false });
+export const toggleKind = (kind: Kind) => {
+  const { hidden } = view.get();
+  change({ hidden: hidden.includes(kind) ? hidden.filter((k) => k !== kind) : [...hidden, kind] });
+};
+/** The ground under the pin while something is being added. */
+export const spot = store<LngLat | null>(null);
 /** Look at a stretch of a day, at one of its moments. */
 export function showAt(ms: number, look: LngLat[]) {
   seek(ms);
@@ -60,7 +77,7 @@ export function showDay(day: number) {
   if (day === 0) return change({ day, live: true, playing: false, look: null });
   const time = instant() - startOf(view.get().day);
   if (day < 0) at = Math.min(span(day)[1], startOf(day) + (view.get().day > 0 || view.get().live ? 12 * 60 * MINUTE : time));
-  change({ day, live: false, playing: false, look: null, ...(day > 0 && { who: null, place: null }) });
+  change({ day, live: false, playing: false, look: null, event: null, adding: null, ...(day > 0 && { who: null, place: null }) });
 }
 
 export function play() {

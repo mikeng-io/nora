@@ -22,7 +22,8 @@ function owedNext(thread: ThreadDetail): ThreadDetail {
 }
 
 export function sampleThreads(now = clockNow()): ThreadDetail[] {
-  return threads(now).map(owedNext);
+  const soonest = (th: ThreadDetail) => th.next_delivery_at ?? "9";
+  return threads(now).map(owedNext).sort((a, b) => soonest(a).localeCompare(soonest(b)));
 }
 
 function threads(now: Date): ThreadDetail[] {
@@ -58,6 +59,58 @@ function threads(now: Date): ThreadDetail[] {
         { kind: "deed", text: "Looked up quiet places that seat eight", outcome: "done", at: ago(29, now), incomplete: false },
       ],
     },
+    {
+      id: "thread-football",
+      unit: UNIT,
+      kind: "situation",
+      state: "open",
+      text: "Football at the park pitches tonight",
+      people: [theo, ravi, you],
+      changed_at: ago(3, now),
+      asserted_at: ago(50, now),
+      next_delivery_at: null,
+      items_since: 0,
+      reasoning: "told",
+      rests_on: [
+        row({ text: "“booked the pitch sunday 8pm, need one more”", by: theo, at: ago(50, now) }),
+        row({ text: "“in”", by: ravi, at: ago(49, now) }),
+        row({ text: "“can’t, sorry!”", by: mei, at: ago(27, now) }),
+      ],
+      next: [{ text: "Tell Theo who is in", people: [theo], next_delivery_at: at(0, 19, 0, now) }],
+      happened: [],
+    },
+    {
+      id: "thread-print",
+      unit: UNIT,
+      kind: "situation",
+      state: "open",
+      text: "Print night at Mei's studio on Monday",
+      people: [mei, you, theo],
+      changed_at: ago(20, now),
+      asserted_at: ago(70, now),
+      next_delivery_at: null,
+      items_since: 2,
+      reasoning: "told",
+      rests_on: [row({ text: "“come make something monday, i have too much ink”", by: mei, at: ago(70, now) })],
+      next: [{ text: "Remind everyone about the broken bell", people: [you, theo], next_delivery_at: at(monday, 17, 30, now) }],
+      happened: [],
+    },
+    ...sampleState.events.map((e): ThreadDetail => ({
+      id: e.thread,
+      unit: UNIT,
+      kind: "situation",
+      state: "open",
+      text: e.title,
+      people: [you, ...Object.values(people).filter((p) => e.invited.includes(p.id))],
+      changed_at: now.toISOString(),
+      asserted_at: now.toISOString(),
+      next_delivery_at: null,
+      items_since: 0,
+      reasoning: "told",
+      rests_on: [row({ text: "You added this on the map.", by: you, at: now.toISOString() })],
+      next: [{ text: "Remind everyone who is coming", people: [you], next_delivery_at: new Date(Date.parse(e.from) - 2 * HOUR).toISOString() }],
+      happened: [],
+    })),
     {
       id: "thread-passport",
       unit: UNIT,
@@ -122,6 +175,8 @@ function threads(now: Date): ThreadDetail[] {
 /** Where each sample thread's matter is talked about. */
 export const threadRoom: Record<string, string | null> = {
   "thread-dinner": "room-hikers",
+  "thread-football": "room-hikers",
+  "thread-print": "room-hikers",
   "thread-passport": null,
   "thread-boiler": "room-flat",
   "thread-taipei": "room-hikers",

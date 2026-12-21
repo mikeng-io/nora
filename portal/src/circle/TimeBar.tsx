@@ -16,7 +16,7 @@ export function TimeBar() {
     <div className="time">
       <div className="days" role="group" aria-label={t("circle.day")}>
         {DAYS.map((d) => (
-          <button key={d} className={`day${d > 0 ? " ahead" : ""}${week?.day(d)?.coming.length ? " has" : ""}`} aria-pressed={v.day === d} aria-label={d ? weekdayOf(startOf(d), true) : t("circle.today")} onClick={() => showDay(d)}>
+          <button key={d} className={`day${d > 0 ? " ahead" : ""}${week?.day(d)?.events.length ? " has" : ""}`} aria-pressed={v.day === d} aria-label={d ? weekdayOf(startOf(d), true) : t("circle.today")} onClick={() => showDay(d)}>
             {d ? weekdayOf(startOf(d)) : t("circle.today")}
           </button>
         ))}

@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import type { ThreadItem } from "../api/pending";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
+import { AnswerChips, useInvite } from "../circle/Events";
 import { OfferChips } from "../conversation/Conversation";
 import { t } from "../i18n";
 import { Avatars, useNames } from "../shell/people";
@@ -99,6 +100,7 @@ function ThreadRow({ thread: th }: { thread: ThreadItem }) {
   const offer = useQuery({ ...q.offer(extra?.offer ?? ""), enabled: !!extra?.offer }).data?.payload;
   const names = useNames();
   const places = useThreadPlaces(th.id);
+  const invite = useInvite(th.id);
   const step = extra?.ahead.find((s) => s.at === th.next_delivery_at);
   return (
     <li className={`row${th.next_delivery_at ? " will" : ""}`} style={{ viewTransitionName: `row-${titleName(th.id)}` }}>
@@ -117,18 +119,18 @@ function ThreadRow({ thread: th }: { thread: ThreadItem }) {
           <span className="meta">
             <Avatars people={th.people} />
             <span>{extra?.room ?? names(th.people)}</span>
-            {offer && !offer.mine && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
+            {((offer && !offer.mine) || invite?.open) && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
             {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
           </span>
         </Link>
         {places.length > 0 && (
-          <Link className="thumb" to="/circle" search={{ place: places[0]!.id }} aria-label={t("threads.onMap", { place: places.map((p) => p.name).join(", ") })} viewTransition>
+          <Link className="thumb" to="/circle" search={invite ? { event: th.id } : { place: places[0]!.id }} aria-label={t("threads.onMap", { place: places.map((p) => p.name).join(", ") })} viewTransition>
             <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} margin={30} closest={15.6} />
           </Link>
         )}
-        {extra?.offer && (
+        {(extra?.offer || invite?.open) && (
           <div className="ans">
-            <OfferChips offerId={extra.offer} />
+            {extra?.offer ? <OfferChips offerId={extra.offer} /> : <AnswerChips event={invite!.event} />}
           </div>
         )}
       </div>

@@ -18,9 +18,9 @@ export function Ahead({ threads }: { threads: ThreadItem[] }) {
   if (!steps.length) return null;
   const day = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
   return (
-    <section className="aheadw">
+    <section className="next-up">
       <h2>{t("ahead.title")}</h2>
-      <ol className="ahead" tabIndex={0} aria-label={t("ahead.title")}>
+      <ol className="steps" tabIndex={0} aria-label={t("ahead.title")}>
         {steps.map((s, i) => {
           const first = !i || day(steps[i - 1]!.ms) !== day(s.ms);
           return (

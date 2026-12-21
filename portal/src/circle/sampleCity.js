@@ -2,12 +2,15 @@
 // OpenStreetMap, with invented homes and restaurants. Nobody real lives or goes here.
 
 export const PLACES = {
-  flat: { name: 'Flat 12', kind: 'saved', circle: 'Flat 12', at: [114.1428, 22.2860], radius_m: 60 },
-  studio: { name: "Mei's studio", kind: 'saved', circle: 'Sunday hikers', at: [114.1752, 22.2768], radius_m: 80 },
-  office: { name: "Theo's office", kind: 'saved', circle: 'Flat 12', at: [114.1648, 22.2794], radius_m: 120 },
-  kiln: { name: 'Kiln Street', kind: 'public', circle: null, at: [114.1522, 22.2836], radius_m: null },
-  pier: { name: 'Harbour Lane', kind: 'public', circle: null, at: [114.1517, 22.2867], radius_m: null },
-  peak: { name: 'The Peak', kind: 'public', circle: null, at: [114.1497, 22.2712], radius_m: null },
+  flat: { name: 'Flat 12', kind: 'home', use: null, by: ['you', 'theo'], note: null, circle: 'Flat 12', at: [114.1428, 22.2860], radius_m: 60 },
+  studio: { name: "Mei's studio", kind: 'saved', use: 'work', by: ['mei'], note: 'Third floor, the bell is broken', circle: 'Sunday hikers', at: [114.1752, 22.2768], radius_m: 80 },
+  office: { name: "Theo's office", kind: 'saved', use: 'work', by: ['theo'], note: null, circle: 'Flat 12', at: [114.1648, 22.2794], radius_m: 120 },
+  coffee: { name: 'Tide Coffee', kind: 'saved', use: 'coffee', by: ['you'], note: 'Quiet until ten', circle: 'Sunday hikers', at: [114.1551, 22.2803], radius_m: null },
+  noodles: { name: 'Lucky Noodles', kind: 'saved', use: 'food', by: ['ravi'], note: 'The beef one, trust me', circle: 'Sunday hikers', at: [114.1466, 22.2867], radius_m: null },
+  kiln: { name: 'Kiln Street', kind: 'venue', use: 'food', by: [], note: null, circle: null, at: [114.1522, 22.2836], radius_m: null },
+  pier: { name: 'Harbour Lane', kind: 'venue', use: 'food', by: [], note: null, circle: null, at: [114.1517, 22.2867], radius_m: null },
+  pitch: { name: 'The park pitches', kind: 'venue', use: 'sport', by: [], note: null, circle: null, at: [114.1882, 22.2818], radius_m: null },
+  peak: { name: 'The Peak', kind: 'venue', use: 'outdoors', by: [], note: null, circle: null, at: [114.1497, 22.2712], radius_m: null },
 };
 
 export const STATIONS = {

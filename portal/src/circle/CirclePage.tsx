@@ -6,16 +6,17 @@ import { change, instant, seek, view, type View } from "./moment";
 import { Panel } from "./Panel";
 import { TimeBar } from "./TimeBar";
 
-export type CircleSearch = { who?: string; place?: string; at?: string };
+export type CircleSearch = { who?: string; place?: string; event?: string; at?: string };
 
 /** The view as the address holds it, so a moment can be linked to, shared and gone back to. */
 const written = (v: View): CircleSearch => ({
   ...(v.who && { who: v.who }),
   ...(v.place && { place: v.place }),
+  ...(v.event && { event: v.event }),
   ...(!v.live && { at: new Date(instant()).toISOString().slice(0, 16) + "Z" }),
 });
 
-/** Circle opens on the city: where people are now, a day gone by, and what is coming. */
+/** Circle opens on the city: its people, what they have planned and the places they keep. */
 export function CirclePage({ search }: { search: CircleSearch }) {
   const navigate = useNavigate();
   const mine = useRef("");
@@ -25,7 +26,7 @@ export function CirclePage({ search }: { search: CircleSearch }) {
     const at = search.at ? Date.parse(search.at) : NaN;
     if (Number.isNaN(at)) change({ day: 0, live: true, playing: false });
     else seek(at);
-    change({ who: search.who ?? null, place: search.place ?? null, look: null });
+    change({ who: search.who ?? null, place: search.place ?? null, event: search.event ?? null, adding: null, look: null });
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let timer = 0;

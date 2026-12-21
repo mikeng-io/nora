@@ -7,7 +7,7 @@ const iso = (s: number) => new Date(T0 + s * 1000).toISOString();
 const line: LngLat[] = [[114.15, 22.28], [114.16, 22.28], [114.18, 22.28]];
 const stations = [{ name: "West", at: line[0]! }, { name: "Middle", at: line[1]! }, { name: "East", at: line[2]! }];
 const day = (by: "road" | "train"): MapDay => ({
-  date: iso(0), together: [], coming: [],
+  date: iso(0), together: [], events: [],
   people: [{
     person: { id: "p", name: "P" },
     segments: [

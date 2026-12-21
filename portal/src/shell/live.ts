@@ -10,6 +10,7 @@ const READS: Record<Topic, string[][]> = {
   you: [["claims"], ["sessions"], ["clients"], ["passkeys"], ["choices"]],
   manage: [["health"], ["grants"]],
   documents: [["documents"], ["files"]],
+  map: [["map-week"], ["threads"], ["thread"], ["thread-extra"]],
 };
 
 /** Reads again whatever a change notice makes stale; what is on screen stays until it answers. */

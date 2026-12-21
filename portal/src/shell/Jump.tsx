@@ -1,9 +1,11 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Bookmark, CornerDownRight, FileText, MapPin, MessageCircle, Moon, Search, Settings, SlidersHorizontal, Sun, UserRound, UsersRound } from "lucide-react";
+import { CalendarPlus, CornerDownRight, FileText, MessageCircle, Moon, Search, Settings, SlidersHorizontal, Sun, UserRound, UsersRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { q } from "../api/queries";
 import { useWeek } from "../circle/data";
+import { startAdding } from "../circle/moment";
+import { PlaceIcon } from "../circle/parts";
 import { askAbout, talk } from "../conversation/state";
 import { proposed } from "../api/proposed";
 import { t } from "../i18n";
@@ -107,7 +109,7 @@ function useItems(): Item[] {
         id: p.id, name: names([{ id: p.id, name: p.display_name }]), note: t("jump.person"), mark: <Avatar person={{ id: p.id, name: p.display_name }} />,
         go: week?.tracks(0).some((tr) => tr.person.id === p.id) ? () => void navigate({ to: "/circle", search: { who: p.id }, viewTransition }) : () => void navigate({ to: "/people/$id", params: { id: p.id }, viewTransition }),
       })),
-      ...(week?.read.places ?? []).map((p) => ({ id: p.id, name: p.name, note: t("jump.place"), mark: icon(p.kind === "saved" ? Bookmark : MapPin), go: () => void navigate({ to: "/circle", search: { place: p.id }, viewTransition }) })),
+      ...(week?.read.places ?? []).map((p) => ({ id: p.id, name: p.name, note: t("jump.place"), mark: <PlaceIcon place={p} />, go: () => void navigate({ to: "/circle", search: { place: p.id }, viewTransition }) })),
       ...(rooms ?? []).map((r) => ({ id: r.id, name: r.name ?? t("room.unnamed"), note: platformName(r.platform), mark: icon(UsersRound), go: () => void navigate({ to: "/rooms/$id", params: { id: r.id }, viewTransition }) })),
       ...(documents ?? []).map((d) => ({ id: d.id, name: d.title, note: t("jump.document"), mark: icon(FileText), go: () => void navigate({ to: "/documents/$id", params: { id: d.id }, viewTransition }) })),
       { id: "threads", name: t("nav.threads"), mark: <Spool />, go: () => void navigate({ to: "/", viewTransition }) },
@@ -117,6 +119,7 @@ function useItems(): Item[] {
       ...(me?.may_manage ? [{ id: "manage", name: t("nav.manage"), mark: icon(SlidersHorizontal), go: () => void navigate({ to: "/manage", viewTransition }) }] : []),
       { id: "nora", name: "Nora", note: t("circle.noraLine"), mark: icon(CornerDownRight), go: () => void navigate({ to: "/nora", viewTransition }) },
       { id: "settings", name: t("nav.settings"), mark: icon(Settings), go: () => void navigate({ to: "/settings", viewTransition }) },
+      { id: "add", name: t("jump.add"), mark: icon(CalendarPlus), go: () => void navigate({ to: "/circle", viewTransition }).then(() => startAdding("event")) },
       { id: "talk", name: t("talk.open"), mark: icon(MessageCircle), go: () => askAbout(null) },
       { id: "theme", name: t(isDark() ? "jump.light" : "jump.dark"), mark: icon(isDark() ? Sun : Moon), go: () => setTheme(isDark() ? "light" : "dark") },
     ];

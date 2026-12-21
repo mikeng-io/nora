@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Me, Person, AskedAbout, Choices, ClientGrant, Doctrine, FileItem, Grant, Health, Lesson, MapWeek, NoraState,
+  Act, Answer, LngLat, Me, Person, AskedAbout, Choices, ClientGrant, Doctrine, FileItem, Grant, Health, Lesson, MapWeek, NoraState,
   Offer, Passkey, PortalLine, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import { demo } from "../demo";
@@ -86,6 +86,8 @@ async function answer(text: string, about: AskedAbout | null) {
 
 /* threads */
 
+const roomName = (id: string | null) => Object.values(rooms).find((r) => r.id === id)?.name ?? null;
+
 function offer(): Offer {
   const by = (option: string) => [mei, ravi, theo, you].filter((p) => sampleState.picks.get(p.id) === option);
   return {
@@ -127,7 +129,7 @@ export const sampleProposed = {
     if (!(id in threadRoom)) return read<ThreadExtra>(null);
     return read({
       thread: id,
-      room: threadRoom[id] === rooms.hikers.id ? rooms.hikers.name : threadRoom[id] === rooms.flat.id ? rooms.flat.name : null,
+      room: roomName(threadRoom[id] ?? null),
       offer: id === "thread-dinner" ? "offer-dinner" : null,
       stoppable: id === "thread-passport",
       stopped: sampleState.stopped.has(id),
@@ -162,6 +164,29 @@ export const sampleProposed = {
   /** The map read, for a week around today. */
   async mapWeek(): Promise<Read<MapWeek>> {
     return read(sampleWeek());
+  },
+  async answerEvent(thread: string, answer: Answer): Promise<Act> {
+    await pause(150);
+    sampleState.answers.set(`${thread}/${you.id}`, answer);
+    announce("map");
+    return complete;
+  },
+  /** Adding to the map is telling Nora: a place is saved, and an event is a thread she then follows. */
+  async addPlace({ name, note, at, room }: { name: string; note: string; at: LngLat; room: string }): Promise<Act & { id: string }> {
+    await pause(250);
+    const id = `place-added-${seq++}`;
+    sampleState.places.push({ id, name, kind: "saved", use: null, by: [you], note: note || null, circle: roomName(room), at, radius_m: 60 });
+    announce("map");
+    return { ...complete, id };
+  },
+  async addEvent(e: { title: string; from: string; at: LngLat; spot: string; room: string; place: string | null; invited: string[] }): Promise<Act & { id: string }> {
+    await pause(250);
+    const id = `thread-added-${seq++}`;
+    if (!e.place) sampleState.places.push({ id: `place-${id}`, name: e.spot, kind: "venue", use: null, by: [], note: null, circle: null, at: e.at, radius_m: null });
+    sampleState.events.push({ thread: id, title: e.title, room: e.room, from: e.from, place: e.place ?? `place-${id}`, invited: e.invited });
+    threadRoom[id] = e.room;
+    announce("map");
+    return { ...complete, id };
   },
   async me(): Promise<Read<Me>> {
     return read({ person: you, may_manage: true, operator: true });

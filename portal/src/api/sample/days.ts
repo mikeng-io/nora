@@ -2,13 +2,14 @@
 // now; the sample's own day runs on, so that its people have somewhere to move to.
 import { PLACES, STATIONS, TRACK, WAYS } from "../../circle/sampleCity";
 import { nowMs } from "../../now";
-import type { LngLat, MapDay, MapPlace, MapWeek, Stay, Trip } from "../proposed";
+import type { Answer, LngLat, MapDay, MapEvent, MapPlace, MapWeek, Person, Stay, Trip } from "../proposed";
 import { people } from "./common";
+import { sampleState } from "./state";
 
-const { you, theo, mei } = people;
+const { you, theo, mei, ravi } = people;
 const LINE = ["sheungwan", "central", "admiralty", "wanchai", "causeway"];
 
-export const samplePlaces: MapPlace[] = Object.entries(PLACES).map(([id, p]) => ({ id: `place-${id}`, ...p }));
+export const samplePlaces: MapPlace[] = Object.entries(PLACES).map(([id, p]) => ({ id: `place-${id}`, ...p, by: p.by.map((k) => people[k as keyof typeof people]) }));
 export const samplePlace = (id: string): MapPlace => samplePlaces.find((p) => p.id === `place-${id}`)!;
 
 type Way = { by: Trip["by"]; line: LngLat[]; stations: Trip["stations"] };
@@ -80,8 +81,42 @@ function segments(steps: Step[], start: number): (Stay | Trip)[] {
   });
 }
 
+const iso = (offset: number, minute: number) => new Date(dayStart(offset) + minute * MINUTE).toISOString();
+
+/** The sample's plans on a day, with whatever was added and answered while the page is open. */
+function events(offset: number): MapEvent[] {
+  const asked = (thread: string, by: Person, answers: [Person, Answer | null][]) => ({
+    thread, by, people: answers.map(([person, answer]) => ({ person, answer: sampleState.answers.get(`${thread}/${person.id}`) ?? answer })),
+  });
+  const planned: Record<number, MapEvent[]> = {
+    0: [{
+      ...asked("thread-football", theo, [[theo, "going"], [ravi, "going"], [you, null], [mei, "no"]]),
+      title: "Football", use: "sport", from: iso(0, 1200), part: null, places: ["place-pitch"],
+    }],
+    1: [{
+      ...asked("thread-print", mei, [[mei, "going"], [you, "going"], [theo, "maybe"]]),
+      title: "Print night", use: "gathering", from: iso(1, 1140), part: null, places: ["place-studio"],
+    }],
+    2: [{
+      ...asked("thread-boiler", theo, [[theo, "going"]]),
+      title: "Boiler repair", use: "repair", from: null, part: "morning", places: ["place-flat"],
+    }],
+    3: [{
+      ...asked("thread-dinner", you, [[you, "going"], [theo, null], [mei, "going"], [ravi, "going"]]),
+      title: "Dinner for eight", use: "food", from: iso(3, 1170), part: null, places: ["place-pier", "place-kiln"],
+    }],
+  };
+  const added = sampleState.events.filter((e) => dayStart(offset) <= Date.parse(e.from) && Date.parse(e.from) < dayStart(offset + 1));
+  return [
+    ...(planned[offset] ?? []),
+    ...added.map((e): MapEvent => ({
+      ...asked(e.thread, you, [[you, "going"], ...e.invited.map((id): [Person, null] => [Object.values(people).find((p) => p.id === id)!, null])]),
+      title: e.title, use: "gathering", from: e.from, part: null, places: [e.place],
+    })),
+  ];
+}
+
 export function sampleWeek(): MapWeek {
-  const iso = (offset: number, minute: number) => new Date(dayStart(offset) + minute * MINUTE).toISOString();
   const days: MapDay[] = [-3, -2, -1, 0, 1, 2, 3].map((offset) => {
     const steps = DAYS[offset];
     return {
@@ -95,15 +130,11 @@ export function sampleWeek(): MapWeek {
               { label: "At Kiln Street", place: "place-kiln", from: iso(-1, 1165), to: iso(-1, 1380), people: [theo, you] },
             ]
           : [],
-      coming: offset === 2
-        ? [{ thread: "thread-boiler", title: "The boiler is repaired on Tuesday", when: null, part: "morning", places: ["place-flat"], icon: "repair" }]
-        : offset === 3
-          ? [{ thread: "thread-dinner", title: "Find a place for Wednesday's dinner", when: iso(3, 1170), part: null, places: ["place-pier", "place-kiln"], icon: "meal" }]
-          : [],
+      events: events(offset),
     };
   });
   return {
-    places: samplePlaces,
+    places: [...samplePlaces, ...sampleState.places],
     days,
     rail: { line: TRACK.flatMap(([, , l]) => l), stations: LINE.map((n) => STATIONS[n]!) },
     guess: { place: "place-kiln", about: iso(0, 1170), why: "Where you usually go on a Sunday evening. Only you see this." },
