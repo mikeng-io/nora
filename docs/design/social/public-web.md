@@ -41,9 +41,12 @@ first, because it is free and close, then a **hosted provider**.
   ranges and Nora's services when it connects, including a hostname that
   resolves to one. The scraper has no other route out.
 - **Fall back on unavailable only.** The next backend is tried when one cannot
-  answer: it is not configured, unreachable, timed out or erroring. A page a
-  backend reached and found missing, refused or empty is the answer, and is
-  never re-asked elsewhere.
+  run: it is not configured, unreachable, timed out or erroring itself. A page
+  a backend reached and found missing, refused or empty is the answer, and is
+  never re-asked elsewhere. A destination the scraper could not reach through
+  the gateway is not re-asked either, because a refused address and an
+  unreadable public page look the same from the scraper, and re-asking would
+  send a refused address outside.
 - **The result names its backend**, and the backends share one result shape and
   one failure wording, so switching never changes what the model reads.
 
