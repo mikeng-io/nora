@@ -6,6 +6,7 @@ from nora.agent.link_owners import LinkInput
 TOOLS = {
     "file_fetch": NativeTool(
         8,
+        tool_class="look",
         outside=True,
         read_only=True,
         side_effect_state="none",
@@ -17,6 +18,7 @@ TOOLS = {
     ),
     "computer_run": NativeTool(
         24,
+        tool_class="workspace",
         side_effect_state="unknown",
         idempotency="non_idempotent",
         retry="never",
@@ -25,6 +27,7 @@ TOOLS = {
     ),
     "computer_read": NativeTool(
         16,
+        tool_class="workspace",
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",
@@ -34,6 +37,7 @@ TOOLS = {
     ),
     "computer_write": NativeTool(
         16,
+        tool_class="workspace",
         side_effect_state="confirmed",
         idempotency="idempotent",
         retry="never",
@@ -42,6 +46,7 @@ TOOLS = {
     ),
     "computer_edit": NativeTool(
         16,
+        tool_class="workspace",
         side_effect_state="confirmed",
         idempotency="non_idempotent",
         retry="never",
@@ -50,6 +55,7 @@ TOOLS = {
     ),
     "computer_export": NativeTool(
         6,
+        tool_class="noticed",
         side_effect_state="unknown",
         idempotency="non_idempotent",
         retry="never",
@@ -58,6 +64,7 @@ TOOLS = {
     ),
     "computer_import": NativeTool(
         6,
+        tool_class="workspace",
         outside=True,
         side_effect_state="confirmed",
         idempotency="idempotent",
@@ -68,6 +75,7 @@ TOOLS = {
     ),
     "computer_session_list": NativeTool(
         4,
+        tool_class="workspace",
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",
@@ -77,6 +85,7 @@ TOOLS = {
     ),
     "web_browse": NativeTool(
         4,
+        tool_class="workspace",
         read_only=False,
         side_effect_state="unknown",
         idempotency="non_idempotent",
@@ -87,6 +96,7 @@ TOOLS = {
     ),
     "computer_capture": NativeTool(
         4,
+        tool_class="workspace",
         side_effect_state="confirmed",
         idempotency="non_idempotent",
         retry="never",
@@ -95,6 +105,7 @@ TOOLS = {
     ),
     "computer_cancel": NativeTool(
         4,
+        tool_class="delegation",
         read_only=False,
         side_effect_state="confirmed",
         idempotency="idempotent",

@@ -21,6 +21,8 @@ from nora.domain.documents import DocumentAuthority
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.identity import room_handle
 from nora.domain.lineage import LiveRoom, room_key, split_room
+from nora.domain.managed import Verdict
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus
 from nora.domain.ports import Roster
@@ -102,6 +104,38 @@ class WakeRoomFloor:
             if room is not None and room.unit == unit and room.absorbed:
                 rooms[room_handle(key)] = room
         return rooms
+
+    async def direct_rooms(
+        self, scope: PassScope,
+    ) -> tuple[Conversation | None, dict[str, Conversation]]:
+        """Return the direct room and the unit rooms whose documents its person may read today."""
+        platform, id_ = scope.room.platform, scope.room.conversation_id
+        room = self._policy.conversation(platform, id_)
+        if room is None or room.unit != scope.unit or not room.absorbed:
+            return None, {}
+        if not (room.ids & await self._access.direct_addresses(platform)):
+            return None, {}
+        holder = await self._access.direct_holder(platform, id_)
+        if holder is None:
+            return None, {}
+        room_verdict = await self._access.permitted(
+            platform=platform, conversation_id=id_, person_id=holder,
+        )
+        # The room's own list is not the grant: `direct` on the primary unit decides.
+        direct_verdict = await self._access.check(
+            scope=Scope(ScopeKind.UNIT, scope.unit), person_id=holder, permit="direct",
+        )
+        if Verdict.UNAVAILABLE in (room_verdict.verdict, direct_verdict.verdict):
+            raise LookupError("Private room access could not be checked")
+        if not (room_verdict.allowed and direct_verdict.allowed):
+            return None, {}
+        readable: dict[str, Conversation] = {
+            room_handle(room_key(room.platform, room.primary_id)): room,
+        }
+        for label, shared in (await self.shared_rooms(scope.unit)).items():
+            if shared.persons is not None and holder in shared.persons:
+                readable[label] = shared
+        return room, dict(sorted(readable.items()))
 
     async def scope_for(self, unit: str, reading_room: str | None) -> tuple[PassScope, bool]:
         if reading_room is None:

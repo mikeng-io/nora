@@ -21,7 +21,6 @@ from nora.agent.catalog.groups import (
 from nora.agent.guards import Deliverer, ReplyGuard
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.agent.surface import WORKER_ONLY_TOOLS
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget
 from nora.obs.metrics import Metrics
@@ -80,9 +79,9 @@ def test_the_document_tools_are_offered_only_when_documents_are_wired():
     the portal pages that open a document ship later. Wired, both are offered."""
     names = {"document_publish", "document_read", "document_set_status"}
     off = ToolRegistry()
-    assert names.isdisjoint({t.tool_name for t in _built_tools(off)})
+    assert names.isdisjoint({t.tool_name for t in _built_tools(off, dream_adaptor="")})
     on = ToolRegistry(documents=_DOCUMENTS)
-    assert names <= {t.tool_name for t in _built_tools(on)}
+    assert names <= {t.tool_name for t in _built_tools(on, dream_adaptor="")}
 
 
 def _surface(registry: ToolRegistry, *, defer: bool):
@@ -142,7 +141,7 @@ def test_the_registry_exposes_every_declared_tool():
         social_items=_SOCIAL_ITEMS,
         computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(), documents=_DOCUMENTS,
         computer_admission=object(), browser_manager=object(),
-    ))
+    ), dream_adaptor="")
     assert {t.tool_name for t in tools} == {
         # Verbatim attribution over recorded history.
         "transcript_search",
@@ -153,12 +152,9 @@ def test_the_registry_exposes_every_declared_tool():
         # which rooms this group has, and what is
         # said in one of them.
         "room_list",
-        # the Record over an interval,
-        # under lineage.
-        # the Dreamer-only reads.
-        "social_read",
         "member_list",
         "member_search",
+        "member_update",
         "math_run",
         "transit_read",
         "route_search",
@@ -223,10 +219,6 @@ def test_the_registry_exposes_every_declared_tool():
         "document_publish",
         "document_read",
         "document_set_status",
-        "document_list",
-        "document_revise",
-        # (the four `subagent_*` tools are tag-turn only: this Dreamer-path build omits them,
-        # and tests/unit/test_subagent_tools.py pins where they ARE built.)
         # DEC-97: what she is running, and what was in an earlier version.
         "version_list",
         "version_read",
@@ -315,7 +307,7 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
         social_items=_SOCIAL_ITEMS,
         computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(), documents=_DOCUMENTS,
         computer_admission=object(), browser_manager=object(),
-    ))
+    ), dream_adaptor="")
     agent = factory.create_agent(
         model=model, system_prompt="p", tools=tools, pre_fill=[],
         guard=ReplyGuard(conversation_id="g1", budgets=ToolRegistry().budgets(),
@@ -325,17 +317,19 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
     )
     # The registry BUILDS exactly its native tools: `tool_names` excludes plugin-provided `skills`
     # (no `skills_dir`); `tool_load` is offered only for a nonempty shelf and `build` never defers.
-    # The Dreamer path: tag-only and worker-only tools never reach it.
+    # Called turns exclude dreamer-only and worker-only tools, plus unwired optional subsystems.
     assert set(agent.tool_names) == (
         set(ToolRegistry().tool_names())
         - {LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
-           *WORKER_ONLY_TOOLS, "member_update", *GRAPH_TOOLS, "graph_commit",
-           "poll_list", "poll_read", "observation_query"}
+           "checkpoint_update", *GRAPH_TOOLS, "graph_commit",
+           "poll_list", "poll_read", "observation_query",
+           "document_list", "document_revise", "social_read"}
     )
     assert set(agent.tool_names) == set(NATIVE_TOOL_BUDGETS) - {
         "skills", LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
-        *WORKER_ONLY_TOOLS, *GRAPH_TOOLS, "graph_commit",
-        "poll_list", "poll_read", "observation_query", "member_update",
+        "checkpoint_update", *GRAPH_TOOLS, "graph_commit",
+        "poll_list", "poll_read", "observation_query",
+        "document_list", "document_revise", "social_read",
     }
     assert "skills" in NATIVE_TOOL_BUDGETS
 
@@ -639,14 +633,17 @@ def test_the_read_and_act_halves_partition_the_table():
     assert not READ_ONLY & ACT_VERBS
 
 
-def test_a_tag_turn_holds_only_member_update_that_a_dreamer_build_does_not():
-    """The gate is one verb wide: a Dreamer build carries every tool a room's
-    catalog does, and the room's catalog carries `member_update` beside them."""
+def test_a_dreamer_build_omits_noticed_and_people_tools_that_a_tag_turn_holds():
+    """Class access: a Dreamer build holds only look and workspace classes, never noticed or
+    people tools."""
     tag = {t.tool_name for t in _built_tools(ToolRegistry(), dream_adaptor="")}
     dreamer = {t.tool_name for t in _built_tools(ToolRegistry())}
 
     assert dreamer - tag == set()
-    assert tag - dreamer == {"member_update"}
+    assert tag - dreamer == {
+        "member_update", "message_send", "image_create",
+        "music_play", "music_cancel", "music_update",
+    }
 
 
 def test_budgets_match_todays_table():

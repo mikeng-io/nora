@@ -5,6 +5,8 @@ from nora.agent.catalog.model import NativeTool
 TOOLS = {
     "clock_read": NativeTool(
         8,
+        tool_class="look",
+        as_of=True,
         time_shiftable=False,
         source_tier="confirmed",
         read_only=True,
@@ -15,6 +17,8 @@ TOOLS = {
     ),
     "math_run": NativeTool(
         16,
+        tool_class="look",
+        as_of=True,
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",
@@ -24,6 +28,7 @@ TOOLS = {
     ),
     "tool_load": NativeTool(
         6,
+        tool_class="runtime",
         terminal=False,
         time_shiftable=None,
         read_only=True,
@@ -36,6 +41,7 @@ TOOLS = {
     ),
     "skills": NativeTool(
         4,
+        tool_class="runtime",
         terminal=False,
         time_shiftable=None,
         plugin=True,

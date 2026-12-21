@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from nora.agent.guards import ReplyGuard
-from nora.agent.mcp import McpToolGroup
-from nora.agent.registry import ToolRegistry, aggregate_budgeted_tools
+from nora.agent.mcp import McpToolGroup, aggregate_budgeted_tools
+from nora.agent.registry import ToolRegistry
 from nora.obs.metrics import Metrics
 from tests.unit.test_tool_registry import (
     _built_tools,

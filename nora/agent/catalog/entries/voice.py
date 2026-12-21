@@ -5,6 +5,7 @@ from nora.agent.catalog.model import NativeTool
 TOOLS = {
     "music_play": NativeTool(
         4,
+        tool_class="noticed",
         outside=True,
         side_effect_state="unknown",
         idempotency="non_idempotent",
@@ -15,6 +16,7 @@ TOOLS = {
     ),
     "music_cancel": NativeTool(
         4,
+        tool_class="noticed",
         hot_on=frozenset({"voice"}),
         side_effect_state="unknown",
         idempotency="non_idempotent",
@@ -24,6 +26,7 @@ TOOLS = {
     ),
     "music_update": NativeTool(
         4,
+        tool_class="noticed",
         side_effect_state="unknown",
         idempotency="non_idempotent",
         retry="never",
@@ -33,6 +36,7 @@ TOOLS = {
     ),
     "music_read": NativeTool(
         4,
+        tool_class="look",
         source_tier="confirmed",
         cacheable=True,
         read_only=True,
