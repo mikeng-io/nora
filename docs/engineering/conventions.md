@@ -277,9 +277,11 @@ Retire only obsolete execution views after preserving owners, holds and evidence
 
 One issue is one bounded executable outcome, not a roadmap capability or copied
 GitHub report. Title the concrete result, not a phase or label. Its description
-states intent, what will demonstrate completion, boundaries, references and
-current state. Keep it current and link the working PR. Only the operator
-changes the agreed outcome.
+is the brief: Mike's request quoted verbatim, Done-when, boundaries, the stop
+point and references. It exists before the first build. Mike's later changes are
+added as comments in his words, so a widened scope shows who widened it. Link
+the working PR. Only the operator changes the agreed outcome. A delegated unit
+is a sub-issue whose description is the prompt as sent.
 
 Use a project for several separately owned outcomes. Record actual dependencies
 with blocks relations. The project owner checks the integrated result. Only
