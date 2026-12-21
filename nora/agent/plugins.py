@@ -63,8 +63,10 @@ class Plugin:
     credential_envs: Callable[[Any], Sequence[str]] = lambda settings: ()
     # Parent directories of authored skill folders, joined to the skill catalogue.
     skill_dirs: tuple[Path, ...] = ()
-    # A directory of corpus files whose cases join the like-named core corpora where installed.
+    # A directory of corpus files whose cases join the like-named core corpora where enabled.
     eval_dir: Path | None = None
+    # Sources answering canned `ok` without the network, for the offline evaluation registry.
+    canned_sources: Callable[[], Any] | None = None
     # `dotted.path.in.config -> dotted.path.in.[plugins.<name>]`: settings an operator wrote
     # before the plugin existed, accepted where they are while the plugin is enabled.
     config_aliases: Mapping[str, str] = field(default_factory=dict)

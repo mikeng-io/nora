@@ -41,12 +41,21 @@ def plugin_geocoder(
     return None
 
 
-def plugin_eval_dirs(enabled: Sequence[str] | None) -> tuple[Path, ...]:
-    """The case directories of the `enabled` plugins, or with no config to name them (`None`),
-    of every installed plugin. An enabled plugin that is not installed is refused."""
+# The plugins an evaluation runs: the config's `enabled`, or with no config to name them (`None`),
+# every installed plugin. An enabled plugin that is not installed is refused.
+def _evaluated(enabled: Sequence[str] | None) -> tuple[Plugin, ...]:
     if enabled is not None:
-        found = (load(name) for name in enabled)
-    else:
-        found = (ep.load() for ep in sorted(entry_points(group=GROUP), key=lambda ep: ep.name))
-    return tuple(plugin.eval_dir for plugin in found
-                 if isinstance(plugin, Plugin) and plugin.eval_dir is not None)
+        return tuple(load(name) for name in enabled)
+    found = (ep.load() for ep in sorted(entry_points(group=GROUP), key=lambda ep: ep.name))
+    return tuple(plugin for plugin in found if isinstance(plugin, Plugin))
+
+
+def plugin_eval_dirs(enabled: Sequence[str] | None) -> tuple[Path, ...]:
+    """The case directories of the plugins an evaluation runs (`_evaluated`)."""
+    return tuple(p.eval_dir for p in _evaluated(enabled) if p.eval_dir is not None)
+
+
+def canned_plugin_tools(enabled: Sequence[str] | None) -> tuple[tuple[Plugin, Any], ...]:
+    """`(plugin, canned sources)` of the plugins an evaluation runs, for the offline registry."""
+    return tuple((p, p.canned_sources()) for p in _evaluated(enabled)
+                 if p.tools and p.canned_sources is not None)
