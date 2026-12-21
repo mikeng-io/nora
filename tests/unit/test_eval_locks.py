@@ -221,23 +221,23 @@ def test_builtin_slot_does_not_self_deadlock_with_documented_outer_flock() -> No
         os.close(outer)
 
 
-def test_materialise_writes_owner_only_config_and_refuses_symlinks(tmp_path) -> None:
+def test_materialise_writes_owner_only_config_and_refuses_symlinks(
+    tmp_path, example_config_path,
+) -> None:
     import stat
-    from pathlib import Path
 
     from evals.subject_config import materialise
 
-    example = Path(__file__).resolve().parents[2] / "config.example.toml"
     deployment = tmp_path / "deployment.toml"
-    deployment.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+    deployment.write_text(example_config_path.read_text(encoding="utf-8"), encoding="utf-8")
     target = tmp_path / "config.evaluation.toml"
-    materialise(example=example, deployment=deployment, target=target)
+    materialise(example=example_config_path, deployment=deployment, target=target)
     assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
     link = tmp_path / "symlink.toml"
     link.symlink_to(target)
     with pytest.raises(OSError):
-        materialise(example=example, deployment=deployment, target=link)
+        materialise(example=example_config_path, deployment=deployment, target=link)
 
 
 async def test_verify_saved_database_revision_acquires_template_clone_lock(
