@@ -3,7 +3,7 @@ class: design
 subject: "sign-in to the portal: the ways in, the session, fresh proof and what an outage does"
 owns:
   - sign-in: "proving to the portal which registered person this is"
-  - sign-in step: "a request on the public door that a visitor may make before anyone knows who they are, to open a session and for nothing else"
+  - sign-in step: "a request on the public door that a visitor or a client may make before anyone knows who they are, to open a session or a client sign-in and for nothing else"
   - sign-in code: "a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else"
   - fresh proof: "a proof of control made moments ago, required before an act that a borrowed device must not perform"
 area: web
@@ -60,12 +60,16 @@ and writes only to a phone number, which not every chat account has.
 
 A visitor who is not signed in reaches the **sign-in steps** on the
 [public door](../api/callers.md#two-doors-one-api), and nothing else there. A step proves who
-someone is, opens or ends a session, and reads nothing out.
+someone is, opens a session or a [client sign-in](../api/callers.md#client-sign-in), and reads
+nothing out.
 
-The portal exposes only the steps it uses: signing in, signing out, adding and
-removing a passkey, ending a session. Everything else Kratos offers a person,
-including registering, editing the record and attaching a provider account, is
-closed. Attaching an account is a [link](../identity/linking.md), which needs both
+The portal exposes only the steps it uses: signing in and the OAuth requests a client signs
+in with. Adding and removing a passkey is done while signed in, with
+[fresh proof](#fresh-proof). Signing out, and ending a session or a client
+sign-in from You, is not a step: it is the `management` operation
+[end a session](../api/contracts.md#who-owns-what) (see [fresh proof](#fresh-proof)).
+Everything else Kratos offers a person, including registering, editing the record and
+attaching a provider account, is closed. Attaching an account is a [link](../identity/linking.md), which needs both
 holders; a settings page that could do it alone would go around that consent.
 
 ## The session
@@ -73,17 +77,23 @@ holders; a settings page that could do it alone would go around that consent.
 - It is checked on every request, with the identity's state. Suspending someone,
   or ending a session from You, takes effect on the next request.
 - It belongs to the browser and is never readable by the page. Another client of Nora's
-  API, such as the [command line](../api/callers.md#the-command-line), holds a session of
-  its own, opened by signing in through the browser and ended in the same place.
+  API, such as the [command line](../api/callers.md#the-command-line), holds a
+  [client sign-in](../api/callers.md#client-sign-in) instead, approved in the browser and
+  ended from You.
 - A session says who a person is. It grants nothing: what they may see or do is
   asked of [access](../identity/access.md) each time.
 
 ## Fresh proof
 
-Some acts must not be possible on a phone left on a table: every management
-operation a person makes, forgetting, unlinking, adding a passkey. They need a proof made moments
-ago, by any way in the person holds. A missing or old proof asks for one; it is
-never waived because the check could not be made.
+Some acts must not be possible on a phone left on a table. Every management operation a
+person makes needs fresh proof, except ending their own session or client sign-in.
+Approving a client sign-in, forgetting, unlinking, and adding or removing a passkey also
+need it. It is a proof made moments ago. A person who has set up a second factor or a
+passkey proves themselves again with it; one who has not signs in again. A missing or old proof asks for one; it is never
+waived because the check could not be made.
+
+Ending one's own session or client sign-in, signing out included, needs none: it only takes
+access away, so a borrowed device gains nothing by it.
 
 ## When it is down
 
