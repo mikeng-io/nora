@@ -20,6 +20,12 @@ from urllib.parse import unquote
 
 from scripts import affected_tests, ci_ledger, testmon_record
 
+_PORTAL_SHARES = (
+    "app/src/lib/documents/",
+    "app/src/components/documents/",
+    "app/public/icons/",
+    "assets/nora-emblem.svg",
+)
 JOBS = (
     "python",
     "contracts",
@@ -91,6 +97,9 @@ def classify(
             plan["portal"] = plan["codeql-javascript"] = True
         if path.startswith("tests/fixtures/instagram_bridge/"):
             plan["go"] = plan["codeql-go"] = True
+        # The new portal is built from these until the old one goes.
+        if path.startswith(_PORTAL_SHARES):
+            plan["portal-static"] = True
         name = Path(path).name
         suffix = Path(path).suffix
         # Build and analyzer policy can affect every component.
