@@ -268,6 +268,16 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Reads, by primary key, the unit, graph id and hidden flag production holds for a "
         "batch of the finished copy's items, to tell hidden from gone; returns no content.",
     ),
+    Site(_EVIDENCE, "_hidden_before_it_went", "3ff351076f5bd66f1b82"): (
+        "4d72440341cb915908bb",
+        "Reads, from both sides' row history, the key of each cited original neither side "
+        "still holds and whether it or its message was ever hidden; returns ids only.",
+    ),
+    Site(_EVIDENCE, "_hidden_before_it_went", "8f6557ea73249a3a69ad"): (
+        "4d72440341cb915908bb",
+        "Reads, from both sides' row history, the key of each cited original neither side "
+        "still holds and whether it or its message was ever hidden; returns ids only.",
+    ),
     Site(_EVIDENCE, "_images", "2b25fa512a08571f42a3"): (
         "379a5b9b770548af011e",
         "Reads, for cited derived rows, the fields that say what each was made from (digest, "
@@ -322,17 +332,17 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "whether anything readable is left about a topic; returns ids only.",
     ),
     Site(_WITHDRAWALS, "settle_withdrawals", "2181e1e575950ff15156"): (
-        "7831f6314848d1f93f06",
+        "61448000c96b697c6cba",
         "Lists the units that hold intentions, to settle them one by one; returns unit "
         "names only.",
     ),
     Site(_WITHDRAWALS, "settle_withdrawals", "d4dfa5ef58bae2a7e0b9"): (
-        "7831f6314848d1f93f06",
+        "61448000c96b697c6cba",
         "Lists the units that hold claims, to settle them one by one; returns unit names "
         "only.",
     ),
     Site(_WITHDRAWALS, "settle_withdrawals", "a520433b237067cf7ba1"): (
-        "7831f6314848d1f93f06",
+        "61448000c96b697c6cba",
         "Lists the units that hold topics, to settle them one by one; returns unit names "
         "only.",
     ),

@@ -752,11 +752,17 @@ async def _tie(conn: AsyncConnection, graph_id: str, at_ms: int) -> None:
     ))
 
 
-async def _copy_state(engine: AsyncEngine) -> dict[str, int]:
+async def _copy_state(engine: AsyncEngine) -> dict[str, object]:
     async with engine.connect() as conn:
-        return {table: await conn.scalar(sa.text(f"SELECT count(*) FROM {table}"))  # noqa: S608
-                for table in ("forget_request", "registry", "graph_aggregate_revocation",
-                              "graph_media_revocation", "graph_claim_revocation", "row_history")}
+        state: dict[str, object] = {
+            table: await conn.scalar(sa.text(f"SELECT count(*) FROM {table}"))  # noqa: S608
+            for table in ("forget_request", "registry", "graph_aggregate_revocation",
+                          "graph_media_revocation", "graph_claim_revocation", "row_history")
+        }
+        state["sequences"] = dict((await conn.execute(sa.text(
+            "SELECT sequencename, last_value FROM pg_sequences",
+        ))).tuples().all())
+        return state
 
 
 async def test_a_rollup_over_a_withdrawn_message_goes_and_the_copy_is_left_as_it_was(
@@ -912,3 +918,39 @@ async def test_media_the_copy_let_go_is_judged_by_its_message(world, message, st
     report = await _settle(world)
     assert ListedItem("lost_row", UNIT_A, photo) not in report.listed
     assert ("claim:photo" in await _readable_claims(world.target)) is stands
+
+
+async def test_a_forget_request_on_a_derived_row_itself_withdraws_it(world) -> None:
+    """Production can name a rollup outright: no message of it was withdrawn."""
+    async with world.source.begin() as conn:
+        await _tie(conn, "agg:named", 5)
+    async with world.target.begin() as conn:
+        await _reg(conn, "agg:named", UNIT_A, "aggregate", "rollup_tie", YOUNG)
+        await _claim(conn, "claim:named", cites=["agg:named"])
+        await _reg(conn, "item:forget-named", UNIT_A, "item", "forget_request", YOUNG)
+        await conn.execute(sa.insert(FORGET_REQUEST).values(
+            author=PERSON_A, targets=["agg:named"], delete_now=False,
+            graph_id="item:forget-named",
+            **_plane(UNIT_A, "item", "observed", "live", "MemoryIntake", YOUNG),
+        ))
+    await _settle(world)
+    assert "claim:named" not in await _readable_claims(world.target)
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+async def test_a_message_both_sides_pruned_is_judged_by_its_history(world, hidden: bool) -> None:
+    """Retention took it from both, so only history says it was hidden."""
+    number = 270
+    graph_id = ""
+    for engine in (world.source, world.target):
+        async with engine.begin() as conn:
+            graph_id = await _insert_message(conn, number, UNIT_A, "Generated", number, OLD)
+            if hidden and engine is world.target:
+                await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == number).values(
+                    hidden_at=int(OLD.timestamp() * 1000),
+                ))
+            await conn.execute(sa.delete(MESSAGES).where(MESSAGES.c.id == number))
+    async with world.target.begin() as conn:
+        await _claim(conn, "claim:pruned", cites=[graph_id])
+    await _settle(world)
+    assert ("claim:pruned" in await _readable_claims(world.target)) is not hidden

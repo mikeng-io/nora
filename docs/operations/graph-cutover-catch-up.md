@@ -160,14 +160,18 @@ through the finished copy, which still has them:
    rooms and time.
 3. **Read what is left.** That transaction also asks, for each piece of evidence a claim, an intention or
    a topic names, whether a read may still show it. The answers are kept, and the transaction rolls back.
+   A rollback leaves sequences where they moved, so each one the trace moved is put back, and nothing
+   else may write the finished copy meanwhile.
 4. **Settle the result** by those answers.
 
-Original items are judged in production, which may cite its own copy of a post. Derived evidence that
-the finished copy no longer holds is judged by its last image in the copy's history: a media item by
-its bytes and an exchange by its members, as the trace left them. The trace can't mark a rollup or
-another aggregate the copy no longer holds, so such a one is listed and taken as withdrawn.
-Production's own marks count too: bytes it withdrew with a message the finished copy never had, and
-a mark on an aggregate's key, unless production gave that key to another row.
+Original items are judged in production, which may cite its own copy of a post. One that neither side
+still holds is judged by its history on both: hidden, deleted or taken down before it went is withdrawn.
+Derived evidence that the finished copy no longer holds is judged by its last image in the copy's
+history: a media item by its bytes and an exchange by its members, as the trace left them. The trace
+can't mark a rollup or another aggregate the copy no longer holds, so such a one is listed and taken as
+withdrawn. Production's own marks count too: bytes it withdrew with a message the finished copy never
+had, and a mark on an aggregate's key, unless production gave that key to another row. A hide or a
+forget request that names the cited row itself, on either side, withdraws it whatever else was found.
 
 The forget requests and every rollup build carry the real time, also in a backfill on a simulated
 clock. So each build is older than the requests, and the rules mark its rows.

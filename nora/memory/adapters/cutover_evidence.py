@@ -64,6 +64,8 @@ class ProductionChanges:
     expired: dict[tuple[str, str, str | None], Span] = field(default_factory=dict)
     #: Posts taken down or hidden, by network and item id.
     withdrawn_posts: frozenset[Key] = frozenset()
+    #: Messages someone deleted, by id.
+    unsent: frozenset[int] = frozenset()
 
     def add_expired(self, source: str, row: Mapping[str, Any]) -> None:
         at = row["occurred_at"] or row["asserted_at"]
@@ -82,9 +84,11 @@ async def compare_items(
 
     The design page says which rows count as withdrawn, expired or replaced. Any other is listed.
     """
-    changes = ProductionChanges(withdrawn_posts=await _withdrawn_posts(target))
+    changes = ProductionChanges(
+        withdrawn_posts=await _withdrawn_posts(target), unsent=await _unsent(target),
+    )
     by_message: dict[int, Standing] = {}
-    unsent = await _unsent(target)
+    unsent = changes.unsent
     for name in _COMPARED:
         table = METADATA.tables[name]
         c = table.c
@@ -301,9 +305,67 @@ async def evidence_standing(
                 out[graph_id] = "expired" if rulings.verdicts.get(item) == "expired" else (
                     "withdrawn"
                 )
-    gone = {(unit, graph_id) for graph_id, found in out.items() if found == "expired"}
-    revoked = await _revoked(source, gone) | await _revoked(target, gone)
+    # An original both sides let go is judged by its history: it may have been hidden first.
+    for name, ids in sorted(by_table.items()):
+        if name not in _DERIVED:
+            gone_ids = sorted(graph_id for graph_id in ids if out.get(graph_id) == "expired")
+            hidden = await _hidden_before_it_went(
+                source, target, unit, METADATA.tables[name], gone_ids, changes,
+            )
+            out.update(dict.fromkeys(hidden, "withdrawn"))
+    # A hide or a forget request on the cited id itself, on either side, wins over any finding.
+    asked = {(unit, graph_id) for graph_id, found in out.items() if found != "withdrawn"}
+    revoked = await _revoked(source, asked) | await _revoked(target, asked)
     out.update(dict.fromkeys((graph_id for _, graph_id in revoked), "withdrawn"))
+    return out
+
+
+async def _hidden_before_it_went(
+    source: AsyncConnection, target: AsyncConnection, unit: str, table: sa.Table,
+    ids: Sequence[str], changes: ProductionChanges,
+) -> set[str]:
+    """Which originals neither side holds were hidden, deleted or taken down on either side."""
+    if not ids:
+        return set()
+    pk = pk_columns(table)
+    images: dict[str, dict[str, Any]] = {}
+    h = ROW_HISTORY.c
+    for chunk in chunks(ids, _CHUNK):
+        rows = await source.execute(sa.select(h.image["graph_id"].astext, h.image).where(
+            h.table_name == table.name, h.image["unit"].astext == unit,
+            h.image["graph_id"].astext.in_(chunk),
+        ).order_by(h.recorded_at.desc(), h.id.desc()))
+        for graph_id, image in rows:
+            images.setdefault(graph_id, image)
+    asked: dict[tuple[str, str], set[str]] = defaultdict(set)
+    out: set[str] = set()
+    for graph_id, image in images.items():
+        if not all(key in image for key in pk):
+            continue
+        asked[table.name, row_key_json(image, pk)].add(graph_id)
+        message = image.get("id") if table.name == "messages" else image.get("message_id")
+        if message is not None:
+            asked["messages", row_key_json({"id": message}, ("id",))].add(graph_id)
+            if int(message) in changes.unsent:
+                out.add(graph_id)
+        if _of_withdrawn_post(image, changes):
+            out.add(graph_id)
+    by_table: dict[str, list[str]] = defaultdict(list)
+    for name, key in asked:
+        by_table[name].append(key)
+    for conn in (source, target):
+        for name, keys in sorted(by_table.items()):
+            for chunk in chunks(sorted(keys), _CHUNK):
+                found = await conn.scalars(sa.select(h.row_key).distinct().where(
+                    h.table_name == name,
+                    h.row_key.in_([sa.cast(sa.literal(key), pg.JSONB) for key in chunk]),
+                    sa.or_(
+                        sa.func.coalesce(h.image["state"].astext == "hidden", sa.false()),
+                        h.image["hidden_at"].astext.is_not(None),
+                    ),
+                ))
+                for key in found:
+                    out.update(asked.get((name, row_key_json(key, tuple(key))), ()))
     return out
 
 
