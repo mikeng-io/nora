@@ -1,17 +1,36 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Literal, get_args
 
 from nora.agent.link_owners import LinkInput
+
+ToolClass = Literal[
+    "look",
+    "workspace",
+    "shared_work",
+    "noticed",
+    "delegation",
+    "people",
+    "graph",
+    "runtime",
+]
+TOOL_CLASSES: frozenset[str] = frozenset(get_args(ToolClass))
 
 
 @dataclass(frozen=True)
 class NativeTool:
-    """Keep budgets and terminal status together so no tool misses either decision. Terminal
-    defaults off to avoid truncating turns. Plugins share the guard budget but supply their own
-    descriptions only where installed."""
+    """Keep budgets, tool class and terminal status together so no tool misses an access decision.
+    Terminal defaults off to avoid truncating turns. Plugins share the guard budget but supply
+    their own descriptions only where installed."""
 
     budget: int
+    # Every tool declares one class by its most visible effect; no default so omissions fail fast.
+    tool_class: ToolClass = field(kw_only=True)
+    # Only looks may declare True: whether the tool can answer as of a past instant during replay.
+    as_of: bool = False
+    # Only looks may declare True: platforms that notify the subject, refused unless a person asked.
+    reported_to_subject: bool = False
     terminal: bool = False
     # None: no time dimension; False: the answer describes this instant and decays; True: it
     # accepts a target time.
@@ -38,6 +57,20 @@ class NativeTool:
     # Occasions add resident schemas to the common set when tool loading is deferred.
     hot_on: frozenset[str] = frozenset()
     outside: bool = False
+
+    def __post_init__(self) -> None:
+        if self.tool_class not in TOOL_CLASSES:
+            raise ValueError(
+                f"unknown tool_class {self.tool_class!r}; known: {sorted(TOOL_CLASSES)}"
+            )
+        if self.as_of and self.tool_class != "look":
+            raise ValueError(
+                f"as_of=True is valid only for 'look' tools, not {self.tool_class!r}"
+            )
+        if self.reported_to_subject and self.tool_class != "look":
+            raise ValueError(
+                f"reported_to_subject=True is valid only for 'look' tools, not {self.tool_class!r}"
+            )
 
 
 SIDE_EFFECT_STATES: frozenset[str] = frozenset({"none", "confirmed", "unknown"})

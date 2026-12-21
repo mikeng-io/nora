@@ -367,15 +367,10 @@ def test_the_dreamer_loop_reads_are_never_a_tag_turns_tools():
     """`social_read` is the recorded stream the tag path's live social reads
     stand in for: a reply neither pays its prompt nor can route to it, in a
     Discord room or a Signal one."""
-    from nora.agent.surface import DREAMER_LOOP_TOOLS, TAG_READABLE_LOOP_TOOLS
-
-    assert set(_LOOP_ONLY) == DREAMER_LOOP_TOOLS
-    loop_only = DREAMER_LOOP_TOOLS - TAG_READABLE_LOOP_TOOLS
-    assert loop_only == {"social_read"}
-    assert loop_only <= DREAMER_ONLY_TOOLS
+    assert set(_LOOP_ONLY) <= DREAMER_ONLY_TOOLS
     for platform in ("signal", "discord"):        # `None` is the DECLARED table: everything
         tag = ToolScope(platform=platform, dreamer=False)
-        assert not any(tag.admits(n) for n in loop_only), platform
+        assert not any(tag.admits(n) for n in _LOOP_ONLY), platform
         assert all(ToolScope(platform=platform, dreamer=True).admits(n) for n in _LOOP_ONLY)
 
 

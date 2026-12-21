@@ -117,6 +117,21 @@ class SocialActionExecutor:
     def proactive_like_enabled(self) -> bool:
         return self._proactive_like_enabled
 
+    async def proactive_budget_available(self, now: datetime | None = None) -> bool:
+        """Whether today's proactive social-action allowance still has room."""
+        if not self._proactive_like_enabled or self._proactive_like_daily_budget <= 0:
+            return False
+        if self._envelope is None:
+            return False
+        instant = (now or self._clock()).astimezone(_DAY)
+        midnight = instant.replace(hour=0, minute=0, second=0, microsecond=0)
+        try:
+            spent = await self._envelope.count_since(_EXECUTOR, "proactive", midnight)
+        except Exception:
+            log.exception("proactive social-action budget could not be read")
+            return False
+        return spent < self._proactive_like_daily_budget
+
     def active_networks_for_tier(self, tier: int) -> tuple[str, ...]:
         """Networks with a wired adapter and the given tier enabled."""
         return tuple(

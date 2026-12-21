@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.app.proactive_fire import PROACTIVE_TOOLS
+from nora.agent.surface import ToolScope
 from nora.config_social_actions import SocialActionsConfig
 from nora.domain.lineage import RoomFacts
 from nora.domain.models import MENTION_PLACEHOLDER, NormalizedMessage, PersonRef
@@ -119,7 +119,6 @@ class _Turn:
                 tagger=None if proactive else _PEOPLE.get(caller), self_ids={_SELF},
             ),
             question=text, supplied_unit=_UNIT, fire_turn=proactive,
-            grant=PROACTIVE_TOOLS if proactive else None,
             message=NormalizedMessage(
                 "signal", room, "group", f"account-{caller}", None, 1, text, {},
                 mentions=mentions,
@@ -462,8 +461,10 @@ _SHOWN = frozenset({"graph-alice", "graph-bob", "graph-dana", "graph-far"})
 
 
 def test_the_proactive_grant_offers_engage_only_when_configured() -> None:
-    assert "social_engage" in PROACTIVE_TOOLS
-    assert "social_relation" not in PROACTIVE_TOOLS
+    scope = ToolScope(platform="signal", tag_turn=False, engagement=True,
+                      proactive_social_engage=True)
+    assert scope.admits("social_engage")
+    assert not scope.admits("social_relation")
     assert _World().turn(proactive=True).surface.admitted.isdisjoint(_TOOLS)
     on = _World(proactive_like_enabled=True)
     assert on.turn(proactive=True).surface.admitted & _TOOLS == {"social_engage"}

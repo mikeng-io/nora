@@ -1354,9 +1354,6 @@
  "tests/unit/test_the_judge_can_remove_a_pass.py": {
   "comment_blocks": 1
  },
- "tests/unit/test_tool_catalogue.py": {
-  "comment_blocks": 1
- },
  "tests/unit/test_tool_registry.py": {
   "comment_blocks": 2
  },

@@ -3,9 +3,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
-from nora.agent.catalog.model import TOOL_OCCASIONS
+from nora.agent.catalog.model import TOOL_OCCASIONS, ToolClass
 
 NATIVE_TOOL_BUDGETS: Mapping[str, int] = {name: spec.budget for name, spec in NATIVE_TOOLS.items()}
+
+
+def tools_in_classes(*classes: ToolClass) -> frozenset[str]:
+    """Return every native tool whose declared class is in `classes`."""
+    wanted = frozenset(classes)
+    return frozenset(name for name, spec in NATIVE_TOOLS.items() if spec.tool_class in wanted)
 
 HOT_TOOLS: frozenset[str] = frozenset(
     {

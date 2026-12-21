@@ -86,7 +86,13 @@ class DreamToolSource(Protocol):
         adaptor: str = "", grant: AdaptorGrant | None = None,
         on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
         clock: Callable[[], datetime] | None = None,
+        conversation_type: str | None = None,
     ) -> list[Any]: ...
+
+    async def proactive_room_tools(
+        self, *, platform: str, conversation_id: str, conversation_type: str,
+        proactive: bool, now: datetime,
+    ) -> tuple[str, ...]: ...
 
     def tool_param_names(self) -> Mapping[str, frozenset[str]]: ...
 
@@ -133,6 +139,7 @@ class RegistryToolSource:
         adaptor: str = "", grant: AdaptorGrant | None = None,
         on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
         clock: Callable[[], datetime] | None = None,
+        conversation_type: str | None = None,
     ) -> list[Any]:
         from .room import Room
 
@@ -169,11 +176,16 @@ class RegistryToolSource:
         registry = (
             self._registry if clock is None else self._registry.with_clock(clock)
         )
+        resolved_type = (
+            conversation_type
+            if conversation_type is not None
+            else (home.conversation_type if home is not None else "group")
+        )
         return registry.surface(
             grant=wanted,
             store=self._store,
             conversation_id=home.conversation_id if home is not None else key,
-            conversation_type=home.conversation_type if home is not None else "group",
+            conversation_type=resolved_type,
             persons=self._persons,
             deliverer=None,
             metrics=self._metrics,
@@ -182,6 +194,16 @@ class RegistryToolSource:
             dream_adaptor=adaptor,
             on_rows=on_rows,
         ).tools
+
+    async def proactive_room_tools(
+        self, *, platform: str, conversation_id: str, conversation_type: str,
+        proactive: bool, now: datetime,
+    ) -> tuple[str, ...]:
+        """Resolve proactive-only acts for one room from the registry's wiring and permits."""
+        return await self._registry.proactive_room_tools(
+            platform=platform, conversation_id=conversation_id,
+            conversation_type=conversation_type, proactive=proactive, now=now,
+        )
 
 
 class DreamerRuntime:
