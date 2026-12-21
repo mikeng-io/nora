@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import os
 from collections import defaultdict
+from collections.abc import Iterator
 from functools import cached_property
 from importlib.util import resolve_name
 from pathlib import Path
@@ -48,6 +49,17 @@ def _declares_tool(tree: ast.Module, registration: ast.Call, name: str) -> bool:
                 for key, value in zip(statement.value.keys, statement.value.values, strict=True)
             )
     return False
+
+
+def _named(tree: ast.Module, node: ast.AST | None) -> str | None:
+    """A tool name spelled inline or as a module constant."""
+    if isinstance(node, ast.Name):
+        for statement in tree.body:
+            if isinstance(statement, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == node.id for t in statement.targets
+            ):
+                return _string(statement.value)
+    return _string(node)
 
 
 class ToolDocstrings:
@@ -158,7 +170,7 @@ class ToolDocstrings:
                     name, call = keywords.get("name"), keywords.get("call")
                 else:
                     continue
-                tool = _string(name)
+                tool = _named(tree, name)
                 if tool is None or call is None:
                     continue
                 if tool not in self._names and not _declares_tool(tree, node, tool):
@@ -171,4 +183,33 @@ class ToolDocstrings:
                     current = parent.get(current)
                 for module, function in self._resolve(path, tuple(scopes), call):
                     found[module].add(function.lineno)
+        for module, function in self._plugin_tools():
+            found[module].add(function.lineno)
         return found
+
+    def _plugin_tools(self) -> Iterator[tuple[str, Function]]:
+        """Callables a plugin builds in `plugin.py` for its `catalog.py` `NativeTool`s."""
+        for path in self._paths("NativeTool(", "plugins"):
+            if not path.endswith("/catalog.py"):
+                continue
+            declared = {
+                _string(key)
+                for node in ast.walk(self._tree(path)) if isinstance(node, ast.Dict)
+                for key, value in zip(node.keys, node.values, strict=True)
+                if isinstance(value, ast.Call) and isinstance(value.func, ast.Name)
+                and value.func.id == "NativeTool"
+            }
+            plugin = path.removesuffix("catalog.py") + "plugin.py"
+            data = self.blobs.get(self.revision, plugin)
+            if data is None:
+                continue
+            tree = ast.parse(data, filename=plugin)
+            for outer in ast.walk(tree):
+                if not isinstance(outer, _FUNCTION):
+                    continue
+                for node in _in_scope(outer):
+                    if not isinstance(node, ast.Dict):
+                        continue
+                    for key, value in zip(node.keys, node.values, strict=True):
+                        if _string(key) in declared and isinstance(value, ast.Lambda):
+                            yield from self._resolve(plugin, (tree, outer), value.body)
