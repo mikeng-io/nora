@@ -1,0 +1,49 @@
+"""Record each tool call a pass makes, for its deed."""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+
+from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent, HookProvider, HookRegistry
+
+from nora.agent.catalog.entries import is_own_tool
+from nora.domain.blocks import graph_result_status
+from nora.memory import begin_pass_tool, record_pass_tool
+
+log = logging.getLogger(__name__)
+
+
+def _unwrap_tool_status(result: Any, name: str = "") -> str | None:
+    """Read the semantic status inside Strands' result envelope."""
+    try:
+        text = result["content"][0]["text"]
+        if status := graph_result_status(name, text):
+            return status
+        payload = json.loads(text)
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError):
+        return None
+    return payload.get("status") if isinstance(payload, dict) else None
+
+
+class PassToolRecorder(HookProvider):
+    """Store every call in the active pass; a write that fails is counted, never fatal."""
+
+    def _before_pass_tool(self, event: BeforeToolCallEvent) -> None:
+        begin_pass_tool(dict(event.tool_use), native=is_own_tool(event.tool_use["name"]))
+
+    async def _record_pass_tool(self, event: AfterToolCallEvent) -> None:
+        try:
+            result = event.result
+            status = (
+                "cancelled" if getattr(event, "cancel_message", None) is not None else
+                _unwrap_tool_status(result, event.tool_use["name"]) or result["status"]
+            )
+            await record_pass_tool(dict(event.tool_use), status, result.get("content", ()))
+        except Exception:
+            log.exception("Pass tool evidence write failed")
+
+    def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
+        registry.add_callback(BeforeToolCallEvent, self._before_pass_tool)
+        registry.add_callback(AfterToolCallEvent, self._record_pass_tool)

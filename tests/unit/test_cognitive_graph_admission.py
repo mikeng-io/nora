@@ -484,7 +484,7 @@ _ROOMLESS_AGGREGATES = {
     "presence_stays", "presence_trips", "presence_derived_places", "presence_occupancy",
     "presence_place_rhythm", "presence_corridors", "rollup_colocation", "rollup_outing",
     "rollup_response", "rollup_tie", "rollup_daybook", "presence_places",
-    "platform_object_state", "graph_exchange",
+    "platform_object_state", "graph_exchange", "graph_deed",
 }
 
 
@@ -502,6 +502,9 @@ def test_every_source_without_a_room_has_a_known_answer() -> None:
         )
         proposal = replace(NEW_CLAIM, citations=(source.id,))
         result = _one(proposal, extra=(source,), context=replace(PASS, room=None))
+        if table == "graph_deed":  # it grounds only a claim about Nora's own acts
+            assert result == Refusal("echo", "citations", source.id)
+            continue
         assert isinstance(result, Admitted), (table, result)
         entries = (unresolved(None),) if table in _ROOMLESS_ITEMS | _ROOMLESS_AGGREGATES else ()
         assert result.row.lineage.section(ROW) == entries, table

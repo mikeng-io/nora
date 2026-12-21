@@ -1,8 +1,11 @@
 """SQL owners for graph data reads and transaction inputs."""
 
 ENGINE_SQL_OWNERS = (
-    # Only the admitted outcome keys on the same snapshot and shared room.
-    {("nora.memory.adapters.query_engine_load", "_document_entries")}
+    # Only the admitted outcome or deed keys on the same snapshot and shared room.
+    {
+        ("nora.memory.adapters.query_engine_load", "_document_entries"),
+        ("nora.memory.adapters.query_engine_load", "_deed_details"),
+    }
     | {
         ("nora.memory.adapters.query_engine_rows", name)
         for name in (
@@ -10,6 +13,7 @@ ENGINE_SQL_OWNERS = (
             "read_routes",
             "read_versions",
             "_row_revoked",
+            "handoff_note_revoked",
             "_stay_place",
             "_stay_label",
             "_stay_kind",
@@ -79,6 +83,7 @@ ENGINE_SQL_OWNERS = (
             "room_item_ids",
             "standing_candidates",
             "settled_candidates",
+            "deed_candidates",
             "preceding_verdict_ids",
             "preceding_gathering_ids",
         )
@@ -142,11 +147,24 @@ WRITE_SQL_OWNERS = {
     # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
     ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
-    # Admission checks whether the cited outcome is a document write, without reading its text.
+    # Admission checks whether the cited outcome is a document write, or a claim is nora-only.
     ("nora.memory.adapters.admission_rows", "_document_write"),
+    ("nora.memory.adapters.admission_rows", "_about_nora_only"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
-    # Counts today's reserved acts for a daily allowance; returns one number.
+    # Counts today's reserved acts and folds deeds from stored pass items; no model read.
     ("nora.memory.adapters.act_store", "SqlActStore.count_since"),
+    ("nora.memory.adapters.act_store", "_settled_deed_id"),
+    ("nora.memory.adapters.act_store", "read_deed_items"),
+    ("nora.memory.adapters.act_store", "_write_deed_edges"),
+    # A refold keeps a forgotten deed withheld; one boolean leaves SQL.
+    ("nora.memory.adapters.act_store", "_deed_forgotten"),
+    # Wake settlement checks whether claimed deeds have a standing answer, and an answer
+    # covers only the obligations its own wake claimed.
+    ("nora.memory.adapters.wake_claims", "_unanswered_deed_claims"),
+    ("nora.memory.adapters.wake_claims", "owed_deed_revisions"),
+    ("nora.memory.adapters.wake_claims", "_job_outcome_revision"),
+    # A wake never claims a forgotten deed's stimulus.
+    ("nora.memory.adapters.wake_claims", "_deed_forgotten"),
     # A retire's confirming trait id under the claim write; a miss refuses as stale_base.
     ("nora.memory.adapters.admission_store",
      "SqlAdmissionStore.persist_admitted_proposal.before_write"),

@@ -275,6 +275,7 @@ def _make_message_send(deps):
         caption: str | None = None,
         more: bool | None = False,
         heads_up: bool | None = False,
+        handoff_note: str | None = None,
     ) -> dict:
         """Send a message when you have an answer or someone asks you to tell another room.
         Leave room out to answer here and end your turn.
@@ -299,8 +300,30 @@ def _make_message_send(deps):
             caption: Optional text for the media attachment.
             more: True if another action follows this complete answer.
             heads_up: True only for text sent here that is not the answer.
+            handoff_note: Private note to your next pass here: what you decided or left
+                open and did not say. Never sent. Only on the send that ends your turn.
         """
+        note_text: str | None = None
+        if handoff_note is not None:
+            cleaned = handoff_note.strip()
+            if len(cleaned) > 500:
+                result = {"status": "refused", "note": "Keep handoff_note at most 500 characters."}
+                _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
+                return result
+            if cleaned:
+                if room is not None or heads_up or more:
+                    result = {
+                        "status": "refused",
+                        "note": "Use handoff_note only on a turn-ending local message_send.",
+                    }
+                    _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
+                    return result
+                note_text = cleaned
         result = await dispatch(text, room, reply_to, media, reaction, caption, heads_up)
+        if result.get("status") == "ok" and note_text is not None:
+            from nora.memory import record_pass_handoff_note
+
+            await record_pass_handoff_note(note_text)
         _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
         return result
 

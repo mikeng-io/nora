@@ -11,6 +11,7 @@ from sqlalchemy.dialects import postgresql as pg
 
 from nora.domain.graph_registration import SourceKind, identities_column
 from nora.infra.sql import activity_schema
+from nora.infra.sql.graph_deed_schema import attach_deed_keys, graph_deed_table
 from nora.infra.sql.graph_exchange_schema import attach_exchange_keys, graph_exchange_table
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT as GRAPH_REPLAY_RECEIPT
 from nora.infra.sql.graph_revocation_schema import (
@@ -519,7 +520,8 @@ NORA_PASS_OUTPUT = sa.Table(
     sa.Column("authority_intention", sa.Text),
     sa.Column("content", pg.JSONB(none_as_null=True)),
     sa.CheckConstraint(
-        "output_kind IN ('expression', 'silence', 'tool_call', 'failure')",
+        "output_kind IN ('expression', 'silence', 'tool_call', 'failure',"
+        " 'handoff_note', 'deed_answer', 'lost_tool', 'started')",
         name="ck_nora_pass_output_kind",
     ),
     sa.CheckConstraint(
@@ -551,11 +553,13 @@ _ITEM_WRITERS = {
     "dispute": ("SqlMemoryIntake", "internal"),
 }
 
+GRAPH_DEED = graph_deed_table(METADATA)
 GRAPH_EXCHANGE = graph_exchange_table(METADATA)
 
 _AGGREGATE_WRITERS = {
     "activity_session": ("SqlActivityStore", "external"),
     "rollup_coplay": ("SqlActivityStore", "external"),
+    "graph_deed": ("SqlActStore", "internal"),
     "graph_exchange": ("SqlExchanges", "external"),
     "presence_stays": ("SqlMobilityStore", "location"),
     "presence_trips": ("SqlMobilityStore", "location"),
@@ -578,7 +582,7 @@ _AGGREGATE_WRITERS = {
 _SCOPED_ONLY = frozenset({
     "activity_event", "activity_session", "rollup_coplay",
     "forget_request", "dispute", "claim_support", "intention_verdict", "lesson_tally",
-    "graph_exchange",
+    "graph_deed", "graph_exchange",
 })
 
 
@@ -640,6 +644,7 @@ for _log in ("computer_events", "tool_call_log"):
 _attach_registration_planes()
 
 activity_schema.attach_keys()
+attach_deed_keys(GRAPH_DEED)
 attach_exchange_keys(GRAPH_EXCHANGE)
 attach_presence_event_key(PRESENCE_EVENT)
 
@@ -757,22 +762,11 @@ _TOMBSTONE_NULLABLE = {
     ),
     "rollup_outing": ("lat", "lng"),
     "rollup_response": (
-        "replies",
-        "reactions",
-        "edits",
-        "follows",
-        "responders",
-        "named_persons",
-        "outcome",
+        "replies", "reactions", "edits", "follows", "responders", "named_persons", "outcome",
     ),
     "rollup_tie": (
-        "replies_ab",
-        "replies_ba",
-        "mentions_ab",
-        "mentions_ba",
-        "reactions_ab",
-        "reactions_ba",
-        "colocation_ms",
+        "replies_ab", "replies_ba", "mentions_ab", "mentions_ba",
+        "reactions_ab", "reactions_ba", "colocation_ms",
     ),
 }
 
