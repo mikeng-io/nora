@@ -89,7 +89,7 @@ class EmissionPolicy:
         return event_kind is not None and not self.stimulates(source, platform, event_kind)
 
 
-#: The occurrence of the one request an ended parent raises to reconsider its children.
+#: Prefixes the occurrence of the request an ended parent raises for each held child.
 RECONSIDER_CHILDREN = "children"
 
 
@@ -125,7 +125,7 @@ class GraphStimulus:
 
     @property
     def asks_children(self) -> bool:
-        return self.kind == "dependency" and self.occurrence == RECONSIDER_CHILDREN
+        return self.kind == "dependency" and self.occurrence.startswith(f"{RECONSIDER_CHILDREN}:")
 
     @property
     def urgent(self) -> bool:

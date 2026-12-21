@@ -123,7 +123,7 @@ def test_an_ended_parent_shows_the_children_it_asks_the_wake_to_revise_or_drop()
     parent = replace(CLAIM, graph_id="plan", kind="intention", state="ended", content="Plan it.")
     child = replace(parent, graph_id="remind", state="open", content="Remind them.")
     stimulus = GraphStimulus("unit", "dependency", "plan", NOW, "verify", room="signal:room",
-                             dependents=("remind",), occurrence="children")
+                             dependents=("remind",), occurrence="children:remind")
     builder = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
     result = RetrievalResult("ok", BOUNDS, rows=(parent, child))
     (changes, _), _, _ = wake_blocks(WakeInput((stimulus,)), result, builder, ())
