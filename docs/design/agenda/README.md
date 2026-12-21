@@ -57,13 +57,13 @@ machine with different sources.
 | part | is |
 |---|---|
 | **source** | how a change reaches Nora, always as items through [intake](../cognition/observation.md#sources): what is already observed (messages, presence events, a member's recorded posts, activity), what a [watch](#watches) reads, or what an outside system pushes, such as a webhook, to [Nora's API](../api/contracts.md#telling-nora-something) through a [service](../api/callers.md) registered for that source |
-| **match** | a typed [condition](../cognition/graph.md#intentions), most often an event match: an item family, the entity it is about and field comparisons, evaluated by the condition matcher on every observe tick |
+| **match** | a typed [condition](../cognition/graph.md#intentions), most often an item match: an item family, the entity it is about and field comparisons, evaluated by the condition matcher on every observe tick |
 | **fire** | the matching item makes the intention due; the agenda claims it once and hands it to the fire path |
 
 - **A trigger never reads a source itself.** It matches what is recorded: items for
-  an event match, an aggregate for a state reached, the clock for a time. A new
+  an item match, an aggregate for a state reached, the clock for a time. A new
   source is a new intake adapter or watch kind, never a new trigger form.
-- **An event match fires on changes, not on states.** Only items recorded after
+- **An item match fires on changes, not on states.** Only items recorded after
   the intention opened match; a state already true is answered when asked.
 - **Each matching item fires once per intention**, recorded as that delivery's
   occurrence. A one-shot intention is done when delivered; a repeating one fires
