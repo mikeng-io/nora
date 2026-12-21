@@ -376,6 +376,7 @@ $_$;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -667,6 +668,7 @@ ADD CONSTRAINT otp_attempt_pkey PRIMARY KEY (id);
 ADD CONSTRAINT otp_challenge_pkey PRIMARY KEY (challenge_id);
 ADD CONSTRAINT pending_pass_stimulus_pkey PRIMARY KEY (unit, pass_id);
 ADD CONSTRAINT pk_claim PRIMARY KEY (id, unit);
+ADD CONSTRAINT pk_document_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_document_revision PRIMARY KEY (document_id, revision);
 ADD CONSTRAINT pk_edge PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_entity PRIMARY KEY (id, unit);
@@ -889,6 +891,7 @@ ALTER TABLE ONLY public.dispute
 ALTER TABLE ONLY public.dispute
 ALTER TABLE ONLY public.dispute
 ALTER TABLE ONLY public.doctrine_revision
+ALTER TABLE ONLY public.document_operation
 ALTER TABLE ONLY public.document_revision
 ALTER TABLE ONLY public.document_state
 ALTER TABLE ONLY public.documents
@@ -1622,6 +1625,14 @@ CONSTRAINT ck_dispute_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_dispute_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))),
 CONSTRAINT ck_dispute_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_dispute_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text])))
+CONSTRAINT ck_document_operation_actor CHECK ((length(actor) > 0)),
+CONSTRAINT ck_document_operation_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+CONSTRAINT ck_document_operation_kind CHECK ((kind = ANY (ARRAY['publish'::text, 'revise'::text, 'restore'::text, 'archive'::text, 'delete'::text]))),
+CONSTRAINT ck_document_operation_outcome CHECK ((outcome = ANY (ARRAY['complete'::text, 'rejected'::text]))),
+CONSTRAINT ck_document_operation_outcome_reason CHECK ((((outcome = 'complete'::text) AND (reason IS NULL)) OR ((outcome = 'rejected'::text) AND (reason IS NOT NULL)))),
+CONSTRAINT ck_document_operation_reason CHECK (((reason IS NULL) OR (reason = ANY (ARRAY['no_such_document'::text, 'stale_revision'::text, 'not_active'::text, 'already_current'::text, 'no_such_revision'::text, 'invalid_document'::text])))),
+CONSTRAINT ck_document_operation_revision CHECK (((revision IS NULL) OR (revision >= 1))),
+CONSTRAINT ck_document_operation_state CHECK (((state IS NULL) OR (state = ANY (ARRAY['active'::text, 'archived'::text, 'deleted'::text]))))
 CONSTRAINT ck_document_revision_media CHECK ((array_to_string(media, ','::text) ~ '^([0-9a-f]{64}(,[0-9a-f]{64})*)?$'::text)),
 CONSTRAINT ck_document_revision_positive CHECK ((revision >= 1)),
 CONSTRAINT ck_document_revision_sha256 CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),
@@ -2583,6 +2594,7 @@ CREATE TABLE public.decision_log (
 CREATE TABLE public.deploy_revision (
 CREATE TABLE public.dispute (
 CREATE TABLE public.doctrine_revision (
+CREATE TABLE public.document_operation (
 CREATE TABLE public.document_revision (
 CREATE TABLE public.document_state (
 CREATE TABLE public.documents (
@@ -3992,6 +4004,7 @@ activity_key text NOT NULL,
 activity_key text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
+actor text NOT NULL,
 actor_id text,
 actor_status text NOT NULL,
 adaptor_name text NOT NULL,
@@ -4505,6 +4518,7 @@ detail jsonb DEFAULT '{}'::jsonb NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
+digest text NOT NULL,
 digest.digest AS sha256,
 digest.digest AS sha256,
 display_name text DEFAULT ''::text NOT NULL,
@@ -4944,6 +4958,7 @@ id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
+id uuid NOT NULL,
 idempotency_key text,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -5087,6 +5102,7 @@ kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'miss'::text NOT NULL,
 kind text DEFAULT 'reminder'::text NOT NULL,
+kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
@@ -5617,6 +5633,7 @@ outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
+outcome text NOT NULL,
 outcome text,
 outcome text,
 outcome text,
@@ -5887,6 +5904,7 @@ reason text NOT NULL,
 reason text NOT NULL,
 reason text,
 reason text,
+reason text,
 reasoning text,
 reasoning text,
 reasoning text,
@@ -5962,6 +5980,7 @@ recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
@@ -6410,6 +6429,7 @@ revision integer NOT NULL,
 revision integer NOT NULL,
 revision integer NOT NULL,
 revision integer NOT NULL,
+revision integer,
 revision text CONSTRAINT graph_arrival_revision_not_null NOT NULL,
 revision_id text,
 revision_scope text,
@@ -6664,6 +6684,7 @@ state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
 state text,
+state text,
 status text DEFAULT 'current'::text CONSTRAINT relation_status_not_null NOT NULL,
 status text NOT NULL,
 status text NOT NULL,
@@ -6707,6 +6728,7 @@ subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
+subject uuid NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,
