@@ -25,7 +25,7 @@ HTML, CSS, JavaScript or a file exported from the computer.
 - **The checker** parses, normalizes, validates and extracts canonical text and
   hashes in Nora's container. Every transformation precedes the judgement that
   stores it.
-- **The document store and publish service** own unit scope, revisions,
+- **The document store and publish service** own the audience, revisions,
   lifecycle, media references and link resolution. Only checked forms persist.
 - **The document tools** let Nora read shared work and publish, revise or
   change state for a requester.
@@ -50,9 +50,9 @@ lifecycle](lifecycle.md).
   was saved. Only code can supply the link to a verified publication.
 - Every stored form is the form that was checked. Canonicalization cannot change
   a valid document into a different valid document or into an invalid one.
-- A document is readable by its creator and, at read time, the people its unit's
-  shared rooms name, or only those of the room it is kept to; one made in a
-  direct room stays there. The index, search, links and media follow the same
+- A document belongs to the room it was made in, which alone changes it. The people that
+  room names may read it, and so may the rest of the unit once one of them
+  shares it; one made in a direct room stays there. The index, search, links and media follow the same
   audience. Every other viewer gets the same not-found answer as an unknown id, never an existence
   oracle.
 - Revisions are append-only and edits name their base. Restoration creates a

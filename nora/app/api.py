@@ -2,25 +2,30 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Callable, Sequence
 from typing import Any
 
 from aiohttp import web
 
+from nora.documents import documents_route
 from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
-from nora.domain.managed_ports import BindingStore
+from nora.domain.documents import DocumentStore
+from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.people import (
     OPERATOR_TOKEN_ENV,
+    AuthorityService,
     CodeSignIn,
     SessionAuthority,
     identify_operator,
     identify_person,
     identify_person_token,
+    named_viewable_rooms,
     sessions_route,
     sign_in_steps,
 )
@@ -129,10 +134,34 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
 
 
 def public_routes(
-    *, bindings: BindingStore, sessions: SessionAuthority,
+    *,
+    bindings: BindingStore,
+    sessions: SessionAuthority,
+    documents: DocumentStore | None = None,
+    topology: TopologySource | None = None,
+    authority: AuthorityService | None = None,
+    room_label: Callable[[str, str], str] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
-    return (sessions_route(bindings=bindings, sessions=sessions),)
+    routes: list[CollectionRoute[Any]] = [
+        sessions_route(bindings=bindings, sessions=sessions),
+    ]
+    if any(dep is not None for dep in (documents, topology, authority)):
+        if documents is None or topology is None or authority is None:
+            raise ValueError(
+                "documents, topology and authority must be provided together"
+            )
+        routes.append(
+            documents_route(
+                store=documents,
+                bindings=bindings,
+                named_rooms=functools.partial(
+                    named_viewable_rooms, topology=topology, authority=authority,
+                ),
+                room_label=room_label,
+            )
+        )
+    return tuple(routes)
 
 
 async def open_private_door(
