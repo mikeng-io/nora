@@ -9,11 +9,9 @@ from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.documents import DocumentCursor, DocumentSummary, RevisionIn
-from nora.infra.sql import documents as sql_documents
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
@@ -255,20 +253,7 @@ async def _open_revision(writer: AsyncConnection, doc_id: UUID) -> None:
         sha256=SHA_B, media=[], written_by="tag:1"))
 
 
-async def _blocked_page(engine: AsyncEngine, page: Any) -> asyncio.Task[Any]:
-    """Start a first page; return once it waits on the open writer (or has answered)."""
-    task = asyncio.create_task(page)
-    waiting = sa.text("SELECT count(*) FROM pg_locks WHERE NOT granted"
-                      " AND relation = 'document_revision'::regclass")
-    async with engine.connect() as probe:
-        for _ in range(500):
-            if await probe.scalar(waiting) or task.done():
-                break
-            await asyncio.sleep(0.01)
-    return task
-
-
-async def test_a_revision_open_when_the_walk_starts_cannot_skip_its_document(
+async def test_a_walk_cannot_start_while_a_revision_may_still_commit(
     _pg_engine_scope: Any, clean_pg_url: str,
 ) -> None:
     run_migrations(clean_pg_url)
@@ -279,53 +264,39 @@ async def test_a_revision_open_when_the_walk_starts_cannot_skip_its_document(
         doc_b = await _create(store, title="b")
         doc_a = await _create(store, title="a")
         async with engine.connect() as writer:
-            await _open_revision(writer, doc_b)  # stamped now, committed after page one starts
-            first_page = await _blocked_page(
-                engine, store.page_visible(person_id="person_a", rooms=rooms, limit=1))
+            await _open_revision(writer, doc_b)  # stamped now, committed after the walk starts
+            with pytest.raises(RuntimeError, match="still being written"):
+                await store.page_visible(person_id="person_a", rooms=rooms, limit=1)
+            # The read took no lock: another writer is not held up by it or by this one.
+            other = await asyncio.wait_for(store.add_revision(
+                document_id=doc_a, base_revision=1, revision=_rev("a2")), timeout=5)
+            assert other.status == "ok"
             await writer.commit()
-        first = await first_page
+        first = await store.page_visible(person_id="person_a", rooms=rooms, limit=1)
         assert first.next is not None
         rest = await store.page_visible(
             person_id="person_a", rooms=rooms, limit=1, after=first.next)
-        assert [d.id for d in (*first.items, *rest.items)] == [doc_b, doc_a]
+        assert [d.id for d in (*first.items, *rest.items)] == [doc_a, doc_b]
     finally:
         await store.aclose()
 
 
-async def test_an_unrelated_open_revision_hides_no_committed_document(
+async def test_an_unrelated_open_revision_never_gives_a_falsely_short_list(
     _pg_engine_scope: Any, clean_pg_url: str,
 ) -> None:
     run_migrations(clean_pg_url)
     engine = create_sql_engine(clean_pg_url)
     store = SqlDocumentStore(engine)
+    rooms = frozenset({ROOM_A})
     try:
         doc_b = await _create(store, title="b", room=ROOM_B, created_by="person_b")
         async with engine.connect() as writer:
             await _open_revision(writer, doc_b)  # Bob's revision in a room Alice is not in
             doc_a = await _create(store, title="a")
-            listed = await _blocked_page(engine, store.page_visible(
-                person_id="person_a", rooms=frozenset({ROOM_A}), limit=5, query="a"))
+            with pytest.raises(RuntimeError, match="still being written"):
+                await store.page_visible(person_id="person_a", rooms=rooms, limit=5, query="a")
             await writer.commit()
-        page = await listed
+        page = await store.page_visible(person_id="person_a", rooms=rooms, limit=5, query="a")
         assert [d.id for d in page.items] == [doc_a] and page.has_more is False
-    finally:
-        await store.aclose()
-
-
-async def test_a_walk_that_cannot_wait_out_a_writer_is_unavailable(
-    _pg_engine_scope: Any, clean_pg_url: str, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    run_migrations(clean_pg_url)
-    engine = create_sql_engine(clean_pg_url)
-    store = SqlDocumentStore(engine)
-    monkeypatch.setattr(sql_documents, "_WALK_LOCK_WAIT", "50ms")
-    try:
-        doc = await _create(store, title="a")
-        async with engine.connect() as writer:
-            await _open_revision(writer, doc)
-            with pytest.raises(DBAPIError, match="lock timeout"):
-                await store.page_visible(
-                    person_id="person_a", rooms=frozenset({ROOM_A}), limit=5)
-            await writer.rollback()
     finally:
         await store.aclose()

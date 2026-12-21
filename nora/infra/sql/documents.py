@@ -182,17 +182,21 @@ def _revision_values(document_id: UUID, number: int, revision: RevisionIn) -> di
     }
 
 
-#: How long a walk's first page waits for open revision writers before it is unavailable.
-_WALK_LOCK_WAIT = "750ms"
+# Revision writers still open in this database, other than this connection.
+_OPEN_WRITERS = sa.text(
+    "SELECT count(*) FROM pg_locks WHERE locktype = 'relation'"
+    " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+    " AND relation = 'document_revision'::regclass AND mode = 'RowExclusiveLock'"
+    " AND granted AND pid IS DISTINCT FROM pg_backend_pid()"
+)
 
 
 async def _walk_start(conn: AsyncConnection) -> datetime:
-    """The newest instant whose revisions are all committed, so later pages see the same set."""
-    async with conn.begin():
-        # SHARE waits out open revision writers; a later writer stamps its row after the clock.
-        await conn.execute(sa.text(f"SET LOCAL lock_timeout = '{_WALK_LOCK_WAIT}'"))
-        await conn.execute(sa.text("LOCK TABLE document_revision IN SHARE MODE"))
-        clock = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    """The walk's start, refused while a revision stamped before it may still commit."""
+    clock = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    # Read after the clock: a writer that stamped at or before it still holds its table lock.
+    if await conn.scalar(_OPEN_WRITERS):
+        raise RuntimeError("a revision is still being written")
     if not isinstance(clock, datetime):
         raise RuntimeError("the database gave no clock reading")
     return ensure_utc_document(clock, field="as_of")
