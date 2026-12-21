@@ -238,7 +238,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_revision_record_failures_total",
         "Revision writes that failed (kind: deploy, config, doctrine, dreamer, roster, "
-        "history_size); each is retried on the next 30s tick, a roster on its next read.",
+        "circles, history_size); each is retried on the next 30s tick, a roster or the "
+        "circles on their next read.",
         ("kind",),
     ),
     # Track Dreamer instructions separately because they can fail independently of

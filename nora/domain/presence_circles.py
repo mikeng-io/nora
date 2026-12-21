@@ -1,7 +1,15 @@
 """Fresh provider circle observations, independent of identity or permission grants."""
 
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
+
+#: Who shares each selected circle, as canonical person ids.
+CircleSharers = Mapping[str, frozenset[str]]
+#: Opened before a read of the circles, so records keep the order reads began in. The result
+#: takes what that read established (`None`: unreadable), answers whether the record holds it,
+#: and never raises.
+CircleRecord = Callable[[], Callable[[CircleSharers | None], Awaitable[bool]]]
 
 
 class CircleUnavailableError(RuntimeError):
