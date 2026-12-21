@@ -62,6 +62,7 @@ class DocumentsContextReader:
         if person_id is None:
             return None
         autonomous = isinstance(person_id, DocumentAuthority)
+        named: frozenset[RoomKey] = frozenset()
         try:
             if isinstance(person_id, DocumentAuthority):
                 named = frozenset(
@@ -73,33 +74,34 @@ class DocumentsContextReader:
                         lines=(), now=self._clock(), unavailable=True,
                         room=f"{platform}:{conversation_id}",
                     )
-            else:
-                named = (
-                    await self._rooms_of(person_id) if self._rooms_of is not None else frozenset()
-                )
             ids = self._room_ids(platform, conversation_id) | {conversation_id}
-            # The store applies the visibility before each limit, so a limit counts only
-            # documents this person may read (Aikido, PR 203).
-            found, away = await asyncio.wait_for(
-                asyncio.gather(
+
+            async def lists() -> tuple[tuple[DocumentSummary, ...], ...]:
+                # Naming the rooms is part of the read, so it shares the read's time limit.
+                rooms = named
+                if not isinstance(person_id, DocumentAuthority) and self._rooms_of is not None:
+                    rooms = await self._rooms_of(person_id)
+                # The store applies the visibility before each limit, so a limit counts only
+                # documents this person may read (Aikido, PR 203).
+                return await asyncio.gather(
                     self._store.list_room(
                         platform=platform,
                         conversation_ids=ids,
                         limit=self._shown + 1,
                         person_id=person_id,
-                        rooms=named,
+                        rooms=rooms,
                     ),
                     self._store.list_room(
                         platform=platform,
                         conversation_ids=ids,
                         limit=0 if autonomous else self._put_away,
                         person_id=person_id,
-                        rooms=named,
+                        rooms=rooms,
                         states=("archived", "deleted"),
                     ),
-                ),
-                timeout=self._timeout,
-            )
+                )
+
+            found, away = await asyncio.wait_for(lists(), timeout=self._timeout)
         except Exception:
             log.exception("documents context read failed")
             self._metrics.inc("nora_errors_total", stage="documents_context", platform=platform)

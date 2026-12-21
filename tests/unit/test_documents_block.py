@@ -222,6 +222,18 @@ async def test_a_store_slower_than_the_bound_is_no_block_not_a_stalled_turn():
     assert view.unavailable and view.lines == ()
 
 
+async def test_naming_the_rooms_slower_than_the_bound_is_no_block_not_a_stalled_turn():
+    async def slow_rooms(person):
+        await asyncio.sleep(1)
+        return frozenset({ROOM})
+
+    store = FakeDocumentStore()
+    await _make(store, "Saturday dinner")
+    view = await _reader(store, rooms_of=slow_rooms, timeout=0.05).read(
+        person_id="ken", platform=ROOM[0], conversation_id=ROOM[1])
+    assert view.unavailable and view.lines == ()
+
+
 async def test_the_age_is_against_the_turns_clock():
     store = FakeDocumentStore()
     doc_id = await _make(store, "Old")
