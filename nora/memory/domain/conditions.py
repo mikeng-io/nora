@@ -1,6 +1,5 @@
 """Witness references and truth values shared by observe and verify."""
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
@@ -53,11 +52,10 @@ Op = Literal["equals", "one_of", "at_least", "at_most", "present"]
 
 @dataclass(frozen=True, slots=True)
 class MatchFamily:
-    """What one item family offers a trigger: its fields and kinds, None for any."""
+    """What one item family offers a trigger: the fields it may compare, and its kinds."""
 
-    #: None: any dotted path into the item's record, checked in shape only.
-    fields: frozenset[str] | None
-    kinds: frozenset[str] | None = None
+    fields: frozenset[str]
+    kinds: frozenset[str]
     #: Its items are location rows: a trigger on it delivers only where location is on.
     location: bool = False
 
@@ -69,17 +67,14 @@ MATCH_FAMILIES: Mapping[str, MatchFamily] = {
         frozenset({"stay_began", "stay_ended", "trip_began", "trip_ended"}), location=True,
     ),
     "social": MatchFamily(
-        frozenset({"network", "account", "caption"}),
+        frozenset({"network", "account"}),
         frozenset({"story_frame", "post", "reel", "thread_post"}),
     ),
-    "watch": MatchFamily(None),
+    "watch": MatchFamily(frozenset(), frozenset({"changed"})),
 }
-_PATH = re.compile(r"[^.\s]+(?:\.[^.\s]+)*")
 
 
 def declares(family: MatchFamily, field: str) -> bool:
-    if family.fields is None:
-        return _PATH.fullmatch(field) is not None
     return field in family.fields
 
 
@@ -160,7 +155,7 @@ def _item_match(value: Mapping[str, object]) -> tuple[ItemMatch | None, str]:
     if not _strings(value, "about"):
         return None, "value.about"
     kind = _strings(value, "kind")
-    if not kind or (family.kinds is not None and kind[0] not in family.kinds):
+    if not kind or kind[0] not in family.kinds:
         return None, "value.kind"
     raw = value.get("where", [])
     if not isinstance(raw, list):

@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.lineage import ROW, Lineage, split_room
@@ -230,23 +231,15 @@ def _social(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
             graph_visible(SOCIAL_ITEM))
 
 
-def watch_record(result: sa.Table) -> tuple[sa.ColumnElement[Any], sa.ColumnElement[Any]]:
-    """A watch result's kind and fields: its record, or `changed` and none for a record-less
-    source."""
-    record = result.c.record
-    return sa.func.coalesce(record["kind"].astext, "changed"), record
-
-
 def _watch(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
-    """The results of this intention's own watches on the watched entity."""
+    """The results of this intention's own watches on the watched entity: each one a change."""
     c, e = WATCH_RESULT.c, EDGE.c
-    kind, fields = watch_record(WATCH_RESULT)
     return sa.select(
-        *_planes(WATCH_RESULT), c.id, kind.label("event_kind"), fields.label("fields"),
-        sa.true().label("proved"), c.prior.label("prior"),
+        *_planes(WATCH_RESULT), c.id, sa.literal("changed").label("event_kind"),
+        sa.cast(sa.null(), JSONB).label("fields"), sa.true().label("proved"),
     ).join(EDGE, sa.and_(e.id == c.watch_edge, e.unit == c.unit)).where(
         c.unit == unit, e.type == "watches", e.src_id == intention, e.dst_id == condition.about,
-        kind == condition.kind, graph_visible(WATCH_RESULT), graph_visible(EDGE),
+        graph_visible(WATCH_RESULT), graph_visible(EDGE),
     )
 
 

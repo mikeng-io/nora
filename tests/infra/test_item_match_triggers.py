@@ -337,35 +337,3 @@ async def test_a_record_less_watch_fires_on_each_change_of_its_own_watched_entit
     await world.matcher().run_once()
     await world.matcher().run_once()
     assert await world.due() == ["item:result-1", "item:result-2"]
-
-
-async def test_a_watch_record_fires_once_when_its_field_first_crosses_the_bound(world):
-    path = "data.price_overview.discount_percent"
-    await _repeating(world.engine, _trigger("watch", "answer", about=_ENTITY, where=[
-        {"field": path, "op": "at_least", "value": 1}]))
-    await _watch(world)
-    await _result(world, 1, record_key="answer", record={"kind": "answer", path: 0},
-                  prior={"kind": "answer", path: 0, "price": 300})
-    await world.matcher().run_once()
-    assert await world.due() == []
-    await _result(world, 2, record_key="answer", record={"kind": "answer", path: 50},
-                  prior={"kind": "answer", path: 0})
-    await world.matcher().run_once()
-    await world.matcher().run_once()
-    assert await world.due() == ["item:result-2"]
-
-
-async def test_a_record_that_already_matched_does_not_fire_again_on_another_field(world):
-    path = "data.price_overview.discount_percent"
-    await _repeating(world.engine, _trigger("watch", "answer", about=_ENTITY, where=[
-        {"field": path, "op": "at_least", "value": 1}]))
-    await _watch(world)
-    await _result(world, 1, record_key="answer", record={"kind": "answer", path: 50, "price": 150},
-                  prior={"kind": "answer", path: 50, "price": 160})
-    await _result(world, 2, record_key="answer", record={"kind": "answer", path: 0, "price": 300},
-                  prior={"kind": "answer", path: 50, "price": 150})
-    await _result(world, 3, record_key="answer", record={"kind": "answer", path: 30, "price": 210},
-                  prior={"kind": "answer", path: 0, "price": 300})
-    for _ in range(3):
-        await world.matcher().run_once()
-    assert await world.due() == ["item:result-3"]

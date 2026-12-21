@@ -319,29 +319,3 @@ def test_unfinished_passes_move_to_the_wake_queue_at_cutover(clean_pg_url):
             assert d.occurrence == "d" and d.graph_id.startswith("cutover:") and not d.cues
     finally:
         engine.dispose()
-
-
-@pytest.mark.fresh_database
-def test_0178_watch_records_goes_back_and_forward(clean_pg_url):
-    cfg = alembic_config(clean_pg_url)
-    engine = sa.create_engine(sync_url_for(clean_pg_url))
-
-    def shape() -> tuple[bool, tuple[str, ...]]:
-        with engine.connect() as conn:
-            return (
-                conn.exec_driver_sql("SELECT to_regclass('watch_read') IS NOT NULL").scalar_one(),
-                tuple(conn.exec_driver_sql(
-                    "SELECT column_name FROM information_schema.columns "
-                    "WHERE table_name = 'watch_result' "
-                    "AND column_name IN ('prior', 'record', 'record_key') "
-                    "ORDER BY column_name").scalars()),
-            )
-
-    try:
-        assert shape() == (True, ("prior", "record", "record_key"))
-        command.downgrade(cfg, "0177_learned_skills")
-        assert shape() == (False, ())
-        command.upgrade(cfg, "head")
-        assert shape() == (True, ("prior", "record", "record_key"))
-    finally:
-        engine.dispose()

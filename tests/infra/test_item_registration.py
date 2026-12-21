@@ -42,7 +42,6 @@ from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.watch_results import SqlWatchResults
 from nora.memory.app.act_scope import act_pass
 from nora.memory.app.acts import ActEnvelope
-from nora.memory.app.watches import WatchChange
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
 from nora.memory.domain.admission_proposals import PassContext
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, BACKFILL_ITEM_SOURCES, ITEM_SOURCES
@@ -235,12 +234,10 @@ class _Writer:
             **common, "id": "watch", "kind": "edge", "basis": "committed", "state": "live",
             "type": "watches", "src_id": "maintain", "dst_id": "target",
         })
-        store = SqlWatchResults(self.engine, self.registration)
-        async with store.next("page", None) as attempt:
+        store = SqlWatchResults(self.engine, self.registration, {"page"})
+        async with store.next(None) as attempt:
             assert attempt is not None
-            await attempt.record(
-                {"": "fixture-hash"}, (WatchChange(None, None, "fixture-hash"),), _AT, {},
-            )
+            await attempt.record("fixture-hash", _AT)
 
     async def write(self, table: str) -> None:
         if table == "media_item":

@@ -168,7 +168,7 @@ _SOURCE_CONTENT = {
                    "needs_answer"),
     "computer_events": ("phase", "tool", "path", "status", "request", "result", "output_ref"),
     "tool_call_log": ("tool_name", "tool_input", "tool_result"),
-    "watch_result": ("content_hash", "record_key", "record", "prior"),
+    "watch_result": ("content_hash",),
     "presence_event": ("event", "episode_ts", "at_ts", "source_healthy"),
     "forget_request": ("targets", "delete_now"),
     "dispute": ("claim_id",),
@@ -562,10 +562,11 @@ class SqlCognitiveGraph:
 
     @staticmethod
     async def _retire_watches(conn: AsyncConnection, intention: RowData) -> None:
-        await conn.execute(sa.update(EDGE).where(
-            EDGE.c.unit == intention["unit"], EDGE.c.src_id == intention["id"],
-            EDGE.c.type == "watches", EDGE.c.state == "live",
-        ).values(state="retired"))
+        if intention["form"] == "maintain":
+            await conn.execute(sa.update(EDGE).where(
+                EDGE.c.unit == intention["unit"], EDGE.c.src_id == intention["id"],
+                EDGE.c.type == "watches", EDGE.c.state == "live",
+            ).values(state="retired"))
 
     async def aggregate_planes(
         self,

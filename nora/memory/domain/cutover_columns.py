@@ -215,10 +215,4 @@ NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType(
     ("tool_call_log", "tool_result"): _NATIVE_LOG,
     ("tool_call_log", "act_id"): "FK to nora_act.id (act primary key), not registry.id",
     ("watch_result", "content_hash"): "SHA-256 digest of watched page content",
-    ("watch_result", "record_key"): "the watched source's own key for a record, not a graph id",
-    ("watch_result", "record"): "a watched source's record fields, not graph ids",
-    ("watch_result", "prior"): "the same record's fields at the read before, not graph ids",
-    ("watch_read", "record"): "a watched source's record fields as last read, not graph ids",
-    ("watch_read", "record_key"): "the watched source's own key for a record, not a graph id",
-    ("watch_read", "content_hash"): "SHA-256 digest of a watched record or page",
 })

@@ -258,9 +258,6 @@ class SqlIntentionBatch:
         for row in rows:
             if not condition.matches(row["fields"] or {}):
                 continue
-            # A record fires when it starts to match, not when another of its fields changes.
-            if (prior := row.get("prior")) is not None and condition.matches(prior):
-                continue
             if not row["proved"]:
                 unproved = True  # An unproved event proves nothing either way.
                 continue

@@ -10,7 +10,7 @@ owns:
   - delivery claim: "the exclusive move of a due delivery from scheduled to claimed, a compare-and-set inside the statement, so two processes never fire one delivery"
   - at-most-once: "a delivery fires once ever: one left claimed by a dead process resolves to failed and is never re-queued, so a lost delivery is visible and a doubled one never happens"
   - delivery trigger: "what makes a chosen-moment delivery due: a time, or a typed condition that code finds holding, with no model deciding that it fired"
-  - watch: "an outside source read on a cadence on behalf of an open intention, recording what changed as items a trigger can match"
+  - watch: "an outside source polled on behalf of a maintain intention while it holds, its results recorded as items"
 area: agenda
 links:
   - {to: docs/design/cognition/loop.md, rel: uses}
@@ -34,7 +34,7 @@ and may deliver, act elsewhere, move its trigger or stay silent.
 |---|---|
 | **schedule** | the times at which an intention is due: a moment, a recurrence, a review time |
 | **delivery trigger** | a time, or a typed condition holding, that makes a chosen-moment delivery due ([delivery triggers](#delivery-triggers)) |
-| **watch** | an outside source read on behalf of an open intention while it is open ([watches](#watches)) |
+| **watch** | an outside source polled on behalf of a maintain intention while it holds ([watches](#watches)) |
 
 A reminder is the scheduled delivery of an intention ([graph](../cognition/graph.md)),
 not a second store of things to remember. The agenda owns nothing the graph holds:
@@ -74,29 +74,21 @@ machine with different sources.
   it would deliver, such as a presence event in a room without location, and the
   matcher passes over an item that room may not show now, such as one recorded
   in a direct room or a location row after location was turned off.
+- **A trigger only waits; it never fetches.** A source not yet recorded is
+  intake's to add, as an adapter or a webhook, not the trigger's to read.
+- **Judgement is not a trigger.** When noticing the moment needs meaning, not a
+  field, the intention gets a time trigger and its proactive pass looks and judges.
 
 ## Watches
 
-A watch calls one **read-only tool**, Nora's own or an MCP server's, with arguments
-fixed when it is set, while its intention is open, achieve or maintain. A source
-that can push reaches Nora as a webhook instead; neither needs code for one site.
+A watch reads one **source reference**, such as a page address, on behalf of a
+maintain intention while it holds, and stops when it ends. Its results are items
+like any other, so a delivery trigger can match a watched page having changed.
 
-- **A watch calls its tool as a live call would**, through the same path and
-  guards, at the tool's cadence, under its spend controls and the
-  [outside-query rule](../cognition/boundaries.md#egress).
-- **A watch records what changed, as typed records**: the structured result's
-  entries, such as posts with their ids, or its fields, such as a price, new or
-  changed since the last call, so a trigger compares fields, never words. The
-  first call only sets the baseline. A failed or unavailable call is an
-  unhealthy source.
-- **Nothing is watched twice:** what Nora already records, such as a member's
-  posts, is matched where it is recorded.
-- **Judgement is not a trigger.** When noticing the moment needs meaning, not a
-  field, the intention gets a time trigger and its proactive pass looks and judges.
-- **Setting a watch grants its reads.** The pass that sets a watch grants standing
-  authority to read that one reference until the intention ends, only what a live
-  read in its delivery room could read, under current access, budgets and egress
-  rules. Admission refuses a watch such a live read could not make.
+- **A watch reads through an intake adapter** that can read one source reference
+  on demand, under its spend controls and the
+  [outside-query rule](../cognition/boundaries.md#egress), so a watch never opens
+  a path the intake lacks. A failed read is an unhealthy source.
 
 ## Delivery kinds
 
@@ -147,4 +139,4 @@ intention's scheduled delivery, of kind gathering.
   scheduled delivery is not a sent one.
 - An agenda that cannot read its schedule is unavailable, never empty.
 - A delivery trigger fires only on what is recorded, and only code decides that it fired.
-- A watch calls only a read-only tool, as a live call would, and stops when its intention ends.
+- A watch reads only through an intake adapter, and stops when its intention ends.

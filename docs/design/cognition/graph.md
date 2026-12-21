@@ -183,9 +183,9 @@ Either form carries:
 - **rests-on** — the claims, lessons and aggregates it depends on; when one of
   them is revised, the intention is due for reconsideration;
 - **serves** — the parent intention a child advances;
-- **watches** — the read-only tool calls code makes on its behalf while it is
-  open ([agenda](../agenda/README.md#watches)), each on an entity that carries a
-  **source reference**; admission refuses a tool that is not read-only;
+- **watches** — for a maintain intention, the outside sources code polls on its
+  behalf while it holds ([agenda](../agenda/README.md#watches)), each an entity
+  with a **source reference** an intake adapter can poll; admission refuses others;
 - **delivery** — *choose a moment*, re-judged at delivery, or *when it comes
   up*, raised only in a natural opening. A chosen moment has a [delivery
   trigger](../agenda/README.md#delivery-triggers): a time, or a typed condition

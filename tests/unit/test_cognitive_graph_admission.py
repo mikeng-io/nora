@@ -1,6 +1,5 @@
 """Form and scope of model proposals, using generated rows."""
 
-from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import cast, get_args
@@ -16,7 +15,6 @@ from nora.memory.domain.admission import (
     FormRefusal,
     Refusal,
     RefusalReason,
-    WatchCheck,
     decide_admission,
 )
 from nora.memory.domain.admission_proposals import (
@@ -146,12 +144,10 @@ def _one(
     hidden: tuple[str, ...] = (),
     context: PassContext = PASS,
     topics: tuple[Proposal, ...] = (),
-    watch_kinds: Mapping[str, WatchCheck] | None = None,
 ) -> Admitted | Refusal:
     rows = {row.id: row for row in (*PRIMITIVES, *extra)}
     return decide_admission(
         proposal, context, rows.keys() - set(hidden), rows, REFS, topics=topics,
-        watch_kinds=watch_kinds,
     )
 
 
@@ -773,15 +769,3 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
         "shadows_authored_skill",
         "skill_exists",
     }
-
-
-@pytest.mark.parametrize("form", ["achieve", "maintain"])
-def test_a_watch_is_admitted_on_an_open_intention_of_either_form_and_never_an_ended_one(form):
-    watched = replace(ENTITY, source_ref=SourceReference("page", "https://example.invalid"))
-    edge = replace(NEW_EDGE, type="watches", target=ENTITY.id)
-    kinds: dict[str, WatchCheck] = {"page": lambda _value: None}
-    opened = replace(INTENTION, form=form)
-    assert isinstance(_one(edge, extra=(opened, watched), watch_kinds=kinds), Admitted)
-    assert _one(edge, extra=(replace(opened, state="ended"), watched), watch_kinds=kinds) == (
-        Refusal("illegal_endpoints", "source")
-    )

@@ -83,7 +83,7 @@ def _admit(surface: str, raw: dict) -> Admitted | Refusal:
 
 #: The tool text: an item match uses its family's own item kind and a field it declares.
 _EVENT = {"presence": ("stay_began", "place"), "social": ("post", "account"),
-          "watch": ("post", "text")}
+          "watch": ("changed", None)}
 _COMPARED = {"equals": "home", "one_of": ["home"], "at_least": 1, "at_most": 1}
 
 
@@ -91,7 +91,7 @@ def _item_match(value: dict) -> dict:
     kind, field = _EVENT[value["family"]]
     where = [{"field": field, "op": entry["op"],
               **({"value": _COMPARED[entry["op"]]} if entry["op"] != "present" else {})}
-             for entry in value.get("where", [])]
+             for entry in value.get("where", []) if field is not None]
     return {"kind": "condition", "form": "item_match",
             "value": {**value, "kind": kind, "where": where}}
 
@@ -216,8 +216,8 @@ def test_an_admitted_series_uses_its_end_bound(
         ("event-value-with-an-extra-key", {"room": "group"}, "trigger.value"),
         ("event-field-the-family-lacks", {"where": [{"field": "account", "op": "present"}]},
          "trigger.value.where.0.field"),
-        ("event-watch-field-not-a-path", {"family": "watch", "kind": "answer", "where": [
-            {"field": "data..price", "op": "present"}]}, "trigger.value.where.0.field"),
+        ("item-watch-has-no-fields", {"family": "watch", "kind": "changed", "where": [
+            {"field": "price", "op": "present"}]}, "trigger.value.where.0.field"),
         ("event-op-outside-the-set", {"where": [{"field": "place", "op": "near", "value": 1}]},
          "trigger.value.where.0.op"),
         ("event-present-with-a-value", {"where": [

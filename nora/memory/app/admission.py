@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import fields as data_fields
 from dataclasses import is_dataclass, replace
 from urllib.parse import unquote
@@ -17,7 +17,6 @@ from nora.memory.app.lesson_review import LessonReview, SkillReview
 from nora.memory.domain.admission import (
     Admitted,
     Refusal,
-    WatchCheck,
     decide_admission,
     fields,
     pending_topics,
@@ -83,7 +82,7 @@ class AdmissionService:
         *,
         content_checks: bool,
         room_slots: RoomSlots,
-        watch_kinds: Mapping[str, WatchCheck] | None = None,
+        watch_kinds: Collection[str] = (),
         lesson_review: LessonReview | None = None,
         skill_rules: Callable[[], SkillRules] | None = None,
         metrics: Metrics | None = None,

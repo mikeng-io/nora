@@ -28,7 +28,7 @@ a change. No model decides what is recorded.
 | what a person does in the [portal](../web/README.md) or another client: a message, a pick, a stop, a dispute | [Nora's API](../api/contracts.md#telling-nora-something), as the signed-in person | items; the picks of one offer folded into a current head |
 | sources that cannot push | a collector polls | items |
 | presence events: a stay or a trip began or ended | episode emission over the collector's fixes ([presence](../presence/README.md#episodes-what-the-graph-records)) | items |
-| outside sources an open intention [watches](../agenda/README.md#watches) | the watch poller reads each on its kind's cadence while the intention is open | items citing the watch, carrying the records that changed |
+| outside sources a maintain intention [watches](../agenda/README.md#watches) | the watch poller polls while the intention holds | items citing the watch |
 | an outside system's event, such as a webhook | a [service](../api/callers.md) registered for that source receives the push, translates it into Nora's own typed event and submits it to [Nora's API](../api/contracts.md#telling-nora-something) | items |
 | Nora's own acts and tool outcomes, silence included | the executor that performed them | items |
 | source health | collector polls and adapter transitions | [coverage evidence](#source-coverage) held by the source |

@@ -99,7 +99,7 @@ async def _write(conn: Any, table: str, i: int) -> None:
             **{key: row[key] for key in ("unit", "kind", "graph_id", "occurrence")},
             source="clock", eligible_at=row["claimed"],
         ))
-    if table in ("watch_result", "watch_read"):
+    if table == "watch_result":
         await _seed_watch(conn, row["watch_edge"], i)
     aggregates = {
         "claim_support", "intention_verdict", "lesson_tally", "graph_exchange", "activity_session",

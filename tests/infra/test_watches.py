@@ -18,14 +18,7 @@ from nora.domain.graph_registration import SourceKind
 from nora.domain.graph_stimuli import WATCH_TRIGGERED
 from nora.infra.search import TavilySearchProvider
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.cognitive_graph_schema import (
-    EDGE,
-    ENTITY,
-    INTENTION,
-    REGISTRY,
-    WATCH_READ,
-    WATCH_RESULT,
-)
+from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, REGISTRY, WATCH_RESULT
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
@@ -36,13 +29,9 @@ from nora.infra.sql.item_registration import (
 )
 from nora.infra.sql.schema import FETCHED_PAGES, SOURCE_HEALTH
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
-from nora.memory.adapters.watch_page import (
-    PAGE_EVERY,
-    PAGE_LIMIT,
-)
 from nora.memory.adapters.watch_results import SqlWatchResults
 from nora.memory.app.admission import AdmissionService
-from nora.memory.app.watches import WatchKind, WatchPoller, WatchRecord
+from nora.memory.app.watches import WATCH_INTERVAL, WATCH_LIMIT, WatchPoller
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import (
@@ -259,15 +248,15 @@ class _Page:
         return next(self._responses)
 
 
-def _poller(world: _World, page: _Page, clock: FakeClock, **kinds: WatchKind) -> WatchPoller:
+def _poller(world: _World, page: _Page, clock: FakeClock) -> WatchPoller:
     return WatchPoller(
-        SqlWatchResults(world.engine, world.registration),
-        {"page": WatchKind(page, PAGE_EVERY, PAGE_LIMIT), **kinds},
+        SqlWatchResults(world.engine, world.registration, {"page"}),
+        {"page": page},
         lambda: datetime.fromtimestamp(clock(), UTC),
     )
 
 
-async def test_page_watch_sets_its_baseline_then_records_only_changes_at_its_cadence(world):
+async def test_watch_polls_at_its_cadence_and_records_only_changes(world):
     edge = await world.watch()
     before = set(await world.stimuli())
     clock, page = FakeClock(_AT.timestamp()), _Page(["first", "first", "second"])
@@ -275,27 +264,44 @@ async def test_page_watch_sets_its_baseline_then_records_only_changes_at_its_cad
     await poller.run_once()
     await poller.run_once()
     assert page.calls == [_URL]
-    # The first read is the baseline: what the page already said is no news.
-    assert await world.rows(WATCH_RESULT) == []
-    assert set(await world.stimuli()) == before
+    (first,) = await world.rows(WATCH_RESULT)
+    assert first["watch_edge"] == edge
+    assert first["content_hash"] == sha256(b"first").hexdigest()
+    (registry,) = await world.rows(REGISTRY, REGISTRY.c.id == first["graph_id"])
+    assert (registry["kind"], registry["unit"], first["basis"]) == ("item", "unit-a", "observed")
+    (stimulus,) = set(await world.stimuli()) - before
+    assert (stimulus.kind, stimulus.graph_id) == ("watched_source_changed", first["graph_id"])
 
-    clock.advance(PAGE_EVERY.total_seconds())
+    clock.advance(WATCH_INTERVAL.total_seconds())
     await poller.run_once()
     assert page.calls == [_URL, _URL]
-    assert await world.rows(WATCH_RESULT) == []
+    assert await world.rows(WATCH_RESULT) == [first]
+    assert set(await world.stimuli()) == before | {stimulus}
 
-    clock.advance(PAGE_EVERY.total_seconds())
+    clock.advance(WATCH_INTERVAL.total_seconds())
     await poller.run_once()
-    (changed,) = await world.rows(WATCH_RESULT)
-    assert (changed["watch_edge"], changed["record_key"], changed["record"]) == (edge, None, None)
-    assert changed["content_hash"] == sha256(b"second").hexdigest()
-    (registry,) = await world.rows(REGISTRY, REGISTRY.c.id == changed["graph_id"])
-    assert (registry["kind"], registry["unit"], changed["basis"]) == ("item", "unit-a", "observed")
-    (stimulus,) = set(await world.stimuli()) - before
-    assert (stimulus.kind, stimulus.graph_id, stimulus.event_kind) == (
-        "watched_source_changed", changed["graph_id"], None,
-    )
+    assert len(await world.rows(WATCH_RESULT)) == 2
+    assert len(set(await world.stimuli()) - before) == 2
 
+
+
+@pytest.mark.parametrize("trigger", [False, True])
+async def test_a_watch_result_rides_along_only_when_its_intention_has_a_condition_trigger(
+    world, trigger,
+):
+    await world.watch()
+    if trigger:
+        async with world.engine.begin() as conn:
+            await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == "maintain").values(
+                delivery_mode="choose_moment", trigger={
+                    "kind": "condition", "form": "item_match",
+                    "value": {"family": "watch", "about": "target", "kind": "changed"},
+                },
+            ))
+    before = set(await world.stimuli())
+    await _poller(world, _Page(["first"]), FakeClock(_AT.timestamp())).run_once()
+    (stimulus,) = set(await world.stimuli()) - before
+    assert stimulus.event_kind == (WATCH_TRIGGERED if trigger else None)
 
 @pytest.mark.parametrize("mode", ["live", "restored"])
 async def test_observe_never_polls_a_watch_whose_source_was_forgotten(
@@ -314,7 +320,7 @@ async def test_observe_never_polls_a_watch_whose_source_was_forgotten(
         clock, page = FakeClock(_AT.timestamp()), _Page(["result one", "result two"])
         await _poller(current, page, clock).run_once()
         assert page.calls == [retained_url]
-        assert {row["watch_edge"] for row in await current.rows(WATCH_READ)} == {retained}
+        assert [row["watch_edge"] for row in await current.rows(WATCH_RESULT)] == [retained]
 
     if mode == "restored":
         async with sandbox_as_of(
@@ -370,23 +376,23 @@ async def test_watch_stops_when_maintain_is_ceased(world):
         )
     assert (await world.rows(EDGE, EDGE.c.id == edge))[0]["state"] == "retired"
     assert (await world.rows(INTENTION))[0]["ending"] == "ceased"
-    clock.advance(PAGE_EVERY.total_seconds())
+    clock.advance(WATCH_INTERVAL.total_seconds())
     await poller.run_once()
     assert page.calls == [_URL]
     assert await world.rows(WATCH_RESULT) == before
 
 
 async def test_watch_cycle_limits_reads_and_eventually_visits_every_watch(world):
-    urls = [f"{_URL}/{i}" for i in range(PAGE_LIMIT + 1)]
+    urls = [f"{_URL}/{i}" for i in range(WATCH_LIMIT + 1)]
     for i, url in enumerate(urls):
         await world.watch(url, id=f"target-{i}")
-    clock, page = FakeClock(_AT.timestamp()), _Page(["current"] * (PAGE_LIMIT * 2))
+    clock, page = FakeClock(_AT.timestamp()), _Page(["current"] * (WATCH_LIMIT * 2))
     poller = _poller(world, page, clock)
     await poller.run_once()
-    assert len(page.calls) == len(set(page.calls)) == PAGE_LIMIT
-    clock.advance(PAGE_EVERY.total_seconds())
+    assert len(page.calls) == len(set(page.calls)) == WATCH_LIMIT
+    clock.advance(WATCH_INTERVAL.total_seconds())
     await poller.run_once()
-    assert len(page.calls) == PAGE_LIMIT * 2
+    assert len(page.calls) == WATCH_LIMIT * 2
     assert set(page.calls) == set(urls)
 
 
@@ -395,9 +401,8 @@ async def test_observe_extracts_only_the_admitted_url_via_the_local_provider(wor
 
     async def extract(request):
         sent.append(await request.json())
-        notice = "current notice" if len(sent) > 1 else "earlier notice"
         return web.json_response(
-            {"results": [{"url": _URL, "raw_content": notice}], "failed_results": []}
+            {"results": [{"url": _URL, "raw_content": "current notice"}], "failed_results": []}
         )
 
     app = web.Application()
@@ -408,162 +413,18 @@ async def test_observe_extracts_only_the_admitted_url_via_the_local_provider(wor
     )
     edge = await world.watch()
     semantic = FakeClock((_AT - timedelta(days=1)).timestamp())
-    operational = FakeClock(_AT.timestamp())
     observe = graph_observe(
         world.engine, lambda: datetime.fromtimestamp(semantic(), UTC), Metrics(), provider,
-        room_slots=FakeRoomSlots({}),
-        operational_clock=lambda: datetime.fromtimestamp(operational(), UTC),
+        room_slots=FakeRoomSlots({}), operational_clock=lambda: _AT,
     )
     await observe.tick()
     assert sent == [
         {"urls": [_URL], "extract_depth": "basic", "format": "markdown", "include_images": True}
     ]
-    # The semantic clock moving is not the watch's cadence; the operational clock is.
-    semantic.advance(PAGE_EVERY.total_seconds())
+    semantic.advance(WATCH_INTERVAL.total_seconds())
     await observe.tick()
     assert len(sent) == 1
-    operational.advance(PAGE_EVERY.total_seconds())
-    await observe.tick()
-    assert len(sent) == 2
     (item,) = await world.rows(WATCH_RESULT)
     assert item["watch_edge"] == edge
-    assert item["occurred_at"] == _AT + PAGE_EVERY
+    assert item["occurred_at"] == _AT
     assert item["content_hash"] == sha256(b"current notice").hexdigest()
-
-
-async def _intention(world: _World, id: str, form: str, trigger: dict | None = None) -> None:
-    condition = {"graph_id": "fixture-status", "path": ["source_state", "state"], "equals": "open"}
-    pair = ("done_when", "done_when_form") if form == "achieve" else (
-        "holds_while", "holds_while_form",
-    )
-    await SqlCognitiveGraph(world.engine).create(INTENTION, {
-        "id": id, "unit": "unit-a", "kind": "intention", "basis": "committed",
-        "writer": "fixture", "exposure": "external", "state": "open", "owner": "nora",
-        "owed_to": "nora", "form": form, pair[1]: "predicate", pair[0]: condition,
-        "delivery_mode": "choose_moment" if trigger else "when_it_comes_up", "trigger": trigger,
-    })
-
-
-async def _watch_reference(
-    world: _World, kind: SourceKind, value: str, *, id: str, source: str = "maintain",
-) -> str:
-    """A watched entity and its live watch edge, as admission leaves them."""
-    graph, common = SqlCognitiveGraph(world.engine), {
-        "unit": "unit-a", "writer": "fixture", "exposure": "external",
-    }
-    await graph.create(ENTITY, {
-        **common, "id": id, "kind": "entity", "basis": "computed", "state": "admitted",
-        "name": "Fixture source", "source_ref_kind": kind, "source_ref_value": value,
-    })
-    await graph.create(EDGE, {
-        **common, "id": f"watch-{id}", "kind": "edge", "basis": "committed", "state": "live",
-        "type": "watches", "src_id": source, "dst_id": id,
-    })
-    return f"watch-{id}"
-
-
-class _Records:
-    """A record source's reads, in order; None is a failed read."""
-
-    def __init__(self, reads: list[tuple[WatchRecord, ...] | None]) -> None:
-        self._reads = iter(reads)
-        self.calls: list[str] = []
-
-    async def __call__(self, value: str) -> tuple[WatchRecord, ...] | None:
-        self.calls.append(value)
-        return next(self._reads)
-
-
-def _record(key: str, author: str = "fixture_account") -> WatchRecord:
-    return WatchRecord(key, {"kind": "post", "author": author})
-
-
-async def test_a_record_watch_records_each_new_or_changed_record_as_its_own_item(world):
-    edge = await _watch_reference(world, "account", "x:fixture_account", id="account")
-    before = set(await world.stimuli())
-    records = _Records([
-        (_record("1"), _record("2")),
-        (_record("3"), _record("1"), _record("2")),
-        (_record("3"), _record("1", author="renamed"), _record("2")),
-    ])
-    clock = FakeClock(_AT.timestamp())
-    poller = _poller(world, _Page([]), clock, account=WatchKind(records, PAGE_EVERY, 1))
-    for _ in range(3):
-        await poller.run_once()
-        clock.advance(PAGE_EVERY.total_seconds())
-    assert records.calls == ["x:fixture_account"] * 3
-    rows = await world.rows(WATCH_RESULT)
-    assert [(r["watch_edge"], r["record_key"], r["record"]) for r in rows] == [
-        (edge, "3", {"kind": "post", "author": "fixture_account"}),
-        (edge, "1", {"kind": "post", "author": "renamed"}),
-    ]
-    assert len(set(await world.stimuli()) - before) == 2
-
-
-async def test_a_watch_reads_for_an_open_achieve_intention_and_stops_when_it_ends(world):
-    await _intention(world, "achieve", "achieve")
-    edge = await _watch_reference(world, "page", _URL, id="page", source="achieve")
-    clock, page = FakeClock(_AT.timestamp()), _Page(["first", "unexpected"])
-    poller = _poller(world, page, clock)
-    await poller.run_once()
-    assert page.calls == [_URL]
-    (intention,) = await world.rows(INTENTION, INTENTION.c.id == "achieve")
-    item = await world.fetch_item()
-    (fetched,) = await world.rows(FETCHED_PAGES, FETCHED_PAGES.c.graph_id == item)
-    async with world.engine.begin() as conn:
-        await SqlCognitiveGraph(world.engine).end_intention_in(
-            conn, intention, "achieved", witness_id=item, witness_at=_AT,
-            witness_scope=fetched, witness_source=FETCHED_PAGES.name,
-        )
-    assert (await world.rows(EDGE, EDGE.c.id == edge))[0]["state"] == "retired"
-    clock.advance(PAGE_EVERY.total_seconds())
-    await poller.run_once()
-    assert page.calls == [_URL]
-
-
-async def test_each_watch_kind_reads_on_its_own_cadence(world):
-    await world.watch()
-    await _watch_reference(world, "account", "x:fixture_account", id="account")
-    records = _Records([(_record("1"),)] * 2)
-    clock, page = FakeClock(_AT.timestamp()), _Page(["same"] * 3)
-    poller = _poller(world, page, clock, account=WatchKind(records, 2 * PAGE_EVERY, 1))
-    await poller.run_once()
-    clock.advance(PAGE_EVERY.total_seconds())
-    await poller.run_once()
-    assert (len(page.calls), len(records.calls)) == (2, 1)
-    clock.advance(PAGE_EVERY.total_seconds())
-    await poller.run_once()
-    assert (len(page.calls), len(records.calls)) == (3, 2)
-
-
-async def test_a_watch_result_rides_along_only_when_its_intention_has_a_condition_trigger(world):
-    trigger = {"kind": "condition", "form": "item_match", "value": {
-        "family": "watch", "about": "triggered-page", "kind": "changed",
-    }}
-    await _intention(world, "triggered", "achieve", trigger)
-    plain = await _watch_reference(world, "page", _URL, id="plain-page")
-    triggered = await _watch_reference(
-        world, "page", f"{_URL}/2", id="triggered-page", source="triggered",
-    )
-    before = set(await world.stimuli())
-    clock, page = FakeClock(_AT.timestamp()), _Page(["first", "first", "second", "second"])
-    poller = _poller(world, page, clock)
-    await poller.run_once()
-    clock.advance(PAGE_EVERY.total_seconds())
-    await poller.run_once()
-    edges = {r["graph_id"]: r["watch_edge"] for r in await world.rows(WATCH_RESULT)}
-    kinds = {edges[s.graph_id]: s.event_kind for s in set(await world.stimuli()) - before}
-    assert kinds == {plain: None, triggered: WATCH_TRIGGERED}
-
-
-async def test_every_read_records_its_outcome_under_the_watched_entity(world):
-    await world.watch()
-    clock, page = FakeClock(_AT.timestamp()), _Page(["first", "second", None])
-    poller = _poller(world, page, clock)
-    for _ in range(3):
-        await poller.run_once()
-        clock.advance(PAGE_EVERY.total_seconds())
-    health = await world.rows(SOURCE_HEALTH)
-    assert [(h["source"], h["scope"], h["outcome"], h["units"]) for h in health] == [
-        ("watch.page", "target", outcome, ["unit-a"]) for outcome in ("ok", "ok", "error")
-    ]

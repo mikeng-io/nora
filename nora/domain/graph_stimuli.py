@@ -52,8 +52,8 @@ DEFAULT_EMISSION: Mapping[str, EmissionDisposition] = {
 }
 #: The event kind of a watch result whose intention has a condition delivery trigger.
 WATCH_TRIGGERED = "triggered"
-#: Fixed by what the event is, before any configuration: the trigger decides what the change
-#: means, so it never wakes reflection alone.
+#: Fixed by what the event is, before any configuration: the trigger decides whether the change
+#: makes its intention due, so it never also wakes reflection alone.
 FIXED_EMISSION: Mapping[tuple[str, str], EmissionDisposition] = {
     ("watch_result", WATCH_TRIGGERED): "ride_along",
 }

@@ -184,7 +184,7 @@ def _make_graph_commit(deps):
         that room. Trigger, at a time: {kind: time, at, zone}. Trigger, when a
         person says something: that identity_event plus text, their exact message.
         Trigger, on a recorded event: item_match, as arriving home (presence,
-        stay_began, place equals home id) or an account posting (watch, post).
+        stay_began, place equals home id) or a member posting (social, post).
         For recurrence, give every, optional interval, and inclusive until or count.
         A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
         Opening or revising for a request, cite the person's ask and any message adding a detail.
@@ -429,8 +429,8 @@ def _invalid_field(field: str, raw: dict) -> str:
         return "Use a time or an act_event, identity_event, predicate or item_match condition."
     if field.startswith("trigger.value.where"):
         return "Compare a field the family declares: " + "; ".join(
-            f"{name}: {', '.join(sorted(family.fields))}" if family.fields is not None
-            else f"{name}: any dotted path of its record" for name, family in MATCH_FAMILIES.items()
+            f"{name}: {', '.join(sorted(family.fields)) or 'none'}"
+            for name, family in MATCH_FAMILIES.items()
         ) + "."
     if field == "trigger.value.kind":
         return "Use the family's item kind, such as stay_began for presence or post for social."
