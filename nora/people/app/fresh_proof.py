@@ -17,7 +17,6 @@ from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import list_own_sessions
 from nora.people.domain.sessions import SessionAuthority
 
-
 # How far ahead of Nora's clock Kratos may date a proof before the date is not believed.
 _CLOCK_SKEW = timedelta(seconds=5)
 
