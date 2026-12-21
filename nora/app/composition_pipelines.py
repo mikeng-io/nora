@@ -8,11 +8,13 @@ from nora.agent.egress import LeakGuard
 from nora.agent.shared_state import shared_reader
 from nora.app.assembler import build_assembler
 from nora.app.composition_lesson_check import build_graph_lesson_check
+from nora.app.composition_skills import learned_skill_rules
 from nora.app.dispatch import Dispatcher
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.engagement.pipeline import EngagementPipeline
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.ingest.pipeline import IngestPipeline
+from nora.skills.catalogue import SkillCatalogueSource
 
 """Ingest and engagement pipeline wiring steps."""
 
@@ -111,7 +113,7 @@ def build_graph_admission(
     memory_wire: Any, objective: Any, cfg: Any, engine: Any,
     access: Any,
     persons: Any, policy: Any, doctrine_store: Any, content_checks: bool,
-    metrics: Any, slots: Any, model_client_for: Any,
+    metrics: Any, slots: Any, model_client_for: Any, *, skills: SkillCatalogueSource,
 ) -> Any:
     return memory_wire.admission(
         engine, persons, policy,
@@ -121,6 +123,7 @@ def build_graph_admission(
         lesson_checker=build_graph_lesson_check(
             cfg, doctrine_store, objective, model_client_for, metrics,
         ),
+        skill_rules=learned_skill_rules(cfg, skills),
         metrics=metrics,
     )
 

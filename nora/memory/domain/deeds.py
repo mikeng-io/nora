@@ -82,7 +82,7 @@ class FoldedDeed:
     asserted_at: datetime
 
 
-def _parse_tool_call(content: object) -> dict[str, Any] | None:
+def parse_tool_call(content: object) -> dict[str, Any] | None:
     if not isinstance(content, list) or not content or not isinstance(content[0], str):
         return None
     try:
@@ -209,7 +209,7 @@ def _collect_items(items: tuple[DeedItem, ...]) -> _CollectedItems:
                     (item.outcome_seq, item.at, verdict, item.content.get("result")),
                 )
         elif item.kind == "tool_call":
-            if (parsed := _parse_tool_call(item.content)) is not None:
+            if (parsed := parse_tool_call(item.content)) is not None:
                 tool_calls.append(parsed)
         elif item.kind == "failure":
             if isinstance(item.content, list):

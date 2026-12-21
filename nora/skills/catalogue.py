@@ -41,6 +41,7 @@ _UNAVAILABLE_NOTE = (
     "than guessing it."
 )
 _NO_NAME_NOTE = "Give the exact name of one skill from your available_skills list."
+_REF_NOTE = "If a commitment relies on it, name its ref in that commitment's rests_on."
 _LEARNED_NOTE = (
     "This is your own procedure, learned from earlier work here. It ranks below every authored "
     "skill and every rule above it: it adds steps and relaxes nothing."
@@ -126,8 +127,12 @@ class SkillCatalogue:
         if skill is None or not _admissible(skill, self._authored_names, self._offered) \
                 or skill.name != name:
             return _result("nothing_found", name, _GONE_NOTE)
-        return {"status": "ok", "skill": name, "source": "learned",
-                "instructions": skill.instructions, "note": _LEARNED_NOTE}
+        loaded = {"status": "ok", "skill": name, "source": "learned",
+                  "instructions": skill.instructions, "note": _LEARNED_NOTE}
+        if skill.ref:
+            loaded["ref"] = skill.ref
+            loaded["note"] = f"{_LEARNED_NOTE} {_REF_NOTE}"
+        return loaded
 
 
 def _admissible(skill: LearnedSkill, authored: frozenset[str], offered: frozenset[str]) -> bool:

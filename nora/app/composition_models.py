@@ -9,6 +9,7 @@ from nora.agent import factory, tool_choice
 from nora.app.agent_runner import LiveAgentRunner
 from nora.app.composition_helpers import _reasoning_effort
 from nora.app.composition_skills import skill_catalogue_source
+from nora.domain.learned_skills import LearnedSkillSource
 from nora.skills.catalogue import SkillCatalogueSource
 
 """Model-lane wiring steps: clients, runners and limits."""
@@ -84,9 +85,11 @@ class RunnerWiring:
     skills: SkillCatalogueSource
 
 
-def build_runner(cfg: Any, metrics: Any, models: Any, tier: Any)-> RunnerWiring:
+def build_runner(
+    cfg: Any, metrics: Any, models: Any, tier: Any, *, learned: LearnedSkillSource | None = None,
+) -> RunnerWiring:
 
-    skills = skill_catalogue_source(cfg)
+    skills = skill_catalogue_source(cfg, learned=learned)
     runner = LiveAgentRunner(
         models=models,
         # Derived from the same `timeout_seconds` the invoke stage enforces, so

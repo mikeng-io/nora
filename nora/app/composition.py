@@ -531,7 +531,9 @@ async def _compose_dependencies(
         route_model=route_model,
     )
     browser = _browse_wiring.browser
-    _models_runner = build_runner(cfg=cfg, metrics=metrics, models=models, tier=tier)
+    lineage = _people_wire.lineage(allowlist, cfg, persons_view, access=access).lineage
+    _models_runner = build_runner(cfg=cfg, metrics=metrics, models=models, tier=tier,
+                                  learned=_memory_wire.learned_skills(engine, access, lineage))
     runner = _models_runner.runner
     _models_runners = runners(
         cfg=cfg, metrics=metrics, model_client_for=model_client_for, skills=_models_runner.skills,
@@ -642,8 +644,6 @@ async def _compose_dependencies(
     discord_presence = _voice_platforms.discord_presence
     music_bridge = _voice_platforms.music_bridge
     voice_presence = _voice_platforms.voice_presence
-    _people_lineage = _people_wire.lineage(allowlist, cfg, persons_view, access=access)
-    lineage = _people_lineage.lineage
     _agent_desk = desk(
         cfg=cfg, clock=clock, compute_jobs=compute_jobs, document_service=document_service
     )
@@ -655,7 +655,7 @@ async def _compose_dependencies(
     graph_admission = build_graph_admission(
         _memory_wire, dreamer_instructions, cfg, engine, access, persons_view,
         allowlist, doctrine_store, content_checks, metrics, slots, model_client_for,
-    )
+        skills=_models_runner.skills)
     engagement_graph = EngagementGraph(
         access, _memory_wire.message_graph_ids(engine, access, lineage), graph_assembler,
         timeout_seconds=12 if graph_read_timeout_seconds is None else graph_read_timeout_seconds,

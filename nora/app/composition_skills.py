@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.domain.learned_skills import LearnedSkillSource, NullLearnedSkills
+from nora.memory import SkillRules
 from nora.skills.catalogue import SkillCatalogueSource
 from nora.skills.loader import SkillStore, skill_variants_for
 
@@ -30,3 +32,17 @@ def skill_catalogue_source(
         learned=learned if learned is not None else NullLearnedSkills(),
         learned_cap=cfg.skills.learned_per_unit,
     )
+
+
+def learned_skill_rules(cfg: Any, skills: SkillCatalogueSource) -> Callable[[], SkillRules]:
+    """What admission holds a learned skill to: registered tools, the authored names it may not
+    shadow, and the same per-unit cap the catalogue lists."""
+    tools = frozenset(NATIVE_TOOLS)
+
+    def rules() -> SkillRules:
+        return SkillRules(
+            registered_tools=tools, authored_names=skills.authored_names(),
+            min_deeds=cfg.skills.learned_min_deeds, cap=cfg.skills.learned_per_unit,
+        )
+
+    return rules

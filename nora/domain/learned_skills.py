@@ -8,9 +8,21 @@ raises; the catalogue reads that as unavailable, never as "this unit has none".
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
+
+#: One name rule for authored and learned skills: lowercase words and single hyphens, which
+#: excludes paths, URLs and inline sources.
+NAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
+NAME_MAX = 64
+#: A declared tool name has the registry's charset; the reader checks it is registered.
+TOOL_RE = re.compile(r"^[a-z0-9_]{1,64}$")
+
+
+def valid_name(name: object) -> bool:
+    return isinstance(name, str) and len(name) <= NAME_MAX and bool(NAME_RE.match(name))
 
 
 @dataclass(frozen=True)
@@ -31,6 +43,8 @@ class LearnedSkill:
     instructions: str
     #: The tools it requires; a pass not offered all of them does not list it.
     tools: tuple[str, ...] = ()
+    #: The handle a decision names to rest on it, set when the body is loaded in a pass.
+    ref: str | None = None
 
 
 class LearnedSkillSource(Protocol):
