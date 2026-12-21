@@ -175,7 +175,8 @@ store on its own.
 - Operations carry an idempotency identity and the revisions they observed. Authority
   is checked again when the effect applies, so a revoked operator cannot act on an
   earlier interpretation, and a revocation invalidates cached decisions.
-- A signed-in person's actor is who their [session](../web/sign-in.md) proves, resolved
+- A signed-in person's actor is who their [session](../web/sign-in.md) or
+  [client sign-in](../api/callers.md#client-sign-in) proves, resolved
   by Nora for that request. Authentication supplies neither consent nor installation
   authority, and each data path still checks its own unit audience.
 

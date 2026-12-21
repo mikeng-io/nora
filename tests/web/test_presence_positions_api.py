@@ -355,8 +355,6 @@ async def test_public_routes_partial_dependencies_and_location_unit_for() -> Non
         )
     with pytest.raises(ValueError, match="provided together"):
         public_routes(bindings=bindings, sessions=sessions, documents=FakeDocumentStore())
-    with pytest.raises(ValueError, match="require documents or presence"):
-        public_routes(bindings=bindings, sessions=sessions, topology=topology, authority=authority)
 
     # Presence alone (without documents) succeeds.
     only_presence = public_routes(
@@ -364,6 +362,7 @@ async def test_public_routes_partial_dependencies_and_location_unit_for() -> Non
         presence=presence, presence_circles=_circles, location_unit=_unit,
     )
     assert {r.list_path for r in only_presence} == {
+        "/v1/management/identities", "/v1/management/accounts",
         "/v1/management/sessions", "/v1/presence/positions",
     }
 

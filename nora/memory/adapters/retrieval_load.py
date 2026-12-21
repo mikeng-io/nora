@@ -52,6 +52,18 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
         }
     if source == "graph_exchange":
         return image.get("text")
+    if source == "graph_deed":
+        content: dict[str, object] = {
+            "text": image.get("text"),
+            "revision": image.get("revision", 1),
+            "outcome": image.get("outcome"),
+            "incomplete": bool(image.get("incomplete")),
+            "needs_answer": bool(image.get("needs_answer")),
+            "answered_revision": int(image.get("answered_revision") or 0),
+        }
+        if image.get("handoff_note") is not None:
+            content["handoff_note"] = image["handoff_note"]
+        return content
     if source == "media_item":
         sha256 = str(image.get("sha256") or "")
         return {

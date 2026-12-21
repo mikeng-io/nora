@@ -148,8 +148,10 @@ class SubagentBackend:
         if self._acts is None or job.act is None:
             return
         out = job.outcome
-        if job.cancelled or (out is not None and out.failure_reason is not None):
-            outcome = Outcome("failed")
+        if job.cancelled:
+            outcome = Outcome("failed", {"reason": "cancelled"})
+        elif out is not None and out.failure_reason is not None:
+            outcome = Outcome("failed", {"reason": out.failure_reason})
         elif out is not None:
             outcome = Outcome("done", {"report": out.report, "document_ids": out.document_ids})
         else:

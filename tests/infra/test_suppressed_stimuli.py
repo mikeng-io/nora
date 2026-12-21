@@ -216,7 +216,8 @@ async def test_pre_0170_story_backfilled_on_upgrade_is_suppressed_and_preserves_
         await asyncio.to_thread(command.downgrade, cfg, "0169_source_coverage")
         await asyncio.to_thread(command.upgrade, cfg, "0170_wake_trigger_rules")
     finally:
-        await asyncio.to_thread(command.upgrade, cfg, "0170_wake_trigger_rules")
+        # Today's code reads today's schema; the later migrations leave these fields alone.
+        await asyncio.to_thread(command.upgrade, cfg, "head")
 
     by_key = {(s.kind, s.graph_id): s for s in await SqlGraphStimuli(world.engine).read(_UNIT)}
     assert (by_key["new_item", pending].platform, by_key["new_item", pending].event_kind) == (

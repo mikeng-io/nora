@@ -21,6 +21,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     ENTITY,
     EXPIRED_COVERAGE,
     FORGET_REQUEST,
+    GRAPH_DEED,
     GRAPH_EXCHANGE,
     GRAPH_REPLAY_RECEIPT,
     GRAPH_STIMULUS,
@@ -485,6 +486,13 @@ async def _seed_source_edges_and_tail(
     await conn.execute(sa.insert(CLAIM_SUPPORT).values(
         claim_id=core["claim_rev"], support_count=1, last_evidenced_at=T1, graph_id=cs_gid,
         **_plane(UNIT_A, "aggregate", "computed", "live", "SqlClaimSupport", T1),
+    ))
+    deed_gid = aggregate_graph_id("graph_deed", (UNIT_B, "generated-pass", ""), None)
+    await _reg(conn, deed_gid, UNIT_B, "aggregate", "graph_deed", T1)
+    await conn.execute(sa.insert(GRAPH_DEED).values(
+        pass_id="generated-pass", text="Called pass: 1 web search (ok); ended answered.",  # noqa: S106
+        outcome="answered", items=[acts["po_gid"]], graph_id=deed_gid,
+        **_plane(UNIT_B, "aggregate", "computed", "live", "SqlActStore", T1),
     ))
     d_gid = item_graph_id("dispute", (10,), UNIT_A)
     await _reg(conn, d_gid, UNIT_A, "item", "dispute", T1)
