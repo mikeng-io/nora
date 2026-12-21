@@ -346,6 +346,8 @@
     "module": "nora.app.lessons_cli",
     "symbol": "_read_lessons",
     "fingerprint": "997855e4d849129313b3",
+    "replaces": "0f8e4c1718d578fa0e64",
+    "replacement_reason": "A learned skill is a learned part: the claim part filter widens from lesson to lesson and skill; the tables read are unchanged.",
     "count": 1,
     "tables": "claim, lesson_tally, E and visibility helpers",
     "purpose": "Operator lesson corpus and verdict reports; page the requested range",
@@ -364,6 +366,8 @@
     "module": "nora.app.lessons_cli",
     "symbol": "retire_lesson",
     "fingerprint": "cf76352b15e80371157f",
+    "replaces": "4e53d15e1bde40f435c7",
+    "replacement_reason": "A learned skill is a learned part: the claim part filter widens from lesson to lesson and skill; the tables read are unchanged.",
     "count": 1,
     "tables": "claim, R, F",
     "purpose": "Disambiguate target across policy-owned units before admission retirement",
@@ -5132,6 +5136,8 @@
     "module": "nora.memory.adapters.lesson_tally",
     "symbol": "rebuild_lesson_tally",
     "fingerprint": "35ad76e98819fc01df0b",
+    "replaces": "e763d0f7ffb9a3fc48c0",
+    "replacement_reason": "A learned skill is a learned part: the claim part filter widens from lesson to lesson and skill; the tables read are unchanged.",
     "count": 1,
     "tables": "claim, intention_verdict, E",
     "purpose": "Current verdict paths and grouped rebuilt head",
@@ -5149,6 +5155,8 @@
     "module": "nora.memory.adapters.lesson_tally",
     "symbol": "resting_verdict_paths",
     "fingerprint": "da5a64abfa0a4761e353",
+    "replaces": "0b5c771f79210221de98",
+    "replacement_reason": "A learned skill is a learned part: the claim part filter widens from lesson to lesson and skill; the tables read are unchanged.",
     "count": 1,
     "tables": "claim, intention, E",
     "purpose": "Base and successor lineage through rests-on paths",
@@ -5453,6 +5461,8 @@
     "module": "nora.memory.adapters.review_grades",
     "symbol": "check_grade",
     "fingerprint": "47b5fc3f97d91d0c7414",
+    "replaces": "98ed6cc6f8d2b4f4377b",
+    "replacement_reason": "A learned skill is a learned part: the claim part filter widens from lesson to lesson and skill; the tables read are unchanged.",
     "count": 1,
     "tables": "claim, E, lesson_tally and evidence via helpers",
     "purpose": "Evidence checks before write; retain target lock separately",
@@ -7668,95 +7678,5 @@
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
     "proof": "Joins staged owned registry keys against target registry to refuse target_conflict before inserting; returns at most one conflicting key."
-  },
-  {
-    "module": "nora.memory.adapters.learned_skills",
-    "symbol": "SqlLearnedSkills._live",
-    "fingerprint": "39aa4a38c277a546b948",
-    "count": 1,
-    "tables": "claim, edge",
-    "purpose": "Live learned-skill heads of one unit and the rows cited along their revisions, before the audience read scopes them",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.learned_skills",
-    "symbol": "SqlLearnedSkills._live",
-    "fingerprint": "7375ef9d273412dc79df",
-    "count": 1,
-    "tables": "claim, edge",
-    "purpose": "Live learned-skill heads of one unit and the rows cited along their revisions, before the audience read scopes them",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.learned_skills",
-    "symbol": "SqlLearnedSkills._live",
-    "fingerprint": "7ce02de814bdadcf0761",
-    "count": 1,
-    "tables": "claim, edge",
-    "purpose": "Live learned-skill heads of one unit and the rows cited along their revisions, before the audience read scopes them",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.learned_skills",
-    "symbol": "SqlLearnedSkills._live",
-    "fingerprint": "e304a77ad42b8046a186",
-    "count": 1,
-    "tables": "claim, edge",
-    "purpose": "Live learned-skill heads of one unit and the rows cited along their revisions, before the audience read scopes them",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.lesson_tally",
-    "symbol": "_source_down",
-    "fingerprint": "35dc3b97a2a7ed370f14",
-    "count": 1,
-    "tables": "graph_deed, nora_pass_output",
-    "purpose": "Tool calls of deeds serving intentions that rest on a learned skill, for its tally",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "skill_deeds",
-    "fingerprint": "acd738501ede02ace78f",
-    "count": 1,
-    "tables": "graph_deed, intention_verdict, nora_pass_output",
-    "purpose": "Cited deeds already admitted by the admission read: pass, achieved verdict and folded tool calls",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "skill_deeds",
-    "fingerprint": "afe5531f4b8e162e2889",
-    "count": 1,
-    "tables": "graph_deed, intention_verdict, nora_pass_output",
-    "purpose": "Cited deeds already admitted by the admission read: pass, achieved verdict and folded tool calls",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "skill_deeds",
-    "fingerprint": "dd8453bbe0c704638d5e",
-    "count": 1,
-    "tables": "graph_deed, intention_verdict, nora_pass_output",
-    "purpose": "Cited deeds already admitted by the admission read: pass, achieved verdict and folded tool calls",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "skill_deeds",
-    "fingerprint": "e4f44b59d8b67734954c",
-    "count": 1,
-    "tables": "graph_deed, intention_verdict, nora_pass_output",
-    "purpose": "Cited deeds already admitted by the admission read: pass, achieved verdict and folded tool calls",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "skill_inventory",
-    "fingerprint": "f038559e097e13d1ea8d",
-    "count": 1,
-    "tables": "claim",
-    "purpose": "A unit's live learned-skill names and retirement times for the skill budget at admission",
-    "guard": "guarded"
   }
 ]

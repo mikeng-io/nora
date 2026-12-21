@@ -144,7 +144,7 @@ async def admit(svc, citations, *, shown=(), **changes):
 def catalogue_source(scenario, *, authored=None):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    return SqlLearnedSkills(scenario.engine, SqlGraphQueryEngine(scenario.engine, access, lineage),
+    return SqlLearnedSkills(SqlGraphQueryEngine(scenario.engine, access, lineage),
                             clock=lambda: NOW)
 
 

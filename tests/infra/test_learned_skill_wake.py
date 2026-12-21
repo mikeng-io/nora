@@ -124,5 +124,5 @@ async def test_a_reflection_pass_learns_a_skill_the_next_conversation_lists(scen
 def _source(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    return SqlLearnedSkills(scenario.engine, SqlGraphQueryEngine(scenario.engine, access, lineage),
+    return SqlLearnedSkills(SqlGraphQueryEngine(scenario.engine, access, lineage),
                             clock=lambda: NOW)

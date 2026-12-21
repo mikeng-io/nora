@@ -106,6 +106,8 @@ ENGINE_SQL_OWNERS = (
             "audience_guess_ids",
         )
     }
+    # Learned skills: live heads and their cited rows, on the audience snapshot that scopes them.
+    | {("nora.memory.adapters.query_engine_skills", "live_skills")}
     | {
         ("nora.memory.adapters.query_engine_replay", name)
         for name in (
@@ -165,6 +167,11 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.wake_claims", "_job_outcome_revision"),
     # A wake never claims a forgotten deed's stimulus.
     ("nora.memory.adapters.wake_claims", "_deed_forgotten"),
+    # A learned skill's admission checks: its unit's skill names and retirement times (re-read
+    # under the unit lock) and its cited deeds' passes, verdicts and tool calls. Only a refusal
+    # reason and the cited id the proposal already named leave admission.
+    ("nora.memory.adapters.skill_reads", "skill_inventory"),
+    ("nora.memory.adapters.skill_reads", "skill_deeds"),
     # A retire's confirming trait id under the claim write; a miss refuses as stale_base.
     ("nora.memory.adapters.admission_store",
      "SqlAdmissionStore.persist_admitted_proposal.before_write"),
@@ -174,6 +181,10 @@ WRITE_SQL_OWNERS = {
     for name in (
         "SqlClaimSupport.rebuild", "_cited_evidence",
     )
+} | {
+    # Skill tally recount in the admission or verdict write: which resting intentions found a
+    # skill tool unavailable; only support and contradiction counts are written.
+    ("nora.memory.adapters.lesson_tally", "_source_down"),
 } | {
     # Finds claims citing revoked evidence under the claim-unit lock; returns claim keys only.
     ("nora.memory.adapters.support_revocation", name)
