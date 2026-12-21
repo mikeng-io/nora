@@ -59,8 +59,15 @@ async def changed_tally(scenario, leak: str):
     return (await tally_rows(scenario))["lesson"]
 
 
-async def lesson(scenario):
-    await scenario.claim("lesson", part="lesson", asserted_at=START)
+#: What a learned skill holds, so the claim reads as one wherever it is shown.
+SKILL = {"name": "rain-report", "when_to_load": "Someone asks about rain.",
+         "body": "Fetch the public rain feed with web_fetch.", "tools": ["web_fetch"]}
+
+
+async def lesson(scenario, part="lesson"):
+    """A lesson, or a learned skill under the same id, whose tally a leaked verdict changed."""
+    content = {"content": SKILL} if part == "skill" else {}
+    await scenario.claim("lesson", part=part, asserted_at=START, **content)
     return await changed_tally(scenario, "first-leak")
 
 

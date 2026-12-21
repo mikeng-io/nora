@@ -30,7 +30,6 @@ _ALL = {
 _KEY_ORDER = [
     "clock_read",
     "math_run",
-    "transit_read",
     "route_search",
     "location_read",
     "place_read",
@@ -67,9 +66,6 @@ _KEY_ORDER = [
     "instagram_search",
     "social_engage",
     "social_relation",
-    "weather_read",
-    "parking_read",
-    "parking_search",
     "music_play",
     "music_cancel",
     "music_update",
@@ -103,6 +99,8 @@ _KEY_ORDER = [
     "skills",
 ]
 NATIVE_TOOLS = {k: _ALL[k] for k in _KEY_ORDER}
+#: The tools core declares; an enabled plugin's entries join `NATIVE_TOOLS` at startup, never this.
+CORE_TOOL_NAMES: frozenset[str] = frozenset(NATIVE_TOOLS)
 
 
 def is_own_tool(name: str) -> bool:

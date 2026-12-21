@@ -56,7 +56,7 @@ class ReviewTarget:
     graph_id: str
     revision: datetime
     origin_room: str | None
-    part: Literal["guess", "lesson"]
+    part: Literal["guess", "lesson", "skill"]
 
 
 @dataclass(frozen=True, slots=True)

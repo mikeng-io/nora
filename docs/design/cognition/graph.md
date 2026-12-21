@@ -273,7 +273,8 @@ presentation.
   newest first, never by age. It reads intentions and the reflection loop's claims,
   showing each situation claim's age and how many items arrived since it was
   asserted, so a stale claim reads as stale. Nothing writes it.
-- **lessons** — the claims about Nora's own practice in a unit.
+- **lessons** — the claims about Nora's own practice in a unit; its learned
+  skills render in the [skill catalogue](../agent/skills.md), not here.
 - **likes** — the claims about what people enjoy, for a fixed destination
   audience.
 
@@ -294,5 +295,6 @@ presentation.
 | live thread | its state is a claim with a valid-to time; its question is an achieve intention |
 | Character, culture | profile presentation |
 | lesson | claim about Nora's practice |
+| learned skill | claim about how Nora gets one kind of result, in a unit |
 | Intentions and situations, Register | presentations over intentions and claims |
 | assess report, tension | aggregate or claim with operator exposure |

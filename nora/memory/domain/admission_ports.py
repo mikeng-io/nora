@@ -2,12 +2,14 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 
-from nora.domain.doctrine_check import CheckVerdict, LawRule, Tension
+from nora.domain.doctrine_check import CheckSubject, CheckVerdict, LawRule, Tension
 from nora.memory.domain.admission import Admitted, Refusal
 from nora.memory.domain.admission_proposals import PassContext, RowFacts
 from nora.memory.domain.lesson_admission import LessonInventory
+from nora.memory.domain.skill_admission import DeedRecord, SkillInventory, SkillRules
 
 
 class AdmissionWriteRefusedError(Exception):
@@ -49,7 +51,9 @@ class LessonChecker(Protocol):
     @property
     def model(self) -> str: ...
     def rules(self) -> tuple[LawRule, ...]: ...
-    async def judge(self, lesson: str) -> tuple[CheckVerdict, tuple[LawRule, ...]]: ...
+    async def judge(
+        self, lesson: str, *, subject: CheckSubject = "lesson",
+    ) -> tuple[CheckVerdict, tuple[LawRule, ...]]: ...
 
 
 class TensionWriter(Protocol):
@@ -58,6 +62,12 @@ class TensionWriter(Protocol):
 
 class AdmissionStore(Protocol):
     async def lesson_inventory(self, unit: str) -> LessonInventory: ...
+
+    async def skill_inventory(self, unit: str) -> SkillInventory: ...
+
+    async def skill_deeds(
+        self, unit: str, ids: tuple[str, ...], at: datetime | None,
+    ) -> Mapping[str, DeedRecord]: ...
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]: ...
 
@@ -77,4 +87,5 @@ class AdmissionStore(Protocol):
     async def persist_admitted_proposal(
         self, decision: Admitted, context: PassContext, stored: Stored,
         *, checked_law: tuple[LawRule, ...] | None = None,
+        skill_rules: SkillRules | None = None,
     ) -> None: ...

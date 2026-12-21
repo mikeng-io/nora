@@ -50,7 +50,7 @@ def test_real_case_request_tools_results_logs_and_report_are_durable(evidence_ro
                             evaluators=[backbone.MeetsGrader()])
     monkeypatch.setattr(cli, "experiment_for", lambda *a, **k: (
         experiment, backbone.nora_task(backbone.Spec(source_url="", entry="tag"))))
-    monkeypatch.setattr(cli, "census", lambda _, *, cohort: "generated census")
+    monkeypatch.setattr(cli, "census", lambda _, *, cohort, plugins: "generated census")
     with eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(trace.get_tracer_provider()):

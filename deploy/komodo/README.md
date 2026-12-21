@@ -199,9 +199,10 @@ The generated Compose file removes `build` entries and doctrine/Dreamer source
 mounts. The image's own instructions become authoritative. Relative host binds
 become `${NORA_RUNTIME_ROOT:?}/...`, preserving the existing runtime directory,
 private config and transport account stores outside Komodo's managed clone.
-The default native monitoring exclusion is `embedder`, since the secret-safe
-discovery pass includes inactive profiles. Remove it only where that separate
-infrastructure profile is already running.
+The default native monitoring exclusions are `embedder` and the four
+`firecrawl-*` services, since the secret-safe discovery pass includes inactive
+profiles. Remove one only where that separate infrastructure profile is already
+running.
 
 Production's runtime root is still `~/workspace/nora`: it holds `config.toml`,
 `policy.toml`, `identity.toml`, `.env`, `data/` and `state/` outside git. Database,

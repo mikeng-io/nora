@@ -66,6 +66,8 @@ _UNANCHORED = """
 def _corpus(tmp_path, monkeypatch, body: str, name: str = "probe") -> str:
     (tmp_path / f"{name}.yaml").write_text(body, encoding="utf-8")
     monkeypatch.setattr("evals.scenarios._CORPORA", tmp_path)
+    # Only this corpus: no installed plugin's cases join it.
+    monkeypatch.setattr("evals.scenarios.plugin_eval_dirs", lambda plugins: ())
     return name
 
 
@@ -523,3 +525,35 @@ def test_controlled_circle_cases_keep_their_declared_entry_and_overlay():
     assert public.metadata['circle_overlay'] == {'memory': 'partial'}
     assert len([c for c in cases.values() if c.metadata.get('circle_overlay')]) == 7
 
+
+def test_an_installed_plugins_cases_join_the_like_named_corpus(tmp_path, monkeypatch):
+    name = _corpus(tmp_path, monkeypatch, _ANCHORED, "tool_selection")
+    plugin = tmp_path / "plugin"
+    plugin.mkdir()
+    (plugin / "tool_selection.yaml").write_text(
+        _ANCHORED.replace("name: from_a_real_moment", "name: plugin_moment"), encoding="utf-8")
+    (plugin / "near_miss.yaml").write_text(_ANCHORED, encoding="utf-8")
+    monkeypatch.setattr("evals.scenarios.plugin_eval_dirs", lambda plugins: (plugin,))
+    assert [case.name for case in load_corpus(name)] == ["from_a_real_moment", "plugin_moment"]
+    (plugin / "tool_selection.yaml").write_text(_ANCHORED, encoding="utf-8")
+    with pytest.raises(ValueError, match="a case name is stated twice"):
+        load_corpus(name)
+
+
+def test_a_plugins_cases_join_only_where_the_run_config_enables_it(tmp_path, caplog):
+    """The hk plugin is installed here, as in the image: a run whose config enables no plugin
+    draws none of its cases; one that enables it draws them; with no config, every installed
+    plugin's cases join and the log says so."""
+    from evals.scenarios import enabled_plugins
+
+    hk_case = "route_weather_not_web"
+    off, on = tmp_path / "off.toml", tmp_path / "on.toml"
+    off.write_text("[llm]\n", encoding="utf-8")
+    on.write_text('[plugins]\nenabled = ["hk"]\n', encoding="utf-8")
+    assert hk_case not in {c.name for c in load_corpus(
+        "tool_selection", plugins=enabled_plugins(off))}
+    assert hk_case in {c.name for c in load_corpus(
+        "tool_selection", plugins=enabled_plugins(on))}
+    with caplog.at_level("WARNING", logger="evals.scenarios"):
+        assert hk_case in {c.name for c in load_corpus("tool_selection")}
+    assert "no config names the enabled plugins" in caplog.text

@@ -6,8 +6,7 @@ status) and the distance filter — without live network.
 from __future__ import annotations
 
 import pytest
-
-from nora.infra.parking.street import StreetParkingClient, _metres
+from nora_hk.parking.street import StreetParkingClient, _metres
 
 SPACES_CSV = "\ufeffPoleId,ParkingSpaceId,Region,District,Street,Street_tc," \
     "SectionOfStreet,Latitude,Longitude,VehicleType\n" \

@@ -115,6 +115,11 @@ class SqlGraphRead:
     def unit(self) -> str:
         return self._unit
 
+    def shows_origin(self, origin: str | None) -> bool:
+        """A row grounded in a direct room shows only in that room."""
+        a = self._audience
+        return a is not None and (origin not in a.dm_rooms or origin in a.aliases)
+
     def close(self) -> None:
         self._closed = True
         self._reuse = None
@@ -791,5 +796,5 @@ class SqlGraphRead:
             asserted,
             image.get("origin_room"),
             image.get("exposure"),
-            image.get("possible_successor"), valid_to=valid_to,
+            image.get("possible_successor"), valid_to=valid_to, part=image.get("part"),
         )

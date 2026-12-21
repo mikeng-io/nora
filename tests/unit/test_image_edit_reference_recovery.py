@@ -62,7 +62,7 @@ async def test_image_edit_reference_recovery(tmp_path):
     await append("another room", 10, room="other", digest=sha)
     tools = {spec.name: spec.call for spec in build_tool_specs(
         store=store, conversation_id="g", conversation_type="group", persons=persons,
-        deliverer=SinkSender(), metrics=Metrics(), transit_source=None,
+        deliverer=SinkSender(), metrics=Metrics(),
         room=Room(platform="signal", conversation_id="g",
                   roster_source=FakeRosterSource(groups={}), persons=persons),
         clock=lambda: NOW, image_generator=provider, image_refs_allowed=True,

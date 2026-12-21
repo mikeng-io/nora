@@ -10,6 +10,7 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION_VERDICT, LESS
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.review_grades import current_grade, lesson_verdict_ids
 from nora.memory.domain.pass_inputs import ReviewTarget
+from nora.memory.domain.skill_admission import LEARNED_PARTS
 
 _STATES = ("live", "awaiting_weighing")
 
@@ -38,7 +39,7 @@ def _due_lessons(unit: str) -> sa.Select:
         .where(
             t.unit == unit,
             t.contradiction > 0,
-            c.part == "lesson",
+            c.part.in_(LEARNED_PARTS),
             c.state.in_(_STATES),
             t.exposure != "operator",
             c.exposure != "operator",

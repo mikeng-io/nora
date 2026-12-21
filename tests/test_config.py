@@ -774,13 +774,13 @@ def _llm_config(**kw) -> LLMConfig:
     )
 
 
-def test_a_budget_override_naming_an_unknown_tool_refuses_to_start():
-    """A typo here is an operator certain they raised a cap that never moved —
-    the same class as a `peer_card` endpoint that answers `[]` forever.
-    Validated against the LIVE registry, so it cannot go stale when a tool is
-    added or removed."""
-    with pytest.raises(ValidationError, match="unknown tool 'send_replies'"):
-        _llm_config(budgets={"send_replies": 8})
+def test_a_budget_override_naming_an_unknown_tool_refuses_to_start(toml_path):
+    """A typo here is an operator certain they raised a cap that never moved. Validated
+    against the LIVE registry and enabled plugins, so it cannot go stale."""
+    text = toml_path.read_text()
+    toml_path.write_text(text.replace("[llm.budgets]\n", "[llm.budgets]\nsend_replies = 8\n", 1))
+    with pytest.raises(ConfigError, match="unknown tool 'send_replies'"):
+        load(toml_path)
 
 
 def test_a_budget_below_one_refuses_to_start():

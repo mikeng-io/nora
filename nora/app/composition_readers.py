@@ -13,8 +13,14 @@ from nora.agent.dreamer import HomeRoom
 from nora.app.area_screen import screened_area
 from nora.app.startup import StartupError
 from nora.config import Config
-from nora.domain.ports import ExternalFilesSource, ReverseGeocoder, SearchProvider
+from nora.domain.ports import (
+    ExternalFilesSource,
+    PageFetcher,
+    ReverseGeocoder,
+    SearchProvider,
+)
 from nora.infra.google.auth import GoogleCredentials
+from nora.infra.search import FetchChain, FirecrawlFetcher
 from nora.infra.sql import create_sql_engine
 from nora.persons import Persons
 from nora.policy import Policy
@@ -44,65 +50,16 @@ async def graph_read_dependencies(
     return policy, persons, engine, access
 
 
-def search_provider(cfg: Config)-> SearchProvider | None:
-
-    """The configured web search backend, or None when it is off or has no key."""
-    search_client: SearchProvider | None = None
-    if cfg.search.enabled:
-        search_key = cfg.credentials.get(cfg.search.api_key_env, "")
-        if search_key and cfg.search.provider == "exa":
-            from nora.infra.search import ExaSearchProvider
-
-            search_client = ExaSearchProvider(
-                api_key=search_key,
-                url=cfg.search.exa.url,
-                contents_url=cfg.search.exa.contents_url,
-                search_type=cfg.search.exa.type,
-                max_results=cfg.search.max_results,
-                content_max_chars=cfg.search.content_max_chars,
-                extract_max_chars=cfg.search.extract_max_chars,
-                fetch_max_age_hours=cfg.search.exa.fetch_max_age_hours,
-                timeout_seconds=cfg.search.timeout_seconds,
-            )
-        elif search_key:
-            from nora.infra.search import TavilySearchProvider
-
-            search_client = TavilySearchProvider(
-                api_key=search_key,
-                url=cfg.search.tavily.url,
-                max_results=cfg.search.max_results,
-                search_depth=cfg.search.tavily.search_depth,
-                content_max_chars=cfg.search.content_max_chars,
-                timeout_seconds=cfg.search.timeout_seconds,
-                extract_url=cfg.search.tavily.extract_url,
-                extract_depth=cfg.search.tavily.extract_depth,
-                extract_max_chars=cfg.search.extract_max_chars,
-                min_score=cfg.search.tavily.min_score,
-            )
-        else:
-            log.warning(
-                "search enabled on provider %s but the variable [search] api_key_env "
-                "names is unset — web_search stays unavailable",
-                cfg.search.provider,
-            )
-    return search_client
-
-
-def fetch_provider(cfg: Config)-> SearchProvider | None:
-
-    """None reuses the search client for an unset, identical or keyless fetch provider."""
-    name = cfg.search.fetch_provider
-    if not cfg.search.enabled or not name or name == cfg.search.provider:
+def _hosted_provider(cfg: Config, name: str) -> SearchProvider | None:
+    """The hosted backend `name` with its own key, or None when that key is unset."""
+    backend = cfg.search.exa if name == "exa" else cfg.search.tavily
+    key = cfg.credentials.get(backend.api_key_env, "")
+    if not key:
+        log.warning(
+            "[search.%s] api_key_env names an unset variable — that backend is unavailable", name
+        )
         return None
     if name == "exa":
-        key_env = cfg.search.exa.api_key_env
-        key = cfg.credentials.get(key_env, "")
-        if not key:
-            log.warning(
-                "fetch_provider exa configured but its key env is unset — "
-                "falling back to the search backend"
-            )
-            return None
         from nora.infra.search import ExaSearchProvider
 
         return ExaSearchProvider(
@@ -116,14 +73,6 @@ def fetch_provider(cfg: Config)-> SearchProvider | None:
             fetch_max_age_hours=cfg.search.exa.fetch_max_age_hours,
             timeout_seconds=cfg.search.timeout_seconds,
         )
-    key_env = cfg.search.tavily.api_key_env
-    key = cfg.credentials.get(key_env, "")
-    if not key:
-        log.warning(
-            "fetch_provider tavily configured but its key env is unset — "
-            "falling back to the search backend"
-        )
-        return None
     from nora.infra.search import TavilySearchProvider
 
     return TavilySearchProvider(
@@ -138,6 +87,36 @@ def fetch_provider(cfg: Config)-> SearchProvider | None:
         extract_max_chars=cfg.search.extract_max_chars,
         min_score=cfg.search.tavily.min_score,
     )
+
+
+def search_provider(cfg: Config)-> SearchProvider | None:
+
+    """The configured web search backend, or None when it is off or has no key."""
+    return _hosted_provider(cfg, cfg.search.provider) if cfg.search.enabled else None
+
+
+def fetch_provider(cfg: Config) -> FetchChain | None:
+    """The ordered backends `web_fetch` reads through, or None when none can be built: the
+    search client then serves both verbs."""
+    if not cfg.search.enabled:
+        return None
+    backends: list[tuple[str, PageFetcher]] = []
+    for name in cfg.search.fetch_order:
+        client: PageFetcher | None
+        if name != "firecrawl":
+            client = _hosted_provider(cfg, name)
+        elif cfg.search.firecrawl.url:
+            client = FirecrawlFetcher(
+                url=cfg.search.firecrawl.url,
+                timeout_seconds=cfg.search.firecrawl.timeout_seconds,
+                extract_max_chars=cfg.search.extract_max_chars,
+            )
+        else:
+            log.warning("fetch_provider names firecrawl but [search.firecrawl] url is empty")
+            client = None
+        if client is not None:
+            backends.append((name, client))
+    return FetchChain(backends) if backends else None
 
 
 #: `[google]` fields that each hold a variable NAME; their values stay in the env.
@@ -249,22 +228,12 @@ def reverse_geocoder(
 ) -> ReverseGeocoder | None:
     """Return None without credentials or an endpoint. Place reads can use geocoding independently
     of presence."""
-    if cfg.presence.geocode_provider == "hkgov":
-        hkgov_token = environ.get(cfg.presence.hkgov_token_env, "")
-        if hkgov_token and cfg.presence.hkgov_geocode_url:
-            from nora.infra.geocode_hkgov import HKGovGeocoder
+    if cfg.presence.geocode_provider != "google":
+        from nora.app.plugins import plugin_geocoder
 
-            return HKGovGeocoder(
-                service_url=cfg.presence.hkgov_geocode_url,
-                token=hkgov_token,
-                lang_zh=cfg.presence.hkgov_lang_zh,
-                lang_en=cfg.presence.hkgov_lang_en,
-                cache_store=cache_store,
-                area_screen=functools.partial(
-                    screened_area, content_checks=cfg.content_checks.enabled
-                ),
-            )
-        return None
+        screen = functools.partial(screened_area, content_checks=cfg.content_checks.enabled)
+        geocoder: ReverseGeocoder | None = plugin_geocoder(cfg, environ, cache_store, screen)
+        return geocoder
     maps_key = environ.get(cfg.presence.geocode_api_key_env, "")
     if maps_key:
         from nora.infra.geocode import GoogleGeocoder

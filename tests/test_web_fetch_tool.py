@@ -16,6 +16,7 @@ from typing import Any
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.domain.models import PersonRef
+from nora.infra.search import FetchChain, FirecrawlFetcher
 from nora.obs.metrics import Metrics
 from nora.testing.fakes import FakeBlobStore
 from tests.fakes import SinkSender
@@ -557,3 +558,34 @@ async def test_a_new_fetch_purges_expired_pages_and_their_unheld_bytes():
     assert out["status"] == "ok"
     assert old_key not in blobs.blobs and shared_key in blobs.blobs
     assert ("g1", "https://old.example") not in pages.rows
+
+
+async def test_a_fetched_page_names_the_backend_that_answered_on_every_read():
+    """The page is read once; later reads of the kept copy still name who read it."""
+    fake = _FakeSearchProvider(fetch={"status": "ok", "url": "u", "text": "the page"})
+    tools = _tools(
+        fetch=FetchChain([("firecrawl", fake)]), blobs=FakeBlobStore(), pages=_FakePages(),
+    )
+    first = await tools["web_fetch"](url="https://example.com/a")
+    again = await tools["web_fetch"](url="https://example.com/a", about="page")
+    missed = await tools["web_fetch"](url="https://example.com/a", about="absent")
+    assert [first["backend"], again["backend"], missed["backend"]] == ["firecrawl"] * 3
+    assert fake.fetch_calls == ["https://example.com/a"]
+
+
+async def test_a_page_a_backend_could_not_read_names_that_backend():
+    fake = _FakeSearchProvider(fetch={"status": "nothing_found"})
+    tools = _tools(fetch=FetchChain([("firecrawl", fake)]))
+    out = await tools["web_fetch"](url="https://example.com/a")
+    assert (out["status"], out["backend"]) == ("nothing_found", "firecrawl")
+    assert out["note"]
+
+
+async def test_a_read_that_fell_back_is_counted_by_why():
+    down = FirecrawlFetcher(url="http://127.0.0.1:1", timeout_seconds=2.5)
+    fake = _FakeSearchProvider(fetch={"status": "ok", "url": "u", "text": "the page"})
+    metrics = Metrics()
+    tools = _tools(fetch=FetchChain([("firecrawl", down), ("tavily", fake)]), metrics=metrics)
+    out = await tools["web_fetch"](url="https://example.com/a")
+    assert out["backend"] == "tavily" and "fallback" not in out
+    assert metrics.get("nora_web_fetch_fallback_total", reason="unreachable") == 1

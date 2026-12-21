@@ -1,4 +1,4 @@
-"""Rebuild a lesson head's tally from the verdicts on its dependencies."""
+"""Rebuild a lesson or learned skill head's tally from the verdicts on its dependencies."""
 
 from collections.abc import Sequence
 from datetime import datetime, timedelta
@@ -11,12 +11,22 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
+    GRAPH_DEED,
     INTENTION,
     INTENTION_VERDICT,
     LESSON_TALLY,
+    NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.memory.adapters.skill_reads import (
+    RECOUNT,
+    deed_revoked,
+    loaded_answers,
+    loads_a_skill,
+)
+from nora.memory.domain.deeds import parse_tool_call
+from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, skill_content
 
 
 def resting_verdict_paths(unit: str, claim_id: str | None = None) -> sa.Subquery:
@@ -30,7 +40,7 @@ def resting_verdict_paths(unit: str, claim_id: str | None = None) -> sa.Subquery
         lesson.unit == rest.c.unit, lesson.id == rest.c.dst_id,
     ))).where(
         rest.c.unit == unit, rest.c.type == "rests_on", rest.c.state == "live",
-        lesson.part == "lesson", visible_to_reads(rest), *by_claim,
+        lesson.part.in_(LEARNED_PARTS), visible_to_reads(rest), *by_claim,
     )
     rested = direct.cte("resting_on_lesson")
     indirect = sa.select(
@@ -56,13 +66,42 @@ async def rebuild_lessons_for_verdict(
         await rebuild_lesson_tally(conn, graph, unit=unit, claim_id=claim_id, at=at)
 
 
+def skills_to_recount(unit: str | None, now: datetime) -> sa.Select[str, str]:
+    """Live learned skills with a pass since they were written and within the recount window that
+    loaded a skill or served an intention, the only passes whose standing time can still change."""
+    skill, d, o = CLAIM.c, GRAPH_DEED.c, NORA_PASS_OUTPUT.c
+    loads = sa.exists().where(
+        o.unit == d.unit, o.graph_id == sa.any_(d["items"]), o.output_kind == "tool_call",
+        loads_a_skill(),
+    )
+    recent = sa.exists().where(
+        d.unit == skill.unit, d.state == "live", sa.or_(d.intention_id.is_not(None), loads),
+        sa.func.coalesce(d.occurred_at, d.asserted_at)
+        >= sa.func.greatest(skill.asserted_at, now - RECOUNT),
+    )
+    return sa.select(skill.unit, skill.id).where(
+        skill.part == SKILL_PART, skill.state == "live", visible_to_reads(CLAIM), recent,
+        *((skill.unit == unit,) if unit is not None else ()),
+    ).order_by(skill.unit, skill.id)
+
+
+async def rebuild_skill_tallies(
+    conn: AsyncConnection, graph: SqlCognitiveGraph, *, unit: str | None, at: datetime,
+) -> None:
+    """Re-tally the skills whose recent passes may have changed: an answer becomes support only once
+    a day passes with no reply, which no row records, so the tick looks again while one may."""
+    rows = (await conn.execute(skills_to_recount(unit, _clock(conn) or at))).all()
+    for skill_unit, claim_id in rows:
+        await rebuild_lesson_tally(conn, graph, unit=skill_unit, claim_id=claim_id, at=at)
+
+
 async def rebuild_lesson_tally(
     conn: AsyncConnection, graph: SqlCognitiveGraph,
     *, unit: str, claim_id: str, at: datetime,
 ) -> None:
     c, v = CLAIM.c, INTENTION_VERDICT.c
     lesson = (await conn.execute(sa.select(CLAIM).where(
-        c.unit == unit, c.id == claim_id, c.part == "lesson", visible_to_reads(CLAIM),
+        c.unit == unit, c.id == claim_id, c.part.in_(LEARNED_PARTS), visible_to_reads(CLAIM),
     ).with_for_update())).mappings().one_or_none()
     if lesson is None:
         return
@@ -79,25 +118,61 @@ async def rebuild_lesson_tally(
     edges = (await conn.execute(sa.select(EDGE).where(
         EDGE.c.unit == unit, EDGE.c.id.in_(edge_ids), visible_to_reads(EDGE),
     ).order_by(EDGE.c.id))).mappings().all() if edge_ids else ()
-    await _write(conn, graph, lesson, verdicts, edges, at)
+    down: set[str] = set()
+    loads = (0, 0)
+    if lesson["part"] == SKILL_PART:
+        down = await _source_down(conn, unit, lesson, resting)
+        loads = await loaded_answers(conn, unit, lesson, resting, _clock(conn) or at)
+    await _write(conn, graph, lesson, verdicts, edges, at, down, loads)
+
+
+async def _source_down(
+    conn: AsyncConnection, unit: str, skill: RowData, resting: sa.Subquery,
+) -> set[str]:
+    """Intentions resting on the skill whose deeds found one of its tools unavailable."""
+    content = skill_content(skill["content"])
+    if content is None:
+        return set()
+    d, o = GRAPH_DEED.c, NORA_PASS_OUTPUT.c
+    rows = await conn.execute(sa.select(d.intention_id, o.content).select_from(GRAPH_DEED.join(
+        NORA_PASS_OUTPUT, sa.and_(o.unit == d.unit, o.graph_id == sa.any_(d["items"])),
+    )).where(
+        d.unit == unit, d.state == "live", o.output_kind == "tool_call", o.state == "live",
+        d.intention_id.in_(sa.select(resting.c.intention_id)), visible_to_reads(GRAPH_DEED),
+        visible_to_reads(NORA_PASS_OUTPUT), ~deed_revoked(),
+    ))
+    down: set[str] = set()
+    for intention, raw in rows:
+        call = parse_tool_call(raw)
+        if call and call.get("tool") in content.tools and call.get("status") == "unavailable":
+            down.add(intention)
+    return down
+
+
+def _clock(conn: AsyncConnection) -> datetime | None:
+    sync = conn.sync_connection
+    clock = sync.get_execution_options().get("semantic_clock") if sync is not None else None
+    return clock() if clock is not None else None
 
 
 async def _write(
     conn: AsyncConnection, graph: SqlCognitiveGraph, lesson: RowData,
     verdicts: Sequence[sa.RowMapping], edges: Sequence[sa.RowMapping], at: datetime,
+    down: set[str], loads: tuple[int, int],
 ) -> None:
     unit, claim_id = lesson["unit"], lesson["id"]
-    support = sum(row["ending"] == "achieved" for row in verdicts)
-    contradiction = len(verdicts) - support
+    support = sum(row["ending"] == "achieved" and row["intention_id"] not in down
+                  for row in verdicts) + loads[0]
+    contradiction = (len(verdicts) - support + loads[0] + loads[1]
+                     + len(down - {row["intention_id"] for row in verdicts}))
     row = LESSON_TALLY.c
     prior = (await conn.execute(sa.select(row.support, row.contradiction, row.asserted_at).where(
         row.unit == unit, row.claim_id == claim_id, visible_to_reads(LESSON_TALLY),
     ))).one_or_none()
     if prior is not None and (prior.support, prior.contradiction) == (support, contradiction):
         return
-    clock = conn.sync_connection.get_execution_options().get("semantic_clock")
-    asserted_at = (clock() if clock is not None
-                   else (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one())
+    asserted_at = _clock(conn) or (
+        await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
     if prior is not None:
         asserted_at = max(asserted_at, prior.asserted_at + timedelta(microseconds=1))
     evidence_at = verdicts[-1]["ended_at"] if verdicts else lesson["asserted_at"]

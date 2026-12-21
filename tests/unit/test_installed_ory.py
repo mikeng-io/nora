@@ -149,7 +149,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
 
     old_model, old_services = resolve(old_path, old_manifest)
     new_model, new_services = resolve(path, manifest)
-    # Four changes independent of Ory are allowed only forward, from a base that predates them.
+    # Five changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -162,6 +162,15 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
                                if m.get("target") != "/app/nora/dreamer"]
         new_nora["volumes"] = [m for m in new_nora["volumes"]
                                if m.get("target") != "/app/nora/prompts/reflection"]
+    if not any(name.startswith("firecrawl") for name in old_model["networks"]):
+        # The local page scraper: its services, its networks and the gateway's leg into them.
+        for section in ("services", "networks", "volumes"):
+            for name in [n for n in new_model.get(section, {}) if n.startswith("firecrawl")]:
+                new_model[section].pop(name)
+        for service in new_model["services"].values():
+            for name in [n for n in service.get("networks") or {} if n.startswith("firecrawl")]:
+                service["networks"].pop(name)
+        new_services = [name for name in new_services if not name.startswith("firecrawl")]
     for name in ("NORA_SOCIAL_WRITE_TOKEN", "NORA_SOCIAL_ACTION_SECRET"):
         if name not in old_nora["environment"]:
             assert new_nora["environment"].pop(name) == ""

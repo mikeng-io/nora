@@ -132,7 +132,7 @@ def _place_read_tool(links):
         persons=persons, deliverer=None, metrics=Metrics(),
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
-        transit_source=None, route_source=_Places(),
+        route_source=_Places(),
         question="Soi.29 好唔好食", links=links,
     )
     return {t.tool_name: t for t in tools}["place_read"]
@@ -167,7 +167,7 @@ async def test_a_refused_or_unavailable_lookup_offers_nothing():
         persons=persons, deliverer=None, metrics=Metrics(),
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
-        transit_source=None, route_source=_Down(), links=links,
+        route_source=_Down(), links=links,
     )}["place_read"]
     await down._tool_func(name="Soi.29")
     assert links.offered == ()

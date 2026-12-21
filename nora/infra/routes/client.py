@@ -13,7 +13,7 @@ from typing import Any
 
 from .directions import Journey, candidates_note, describe, read_journey
 from .http import post_json
-from .places import PLACES_SEARCH_URL, Place, PlaceResolution, PlaceResolver
+from .places import PLACES_SEARCH_URL, Place, PlaceResolution, PlaceResolver, bias
 
 log = logging.getLogger("nora.routes")
 
@@ -85,8 +85,8 @@ class RouteClient:
         places_url: str = PLACES_SEARCH_URL,
         resolver: PlaceResolver | None = None,
         timeout_seconds: float = TIMEOUT_SECONDS,
-        region_code: str = "HK",
-        language_code: str = "zh-HK",
+        region_code: str = "",
+        language_code: str = "",
     ) -> None:
         self._api_key = api_key
         self._routes_url = routes_url
@@ -221,25 +221,6 @@ class RouteClient:
         place = res.place
         return {"status": "ok", "name": place.name, "lat": place.lat, "lng": place.lng}
 
-    async def nearby_parking(
-        self, *, lat: float, lng: float, radius_m: float | None = None,
-    ) -> tuple[Any, ...] | None:
-        """Return None for unavailable parking data and an empty tuple only after a successful
-        search found nothing.
-        """
-        # Imported lazily: `parking.nearby` imports `routes.http`, which is
-        # already partially imported here — a module-level import is a cycle.
-        from ..parking.nearby import SEARCH_RADIUS_M, search_nearby
-        try:
-            return await search_nearby(
-                api_key=self._api_key, lat=lat, lng=lng,
-                radius_m=radius_m or SEARCH_RADIUS_M,
-                timeout_seconds=self._timeout_seconds,
-            )
-        except Exception:
-            log.exception("nearby_parking failed")
-            return None
-
     async def _compute(
         self, origin: Place, destination: Place, mode: str, arrive_by: str,
         by: str = "", prefer: str = "", depart_after: str = "",
@@ -249,8 +230,7 @@ class RouteClient:
             "origin": _waypoint(origin),
             "destination": _waypoint(destination),
             "travelMode": mode,
-            "languageCode": self._language_code,
-            "regionCode": self._region_code,
+            **bias(self._region_code, self._language_code),
         }
         # Limit times and preferences to transit because Google ignores arrival for other modes
         # and only accepts future departures. Omit unknown enums and malformed timestamps.

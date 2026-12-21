@@ -266,7 +266,7 @@ def _presentation_order(
     engagement = choice.input_type not in (WakeInput, ReviewInput)
     chosen = choice.presentations
     if "lessons" in chosen:
-        rows = lessons(claims)
+        rows = lessons(claims, skills=choice.input_type is WakeInput)
         early.append(builder.lessons_block(claims, rows))
         shown.update(row.graph_id for row in rows)
     if "profile" in chosen:
