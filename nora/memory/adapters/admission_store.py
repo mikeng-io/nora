@@ -109,10 +109,14 @@ class SqlAdmissionStore:
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
-    async def skill_deeds(self, unit: str, ids: tuple[str, ...]) -> Mapping[str, DeedRecord]:
+    async def skill_deeds(
+        self, unit: str, ids: tuple[str, ...], at: datetime | None,
+    ) -> Mapping[str, DeedRecord]:
+        clock = self._engine.get_execution_options().get("semantic_clock")
+        now = at or (clock() if clock is not None else datetime.now(UTC))
         try:
             async with self._engine.connect() as conn:
-                return await skill_deeds(conn, unit, ids)
+                return await skill_deeds(conn, unit, ids, now)
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 

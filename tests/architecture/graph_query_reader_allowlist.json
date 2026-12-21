@@ -7715,21 +7715,12 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "skill_deeds",
-    "fingerprint": "acd738501ede02ace78f",
+    "module": "nora.memory.adapters.lesson_tally",
+    "symbol": "rebuild_skill_tallies",
+    "fingerprint": "cee828f53f78d53309a5",
     "count": 1,
-    "tables": "graph_deed, intention_verdict, nora_pass_output",
-    "purpose": "Cited deeds already admitted by the admission read: pass, achieved verdict and folded tool calls",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "skill_deeds",
-    "fingerprint": "afe5531f4b8e162e2889",
-    "count": 1,
-    "tables": "graph_deed, intention_verdict, nora_pass_output",
-    "purpose": "Cited deeds already admitted by the admission read: pass, achieved verdict and folded tool calls",
+    "tables": "claim",
+    "purpose": "Live learned skills to re-tally on the verifier tick",
     "guard": "guarded"
   },
   {
@@ -7743,8 +7734,80 @@
   },
   {
     "module": "nora.memory.adapters.skill_reads",
+    "symbol": "skill_inventory",
+    "fingerprint": "f038559e097e13d1ea8d",
+    "count": 1,
+    "tables": "claim",
+    "purpose": "A unit's live learned-skill names and retirement times for the skill budget at admission",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.memory.adapters.skill_reads",
+    "symbol": "answer_standing",
+    "fingerprint": "1ab598b954686cce560c",
+    "count": 1,
+    "tables": "messages, tag_trace",
+    "purpose": "The member's request a deed answered, the turn's sent answers and any member reply quoting them, for whether the answer stood a day",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.memory.adapters.skill_reads",
+    "symbol": "answer_standing",
+    "fingerprint": "292bcd23996731c8b75a",
+    "count": 1,
+    "tables": "messages, tag_trace",
+    "purpose": "The member's request a deed answered, the turn's sent answers and any member reply quoting them, for whether the answer stood a day",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.memory.adapters.skill_reads",
+    "symbol": "answer_standing",
+    "fingerprint": "47d37f340efdaa7836a1",
+    "count": 1,
+    "tables": "messages, tag_trace",
+    "purpose": "The member's request a deed answered, the turn's sent answers and any member reply quoting them, for whether the answer stood a day",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.memory.adapters.skill_reads",
+    "symbol": "answer_standing",
+    "fingerprint": "4bab62bac666c51aa3e0",
+    "count": 1,
+    "tables": "messages, tag_trace",
+    "purpose": "The member's request a deed answered, the turn's sent answers and any member reply quoting them, for whether the answer stood a day",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.memory.adapters.skill_reads",
+    "symbol": "answer_standing",
+    "fingerprint": "8ae393c2b1c3358c2a72",
+    "count": 1,
+    "tables": "messages, tag_trace",
+    "purpose": "The member's request a deed answered, the turn's sent answers and any member reply quoting them, for whether the answer stood a day",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.memory.adapters.skill_reads",
+    "symbol": "loaded_answers",
+    "fingerprint": "2276210407c739d4b8de",
+    "count": 1,
+    "tables": "graph_deed, nora_pass_output, intention",
+    "purpose": "Answers given after loading a learned skill, leaving out passes whose decisions rest on it, for its tally",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.memory.adapters.skill_reads",
+    "symbol": "loaded_answers",
+    "fingerprint": "3488af1b4e0e84ea6676",
+    "count": 1,
+    "tables": "graph_deed, nora_pass_output, intention",
+    "purpose": "Answers given after loading a learned skill, leaving out passes whose decisions rest on it, for its tally",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.memory.adapters.skill_reads",
     "symbol": "skill_deeds",
-    "fingerprint": "e4f44b59d8b67734954c",
+    "fingerprint": "03d3205215b47657e45b",
     "count": 1,
     "tables": "graph_deed, intention_verdict, nora_pass_output",
     "purpose": "Cited deeds already admitted by the admission read: pass, achieved verdict and folded tool calls",
@@ -7752,11 +7815,11 @@
   },
   {
     "module": "nora.memory.adapters.skill_reads",
-    "symbol": "skill_inventory",
-    "fingerprint": "f038559e097e13d1ea8d",
+    "symbol": "skill_deeds",
+    "fingerprint": "a725dcef1fb0a397fd10",
     "count": 1,
-    "tables": "claim",
-    "purpose": "A unit's live learned-skill names and retirement times for the skill budget at admission",
+    "tables": "graph_deed, intention_verdict, nora_pass_output",
+    "purpose": "Cited deeds already admitted by the admission read: pass, achieved verdict and folded tool calls",
     "guard": "guarded"
   }
 ]

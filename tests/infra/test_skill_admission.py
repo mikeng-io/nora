@@ -16,8 +16,9 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.learned_skills import SkillScope
 from nora.infra.sql.cognitive_graph_schema import CLAIM, LESSON_TALLY
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.schema import MESSAGES, TAG_TRACE
 from nora.infra.sql.tension import SqlTensionStore
-from nora.memory import ActAuthority, ActEnvelope, act_pass, wire
+from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_started_by, wire
 from nora.memory.adapters.learned_skills import SqlLearnedSkills
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.app.admission import Stored
@@ -88,19 +89,26 @@ def service(scenario, checker, rules=RULES):
 
 async def achieved_deed(
     scenario, key, *, room=ROOM, tool="web_fetch", url=FEED, status="ok", ending="achieved",
-    complete=True, rest_on=None,
+    complete=True, rest_on=None, want=None, request=None, calls=(),
 ):
-    """One pass that called `tool` and served an intention that closed with `ending`."""
-    want = f"want:{key}"
-    await intention(scenario, want, state="ended", ending=ending, origin_room=room,
-                    ended_at=AT + timedelta(minutes=1))
-    if rest_on is not None:
-        await write_edge(scenario, want, rest_on, "rests_on")
+    """One pass that called `tool` and served an intention that closed with `ending`; with
+    `want=False` it served none, and `request` names the member's message that started it."""
+    if want is None:
+        want = f"want:{key}"
+        await intention(scenario, want, state="ended", ending=ending, origin_room=room,
+                        ended_at=AT + timedelta(minutes=1))
+        if rest_on is not None:
+            await write_edge(scenario, want, rest_on, "rests_on")
     _, store = wiring(scenario, clock=lambda: AT)
     envelope = ActEnvelope(store)
     context = replace(CONTEXT, pass_id=f"pass:{key}", room=room)
-    auth = ActAuthority(UNIT, room=room, intention=want, pass_context=context)
+    auth = ActAuthority(UNIT, room=room, intention=want or None, pass_context=context)
     with act_pass(auth, envelope):
+        if request is not None:
+            await record_pass_started_by(request)
+        for n, (extra, arguments) in enumerate(calls, start=1):
+            await envelope.record_tool(auth, n, tool_use(extra, key=f"use-{n}", **arguments),
+                                       "success", {}, native=True)
         await envelope.record_tool(auth, 0, tool_use(tool, url=url), status,
                                    {"content": [{"text": "Rain 3mm"}]}, native=True)
         act = Act(ActIdentity("platform.reply", context.pass_id, 0), "delivery",
@@ -110,6 +118,38 @@ async def achieved_deed(
         await store.settle_pass(auth, lost=0 if complete else 1)
     await _tick(scenario.engine, NOW)
     return await deed_of(scenario, context.pass_id)
+
+
+def ms(at):
+    return int(at.timestamp() * 1000)
+
+
+async def answered_deed(
+    scenario, key, *, room=ROOM, request=None, answer=True, reply=None, said_at=AT, **deed,
+):
+    """A member asked in `room`, the pass fetched and answered; `reply` is a member's message
+    quoting that answer, at the given time after it."""
+    dm = room == DM
+    person = OTHER if dm else PERSON
+    asked = request or f"ask:{key}"
+    if request is None:
+        await scenario.item(asked, "How much did it rain today?", room=room, dm=dm,
+                            person=person, at=AT - timedelta(minutes=1))
+    if answer:
+        await scenario.item(f"said:{key}", "3mm so far.", room=room, dm=dm, person=person,
+                            at=said_at, is_nora=1)
+        async with scenario.engine.begin() as conn:
+            said = await conn.scalar(sa.select(MESSAGES.c.id).where(
+                MESSAGES.c.graph_id == f"said:{key}"))
+            await conn.execute(sa.insert(TAG_TRACE).values(
+                tag_id=f"pass:{key}", conversation_id=room, messages=[], transcript=[],
+                outcome="send_reply", created_at=ms(AT), sent_message_ids=[said],
+            ))
+    if reply is not None:
+        await scenario.item(f"reply:{key}", "That is wrong.", room=room, dm=dm, person=person,
+                            at=said_at + reply, quoted_ts=ms(said_at))
+    deed.setdefault("want", False)
+    return await achieved_deed(scenario, key, room=room, request=asked, **deed)
 
 
 async def deed_of(scenario, pass_id):
@@ -133,11 +173,11 @@ def skill_proposal(citations, *, name="rain-report", steps=STEPS, tools=("web_fe
     return parse_graph_operation(payload, UNIT_WAKE, WAKE_OPERATIONS, {})
 
 
-async def admit(svc, citations, *, shown=(), **changes):
+async def admit(svc, citations, *, shown=(), context=UNIT_WAKE, **changes):
     candidate = skill_proposal(citations, **changes)
     if isinstance(candidate, Refusal):
         return candidate
-    result = await svc.admit((candidate,), UNIT_WAKE, (*citations, "nora-pointer", *shown))
+    result = await svc.admit((candidate,), context, (*citations, "nora-pointer", *shown))
     return result.outcomes[0]
 
 
@@ -380,12 +420,12 @@ async def retire(svc, base):
     return (await svc.admit((proposal,), context, (base,))).outcomes[0]
 
 
-async def teaching(scenario, key="teaching", *, room=ROOM):
-    """A member's message to Nora showing her how to get the result."""
+async def teaching(scenario, key="teaching", *, room=ROOM, at=AT + timedelta(hours=1)):
+    """A member's message to Nora, after the deed, showing her how to get the result."""
     dm = room == DM
     person = OTHER if dm else PERSON
     await scenario.item(key, "Use the rain feed for that, it is quicker.", room=room, dm=dm,
-                        person=person)
+                        person=person, at=at)
     await SqlGraphStimuli(scenario.engine).append(GraphStimulus(
         UNIT, "strong_cue", key, AT, "messages", room, person, ("addresses_nora",),
     ))
@@ -395,3 +435,90 @@ async def _claims(scenario):
     async with scenario.engine.connect() as conn:
         rows = (await conn.execute(sa.select(CLAIM).where(CLAIM.c.part == "skill"))).mappings()
         return {row["id"]: dict(row) for row in rows}
+
+
+async def test_three_uncorrected_answers_a_day_old_admit_a_skill(scenario, checker):
+    deeds = [await answered_deed(scenario, f"a{n}") for n in range(3)]
+    outcome = await admit(service(scenario, checker), deeds)
+    assert isinstance(outcome, Stored), outcome
+    assert await skills_in(scenario, ROOM) == ["rain-report"]
+
+
+@pytest.mark.parametrize("case", ["corrected", "young", "unanswered", "self_started"])
+async def test_an_answer_counts_only_once_it_stood_a_day_uncorrected(scenario, checker, case):
+    deeds = [await answered_deed(scenario, f"a{n}") for n in range(2)]
+    odd = {
+        "corrected": lambda: answered_deed(scenario, "odd", reply=timedelta(hours=3),
+                                           said_at=AT - timedelta(seconds=10)),
+        "young": lambda: answered_deed(scenario, "odd"),
+        "unanswered": lambda: answered_deed(scenario, "odd", answer=False),
+        "self_started": lambda: achieved_deed(scenario, "odd", want=False),
+    }[case]
+    odd_deed = await odd()
+    context = replace(UNIT_WAKE, clock=AT + timedelta(hours=5)) if case == "young" else UNIT_WAKE
+    outcome = await admit(service(scenario, checker), (*deeds, odd_deed), context=context)
+    assert outcome == Refusal("deed_not_achieved", "citations",
+                              deeds[0] if case == "young" else odd_deed)
+
+
+async def test_a_reply_after_the_day_does_not_undo_the_answer(scenario, checker):
+    deeds = [await answered_deed(scenario, f"a{n}") for n in range(2)]
+    late = await answered_deed(scenario, "late", reply=timedelta(days=2))
+    assert isinstance(await admit(service(scenario, checker), (*deeds, late)), Stored)
+
+
+@pytest.mark.parametrize("shared", ["intention", "request"])
+async def test_deeds_must_get_the_result_for_distinct_requests(scenario, checker, shared):
+    if shared == "intention":
+        await intention(scenario, "want:once", state="ended", ending="achieved",
+                        origin_room=ROOM, ended_at=AT + timedelta(minutes=1))
+        deeds = [await achieved_deed(scenario, f"d{n}", want="want:once") for n in range(3)]
+    else:
+        first = await answered_deed(scenario, "a0")
+        deeds = [first, *[await answered_deed(scenario, f"a{n}", request="ask:a0")
+                          for n in (1, 2)]]
+    assert await admit(service(scenario, checker), deeds) == Refusal(
+        "thin_evidence", "citations")
+
+
+@pytest.mark.parametrize("case", ["the_request", "older_than_the_deed"])
+async def test_teaching_is_a_members_later_message_and_not_the_request(scenario, checker, case):
+    deed = await answered_deed(scenario, "a0")
+    if case == "the_request":
+        cited = "ask:a0"
+        await SqlGraphStimuli(scenario.engine).append(GraphStimulus(
+            UNIT, "strong_cue", cited, AT, "messages", ROOM, PERSON, ("addresses_nora",),
+        ))
+    else:
+        cited = "teaching"
+        await teaching(scenario, at=AT - timedelta(hours=1))
+    outcome = await admit(service(scenario, checker), (deed, cited))
+    assert outcome == Refusal("not_deed_evidence", "citations", cited)
+
+
+async def test_a_skill_whose_tool_is_gone_holds_no_slot(scenario, checker):
+    deeds = await three_deeds(scenario)
+    svc = service(scenario, checker, replace(RULES, cap=1))
+    assert isinstance(await admit(svc, deeds), Stored)
+    more = [await achieved_deed(scenario, f"e{n}", tool="web_search") for n in range(3)]
+    without_fetch = replace(RULES, cap=1, registered_tools=frozenset({"web_search"}))
+    outcome = await admit(service(scenario, checker, without_fetch), more, name="rain-search",
+                          tools=("web_search",), steps="Search the web for today's rainfall.")
+    assert isinstance(outcome, Stored), outcome
+
+
+@pytest.mark.parametrize(("reply", "tally"), [(None, (1, 0)), (timedelta(hours=2), (0, 1))])
+async def test_an_answer_given_after_loading_the_skill_grades_it(scenario, checker, reply, tally):
+    deeds = await three_deeds(scenario)
+    skill = await admit(service(scenario, checker), deeds)
+    loaded = (("skills", {"skill_name": "rain-report"}),)
+    await answered_deed(scenario, "used", reply=reply, calls=loaded)
+    # An answer whose decision rests on the skill is graded by that decision's verdict alone.
+    await answered_deed(scenario, "rested", rest_on=skill.id, calls=loaded, want=None,
+                        said_at=AT - timedelta(seconds=20))
+    await _tick(scenario.engine, AT + timedelta(days=2))
+    async with scenario.engine.connect() as conn:
+        row = (await conn.execute(sa.select(LESSON_TALLY).where(
+            LESSON_TALLY.c.claim_id == skill.id))).mappings().one()
+    support, contradiction = tally
+    assert (row["support"], row["contradiction"]) == (support + 1, contradiction)

@@ -14,6 +14,8 @@ from nora.memory.domain.admission_proposals import RowFacts
 from nora.memory.domain.lesson_admission import is_member_correction
 
 SKILL_PART = "skill"
+#: The tool a pass loads a skill's body with; a load is how an answer comes to rest on a skill.
+SKILLS_TOOL = "skills"
 #: The parts learn writes and grading tallies.
 LEARNED_PARTS = ("lesson", "skill")
 SKILL_WHEN_MAX_CHARS = 240
@@ -80,14 +82,20 @@ class DeedCall:
 class DeedRecord:
     id: str
     pass_id: str
-    #: A complete deed whose served achieve intention closed achieved.
-    achieved: bool
+    #: The deed got the result: its pass answered a member's request and nobody corrected the
+    #: answer within a day, or it closed an achieve intention achieved.
+    counts: bool
+    #: What it got the result for, which two counted deeds may not share: the request item when
+    #: it answered one, else the achieved intention.
+    request: str | None = None
+    #: The member's message that started its pass, which is never also its teaching.
+    request_item: str | None = None
     calls: tuple[DeedCall, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class SkillInventory:
-    live: tuple[tuple[str, str], ...] = ()  # (claim id, skill name)
+    live: tuple[tuple[str, str, tuple[str, ...]], ...] = ()  # (claim id, name, tools)
     retirements: tuple[datetime, ...] = ()
 
 
@@ -100,9 +108,16 @@ class SkillRules:
 
 
 _URL = re.compile(r"https?://[^\s<>\"'`()\[\]{}|\\^]+", re.IGNORECASE)
+#: A bare host ends in a country code or a common generic top-level label. Code names such as
+#: `math.sqrt`, `result.json` or `response.status` end in neither, so they are not hosts; a host
+#: under a rarer label is still caught when the text writes it as a URL with a scheme.
+_GENERIC_TLDS = (
+    "com|net|org|gov|edu|mil|int|info|biz|io|ai|app|dev|co|me|tv|xyz|site|online|tech|cloud|"
+    "news|page|link|top|club|shop|store|blog|live|website|web"
+)
 _HOST = re.compile(
-    r"(?<![\w@.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|"
-    r"\d{1,3}(?:\.\d{1,3}){3})(?![\w-])",
+    r"(?<![\w@.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2}|"
+    + _GENERIC_TLDS + r")|\d{1,3}(?:\.\d{1,3}){3})(?![\w.-]*\w)",
     re.IGNORECASE,
 )
 _TRAILING = ".,;:!?'\"*_~>"
@@ -180,31 +195,41 @@ def skill_evidence_refusal(
     skill: SkillContent, evidence: Sequence[RowFacts], deeds: Mapping[str, DeedRecord],
     *, min_deeds: int,
 ) -> tuple[SkillEvidenceRefusal, str, str | None] | None:
-    """Every citation is an achieved deed through the skill's tools or a member's teaching; enough
-    distinct passes ground it; every outside address the skill names was reached by a cited
-    deed's successful call."""
-    cited = [row for row in evidence if row.table == "graph_deed"]
-    teaching = {row.id for row in evidence
-                if row.table != "graph_deed" and is_member_correction(row)}
-    for row in evidence:
-        if row.table != "graph_deed" and row.id not in teaching:
-            return "not_deed_evidence", "citations", row.id
+    """Every cited deed got the result through the skill's tools; enough of them answer distinct
+    requests from distinct passes, or one does and a member taught it afterwards; every outside
+    address the skill names was reached by a cited deed's successful call."""
     reached_urls: list[str] = []
     reached_hosts: set[str] = set()
     passes: set[str] = set()
-    for row in cited:
+    requests: set[str] = set()
+    for row in evidence:
+        if row.table != "graph_deed":
+            continue
         record = deeds.get(row.id)
-        if record is None or not record.achieved or row.state != "live":
+        if record is None or not record.counts or row.state != "live":
             return "deed_not_achieved", "citations", row.id
         ok = [call for call in record.calls if call.ok]
         if set(skill.tools) - {call.tool for call in ok}:
             return "tool_not_called", "citations", row.id
-        passes.add(record.pass_id)
+        if record.pass_id not in passes and record.request not in requests:
+            passes.add(record.pass_id)
+            requests.add(record.request or record.id)
         for call in ok:
             reached_urls.extend(call.urls)
             reached_hosts.update(call.hosts)
             reached_hosts.update(_host(url) for url in call.urls)
-    if len(passes) < min_deeds and not (teaching and passes):
+    asked = {record.request_item for record in deeds.values()}
+    latest = max((row.evidence_at for row in evidence if row.table == "graph_deed"
+                  and row.evidence_at is not None), default=None)
+    taught = False
+    for row in evidence:
+        if row.table == "graph_deed":
+            continue
+        if not (is_member_correction(row) and row.id not in asked and latest is not None
+                and row.evidence_at is not None and row.evidence_at > latest):
+            return "not_deed_evidence", "citations", row.id
+        taught = True
+    if len(passes) < min_deeds and not (taught and passes):
         return "thin_evidence", "citations", None
     urls, hosts = addresses("\n".join((skill.when_to_load, skill.body)))
     for url in urls:
@@ -224,13 +249,14 @@ def skill_inventory_refusal(
         return "unknown_tool"
     if skill.name in rules.authored_names:
         return "shadows_authored_skill"
-    others = [name for id_, name in inventory.live if id_ != replacing]
-    if skill.name in others:
+    others = [(name, tools) for id_, name, tools in inventory.live if id_ != replacing]
+    if skill.name in (name for name, _ in others):
         return "skill_exists"
     if replacing is None and inventory.retirements and (
         newest_evidence is None or newest_evidence <= max(inventory.retirements)
     ):
         return "relearn"
-    if len(others) >= rules.cap:
+    # A skill whose tool is gone lists nowhere, so it holds no slot.
+    if sum(set(tools) <= rules.registered_tools for _, tools in others) >= rules.cap:
         return "cap"
     return None

@@ -373,7 +373,7 @@ BLOCK_TYPES: dict[str, BlockType] = {
        name="what the skill is called",
        when_to_load="when to reach for it",
        source="who wrote it: `authored`, the operator; `learned`, you, from earlier work "
-              "here, ranking below every authored skill and relaxing no rule"),
+              "here, adding steps and relaxing no rule"),
     # A skill is an element of available_skills, so its fields belong to the enclosing block.
     _t("recent_chat",
        "the last few messages of the room, one per line as `name: message`, "
