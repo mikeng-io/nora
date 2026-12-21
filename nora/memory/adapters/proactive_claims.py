@@ -1,6 +1,7 @@
 """Postgres claims and reply-outcome readback for due intentions."""
 
 from datetime import datetime, timedelta
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
@@ -102,11 +103,12 @@ class SqlProactiveClaims:
             return claim if await conn.scalar(stmt) is not None else None
 
     async def settle(
-        self, claim: ProactiveClaim, now: datetime, *, lost: int = 0,
+        self, claim: ProactiveClaim, now: datetime, *, lost: int = 0, room: str | None = None,
     ) -> str | None:
+        unmarked = {"count": lost, "room": room, "intention": claim.due.intention} if lost else None
         async with self._engine.begin() as conn:
             results = await _settle_claims(
-                conn, now, *_claim_key(claim), count_recheck=True, lost=lost,
+                conn, now, *_claim_key(claim), count_recheck=True, lost=unmarked,
             )
             return results[0][2] if results else None
 
@@ -121,7 +123,7 @@ def _claim_key(claim: ProactiveClaim) -> tuple[sa.ColumnElement[bool], ...]:
 
 async def _settle_claims(
     conn: AsyncConnection, now: datetime, *where: sa.ColumnElement[bool],
-    count_recheck: bool = False, lost: int = 0,
+    count_recheck: bool = False, lost: dict[str, Any] | None = None,
 ) -> list[tuple[str, str, str]]:
     recorded = _reply_recorded(C.unit, C.pass_id)
     attempts: sa.ColumnElement[int] = C.attempts

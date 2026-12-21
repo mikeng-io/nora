@@ -6,8 +6,9 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
+import sqlalchemy as sa
 
-from nora.infra.sql.cognitive_graph_schema import INTENTION
+from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, INTENTION
 from nora.memory import (
     ActAuthority,
     ActEnvelope,
@@ -20,7 +21,7 @@ from nora.memory import (
     seed_pass_shown,
     settle_pass,
 )
-from nora.memory.adapters.act_store import recover_pass_stimuli
+from nora.memory.adapters.act_store import queue_recovery, recover_pass_stimuli
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.query_engine_load import _answered_revision
 from nora.memory.adapters.tools.intentions import submit_operations
@@ -38,7 +39,7 @@ from tests.infra.test_deeds import (
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_leftovers import CONTEXT, tool_use, wiring
 from tests.infra.test_proactive_claims import claim_rows
-from tests.infra.test_retrieval_scope import AT, PERSON, UNIT
+from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_claims import GROUP, POLICY
 
@@ -187,3 +188,37 @@ def test_a_deed_reads_answered_only_through_revisions_every_answer_covered(
 ):
     image = {"revision": 2, "needs_answer": needs_answer}
     assert _answered_revision(image, covered) == answered
+
+
+async def test_a_recovered_deed_that_stored_nothing_else_keeps_its_cause(scenario):
+    await scenario.graph.create(INTENTION, {
+        "id": "served", "unit": UNIT, "kind": "intention", "basis": "committed", "state": "open",
+        "exposure": "internal", "writer": "fixture", "asserted_at": AT, "form": "achieve",
+        "owner": "nora", "owed_to": "nora", "content": "Look into it",
+        "delivery_mode": "when_it_comes_up", "done_when_form": "predicate",
+        "done_when": {"kind": "x"},
+    })
+    await scenario.item("evidence-msg", body="Why it matters", at=AT + timedelta(seconds=1))
+    await write_edge(scenario, "served", "evidence-msg", "cites")
+    # A proactive pass lost its only record and every marker write; only settlement held on.
+    async with scenario.engine.begin() as conn:
+        await queue_recovery(conn, UNIT, "pass-orphan", True, AT, {
+            "count": 1, "room": ROOM, "intention": "served",
+        })
+        await recover_pass_stimuli(conn, AT + timedelta(minutes=1), None, set())
+    [deed] = await _all_deeds(scenario)
+    assert (deed["incomplete"], deed["intention_id"], deed["origin_room"]) == (
+        True, "served", ROOM,
+    )
+
+    async def withheld() -> bool:
+        async with scenario.engine.connect() as conn:
+            return await conn.scalar(sa.select(sa.func.nora_deed_revoked(
+                GRAPH_DEED.c.unit, GRAPH_DEED.c.started_by, GRAPH_DEED.c.intention_id,
+                sa.func.to_jsonb(GRAPH_DEED.c["items"]),
+            )))
+
+    assert not await withheld()
+    intake = SqlMemoryIntake(scenario.engine, _registration(), scenario.graph)
+    await intake.forget(unit=UNIT, author=PERSON, targets=("evidence-msg",), at=AT)
+    assert await withheld()

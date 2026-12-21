@@ -481,24 +481,27 @@ async def _refold_job_deed(
 
 async def queue_recovery(
     conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, now: datetime,
-    lost: int = 0,
+    lost: dict[str, Any] | None = None,
 ) -> None:
-    """Keep a recovery key with the evidence until settlement commits."""
+    """Keep a recovery key with the evidence until settlement commits.
+
+    `lost` holds a lost-record count no marker stored, with the room and intention it ran for.
+    """
     statement = insert(PENDING_PASS_STIMULUS).values(
-        unit=unit, pass_id=pass_id, proactive=proactive, eligible_at=now, lost_tools=lost,
+        unit=unit, pass_id=pass_id, proactive=proactive, eligible_at=now, lost=lost,
     )
-    lost_tools = PENDING_PASS_STIMULUS.c.lost_tools
     await conn.execute(statement.on_conflict_do_update(
         index_elements=[PENDING_PASS_STIMULUS.c.unit, PENDING_PASS_STIMULUS.c.pass_id],
-        set_={"lost_tools": sa.func.greatest(lost_tools, statement.excluded.lost_tools)},
+        set_={"lost": statement.excluded.lost},
     ) if lost else statement.on_conflict_do_nothing())
 
 
 async def _restore_lost_marker(
-    conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, count: int, at: datetime,
+    conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, lost: dict[str, Any],
+    at: datetime,
 ) -> None:
     """Write the marker the pass could not, stamped like the pass's own records."""
-    columns = (*_PROVENANCE, "origin_room", "identities")
+    columns = (*_PROVENANCE, "identities")
     sibling = None
     for table in (NORA_PASS_OUTPUT, ACT):
         sibling = (await conn.execute(sa.select(*(table.c[name] for name in columns)).where(
@@ -518,7 +521,9 @@ async def _restore_lost_marker(
     await conn.execute(insert(NORA_PASS_OUTPUT).values(
         **stamp, id=row_id, graph_id=row_id, unit=unit, kind="item", basis="observed", state="live",
         exposure="internal", lineage={}, occurred_at=at, asserted_at=at,
-        output_kind="lost_tool", content={"count": count},
+        # The room and intention keep the deed's cause, so forgetting it withholds the deed.
+        origin_room=lost.get("room"), authority_intention=lost.get("intention"),
+        output_kind="lost_tool", content={"count": int(lost.get("count") or 1)},
     ).on_conflict_do_nothing(index_elements=[NORA_PASS_OUTPUT.c.id]))
 
 
@@ -561,9 +566,9 @@ async def recover_pass_stimuli(
         ):
             logging.getLogger(__name__).error("Pass deed withheld; what started it was lost")
             continue
-        if row.lost_tools:
+        if row.lost:
             await _restore_lost_marker(
-                conn, row.unit, row.pass_id, row.proactive, row.lost_tools, row.eligible_at,
+                conn, row.unit, row.pass_id, row.proactive, row.lost, row.eligible_at,
             )
         await publish_pass(conn, row.unit, row.pass_id, row.proactive, row.eligible_at)
 

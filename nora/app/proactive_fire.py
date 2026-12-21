@@ -199,7 +199,9 @@ class ProactiveFire:
                 finally:
                     unmarked = await self._mark_lost(authority, lost[0])
                     settled = await agent.wait_for(
-                        self._claims.settle(claim, self._clock(), lost=unmarked),
+                        self._claims.settle(
+                            claim, self._clock(), lost=unmarked, room=authority.room,
+                        ),
                         timeout=agent.timeout_seconds,
                     )
                     annotate(**{"nora.outcome": settled or "unavailable"})
