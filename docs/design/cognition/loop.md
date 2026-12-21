@@ -11,7 +11,7 @@ owns:
   - tag: "a message that addresses Nora by mention, reply or trigger text and opens one called pass"
   - turn: "one engagement pass from admission to reply, made of several model calls that each re-send every retained tool result"
   - ambient: "an unaddressed message in a room with the ambient grant, recorded as an item for reflection without opening an engagement pass"
-  - proactive: "acting when nobody asked: a pass started when Nora's own intention is due or its watched condition holds, which re-judges the room and delivers or stays silent"
+  - proactive: "acting when nobody asked: a pass started when the delivery trigger of Nora's own intention, a time or a typed condition, holds; it re-judges the room and delivers or stays silent"
   - subconscious / conscious: "the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks"
 area: cognition
 links:
@@ -51,17 +51,17 @@ links:
 | **act** | carry it out | nothing; its outcome enters through observe |
 | **study** | how did her commitments turn out, and what follows? | verdict (computed); grade, lesson, learned skill (inferred) |
 
-Observe runs continuously, for every input, executed by ingest and the watch
-poller. Every other stage runs inside a pass.
+Observe runs continuously, for every input, executed by ingest, the watch
+poller and the condition matcher. Every other stage runs inside a pass.
 
 ## Actions
 
 | stage | action | actor | does |
 |---|---|---|---|
-| observe | **receive** | code | accepts an input: a platform event, a watch result, a tool outcome, Nora's own act, a clock edge |
+| observe | **receive** | code | accepts an input: a platform event, a watch result, an outside system's event, a tool outcome, Nora's own act, a clock edge |
 | | **resolve** | code | binds accounts to persons, rooms to units, and references with a stable source key (a game's or track's id on its platform) to their entity |
 | | **record** | code | writes the item |
-| | **compute** | code | recomputes affected aggregates and baselines, an ended pass's [deed](observation.md#deeds) among them; matches the item against open intentions' conditions and writes closed-by |
+| | **compute** | code | recomputes affected aggregates and baselines, an ended pass's [deed](observation.md#deeds) among them; matches the item against open intentions' conditions, writes closed-by and makes an intention due when its delivery trigger holds |
 | | **stimulate** | code | makes the change a durable stimulus, urgent or not by its structure ([observation](observation.md#stimuli)); after an engagement pass that left a deed, one stimulus carrying it |
 | orient | **prefetch** | code | walks the graph from the pass's anchors and pushes that neighbourhood |
 | | **discover** | model | reads further through its read tools |
@@ -150,7 +150,7 @@ pass's input**; everything after the input is the same run.
 | pass | loop | trigger source | input it digests | entry point | delivers |
 |---|---|---|---|---|---|
 | **called** | engagement | a person addresses Nora: a tag, mention or reply | the message and what it quotes | tag pipeline | yes; a reply is owed |
-| **proactive** | engagement | Nora's own intention: its time is due or its watched condition holds — a reminder, a gathering, a finished job's result, a relay | the due intention, what it rests on and serves, and why it is due now | fire path | yes; may stay silent |
+| **proactive** | engagement | Nora's own intention: its [delivery trigger](../agenda/README.md#delivery-triggers), a time or a typed condition, holds — a reminder, a gathering, a finished job's result, a relay | the due intention, what it rests on and serves, and why it is due now | fire path | yes; may stay silent |
 | **wake** | reflection | stimuli the wake evaluator claims | everything waiting in the unit, whichever room it came from or none | Dreamer runtime | never |
 | **review** | reflection | a schedule | the rows due for verification and grading | verifier, judge | never |
 
@@ -293,7 +293,7 @@ surfaces a stimulus; the model decides whether it means anything. Nothing calls 
 because a clock advanced.
 
 **Watches**: a maintain intention names outside sources; code polls them while
-it holds; results enter through observe.
+it holds; results enter through observe, where code alone decides what fires.
 
 **Bounds**: rounds, tokens and wall time per pass; spend controls on paid
 reads; the cap on unsolicited proposals; delivery re-judged at the moment it

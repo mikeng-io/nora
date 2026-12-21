@@ -15,6 +15,7 @@ from nora.memory.domain.conditions import (
     decode_condition_trigger,
     ending_for,
 )
+from nora.memory.domain.retrieval import ReadingRoom
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +30,13 @@ class Witness:
 class Evaluation:
     truth: Truth
     witness: Witness | None = None
+
+
+class DeliveryAudiences(Protocol):
+    async def audience(self, unit: str, room: str) -> ReadingRoom | None:
+        """The delivery room as a background read sees it: its configured roster stands in for
+        the live one, which delivery reads again. None when it is not a room of the unit;
+        raises when it cannot tell."""
 
 
 class IntentionBatch(Protocol):

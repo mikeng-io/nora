@@ -52,6 +52,11 @@ ENGINE_SQL_OWNERS = (
             "SqlGraphRead._anchor_rows",
         )
     }
+    | {
+        # Item-match keys only: the matcher opens each through the delivery room's audience.
+        ("nora.memory.adapters.query_engine_items", name)
+        for name in ("_presence", "_social", "_watch", "item_keys")
+    }
     | {("nora.memory.adapters.query_engine_edges", name)
        for name in ("adjacent_ids", "adjacent_structure", "read_edges", "successor_keys")}
     | {
@@ -132,6 +137,10 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.activity", "SqlActivityStore._coplay"),
     # Transaction input for closing one named witness. No row goes to a model.
     ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch.named_answer"),
+    # Transaction inputs for an item match: whether retention removed its items, and the health
+    # of their sources. Its items themselves are opened through the engine; no row goes to a model.
+    ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch._expired_since"),
+    ("nora.memory.adapters.condition_sources", "ConditionSources.items"),
     ("nora.infra.sql.audit", "_latest_edit"),
     ("nora.infra.sql.registry_routes", "_stage_page"),
     ("nora.infra.sql.item_retention", "_lock_message_rooms"),
