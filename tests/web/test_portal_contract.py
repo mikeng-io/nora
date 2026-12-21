@@ -32,7 +32,10 @@ class _StandIn:
 def _every_route(build: Any) -> Any:
     """Every route a builder offers: a stand-in for each of its dependencies turns all on."""
     s = _StandIn()
-    return build(**dict.fromkeys(inspect.signature(build).parameters, s))
+    chosen: dict[str, Any] = dict.fromkeys(inspect.signature(build).parameters, s)
+    if "fresh_proof_seconds" in chosen:  # a route is built with this number, so it must be one
+        chosen["fresh_proof_seconds"] = 300
+    return build(**chosen)
 
 
 def _public_contract() -> str:

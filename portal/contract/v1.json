@@ -4246,6 +4246,17 @@
         "schema": {
          "properties": {
           "error": {
+           "enum": [
+            "forbidden",
+            "fresh_proof_required"
+           ],
+           "type": "string"
+          },
+          "step": {
+           "enum": [
+            "second_factor",
+            "sign_in"
+           ],
            "type": "string"
           }
          },
@@ -4256,7 +4267,7 @@
         }
        }
       },
-      "description": "Request origin refused for browser session."
+      "description": "Request origin refused for a browser session, or a kind needing fresh proof without it: `step` names the one to take."
      },
      "413": {
       "content": {
@@ -4306,6 +4317,7 @@
      "person"
     ],
     "x-nora-contract": "documents",
+    "x-nora-fresh-proof": [],
     "x-nora-kind": "operation",
     "x-nora-name": "document_operations",
     "x-nora-operation-kinds": [
@@ -5207,6 +5219,17 @@
         "schema": {
          "properties": {
           "error": {
+           "enum": [
+            "forbidden",
+            "fresh_proof_required"
+           ],
+           "type": "string"
+          },
+          "step": {
+           "enum": [
+            "second_factor",
+            "sign_in"
+           ],
            "type": "string"
           }
          },
@@ -5217,7 +5240,7 @@
         }
        }
       },
-      "description": "Request origin refused for browser session."
+      "description": "Request origin refused for a browser session, or a kind needing fresh proof without it: `step` names the one to take."
      },
      "413": {
       "content": {
@@ -5267,6 +5290,7 @@
      "person"
     ],
     "x-nora-contract": "management",
+    "x-nora-fresh-proof": [],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
     "x-nora-operation-kinds": [

@@ -14,6 +14,7 @@ Linear, use the [existing issue](../../../docs/engineering/conventions.md#linear
   orchestrator, not delegated ([workflow](../../../docs/engineering/orchestration.md)).
 - Give the builder the request, what will prove it, the base commit, permitted
   changes and where to stop. Include any holds, spending limits and checks.
+  Paste that prompt, as sent, into a sub-issue of the effort's Linear issue.
 - For shared code, check who is already editing it and sequence overlapping
   changes. Use the prepared checkout and preserve any required unpublished work.
 - Pick a [lane](../../lanes.md) and confirm the actual worker and checkout.
