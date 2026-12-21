@@ -38,16 +38,19 @@ class _FixedInspector:
 
 def _reading(
     *, waiting: int | None = 0, db_status: str = "ok", error: str | None = None,
-    truncated: bool = False,
+    truncated: bool = False, coherent: bool = True,
 ) -> QueueInspection:
     """A reading as the inspector builds it: a degraded one keeps empty mappings."""
     stream = StreamSnapshot(
         stream=f"nq:in:x:{ACCOUNT}", waiting=None if error else waiting,
         waiting_oldest_ms=1500 if waiting and not error else None,
-        pending=None if error else 0, truncated=truncated, error=error,
+        pending=None if error else 0, truncated=truncated, error=error, coherent=coherent,
     )
     return QueueInspection(
-        status="unavailable" if error or truncated or db_status != "ok" else "ok",
+        status=(
+            "ok" if coherent and not (error or truncated) and db_status == "ok"
+            else "unavailable"
+        ),
         platform="x", db_status=db_status, streams=(stream,),
         deferred={"pending": 2} if db_status == "ok" else {},
         uncertain_actions=0 if db_status == "ok" else None,
@@ -96,9 +99,10 @@ async def test_an_unmeasured_section_is_unavailable_and_never_reads_as_empty(
         "signal": _reading(waiting=3, db_status="unavailable"),
         "discord": _reading(error="ConnectionError"),
         "whatsapp": _reading(truncated=True, db_status="skipped"),
+        "telegram": _reading(waiting=4, coherent=False),
     })
     client = await _client(
-        aiohttp_client, _runtime(inspector, "signal", "discord", "whatsapp"),
+        aiohttp_client, _runtime(inspector, "signal", "discord", "whatsapp", "telegram"),
     )
 
     status, body = await _read(client)
@@ -106,6 +110,7 @@ async def test_an_unmeasured_section_is_unavailable_and_never_reads_as_empty(
     assert (status, body["outcome"], body["from"]["complete"]) == (200, "ok", False)
     assert body["from"]["failed"] == [
         "bridge.queues.discord.inbound", "bridge.queues.signal.work",
+        "bridge.queues.telegram.inbound",
         "bridge.queues.whatsapp.inbound", "bridge.queues.whatsapp.work",
     ]
     items = {item["id"]: item for item in body["payload"]["items"]}
@@ -122,6 +127,7 @@ async def test_an_unmeasured_section_is_unavailable_and_never_reads_as_empty(
             items["signal"]["inbound"]["waiting_oldest_seconds"]) == (3, 1.5)
     assert items["discord"]["inbound"] == unmeasured_inbound
     assert items["discord"]["work"]["deferred"] == {"pending": 2}
+    assert items["telegram"]["inbound"] == unmeasured_inbound
     assert items["whatsapp"] == {
         "id": "whatsapp", "inbound": unmeasured_inbound, "work": unmeasured_work,
     }
@@ -158,13 +164,20 @@ async def test_nothing_measured_at_all_is_unavailable(aiohttp_client: Any, wirin
         assert (status, body["outcome"], body["payload"]) == (503, "unavailable", None), path
 
 
-def test_the_private_door_declares_queues_only_where_bridges_run() -> None:
-    def _names(**extra: Any) -> list[str]:
+async def test_the_private_door_serves_queues_only_where_bridges_run(
+    aiohttp_client: Any,
+) -> None:
+    runtime = _runtime(None, "signal")
+    for wired, status in (({}, 404), ({"bridge_runtime": None}, 404),
+                          ({"bridge_runtime": runtime}, 503)):
         deps = SimpleNamespace(
             registry=AdapterRegistry(adapters={}, identities={}),
-            audit=None, doctrine_store=None, **extra,
+            audit=None, doctrine_store=None, **wired,
         )
-        return [route.stable_name for route in private_routes(deps)]
-
-    assert _names() == _names(bridge_runtime=None) == ["health"]
-    assert _names(bridge_runtime=_runtime(None, "signal")) == ["health", "queues"]
+        client = await aiohttp_client(build_private_door(
+            routes=private_routes(deps), metrics=Metrics(), token=TOKEN,
+        ))
+        assert (await client.get(LIST, headers=HEADERS)).status == status
+        contract = await client.get("/v1/contract", headers=HEADERS)
+        assert contract.status == 200
+        assert (LIST in json.dumps(await contract.json())) is (status == 503)
