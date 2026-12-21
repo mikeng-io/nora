@@ -17,7 +17,8 @@ from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import list_own_sessions
 from nora.people.domain.sessions import SessionAuthority
 
-# How far ahead of Nora's clock Kratos may date a proof before the date is not believed.
+# How far Kratos's clock may run ahead of Nora's. A proof dated further ahead is not
+# believed, and the window is shortened by the same amount so skew never lengthens it.
 _CLOCK_SKEW = timedelta(seconds=5)
 
 
@@ -40,8 +41,8 @@ class FreshProof:
         window: timedelta,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
-        if window <= timedelta(0):
-            raise ValueError("the fresh proof window must be positive")
+        if window <= _CLOCK_SKEW:
+            raise ValueError("the fresh proof window must be longer than the clock skew")
         self._bindings = bindings
         self._sessions = sessions
         self._window = window
@@ -64,10 +65,12 @@ class FreshProof:
         if listed.status is not OutcomeStatus.COMPLETE or live is None:
             raise FreshProofUnavailableError(listed.detail or "sessions-unread")
         session = next(item for item in live if item.session_id == caller.session_id)
+        if not session.proofs:
+            raise FreshProofUnavailableError("session-proofs-unlisted")
         now = self._clock()
         if any(proof.completed_at > now + _CLOCK_SKEW for proof in session.proofs):
             raise FreshProofUnavailableError("proof-dated-in-the-future")
-        since = now - self._window
+        since = now - self._window + _CLOCK_SKEW
         if any(
             proof.completed_at >= since and (proof.second_factor or not second_factor)
             for proof in session.proofs

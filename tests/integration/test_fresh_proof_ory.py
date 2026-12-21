@@ -44,7 +44,7 @@ from tests.web.test_fresh_proof_v1 import probe_route
 pytestmark = pytest.mark.integration
 
 # Short enough to outlast in a test, long enough for the act that follows a proof.
-WINDOW = timedelta(seconds=3)
+WINDOW = timedelta(seconds=8)  # fresh for 3 s once the 5 s clock-skew margin is taken off
 OPERATIONS = "/v1/management/operations"
 
 

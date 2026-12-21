@@ -50,9 +50,10 @@ async def test_without_a_second_factor_a_recent_sign_in_is_fresh_and_an_old_one_
     assert await check.missing_step(caller) is FreshProofStep.SIGN_IN
 
 
-async def test_a_session_with_no_proof_it_can_date_asks_again() -> None:
+async def test_a_session_whose_proofs_are_unlisted_is_unavailable_not_stale() -> None:
     check, _, caller = await _world()
-    assert await check.missing_step(caller) is FreshProofStep.SIGN_IN
+    with pytest.raises(FreshProofUnavailableError):
+        await check.missing_step(caller)
 
 
 async def test_with_a_second_factor_only_a_recent_use_of_it_is_fresh() -> None:
@@ -80,6 +81,13 @@ async def test_a_proof_dated_in_the_future_is_not_believed() -> None:
     assert await check.missing_step(caller) is None
 
 
+async def test_clock_skew_never_lengthens_the_window() -> None:
+    # Dated inside the window by Kratos, but within the skew Kratos's clock may be ahead by.
+    check, _, caller = await _world(
+        SessionProof(NOW - WINDOW + timedelta(seconds=2), second_factor=False))
+    assert await check.missing_step(caller) is FreshProofStep.SIGN_IN
+
+
 async def test_a_caller_without_a_session_has_no_proof_and_is_told_its_step() -> None:
     check, _, _ = await _world(SessionProof(RECENT, second_factor=True), second_factor=True)
     sessionless = Caller(CallerKind.PERSON, person_id="ada")
@@ -98,7 +106,9 @@ async def test_an_authority_out_of_reach_or_an_ended_session_is_never_waived() -
         await check.missing_step(caller)
 
 
-def test_a_window_that_is_not_positive_is_refused() -> None:
-    with pytest.raises(ValueError, match="positive"):
+@pytest.mark.parametrize("seconds", [0, 5])
+def test_a_window_no_longer_than_the_clock_skew_is_refused(seconds: int) -> None:
+    with pytest.raises(ValueError, match="clock skew"):
         FreshProof(
-            bindings=FakeBindingStore(), sessions=FakeSessionAuthority(), window=timedelta(0))
+            bindings=FakeBindingStore(), sessions=FakeSessionAuthority(),
+            window=timedelta(seconds=seconds))
