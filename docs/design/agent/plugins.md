@@ -22,13 +22,14 @@ feeds or government geocoder — is a **plugin** the operator installs.
 | part | joins |
 |---|---|
 | **tools**, each with its behaviour declaration | the one [registry](tools.md#the-registry-the-permit-and-the-surface) |
-| **source adapters** behind those tools | the tool's own bounded operation |
+| **source adapters**, behind its tools or for a core port the operator selects, such as a regional geocoder | the tool's or port's own bounded operation |
 | **a configuration section** | operator configuration, validated before a process starts |
 | **authored skills** for its domain | the [skill catalogue](skills.md), as the operator's own |
 | **evaluation cases** for its tools | the evaluation suite, run only where the plugin is installed |
 
 A plugin never adds a stage, a loop, a store, an occasion, a prompt section or
-a guard. It adds sources and actions, which is what a tool already is, so
+a guard. It adds sources and actions, which is what a tool or a port's adapter
+already is, so
 [emergence](../cognition/emergence.md) holds: the cognition that uses a
 plugin's readings is the same generic loop that uses every other tool.
 
