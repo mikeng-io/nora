@@ -946,11 +946,12 @@ services:
   # own script, so these containers are treated as hostile:
   # - `firecrawl` is internal and its bridge holds no host address, so the only
   #   way to the web is `http-egress`, which refuses private destinations.
-  # - `nora` is NOT on it. She reaches `firecrawl-relay`, which forwards one port
-  #   to the API and nothing back, so a taken-over browser has no route to her.
+  # - `nora` is NOT on it, and neither the browser nor the API (which requests pages
+  #   itself) shares a network with her. She reaches `firecrawl-relay`, which
+  #   forwards one port to the API and opens nothing back.
   # - Its own Redis: the queue one holds Nora's inbound messages behind `nq:*`
   #   ACLs, and Firecrawl needs a whole keyspace from inside this network.
-  # - No volumes: queue state is throwaway, so data directories are tmpfs.
+  # - No volumes: nothing it holds outlives a scrape, so data directories are tmpfs.
   # Images are upstream's, pinned by digest, outside the release cohort: an
   # operator starts them like `db` (deploy/README.md).
   firecrawl-relay:
@@ -969,7 +970,9 @@ services:
     image: ghcr.io/firecrawl/firecrawl@sha256:5623387f26458d55a15963feb3f40198f617cdfc0353918ab5060fe4dc9b432e
     restart: unless-stopped
     networks: [firecrawl]
-    # The image's own command: one container running the API and its queue workers.
+    # The API role alone: it runs a single-page scrape itself, and the queue workers
+    # (with their RabbitMQ and Postgres) serve only crawls and batches.
+    command: ["node", "dist/src/main.js", "api"]
     environment:
       - HOST=0.0.0.0
       - PORT=3002
@@ -978,19 +981,12 @@ services:
       - REDIS_URL=redis://firecrawl-redis:6379
       - REDIS_RATE_LIMIT_URL=redis://firecrawl-redis:6379
       - PLAYWRIGHT_MICROSERVICE_URL=http://firecrawl-playwright:3000/scrape
-      - POSTGRES_HOST=firecrawl-postgres
-      - NUQ_RABBITMQ_URL=amqp://firecrawl-rabbitmq:5672
-      - NUQ_WORKER_COUNT=1
       - PROXY_SERVER=http://http-egress:4750
     depends_on:
       firecrawl-redis:
         condition: service_started
       firecrawl-playwright:
         condition: service_started
-      firecrawl-rabbitmq:
-        condition: service_healthy
-      firecrawl-postgres:
-        condition: service_healthy
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 1024
@@ -1028,43 +1024,6 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 128
-    mem_limit: 512m
-
-  firecrawl-rabbitmq:
-    image: rabbitmq:4-alpine@sha256:7238c0fb55d0f18f338b675113e8d09222a2bf9749cd3bccc74e88a8fae99151
-    restart: unless-stopped
-    networks: [firecrawl]
-    user: rabbitmq
-    tmpfs: ["/var/lib/rabbitmq:uid=100,gid=101"]
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
-      interval: 10s
-      timeout: 10s
-      start_period: 30s
-      retries: 6
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    pids_limit: 512
-    mem_limit: 512m
-
-  firecrawl-postgres:
-    image: ghcr.io/firecrawl/nuq-postgres@sha256:c2e33ff3b8d462800132cb4d9d00ea0069fb046784a85b471293931386b35fc5
-    restart: unless-stopped
-    networks: [firecrawl]
-    # Upstream's default password: nothing but Firecrawl's own containers can
-    # reach it, and it holds only their queue.
-    environment:
-      - POSTGRES_PASSWORD=postgres
-    user: postgres
-    tmpfs: ["/var/lib/postgresql:uid=999,gid=999"]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    pids_limit: 256
     mem_limit: 512m
 
   # db — Nora's own PostgreSQL record store (DEC-51). Reached as `db:5432`

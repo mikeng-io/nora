@@ -147,7 +147,7 @@ To install them on a host:
 1. Require Docker Engine 28 or later. The scraper network's
    `gateway_mode_ipv4: isolated` keeps its containers off the host's own ports.
 2. Update the runtime root's Compose file, then, under the shared deploy lock:
-   `docker compose up -d firecrawl-relay firecrawl-api firecrawl-playwright firecrawl-redis firecrawl-rabbitmq firecrawl-postgres`.
+   `docker compose up -d firecrawl-relay firecrawl-api firecrawl-playwright firecrawl-redis`.
 3. `http-egress` and `nora` join new networks, so the release that ships this
    recreates both. Read back that each is on its networks.
 4. Set `[search.firecrawl] url = "http://firecrawl-relay:3002"`.

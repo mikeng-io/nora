@@ -189,6 +189,9 @@ def test_the_scraper_reaches_the_web_only_through_the_egress_gateway():
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
     services, networks = compose["services"], compose["networks"]
     scraper = {name for name in services if name.startswith("firecrawl-")}
+    # A page scrape needs no queue, so the API role runs without the queue services.
+    assert scraper == {f"firecrawl-{part}" for part in ("relay", "api", "playwright", "redis")}
+    assert services["firecrawl-api"]["command"] == ["node", "dist/src/main.js", "api"]
     assert networks["firecrawl"]["internal"] is True
     assert networks["firecrawl"]["driver_opts"] == {
         "com.docker.network.bridge.gateway_mode_ipv4": "isolated"
