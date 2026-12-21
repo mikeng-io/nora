@@ -1,0 +1,134 @@
+"""Pure access intersection and current-position rules for the `presence` `positions` read."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Literal
+
+from nora.domain.presence import MemberPositionData, PresenceFix, WireState
+
+SharingState = Literal["sharing", "not_sharing", "unavailable"]
+RoomKey = tuple[str, str]
+
+_SHARING_WITH_FIX = frozenset({WireState.LIVE, WireState.STALE, WireState.DISCONNECTED})
+_SHARING_STATES = _SHARING_WITH_FIX | frozenset({WireState.NO_FIX})
+
+
+@dataclass(frozen=True, slots=True)
+class AdmittedPerson:
+    """One person the viewer may see now, with the circles and units that admit them."""
+
+    person_id: str
+    circles: frozenset[str]
+    units: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentPosition:
+    """Newest admitted fix for a sharing person, carrying its own timestamp and age."""
+
+    latitude: float
+    longitude: float
+    accuracy_m: float
+    taken_at: datetime
+    age_seconds: int
+    stale: bool
+    driving: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class PersonPosition:
+    """One viewer-visible person's current sharing state and optional admitted position."""
+
+    person_id: str
+    name: str
+    sharing: SharingState
+    position: CurrentPosition | None
+
+
+def admitted_people(
+    viewer: str,
+    *,
+    circles: Mapping[str, frozenset[str]],
+    room_rosters: Mapping[RoomKey, tuple[str, frozenset[str]]],
+) -> dict[str, AdmittedPerson]:
+    """Viewer sees person T (self included) iff V and T share a current circle and both belong
+    to at least one viewable named room with location disclosure enabled."""
+    viewer_circles = {
+        circle_id: members for circle_id, members in circles.items() if viewer in members
+    }
+    if not viewer_circles:
+        return {}
+    units_by_person: dict[str, set[str]] = {}
+    circles_by_person: dict[str, frozenset[str]] = {}
+    for unit, roster in room_rosters.values():
+        if not unit or viewer not in roster:
+            continue
+        for person_id in roster:
+            shared = circles_by_person.get(person_id)
+            if shared is None:
+                shared = frozenset(
+                    circle_id
+                    for circle_id, members in viewer_circles.items()
+                    if person_id in members
+                )
+                circles_by_person[person_id] = shared
+            if shared:
+                units_by_person.setdefault(person_id, set()).add(unit)
+    return {
+        person_id: AdmittedPerson(
+            person_id=person_id,
+            circles=circles_by_person[person_id],
+            units=frozenset(units),
+        )
+        for person_id, units in units_by_person.items()
+    }
+
+
+def resolve_person_position(
+    person_id: str,
+    name: str,
+    *,
+    circles: frozenset[str],
+    data: MemberPositionData | None,
+    observed_at: datetime,
+    stale_after_ms: int,
+) -> PersonPosition:
+    """Combine collector member states and newest admitted fixes across a person's shared
+    circles. A `sharing_off` or `unavailable` circle never supplies a fix."""
+    states = data.states if data is not None else {}
+    fixes = data.fixes if data is not None else {}
+    newest: tuple[PresenceFix, float] | None = None
+    for circle_id in circles:
+        if states.get(circle_id) not in _SHARING_WITH_FIX:
+            continue
+        fix = fixes.get(circle_id)
+        if fix is None or fix.accuracy_m is None:
+            continue
+        if newest is None or (fix.ts, fix.recorded_at) > (newest[0].ts, newest[0].recorded_at):
+            newest = (fix, fix.accuracy_m)
+    if newest is not None:
+        best_fix, accuracy_m = newest
+        now_ms = int(observed_at.timestamp() * 1000)
+        age_ms = now_ms - best_fix.ts
+        return PersonPosition(
+            person_id=person_id,
+            name=name,
+            sharing="sharing",
+            position=CurrentPosition(
+                latitude=best_fix.lat,
+                longitude=best_fix.lng,
+                accuracy_m=accuracy_m,
+                taken_at=datetime.fromtimestamp(best_fix.ts / 1000, tz=UTC),
+                age_seconds=max(0, age_ms // 1000),
+                stale=age_ms > stale_after_ms,
+                driving=best_fix.is_driving,
+            ),
+        )
+    if any(states.get(circle_id) in (None, WireState.UNAVAILABLE) for circle_id in circles):
+        return PersonPosition(person_id=person_id, name=name, sharing="unavailable", position=None)
+    if any(states.get(circle_id) in _SHARING_STATES for circle_id in circles):
+        return PersonPosition(person_id=person_id, name=name, sharing="sharing", position=None)
+    return PersonPosition(person_id=person_id, name=name, sharing="not_sharing", position=None)
