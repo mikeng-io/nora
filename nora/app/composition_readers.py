@@ -232,7 +232,7 @@ def reverse_geocoder(
         from nora.app.plugins import plugin_geocoder
 
         screen = functools.partial(screened_area, content_checks=cfg.content_checks.enabled)
-        geocoder: ReverseGeocoder | None = plugin_geocoder(cfg, environ, cache_store, screen)[1]
+        geocoder: ReverseGeocoder | None = plugin_geocoder(cfg, environ, cache_store, screen)
         return geocoder
     maps_key = environ.get(cfg.presence.geocode_api_key_env, "")
     if maps_key:

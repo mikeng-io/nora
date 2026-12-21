@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,6 +18,7 @@ from nora.agent.guards import LeakGuard
 from nora.agent.registry import ToolRegistry
 from nora.agent.whereis import Circle
 from nora.app.agent_runner import LiveAgentRunner
+from nora.app.plugins import canned_plugin_tools
 from nora.config import Config, ConfigError
 from nora.config import load as load_config
 from nora.doctrine.loader import Doctrine, DoctrineStore
@@ -211,11 +213,13 @@ def build_eval_tool_registry(
     *, notes: Any | None = None, note_unit: str = _EVAL_UNIT,
     clock: Any | None = None,
     observations: Any | None = None,
+    plugins: Sequence[str] | None = None,
 ) -> ToolRegistry:
     """A `ToolRegistry` with the canned eval backends (`BACKED_TOOLS`), so no fallback noise.
 
     Presence tools clear the subset gate (the roster is the eval person). Observations are wired;
-    route is cast, the registry wanting concrete clients."""
+    route is cast, the registry wanting concrete clients. `plugins` are the config's enabled
+    plugins, whose own canned sources join; None (no config) takes every installed plugin."""
     extra: dict[str, Any] = {}
     if clock is not None:
         extra["clock"] = clock
@@ -226,6 +230,7 @@ def build_eval_tool_registry(
         circles=(Circle(circle_id=EVAL_CIRCLE_ID, person_ids=frozenset({_EVAL_PERSON_ID})),),
         # Production-shaped object reads distinguish an empty room from a missing store.
         observations=observations,
+        plugins=canned_plugin_tools(plugins),
         **extra,
     )
 

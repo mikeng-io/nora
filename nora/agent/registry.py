@@ -325,6 +325,9 @@ class ToolRegistry:
         self._described: dict[str, str] | None = None
         # Memoize argument names because callable signatures are fixed for the process.
         self._param_names: dict[str, frozenset[str]] | None = None
+        if self._plugins:
+            # Build the surface once now, so a plugin that emits a tool it may not stops startup.
+            self.tool_param_names()
 
     def budgets(self, *, allowed_mcp: frozenset[str] = frozenset()) -> Mapping[str, int]:
         """Admit only allowed MCP budgets because guard vetoes show the model every key."""

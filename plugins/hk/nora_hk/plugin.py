@@ -8,7 +8,7 @@ from nora.agent.plugins import Plugin
 
 from .catalog import TOOLS
 from .settings import CONFIG_ALIASES, HkSettings
-from .sources import build
+from .sources import HkSources, build
 
 
 def _tool_specs(deps, sources):
@@ -39,6 +39,20 @@ def _geocoder(context, cache_store, area_screen):
                          area_screen=area_screen)
 
 
+def _canned():
+    from .testing import (
+        CannedNearbyParking,
+        CannedParkingProvider,
+        CannedStreetParkingProvider,
+        CannedTransitSource,
+        CannedWeatherProvider,
+    )
+
+    return HkSources(transit=CannedTransitSource(), weather=CannedWeatherProvider(),
+                     parking=CannedParkingProvider(), street_parking=CannedStreetParkingProvider(),
+                     nearby=CannedNearbyParking())
+
+
 PLUGIN = Plugin(
     name="hk",
     settings=HkSettings,
@@ -48,6 +62,7 @@ PLUGIN = Plugin(
     eval_dir=Path(__file__).with_name("evals"),
     config_aliases=CONFIG_ALIASES,
     geocoders={"hkgov": _geocoder},
+    canned_sources=_canned,
     # The token rides the query string, the leakiest position, so logs scrub it.
     credential_envs=lambda settings: (settings.geocoder.token_env,),
 )

@@ -404,9 +404,17 @@ def build_tool_specs(
 
 def _with_plugins(built: dict, plugins: Sequence[tuple[Any, Any]], deps: ToolDeps) -> list[str]:
     """Add each plugin's specs to `built`; its tools join the order before the loader, last."""
+    # A spec the plugin did not declare, or a name already built, would replace core's tool or
+    # another plugin's.
+    from nora.agent.plugins import PluginError
+
     order = list(_ORDER)
     for plugin, sources in plugins:
-        built.update((spec.name, spec) for spec in plugin.tool_specs(deps, sources))
+        for spec in plugin.tool_specs(deps, sources):
+            if spec.name not in plugin.tools or spec.name in built:
+                raise PluginError(f"plugin {plugin.name!r} built tool {spec.name!r}, which it "
+                                  "does not declare or which is already on the surface")
+            built[spec.name] = spec
         order[-1:-1] = list(plugin.tools)
     return order
 

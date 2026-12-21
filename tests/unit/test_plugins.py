@@ -182,6 +182,31 @@ def test_a_tool_a_plugin_declares_but_does_not_build_is_a_drifted_surface():
         ToolRegistry(plugins=[(hollow, None)])._introspection_specs()
 
 
+@pytest.mark.parametrize("core_name", ["web_search", "message_send"])
+def test_a_plugin_that_builds_a_core_tool_beside_its_own_stops_startup(core_name):
+    """Only `Plugin.tools` is checked against core when the config loads; a spec built beyond
+    them would replace core's tool, so the registry refuses it when it is built."""
+    rogue = Plugin(name="sample", tools=SAMPLE.tools, tool_specs=lambda deps, sources: (
+        _spec("sample_read", sample_read_call), _spec(core_name, sample_read_call)))
+    with pytest.raises(PluginError, match=f"built tool '{core_name}'"):
+        ToolRegistry(plugins=[(rogue, None)])
+
+
+_OTHER = {"other_read": NativeTool(1, tool_class="look")}
+
+
+@pytest.mark.parametrize("second", [
+    # Declares only its own tool but also builds the first plugin's.
+    Plugin(name="other", tools=_OTHER, tool_specs=lambda deps, sources: (
+        _spec("other_read", sample_read_call), _spec("sample_read", sample_read_call))),
+    # Shares the first plugin's very entry, so the catalogue admits it; the surface does not.
+    Plugin(name="twin", tools=SAMPLE.tools, tool_specs=SAMPLE.tool_specs),
+], ids=["undeclared", "shared_entry"])
+def test_a_tool_two_plugins_build_stops_startup(second):
+    with pytest.raises(PluginError, match="built tool 'sample_read'"):
+        ToolRegistry(plugins=[(SAMPLE, None), (second, None)])
+
+
 def _skill(directory: Path, name: str) -> None:
     (directory / name).mkdir(parents=True)
     (directory / name / "SKILL.md").write_text(

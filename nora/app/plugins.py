@@ -3,12 +3,12 @@ adapters for core ports, their authored skills and, for the evaluation suite, th
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
-from nora.agent.plugins import GROUP, Plugin, skill_dirs
+from nora.agent.plugins import GROUP, Plugin, load, skill_dirs
 from nora.config import Config
 
 
@@ -32,20 +32,30 @@ def plugin_skill_dirs(cfg: Config, core_dir: Path) -> list[Path]:
 
 def plugin_geocoder(
     cfg: Config, environ: Mapping[str, str], cache_store: Any, area_screen: Callable[..., Any],
-) -> tuple[bool, Any]:
-    """`(found, geocoder)` for `[presence] geocode_provider` when an enabled plugin supplies it."""
+) -> Any:
+    """The geocoder an enabled plugin supplies for `[presence] geocode_provider`, or None."""
     for active in cfg.active_plugins:
         build = active.plugin.geocoders.get(cfg.presence.geocode_provider)
         if build is not None:
-            return True, build(active.context(cfg, environ), cache_store, area_screen)
-    return False, None
+            return build(active.context(cfg, environ), cache_store, area_screen)
+    return None
 
 
-def installed_eval_dirs() -> tuple[Path, ...]:
-    """The case directories of every installed plugin: its cases run only where it is installed."""
-    dirs = []
-    for ep in sorted(entry_points(group=GROUP), key=lambda ep: ep.name):
-        plugin = ep.load()
-        if isinstance(plugin, Plugin) and plugin.eval_dir is not None:
-            dirs.append(plugin.eval_dir)
-    return tuple(dirs)
+# The plugins an evaluation runs: the config's `enabled`, or with no config to name them (`None`),
+# every installed plugin. An enabled plugin that is not installed is refused.
+def _evaluated(enabled: Sequence[str] | None) -> tuple[Plugin, ...]:
+    if enabled is not None:
+        return tuple(load(name) for name in enabled)
+    found = (ep.load() for ep in sorted(entry_points(group=GROUP), key=lambda ep: ep.name))
+    return tuple(plugin for plugin in found if isinstance(plugin, Plugin))
+
+
+def plugin_eval_dirs(enabled: Sequence[str] | None) -> tuple[Path, ...]:
+    """The case directories of the plugins an evaluation runs (`_evaluated`)."""
+    return tuple(p.eval_dir for p in _evaluated(enabled) if p.eval_dir is not None)
+
+
+def canned_plugin_tools(enabled: Sequence[str] | None) -> tuple[tuple[Plugin, Any], ...]:
+    """`(plugin, canned sources)` of the plugins an evaluation runs, for the offline registry."""
+    return tuple((p, p.canned_sources()) for p in _evaluated(enabled)
+                 if p.tools and p.canned_sources is not None)
