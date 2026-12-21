@@ -228,3 +228,15 @@ def test_the_skill_catalogue_reads_a_plugins_skills_and_admits_its_tools(tmp_pat
     assert composition_skills.skill_dirs(cfg) == [tmp_path / "skills", tmp_path / "sample"]
     assert "sample_read" not in NATIVE_TOOLS
     assert "sample_read" in composition_skills.known_tools(cfg)
+
+
+def test_the_portal_lists_a_plugins_skills_beside_cores(tmp_path):
+    import asyncio
+
+    from nora.web.skills import build_skills_payload
+
+    _skill(tmp_path / "skills", "navigation")
+    _skill(tmp_path / "sample", "feeds")
+    dirs = [tmp_path / "skills", tmp_path / "sample"]
+    payload = asyncio.run(build_skills_payload(skills_dir=dirs))
+    assert sorted(s["name"] for s in payload) == ["feeds", "navigation"]

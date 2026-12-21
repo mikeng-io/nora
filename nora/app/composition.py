@@ -55,6 +55,7 @@ from nora.app.composition_platforms import (
 )
 from nora.app.composition_proactive import build_proactive
 from nora.app.composition_runtime import build_slots, tasks
+from nora.app.composition_skills import skill_dirs
 from nora.app.composition_social import expiry, inbox, poller, summons
 from nora.app.composition_stores import (
     build_audit,
@@ -213,7 +214,7 @@ class Dependencies:
     # presence. It has no independent lifecycle; audit closes the shared pool.
     mobility: SqlMobilityStore
     # Point the portal at the same skills directory as agent construction.
-    skills_dir: Path
+    skills_dir: list[Path]
     dreamer_instructions: DreamerInstructions
     dreamer_runtime: DreamerRuntime | None
     # What instructions, config and code were in force when. The store only:
@@ -994,7 +995,7 @@ async def _compose_dependencies(
         presence=presence_store,
         presence_circles=presence_circles,
         mobility=mobility,
-        skills_dir=cfg.doctrine.dir.parent / "skills",
+        skills_dir=skill_dirs(cfg),
         dreamer_instructions=dreamer_instructions,
         dreamer_runtime=dreamer_runtime,
         revisions=SqlRevisionStore(engine),
