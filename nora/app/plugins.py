@@ -3,12 +3,12 @@ adapters for core ports, their authored skills and, for the evaluation suite, th
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
 
-from nora.agent.plugins import GROUP, Plugin, skill_dirs
+from nora.agent.plugins import GROUP, Plugin, load, skill_dirs
 from nora.config import Config
 
 
@@ -41,11 +41,12 @@ def plugin_geocoder(
     return False, None
 
 
-def installed_eval_dirs() -> tuple[Path, ...]:
-    """The case directories of every installed plugin: its cases run only where it is installed."""
-    dirs = []
-    for ep in sorted(entry_points(group=GROUP), key=lambda ep: ep.name):
-        plugin = ep.load()
-        if isinstance(plugin, Plugin) and plugin.eval_dir is not None:
-            dirs.append(plugin.eval_dir)
-    return tuple(dirs)
+def plugin_eval_dirs(enabled: Sequence[str] | None) -> tuple[Path, ...]:
+    """The case directories of the `enabled` plugins, or with no config to name them (`None`),
+    of every installed plugin. An enabled plugin that is not installed is refused."""
+    if enabled is not None:
+        found = (load(name) for name in enabled)
+    else:
+        found = (ep.load() for ep in sorted(entry_points(group=GROUP), key=lambda ep: ep.name))
+    return tuple(plugin.eval_dir for plugin in found
+                 if isinstance(plugin, Plugin) and plugin.eval_dir is not None)

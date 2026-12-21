@@ -37,6 +37,7 @@ from evals.scenarios import (
     JUDGED_CORPORA,
     census,
     corpus_entry,
+    enabled_plugins,
     experiment_for,
     selected_cases,
 )
@@ -274,6 +275,7 @@ def _run_one(
     contract: GradingContract | None = None, services: dict[str, Any] | None = None,
     cohort: Any = None, measurement: Measurement = PROTOCOL,
     revocation_authority_url: str | None = None,
+    plugins: tuple[str, ...] | None = None,
 ) -> bool:
     experiment, task = experiment_for(
         name, source_url=source_url, judge=judge, sample=sample, only=only,
@@ -281,6 +283,7 @@ def _run_one(
         contract=contract, services=services,
         cohort=cohort, measurement=measurement,
         revocation_authority_url=revocation_authority_url,
+        plugins=plugins,
     )
     report = experiment.run_evaluations(task=task)
     coverage, outcome = accounted(report, experiment, measurement=measurement)
@@ -293,7 +296,7 @@ def _run_one(
         evidence.check()
         evidence.record("corpus_report", **retained)
     scope = f" [{len(experiment.cases)} selected]" if only else ""
-    print(f"--- {name}: {census(name, cohort=cohort)}{scope} ---")
+    print(f"--- {name}: {census(name, cohort=cohort, plugins=plugins)}{scope} ---")
     print(f"mode: {measurement.phrase}; model behavior: {outcome['behavior']['status']}")
     describe_outcome(coverage, outcome)
     _print_spend()
@@ -564,7 +567,8 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
 
             if evidence := current():
                 evidence.record("subject_config", sha256=fingerprint(Path(generated)))
-            print(f"subject config rebuilt from {args.deployment_config} -> {generated}")
+            print(f"subject config rebuilt from {args.deployment_config} -> {generated}; "
+                  f"plugin cases from: {(plugins := enabled_plugins(Path(generated)))}")
             measurement = getattr(args, "bound_measurement", None) or PROTOCOL
             print(f"run {RUN_ID}: {measurement.phrase} with case-owned external services")
             print(pseudonyms.status())
@@ -575,7 +579,7 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
             cohort = getattr(args, "bound_cohort", None)
             try:
                 est = estimate([
-                    (len(selected_cases(n, only=only, cohort=cohort)),
+                    (len(selected_cases(n, only=only, cohort=cohort, plugins=plugins)),
                      bool(args.judge) and n in JUDGED_CORPORA)
                     for n in names
                 ], args.sample, args.judge_samples)
@@ -588,7 +592,7 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
                 return 2
             if contract := getattr(args, "bound_contract", None):
                 contract.verify_cases({f"{n}:{c.name}": c for n in names
-                    for c in selected_cases(n, only=only, cohort=cohort)})
+                    for c in selected_cases(n, only=only, cohort=cohort, plugins=plugins)})
             if measurement.behavioral and names == ["tool_selection"]:
                 validate_routing_selection(args, Path(generated), subject_overrides or {}, only)
             judge = _eval_judge(args) if args.judge else None
@@ -596,14 +600,13 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
             for name in names:
                 ok = _run_one(
                     name, source_url=source_url, judge=judge, sample=args.sample,
-                    only=only, all_reasons=args.reasons,
-                    subject_overrides=subject_overrides,
+                    only=only, all_reasons=args.reasons, subject_overrides=subject_overrides,
                     contract=getattr(args, "bound_contract", None),
                     services=(args.service_inputs.corpora.get(name)
                               if args.service_inputs else None),
                     cohort=getattr(args, "bound_cohort", None),
                     measurement=measurement,
-                    revocation_authority_url=args.revocation_authority_url) and ok
+                    revocation_authority_url=args.revocation_authority_url, plugins=plugins) and ok
             return 0 if ok else 1
         finally:
             # Check shared databases even on a case failure or SIGTERM. Cleanup precedes the

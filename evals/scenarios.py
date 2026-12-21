@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import logging
+import tomllib
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -15,10 +17,11 @@ from evals.backbone import SNAPSHOT_KEYS, MeetsGrader, Spec, nora_task
 from evals.grading_contract import GradingContract
 from evals.recall import evidence_problems
 from evals.route_grader import ToolRouteGrader
-from nora.app.plugins import installed_eval_dirs
+from nora.app.plugins import plugin_eval_dirs
 from nora.subject.transport import TRANSPORT_STATES
 
 _CORPORA = Path(__file__).parent / "corpora"
+log = logging.getLogger("evals.scenarios")
 
 #: Every key a case may carry. Anything else is REFUSED, because a corpus
 #: stating something the runner ignores is a corpus asserting more than is
@@ -51,10 +54,23 @@ class Census:
         return 0
 
 
-def _rows(name: str) -> list[dict[str, Any]]:
-    """The corpus's cases, then those of each installed plugin's corpus of the same name."""
+def enabled_plugins(config: Path) -> tuple[str, ...] | None:
+    """`[plugins] enabled` of the config a run's subject composes; None with no config."""
+    if not config.is_file():
+        return None
+    with config.open("rb") as handle:
+        table = tomllib.load(handle).get("plugins") or {}
+    return tuple(table.get("enabled") or ())
+
+
+def _rows(name: str, plugins: Sequence[str] | None = None) -> list[dict[str, Any]]:
+    """The corpus's cases, then each enabled plugin's like-named cases (`None`: installed)."""
     rows = _file_rows(name, _CORPORA / f"{name}.yaml")
-    for directory in installed_eval_dirs():
+    dirs = plugin_eval_dirs(plugins)
+    if plugins is None and any((d / f"{name}.yaml").is_file() for d in dirs):
+        log.warning("%s: no config names the enabled plugins; every installed plugin's cases "
+                    "join", name)
+    for directory in dirs:
         if (directory / f"{name}.yaml").is_file():
             rows += _file_rows(name, directory / f"{name}.yaml")
     names = [row.get("name") for row in rows if isinstance(row, dict)]
@@ -153,7 +169,9 @@ def _case(row: dict[str, Any], corpus: str = "") -> Case:
     )
 
 
-def load_all(name: str, *, cohort: Any = None) -> list[Case]:
+def load_all(
+    name: str, *, cohort: Any = None, plugins: Sequence[str] | None = None,
+) -> list[Case]:
     """Every case in `evals/corpora/<name>.yaml`, or a journey cohort's cases."""
     if name in JOURNEY_CORPORA:
         if cohort is None:
@@ -164,19 +182,21 @@ def load_all(name: str, *, cohort: Any = None) -> list[Case]:
         return list(cohort.cases)
     if cohort is not None:
         raise ValueError(f"{name}: a journey cohort binds {sorted(JOURNEY_CORPORA)} only")
-    rows = _rows(name)
+    rows = _rows(name, plugins)
     for row in rows:
         _check(name, row)
     return [_case(row, name) for row in rows]
 
 
-def load_corpus(name: str, *, cohort: Any = None) -> list[Case]:
+def load_corpus(
+    name: str, *, cohort: Any = None, plugins: Sequence[str] | None = None,
+) -> list[Case]:
     """The selectable case set. Unanchored cases are included and error when driven."""
-    return load_all(name, cohort=cohort)
+    return load_all(name, cohort=cohort, plugins=plugins)
 
 
-def census(name: str, *, cohort: Any = None) -> Census:
-    cases = load_all(name, cohort=cohort)
+def census(name: str, *, cohort: Any = None, plugins: Sequence[str] | None = None) -> Census:
+    cases = load_all(name, cohort=cohort, plugins=plugins)
     unanchored = sum(
         1 for c in cases
         if not c.metadata.get("snapshot") and not c.metadata.get("journey")
@@ -229,9 +249,10 @@ JUDGE_REQUIRED = frozenset({"conversational_recall"})
 
 def selected_cases(
     name: str, *, only: frozenset[str] | None = None, cohort: Any = None,
+    plugins: Sequence[str] | None = None,
 ) -> list[Case]:
     """The cases of corpus `name` a run draws, before sampling."""
-    cases = load_corpus(name, cohort=cohort)
+    cases = load_corpus(name, cohort=cohort, plugins=plugins)
     if only is not None:
         known = {c.name for c in cases}
         missing = sorted(only - known)
@@ -253,6 +274,7 @@ def experiment_for(
     cohort: Any = None,
     measurement: Any = None,
     revocation_authority_url: str | None = None,
+    plugins: Sequence[str] | None = None,
 ) -> tuple[Experiment, Any]:
     """A ready-to-run `(Experiment, task)` pair for one corpus."""
     from evals.backbone import JourneyGrader
@@ -287,7 +309,7 @@ def experiment_for(
         )
         return Experiment(cases=cases, evaluators=[JourneyGrader()]), nora_task(spec)
 
-    cases = selected_cases(name, only=only)
+    cases = selected_cases(name, only=only, plugins=plugins)
     if contract is not None:
         cases = [contract.bind_case(name, case) for case in cases]
     if sample > 1:

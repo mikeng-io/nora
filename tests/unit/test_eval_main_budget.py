@@ -179,7 +179,7 @@ def test_a_run_over_the_budget_is_refused_before_any_draw(
         "sys.argv", ["python -m evals", "tool_selection", "--sample", "3"],
     )
     assert m.main() == 2
-    cases = len(selected_cases("tool_selection"))
+    cases = len(selected_cases("tool_selection", plugins=()))  # the example enables no plugin
     out, err = capsys.readouterr()
     assert f"estimate: {cases} cases x 3 samples x 1 arm = {cases * 3} draws" in out
     assert "over the 60-minute budget" in err
