@@ -21,13 +21,14 @@ from nora.domain.managed import (
 from nora.domain.management import Scope, ScopeKind
 from nora.people import HolderLinkService
 from nora.people.app.managed import ManagedServices
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.holder_links import register_holder_routes
 from nora.web.management_auth import AuthenticationVerifier
 from tests.unit.test_management_authentication import ISSUER, claims, signed
@@ -63,14 +64,15 @@ def _binding(person, account_id):
 @pytest.fixture
 async def surface(aiohttp_client):
     store = FakeBindingStore()
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM.id: ("generated-unit", False)},
         units={"generated-unit": "generated-workspace"},
         workspaces={"generated-workspace"})
     registry = FakeIdentityRegistry()
     links = FakeLinkRequests()
-    services = ManagedServices(store, backend, topology, registry, links)
+    services = ManagedServices(store, statements, grants, topology, registry, links)
     for person, account_id, ident in (
             (PERSON_A, "binding-a", ACCT_A),
             (PERSON_B, "binding-b", ACCT_B),

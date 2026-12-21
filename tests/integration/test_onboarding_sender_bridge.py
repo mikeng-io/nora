@@ -66,4 +66,4 @@ async def test_a_resolved_bridged_sender_enriches_its_later_identifier_group(
     assert enriched.person_id == bound.person_id
     assert len(services.bindings.people) == len(services.bindings.accounts) == 1
     assert not await services.bindings.members_of(UNIT)
-    assert not services.backend.tuples
+    assert not await services.statements.all_statements()

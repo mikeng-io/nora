@@ -12,6 +12,15 @@ from uuid import uuid4
 
 import pytest
 
+from nora.domain.access_contract import (
+    Action,
+    Effect,
+    Identity,
+    ResourceAddress,
+    ResourceKind,
+    Statement,
+    authored,
+)
 from nora.domain.account_linking import (
     ConsentProof,
     ConsentSurface,
@@ -33,7 +42,6 @@ from nora.domain.managed import (
 )
 from nora.domain.management import (
     AccessChange,
-    AccessDirection,
     Actor,
     ActorKind,
     LifecycleAction,
@@ -49,13 +57,15 @@ from nora.domain.management import (
 )
 from nora.people.app.link_publication import LinkPublicationService, _journal_id
 from nora.people.app.managed import ManagedServices
+from nora.people.app.managed_authority import AuthorityService
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 PERSON_A = "synthetic-person-a"
@@ -72,11 +82,14 @@ _SURFACE_FOR = {"discord": ConsentSurface.DISCORD_REAUTH,
 ROOM = Scope(ScopeKind.ROOM, "signal/synthetic-room")
 UNIT = Scope(ScopeKind.UNIT, "synthetic-unit")
 WS = Scope(ScopeKind.WORKSPACE, "synthetic-workspace")
+ROOM_ADDR = ResourceAddress(ResourceKind.GROUP_ROOM, ROOM.id)
+UNIT_ADDR = ResourceAddress(ResourceKind.UNIT, UNIT.id)
 
 
 def _world():
     store = FakeBindingStore()
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False)},
         units={UNIT.id: WS.id},
@@ -84,8 +97,16 @@ def _world():
     )
     registry = FakeIdentityRegistry()
     links = FakeLinkRequests()
-    svc = LinkPublicationService(store, backend, topology, registry, links)
-    return store, backend, topology, registry, links, svc
+    authority = AuthorityService(store, statements, grants, topology)
+    svc = LinkPublicationService(store, statements, authority, registry, links)
+    return store, statements, grants, topology, registry, links, authority, svc
+
+
+async def _seed_stmt(statements, authority, *items: Statement) -> None:
+    assert (
+        await statements.change(add=items, operation_id=f"seed-{uuid4().hex[:8]}")
+    ).status is OutcomeStatus.COMPLETE
+    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
 
 async def _person(store, registry, person_id, ident, scope=None):
@@ -188,16 +209,20 @@ async def _approved_competing(svc, links, *, request_id="competing-request", now
 
 
 async def _linked_world():
-    store, backend, topology, registry, links, svc = _world()
+    store, statements, grants, topology, registry, links, authority, svc = _world()
     await _person(store, registry, PERSON_A, ACCT_I)
     await _person(store, registry, PERSON_B, ACCT_R)
-    return store, backend, topology, registry, links, svc
+    return store, statements, grants, topology, registry, links, authority, svc
 
 
 async def test_commit_publishes_alias_consolidation_and_normalized_authority():
-    store, backend, _topology, registry, links, svc = await _linked_world()
-    await backend.put_relation(scope=ROOM, relation="grant_view", person_id=PERSON_B)
-    await backend.put_relation(scope=UNIT, relation="restricted", person_id=PERSON_B)
+    store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
+    await _seed_stmt(
+        statements,
+        authority,
+        Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()),
+        Statement(Identity(PERSON_B), Action.SPEAK, UNIT_ADDR, Effect.DENY, authored()),
+    )
     await _approved(svc, links)
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.COMPLETE
@@ -207,9 +232,13 @@ async def test_commit_publishes_alias_consolidation_and_normalized_authority():
     receiver = await store.record_for(account=ACCT_R)
     assert initiator is not None and receiver is not None
     assert initiator.person_id == receiver.person_id == PERSON_A
-    room = await backend.relations_on(scope=ROOM)
-    assert ("grant_view", PERSON_B) not in room and ("grant_view", PERSON_A) in room
-    assert ("restricted", PERSON_A) in await backend.relations_on(scope=UNIT)
+    held = set(await statements.all_statements())
+    assert (
+        Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()) not in held
+    )
+    assert Statement(Identity(PERSON_A), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()) in held
+    assert Statement(Identity(PERSON_A), Action.SPEAK, UNIT_ADDR, Effect.DENY, authored()) in held
+    assert (await authority.check(scope=ROOM, person_id=PERSON_A, permit="view")).allowed
     assert (await registry.identity_state(external_id=PERSON_B)).verdict is Verdict.DENIED
     assert not await store.identity_held(PERSON_A) and not await store.identity_held(PERSON_B)
     record = await store.operation(_journal_id("synthetic-request"))
@@ -218,7 +247,7 @@ async def test_commit_publishes_alias_consolidation_and_normalized_authority():
 
 
 async def test_observe_binds_real_owners_and_revisions():
-    _store, backend, _topology, _registry, _links, svc = await _linked_world()
+    _store, statements, _g, _t, _r, _l, authority, svc = await _linked_world()
     observation = await svc.observe(
         initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_A)
     assert observation.owners[LinkSide.INITIATING] == PERSON_A
@@ -227,14 +256,16 @@ async def test_observe_binds_real_owners_and_revisions():
     changed = await svc.observe(
         initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_B)
     assert changed.revisions["authority"] == observation.revisions["authority"]
-    await backend.put_relation(scope=ROOM, relation="grant_view", person_id=PERSON_B)
+    await _seed_stmt(
+        statements, authority,
+        Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
     moved = await svc.observe(
         initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_B)
     assert moved.revisions["authority"] != observation.revisions["authority"]
 
 
 async def test_commit_without_both_approvals_is_denied_and_nothing_changes():
-    store, _backend, _topology, _registry, links, svc = await _linked_world()
+    store, _s, _g, _t, _r, links, _a, svc = await _linked_world()
     observation = await svc.observe(
         initiating=ACCT_I, receiving=ACCT_R, surviving_person=PERSON_A)
     op = Operation(
@@ -257,7 +288,7 @@ async def test_commit_without_both_approvals_is_denied_and_nothing_changes():
 
 
 async def test_expired_request_is_refused_not_committed():
-    store, _backend, _topology, _registry, links, svc = await _linked_world()
+    store, _s, _g, _t, _r, links, _a, svc = await _linked_world()
     await _approved(svc, links)
     outcome = await svc.commit(
         "synthetic-request", now=NOW + timedelta(minutes=6))
@@ -268,7 +299,7 @@ async def test_expired_request_is_refused_not_committed():
 
 
 async def test_moved_ownership_between_approval_and_commit_denies():
-    store, _backend, _topology, _registry, links, svc = await _linked_world()
+    store, _s, _g, _t, _r, links, _a, svc = await _linked_world()
     await _approved(svc, links)
     # Ownership moved after approval: the receiving account now belongs to
     # someone else — the approved state no longer holds, so nothing publishes.
@@ -280,9 +311,11 @@ async def test_moved_ownership_between_approval_and_commit_denies():
 
 
 async def test_changed_authority_between_approval_and_commit_denies():
-    store, backend, _topology, _registry, links, svc = await _linked_world()
+    store, statements, _grants, _topology, _registry, links, authority, svc = await _linked_world()
     await _approved(svc, links)
-    await backend.put_relation(scope=ROOM, relation="grant_view", person_id=PERSON_B)
+    await _seed_stmt(
+        statements, authority,
+        Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.DENIED
     assert not store.aliases
@@ -292,7 +325,7 @@ async def test_changed_authority_between_approval_and_commit_denies():
 
 
 async def test_suspended_holder_denies_and_suspension_mid_commit_stays_held():
-    store, _backend, _topology, _registry, links, svc = await _linked_world()
+    store, _s, _g, _t, _r, links, _a, svc = await _linked_world()
     await _approved(svc, links)
     await store.set_lifecycle(person_id=PERSON_B, lifecycle=PersonLifecycle.SUSPENDED)
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
@@ -301,7 +334,7 @@ async def test_suspended_holder_denies_and_suspension_mid_commit_stays_held():
 
 
 async def test_a_held_person_blocks_commit_until_the_hold_releases():
-    store, _backend, _topology, _registry, links, svc = await _linked_world()
+    store, _s, _g, _t, _r, links, _a, svc = await _linked_world()
     await _approved(svc, links)
     await store.hold_identity(person_id=PERSON_A, operation_id="other-operation")
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
@@ -328,7 +361,7 @@ class _Outage:
 
 
 async def test_kratos_outage_mid_commit_stays_incomplete_held_and_resumable():
-    store, _backend, _topology, registry, links, svc = await _linked_world()
+    store, statements, grants, topology, registry, links, _authority, svc = await _linked_world()
     await _approved(svc, links)
     svc._registry = _Outage(registry, {"set_state"})
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
@@ -342,7 +375,7 @@ async def test_kratos_outage_mid_commit_stays_incomplete_held_and_resumable():
     assert (await links.get("synthetic-request")).state is LinkState.COMMITTING
     # And the survivor's checks fail closed while the holds stand.
     svc._registry = registry
-    recovered = ManagedServices(store, _backend, _topology, registry, links)
+    recovered = ManagedServices(store, statements, grants, topology, registry, links)
     finished = await recovered.reconcile()
     assert [r.operation_id for r in finished] == [_journal_id("synthetic-request")]
     assert not await store.identity_held(PERSON_A)
@@ -351,48 +384,58 @@ async def test_kratos_outage_mid_commit_stays_incomplete_held_and_resumable():
 
 
 async def test_backend_outage_leaves_recorded_steps_resumable_after_restart():
-    store, backend, topology, registry, links, svc = await _linked_world()
-    await backend.put_relation(scope=ROOM, relation="deny_view", person_id=PERSON_B)
+    store, statements, grants, topology, registry, links, authority, svc = await _linked_world()
+    await _seed_stmt(statements, authority,
+                     Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.DENY, authored()))
     await _approved(svc, links)
-    svc._backend = _Outage(backend, {"put_relation", "drop_relation"})
+    grants.down = True
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.UNAVAILABLE
     assert await store.identity_held(PERSON_A)
     # A NEW service instance over the same stores resumes the recorded steps.
-    recovered = LinkPublicationService(store, backend, topology, registry, links)
+    grants.down = False
+    recovered_authority = AuthorityService(store, statements, grants, topology)
+    recovered = LinkPublicationService(store, statements, recovered_authority, registry, links)
     finished = await recovered.reconcile()
     assert [r.operation_id for r in finished] == [_journal_id("synthetic-request")]
-    rows = await backend.relations_on(scope=ROOM)
-    assert ("deny_view", PERSON_A) in rows and ("deny_view", PERSON_B) not in rows
+    held = set(await statements.all_statements())
+    assert Statement(Identity(PERSON_A), Action.VIEW, ROOM_ADDR, Effect.DENY, authored()) in held
+    assert (
+        Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.DENY, authored()) not in held
+    )
 
 
 async def test_member_supports_merge_and_a_later_roster_departure_keeps_grant():
-    store, backend, _topology, _registry, links, svc = await _linked_world()
+    store, statements, _grants, _topology, _registry, links, authority, svc = await _linked_world()
     # B is a member by roster sync; after consolidation the survivor keeps
-    # BOTH supports, so a roster that forgets the room cannot erase it.
+    # BOTH supports and the statements move to the survivor.
     await store.set_membership(person_id=PERSON_B, scope=ROOM, member=True, source="sync")
     await store.set_membership(person_id=PERSON_B, scope=ROOM, member=True, source="delegation")
-    await backend.put_relation(scope=ROOM, relation="member", person_id=PERSON_B)
+    await _seed_stmt(
+        statements, authority,
+        Statement(Identity(PERSON_B), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored()))
     await _approved(svc, links)
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.COMPLETE
     membership = (await store.memberships_for(PERSON_A))[0]
     assert membership.scope == ROOM and membership.state is MembershipState.MEMBER
     assert membership.sources == {"sync", "delegation"}
-    rows = await backend.relations_on(scope=ROOM)
-    assert ("member", PERSON_A) in rows and ("member", PERSON_B) not in rows
+    held = set(await statements.all_statements())
+    assert Statement(Identity(PERSON_A), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored()) in held
+    assert (
+        Statement(Identity(PERSON_B), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored()) not in held
+    )
 
 
 async def test_unlink_is_holder_exact_and_drops_derived_sessions():
-    store, backend, _topology, registry, links, svc = await _linked_world()
-    await backend.put_relation(scope=ROOM, relation="grant_view", person_id=PERSON_B)
+    store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
+    await _seed_stmt(
+        statements, authority,
+        Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
     await _approved(svc, links)
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.COMPLETE
     registry.sessions[PERSON_A] = 3
-    # A different person cannot unlink the account — only its exact
-    # current holder can (the op's actor.account == target.account is
-    # construction-enforced; the person must match too).
     from nora.people.app.managed import RegistrationService
     registration = RegistrationService(store, registry)
     bound = await store.record_for(account=ACCT_R)
@@ -425,20 +468,19 @@ async def test_unlink_is_holder_exact_and_drops_derived_sessions():
     assert await store.record_for(account=ACCT_I) is not None  # other account kept
     assert PERSON_A not in registry.sessions
     assert (await store.person(PERSON_A)) is not None  # history and person stay
-    # The canonical alias remains, and the consolidated grant stays the
-    # survivor's: unlink restores no pre-link permission snapshot.
     assert await store.canonical_person(PERSON_B) == PERSON_A
-    rows = await backend.relations_on(scope=ROOM)
-    assert ("grant_view", PERSON_A) in rows and ("grant_view", PERSON_B) not in rows
+    held = set(await statements.all_statements())
+    assert Statement(Identity(PERSON_A), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()) in held
+    assert (
+        Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()) not in held
+    )
 
 
 async def test_unlink_refuses_a_registered_non_holder_speaking_for_the_holders_account():
-    """A live, registered person who is not the account's holder cannot drive
-    its unlink. Construction pins actor.account to the target account, so the
-    discriminating forgery claims the holder's exact account with the wrong
-    person — only `_unlink`'s person-exactness check refuses it."""
-    store, backend, _topology, registry, links, svc = await _linked_world()
-    await backend.put_relation(scope=ROOM, relation="grant_view", person_id=PERSON_B)
+    store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
+    await _seed_stmt(
+        statements, authority,
+        Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
     await _approved(svc, links)
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.COMPLETE
@@ -479,11 +521,10 @@ async def test_unlink_refuses_a_registered_non_holder_speaking_for_the_holders_a
 
 
 async def test_suspending_the_survivor_restores_no_loser_grants():
-    """Suspension is a global hold, not a rewind: the consolidated grant
-    stays exactly where the link put it, the alias stands and the retired
-    person gains nothing back."""
-    store, backend, topology, registry, links, svc = await _linked_world()
-    await backend.put_relation(scope=ROOM, relation="grant_view", person_id=PERSON_B)
+    store, statements, grants, topology, registry, links, authority, svc = await _linked_world()
+    await _seed_stmt(
+        statements, authority,
+        Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
     await _approved(svc, links)
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.COMPLETE
@@ -495,36 +536,40 @@ async def test_suspending_the_survivor_restores_no_loser_grants():
         LifecycleAction(reason="moderation"),
         {"identity": str(person.revision), "authority": "observed"},
     )
-    services = ManagedServices(store, backend, topology, registry, links)
+    services = ManagedServices(store, statements, grants, topology, registry, links)
     outcome = await services.registration.apply(op)
     assert outcome.status is OutcomeStatus.COMPLETE
     person = await store.person(PERSON_A)
     assert person.lifecycle is PersonLifecycle.SUSPENDED
     assert await store.canonical_person(PERSON_B) == PERSON_A
-    assert await backend.relations_on(scope=ROOM) == {("grant_view", PERSON_A)}
+    assert set(await statements.all_statements()) == {
+        Statement(Identity(PERSON_A), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored())
+    }
 
 
 async def test_revoking_the_survivors_grant_restores_no_loser_grants():
-    """Revocation removes the consolidated grant outright — it is not a
-    rollback to the pre-link snapshot, so the retired person's original
-    grant never comes back."""
-    store, backend, topology, registry, links, svc = await _linked_world()
-    await backend.put_relation(scope=ROOM, relation="grant_view", person_id=PERSON_B)
+    store, statements, grants, topology, registry, links, authority, svc = await _linked_world()
+    await _seed_stmt(
+        statements, authority,
+        Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
     await _approved(svc, links)
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.COMPLETE
-    services = ManagedServices(store, backend, topology, registry, links)
+    services = ManagedServices(store, statements, grants, topology, registry, links)
     op = Operation(
         "gen-revoke", "revoke_access",
         Actor(ActorKind.INSTALLATION, person_id="synthetic-installer"),
         Target(TargetKind.SCOPE, scope=ROOM),
-        AccessChange(direction=AccessDirection.GRANT, grantee=PERSON_A,
-                     permits=frozenset({"view"})),
+        AccessChange(
+            effect=Effect.ALLOW,
+            subject=Identity(PERSON_A),
+            actions=frozenset({Action.VIEW}),
+        ),
         {"authority": "observed"},
     )
     outcome = await services.authority.apply(op)
     assert outcome.status is OutcomeStatus.COMPLETE
-    assert not await backend.relations_on(scope=ROOM)
+    assert not await statements.all_statements()
     assert await store.canonical_person(PERSON_B) == PERSON_A
     check = await services.authority.check(
         scope=ROOM, person_id=PERSON_B, permit="view")
@@ -532,7 +577,7 @@ async def test_revoking_the_survivors_grant_restores_no_loser_grants():
 
 
 async def test_concurrent_commits_on_one_request_publish_once():
-    store, _backend, _topology, _registry, links, svc = await _linked_world()
+    store, _s, _g, _t, _r, links, _a, svc = await _linked_world()
     await _approved(svc, links)
     outcomes = await asyncio.gather(
         svc.commit("synthetic-request", now=NOW + timedelta(seconds=3)),
@@ -548,13 +593,17 @@ async def test_concurrent_commits_on_one_request_publish_once():
 
 
 async def test_commit_of_an_unapproved_request_never_uses_live_state_to_skip_approval():
-    _store, _backend, _topology, _registry, _links, svc = await _linked_world()
+    _store, _statements, _grants, _topology, _registry, _links, _authority, svc = (
+        await _linked_world()
+    )
     outcome = await svc.commit("absent-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.DENIED
 
 
 async def test_observe_refuses_same_person_and_absent_accounts():
-    store, _backend, _topology, _registry, _links, svc = await _linked_world()
+    store, _statements, _grants, _topology, _registry, _links, _authority, svc = (
+        await _linked_world()
+    )
     result = await svc.observe(
         initiating=ACCT_I, receiving=ACCT_I, surviving_person=PERSON_A)
     assert result.verdict is Verdict.DENIED
@@ -582,16 +631,16 @@ class _CrashBeforeTransition:
 
 @pytest.mark.parametrize("resume", ["commit", "reconcile"])
 async def test_interruption_after_holds_before_transition_remains_recoverable(resume):
-    store, backend, topology, registry, links, svc = await _linked_world()
+    store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
     now = datetime.now(UTC)
     await _approved(svc, links, now=now - timedelta(seconds=3))
-    interrupted = LinkPublicationService(store, backend, topology, registry,
+    interrupted = LinkPublicationService(store, statements, authority, registry,
                                           _CrashBeforeTransition(links))
     result = await interrupted.commit("synthetic-request", now=now)
     assert result.status is OutcomeStatus.UNAVAILABLE
     assert (await links.get("synthetic-request")).state is LinkState.PENDING
     assert await store.identity_held(PERSON_A)
-    recovered = LinkPublicationService(store, backend, topology, registry, links)
+    recovered = LinkPublicationService(store, statements, authority, registry, links)
     if resume == "commit":
         result = await recovered.commit("synthetic-request", now=now)
         assert result.status is OutcomeStatus.COMPLETE
@@ -604,30 +653,26 @@ async def test_interruption_after_holds_before_transition_remains_recoverable(re
 
 async def test_a_retried_commit_whose_recorded_effect_changed_is_refused():
     """A crash left a journaled publish; the retry recomputes the loser's
-    fact set and finds it changed — the journaled effect refuses the new
+    supports and finds them changed — the journaled effect refuses the new
     plan rather than silently publishing a different consolidation."""
-    store, backend, topology, registry, links, svc = await _linked_world()
+    store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
     now = datetime.now(UTC)
     await _approved(svc, links, now=now - timedelta(seconds=3))
-    interrupted = LinkPublicationService(store, backend, topology, registry,
+    interrupted = LinkPublicationService(store, statements, authority, registry,
                                           _CrashBeforeTransition(links))
     result = await interrupted.commit("synthetic-request", now=now)
     assert result.status is OutcomeStatus.UNAVAILABLE
-    await backend.put_relation(scope=ROOM, relation="grant_view", person_id=PERSON_B)
+    await store.set_membership(person_id=PERSON_B, scope=ROOM, member=True, source="sync")
     outcome = await svc.commit("synthetic-request", now=now)
     assert outcome.status is OutcomeStatus.DENIED
     assert outcome.detail == "effect-conflict"
     assert await store.canonical_person(PERSON_B) == PERSON_B
-    rows = await backend.relations_on(scope=ROOM)
-    assert ("grant_view", PERSON_B) in rows and ("grant_view", PERSON_A) not in rows
 
 
 async def test_a_replayed_approval_or_proof_never_authorizes_a_commit():
-    """One decision identity names one request and one effect: a consumed
-    approval replayed under a second pending request is refused by the
-    store, and commit revalidation still refuses the never-approved
-    request — the legitimate approvals alongside stay valid."""
-    _store, _backend, _topology, _registry, links, svc = await _linked_world()
+    _store, _statements, _grants, _topology, _registry, links, _authority, svc = (
+        await _linked_world()
+    )
     await _approved(svc, links)
     link = await _requested(
         svc, links, surviving_person=PERSON_B, request_id="replayed-target",
@@ -649,8 +694,6 @@ async def test_a_replayed_approval_or_proof_never_authorizes_a_commit():
     )
     with pytest.raises(LinkStateError):
         await links.decide(replayed, proof, now=NOW + timedelta(seconds=2))
-    # A fresh decision id replaying the FIRST request's consumed proof
-    # dies too: this request recorded a different challenge.
     replayed = replace(replayed, operation_id="gen-approve-replay")
     proof = replace(proof, nonce=NONCE[LinkSide.INITIATING])
     with pytest.raises(LinkStateError):
@@ -665,12 +708,11 @@ async def test_a_replayed_approval_or_proof_never_authorizes_a_commit():
 
 
 async def test_a_competing_link_request_is_refused_by_commit_revalidation():
-    """Two fully-approved requests name the same account: the first commit
-    consolidates it, and the loser's commit re-reads an owner that no
-    longer matches its approved state — refused, never published."""
-    store, backend, _topology, registry, links, svc = await _linked_world()
+    store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
     await _person(store, registry, PERSON_C, ACCT_C)
-    await backend.put_relation(scope=ROOM, relation="grant_view", person_id=PERSON_B)
+    await _seed_stmt(
+        statements, authority,
+        Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
     await _approved(svc, links)
     await _approved_competing(svc, links)
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
@@ -680,17 +722,18 @@ async def test_a_competing_link_request_is_refused_by_commit_revalidation():
     assert outcome.detail == "a holder's current ownership or lifecycle changed"
     assert await store.canonical_person(PERSON_B) == PERSON_A
     assert (await store.record_for(account=ACCT_C)).person_id == PERSON_C
-    assert await backend.relations_on(scope=ROOM) == {("grant_view", PERSON_A)}
+    assert set(await statements.all_statements()) == {
+        Statement(Identity(PERSON_A), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored())
+    }
     assert (await links.get("competing-request")).state is LinkState.PENDING
 
 
 async def test_concurrent_competing_link_commits_resolve_to_one_winner():
-    """The mutation gate serializes the two first-commitments: whichever
-    publishes first owns the shared account, and the other's revalidation
-    then fails — exactly one consolidation and one refusal, no partial."""
-    store, backend, _topology, registry, links, svc = await _linked_world()
+    store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
     await _person(store, registry, PERSON_C, ACCT_C)
-    await backend.put_relation(scope=ROOM, relation="grant_view", person_id=PERSON_B)
+    await _seed_stmt(
+        statements, authority,
+        Statement(Identity(PERSON_B), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()))
     await _approved(svc, links)
     await _approved_competing(svc, links)
     outcomes = await asyncio.gather(
@@ -702,7 +745,9 @@ async def test_concurrent_competing_link_commits_resolve_to_one_winner():
     assert len(store.people) == 2 and len(store.aliases) == 1
     winner = await store.canonical_person(PERSON_B)
     assert winner in {PERSON_A, PERSON_C}
-    assert await backend.relations_on(scope=ROOM) == {("grant_view", winner)}
+    assert set(await statements.all_statements()) == {
+        Statement(Identity(winner), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored())
+    }
     states = [
         (await links.get("synthetic-request")).state,
         (await links.get("competing-request")).state,
@@ -711,9 +756,9 @@ async def test_concurrent_competing_link_commits_resolve_to_one_winner():
 
 
 async def test_missing_retiring_kratos_identity_never_counts_as_confirmed_revocation():
-    store, backend, topology, registry, links, svc = await _linked_world()
+    store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
     await _approved(svc, links)
-    interrupted = LinkPublicationService(store, backend, topology,
+    interrupted = LinkPublicationService(store, statements, authority,
                                           _Outage(registry, {"set_state"}), links)
     result = await interrupted.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert result.status is OutcomeStatus.UNAVAILABLE
@@ -726,10 +771,10 @@ async def test_missing_retiring_kratos_identity_never_counts_as_confirmed_revoca
 
 
 async def test_interrupted_preparation_preserves_another_operations_hold_and_remains_retryable():
-    store, backend, topology, registry, links, svc = await _linked_world()
+    store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
     now = datetime.now(UTC)
     await _approved(svc, links, now=now - timedelta(seconds=3))
-    interrupted = LinkPublicationService(store, backend, topology, registry,
+    interrupted = LinkPublicationService(store, statements, authority, registry,
                                           _CrashBeforeTransition(links))
     result = await interrupted.commit("synthetic-request", now=now)
     assert result.status is OutcomeStatus.UNAVAILABLE

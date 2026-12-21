@@ -9,13 +9,14 @@ from nora.domain.identity import Identifier
 from nora.domain.managed import ObservationFreshness
 from nora.domain.management import Actor, ActorKind, Scope, ScopeKind
 from nora.people.app.managed import ManagedServices
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from nora.web.management_api import ProvisioningCredential, register_management_routes
 
 PATH = "/app/v1/management/rosters"
@@ -43,7 +44,7 @@ def roster(key="generated-snapshot", members=None, **kwargs):
 
 @pytest.fixture
 async def surface(aiohttp_client):
-    services = ManagedServices(FakeBindingStore(), FakeAuthorityBackend(),
+    services = ManagedServices(FakeBindingStore(), FakeStatementRecord(), FakeGrantStore(),
         FakeTopologySource(rooms={ROOM.id: (UNIT.id, False)},
             units={UNIT.id: "generated-workspace"}, workspaces={"generated-workspace"}),
         FakeIdentityRegistry(), FakeLinkRequests(),
@@ -66,10 +67,11 @@ async def test_one_roster_registers_over_a_hundred_people_without_duplicate_on_r
     memberships = await services.bindings.members_of(UNIT)
     assert len(memberships) == 150
     assert all(m.sources == {'sync:["generated-bridge","generated-guild"]'} for m in memberships)
-    assert not (await services.authority.check(scope=ROOM, person_id=memberships[0].person_id,
-                                             permit="view")).allowed
-    room_facts = await services.backend.relations_on(scope=ROOM)
-    unit_facts = await services.backend.relations_on(scope=UNIT)
+    assert (await services.authority.check(scope=ROOM, person_id=memberships[0].person_id,
+                                         permit="view")).allowed
+    assert not (await services.authority.check(scope=UNIT, person_id=memberships[0].person_id,
+                                             permit="manage_members")).allowed
+    statements_before = await services.statements.all_statements()
     assert (await client.post(PATH, json=roster(), headers=AUTH)).status == 200
     # The retry returns the EXISTING registrations — same people, identities
     # and members, not merely the same count.
@@ -83,10 +85,11 @@ async def test_one_roster_registers_over_a_hundred_people_without_duplicate_on_r
     assert set(services.bindings.people) == people
     assert len(services.registry.identities) == 150
     assert len(await services.bindings.members_of(UNIT)) == 150
-    assert await services.backend.relations_on(scope=ROOM) == room_facts
-    assert await services.backend.relations_on(scope=UNIT) == unit_facts
-    assert not (await services.authority.check(scope=ROOM, person_id=memberships[0].person_id,
-                                             permit="view")).allowed
+    assert await services.statements.all_statements() == statements_before
+    assert (await services.authority.check(scope=ROOM, person_id=memberships[0].person_id,
+                                         permit="view")).allowed
+    assert not (await services.authority.check(scope=UNIT, person_id=memberships[0].person_id,
+                                             permit="manage_members")).allowed
     assert (await client.post(PATH, json=roster(members=[]), headers=AUTH)).status == 403
 
 
@@ -128,7 +131,7 @@ async def test_private_roster_registers_without_requiring_account_nature(surface
         account=Identifier("discord", "user_id", "generated-1"))
     assert current.account_id == original.account_id and current.person_id == original.person_id
     assert len(services.bindings.people) == len(services.registry.identities) == 1
-    assert not (await services.authority.check(scope=ROOM,
+    assert (await services.authority.check(scope=ROOM,
         person_id=original.person_id, permit="view")).allowed
     assert not (await services.authority.check(scope=UNIT,
         person_id=original.person_id, permit="manage_members")).allowed

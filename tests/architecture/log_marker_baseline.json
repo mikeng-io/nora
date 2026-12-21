@@ -169,7 +169,6 @@
  "tests/test_whatsapp_parser.py": 2,
  "tests/test_whatsapp_self_id.py": 1,
  "tests/test_whereis.py": 36,
- "tests/unit/test_activity_read.py": 4,
  "tests/unit/test_adapter_health_recorder.py": 1,
  "tests/unit/test_adoption.py": 1,
  "tests/unit/test_agent_room.py": 3,

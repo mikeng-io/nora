@@ -190,6 +190,11 @@ class Deliverer:
         """Use the message cap because one attempt need not exhaust a multi-message turn."""
         return self._attempts >= self._message_cap
 
+    def _log_failure(self, event: str, error: Exception) -> None:
+        otp = self._audience == ONE_TIME_CODE  # its tag names the challenge; errors quote rows
+        log.error("%s (tag=%s): %s", event, "one-time code" if otp else self._tag_id,
+                  type(error).__name__, exc_info=None if otp else error)
+
     async def _compose(self, styled: Styled) -> Outbound:
         """Preserve styled text if optional mention lookup fails."""
         if self._composer is None:
@@ -413,8 +418,8 @@ class Deliverer:
             row_id = await self._store.append(
                 message=row, is_nora=True, delivery_status=DeliveryStatus.PENDING,
             )
-        except Exception:
-            log.exception("audit_write_failed (tag=%s); staying silent", self._tag_id)
+        except Exception as error:  # noqa: BLE001 — logged by _log_failure
+            self._log_failure("audit_write_failed; staying silent", error)
             self._metrics.inc(
                 "nora_silent_failures_total", reason="audit_write_failed",
                 platform=self._target.platform, audience=self._audience,
@@ -451,28 +456,23 @@ class Deliverer:
         except ActRefused as refusal:
             act_refusal = str(refusal)
             result = SendResult(ok=False)
-        except Exception:
-            log.exception("send raised (tag=%s)", self._tag_id)
+        except Exception as error:  # noqa: BLE001 — logged by _log_failure
+            self._log_failure("send raised", error)
             result = SendResult(ok=False)
 
         try:
             await self._store.set_delivery_outcome(
                 row_id=row_id,
-                status=(DeliveryStatus.SENT if result.ok
-                        else DeliveryStatus.UNCERTAIN
-                        if getattr(result, "uncertain", False)
-                        else DeliveryStatus.FAILED),
+                status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
+                        if getattr(result, "uncertain", False) else DeliveryStatus.FAILED),
                 ts=result.timestamp,          # the platform's stamp, not ours
                 # Save a handle for edits, reactions and quotes only on confirmed sends because
                 # failures and uncertain sends cannot establish an ID.
-                platform_message_id=(
-                    result.platform_message_id if result.ok else None),
-                platform_message_ids=(
-                    tuple(result.platform_message_ids)
-                    if result.ok else None),
+                platform_message_id=result.platform_message_id if result.ok else None,
+                platform_message_ids=tuple(result.platform_message_ids) if result.ok else None,
             )
-        except Exception:
-            log.exception("delivery_status update failed (tag=%s)", self._tag_id)
+        except Exception as error:  # noqa: BLE001 — logged by _log_failure
+            self._log_failure("delivery_status update failed", error)
 
         if result.ok:
             self._sent_message_ids.append(row_id)

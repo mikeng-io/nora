@@ -69,6 +69,7 @@ def test_every_declared_tool_is_built(wiring):
         "routine_read",
         # Live digital activity (online / playing / voice).
         "activity_read",
+        "activity_query",
         "media_fetch",
         # A shared file link, read as text.
         "file_fetch",
@@ -78,6 +79,8 @@ def test_every_declared_tool_is_built(wiring):
         "web_fetch",
         "social_fetch",
         "social_search",
+        "social_engage",
+        "social_relation",
         "weather_read",
         # TD open-data parking vacancy (data.gov.hk hk-td-tis_5).
         "parking_read",

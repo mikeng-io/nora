@@ -5,10 +5,12 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from nora.domain.api import CONTRACT_NAMES, READ_OUTCOMES
 from nora.domain.assess import DQ_CHECKS
 from nora.domain.config_reload import RELOAD_OUTCOMES
 from nora.domain.cues import CUES
 from nora.domain.doctrine_check import CHECK_OUTCOMES
+from nora.domain.graph_stimuli import SOURCE_BRAKES
 from nora.domain.graph_stimuli import STIMULUS_KINDS as GRAPH_STIMULUS_KINDS
 from nora.domain.media import MEDIA_FETCH_CALLERS
 from nora.domain.media_join import JOIN_PATHS
@@ -873,8 +875,9 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_cognition_wake_total",
         "Reflection wakes started, by reason (settled / strong_cue / batch / max_age / clock) "
-        "and mode (" + " / ".join(WAKE_MODES) + ").",
-        ("reason", "mode"),
+        "mode (" + " / ".join(WAKE_MODES) + ") and trigger_rule, the source rule of "
+        "`[cognition.wake.sources]` that started it, or `default`.",
+        ("reason", "mode", "trigger_rule"),
     ),
     _CounterSpec(
         "nora_cognition_wake_outcomes_total",
@@ -887,6 +890,12 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "Reflection wakes deferred by an active brake "
         "(single_flight / concurrency / cooldown / backoff).",
         ("brake",),
+    ),
+    _CounterSpec(
+        "nora_cognition_wake_source_brakes_total",
+        "Source groups ready to wake that their own rule held back, one per evaluation, by "
+        "trigger_rule and brake (" + " / ".join(SOURCE_BRAKES) + ").",
+        ("trigger_rule", "brake"),
     ),
     _CounterSpec(
         "nora_cognition_pass_tokens_total",
@@ -1082,6 +1091,13 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         (),
     ),
     _CounterSpec(
+        "nora_social_actions_total",
+        "Mutative social actions and account-scoped request reads, by network, "
+        "verb, status (ok / nothing_found / ambiguous / refused / unavailable) "
+        "and occasion.",
+        ("network", "verb", "status", "occasion"),
+    ),
+    _CounterSpec(
         "nora_perception_total",
         "Items whose media a perception pass took up, by source ("
         + " / ".join(PERCEPTION_SOURCES) + ") and outcome ("
@@ -1124,6 +1140,15 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "the read failed, and every gauge above is then ABSENT rather than "
         "a fabricated zero.",
         ("platform", "result"),
+    ),
+    _CounterSpec(
+        "nora_api_reads_total",
+        "API reads by declared contract ("
+        + "/".join(CONTRACT_NAMES)
+        + "), declared collection and outcome ("
+        + "/".join(READ_OUTCOMES)
+        + ").",
+        ("contract", "collection", "outcome"),
     ),
 )
 
@@ -1414,6 +1439,11 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
         "deliver/claim/ack operations). `stage` is the telemetry.QueueStage "
         "vocabulary; `outcome` the WorkOutcome/ActionOutcome sets.",
         labelnames=("platform", "stage", "outcome"),
+    ),
+    _HistogramSpec(
+        "nora_event_loop_lag_seconds",
+        "How late the main asyncio event loop woke past its scheduled tick.",
+        (0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
     ),
 )
 

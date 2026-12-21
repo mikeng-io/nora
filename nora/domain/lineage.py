@@ -248,6 +248,13 @@ class RoomFacts:
     label: str = ""
     #: An empty key means no culture binding. Keep this storage key out of model input.
     primary_id: str = ""
+    #: Who of `persons` is in the room; `None` where the policy's list says both.
+    present: frozenset[str] | None = None
+
+    @property
+    def in_room(self) -> frozenset[str]:
+        """Whose own things may be shown here: a wider grant to view puts nobody in the room."""
+        return (self.persons if self.present is None else self.present) or frozenset()
 
     def is_room(self, ref: str | None) -> bool:
         """Whether `ref`, a room key or a bare conversation id, names this
@@ -340,6 +347,10 @@ def own_room_lineage(room: str, sections: Iterable[str], *, keyed: bool = True) 
 
 @dataclass(frozen=True)
 class LineageSnapshot:
+    """Per room: everyone allowed to view it (`None` when open or unknown), and who of them is
+    on its member list."""
+
     members: Mapping[str, frozenset[str] | None]
+    present: Mapping[str, frozenset[str]]
     circles: tuple[frozenset[str], ...]
     aliases: Mapping[str, str]

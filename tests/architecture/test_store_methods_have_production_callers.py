@@ -63,11 +63,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "The Cognition Profile shadow response was its only production caller. "
         "Remove the unused read and its contract with the Profile cleanup in 6c-2c-ii.",
     ),
-    ("item_registration.py", "write_about_in"): _Pin(
-        "read_back_affordance",
-        "Same-module helper on RegistrationScope called from item_registration.py:507 "
-        "(same-module calls are excluded by _caller_of).",
-    ),
     **{
         ("graph_read.py", name): _Pin(
             "scheduled_removal",
@@ -243,9 +238,9 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # Binding adapters and holder services share these verbs; this AST gate
         # cannot attribute them to one implementation and reports them unchecked.
         "account_for", "account_record", "accounts_for",
-        "add_alias", "authority_blocks", "begin_commit",
-        "bind_identifiers", "block_authority", "canonical_person",
-        "challenge", "clear_block", "consolidate",
+        "add_alias", "all_statements", "begin_commit",
+        "bind_identifiers", "blocked_subjects", "canonical_person",
+        "challenge", "change", "clear_blocks", "consolidate",
         "correlate_kratos", "decide", "drop_membership_support",
         "expire", "former_persons", "hold_identity",
         "identity_held", "incomplete_operations", "latest_profile_operation",
@@ -322,7 +317,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
 # own glob narrows both sides equally: a derived control is no control.
 _STORE_MODULES: frozenset[str] = frozenset(
     {
-        "account_links.py", "managed_identity.py",
+        "account_links.py", "managed_identity.py", "statement_record.py",
         "aggregate_crossings.py", "aggregate_writes.py", "cognitive_graph_store.py",
         "graph_revocations.py", "graph_stimuli.py", "item_registration.py",
         "mobility_writes.py", "observation_heads.py", "social_item_writes.py",
@@ -343,7 +338,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "reminders.py", "resource_registry.py", "revisions.py", "rollups.py", "room_roster.py",
         "snapshot_at.py", "social_stream.py",
         "stimuli.py",
-        "source_health.py", "tag_debounce.py",
+        "activity.py", "source_health.py", "tag_debounce.py",
         "standing.py", "summons.py", "tag_traces.py", "tool_call_log.py",
         "video_readings.py",
     }

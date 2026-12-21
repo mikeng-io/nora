@@ -1061,11 +1061,11 @@ async def test_otp_send_end_to_end_same_pending_row_redacted(bridge_app):
     assert len(daemon.sent) == 1  # the REAL code left on the wire only
     async with bridge.store._engine.connect() as conn:
         act = (await conn.execute(sa.select(BRIDGE_ACTION).where(
-            BRIDGE_ACTION.c.action_id == f"{cid}:send:0"))).mappings().one()
+            BRIDGE_ACTION.c.owner_id == cid))).mappings().one()
         msg = (await conn.execute(sa.select(MESSAGES).where(
             MESSAGES.c.id == act["message_id"]))).mappings().one()
     assert act["state"] == "confirmed"
-    assert act["owner_kind"] == "otp_challenge" and act["owner_id"] == cid
+    assert act["owner_kind"] == "otp_challenge" and cid not in act["action_id"]
     # The SAME pending audit row got the confirmation — no second outbound.
     assert msg["delivery_status"] == "sent" and msg["is_nora"] == 1
     assert f"otp-{cid}" in msg["raw_json"]

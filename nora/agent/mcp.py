@@ -10,6 +10,7 @@ from typing import Any
 
 from strands.tools.mcp.mcp_client import MCPClient
 from strands.types._events import ToolResultEvent
+from strands.types.tools import AgentTool
 
 from nora.agent.catalog.groups import NATIVE_TOOL_BUDGETS
 from nora.memory import ActAuthority, ActEnvelope, Outcome, declare_act
@@ -68,6 +69,67 @@ async def stream_mounted(
         act, lambda: tool.stream(tool_use, invocation_state, **kwargs), _mounted_outcome, duplicate,
     ):
         yield event
+
+
+class _AggregateBudget:
+    """One MCP server's ceiling for one surface: every tool of the server draws on it."""
+
+    def __init__(self, budget: int) -> None:
+        self._budget = budget
+        self._admitted = 0
+
+    def admit(self) -> bool:
+        if self._admitted >= self._budget:
+            return False
+        self._admitted += 1
+        return True
+
+
+class _AggregateBudgetedTool(AgentTool):
+    """A mounted tool whose invocation also draws on its server's shared budget."""
+
+    def __init__(
+        self, tool: Any, aggregate: _AggregateBudget, *, mount: str, envelope: Any,
+    ) -> None:
+        super().__init__()
+        self._tool = tool
+        self._aggregate = aggregate
+        self._mount, self._envelope = mount, envelope
+
+    @property
+    def tool_name(self) -> str:
+        return str(self._tool.tool_name)
+
+    @property
+    def tool_spec(self) -> Any:
+        return self._tool.tool_spec
+
+    @property
+    def tool_type(self) -> str:
+        return str(self._tool.tool_type)
+
+    async def stream(self, tool_use: Any, invocation_state: Any, **kwargs: Any) -> Any:
+        if not self._aggregate.admit():
+            yield ToolResultEvent({
+                "toolUseId": tool_use["toolUseId"], "status": "error",
+                "content": [{"text": "This server's budget for this turn is spent; "
+                                     "answer from what you already have."}],
+            })
+            return
+        async for event in stream_mounted(
+            self._tool, tool_use, invocation_state, mount=self._mount,
+            envelope=self._envelope, **kwargs,
+        ):
+            yield event
+
+
+def aggregate_budgeted_tools(group: McpToolGroup, envelope: Any = None) -> list[Any]:
+    """`group`'s tools, each gated on the one aggregate budget its server shares."""
+    aggregate = _AggregateBudget(group.budget)
+    return [
+        _AggregateBudgetedTool(tool, aggregate, mount=group.name, envelope=envelope)
+        for tool in group.tools
+    ]
 
 
 def build_mcp_tools(

@@ -76,3 +76,30 @@ def test_an_unattributed_reaction_is_not_credited_to_the_target_s_author():
     result, audit = _run("reaction", sender="+9", person=None)
     assert result.ending == "reaction_recorded"
     assert audit.reactions == [None]
+
+
+def test_a_held_or_failing_identity_store_ends_touch_as_sender_unavailable():
+    class _HeldAccess(_Access):
+        async def identity_held(self, person_id):
+            return True
+
+    class _RaisingAccess(_Access):
+        async def resolve_ref(self, platform, sender_id):
+            raise RuntimeError("identity outage")
+
+    target = SimpleNamespace(id=5, sender_id="+1", person_id="ada")
+    held_audit = _Audit(target)
+    held = asyncio.run(touch_stage.run(
+        message=_message("+2"), touch=Touch(kind="delete", target=1_000),
+        audit=held_audit, access=_HeldAccess("ada"), metrics=Metrics(),
+    ))
+    assert held.ending == "sender_unavailable"
+    assert held_audit.deletes == []
+
+    raising_audit = _Audit(target)
+    outage = asyncio.run(touch_stage.run(
+        message=_message("+2"), touch=Touch(kind="delete", target=1_000),
+        audit=raising_audit, access=_RaisingAccess("ada"), metrics=Metrics(),
+    ))
+    assert outage.ending == "sender_unavailable"
+    assert raising_audit.deletes == []

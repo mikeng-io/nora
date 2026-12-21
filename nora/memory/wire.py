@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
+from nora.domain.live import LiveSet
 from nora.domain.memory_index import QueryEmbedder
 from nora.domain.ports import SearchProvider
 from nora.domain.time_text import ZONE
@@ -21,6 +22,7 @@ from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
 from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.condition_matcher import SqlConditionMatcher
+from nora.memory.adapters.cutover_import import import_graph as import_graph
 from nora.memory.adapters.delivery_arbitration import SqlDeliveryHistory
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.graph_search import (
@@ -50,6 +52,7 @@ from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_held import read_apply_time as read_apply_time
 from nora.memory.adapters.query_engine_rows import _held_media as held_media  # noqa: F401
 from nora.memory.adapters.query_engine_rows import read_media_inputs as read_media_inputs
+from nora.memory.adapters.recorded_social_items import SqlRecordedSocialItems
 from nora.memory.adapters.register_stored import (
     MissingRegistrationGuildError as MissingRegistrationGuildError,
 )
@@ -70,6 +73,7 @@ from nora.memory.adapters.tools.wake import WAKE_TOOLS as WAKE_TOOLS
 from nora.memory.adapters.tools.wake import WakeToolSurface as WakeToolSurface
 from nora.memory.adapters.verify import SqlIntentionVerification
 from nora.memory.adapters.wake_claims import SqlWakeClaims
+from nora.memory.adapters.wake_claims import spent_triggers as spent_triggers
 from nora.memory.adapters.wake_claims import wake_history as wake_history
 from nora.memory.adapters.watch_page import WATCH_ADAPTERS
 from nora.memory.adapters.watch_results import SqlWatchResults
@@ -95,8 +99,10 @@ from nora.policy import Policy
 """Compose this area's tool adapters from shared dependencies."""
 
 
-def subject_claims(engine: AsyncEngine) -> SqlSubjectClaims:
-    return SqlSubjectClaims(engine)
+def subject_claims(
+    engine: AsyncEngine, access: IdentityAccess | None = None,
+) -> SqlSubjectClaims:
+    return SqlSubjectClaims(engine, access=access)
 
 
 def graph_query_engine(
@@ -164,6 +170,12 @@ def intention_verifier(
         SqlIntentionVerification(engine, SqlCognitiveGraph(engine)), SqlRollupStore(engine), clock,
         max_poll_gap_ms=int(max_poll_gap_seconds * 1000), room_slots=room_slots,
     )
+
+
+def recorded_social_items(
+    engine: AsyncEngine, clock: Callable[[], datetime], persons: Persons,
+) -> SqlRecordedSocialItems:
+    return SqlRecordedSocialItems(engine, clock, opted_out=LiveSet(persons.social_off_ids))
 
 
 def graph_clock(engine: AsyncEngine, clock: Callable[[], datetime]) -> GraphClock:

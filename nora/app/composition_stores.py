@@ -16,6 +16,7 @@ from nora.config_reload import ReloadFiles
 from nora.doctrine.loader import DoctrineError, DoctrineStore
 from nora.domain.compute import ComputeJobStore
 from nora.domain.decision_log import DecisionLogRecorder
+from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.tool_call_log import ToolCallLogStore
 from nora.infra.sql import SqlRecordStore, create_sql_engine, run_migrations
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
@@ -103,6 +104,7 @@ def database(
         item_registration=SqlItemRegistration(
             RegistrationScope(allowlist, persons),
             RuntimeRevisions(cfg.model_dump(), allowlist, persons),
+            emission=EmissionPolicy(cfg.cognition.wake.emission),
             clock=semantic_clock,
         ),
     )
@@ -336,6 +338,7 @@ async def identity_backend(
         stores_database.engine.update_execution_options(item_registration=SqlItemRegistration(
             RegistrationScope(allowlist, None, access=access),
             RuntimeRevisions(cfg.model_dump(), allowlist, None),
+            emission=EmissionPolicy(cfg.cognition.wake.emission),
             clock=semantic_clock,
         ))
     return IdentityBackendWiring(
@@ -359,7 +362,6 @@ async def managed_identity(
     import aiohttp
 
     from nora.domain.managed import ObservationFreshness, Verdict
-    from nora.domain.management import Scope, ScopeKind
 
     session = aiohttp.ClientSession()
     if owner is not None:
@@ -377,8 +379,8 @@ async def managed_identity(
         await session.close()
         raise StartupError("managed identity credentials are unavailable") from None
     # Probe through the ports themselves: Kratos answers `unknown_scope`
-    # for an absent probe id when it is up; Keto answers a relation listing
-    # (possibly empty) when it is up. `unavailable` either side is refused.
+    # for an absent probe id when it is up; Keto answers a batch check
+    # (denied for the probe id) when it is up. `unavailable` either side is refused.
     kratos = await services.registry.identity_state(external_id="boot-probe")
     if kratos.verdict is Verdict.UNAVAILABLE:
         await session.close()
@@ -386,10 +388,7 @@ async def managed_identity(
             "managed identity: Kratos admin listener unreachable — refusing "
             "to run half-wired"
         )
-    keto = await services.backend.relations_on(
-        scope=Scope(ScopeKind.WORKSPACE, "boot-probe")
-    )
-    if not isinstance(keto, frozenset):
+    if not await services.grants_reachable():
         await session.close()
         raise StartupError(
             "managed identity: Keto read listener unreachable — refusing to "

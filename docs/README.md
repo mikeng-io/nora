@@ -10,6 +10,10 @@
 | design | [design/agent/doctrine.md](design/agent/doctrine.md) | where a statement about Nora lives, which source makes it true, and what may override what |
 | design | [design/agent/tools.md](design/agent/tools.md) | the tool registry, the permit that admits a tool to an occasion, and how results report |
 | design | [design/agent/version.md](design/agent/version.md) | how Nora answers what version she is, and what has been released |
+| design | [design/api/README.md](design/api/README.md) | Nora's API: the one interface everything outside a process uses to read her or to tell her something |
+| design | [design/api/callers.md](design/api/callers.md) | the callers of Nora's API: how each proves who it is, the two doors, and the portal client, command line and MCP server derived from the contract document |
+| design | [design/api/contracts.md](design/api/contracts.md) | the contracts of Nora's API: what each holds, who owns and serves it and who may call it |
+| design | [design/api/conventions.md](design/api/conventions.md) | the rules every route of Nora's API follows: paths, methods, answers, outcomes, operations, paging, live changes and versions |
 | design | [design/appearance/README.md](design/appearance/README.md) | appearance, the visual system every surface of Nora is drawn in |
 | design | [design/appearance/colour.md](design/appearance/colour.md) | the colour system, Paper and Thread, its scales, roles and rules |
 | design | [design/appearance/components.md](design/appearance/components.md) | interface components and how Nora appears in them |
@@ -33,6 +37,7 @@
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |
 | design | [design/cognition/storage.md](design/cognition/storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | design | [design/cognition/surface.md](design/cognition/surface.md) | the instruction, the tools per pass, and admission |
+| design | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) | canonical intake emission and per-source wake policy for reflection passes |
 | design | [design/computer/README.md](design/computer/README.md) | the computer, Nora's untrusted place for commands, files and a browser, owned by a scope |
 | design | [design/computer/browser.md](design/computer/browser.md) | the scoped anonymous browser, its tasks, capture and security |
 | design | [design/computer/external-files.md](design/computer/external-files.md) | a shared provider file is a handle, opened only on request and never kept |
@@ -40,11 +45,11 @@
 | design | [design/conversation/README.md](design/conversation/README.md) | how a platform message becomes one typed value and how an edit or quote is recorded and shown |
 | design | [design/documents/README.md](design/documents/README.md) | a document is a closed JSON specification Nora writes for a reader and a fixed portal renders |
 | design | [design/documents/catalog.md](design/documents/catalog.md) | the document catalog, its closed vocabulary and the checking every document passes |
-| design | [design/documents/lifecycle.md](design/documents/lifecycle.md) | document publication, room scope, revisions and lifecycle |
+| design | [design/documents/lifecycle.md](design/documents/lifecycle.md) | document publication, owner and audience, revisions and lifecycle |
 | design | [design/identity/README.md](design/identity/README.md) | identity and access, who Nora recognises, what they may do, and where she speaks with them |
-| design | [design/identity/access.md](design/identity/access.md) | the access contract, simple access control in the file and fine-grained in the managed store, and the one management boundary that changes it |
+| design | [design/identity/access.md](design/identity/access.md) | the access contract, the store that evaluates it and the one management boundary that changes it |
 | design | [design/identity/direct-messages.md](design/identity/direct-messages.md) | a person's private conversation with Nora across their linked accounts |
-| design | [design/identity/identity.md](design/identity/identity.md) | identity, platform accounts and identifiers, and the two backends that hold them |
+| design | [design/identity/identity.md](design/identity/identity.md) | identity, platform accounts and identifiers, and where each fact about them is held |
 | design | [design/identity/linking.md](design/identity/linking.md) | how two platform accounts become one identity, by both holders' consent |
 | design | [design/identity/resources.md](design/identity/resources.md) | the resource registry, the topology of workspace, unit, space and room that access is granted on |
 | design | [design/identity/rooms.md](design/identity/rooms.md) | rooms and conversation ids, and how a room is resolved, addressed and listed |
@@ -63,9 +68,11 @@
 | design | [design/platform/observations.md](design/platform/observations.md) | native platform events beyond speech, captured as typed observation items with explicit coverage |
 | design | [design/platform/signal.md](design/platform/signal.md) | how Signal joins Nora through a wrapped signal-cli account |
 | design | [design/platform/whatsapp.md](design/platform/whatsapp.md) | how WhatsApp joins Nora through a companion-device bridge |
-| design | [design/presence/README.md](design/presence/README.md) | presence sources, the spatial collector, its episodes and digital activity |
+| design | [design/presence/README.md](design/presence/README.md) | presence sources, the spatial collector, its episodes and the shared presence head |
+| design | [design/presence/digital-activity.md](design/presence/digital-activity.md) | adaptive digital activity sources, operational head and coverage, bounded sessions, timeline queries and reflection admission |
 | design | [design/security/README.md](design/security/README.md) | the threat model, who attacks Nora, what they want and which risks the operator accepts |
-| design | [design/social/README.md](design/social/README.md) | how Nora reads social networks and answers public summons: the router, link owners and the rules every network shares |
+| design | [design/social/README.md](design/social/README.md) | how Nora reads social networks, acts on them and answers public summons: the router, link owners, read planes and shared rules |
+| design | [design/social/actions.md](design/social/actions.md) | capability-declared mutative social adapters, risk-tiered tools, action authority, target provenance, write isolation and act recording |
 | design | [design/social/instagram.md](design/social/instagram.md) | how Nora reads Instagram profiles, stories and posts, records opted-in members and answers comment mentions |
 | design | [design/social/linkedin.md](design/social/linkedin.md) | how Nora reads and searches LinkedIn through a dedicated account |
 | design | [design/social/public-web.md](design/social/public-web.md) | how Nora searches the public web and fetches a known page as untrusted evidence |
@@ -75,7 +82,12 @@
 | design | [design/subagents/worker.md](design/subagents/worker.md) | the worker, a coding harness that is not Nora, driven through a session port inside the computer |
 | design | [design/voice/README.md](design/voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room |
 | design | [design/voice/music.md](design/voice/music.md) | music as a deterministic per-guild player, a control surface of voice |
-| design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people see what Nora holds about them |
+| design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her |
+| design | [design/web/cards.md](design/web/cards.md) | cards: the interactive part of Nora's message, the offers she makes on them and the drafts a person approves |
+| design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: one direct room, asking about what is on screen, progress and notifications |
+| design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, and where what is coming will be |
+| design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
+| design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |
 | design | [design/web/venue.md](design/web/venue.md) | the venue, singing together in the world, aligned by song position |
 | design | [design/web/world.md](design/web/world.md) | the world, a shared 3D place that is a presentation of what Nora holds |
 | decision | [design/decisions.md](design/decisions.md) | every rule that holds now, one line each, with the test that enforces it |
@@ -122,6 +134,8 @@
 | adr | [adr/0040-every-release-is-a-patch-and-the-deploy-checks-the-host.md](adr/0040-every-release-is-a-patch-and-the-deploy-checks-the-host.md) | Every release is a patch; minor and major are owner milestones; the deploy checks the host |
 | adr | [adr/0042-every-tool-name-is-canonical.md](adr/0042-every-tool-name-is-canonical.md) | Every tool name is canonical; the whole catalog cuts over at once, with no exemptions or aliases |
 | adr | [adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md](adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md) | Trace content stays on the owner's host and the SDK redaction lever stays off; field-level redaction is a collector's job |
+| adr | [adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md](adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md) | The portal is rebuilt as a static app that calls Nora's own API; every installation signs in through Ory |
+| adr | [adr/0045-nora-has-one-api-and-every-client-derives-from-it.md](adr/0045-nora-has-one-api-and-every-client-derives-from-it.md) | Nora has one API; the portal, the command line and MCP are callers of it, derived from one contract document |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |
@@ -131,6 +145,8 @@
 | operations | [operations/exposure.md](operations/exposure.md) | how Nora is exposed, the entry points and who can reach each |
 | operations | [operations/external-files-sign-in.md](operations/external-files-sign-in.md) | signing Nora's own provider account in for read-only file access |
 | operations | [operations/github.md](operations/github.md) | how the GitHub repository, its Actions, security features and review bots are run |
+| operations | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) | how the cutover catch-up puts the backfill's graph onto production's current data and proves it |
+| operations | [operations/graph-cutover.md](operations/graph-cutover.md) | the offline cutover that replaces a pre-graph production database with a copy of itself that carries the backfill's graph |
 | operations | [operations/observability.md](operations/observability.md) | how observability is deployed, instrumented, queried and recovered |
 | operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos and Keto surfaces the managed identity backend runs against |
 | operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews, media and portal downloads |
@@ -148,7 +164,6 @@
 | engineering | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) | the isolated subject an evaluation runs against |
 | engineering | [engineering/evaluation.md](engineering/evaluation.md) | how Nora is measured through her production entry points |
 | engineering | [engineering/lessons.md](engineering/lessons.md) | examples of failures found after merge |
-| engineering | [engineering/managed-identity-export.md](engineering/managed-identity-export.md) | how managed identity is exported between installations |
 | engineering | [engineering/managed-identity-handoff.md](engineering/managed-identity-handoff.md) | how managed identity is handed over to a new operator |
 | engineering | [engineering/orchestration.md](engineering/orchestration.md) | how the agents that build Nora split, do and check work |
 | engineering | [engineering/review.md](engineering/review.md) | how a change is reviewed against its scope and acceptance |

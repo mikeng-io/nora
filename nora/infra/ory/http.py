@@ -9,6 +9,7 @@ a proxy must not be able to launder a denial into a success shape.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -52,17 +53,20 @@ async def request(
     params: dict[str, str] | None = None,
     json_body: Any = None,
     api_key: str | None = None,
+    headers: Mapping[str, str] | None = None,
     timeout_seconds: float = 5.0,
     expected: frozenset[int] | dict[int, HttpStatus] | None = None,
 ) -> HttpResult:
     """Accept only declared statuses and required body shapes because malformed JSON cannot
     establish a trustworthy outcome.
     """
-    headers = {"Accept": "application/json"}
+    req_headers = {"Accept": "application/json"}
     if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
+        req_headers["Authorization"] = f"Bearer {api_key}"
     if json_body is not None:
-        headers["Content-Type"] = "application/json"
+        req_headers["Content-Type"] = "application/json"
+    if headers:
+        req_headers.update(headers)
     if expected is None:
         expected_map: dict[int, HttpStatus] = {}
     elif isinstance(expected, frozenset):
@@ -75,7 +79,7 @@ async def request(
             url,
             params=params,
             json=json_body,
-            headers=headers,
+            headers=req_headers,
             timeout=aiohttp.ClientTimeout(total=timeout_seconds),
             allow_redirects=False,
         ) as response:

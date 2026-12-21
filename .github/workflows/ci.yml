@@ -443,11 +443,13 @@ jobs:
           uv run python -m scripts.pytest_gate
           --junit-dir backend-results
           tests/contract/test_binding_store_contract.py
-          tests/contract/test_authority_backend_contract.py
+          tests/contract/test_statement_record_contract.py
+          tests/contract/test_grant_store_contract.py
           tests/contract/test_admission_identity_contract.py
           tests/contract/test_admission_probe_contract.py
           tests/infra/test_managed_admission_sql.py
           tests/integration/test_managed_admission_ory.py
+          tests/integration/test_statement_record_ory.py
           tests/integration/test_managed_operator_bootstrap_ory.py
           tests/integration/test_managed_identity_journey.py
           tests/integration/test_managed_runtime_recovery.py
@@ -613,10 +615,14 @@ jobs:
         run: >-
           uv run python -m scripts.pytest_gate
           --junit-dir backend-results
-          tests/integration/test_managed_export_ory.py
           tests/integration/test_managed_identity_restore.py
           tests/integration/test_managed_analytics.py
           tests/integration/test_managed_circle_cost.py
+          tests/integration/test_person_caller_ory.py
+          tests/integration/test_sign_in_code_ory.py
+          tests/integration/test_documents_api_ory.py
+          tests/contract/test_session_authority_contract.py
+          tests/contract/test_session_opener_contract.py
           tests/integration/test_managed_ingest_authority.py
           tests/integration/test_platform_observation_ingest.py
           tests/web/test_management_bootstrap.py

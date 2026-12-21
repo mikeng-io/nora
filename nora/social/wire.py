@@ -1,3 +1,5 @@
+import logging
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -5,6 +7,8 @@ from nora.domain.ports import SocialProvider
 from nora.social.adapters.tools import build as _build
 
 """Compose this area's tool adapters from shared dependencies."""
+
+log = logging.getLogger("nora.social.wire")
 
 
 def tool_specs(deps):
@@ -15,9 +19,12 @@ def tool_specs(deps):
 class ClientsWiring:
     social_client: Any
     social_subjects: Any
+    social_actions: Any = None
 
 
-def clients(allowlist, cfg, persons) -> ClientsWiring:
+def clients(
+    allowlist, cfg, persons, *, act_envelope=None, recorded_items=None, metrics=None, clock=None
+) -> ClientsWiring:
     # Share one router across social tools so the registry need not distinguish independently wired
     # backends.
     social_client: SocialProvider | None = None
@@ -60,4 +67,73 @@ def clients(allowlist, cfg, persons) -> ClientsWiring:
             # same bridge.
             accounts=instagram_social,
         )
-    return ClientsWiring(social_client=social_client, social_subjects=social_subjects)
+    social_actions = _build_social_actions(
+        cfg=cfg,
+        social_subjects=social_subjects,
+        instagram_social=instagram_social,
+        act_envelope=act_envelope,
+        recorded_items=recorded_items,
+        metrics=metrics,
+        clock=clock,
+    )
+    return ClientsWiring(
+        social_client=social_client,
+        social_subjects=social_subjects,
+        social_actions=social_actions,
+    )
+
+
+def _build_social_actions(
+    *, cfg: Any, social_subjects: Any, instagram_social: Any,
+    act_envelope: Any, recorded_items: Any, metrics: Any, clock: Any,
+) -> Any:
+    actions_cfg = getattr(cfg.social, "actions", None)
+    if actions_cfg is None or not actions_cfg.enabled:
+        return None
+    auth_token = os.environ.get(actions_cfg.auth_token_env, "").strip()
+    signing_secret = os.environ.get(actions_cfg.signing_secret_env, "").strip().encode("utf-8")
+    if not auth_token or not signing_secret:
+        log.warning("social.actions enabled without auth token or signing secret env; disabled")
+        return None
+    tiers = frozenset(
+        tier
+        for tier, on in ((1, actions_cfg.tier1_enabled), (2, actions_cfg.tier2_enabled))
+        if on
+    )
+    if not tiers:
+        return None
+    from nora.infra.social.action_client import InstagramSocialActionAdapter
+    from nora.social.app.actions import SocialActionExecutor
+
+    adapters: dict[str, Any] = {}
+    enabled_tiers: dict[str, frozenset[int]] = {}
+    if "instagram" in actions_cfg.enabled_networks:
+        adapters["instagram"] = InstagramSocialActionAdapter(
+            base_url=actions_cfg.write_bridge_url,
+            auth_token=auth_token,
+            account=actions_cfg.account,
+            timeout_seconds=actions_cfg.timeout_seconds,
+        )
+        enabled_tiers["instagram"] = tiers
+    if not adapters:
+        return None
+    kwargs: dict[str, Any] = {}
+    if clock is not None:
+        kwargs["clock"] = clock
+    return SocialActionExecutor(
+        adapters=adapters,
+        subjects=social_subjects,
+        accounts=instagram_social,
+        envelope=act_envelope,
+        signing_secret=signing_secret,
+        enabled_tiers=enabled_tiers,
+        token_ttl_seconds=actions_cfg.token_ttl_seconds,
+        proactive_like_enabled=actions_cfg.proactive_like_enabled,
+        proactive_like_daily_budget=actions_cfg.proactive_like_daily_budget,
+        # An empty list stays empty, and empty denies everybody.
+        permitted_rooms=frozenset(actions_cfg.permitted_rooms),
+        permitted_callers=frozenset(actions_cfg.permitted_callers),
+        recorded_items=recorded_items,
+        metrics=metrics,
+        **kwargs,
+    )

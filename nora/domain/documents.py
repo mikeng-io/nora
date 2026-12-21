@@ -180,6 +180,37 @@ class VisiblePage:
     total: int
 
 
+@dataclass(frozen=True, slots=True)
+class DocumentCursor:
+    """One place in a walk of `(updated_at desc, id asc)` as the documents stood at `as_of`, the
+    walk's start: a revision made since never moves a document within the walk."""
+
+    as_of: datetime
+    updated_at: datetime
+    document_id: UUID
+
+    def __post_init__(self) -> None:
+        for name in ("as_of", "updated_at"):
+            object.__setattr__(self, name, ensure_utc_document(getattr(self, name), field=name))
+
+
+@dataclass(frozen=True, slots=True)
+class VisibleSlice:
+    """One keyset-paged slice of visible documents, with no total count."""
+
+    items: tuple[DocumentSummary, ...]
+    has_more: bool
+    next: DocumentCursor | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RevisionSlice:
+    """One slice of a document's revisions, newest first, with no total count."""
+
+    items: tuple[RevisionRecord, ...]
+    has_more: bool
+
+
 @runtime_checkable
 class DocumentStore(Protocol):
     async def create(
@@ -220,6 +251,12 @@ class DocumentStore(Protocol):
         """Every revision, oldest first."""
         ...
 
+    async def page_history(
+        self, *, document_id: UUID, before: int | None, limit: int,
+    ) -> RevisionSlice:
+        """At most `limit` revisions numbered below `before`, newest first."""
+        ...
+
     async def revision(self, *, document_id: UUID, revision: int) -> StoredRevision | None:
         """Revision `revision` of a document in ANY state, or `None` when there is no such
         revision. NO visibility check: the caller gates on `get_visible` first."""
@@ -238,6 +275,20 @@ class DocumentStore(Protocol):
         """List visible documents in the selected state by latest update. Search only this set
         so a query cannot reveal hidden documents.
         """
+        ...
+
+    async def page_visible(
+        self,
+        *,
+        person_id: str | DocumentAuthority,
+        rooms: frozenset[RoomKey],
+        limit: int,
+        after: DocumentCursor | None = None,
+        state: ListedState = "active",
+        query: str = "",
+    ) -> VisibleSlice:
+        """Page visible documents by place in `(updated_at desc, id asc)` as they stood when the
+        walk began, without counting the total set; `next` continues the same walk."""
         ...
 
     async def list_room(

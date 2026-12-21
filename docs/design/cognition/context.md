@@ -35,7 +35,7 @@ bounds. Passes differ only in those.
 | block | presents |
 |---|---|
 | **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, then each person present — in its [parts](claims.md); the block reports how the read went |
-| **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, and the situation claims about where the conversation stands |
+| **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, her newest [deeds](observation.md#deeds) with their handoff notes, and the situation claims about where the conversation stands |
 | **lessons** | the claims about Nora's practice in the unit |
 | **connected_records** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
 
@@ -100,7 +100,7 @@ connects to; what she can use.
 
 | | called | proactive | wake | review |
 |---|---|---|---|---|
-| floor | doctrine; the message and what it quotes; transcript; rooms; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; the destination’s shared document index; transcript; rooms; members; clock and presence; the tool catalogue | doctrine; `changes`; clock; members of the whole unit; presence and transcript for rooms with claimed changes; rooms; read scope; the affected rooms' document index; outcomes and corrections: corrections and closed response episodes past the lessons cursor | `due_for_review`, their current revisions, later evidence and source health |
+| floor | doctrine; the message and what it quotes or was [asked about](../web/chat.md#asking-about-what-is-on-screen); transcript; rooms; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; the destination’s document index; transcript; rooms; members; clock and presence; the tool catalogue | doctrine; `changes`; clock; members of the whole unit; presence and transcript for rooms with claimed changes; rooms; read scope; the affected rooms' document index; outcomes and corrections: corrections and closed response episodes past the lessons cursor | `due_for_review`, their current revisions, later evidence and source health |
 | presentations | profiles, intentions and situations, lessons, connected records | profiles, intentions and situations, lessons, connected records | profiles, intentions and situations, lessons with their handles, connected records | none |
 | pull | read tools | read tools | read tools | read tools |
 | settles on | its reply outcome | its reply outcome | its own commits | its grades and verdicts |
@@ -129,6 +129,10 @@ message read as two pieces of evidence.
   claim, so a claim the transcript withheld or could not reach stays in the
   `changes`. A claim the scoped read cannot return still ends the pass before
   the model is called.
+- The tools block of a wake names, after its own tools, what a
+  [proactive pass](surface.md#tool-classes) could do in each of the unit's
+  rooms as they stand: the tools left after the room's settings, its named
+  audience and spent budgets. Reflection commits only work a later pass can do.
 - Lesson evidence repeats the corrections it is about, and an attachment's
   `changes` row repeats the reading its message shows, because each is cited by
   its own ID.

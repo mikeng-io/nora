@@ -16,6 +16,7 @@ from nora.domain.ports import ImageResult, MusicToolOutcome
 from nora.memory import act_event
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
+from nora.social.app.action_policy import SocialActionResult
 from nora.testing import FakeBlobStore, FakeComputerEventStore, FakeSandboxRuntime
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
 from nora.testing.fakes import FakeRecordStore
@@ -24,7 +25,7 @@ from tests.unit.test_engagement_egress import PRIVATE, _authority, _show
 ROOT = Path(__file__).resolve().parents[2] / "nora"
 OUTSIDE = frozenset({
     "computer_import", "file_fetch", "parking_search", "image_create", "social_fetch",
-    "social_search", "media_fetch", "place_read",
+    "social_search", "social_engage", "social_relation", "media_fetch", "place_read",
     "music_play", "route_search", "gif_search", "transit_read", "video_create",
     "web_fetch", "web_search",
 })
@@ -36,7 +37,7 @@ OUTSIDE_SOURCES = frozenset({
 })
 # These resolve configured IDs or serve Nora-owned state.
 LOCAL_SOURCES = frozenset({
-    "documents", "online_source", "presence", "presence_source", "refresher", "voice_source",
+    "documents", "presence_source", "refresher", "rooms",
 })
 # These exemptions end if a wired provider starts sending the model argument.
 LOCAL_ARGUMENTS = {
@@ -107,6 +108,8 @@ PROBES = {
     "music_play": ("query", "Ocean overture", "play", {}),
     "route_search": ("origin", PLACE, "route", {"destination": "Town Hall"}),
     "gif_search": ("query", "a little wave", "gifs", {}),
+    "social_engage": ("link", "https://www.instagram.com/p/ABC123/", "engage", {"action": "like"}),
+    "social_relation": ("handle", "example", "relation", {"action": "follow"}),
     "transit_read": ("near", PLACE, "arrivals", {"route": "1A"}),
     "video_create": ("prompt", "A boat at sunrise", "video", {}),
     "weather_read": ("place", "Kowloon", "weather", {}),
@@ -145,6 +148,13 @@ def _world(*, content_checks=True):
         weather=AsyncMock(side_effect=lambda *, place, **_: (
             None if place else pytest.fail("expected a place"))),
     )
+
+    async def act(*, network, verb, ctx, link=None, handle=None, **_):
+        if ctx.caller_id != PERSON.person_id or not (link or handle):
+            return SocialActionResult("refused", "caller_not_permitted", network, verb.value)
+        return SocialActionResult("nothing_found", "no_such_handle", network, verb.value)
+
+    calls.update(engage=AsyncMock(side_effect=act), relation=AsyncMock(side_effect=act))
     persons = Persons(
         by_person={PERSON.person_id: PERSON},
         index={("discord", "100000000000000001"): PERSON.person_id},
@@ -163,6 +173,10 @@ def _world(*, content_checks=True):
         fetch_source=SimpleNamespace(fetch=calls["fetch"]),
         search_source=SimpleNamespace(search=calls["search"]),
         social_source=SimpleNamespace(read=calls["social"]),
+        social_actions=SimpleNamespace(
+            engage=calls["engage"], relation=calls["relation"],
+            active_networks_for_tier=lambda _tier: ("instagram",),
+        ),
         weather_source=SimpleNamespace(current=calls["weather"]),
         parking_source=SimpleNamespace(vacancy=calls["vacancy"]),
         giphy_source=SimpleNamespace(search=calls["gifs"]),

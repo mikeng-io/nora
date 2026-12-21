@@ -13,6 +13,7 @@ import sqlalchemy as sa
 from nora.domain.documents import handle_of
 from nora.domain.graph_registration import identities_column
 from nora.domain.identity import sender_handle
+from nora.domain.lineage import Lineage
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
@@ -183,6 +184,7 @@ async def _load_rows(
                 references=refs,
                 occurrence_delivery=deliveries.get(graph_id),
                 edge_cause=linked.stop.cause if linked.stop else None,
+                source_rooms=_source_rooms(image),
             )
         )
     return tuple(rows)
@@ -311,7 +313,19 @@ def _reference(
     if label == "confirmed by" and image.get("part") != "trait":
         return None
     content = image.get("content") if label not in ("witness", "confirmed by") else None
-    return RetrievedReference(label, key, content, exposure=str(image.get("exposure", "internal")))
+    return RetrievedReference(
+        label, key, content, exposure=str(image.get("exposure", "internal")),
+        source_rooms=_source_rooms(image),
+    )
+
+
+def _source_rooms(image: Mapping[str, Any]) -> frozenset[str]:
+    """Every room a row came from: its origin and each one its lineage reached."""
+    origin = cast(str | None, image.get("origin_room"))
+    lineage = Lineage.from_json(image.get("lineage"), origin=origin)
+    return frozenset(
+        room for room in (origin, *(entry.origin for entry in lineage.entries())) if room
+    )
 
 
 async def _current_grades(

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 from nora.access import IdentityAccess
-from nora.domain.managed import Verdict
+from nora.domain.managed import AUTHORITY_BLOCKED, CheckResult, Verdict
 from nora.domain.models import EditedMessage, NormalizedMessage, PersonRef, Touch
 from nora.domain.ports import (
     BlobStore,
@@ -69,6 +69,11 @@ IngestOutcome = Literal[
 ]
 
 _OUTCOMES: frozenset[str] = frozenset(get_args(IngestOutcome))
+
+
+def _must_wait(verdict: CheckResult) -> bool:
+    """Wait only for an answer that will come; a blocked person is refused, so no room waits."""
+    return verdict.verdict is Verdict.UNAVAILABLE and verdict.detail != AUTHORITY_BLOCKED
 
 
 def _outcome(metrics: Any, message: NormalizedMessage, value: IngestOutcome) -> None:
@@ -142,9 +147,11 @@ class IngestPipeline:
         self._comprehension = comprehension
         self._language = language
 
-    async def run(self, *, message: NormalizedMessage,
-                  tx_hook: Any = None, durable: bool = False) -> IngestResult:
-        """Accept normalized input so downstream stages never reparse the transport envelope."""
+    async def run(self, *, message: NormalizedMessage, tx_hook: Any = None,
+                  durable: bool = False, waited: bool = False) -> IngestResult:
+        """Accept normalized input so downstream stages never reparse the transport envelope.
+        `waited` marks a message that already waited for access: it is not counted twice, and asks
+        for access before it fetches and transcribes media, so an outage does not repeat it."""
         # Count attachments before custody so failures remain visible. Set sampling attributes at
         # span start because later changes cannot affect selection. Keep identifiers, names, bodies
         # and coordinates out of external traces.
@@ -157,16 +164,25 @@ class IngestPipeline:
                "nora.attachments": len(message.media)},
         ):
             return await self._run(message=message, tx_hook=tx_hook,
-                               durable=durable)
+                                   durable=durable, waited=waited)
 
-    async def _run(self, *, message: NormalizedMessage,
-                   tx_hook: Any = None, durable: bool = False) -> IngestResult:
+    async def _access_is_out(
+        self, message: NormalizedMessage, person: PersonRef | None,
+    ) -> bool:
+        verdict = await self._access.permitted(
+            platform=message.platform, conversation_id=message.conversation_id,
+            person_id=person.person_id if person else None,
+        )
+        return _must_wait(verdict)
+
+    async def _run(self, *, message: NormalizedMessage, tx_hook: Any = None,
+                   durable: bool = False, waited: bool = False) -> IngestResult:
         """Keep every early return inside the root span for outcome reporting."""
         m = self._metrics
         # Messages and edits. A reaction or a delete is not a message: it is
         # counted on `nora_ingest_outcomes_total` (`reaction_*`, `delete_*`),
         # never here.
-        if message.touch is None:
+        if message.touch is None and not waited:
             m.inc("nora_messages_total", platform=message.platform)
 
         # The ROOM gate, before anything is written: a conversation the
@@ -199,7 +215,8 @@ class IngestPipeline:
                 return IngestResult(message=None, decision=None,
                                     outcome=found.ending or "edit_orphaned")
             return await self._run_edit(
-                message=found.message, original=found.original,
+                message=found.message, original=found.original, tx_hook=tx_hook,
+                durable=durable, waited=waited,
             )
 
         # A REACTION or a DELETE:
@@ -215,6 +232,9 @@ class IngestPipeline:
             )
         # Expose only a resolution flag to avoid placing person identifiers in traces.
         annotate(**{"nora.person_known": person is not None})
+        if waited and await self._access_is_out(message, person):
+            _outcome(m, message, "sender_unavailable")
+            return IngestResult(message=None, decision=None, outcome="sender_unavailable")
         # Take custody before audit so the inserted message already carries durable attachment
         # handles.
         with span("ingest.media"):
@@ -292,7 +312,7 @@ class IngestPipeline:
             else None
         )
         if verdict is not None and not verdict.allowed:
-            unavailable = verdict.verdict is Verdict.UNAVAILABLE
+            unavailable = _must_wait(verdict)
             m.inc("nora_denied_senders_total", platform=message.platform)
             log.warning(
                 "tagged by a sender who is not allowed in this conversation "
@@ -312,36 +332,10 @@ class IngestPipeline:
             decision, ambient=ambient and decision.reason == "no_trigger",
         )
 
-    async def _run_edit(
+    async def _decide_edit(
         self, *, message: NormalizedMessage, original: EditedMessage,
-    ) -> IngestResult:
-        """Answer newly addressed edits on the original handle without counting a new message."""
-        m = self._metrics
-        with span("ingest.identity"):
-            person = await identity_stage.run(
-                message=message, access=self._access, metrics=m
-            )
-        annotate(**{"nora.person_known": person is not None})
-        async def _custody(msg: NormalizedMessage) -> NormalizedMessage:
-            return await media_stage.run(
-                message=msg, sources=self._media_sources, blobs=self._blobs,
-                media_store=self._media_store, metrics=m,
-                stickers=self._stickers, transcriber=self._transcriber,
-                comprehension=self._comprehension,
-                person=person, language=self._language,
-            )
-
-        with span("ingest.media"):
-            message = await edit_media_stage.run(
-                message=message, original=original, custody=_custody,
-            )
-        with span("ingest.edit_record"):
-            recorded = await edit_record_stage.run(
-                message=message, original=original, audit=self._audit, metrics=m,
-            )
-        if recorded != "recorded":
-            _outcome(m, message, "edit_unchanged" if recorded == "recorded_unchanged" else recorded)
-            return IngestResult(message=None, decision=None)
+        person: PersonRef | None, m: Any,
+    ) -> EngageDecision:
         with span("ingest.gate"):
             decision = await edit_gate_stage.run(
                 message=message, previous=original, policy=self._policy, metrics=m,
@@ -359,16 +353,87 @@ class IngestPipeline:
                     engage=False,
                     reason=(
                         "sender_unavailable"
-                        if verdict.verdict is Verdict.UNAVAILABLE
+                        if _must_wait(verdict)
                         else "sender_not_allowed"
                     ),
                 )
-        _outcome(m, message, "edit_engaged" if decision.engage else "edit_recorded")
+        return decision
+
+    async def _run_edit(
+        self, *, message: NormalizedMessage, original: EditedMessage,
+        tx_hook: Any = None, durable: bool = False, waited: bool = False,
+    ) -> IngestResult:
+        """Answer newly addressed edits on the original handle without counting a new message."""
+        m = self._metrics
+        with span("ingest.identity"):
+            try:
+                person = await identity_stage.run(
+                    message=message, access=self._access, metrics=m
+                )
+            except Exception as exc:
+                if not durable:
+                    raise
+                # The type only: a database error's text can name the sender.
+                log.error("edit sender lookup failed; the edit waits: %s", type(exc).__name__)
+                m.inc("nora_errors_total", stage="edit_identity", platform=message.platform)
+                _outcome(m, message, "sender_unavailable")
+                return IngestResult(message=None, decision=None, outcome="sender_unavailable")
+        annotate(**{"nora.person_known": person is not None})
+        if waited and await self._access_is_out(message, person):
+            _outcome(m, message, "sender_unavailable")
+            return IngestResult(message=None, decision=None, outcome="sender_unavailable")
+
+        async def _custody(msg: NormalizedMessage) -> NormalizedMessage:
+            return await media_stage.run(
+                message=msg, sources=self._media_sources, blobs=self._blobs,
+                media_store=self._media_store, metrics=m,
+                stickers=self._stickers, transcriber=self._transcriber,
+                comprehension=self._comprehension,
+                person=person, language=self._language,
+            )
+
+        with span("ingest.media"):
+            message = await edit_media_stage.run(
+                message=message, original=original, custody=_custody,
+            )
+        decision: EngageDecision | None = None
+        if durable:
+            decision = await self._decide_edit(
+                message=message, original=original, person=person, m=m,
+            )
+            if decision.reason == "sender_unavailable":
+                _outcome(m, message, "sender_unavailable")
+                return IngestResult(
+                    message=None, decision=decision, outcome="sender_unavailable",
+                )
         answered_as = dataclasses.replace(
             message, timestamp=original.ts,
             message_id=original.platform_message_id,
         )
-        return IngestResult(message=answered_as, decision=decision)
+        with span("ingest.edit_record"):
+            recorded = await edit_record_stage.run(
+                message=message, original=original, audit=self._audit, metrics=m,
+                tx_hook=tx_hook if durable else None,
+                answered_as=answered_as, decision=decision,
+            )
+        if recorded != "recorded":
+            ending: IngestOutcome = (
+                "edit_unchanged" if recorded == "recorded_unchanged" else recorded
+            )
+            _outcome(m, message, ending)
+            return IngestResult(message=None, decision=None, outcome=ending)
+        if not durable:
+            decision = await self._decide_edit(
+                message=message, original=original, person=person, m=m,
+            )
+        if decision is None:
+            raise AssertionError("edit gate did not run before the outcome")
+        outcome: IngestOutcome = (
+            "sender_unavailable" if decision.reason == "sender_unavailable"
+            else "edit_engaged" if decision.engage else "edit_recorded"
+        )
+        _outcome(m, message, outcome)
+        return IngestResult(message=answered_as, decision=decision, outcome=outcome)
 
     async def _run_touch(self, *, message: NormalizedMessage, touch: Touch) -> IngestResult:
         """Record reactions and withdrawals beside their targets without opening a turn."""

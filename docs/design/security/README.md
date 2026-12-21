@@ -27,12 +27,13 @@ vulnerability reporting is in the repository's security policy.
 
 | part | boundary |
 |---|---|
-| **portal** | the internet reaches it, authenticated against the roster; it then speaks to an internal API that trusts it to say who is asking ([web](../web/README.md)) |
-| **messaging ingress** | any member of a room Nora is in, and any DM sender, reaches her: roster or not. Admission decides whether a turn runs, and recording is wider than answering. Bridges prove themselves to her with a shared secret ([platform](../platform/README.md), [identity](../identity/README.md)) |
+| **portal** | the internet reaches the public door of Nora's API and the sign-in steps it exposes; that door accepts only a person's session or an MCP grant they gave, checked on every request, and serves only what each may call ([callers](../api/callers.md#two-doors-one-api)) |
+| **messaging ingress** | any member of a room Nora is in, and any DM sender, reaches her: roster or not. Admission decides whether a turn runs, and recording is wider than answering. Each bridge proves itself to her with a credential of its own ([platform](../platform/README.md), [identity](../identity/README.md)) |
 | **agent runtime** | untrusted message and web text reaches a model that makes tool calls with side effects; what may leave is bounded by [boundaries](../cognition/boundaries.md) |
 | **computer sandbox** | Nora reaches a sandbox host with a token; the sandbox's own egress to private ranges is denied and credentials reach it only through a fill broker ([computer](../computer/README.md)) |
 | **data stores** | the record, the graph, held media and the embedder are reachable only from the host and the private network |
-| **presence** | a live position source feeds location history ([location](../location/README.md)) |
+| **presence** | a live position source feeds location history ([location](../location/README.md)), and digital activity sources feed an operational live head, bounded session history and operational coverage ([presence](../presence/README.md), [digital activity](../presence/digital-activity.md)) |
+| **social writer** | an authenticated, isolated write boundary independently verifies per-action authorisation, a frozen write allowlist, rate limits and durable account-wide halt state; platforms sharing one session across messaging, reads and writes do not isolate credentials by endpoint alone ([social actions](../social/actions.md)) |
 | **deployment** | the host, its networks, the release pipeline and the secrets they hold |
 
 Which ports and networks make each boundary real is in
@@ -44,29 +45,32 @@ The operator names three as critical:
 
 1. the roster, which decides who is who, and portal access;
 2. chat records and memory, the graph and the media it points at;
-3. platform sessions and keys, which let an attacker read and send as Nora.
+3. platform sessions and keys, which let an attacker read, send and execute permitted social writes as Nora.
 
-Also protected, and not named critical: live location and its history; the
-secrets (model, bridge, computer, location and search credentials, and what the
-sandbox's vault holds); and the host and sandbox themselves.
+Also protected, and not named critical: live location, digital activity and
+their histories; the secrets (model, bridge, computer, location and search
+credentials, and what the sandbox's vault holds); and the host and sandbox
+themselves.
 
 ## Attackers
 
 The operator rules all five in scope, none out.
 
 - **A1, an unauthenticated internet user** against the portal: sign-in bypass,
-  code guessing and enumeration, request forgery or path traversal through the
-  portal's proxy, and trust in forwarded host headers.
+  code guessing and enumeration, request forgery, reaching a sign-in step or an
+  operation the portal does not expose, and trust in forwarded headers.
 - **A2, a non-roster person in a room or DM:** prompt injection to make Nora
   disclose another person's data or location, run tools, or get past admission
   and grants.
 - **A3, a signed-in roster member:** reading another person's, room's or unit's
   data through the portal's person handling, or through Nora across units.
 - **A4, malicious web or tool content:** indirect prompt injection from search
-  results, fetched or browsed pages, files and tool servers; reaching private
+  results, fetched or browsed pages, files and tool servers, including into a
+  [card](../web/cards.md) that asks for a careless tap; reaching private
   ranges from the sandbox or a server-side fetch.
-- **A5, a compromised co-networked container or bridge:** reaching the internal
-  API, which has no caller authentication, the chat transport's unauthenticated
+- **A5, a compromised co-networked container or bridge:** using its own
+  credential on the private door of Nora's API, within that service's scope
+  ([callers](../api/callers.md)), the chat transport's unauthenticated
   control interface, and anything else that trusts the private network.
 
 ## Controls, by owner
@@ -76,8 +80,10 @@ The operator rules all five in scope, none out.
 | unit as the read boundary, origin scope, exposure, location consent, credential and doctrine leak protection that always runs | [boundaries](../cognition/boundaries.md) |
 | the three-state tool result | [agent](../agent/tools.md) |
 | deny-by-default policy, which refuses to start when it allows nothing: who may talk to her, and where | [identity](../identity/README.md) |
-| sign-in, the roster re-check on every request, one-time codes | [web](../web/README.md) |
+| sign-in, the identity check on every request, sign-in codes, fresh proof | [sign-in](../web/sign-in.md) |
+| what a card may name and do | [cards](../web/cards.md) |
 | sandbox egress rules and credentials by broker only | [computer](../computer/README.md) |
+| mutative social target provenance, risk-tiered occasion permits, isolated bridge write allowlist and anti-ban circuit breakers | [social actions](../social/actions.md) |
 
 ## Accepted risk
 

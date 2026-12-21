@@ -193,7 +193,7 @@ async def test_exchanges_are_the_only_aggregate_in_the_search_projection(engine)
     assert fix_unit == _UNIT
     assert "presence_fixes" not in SEARCHABLE_SOURCES
     assert AGGREGATE_FAMILIES.keys() & SEARCHABLE_SOURCES.keys() == {
-        "graph_exchange", "presence_stays", "presence_trips",
+        "activity_session", "graph_exchange", "presence_stays", "presence_trips",
         "rollup_colocation", "rollup_outing",
     }
     indexed = await _indexed(engine)

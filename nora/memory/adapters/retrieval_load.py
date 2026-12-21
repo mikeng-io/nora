@@ -80,6 +80,21 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
         return {field: image[field] for field in (
             "ending", "ended_at", "form", "condition_form",
         )}
+    if source in ("activity_event", "activity_session", "rollup_coplay"):
+        is_open_session = source == "activity_session" and image.get("valid_to") is None
+        fields: tuple[str, ...] = ("source", "event", "activity", "title", "valid_from", "valid_to")
+        if not is_open_session:
+            fields = (*fields, "last_confirmed_at")
+        content = {name: image[name] for name in fields if name in image}
+        if source == "activity_session" and not is_open_session:
+            cov = image.get("coverage")
+            cov_state = cov.get("state") if isinstance(cov, Mapping) else None
+            if cov_state is not None:
+                content["coverage"] = cov_state
+            if cov_state not in (None, "covered"):
+                content.pop("valid_to", None)
+                content["end_confirmed"] = False
+        return content
     if source == "presence_event":
         # Who and when ride on the row's planes; a place is never on the event.
         return {"event": image.get("event")}

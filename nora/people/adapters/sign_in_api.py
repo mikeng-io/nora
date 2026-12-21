@@ -1,0 +1,102 @@
+"""Sign-in step declarations for `POST /v1/sign-in/code` and `POST /v1/sign-in/session`."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from nora.domain.api import SignInStepName
+from nora.domain.managed import OutcomeStatus
+from nora.people.app.sign_in import CodeSignIn
+from nora.web.v1 import SignInStep, SignInStepResult
+
+
+class SignInCodeRequest(BaseModel):
+    """Request body for `POST /v1/sign-in/code`."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    platform: Literal["signal", "whatsapp"]
+    account: Annotated[str, Field(min_length=1, max_length=256)]
+
+    @field_validator("account")
+    @classmethod
+    def _non_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("account must not be blank")
+        return value
+
+
+class SignInCodeResponse(BaseModel):
+    """Response body for `POST /v1/sign-in/code` (always 202)."""
+
+    challenge_id: str
+
+
+class SignInSessionRequest(BaseModel):
+    """Request body for `POST /v1/sign-in/session`."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    challenge_id: Annotated[str, Field(min_length=1, max_length=128)]
+    code: Annotated[str, Field(min_length=1, max_length=32)]
+
+    @field_validator("challenge_id", "code")
+    @classmethod
+    def _non_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("field must not be blank")
+        return value
+
+
+class SignInSessionResponse(BaseModel):
+    """Response body for `POST /v1/sign-in/session` (token goes only in the cookie)."""
+
+    expires_at: datetime
+
+
+def sign_in_steps(sign_in: CodeSignIn) -> tuple[SignInStep[Any, Any], ...]:
+    """Declare the two closed sign-in steps for a managed public door."""
+
+    async def _request_code(req: SignInCodeRequest) -> SignInStepResult:
+        challenge_id = sign_in.request_code(platform=req.platform, account=req.account)
+        return SignInStepResult(
+            status=202,
+            payload=SignInCodeResponse(challenge_id=challenge_id),
+        )
+
+    async def _redeem_session(req: SignInSessionRequest) -> SignInStepResult:
+        outcome, opened = await sign_in.redeem(
+            challenge_id=req.challenge_id,
+            code=req.code,
+        )
+        if outcome.status is OutcomeStatus.COMPLETE and opened is not None:
+            return SignInStepResult(
+                status=200,
+                payload=SignInSessionResponse(expires_at=opened.session.expires_at),
+                session_token=opened.token,
+                session_expires_at=opened.session.expires_at,
+            )
+        if outcome.status is OutcomeStatus.DENIED:
+            return SignInStepResult(status=401)
+        return SignInStepResult(status=503)
+
+    return (
+        SignInStep(
+            step=SignInStepName.CODE,
+            request_type=SignInCodeRequest,
+            response_type=SignInCodeResponse,
+            success_status=202,
+            handler=_request_code,
+        ),
+        SignInStep(
+            step=SignInStepName.SESSION,
+            request_type=SignInSessionRequest,
+            response_type=SignInSessionResponse,
+            success_status=200,
+            handler=_redeem_session,
+            sets_session_cookie=True,
+        ),
+    )

@@ -6,6 +6,7 @@ from nora.agent.link_owners import LinkInput
 TOOLS = {
     "media_fetch": NativeTool(
         16,
+        tool_class="look",
         outside=True,
         read_only=True,
         side_effect_state="none",
@@ -26,6 +27,7 @@ TOOLS = {
     ),
     "image_create": NativeTool(
         4,
+        tool_class="noticed",
         outside=True,
         read_only=False,
         side_effect_state="unknown",
@@ -36,6 +38,7 @@ TOOLS = {
     ),
     "video_create": NativeTool(
         4,
+        tool_class="delegation",
         outside=True,
         read_only=False,
         side_effect_state="confirmed",
@@ -46,6 +49,8 @@ TOOLS = {
     ),
     "media_search": NativeTool(
         4,
+        tool_class="look",
+        as_of=True,
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",

@@ -1,24 +1,43 @@
 """Read the claims a person can inspect and correct on the portal."""
 
 from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.lineage import split_room
+from nora.access import IdentityAccess
+from nora.domain.lineage import Lineage, split_room
 from nora.infra.sql.audit import transcript_select
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_content
+from nora.memory.domain.retrieval import RetrievalUnavailableError
 
 
 class SqlSubjectClaims:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, access: IdentityAccess | None = None) -> None:
         self._engine = engine
+        self._access = access
+
+    async def _dm_holder(
+        self, origin: str, cache: dict[str, str | None],
+    ) -> str | None:
+        if self._access is None:
+            return None
+        if origin not in cache:
+            platform, conversation = split_room(origin)
+            try:
+                cache[origin] = (
+                    await self._access.direct_holder(platform, conversation)
+                    if platform is not None else None
+                )
+            except Exception as exc:
+                raise RetrievalUnavailableError("access_view_unavailable") from exc
+        return cache[origin]
 
     async def read(
         self, *, unit: str, viewer: str, viewer_rooms: Collection[tuple[str, str]],
@@ -28,9 +47,9 @@ class SqlSubjectClaims:
             conn = await raw.execution_options(isolation_level="REPEATABLE READ")
             claims = (await conn.execute(sa.select(
                 CLAIM.c.id, CLAIM.c.part, CLAIM.c.content, CLAIM.c.reasoning,
-                CLAIM.c.origin_room, CLAIM.c.state, CLAIM.c.asserted_at,
+                CLAIM.c.origin_room, CLAIM.c.lineage, CLAIM.c.state, CLAIM.c.asserted_at,
                 CLAIM.c.prediction, CLAIM.c.window_end, CLAIM.c.grade,
-                _is_dm_origin().label("dm_origin"),
+                _is_dm_origin(unit).label("room_kinds"),
             ).where(
                 CLAIM.c.unit == unit, sa.any_(CLAIM.c.identities) == viewer,
                 CLAIM.c.exposure == "external",
@@ -38,7 +57,28 @@ class SqlSubjectClaims:
             ).order_by(CLAIM.c.asserted_at, CLAIM.c.id))).mappings().all()
             if not claims:
                 return ()
-            ids = tuple(claim["id"] for claim in claims)
+            kinds = _room_kinds(claims[0]["room_kinds"])
+            holders: dict[str, str | None] = {}
+            visible: list[tuple[sa.RowMapping, bool]] = []
+            for claim in claims:
+                origin, origin_is_dm = claim["origin_room"], False
+                for ref in _claim_rooms(origin, claim["lineage"]):
+                    room, kind = kinds.get(ref, (ref, None))
+                    holder = await self._dm_holder(room, holders)
+                    if kind is None and holder is None and split_room(room) in viewer_rooms:
+                        kind = "group"
+                    # A room nothing shows to be shared may be another person's direct room.
+                    is_dm = kind != "group" or holder is not None
+                    if is_dm and holder != viewer:
+                        break
+                    if ref == origin:
+                        origin_is_dm = is_dm
+                else:
+                    visible.append((claim, origin_is_dm))
+            if not visible:
+                return ()
+            kept = tuple(claim for claim, _ in visible)
+            ids = tuple(claim["id"] for claim in kept)
             citations = (await conn.execute(_citations(unit, ids, viewer_rooms))).mappings()
             by_claim: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
             for citation in citations:
@@ -52,17 +92,29 @@ class SqlSubjectClaims:
             ).where(
                 DISPUTE.c.unit == unit, DISPUTE.c.claim_id.in_(ids), visible_to_reads(DISPUTE),
             ).group_by(DISPUTE.c.claim_id))).tuples().all())
-            grades = await _guess_grades(conn, unit, claims)
+            grades = await _guess_grades(conn, unit, kept)
             return tuple({
-                **claim, "evidence": by_claim.get(claim["id"], []),
+                **{k: v for k, v in claim.items() if k not in ("room_kinds", "lineage")},
+                "dm_origin": origin_is_dm,
+                "evidence": by_claim.get(claim["id"], []),
                 "content": _content_text(claim["content"]),
                 "grade": grades.get(claim["id"], claim["grade"]),
                 "disputed_at": (
                     dispute_times.get(claim["id"])
                     if claim["state"] == "awaiting_weighing" else None
                 ),
-                "origin_room": _origin(claim["origin_room"], claim["dm_origin"], viewer_rooms),
-            } for claim in claims)
+                "origin_room": _origin(claim["origin_room"], origin_is_dm, viewer_rooms),
+            } for claim, origin_is_dm in visible)
+
+
+def _claim_rooms(origin: str | None, raw_lineage: Any) -> tuple[str, ...]:
+    rooms: list[str] = []
+    if origin is not None:
+        rooms.append(origin)
+    for entry in Lineage.from_json(raw_lineage, origin=origin).entries():
+        if entry.origin is not None:
+            rooms.append(entry.origin)
+    return tuple(dict.fromkeys(rooms))
 
 
 def _content_text(value: object) -> str:
@@ -70,12 +122,27 @@ def _content_text(value: object) -> str:
     return text if isinstance(text, str) else render_graph_content(value)
 
 
-def _is_dm_origin() -> sa.ColumnElement[bool]:
+def _is_dm_origin(unit: str) -> sa.ColumnElement[Any]:
+    """What tells a direct origin from a shared one: the kind of each of the unit's rooms."""
+    # It names no claim, so the unit's messages are read once, not once per claim.
     msg = MESSAGES.c
-    return sa.exists(sa.select(msg.graph_id).where(
-        msg.unit == CLAIM.c.unit, msg.conversation_type == "dm", visible_message_parent(),
-        (msg.platform + ":" + msg.conversation_id) == CLAIM.c.origin_room,
-    ))
+    return sa.select(sa.func.array_agg(sa.distinct(
+        msg.conversation_type + ":" + msg.platform + ":" + msg.conversation_id,
+    ))).where(msg.unit == unit, visible_message_parent()).scalar_subquery()
+
+
+def _room_kinds(rooms: Iterable[str | None] | None) -> dict[str, tuple[str, str]]:
+    """Each room's key and kind, by its key and by its bare conversation id."""
+    kinds: dict[str, tuple[str, str]] = {}
+    for entry in rooms or ():
+        if entry is None:
+            continue
+        kind, _, room = entry.partition(":")
+        for ref in (room, split_room(room)[1]):
+            held = kinds.get(ref)
+            # One id that names two rooms, or a room seen both ways, is never taken as shared.
+            kinds[ref] = (room, kind if held in (None, (room, kind)) else "dm")
+    return kinds
 
 
 def _origin(ref: str | None, is_dm: bool, rooms: Collection[tuple[str, str]]) -> str | None:

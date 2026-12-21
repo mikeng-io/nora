@@ -57,6 +57,8 @@ people's responses to her acts, never only her own earlier words.
   still reads it. A row with no origin room belongs to the unit: it shows in
   every room of the unit its limits allow, and in all of them when it has none.
   A source whose limits are not known is marked so, and shows only in its own room.
+  The one thing that crosses by choice is a [document](../documents/lifecycle.md#owner-and-audience)
+  someone in its room shared with the unit.
 - **Exposure**: external rows may reach a room through the guards. Location rows
   may reach rooms with location enabled and stay internal elsewhere. Nora reads
   internal rows without sharing them. Operator rows are outside her reads.
@@ -68,10 +70,13 @@ people's responses to her acts, never only her own earlier words.
   unit**, sealed to everyone but its identity. It reads that unit's understanding
   through the ordinary disclosure rules and reads no affiliate unit. Its raw items
   are never shown outside the DM. A claim citing DM items carries the DM as its
-  origin: it may be shown to the model in the unit's other rooms, marked
-  with that origin, and doctrine governs whether anything drawn from it is
-  said there. That rule is doctrine, not a code guarantee: code bounds what the
-  model is shown, never a paraphrase.
+  origin: it may be shown to the model in the unit's other rooms, marked with
+  that origin and marked not to be shared regardless of its exposure. In its own
+  DM its origin adds no mark, and its exposure still may; on the portal, a claim from a direct
+  room is shown only to that direct room's owner. Doctrine governs whether
+  anything drawn from it is said in another room; that rule is doctrine, not a
+  code guarantee, because code bounds what the model is shown, never a
+  paraphrase.
 - **Separate purposes are separate agents**, each with its own units — never a
   private silo inside one Nora.
 - **Public surfaces without a unit** — a public comment summons — read and

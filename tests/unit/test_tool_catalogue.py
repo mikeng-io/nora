@@ -18,29 +18,9 @@ from nora.agent.surface import DREAMER_ONLY_TOOLS, ToolScope
 
 ENC = tiktoken.get_encoding("cl100k_base")
 
-# The block ceiling, in tokens, asserted over the LARGEST PER-PLATFORM tag
-# catalogue (`_tag_catalogue`: the registered tools `ToolScope` admits for a
-# tag turn, every optional tool wired).
-#
-# The catalogue is paid on EVERY call of EVERY turn, so aggregate growth is
-# what turns a small index back into a full schema dump. Each line is ADR
-# 0007's L1 paragraph (what + WHEN), pinned by
-# `test_the_opening_paragraph_is_an_l1`. The ceiling is deliberately not sized
-# to the current value: it leaves headroom over the real
-# block. Raise it only for a new tool, from the MEASURED block and with the
-# tool's own line count, never for a line rewritten to fit; `MEAN_CEILING`
-# below binds per-line drift.
-#
-# Dreamer-only tools (`DREAMER_LOOP_TOOLS`) are kept off every tag turn's tools
-# and catalogue by `ToolScope.admits`, so a tag turn pays NOTHING for their
-# lines; they are counted only by `ToolRegistry.tool_catalogue()`, which lists
-# every registered tool (`test_every_registered_tool_has_a_catalogue_line`)
-# and is not what any turn is shown. Tools that ship withheld
-# (`[documents] enabled = false`, `[video_gen] enabled = false`) cost a live
-# turn nothing until they are turned on.
-# reaction_send adds 28 tokens; measured largest catalogue: 2,626 tokens.
-# computer_capture/computer_cancel add 63; measured largest catalogue: 2,693.
-# web_browse adds 30 tokens to the largest tag catalogue.
+# Tokens in the largest per-platform catalogue a tag turn may load, every optional tool wired.
+# Every call pays for it. Raise it only for a new tool, from the measured block, never for a
+# line rewritten to fit.
 BLOCK_CEILING = 2_730
 
 #: The platforms a tag turn runs on. The catalogue differs only by the tools

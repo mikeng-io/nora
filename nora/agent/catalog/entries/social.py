@@ -7,6 +7,7 @@ from nora.infra.social.policy import NETWORK_READ_POLICY
 TOOLS = {
     "social_read": NativeTool(
         6,
+        tool_class="look",
         time_shiftable=True,
         source_tier="remembered",
         cacheable=False,
@@ -19,6 +20,7 @@ TOOLS = {
     ),
     "web_search": NativeTool(
         8,
+        tool_class="look",
         outside=True,
         source_tier="web",
         cacheable=True,
@@ -31,6 +33,7 @@ TOOLS = {
     ),
     "web_fetch": NativeTool(
         10,
+        tool_class="look",
         outside=True,
         source_tier="web",
         cacheable=True,
@@ -44,6 +47,7 @@ TOOLS = {
     ),
     "social_fetch": NativeTool(
         sum(row[0] for row in NETWORK_READ_POLICY.values()),
+        tool_class="look",
         outside=True,
         time_shiftable=False,
         source_tier="web",
@@ -57,6 +61,7 @@ TOOLS = {
     ),
     "social_search": NativeTool(
         sum(row[1] for row in NETWORK_READ_POLICY.values()),
+        tool_class="look",
         outside=True,
         time_shiftable=False,
         source_tier="web",
@@ -65,6 +70,36 @@ TOOLS = {
         side_effect_state="none",
         idempotency="idempotent",
         retry="safe",
+        output_contract="three_state",
+        level=3,
+    ),
+    "social_engage": NativeTool(
+        4,
+        tool_class="noticed",
+        # The post to act on is one `social_fetch` owns; another network's link goes back.
+        link_inputs=(LinkInput("link", verb="engaged", accepts=("social_fetch",)),),
+        outside=True,
+        time_shiftable=False,
+        source_tier="web",
+        cacheable=False,
+        read_only=False,
+        side_effect_state="unknown",
+        idempotency="non_idempotent",
+        retry="never",
+        output_contract="three_state",
+        level=3,
+    ),
+    "social_relation": NativeTool(
+        4,
+        tool_class="noticed",
+        outside=True,
+        time_shiftable=False,
+        source_tier="web",
+        cacheable=False,
+        read_only=False,
+        side_effect_state="unknown",
+        idempotency="non_idempotent",
+        retry="never",
         output_contract="three_state",
         level=3,
     ),

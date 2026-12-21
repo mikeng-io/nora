@@ -15,6 +15,7 @@ from nora.memory.app.act_scope import record_pass_failure as record_pass_failure
 from nora.memory.app.act_scope import record_pass_silence as record_pass_silence
 from nora.memory.app.act_scope import record_pass_tool as record_pass_tool
 from nora.memory.app.act_scope import remember_internal as remember_internal
+from nora.memory.app.act_scope import resolve_graph_handle as resolve_graph_handle
 from nora.memory.app.act_scope import seed_pass_shown as seed_pass_shown
 from nora.memory.app.act_scope import settle_pass as settle_pass
 from nora.memory.app.acts import ActEnvelope as ActEnvelope
@@ -127,6 +128,7 @@ from nora.memory.domain.review_admission import grade_target as grade_target
 from nora.memory.domain.time_trigger import decode_time_trigger as decode_time_trigger
 from nora.memory.domain.wake import ReplayCoverage as ReplayCoverage
 from nora.memory.domain.wake import ReplayItem as ReplayItem
+from nora.memory.domain.wake import SourceWakeRule as SourceWakeRule
 from nora.memory.domain.wake import WakeClaim as WakeClaim
 from nora.memory.domain.wake import WakeClosed as WakeClosed
 from nora.memory.domain.wake import WakeFailed as WakeFailed

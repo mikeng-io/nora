@@ -26,11 +26,12 @@ from nora.domain.managed import (
 from nora.infra.ory import KratosClient
 from nora.people.adapters.managed_handoff import KratosAdmission
 from nora.people.app.managed_admission import FileAdmission, plan
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from scripts.managed_identity_handoff import (
     COMPLETE,
     REFUSED,
@@ -84,19 +85,23 @@ def _argv(command, identity, policy, *extra):
     return [command, "--identity", str(identity), "--policy", str(policy), *extra]
 
 
-def _services(store=None, backend=None, kratos=None):
+def _services(store=None, statements=None, grants=None, kratos=None):
     store = store or FakeBindingStore()
-    backend = backend or FakeAuthorityBackend()
+    statements = statements or FakeStatementRecord()
+    grants = grants or FakeGrantStore()
     registry = FakeIdentityRegistry()
     kratos = kratos if kratos is not None else FakeAdmissionKratos(registry.identities)
 
     @asynccontextmanager
     async def factory():
         yield FileAdmission(
-            bindings=store, backend=backend,
-            kratos=kratos, probe=FakeAdmissionProbe(store),
+            bindings=store,
+            statements=statements,
+            grants=grants,
+            kratos=kratos,
+            probe=FakeAdmissionProbe(store, statements),
         )
-    return factory, store, backend, registry
+    return factory, store, statements, registry
 
 
 def _clean(sentinel, capsys):
@@ -151,48 +156,44 @@ async def test_a_partial_target_refuses_instead_of_assessing(sources, capsys):
 
 async def test_fresh_target_plan_reports_fresh_and_writes_nothing(sources, capsys):
     identity_path, policy_path = sources
-    factory, store, backend, registry = _services()
+    factory, store, statements, registry = _services()
     rc = await run(_argv("plan", identity_path, policy_path, *_TARGET),
                    services=factory)
     captured = _clean(_SENTINEL, capsys)
     assert rc == COMPLETE and "target: fresh" in captured.out
     assert not store.people and not store.accounts and not store.operations
-    assert not store.identity_holds and not backend.tuples
+    assert not store.identity_holds and not statements.statements
     assert not registry.identities
 
 
 async def test_fresh_target_plan_refuses_a_present_kratos_correlation(sources, capsys):
-    """The same collision read apply runs — a held external_id refuses the
-    fresh claim before anything exists on the target."""
     kratos = FakeAdmissionKratos()
     kratos.identities[_SENTINEL] = {
         "id": "kratos-foreign-1", "state": "active", "traits": {},
     }
-    factory, store, backend, _ = _services(kratos=kratos)
+    factory, store, statements, _ = _services(kratos=kratos)
     identity_path, policy_path = sources
     rc = await run(_argv("plan", identity_path, policy_path, *_TARGET),
                    services=factory)
     captured = _clean(_SENTINEL, capsys)
     assert rc == REFUSED
     assert "refused: kratos-correlation-present" in captured.out
-    assert not store.people and not store.operations and not backend.tuples
+    assert not store.people and not store.operations and not statements.statements
 
 
 async def test_fresh_target_plan_is_unavailable_when_kratos_cannot_answer(
     sources, capsys,
 ):
-    """A Kratos outage is unavailable, never fresh — the plan cannot claim
-    absence it could not read."""
     down = FakeAdmissionKratos()
     down.down = True
-    factory, store, backend, _ = _services(kratos=down)
+    factory, store, statements, _ = _services(kratos=down)
     identity_path, policy_path = sources
     rc = await run(_argv("plan", identity_path, policy_path, *_TARGET),
                    services=factory)
     captured = _clean(_SENTINEL, capsys)
     assert rc == RETRYABLE
     assert "unavailable:" in captured.out and "target: fresh" not in captured.out
-    assert not store.people and not store.operations and not backend.tuples
+    assert not store.people and not store.operations and not statements.statements
 
 
 async def test_fresh_target_plan_never_treats_a_malformed_absence_as_fresh(
@@ -416,36 +417,24 @@ async def test_a_private_denial_reason_is_withheld(sources, capsys):
     assert "refused: detail-withheld" in captured.out
 
 
-async def test_unsupported_input_names_its_class_never_private_labels(
+async def test_invalid_policy_names_its_class_never_private_labels(
     sources, capsys, caplog,
 ):
-    """A guild/dynamic input is refused by class — the room label, room id
-    and dm person id planted in the file appear in no stream and no log."""
     identity_path, policy_path = sources
-    policy_path.write_text(POLICY + f"""
-[[conversations]]
-platform = "discord"
-guild = "999000000000000001"
-unit = "family"
-label = "{_SENTINEL}-guild-label"
-persons = "*"
-
-[dm]
-persons = ["{_SENTINEL}"]
-""")
+    policy_path.write_text(
+        POLICY.replace('default = "deny"', 'default = "allow"')
+        + f'\n# {_SENTINEL}-label\n'
+    )
     rc = await run(_argv("plan", identity_path, policy_path))
     captured = _clean(_SENTINEL, capsys)
     assert _SENTINEL not in caplog.text
     assert rc == REFUSED
-    assert "unsupported-input:" in captured.out
+    assert "invalid-policy-file" in captured.out
 
 
 async def test_apply_failure_never_logs_exception_parameters(
     sources, capsys, caplog,
 ):
-    """A real SQL exception carrying generated private parameters becomes
-    the bounded 'store-failure' — the log keeps a fixed code, never the
-    statement's text or its traceback."""
     class _LeakyProbe(FakeAdmissionProbe):
         async def facts(self):
             raise sa.exc.StatementError(
@@ -453,15 +442,18 @@ async def test_apply_failure_never_logs_exception_parameters(
                 {"identifier": _SENTINEL}, Exception("private detail"))
 
     store = FakeBindingStore()
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
     registry = FakeIdentityRegistry()
 
     @asynccontextmanager
     async def factory():
         yield FileAdmission(
-            bindings=store, backend=backend,
+            bindings=store,
+            statements=statements,
+            grants=grants,
             kratos=FakeAdmissionKratos(registry.identities),
-            probe=_LeakyProbe(store),
+            probe=_LeakyProbe(store, statements),
         )
 
     identity_path, policy_path = sources
@@ -470,7 +462,7 @@ async def test_apply_failure_never_logs_exception_parameters(
     captured = _clean(_SENTINEL, capsys)
     assert _SENTINEL not in caplog.text
     assert "Traceback" not in caplog.text
-    assert "file admission failed" in caplog.text    # the bounded diagnostic stays
+    assert "file admission failed" in caplog.text
     assert rc == RETRYABLE
     assert "unavailable: store-failure" in captured.out
 
@@ -478,8 +470,6 @@ async def test_apply_failure_never_logs_exception_parameters(
 async def test_a_real_sql_exception_never_reaches_the_report(
     sources, capsys, caplog,
 ):
-    """The statement's own text and bound params reach neither stream —
-    the fixed failure code is the diagnostic."""
     class _SqlLeakyProbe(FakeAdmissionProbe):
         async def facts(self):
             raise sa.exc.StatementError(
@@ -487,12 +477,16 @@ async def test_a_real_sql_exception_never_reaches_the_report(
                 {"identifier": _SENTINEL}, Exception("x"))
 
     store = FakeBindingStore()
+    statements = FakeStatementRecord()
 
     @asynccontextmanager
     async def factory():
         yield FileAdmission(
-            bindings=store, backend=FakeAuthorityBackend(),
-            kratos=FakeAdmissionKratos(), probe=_SqlLeakyProbe(store),
+            bindings=store,
+            statements=statements,
+            grants=FakeGrantStore(),
+            kratos=FakeAdmissionKratos(),
+            probe=_SqlLeakyProbe(store, statements),
         )
 
     identity_path, policy_path = sources
@@ -508,20 +502,20 @@ async def test_a_real_sql_exception_never_reaches_the_report(
 async def test_a_real_transport_failure_reports_unavailable_without_the_endpoint(
     sources, capsys,
 ):
-    """The real Kratos adapter against an unreachable endpoint: the
-    command reports a bounded transport code and the URL is nowhere."""
     store = FakeBindingStore()
-    backend = FakeAuthorityBackend()
+    statements = FakeStatementRecord()
     endpoint = f"http://{_SENTINEL}.invalid"
 
     @asynccontextmanager
     async def factory():
         async with aiohttp.ClientSession() as session:
             yield FileAdmission(
-                bindings=store, backend=backend,
+                bindings=store,
+                statements=statements,
+                grants=FakeGrantStore(),
                 kratos=KratosAdmission(KratosClient(
                     session=session, admin_url=endpoint, timeout_seconds=2.0)),
-                probe=FakeAdmissionProbe(store),
+                probe=FakeAdmissionProbe(store, statements),
             )
 
     identity_path, policy_path = sources
@@ -529,7 +523,7 @@ async def test_a_real_transport_failure_reports_unavailable_without_the_endpoint
                    services=factory)
     captured = _clean(_SENTINEL, capsys)
     assert rc == RETRYABLE
-    assert "unavailable: transport-unavailable" in captured.out  # bounded, endpoint-free
+    assert "unavailable: transport-unavailable" in captured.out
 
 
 # -- the real process boundary --------------------------------------------------
@@ -543,24 +537,22 @@ def _subprocess(argv, cwd):
     )
 
 
-def test_subprocess_refuses_unsupported_without_private_labels(tmp_path):
+def test_subprocess_refuses_invalid_policy_without_private_labels(tmp_path):
     identity_path = tmp_path / "identity.toml"
     policy_path = tmp_path / "policy.toml"
     identity_path.write_text(IDENTITY)
-    policy_path.write_text(POLICY + f"""
-[[conversations]]
-platform = "discord"
-guild = "999000000000000001"
-unit = "family"
-label = "{_SENTINEL}-guild-label"
-persons = "*"
-""")
+    policy_path.write_text(
+        POLICY.replace('default = "deny"', 'default = "allow"')
+        + f'\n[[conversations]]\nplatform = "discord"\n'
+        f'guild = "999000000000000001"\nunit = "family"\n'
+        f'label = "{_SENTINEL}-guild-label"\npersons = "*"\n'
+    )
     root = Path(__file__).parents[2]
     result = _subprocess(
         ["plan", "--identity", str(identity_path), "--policy", str(policy_path)],
         cwd=root)
     assert result.returncode == REFUSED
-    assert "unsupported-input:" in result.stdout
+    assert "invalid-policy-file" in result.stdout
     assert _SENTINEL not in result.stdout and _SENTINEL not in result.stderr
 
 
@@ -631,11 +623,11 @@ async def test_a_denial_without_explicit_absence_cannot_make_a_fresh_plan(source
         async def read(self, *, external_id):
             return denied("permission-denied"), None
 
-    factory, store, backend, _ = _services(kratos=DeniedRead())
+    factory, store, statements, _ = _services(kratos=DeniedRead())
     identity, policy = sources
     assert await run(_argv("plan", identity, policy, *_TARGET), services=factory) == RETRYABLE
     assert "target: fresh" not in capsys.readouterr().out
-    assert not store.operations and not store.people and not backend.tuples
+    assert not store.operations and not store.people and not statements.statements
     good, _, _, _ = _services()
     assert await run(_argv("plan", identity, policy, *_TARGET), services=good) == COMPLETE
 

@@ -47,6 +47,9 @@ class RegistryDescription:
     def lookup(self, address: ResourceAddress) -> RegisteredResource | None:
         return self._index.get(address)
 
+    def registered(self) -> tuple[RegisteredResource, ...]:
+        return self.resources
+
     def workspaces(self) -> frozenset[ResourceAddress]:
         return frozenset(a for a in self._index if a.kind is ResourceKind.WORKSPACE)
 
@@ -363,6 +366,10 @@ def _broken_lineage() -> list[VerdictCase]:
                         *(r for r in TREE.resources if r.address != W),
                         held(W, w2), held(w2, None)), U),
                     ask(ID_A, Action.SPEAK, R), _NO, (allow(ID_A, Action.SPEAK, W),)),
+        VerdictCase("a room placed straight in a workspace is denied despite its allow", g,
+                    RegistryDescription((held(W, None), held(R, W)), U),
+                    ask(ID_A, Action.SPEAK, R), _NO,
+                    (allow(ID_A, Action.SPEAK, R), deny(ID_A, Action.SPEAK, W))),
     ]
 
 

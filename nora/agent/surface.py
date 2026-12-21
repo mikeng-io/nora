@@ -7,11 +7,28 @@ import json
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Any
+from typing import Any, Literal
 
 from opentelemetry import baggage
 
+from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.agent.catalog.groups import COMPUTER_TOOLS
+from nora.agent.catalog.model import ToolClass
 from nora.obs.tracing import record_eval_event
+
+#: Pass kinds that draw tools from the native catalog.
+PassKind = Literal["called", "proactive", "wake", "worker"]
+
+#: The classes each pass kind holds. A tool without a class is offered to no pass.
+#: Proactive passes omit `shared_work` until document write authority is wired for them.
+PASS_CLASSES: Mapping[PassKind, frozenset[ToolClass]] = {
+    "called": frozenset(
+        {"look", "workspace", "shared_work", "noticed", "delegation", "people", "graph"}
+    ),
+    "proactive": frozenset({"look", "workspace", "noticed", "graph"}),
+    "wake": frozenset({"look", "workspace", "graph"}),
+    "worker": frozenset({"look", "workspace", "shared_work", "noticed", "runtime"}),
+}
 
 #: The music verbs. Discord-only by construction — their bodies gate on the
 #: platform too, but shipping them elsewhere costs prompt tokens for a tool
@@ -20,31 +37,11 @@ DISCORD_ONLY_TOOLS: frozenset[str] = frozenset({
     "music_play", "music_cancel", "music_update", "music_read",
 })
 
-#: Tools used by the Cognition session.
-#:
-DREAMER_LOOP_TOOLS: frozenset[str] = frozenset({"social_read"})
-TAG_READABLE_LOOP_TOOLS: frozenset[str] = frozenset()
-
+#: Tools a reply does without inside a class it holds: the floor already lists a room's
+#: documents, and live social reads stand in for the recorded stream.
 DREAMER_ONLY_TOOLS: frozenset[str] = frozenset(
-    {"document_list", "document_revise"}
-) | (DREAMER_LOOP_TOOLS - TAG_READABLE_LOOP_TOOLS)
-
-# Job launches and video delivery require a requesting person. Excluding workers also prevents
-# recursive jobs.
-TAG_ONLY_TOOLS: frozenset[str] = frozenset({
-    "subagent_create", "subagent_list", "subagent_read", "subagent_cancel",
-    "video_create",
-    # `member_update` authenticates the person this tag is FROM — a fire
-    # turn, Dreamer pass or worker has no verified human sender to stand
-    # behind it, so it is never offered there.
-    "member_update",
-})
-
-
-#: The sub-agent worker's own tools: offered to a worker and to nothing else.
-#: The mirror of `TAG_ONLY_TOOLS`: a tag turn must not hold the worker's
-#: checkpoint, and no occasion but a worker's may.
-WORKER_ONLY_TOOLS: frozenset[str] = frozenset({"checkpoint_update"})
+    {"document_list", "document_revise", "social_read"}
+)
 
 
 @dataclass(frozen=True)
@@ -57,23 +54,95 @@ class ToolScope:
     tag_turn: bool = True
     worker: bool = False
     engagement: bool = False
+    proactive_social_engage: bool = False
+
+    @property
+    def pass_kind(self) -> PassKind:
+        if self.worker:
+            return "worker"
+        if self.dreamer:
+            return "wake"
+        if self.tag_turn:
+            return "called"
+        return "proactive"
 
     def admits(self, name: str) -> bool:
         if self.grant is not None and name not in self.grant:
             return False
-        if name in TAG_ONLY_TOOLS and not self.tag_turn:
+        spec = NATIVE_TOOLS.get(name)
+        if spec is None:
             return False
-        if name in WORKER_ONLY_TOOLS and not self.worker:
+        kind = self.pass_kind
+        if spec.tool_class not in PASS_CLASSES[kind]:
+            return False
+        if name == "social_engage":
+            if kind not in ("called", "proactive"):
+                return False
+            if kind == "proactive" and not self.proactive_social_engage:
+                return False
+        if name == "social_relation" and kind != "called":
+            return False
+        if name in DISCORD_ONLY_TOOLS and kind == "proactive":
             return False
         if self.platform is None:
             return True
         if name in DISCORD_ONLY_TOOLS and self.platform != "discord":
             return False
-        if name == "document_list" and self.engagement and not self.tag_turn and not self.worker:
+        if name == "document_list" and kind == "proactive" and self.engagement:
             return True
-        if name in TAG_READABLE_LOOP_TOOLS:
-            return self.dreamer or (self.tag_turn and not self.worker)
         return not (name in DREAMER_ONLY_TOOLS and not self.dreamer)
+
+
+def withheld_social_actions(
+    social_actions: Any, *, subagent_job: str, dream_adaptor: str,
+    fire_turn: bool, conversation_id: str, room: Any, names: frozenset[str],
+) -> frozenset[str]:
+    """Return social action tool names not permitted for this occasion, room and caller."""
+    if social_actions is None:
+        return frozenset()
+    occasion = (
+        "subagent" if subagent_job
+        else ("reflection" if dream_adaptor else ("proactive" if fire_turn else "called"))
+    )
+    tagger = getattr(room, "tagger", None)
+    caller_id = tagger.person_id if tagger is not None else ""
+    return frozenset(
+        name for name in names
+        if not social_actions.tool_permitted(
+            name, occasion=occasion, room_id=conversation_id, caller_id=caller_id)
+    )
+
+
+async def proactive_room_tools(
+    *, platform: str, conversation_id: str, proactive: bool, now: Any,
+    withheld: frozenset[str], social_actions: Any, social_action_tools: frozenset[str],
+    image_generator: Any, computer_ready: bool,
+) -> tuple[str, ...]:
+    """Return proactive-only acts available in one room from PASS_CLASSES, permits and budgets."""
+    if not proactive:
+        return ()
+    extra_classes = PASS_CLASSES["proactive"] - PASS_CLASSES["wake"]
+    scope = ToolScope(
+        platform=platform, dreamer=False, tag_turn=False, worker=False, engagement=True,
+        proactive_social_engage=bool(getattr(social_actions, "proactive_like_enabled", False)),
+    )
+    candidates = {
+        name for name, spec in NATIVE_TOOLS.items()
+        if spec.tool_class in extra_classes and scope.admits(name)
+    } - withheld
+    if image_generator is None:
+        candidates.discard("image_create")
+    if not computer_ready:
+        candidates -= COMPUTER_TOOLS
+    candidates -= withheld_social_actions(
+        social_actions, subagent_job="", dream_adaptor="", fire_turn=True,
+        conversation_id=conversation_id, room=None, names=social_action_tools,
+    )
+    if "social_engage" in candidates and social_actions is not None:
+        check_budget = getattr(social_actions, "proactive_budget_available", None)
+        if callable(check_budget) and not await check_budget(now):
+            candidates.discard("social_engage")
+    return tuple(sorted(candidates))
 
 
 class ToolShelf:

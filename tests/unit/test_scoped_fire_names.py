@@ -23,13 +23,14 @@ from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
 from nora.persons import Persons
 from nora.testing.fakes import FakeRecordStore
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from tests.unit.test_fire_path import T0, _job_occasion
 
 _M_FIRE_ROOM = Scope(ScopeKind.ROOM, room_scope_id("signal", "conv-1"))
@@ -46,7 +47,7 @@ def _managed_fire() -> tuple[FakeBindingStore, Any]:
         units={_M_FIRE_UNIT.id: _M_FIRE_WS.id},
         workspaces={_M_FIRE_WS.id})
     services = ManagedServices(
-        bindings, FakeAuthorityBackend(), topology,
+        bindings, FakeStatementRecord(), FakeGrantStore(), topology,
         FakeIdentityRegistry(), FakeLinkRequests())
     return bindings, services.access
 

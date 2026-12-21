@@ -5,15 +5,55 @@ None on any read error and omit keys for members the client cannot see."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
+from datetime import UTC, datetime
+from typing import cast
 
 import discord
 
-from nora.domain.ports import DiscordPresenceState
+from nora.domain.activity import Activity, ActivityObservation, Availability
+from nora.domain.ports import DiscordPresenceSource, DiscordPresenceState, VoicePresenceSource
 from nora.platform.bridge.cache import find_members
 from nora.platform.discord.adapter import DiscordAdapter
 
 log = logging.getLogger("nora.presence")
+
+
+class DiscordActivity:
+    """Join the independent gateway reads, whether local or bridged."""
+
+    source = "discord"
+
+    def __init__(self, presence: DiscordPresenceSource | None, voice: VoicePresenceSource | None):
+        self._presence = presence
+        self._voice = voice
+
+    async def observations(self, accounts: frozenset[str]) -> AsyncIterator[ActivityObservation]:
+        presence = await self._presence.presence(member_ids=accounts) if self._presence else {}
+        voice = await self._voice.in_voice(member_ids=accounts) if self._voice else {}
+        at = datetime.now(UTC)
+        for account in sorted(accounts):
+            state = (presence or {}).get(account)
+            channel = (voice or {}).get(account)
+            status: Availability = "unknown"
+            activities = []
+            if state is not None:
+                if state.status in ("online", "idle", "dnd", "offline"):
+                    status = cast(Availability, state.status)
+                if state.game:
+                    activities.append(Activity("playing", state.game))
+                if state.listening:
+                    activities.append(Activity("listening", state.listening))
+                if state.custom_status:
+                    activities.append(Activity("custom", state.custom_status))
+            if channel:
+                # Neither voice transport proves the guild. Keep channel names out of shared heads.
+                activities.append(Activity("voice", "Voice", channel.channel_id))
+            if (self._presence and state is None) or voice is None:
+                yield ActivityObservation(self.source, account, at, "unavailable")
+            else:
+                yield ActivityObservation(self.source, account, at, "observed",
+                                          status, tuple(activities))
 
 
 class DiscordPresence:
@@ -62,7 +102,7 @@ def _rich_presence(
     listening: str | None = None
     custom: str | None = None
     for act in activities or ():
-        if isinstance(act, discord.Game):
+        if isinstance(act, discord.Game) or act.type == discord.ActivityType.playing:
             if game is None:
                 game = act.name
         elif isinstance(act, discord.Spotify):

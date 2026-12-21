@@ -198,8 +198,8 @@ def snapshot_ory(stack: _Ory, directory: Path) -> None:
         _docker("cp", f"{container}:/home/ory/data/.", str(target))
 
 
-@pytest.fixture
-def keto() -> Iterator[tuple[str, str]]:
+@contextmanager
+def keto_service() -> Iterator[tuple[str, str]]:
     """The pinned Keto half of `ory` alone — adapter/tuple reads that need
     the real service but not Kratos. Yields (read_url, write_url)."""
     tag = f"nora-mit-{uuid.uuid4().hex[:10]}"
@@ -232,3 +232,73 @@ def keto() -> Iterator[tuple[str, str]]:
             ["docker", "rm", "-f", name], capture_output=True, timeout=60)
         subprocess.run(  # noqa: S603 — the journey's own volume name
             ["docker", "volume", "rm", name], capture_output=True, timeout=60)
+
+
+@pytest.fixture
+def keto() -> Iterator[tuple[str, str]]:
+    with keto_service() as urls:
+        yield urls
+
+
+@pytest.fixture(scope="module")
+def keto_module() -> Iterator[tuple[str, str]]:
+    with keto_service() as urls:
+        yield urls
+
+
+@dataclass
+class _Kratos:
+    admin_url: str
+    public_url: str
+    container: str
+
+
+@contextmanager
+def kratos_service(config_dir: Path | None = None) -> Iterator[_Kratos]:
+    """Disposable pinned Kratos container on dynamic loopback ports, optionally mounted
+    with a test-only configuration directory (leaving `deploy/ory/` untouched)."""
+    tag = f"nora-mit-{uuid.uuid4().hex[:10]}"
+    name = f"{tag}-kratos"
+    root = Path(__file__).resolve().parents[2]
+    kratos_cfg = str(config_dir if config_dir is not None else root / "deploy/ory/kratos")
+    _docker("image", "inspect", KRATOS_IMAGE)
+    try:
+        _docker("volume", "create", name)
+        _docker("run", "--pull=never", "--rm", "--user", "0:0",
+                "--entrypoint", "chown", "-v", f"{name}:/home/ory/data",
+                KRATOS_IMAGE, "ory:ory", "/home/ory/data")
+        _docker("run", "--pull=never", "--rm",
+                "-v", f"{kratos_cfg}:/etc/kratos:ro", "-v", f"{name}:/home/ory/data",
+                "-e", "DSN=sqlite:///home/ory/data/kratos.db?_fk=true",
+                "--entrypoint", "kratos", KRATOS_IMAGE,
+                "migrate", "sql", "-e", "--yes")
+        _docker("run", "--pull=never", "-d", "--name", name,
+                "-v", f"{kratos_cfg}:/etc/kratos:ro", "-v", f"{name}:/home/ory/data",
+                "-e", "DSN=sqlite:///home/ory/data/kratos.db?_fk=true",
+                "-e", "SERVE_PUBLIC_HOST=0.0.0.0",
+                "-e", "SERVE_ADMIN_HOST=0.0.0.0",
+                "-p", "127.0.0.1:0:4433", "-p", "127.0.0.1:0:4434",
+                KRATOS_IMAGE, "serve", "--dev", "-c",
+                "/etc/kratos/kratos.dev.yaml")
+        public_port = _mapped_port(name, 4433)
+        admin_port = _mapped_port(name, 4434)
+        _wait_ready(
+            {"kratos": f"http://127.0.0.1:{admin_port}/admin/health/ready"},
+            {"kratos": name},
+        )
+        yield _Kratos(
+            admin_url=f"http://127.0.0.1:{admin_port}",
+            public_url=f"http://127.0.0.1:{public_port}",
+            container=name,
+        )
+    finally:
+        subprocess.run(  # noqa: S603 — exact owned container name
+            ["docker", "rm", "-f", name], capture_output=True, timeout=60)
+        subprocess.run(  # noqa: S603 — exact owned volume name
+            ["docker", "volume", "rm", name], capture_output=True, timeout=60)
+        remaining = _docker("ps", "-aq", "--filter", f"name={tag}-")
+        assert not remaining.stdout.split(), (
+            f"kratos teardown left containers behind: {remaining.stdout!r}")
+        left = _docker("volume", "ls", "-q", "--filter", f"name={tag}-")
+        assert not left.stdout.split(), (
+            f"kratos teardown left volumes behind: {left.stdout!r}")

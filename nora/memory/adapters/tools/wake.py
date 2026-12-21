@@ -38,7 +38,7 @@ from nora.obs.metrics import Metrics
 
 WAKE_VERB_NAMES = {
     "graph_propose": NativeTool(
-        4, side_effect_state="confirmed", idempotency="non_idempotent",
+        4, tool_class="graph", side_effect_state="confirmed", idempotency="non_idempotent",
         retry="never", output_contract="three_state", level=3,
     ),
     "graph_commit": AGENDA_TOOLS["graph_commit"],

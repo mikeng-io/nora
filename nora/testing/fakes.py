@@ -61,6 +61,7 @@ from nora.domain.documents import (
     RevisionIn,
     RevisionOutcome,
     RevisionRecord,
+    RevisionSlice,
     RoomKey,
     StoredDocument,
     StoredRevision,
@@ -296,7 +297,9 @@ class FakeRecordStore:
                 return ts if r["id"] in self.hidden_ids else int(r["ts"])
         return ts
 
-    async def append_edit(self, *, message_id: int, message: NormalizedMessage) -> None:
+    async def append_edit(
+        self, *, message_id: int, message: NormalizedMessage, tx_hook: Any = None,
+    ) -> None:
         self.edits.append({
             "id": len(self.edits) + 1,
             "message_id": message_id,
@@ -309,6 +312,12 @@ class FakeRecordStore:
                 else mentions_json(message.mentions)
             ),
         })
+        if tx_hook is not None:
+            try:
+                await tx_hook(None, message_id)
+            except Exception:
+                self.edits.pop()
+                raise
 
         if self.observations is not None:
             original = next(r for r in self.rows if r["id"] == message_id)
@@ -1619,10 +1628,10 @@ class FakeSocialSubjectIndex:
         out_of_reach: frozenset[str] = frozenset(),
         unavailable: bool = False,
         social_off: frozenset[str] = frozenset(),
+        units: dict[str, frozenset[str]] | None = None,
     ) -> None:
-        self.social_off = social_off
-        # One igid (a str) or several (a frozenset) per person, normalised to
-        # sets so every method reads one shape.
+        self.social_off, self.units = social_off, units or {}
+        # One igid or several per person, normalised to sets.
         self.igids: dict[str, frozenset[str]] = {
             pid: frozenset({held}) if isinstance(held, str) else frozenset(held)
             for pid, held in (igids or {}).items()
@@ -1642,10 +1651,10 @@ class FakeSocialSubjectIndex:
             return False
         return person_id in self.igids and person_id not in self.out_of_reach
 
+    async def listed_in_unit(self, *, person_id: str, unit: str) -> bool:
+        return not self.unavailable and person_id in self.units.get(unit, frozenset())
+
     async def person_for_igid(self, *, igid: str) -> str | None:
-        """The reverse of `igids`: the person holding exactly this igid, or
-        `None` for one nobody holds (and for an unreadable index — fail
-        closed)."""
         if self.unavailable:
             return None
         return next((pid for pid, held in self.igids.items() if igid in held), None)
@@ -2025,6 +2034,14 @@ class FakeDocumentStore:
             for i, (r, at) in enumerate(self._revisions.get(document_id, []), start=1)
         )
 
+    async def page_history(
+        self, *, document_id: UUID, before: int | None, limit: int,
+    ) -> RevisionSlice:
+        newest = [r for r in reversed(await self.history(document_id=document_id))
+                  if before is None or r.revision < before]
+        limit = min(max(limit, 0), 1_000)
+        return RevisionSlice(items=tuple(newest[:limit]), has_more=len(newest) > limit)
+
     async def revision(self, *, document_id: UUID, revision: int) -> StoredRevision | None:
         revisions = self._revisions.get(document_id, [])
         if not 1 <= revision <= len(revisions):
@@ -2058,6 +2075,37 @@ class FakeDocumentStore:
         offset = min(max(offset, 0), 2**31 - 1)
         return VisiblePage(items=tuple(seen[offset : offset + limit] if limit > 0 else ()),
                            total=len(seen))
+
+    async def page_visible(
+        self, *, person_id: str | DocumentAuthority, rooms: frozenset[RoomKey],
+        limit: int, after: Any = None,
+        state: ListedState = "active", query: str = "",
+    ) -> Any:
+        from nora.domain.documents import DocumentCursor, VisibleSlice
+
+        listed = "archived" if state == "archived" else "active"
+        needle = normalize_query(query).lower()
+        as_of = after.as_of if after is not None else self._now()
+        placed = {doc_id: max(at for _, at in revs if at <= as_of)
+                  for doc_id, revs in self._revisions.items() if any(at <= as_of for _, at in revs)}
+        seen = [
+            (placed[doc_id], d.summary) for doc_id in self._rooms
+            if doc_id in placed and (d := self._stored(doc_id)) is not None
+            and self._sees(d.summary, person_id, rooms)
+            and d.summary.state == listed
+            and (not needle or needle in normalize_query(d.summary.title).lower()
+                 or needle in normalize_query(d.text).lower())
+            and (after is None or placed[doc_id] < after.updated_at
+                 or (placed[doc_id] == after.updated_at and doc_id > after.document_id))
+        ]
+        seen.sort(key=lambda p: p[1].id)
+        seen.sort(key=lambda p: p[0], reverse=True)
+        limit = min(max(limit, 0), 1_000)
+        last = seen[limit - 1] if len(seen) > limit and limit > 0 else None
+        return VisibleSlice(
+            items=tuple(s for _, s in seen[:limit]), has_more=len(seen) > limit,
+            next=None if last is None else DocumentCursor(as_of, last[0], last[1].id),
+        )
 
     async def list_room(
         self, *, platform: str, conversation_ids: frozenset[str], limit: int,
@@ -2323,86 +2371,4 @@ class FakeBrowserTabStore:
         return len(stale)
 
 
-class FakeStreamRedis:
-    """Track pending entries per consumer group until acknowledgement to preserve at-least-once
-    semantics. Reads return immediately."""
-
-    def __init__(self) -> None:
-        self.streams: dict[str, list[tuple[str, dict[str, str]]]] = {}
-        self.groups: dict[str, set[str]] = {}
-        self.pending: dict[tuple[str, str], list[str]] = {}
-        self._counter = 0
-        self._delivered: set[tuple[str, str]] = set()
-
-    async def xadd(self, stream: str, fields: Mapping[str, Any]) -> str:
-        self._counter += 1
-        mid = f"{self._counter}-0"
-        self.streams.setdefault(stream, []).append(
-            (mid, {str(k): str(v) for k, v in fields.items()}))
-        return mid
-
-    async def xgroup_create(self, stream: str, group: str, id: str = "0",
-                            mkstream: bool = False) -> None:
-        if group in self.groups.get(stream, set()):
-            raise RuntimeError(f"BUSYGROUP Consumer Group name already exists: {group}")
-        self.groups.setdefault(stream, set()).add(group)
-        self.streams.setdefault(stream, [])
-
-    async def xreadgroup(self, group: str, consumer: str,
-                       streams: Mapping[str, str], count: int = 1,
-                       block: int | None = None) -> list:
-        out = []
-        for stream, after in streams.items():
-            if group not in self.groups.get(stream, set()):
-                raise RuntimeError(
-                    f"NOGROUP No such key '{stream}' or consumer group "
-                    f"'{group}' in XREADGROUP with GROUP option")
-            if after == "0":
-                # Pending entries already delivered to this group, unacked —
-                # real XREADGROUP "0" answers these without re-delivering.
-                fields = dict(self.streams.get(stream, []))
-                ids = [m for m in self.pending.get((stream, group), [])
-                       if m in fields]
-                if ids:
-                    out.append((stream, [(m, fields[m]) for m in ids[:count]]))
-                continue
-            entries = [(mid, f) for mid, f in self.streams.get(stream, [])
-                       if (stream, mid) not in self._delivered]
-            for mid, _fields in entries[:count]:
-                self._delivered.add((stream, mid))
-                self.pending.setdefault((stream, group), []).append(mid)
-            if entries:
-                out.append((stream, [(mid, f) for mid, f in entries[:count]]))
-        return out
-
-    async def xautoclaim(self, stream: str, group: str, consumer: str,
-                         min_idle_time: int, start_id: str,
-                         count: int = 1) -> tuple:
-        ids = self.pending.get((stream, group), [])
-        fields = dict(self.streams.get(stream, []))
-        claimed = [(mid, fields[mid]) for mid in ids if mid in fields][:count]
-        return ("0-0", claimed, [])
-
-    async def xack(self, stream: str, group: str, mid: str) -> int:
-        ids = self.pending.get((stream, group), [])
-        if mid in ids:
-            ids.remove(mid)
-            return 1
-        return 0
-
-    async def xtrim(self, stream: str, maxlen: int,
-                    approximate: bool = True) -> int:
-        """Keep at most the newest `maxlen` entries — the real `XTRIM
-        MAXLEN ~` the runner calls after acking, bounding a pointer that
-        the `computer_tasks` row is always the authority over."""
-        entries = self.streams.get(stream, [])
-        drop = max(0, len(entries) - maxlen)
-        if drop:
-            del entries[:drop]
-        return drop
-
-    async def scan_iter(self, match: str = "*", count: int = 100):
-        import fnmatch as _fn
-        for key in list(self.streams):
-            if _fn.fnmatch(key, match):
-                yield key
+from nora.testing.stream_redis import FakeStreamRedis as FakeStreamRedis  # noqa: E402

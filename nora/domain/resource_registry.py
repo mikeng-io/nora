@@ -19,6 +19,7 @@ from nora.domain.access_contract import (
     Verdict,
     evaluate,
 )
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.ports import ChannelDirectory
 from nora.domain.self_presence import PLATFORM_NAMES
 
@@ -241,6 +242,9 @@ class PolicyRegistry:
     def workspaces(self) -> frozenset[ResourceAddress]:
         return self._workspace_addresses
 
+    def registered(self) -> tuple[RegisteredResource, ...]:
+        return (*self._resources.values(), *(held for held, _ in self._read_rooms()))
+
     def lookup(self, address: ResourceAddress) -> RegisteredResource | None:
         declared = self._resources.get(address)
         if declared is not None or address.kind is not ResourceKind.GROUP_ROOM:
@@ -369,3 +373,34 @@ class PolicyRegistry:
 
     def home_rooms(self) -> dict[str, Conversation]:
         return {room.unit: room for room in self._declared if room.home_room}
+
+    def spaces(self) -> tuple[tuple[str, str, str], ...]:
+        """Declared spaces as `(platform, guild_id, unit)` triples."""
+        return tuple(
+            (platform, guild_id, space.unit)
+            for (platform, guild_id), space in sorted(self._spaces.items())
+        )
+
+    def space_unit(self, platform: str, guild_id: str) -> str | None:
+        space = self._spaces.get((platform, guild_id))
+        return space.unit if space is not None else None
+
+    def address_of(self, scope: Scope) -> ResourceAddress | None:
+        """Convert `scope` to its one canonical `ResourceAddress`, or `None` when unknown.
+        Every id a room carries maps to the room's one address."""
+        if scope.kind is ScopeKind.WORKSPACE:
+            addr = workspace_address(scope.id)
+            return addr if self.lookup(addr) is not None else None
+        if scope.kind is ScopeKind.UNIT:
+            addr = unit_address(scope.id)
+            return addr if self.lookup(addr) is not None else None
+        platform, sep, rest = scope.id.partition("/")
+        if not sep or not platform.strip() or not rest.strip():
+            return None
+        if scope.kind is ScopeKind.SPACE:
+            addr = space_address(platform, rest)
+            return addr if self.lookup(addr) is not None else None
+        convo = self.conversation(platform, rest)
+        if convo is None:
+            return None
+        return room_address(convo.platform, convo.primary_id or min(convo.ids, default=""))

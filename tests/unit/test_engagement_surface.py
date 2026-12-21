@@ -30,7 +30,7 @@ FIRE = frozenset(
         "graph_read",
         "graph_search",
         "clock_read",
-        "activity_read",
+        "activity_read", "activity_query",
         "parking_read",
         "place_read",
         "room_list",
@@ -83,18 +83,18 @@ def test_the_graph_surface_has_the_pinned_tools(fire, expected, defer):
 
 
 @pytest.mark.parametrize("fire", [False, True])
-def test_the_graph_dispute_verb_is_offered_on_the_engagement_surface_with_its_intake(fire):
+def test_the_graph_dispute_verb_is_offered_on_a_called_pass_with_its_intake(fire):
     assert "graph_dispute" not in _surface(fire_turn=fire).admitted
     wired = ToolRegistry(
         engagement_graph_retrieval=object(), intention_admission=object(), memory_intake=object(),
     )
-    assert "graph_dispute" in wired.surface(
+    assert ("graph_dispute" in wired.surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), deliverer=_deliverer(),
         metrics=Metrics(), room=Room(platform="signal", conversation_id="g1",
                                      roster_source=None, persons=_FakePersons()),
         engagement=True, fire_turn=fire,
-    ).admitted
+    ).admitted) is not fire
 
 
 @pytest.mark.parametrize("fire", [False, True])

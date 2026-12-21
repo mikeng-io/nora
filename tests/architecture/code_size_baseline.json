@@ -90,7 +90,7 @@
  },
  "nora/__main__.py": {
   "functions": {
-   "App.run": 149
+   "App.run": 148
   }
  },
  "nora/agent/guards.py": {
@@ -100,7 +100,7 @@
  },
  "nora/agent/registry.py": {
   "functions": {
-   "ToolRegistry.__init__": 235
+   "ToolRegistry.__init__": 230
   },
   "internal_docstrings": 1
  },
@@ -116,7 +116,7 @@
  },
  "nora/agent/tools.py": {
   "functions": {
-   "build_tool_specs": 270
+   "build_tool_specs": 265
   }
  },
  "nora/agent/whereis.py": {
@@ -264,7 +264,7 @@
   }
  },
  "nora/obs/metric_specs.py": {
-  "file_lines": 1449
+  "file_lines": 1515
  },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1765,
@@ -1036,9 +1036,6 @@
  "tests/unit/nora_computer_harness.py": {
   "comment_blocks": 2
  },
- "tests/unit/test_activity_read.py": {
-  "internal_docstrings": 1
- },
  "tests/unit/test_adoption.py": {
   "internal_docstrings": 1
  },
@@ -1343,9 +1340,6 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_the_judge_can_remove_a_pass.py": {
-  "comment_blocks": 1
- },
- "tests/unit/test_tool_catalogue.py": {
   "comment_blocks": 1
  },
  "tests/unit/test_tool_registry.py": {

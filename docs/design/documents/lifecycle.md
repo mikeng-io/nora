@@ -1,6 +1,6 @@
 ---
 class: design
-subject: document publication, room scope, revisions and lifecycle
+subject: document publication, owner and audience, revisions and lifecycle
 owns:
   - revision: "an append-only snapshot of a document that names the base it read"
   - document lifecycle: "active, archived and deleted, with restoration as a new revision"
@@ -12,30 +12,83 @@ links:
 
 # Publication and lifecycle
 
-## Room scope
+## Owner and audience
 
-A document belongs to the room and requesting person who produced it. Read
-access is evaluated from current policy: the creator and people named by that
-room may read it; a wildcard room names nobody, so only the creator reads.
-Policy revocation takes effect without a process restart.
+**The room owns a document.** It belongs to the room it was made in and is changed only
+from there. Who asked for it, and who wrote each revision, is history and gives no access,
+except in a room that names nobody.
 
-A due intention grants a read-only view of active shared work in its resolved
-destination and that room's aliases in the unit. The destination fixes the
-maximum scope. Every list and read intersects it with current explicit audience
-policy. In a direct room the proactive turn can read that room's own shared
-documents because the audience is the same. A wildcard names nobody, and
-no creator privilege passes to Nora.
-This lets her consult what the room shares without impersonating a requester
-or gaining authority to publish. Missing authority makes the lookup unavailable.
+| audience | who may read it |
+|---|---|
+| **its room**, how every document starts | the people that room names |
+| **its unit**, once shared | also the people any other shared room of the unit names; never another unit |
 
-An unknown document, a document in another room and a document the viewer may
+- Access is evaluated from current policy on every read, so a revocation takes effect
+  without a process restart.
+- **A room open to anyone names nobody.** What is made there is read and changed only by the
+  registered person who asked for it, for as long as they may use that room, and it is
+  not shared. Nothing is made there for someone Nora does not know. A room whose
+  people could not be read is unavailable, never taken for an open one.
+- **It stays with the unit it was made in.** A room that moves to another unit or is retired
+  takes no document with it: its documents are unavailable and their sharing has ended, and only
+  the same room back in the same unit opens them again, unshared.
+- **A person shares it, Nora never does unasked.** Someone its room names asks for it, and Nora
+  says who will then be able to read it. Taking it back works the same way and holds from
+  the next read.
+- Sharing shows the whole history, not only the latest text. The person who asks may open what
+  their room said. What rests on another room, a direct room, a location or a source marked with a
+  tighter limit is not theirs to open, nor is a revision whose sources are not known: sharing is
+  refused, and Nora may make another document without it.
+- **Reading is not changing.** From another room a shared document is found, read and
+  linked. Work built on it there is a new document of that room.
+- A document made in a [direct room](../identity/direct-messages.md) stays sealed there and is
+  never shared. From a direct room Nora reads the unit's shared documents its person may
+  read, and changes only that room's own.
+
+An unknown document, a document of another unit and a document the viewer may
 not read share one not-found answer. Room names are shown only to viewers who
 belong to the room; platform conversation ids never appear in payloads.
 
-Revisions are append-only snapshots. A revision names the base it read and a
-stale base conflicts rather than silently winning. The document's latest
-revision is its current form; earlier revisions and their media stay readable
-under the same gate.
+## Keeping rooms apart
+
+Rooms are kept apart when a document is written and whenever it is read.
+
+- Reflection reads the whole unit and writes no document. It commits an intention, which shows
+  only [where all its evidence may show](../cognition/boundaries.md#scope).
+- The pass that writes works in the owning room, from that room's context. **Each revision keeps the
+  other rooms its pass looked into**, and those a job's launching pass had looked into come with
+  its brief. It is written only if each of those rooms names everyone who may read the document
+  now: its room's people, the rest of the unit if it is shared, or the one person who
+  keeps it in an open room. It is the test a [message's row](../cognition/boundaries.md#scope) passes.
+- **The test is made again on every read**, for the current text, its history, search and media alike. Someone who joins the
+  room later, or reads after an old revision is restored, never opens another room's words that
+  way: a revision they may not read makes the document one they may not read. A check that cannot
+  be made is unavailable.
+- Evidence with a tighter limit than the document's audience is left out of the text, its
+  revisions, its summary and its reasons for a change. Wording Nora was shown as not to be shared, a
+  private chat's included, is refused there by code when it is repeated as written.
+- What code cannot see is a source that was reworded and not named. Not doing that is doctrine, not a
+  code guarantee.
+
+## Unasked work
+
+A due intention grants a proactive pass the same work from its resolved
+destination: read, create, revise, archive, restore and delete, never share. Every operation
+intersects the unit with current explicit audience policy. Missing authority
+makes the operation unavailable.
+
+- **Nobody is impersonated.** A document made when nobody asked records the
+  room, pass and intention that made it, and names no creator. In a wildcard
+  room nothing is made unasked.
+- **A change cites what it rests on**: the message, page or claim that made the
+  earlier text wrong. A page alone never causes one: the intention behind unasked
+  work rests on something a member of the unit said or did.
+- **Archive before delete.** Unasked, Nora deletes only a duplicate, a document
+  another has replaced, or one a person asked her to remove. Each is
+  restorable.
+- **No silent surprise.** Reflection, answering the deed of an unasked change,
+  opens the intention to mention it when it next comes up. A document's own
+  history shows that Nora made the change, and why.
 
 ## Links and reads
 
@@ -44,8 +97,9 @@ among documents the viewer may read. No origin means no URL is returned and no
 host or path is invented. Handles are addresses, not secrets; visibility still
 decides what resolves.
 
-The document block supplies a small current index of the room's documents with
-title, id, revision and age, plus a bounded put-away section for restorable
+The document block supplies a small current index of the documents made in the
+room; the unit's shared others are found by search. Each entry has its title, id,
+revision and age, plus a bounded put-away section for restorable
 work. A read presents the current revision as text in reading order.
 An editor can request its structured form instead. Both views enforce the
 readable limit and omit service-resolved map coordinates. The structured
@@ -62,6 +116,11 @@ handle. A made-up link is removed, and an empty result is refused.
 
 ## Lifecycle and history
 
+Revisions are append-only snapshots. A revision names the base it read and a
+stale base conflicts rather than silently winning. The document's latest
+revision is its current form; earlier revisions and their media stay readable
+under the same gate.
+
 Archive removes a document from the ordinary list and room index while keeping
 its direct read. Delete hides it from every person-facing read while retaining
 revisions for restoration. Active is a new state transition, not an edit to an
@@ -72,7 +131,12 @@ cannot bypass a stale base, archive, deletion or a visibility refusal. Earlier
 content is not redacted by editing it out of the current revision; hiding or
 forgetting governs the whole document and its history.
 
-Portal state changes use the same read gate as the write gate. A delete from
+A request to [forget](../cognition/storage.md#retention-and-forgetting) reaches a document through what it
+holds, not through who asked for it. One that rests in any revision on what is to be forgotten is out
+of every read, search and restoration. Other work of the room stays.
+
+The portal changes a document only for someone who may change it from its room; a reader it was
+shared with sees no such control and is answered as if it did not exist. A delete from
 chat is restorable, while a forgotten document cannot be restored through Nora
 or the portal.
 

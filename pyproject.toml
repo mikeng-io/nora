@@ -147,6 +147,7 @@ warn_unused_ignores = true
 [[tool.mypy.overrides]]
 module = [
     "nora.domain.*", "nora.config", "nora.config_google_cloud", "nora.config_identity",
+    "nora.config_social_actions", "nora.config_wake",
     "nora.app.*", "nora.infra.*", "nora.presence.*",
     "nora.ingest.*", "nora.analytics.*", "nora.doctrine.*", "nora.language.*",
     "nora.skills.*", "nora.instructions.*", "nora.engagement.*", "nora.web.*",
@@ -288,8 +289,9 @@ type = "forbidden"
 # PR 648, 2026-10-01). Every other top-level name is forbidden here instead.
 source_modules = ["nora.documents.check"]
 forbidden_modules = [
-    "nora.access", "nora.agent", "nora.analytics", "nora.app", "nora.config",
-    "nora.config_google_cloud", "nora.config_identity",
+    "nora.access", "nora.agent", "nora.analytics", "nora.app", "nora.clients",
+    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_social_actions",
+    "nora.config_wake",
     "nora.doctrine", "nora.domain", "nora.prompts", "nora.engagement", "nora.infra",
     "nora.ingest", "nora.instructions", "nora.language", "nora.obs", "nora.persons",
     "nora.persons_file", "nora.platform",
@@ -316,7 +318,12 @@ source_modules = [
     "nora.infra", "nora.testing", "nora.ingest", "nora.engagement",
     "nora.skills", "nora.instructions", "nora.documents",
 ]
-forbidden_modules = ["nora.config", "nora.config_google_cloud", "nora.config_identity"]
+forbidden_modules = [
+    "nora.config", "nora.config_google_cloud", "nora.config_identity",
+    "nora.config_social_actions", "nora.config_wake",
+]
+# An operator command with its own `main`: it validates the `[cognition.wake]` section it is given.
+ignore_imports = ["nora.infra.sql.graph_query_prepare -> nora.config_wake"]
 
 [[tool.importlinter.contracts]]
 name = "the nora package's own __init__ does not read config either"
@@ -329,7 +336,10 @@ type = "forbidden"
 # `as_packages = false` treats both sides as single literal modules instead of
 # packages, which sidesteps that overlap rule and actually checks nora/__init__.py.
 source_modules = ["nora"]
-forbidden_modules = ["nora.config", "nora.config_google_cloud", "nora.config_identity"]
+forbidden_modules = [
+    "nora.config", "nora.config_google_cloud", "nora.config_identity",
+    "nora.config_social_actions", "nora.config_wake",
+]
 as_packages = false
 
 [[tool.importlinter.contracts]]
@@ -470,6 +480,19 @@ protected_modules = [
     "nora.voice.domain", "nora.voice.app", "nora.voice.adapters", "nora.voice.wire",
 ]
 allowed_importers = ["nora.voice"]
+
+[[tool.importlinter.contracts]]
+name = "nora.web.v1 imports only nora.domain from Nora"
+type = "forbidden"
+source_modules = ["nora.web.v1"]
+forbidden_modules = ["nora.*", "nora.web.*"]
+ignore_imports = ["nora.web.v1.* -> nora.domain.*"]
+
+[[tool.importlinter.contracts]]
+name = "nora.clients imports nothing of Nora nor aiohttp, pydantic or sqlalchemy"
+type = "forbidden"
+source_modules = ["nora.clients"]
+forbidden_modules = ["nora.*", "aiohttp", "pydantic", "sqlalchemy"]
 
 [dependency-groups]
 dev = [

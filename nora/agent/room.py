@@ -146,6 +146,11 @@ class Room:
         return self._tagger
 
     @property
+    def self_ids(self) -> frozenset[str]:
+        """Nora's own accounts here, so a mention of anyone else can be told apart."""
+        return self._self_ids
+
+    @property
     def tagger_card_injected(self) -> bool:
         """Whether `<peer_history>` for the tagger is ALREADY in the prompt.
 

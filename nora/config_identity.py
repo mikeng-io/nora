@@ -36,7 +36,7 @@ class ManagedOryConfig(BaseModel):
 class ProvisioningScopeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    kind: Literal["workspace", "unit", "room"]
+    kind: Literal["workspace", "unit", "space", "room"]
     id: str = Field(min_length=1)
 
     @field_validator("id")

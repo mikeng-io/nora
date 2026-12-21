@@ -31,10 +31,10 @@ recorded, and able to close an intention the same way.
 - An act's outcome is an item, recorded by observe; the act counts only once it
   is recorded, and it counts as done only when that item reports done.
 - A document's first successful write outcome anchors one search entry for
-  the room in its unit. It projects the active revision's identity, title,
+  exactly the people who may read the document: its room's, or its unit's once it is shared. It projects the active revision's identity, title,
   headings and bounded summary. Revision refreshes that entry and putting the
   document away retires it, leaving the observed acts intact. The entry is
-  Nora's own output and cannot support a claim. The searchable pass receipt
+  Nora's own output and cannot support a claim. The pass receipt
   retains the tool, status and available document and revision identifiers
   without copying the document.
 - An uncertain outcome — the call timed out after it may have taken effect — is
@@ -44,8 +44,10 @@ recorded, and able to close an intention the same way.
   answer fulfils a delivery intention and counts as delivered in arbitration.
   A heads-up or reaction leaves the answer owed. Effects and delegations pass
   their area's admission.
-- An act's outcome closes only an intention whose condition is that act being
-  done; an intention waiting on a person or a state closes on that witness
+- An act's outcome closes only an intention whose condition names that operation
+  and its target, done for that intention. Silent work closes one as a delivery
+  does: this document revised, not another archived on the way. A condition on
+  something not made yet names the making. Otherwise it closes nothing; an intention waiting on a person or a state closes on that witness
   instead ([graph](graph.md)). A failed outcome closes nothing: it is a
   stimulus, and decide retries or drops the intention, citing the failure.
 - Public publication on a surface without a unit records its outcome in its
@@ -71,10 +73,13 @@ No executor claims an exactly-once effect its destination cannot provide.
 |---|---|
 | composed by the model | an engagement pass's `message_send`, through the tag pipeline or the fire path and the room's guards |
 | deterministic notification — a song advancing, a job finishing | a code executor and no model, through the same delivery guards, to its resolved room or output channel; an output channel is not a room and gains no ingest or trust meaning |
+| a [draft](../web/cards.md#drafts) its asker approved | the fire path, as a relay of exactly those words and no model, through the room's guards |
 | public publication on a surface without a unit | its own public ledger, not graph items ([boundaries](boundaries.md)) |
 
-Only engagement passes invoke act tools. The reflection loop acts only by
-committing an intention a proactive pass later carries out.
+Only engagement passes invoke act tools, with one exception: a shared unit's
+reflection works in her own [workspace](surface.md#tool-classes), which no person
+sees. Every other act of the reflection loop is an intention a proactive pass
+later carries out.
 
 ## Delegated work
 
@@ -92,8 +97,8 @@ handed-over tool call — runs outside both loops under its own executor.
 - The executor's own job state is authoritative for the job. Its events and
   results enter through observe as items.
 - Reporting the result is a separate child intention, delivered by a proactive
-  pass: finishing the work and telling the room are two outcomes, each with its
-  own verdict.
+  pass and triggered by the job's outcome, done, failed or cancelled: finishing
+  the work and telling the room are two outcomes, each with its own verdict.
 - Work an executor lost track of across a restart is unknown, never failed and
   never assumed done.
 

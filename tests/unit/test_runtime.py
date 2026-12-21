@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import gc
 import logging
+import time
 
 import pytest
 
@@ -19,6 +20,7 @@ from nora.app.runtime import (
     BackgroundTasks,
     SupervisedAdapter,
     debounce_sweep_loop,
+    event_loop_lag_loop,
     graph_embed_loop,
     prune_loop,
     start_adapters,
@@ -312,3 +314,30 @@ async def test_a_second_adapter_keeps_running_while_the_first_fails():
         t.cancel()
     await asyncio.wait(tasks)
     assert len(bg) == 0
+
+
+# ---------------------------------------------------------------------------
+# event_loop_lag_loop
+# ---------------------------------------------------------------------------
+
+
+async def test_event_loop_lag_loop_records_a_blocking_call():
+    metrics = Metrics()
+    task = asyncio.create_task(event_loop_lag_loop(metrics, interval_seconds=0.01))
+    try:
+        # Let the sampler arm its first sleep, then block the event loop thread.
+        await asyncio.sleep(0.005)
+        time.sleep(0.08)  # noqa: ASYNC251 — deliberate main-thread block to trigger loop lag
+        # Yield back so the overdue timer callback runs and records the lag.
+        await asyncio.sleep(0.02)
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    samples = metrics.observations("nora_event_loop_lag_seconds")
+    assert samples, "expected at least one lag sample"
+    assert max(samples) >= 0.05
+    rendered = metrics.render()
+    for le in ("0.01", "0.05", "0.1", "0.25", "1.0"):
+        assert f'nora_event_loop_lag_seconds_bucket{{le="{le}"}}' in rendered

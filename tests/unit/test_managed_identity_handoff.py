@@ -12,14 +12,16 @@ import pytest
 
 from nora.domain.managed import OperationJournalState, Outcome, unavailable
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.people.adapters.keto_authority import KetoAuthorityBackend
+from nora.infra.sql.statement_record import SqlStatementRecord
+from nora.people.adapters.keto_grant_store import KetoGrantStore
 from nora.people.adapters.managed_handoff import KratosAdmission, SqlAdmissionProbe
 from nora.people.app.managed_admission import FileAdmission, prepare
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from scripts.managed_identity_handoff import (
     COMPLETE,
     REFUSED,
@@ -62,19 +64,22 @@ def sources(tmp_path):
     return identity_path, policy_path
 
 
-def _services(store=None, backend=None, registry=None):
+def _services(store=None, statements=None, grants=None, registry=None):
     store = store or FakeBindingStore()
-    backend = backend or FakeAuthorityBackend()
+    statements = statements or FakeStatementRecord()
+    grants = grants or FakeGrantStore()
     registry = registry or FakeIdentityRegistry()
 
     @asynccontextmanager
     async def factory():
         yield FileAdmission(
-            bindings=store, backend=backend,
+            bindings=store,
+            statements=statements,
+            grants=grants,
             kratos=FakeAdmissionKratos(registry.identities),
-            probe=FakeAdmissionProbe(store),
+            probe=FakeAdmissionProbe(store, statements),
         )
-    return factory, store, backend
+    return factory, store, grants
 
 
 async def test_plan_prints_the_import_and_never_touches_a_target(sources):
@@ -85,14 +90,14 @@ async def test_plan_prints_the_import_and_never_touches_a_target(sources):
     assert rc == COMPLETE
 
 
-async def test_plan_refuses_an_unsupported_input(sources, capsys):
+async def test_plan_refuses_an_invalid_policy(sources, capsys):
     _, policy_path = sources
-    policy_path.write_text(POLICY + '\n[dm]\npersons = ["miles"]\n')
+    policy_path.write_text(POLICY.replace('default = "deny"', 'default = "allow"'))
     rc = await run([
         "plan", "--identity", str(sources[0]), "--policy", str(policy_path),
     ])
     assert rc == REFUSED
-    assert "unsupported-input:dm-admission" in capsys.readouterr().out
+    assert "invalid-policy-file" in capsys.readouterr().out
 
 
 async def test_apply_reports_complete_and_imports(sources):
@@ -116,25 +121,20 @@ async def test_apply_refuses_missing_target_flags(sources):
     assert rc == REFUSED
 
 
-class _NoWrites(FakeAuthorityBackend):
-    """Reads answer; relation writes report an outage — the authority step
-    fails mid-journal while the claim probe still passes."""
-
+class _NoWrites(FakeGrantStore):
     def __init__(self) -> None:
         super().__init__()
         self.writes_ok = False
 
-    async def put_relation(self, **kwargs):
+    async def rebuild(self, registry, statements):
         if not self.writes_ok:
             return unavailable("outage")
-        return await super().put_relation(**kwargs)
+        return await super().rebuild(registry, statements)
 
 
 async def test_apply_resume_reports_complete(sources):
-    """An interrupted apply exits retryable; the SAME command finishes the
-    import on the same stores."""
-    backend = _NoWrites()
-    factory, store, _ = _services(backend=backend)
+    grants = _NoWrites()
+    factory, store, _ = _services(grants=grants)
     identity_path, policy_path = sources
     argv = [
         "apply", "--identity", str(identity_path), "--policy", str(policy_path),
@@ -145,7 +145,7 @@ async def test_apply_resume_reports_complete(sources):
     assert first == RETRYABLE
     journal = next(iter(store.operations.values()))
     assert journal.state is OperationJournalState.INCOMPLETE
-    backend.writes_ok = True
+    grants.writes_ok = True
     rc = await run(argv, services=factory)
     assert rc == COMPLETE
     journal = next(iter(store.operations.values()))
@@ -204,18 +204,17 @@ async def test_default_composition_never_reopens_the_source_paths(sources):
         kratos_admin_key_env="", keto_key_env="", timeout_seconds=5.0)
     async with _target_services(args, prepared) as admission:
         assert isinstance(admission.bindings, SqlBindingStore)
-        assert isinstance(admission.backend, KetoAuthorityBackend)
+        assert isinstance(admission.statements, SqlStatementRecord)
+        assert isinstance(admission.grants, KetoGrantStore)
         assert isinstance(admission.kratos, KratosAdmission)
         assert isinstance(admission.probe, SqlAdmissionProbe)
 
 
 def test_plan_subprocess_uses_the_real_loaders(tmp_path):
-    """The installed entry point itself, no service seam: real loaders,
-    real exit code."""
     identity_path = tmp_path / "identity.toml"
     policy_path = tmp_path / "policy.toml"
     identity_path.write_text(IDENTITY)
-    policy_path.write_text(POLICY + '\n[dm]\npersons = ["miles"]\n')
+    policy_path.write_text(POLICY.replace('default = "deny"', 'default = "allow"'))
     root = Path(__file__).parents[2]
     result = subprocess.run(  # noqa: S603 - this interpreter, this repo's script
         [sys.executable, "scripts/managed_identity_handoff.py",
@@ -225,4 +224,4 @@ def test_plan_subprocess_uses_the_real_loaders(tmp_path):
         env={**os.environ, "PYTHONPATH": str(root)},
     )
     assert result.returncode == REFUSED
-    assert "unsupported-input:dm-admission" in result.stdout
+    assert "invalid-policy-file" in result.stdout

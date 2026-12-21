@@ -20,7 +20,13 @@ from pathlib import Path
 import pytest
 
 from nora.policy import load_policy
-from nora.subject.obtain import SubjectSpec, _conversation_for, build_config, default_policy
+from nora.subject.obtain import (
+    SubjectSpec,
+    _conversation_for,
+    build_config,
+    default_policy,
+    subject_emission,
+)
 
 _DEPLOYMENT_SHAPED = (
     'default = "deny"\n'
@@ -354,3 +360,57 @@ def test_dumped_spike_overrides_remain_typed_and_sandboxed(
     assert cfg.llm.base_url == "http://127.0.0.1:20128/v1"
     assert cfg.store.data_dir == tmp_path
     assert spec.database_url == "postgresql+asyncpg://x/x"
+
+
+_QUIET_STORIES = {"social_item:instagram": {"story_frame": "record_only"}}
+
+
+def _template_name(spec: SubjectSpec) -> str:
+    """The kept template this subject would build or reuse, everything but emission fixed."""
+    from contextlib import AsyncExitStack
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from nora.subject.sandbox_registration import RegisteredTemplates
+
+    templates = RegisteredTemplates(AsyncExitStack())
+    url = "postgresql+asyncpg://x/x"
+    return templates.kept_name(url, templates._key(
+        url, datetime(2026, 11, 1, tzinfo=UTC), "", "", None, SimpleNamespace(digest="none"),
+        "generated-model", subject_emission(spec),
+    ))
+
+
+@pytest.mark.parametrize("overrides", [
+    {"cognition.wake.emission": _QUIET_STORIES},
+    {"cognition.wake": {"emission": _QUIET_STORIES}},
+])
+def test_an_emission_override_names_the_template_its_config_file_would(
+    tmp_path, example_config_path, overrides,
+):
+    text = example_config_path.read_text()
+    configured = tmp_path / "configured.toml"
+    configured.write_text(
+        text + '\n[cognition.wake.emission."social_item:instagram"]\nstory_frame = "record_only"\n',
+    )
+    workdir = tmp_path / "subject"
+    default = _spec(workdir, config=example_config_path)
+    overridden = _spec(workdir, config=example_config_path, overrides=overrides)
+    assert subject_emission(overridden).rules == _QUIET_STORIES
+    assert build_config(overridden).cognition.wake.emission == _QUIET_STORIES
+    assert _template_name(overridden) == _template_name(_spec(workdir, config=configured))
+    assert _template_name(overridden) != _template_name(default)
+    # An override that leaves emission alone keeps the default's template.
+    other = _spec(workdir, config=example_config_path, overrides={"cognition.batch_max": 3})
+    assert _template_name(other) == _template_name(default)
+
+
+def test_an_emission_override_is_validated_as_the_subject_validates_it(
+    tmp_path, example_config_path,
+):
+    spec = _spec(tmp_path / "subject", config=example_config_path, overrides={
+        "cognition.wake.emission": {"messages": {"sent": "record_only"}},
+    })
+    for read in (subject_emission, build_config):
+        with pytest.raises(ValueError, match="person-authored and always stimulates"):
+            read(spec)

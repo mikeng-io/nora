@@ -18,7 +18,9 @@ def fold_time_text(raw: str) -> str:
     return " ".join(FOLDED.sub(" ", raw).split())
 
 
-def read_time(raw: object, *, end_of_day: bool = False) -> datetime | None:
+def read_time(
+    raw: object, *, end_of_day: bool = False, now: datetime | None = None,
+) -> datetime | None:
     """A shown or ISO time as an aware instant; one without an offset is Hong Kong time.
 
     A date alone is the start of that day, or its end with `end_of_day`.
@@ -31,6 +33,8 @@ def read_time(raw: object, *, end_of_day: bool = False) -> datetime | None:
     except ValueError:
         pass
     else:
+        if end_of_day and now and day == now.astimezone(HKT).date():
+            return now
         return datetime.combine(day, time.max if end_of_day else time.min, HKT)
     try:
         at = datetime.fromisoformat(text)

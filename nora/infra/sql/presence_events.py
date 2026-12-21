@@ -16,7 +16,7 @@ from nora.domain.graph_registration import (
     identities_column,
     inherited_scope,
 )
-from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.lineage import Lineage
 from nora.domain.presence_events import (
     MemberState,
@@ -126,13 +126,16 @@ async def prove_presence(
 
 async def raise_presence_stimulus(
     conn: AsyncConnection, *, unit: str, graph_id: str, at: datetime,
-    subject_id: str, kind: str,
-) -> None:
-    """Raise the presence-change stimulus for one proved presence event."""
+    subject_id: str, kind: str, emission: EmissionPolicy,
+) -> bool:
+    """Raise the presence-change stimulus for one proved presence event the policy admits."""
+    if not emission.stimulates(PRESENCE_EVENT.name, event_kind=kind):
+        return False
     await SqlGraphStimuli.append_in(conn, GraphStimulus(
         unit, "presence_change", graph_id, at, PRESENCE_EVENT.name,
-        identity=subject_id, cues=(kind,),
+        identity=subject_id, cues=(kind,), event_kind=kind,
     ))
+    return True
 
 
 async def record_presence_events(
@@ -177,8 +180,9 @@ async def record_presence_events(
                 await raise_presence_stimulus(
                     conn, unit=unit, graph_id=graph_id, at=stim_at,
                     subject_id=event.subject_id, kind=event.kind,
+                    emission=registration.emission,
                 )
-            else:
+            elif registration.emission.stimulates(PRESENCE_EVENT.name, event_kind=event.kind):
                 await queue_replay_input(conn, GraphStimulus(
                     unit, "presence_change", graph_id, stim_at, PRESENCE_EVENT.name,
                 ))

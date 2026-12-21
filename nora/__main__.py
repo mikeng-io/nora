@@ -19,6 +19,7 @@ from aiohttp.web import AppRunner
 from . import config
 from .agent.telemetry import setup_agent_tracing
 from .app import adoption, cli, lifecycle, runtime
+from .app.api import open_private_door
 from .app.composition import Dependencies, build_dependencies
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
@@ -28,6 +29,7 @@ from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
 from .obs.tracing import build_sampler
+from .people import OPERATOR_TOKEN_ENV
 from .skills.loader import skill_variants_for
 from .web.api import register_web_routes
 from .web.bridge import register_bridge_routes
@@ -110,6 +112,7 @@ class App:
         # loop, and no maintenance worker that writes on its own clock.
         self.driven = driven
         self._health_runner: AppRunner | None = None
+        self._api_runner: AppRunner | None = None
 
     # Convenience accessors: tests and the health app read these directly
     # rather than reaching into `deps`.
@@ -204,7 +207,7 @@ class App:
         # Register on the authenticated health app before serve freezes the aiohttp router.
         if deps.bridge_runtime is not None:
             register_bridge_routes(health_app, runtime=deps.bridge_runtime)
-        self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
+        await self._serve_http(health_app)
 
         self._start_clocks()
         # The deploy and every doctrine and Dreamer load, for `nora snapshot
@@ -239,12 +242,11 @@ class App:
             deps.background.spawn(deps.wake_poller.run())
         else:
             log.info("graph wake not composed for this subject")
-        # Start here because evals share composition and must never rotate deployment tokens. None
-        # means generation is off or no lane has a token.
         if deps.oauth_keepalive is not None:
             deps.oauth_keepalive.start(deps.background.spawn)
-        # None disables polling. Start here because evals share composition and must never use the
-        # deployment's Instagram login.
+        activity = getattr(deps.self_presence, "activity", None)
+        if activity is not None and not self.driven:
+            deps.background.spawn(activity.run())
         if deps.social_poller is not None and not self.driven:
             deps.background.spawn(deps.social_poller.run())
             if deps.social_perception is not None:
@@ -312,9 +314,16 @@ class App:
                 await deps.computer_lifecycle.close()
             await deps.background.cancel_all()
 
+    async def _serve_http(self, health_app: Any) -> None:
+        """Start the health listener and, when configured, the loopback private API door."""
+        self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
+        self._api_runner = await open_private_door(
+            self.deps, token=self.cfg.credentials.get(OPERATOR_TOKEN_ENV, ""))
+
     def _start_clocks(self) -> None:
         deps = self.deps
         deps.background.spawn(heartbeat(deps.metrics))
+        deps.background.spawn(runtime.event_loop_lag_loop(deps.metrics))
         if self.cfg.heartbeat.enabled and not self.driven:
             deps.background.spawn(deps.proactive_poller.run())
         if deps.graph_observe is not None and not self.driven:
@@ -364,7 +373,9 @@ class App:
         await recorder.watch()
 
     async def shutdown(self) -> None:
-        await lifecycle.close_dependencies(self.deps, health_runner=self._health_runner)
+        await lifecycle.close_dependencies(
+            self.deps, health_runner=self._health_runner, api_runner=self._api_runner,
+        )
 
 
 async def _listen_when_live(registry: Any, adapter: Any, kwargs: dict[str, Any]) -> None:

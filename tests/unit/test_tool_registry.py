@@ -75,9 +75,9 @@ def test_the_document_tools_are_offered_only_when_documents_are_wired():
     the portal pages that open a document ship later. Wired, both are offered."""
     names = {"document_publish", "document_read", "document_set_status"}
     off = ToolRegistry()
-    assert names.isdisjoint({t.tool_name for t in _built_tools(off)})
+    assert names.isdisjoint({t.tool_name for t in _built_tools(off, dream_adaptor="")})
     on = ToolRegistry(documents=_DOCUMENTS)
-    assert names <= {t.tool_name for t in _built_tools(on)}
+    assert names <= {t.tool_name for t in _built_tools(on, dream_adaptor="")}
 
 
 def _surface(registry: ToolRegistry, *, defer: bool):
@@ -212,7 +212,7 @@ ACT_VERBS = frozenset({"document_revise", "graph_commit",
     "member_update", "graph_dispute",
     # Discord-only music — every verb
     # but `music_read` mutates the voice session or its queue.
-    "music_play", "music_cancel", "music_update",
+    "music_play", "music_cancel", "music_update", "social_engage", "social_relation",
 })
 
 # The full read-only set as declared today. Pinned so that ADDING a tool is a
@@ -235,7 +235,7 @@ READ_ONLY = frozenset({"document_list",
     # `activity_read` is a pure read at every layer (one batched Steam call and the Discord
     # gateway's voice cache, no writes). Dreamer-ELIGIBLE (the proactive decide turn holds it) but
     # NOT in `UNIT_SAFE_TOOLS`: it is room-roster-scoped, same as location_query.
-    "activity_read",
+    "activity_read", "activity_query",
     # the room tools read policy, health, rosters
     # and stored messages, and write nothing.
     "room_list", "transcript_read",

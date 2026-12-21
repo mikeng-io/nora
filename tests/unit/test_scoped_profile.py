@@ -23,11 +23,11 @@ from datetime import UTC, datetime
 
 import pytest
 
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.authentication import AccountAuthentication, SessionBinding
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
-    AuthorityBlock,
     ManagedAccount,
     ManagedPerson,
     OperationJournalState,
@@ -45,15 +45,17 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
+from nora.domain.resource_registry import room_address
 from nora.people import HumanManagement
 from nora.people.app.managed import ManagedServices
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 
 PERSON = "generated-member"
 OPERATOR = "generated-operator"
@@ -77,12 +79,13 @@ def _topology() -> FakeTopologySource:
 
 def _services(
     store: FakeBindingStore | None = None,
-    backend: FakeAuthorityBackend | None = None,
+    statements: FakeStatementRecord | None = None,
+    grants: FakeGrantStore | None = None,
 ) -> ManagedServices:
     store = store or FakeBindingStore()
     return ManagedServices(
-        store, backend or FakeAuthorityBackend(), _topology(),
-        FakeIdentityRegistry(), FakeLinkRequests())
+        store, statements or FakeStatementRecord(), grants or FakeGrantStore(),
+        _topology(), FakeIdentityRegistry(), FakeLinkRequests())
 
 
 async def _person(services, person_id=PERSON, *, display_name=GLOBAL):
@@ -99,15 +102,15 @@ async def _person(services, person_id=PERSON, *, display_name=GLOBAL):
         external_id=person_id, traits={"display_name": display_name})
 
 
-async def _operator(services, backend, scope=ROOM, relation="admin"):
+async def _operator(services, scope=ROOM, action=Action.MANAGE_MEMBERS):
     await _person(services, OPERATOR)
-    await backend.put_relation(
-        scope=scope, relation=relation, person_id=OPERATOR)
-    # The authority graph's containment mirrors the declared topology.
-    for child, parent in (
-            (ROOM, UNIT), (SIBLING, SIBLING_UNIT),
-            (UNIT, WORKSPACE), (SIBLING_UNIT, WORKSPACE)):
-        await backend.publish_containment(scope=child, parent=parent)
+    addr = await services.topology.address_of(scope)
+    assert addr is not None
+    await services.statements.change(
+        add=(Statement(Identity(OPERATOR), action, addr, Effect.ALLOW, authored()),),
+        operation_id=f"seed-op-{scope.id}",
+    )
+    await services.authority.publish()
 
 
 async def _authentication(store, *, person_id=OPERATOR):
@@ -148,7 +151,7 @@ async def test_an_authorized_operator_sets_a_room_nickname_and_reads_it_back():
     services = _services()
     store = services.bindings
     await _person(services)
-    await _operator(services, services.backend)
+    await _operator(services)
     outcome = await _apply(services, store, _operation())
     assert outcome.status is OutcomeStatus.COMPLETE
 
@@ -174,18 +177,23 @@ async def test_the_gate_refuses_honestly_before_any_effect(failure):
     services = _services()
     store = services.bindings
     await _person(services)
-    await _operator(services, services.backend)
+    await _operator(services)
     op = _operation()
     if failure == "sibling-scope":
         op = _operation(scope=SIBLING)
     elif failure == "authority-down":
-        services.backend.down = True
+        services.grants.down = True
     elif failure == "unknown-scope":
-        # Authority rows can outlive a declared scope; the operator even
-        # holds manage_members there — only the topology check refuses it.
+        # Statements can outlive a declared scope; only the topology check refuses it.
         missing = Scope(ScopeKind.ROOM, "generated-missing")
-        await services.backend.put_relation(
-            scope=missing, relation="admin", person_id=OPERATOR)
+        await services.statements.change(
+            add=(Statement(
+                Identity(OPERATOR), Action.MANAGE_MEMBERS,
+                room_address("signal", "generated-missing"), Effect.ALLOW, authored(),
+            ),),
+            operation_id="seed-missing",
+        )
+        await services.authority.publish()
         op = _operation(scope=missing)
     elif failure == "unknown-person":
         op = _operation(person_id="generated-absent")
@@ -214,10 +222,16 @@ async def test_the_service_alone_refuses_an_undeclared_scope():
     services = _services()
     store = services.bindings
     await _person(services)
-    await _operator(services, services.backend)
+    await _operator(services)
     missing = Scope(ScopeKind.ROOM, "generated-missing")
-    await services.backend.put_relation(
-        scope=missing, relation="admin", person_id=OPERATOR)
+    await services.statements.change(
+        add=(Statement(
+            Identity(OPERATOR), Action.MANAGE_MEMBERS,
+            room_address("signal", "generated-missing"), Effect.ALLOW, authored(),
+        ),),
+        operation_id="seed-missing",
+    )
+    await services.authority.publish()
     outcome = await services.scoped_profile.apply(_operation(scope=missing))
     assert outcome.status is OutcomeStatus.DENIED
     assert outcome.detail == "unknown-scope"
@@ -248,7 +262,7 @@ async def test_the_same_operation_id_replays_but_a_changed_effect_conflicts():
     services = _services()
     store = services.bindings
     await _person(services)
-    await _operator(services, services.backend)
+    await _operator(services)
     first = await _apply(services, store, _operation())
     second = await _apply(services, store, _operation())
     assert first.status is second.status is OutcomeStatus.COMPLETE
@@ -278,7 +292,7 @@ async def test_reconcile_finishes_exactly_the_journaled_scoped_effect():
     store = _FailOnceStore()
     services = _services(store)
     await _person(services)
-    await _operator(services, services.backend)
+    await _operator(services)
     outcome = await _apply(services, store, _operation())
     assert outcome.status is OutcomeStatus.UNAVAILABLE
     record = await store.operation("generated-op-1")
@@ -296,7 +310,7 @@ async def test_a_stale_replay_cannot_overwrite_a_newer_same_scope_intent():
     store = _FailOnceStore()
     services = _services(store)
     await _person(services)
-    await _operator(services, services.backend)
+    await _operator(services)
     first = await _apply(services, store, _operation(op_id="generated-op-1"))
     assert first.status is OutcomeStatus.UNAVAILABLE
     # A newer intent for the SAME scope lands while the first is unfinished.
@@ -323,7 +337,7 @@ async def test_scoped_and_global_edits_never_supersede_each_other():
     store = _FailOnceStore()
     services = _services(store)
     await _person(services)
-    await _operator(services, services.backend)
+    await _operator(services)
     # Leave a scoped op INCOMPLETE, then rename globally — the global
     # edit is a different profile target, so it completes and wins ITS name.
     pending = await _apply(services, store, _operation(op_id="generated-op-1"))
@@ -342,7 +356,7 @@ async def test_the_nearest_ancestry_nickname_wins_then_the_global_name():
     services = _services()
     store = services.bindings
     await _person(services)
-    await _operator(services, services.backend, scope=WORKSPACE)
+    await _operator(services, scope=WORKSPACE)
 
     async def set_name(scope, nickname):
         op = _operation(
@@ -372,7 +386,7 @@ async def test_a_retired_id_reads_the_survivors_nickname():
     store = services.bindings
     await _person(services)
     await _person(services, "generated-former")
-    await _operator(services, services.backend)
+    await _operator(services)
     op = _operation(person_id="generated-former")
     outcome = await _apply(services, store, op)
     assert outcome.status is OutcomeStatus.COMPLETE
@@ -385,7 +399,7 @@ async def test_an_unreadable_scoped_source_never_answers_another_name():
     services = _services()
     store = services.bindings
     await _person(services)
-    await _operator(services, services.backend)
+    await _operator(services)
     assert (await _apply(services, store, _operation())).status \
         is OutcomeStatus.COMPLETE
     store.down = True
@@ -431,13 +445,13 @@ async def test_the_direct_scoped_service_honors_a_pending_authority_revocation()
     services = _services()
     store = services.bindings
     await _person(services)
-    await _operator(services, services.backend)
-    await store.block_authority(AuthorityBlock(
-        OPERATOR, ROOM, "generated-revocation", "generated-revoke-op"))
+    await _operator(services)
+    await services.statements.change(
+        narrow=(Identity(OPERATOR),), operation_id="generated-revoke-op")
     result = await services.scoped_profile.apply(_operation())
     assert result.status is OutcomeStatus.UNAVAILABLE
     assert not store.scoped_names and not store.operations
-    await store.clear_block(person_id=OPERATOR, scope=ROOM)
+    await services.statements.clear_blocks()
     recovered = await services.scoped_profile.apply(_operation())
     assert recovered.status is OutcomeStatus.COMPLETE
     assert await store.scoped_name_for(person_id=PERSON, scope=ROOM) == NICK
@@ -449,7 +463,7 @@ async def test_a_pending_former_person_edit_cannot_overwrite_the_survivor():
     await _person(services)
     survivor = "generated-survivor"
     await _person(services, survivor)
-    await _operator(services, services.backend)
+    await _operator(services)
     pending = await _apply(services, store, _operation())
     assert pending.status is OutcomeStatus.UNAVAILABLE
     merged = await store.consolidate(survivor=survivor, former=PERSON)
@@ -471,7 +485,7 @@ async def test_blank_scoped_names_refuse_before_journaling(nickname):
     services = _services()
     store = services.bindings
     await _person(services)
-    await _operator(services, services.backend)
+    await _operator(services)
     result = await _apply(services, store, _operation(nickname=nickname))
     assert result.status is OutcomeStatus.DENIED
     assert not store.scoped_names and not store.operations
@@ -505,7 +519,7 @@ async def test_a_committed_scoped_name_with_failed_readback_is_incomplete(mode):
     store = _ScopedReadFault(mode)
     services = _services(store)
     await _person(services)
-    await _operator(services, services.backend)
+    await _operator(services)
     result = await services.scoped_profile.apply(_operation())
     assert result.status is OutcomeStatus.INCOMPLETE
     recorded = await store.operation("generated-op-1")
@@ -592,15 +606,19 @@ async def test_a_sibling_only_member_is_denied_the_local_scope_profile_edit():
     await _person(services, sibling)
     await store.set_membership(person_id=sibling, scope=SIBLING,
                                member=True, source="generated")
-    await services.backend.put_relation(
-        scope=SIBLING, relation="member", person_id=sibling)
-    for child, parent in (
-            (ROOM, UNIT), (SIBLING, SIBLING_UNIT),
-            (UNIT, WORKSPACE), (SIBLING_UNIT, WORKSPACE)):
-        await services.backend.publish_containment(scope=child, parent=parent)
+    sibling_addr = await services.topology.address_of(SIBLING)
+    assert sibling_addr is not None
+    await services.statements.change(
+        add=(
+            Statement(Identity(sibling), Action.SPEAK, sibling_addr, Effect.ALLOW, authored()),
+            Statement(Identity(sibling), Action.VIEW, sibling_addr, Effect.ALLOW, authored()),
+        ),
+        operation_id="seed-sibling",
+    )
+    await services.authority.publish()
     # The member standing is real — in the sibling unit, where it grants.
-    assert (await services.backend.check(
-        scope=SIBLING, person_id=sibling, permit="view")).allowed
+    assert (await services.authority.check(
+        scope=SIBLING, person_id=sibling, permit=Action.VIEW)).allowed
     op = Operation(
         operation_id="generated-op-sibling", kind="update_profile",
         actor=Actor(ActorKind.OPERATOR, person_id=sibling, scope=ROOM),
@@ -614,6 +632,6 @@ async def test_a_sibling_only_member_is_denied_the_local_scope_profile_edit():
 
     # The in-unit positive control: the same edit from an operator whose
     # standing is on this room's chain completes.
-    await _operator(services, services.backend)
+    await _operator(services)
     positive = await _apply(services, store, _operation(op_id="generated-op-local"))
     assert positive.status is OutcomeStatus.COMPLETE

@@ -10,8 +10,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from strands.tools.decorator import FunctionToolMetadata
-from strands.types._events import ToolResultEvent
-from strands.types.tools import AgentTool
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import (
@@ -21,6 +19,7 @@ from nora.agent.catalog.groups import (
     HOT_TOOLS,
     LOADER_TOOL,
     NATIVE_TOOL_BUDGETS,
+    SOCIAL_ACTION_TOOLS,
     SUBAGENT_TOOLS,
     VIDEO_TOOLS,
     hot_tools,
@@ -45,7 +44,6 @@ from ..domain.models import TranscriptRow
 from ..domain.ports import (
     BlobStore,
     BrowserRunner,
-    DiscordPresenceSource,
     ExternalFilesSource,
     GifSource,
     ImageGenerator,
@@ -56,10 +54,8 @@ from ..domain.ports import (
     SandboxRuntime,
     SearchProvider,
     SocialProvider,
-    SteamPresenceProvider,
     StreetParkingProvider,
     VideoReadingStore,
-    VoicePresenceSource,
     WeatherProvider,
 )
 from ..infra.releases import GithubReleases
@@ -67,9 +63,10 @@ from ..infra.routes import RouteClient
 from ..infra.version import VersionManifest
 from ..infra.vision import VisionCache, VisionClient
 from ..infra.vision.preprocess import VIDEO_CHUNK_SECONDS, VIDEO_MAX_CHUNKS
+from .computer_ctx import computer_is_ready, room_computer_scope
 from .lineage import LineagePolicy
 from .links import LinkCarry
-from .mcp import McpToolGroup, stream_mounted
+from .mcp import McpToolGroup, aggregate_budgeted_tools
 from .ports import ToolSpec, adapt
 from .reaction import ReactionPicker
 from .relay import Relay
@@ -80,6 +77,8 @@ from .surface import (
     ToolScope,
     ToolShelf,
     ToolSurface,
+    proactive_room_tools,
+    withheld_social_actions,
 )
 from .video_desk import VideoDesk
 from .whereis import Circle, PresenceReader
@@ -98,67 +97,6 @@ def _opening(description: str) -> str:
     """Unwrap the first paragraph because it declares what the tool does and when to use it."""
     unwrapped = " ".join(description.strip().split("\n\n")[0].split())
     return unwrapped.rstrip(".")
-
-
-class _AggregateBudget:
-    """One MCP server's ceiling for one surface: every tool of the server draws on it."""
-
-    def __init__(self, budget: int) -> None:
-        self._budget = budget
-        self._admitted = 0
-
-    def admit(self) -> bool:
-        if self._admitted >= self._budget:
-            return False
-        self._admitted += 1
-        return True
-
-
-class _AggregateBudgetedTool(AgentTool):
-    """A mounted tool whose invocation also draws on its server's shared budget."""
-
-    def __init__(
-        self, tool: Any, aggregate: _AggregateBudget, *, mount: str, envelope: Any,
-    ) -> None:
-        super().__init__()
-        self._tool = tool
-        self._aggregate = aggregate
-        self._mount, self._envelope = mount, envelope
-
-    @property
-    def tool_name(self) -> str:
-        return str(self._tool.tool_name)
-
-    @property
-    def tool_spec(self) -> Any:
-        return self._tool.tool_spec
-
-    @property
-    def tool_type(self) -> str:
-        return str(self._tool.tool_type)
-
-    async def stream(self, tool_use: Any, invocation_state: Any, **kwargs: Any) -> Any:
-        if not self._aggregate.admit():
-            yield ToolResultEvent({
-                "toolUseId": tool_use["toolUseId"], "status": "error",
-                "content": [{"text": "This server's budget for this turn is spent; "
-                                     "answer from what you already have."}],
-            })
-            return
-        async for event in stream_mounted(
-            self._tool, tool_use, invocation_state, mount=self._mount,
-            envelope=self._envelope, **kwargs,
-        ):
-            yield event
-
-
-def aggregate_budgeted_tools(group: McpToolGroup, envelope: Any = None) -> list[Any]:
-    """`group`'s tools, each gated on the one aggregate budget its server shares."""
-    aggregate = _AggregateBudget(group.budget)
-    return [
-        _AggregateBudgetedTool(tool, aggregate, mount=group.name, envelope=envelope)
-        for tool in group.tools
-    ]
 
 
 class ToolRegistry:
@@ -235,9 +173,6 @@ class ToolRegistry:
         giphy: GifSource | None = None,
         reaction: ReactionPicker | None = None,
         music: MusicToolBridge | None = None,
-        online: SteamPresenceProvider | None = None,
-        voice: VoicePresenceSource | None = None,
-        discord_presence: DiscordPresenceSource | None = None,
         image_generator: ImageGenerator | None = None,
         image_refs_allowed: bool = False,
         media_store: MediaObjectStore | None = None,
@@ -249,7 +184,7 @@ class ToolRegistry:
         # Scoped graph profiles for room_list.
         profile_reader: GraphProfileReader | None = None,
         # `social_read`'s read of the social stream's Record: `None` withholds it.
-        social_items: SocialItemsSource | None = None,
+        social_items: SocialItemsSource | None = None, social_actions: Any = None,
         # `[subagent] enabled` (ships off): the desk the four `subagent_*` tools
         # call. Without it the registry withholds them from every turn.
         subagent: SubagentDesk | None = None,
@@ -286,11 +221,11 @@ class ToolRegistry:
         self._documents = documents
         self._lineage = lineage
         self._profile_reader = profile_reader
-        self._social_items = social_items
-        # Tools with missing dependencies are omitted from every surface
-        # and from the gate's digest, so a turn cannot route to them.
+        self._social_items, self._social_actions = social_items, social_actions
+        # Tools with missing dependencies are omitted from every surface.
         self._withheld: frozenset[str] = (
             (frozenset() if social_items is not None else frozenset({"social_read"}))
+            | (frozenset() if social_actions is not None else SOCIAL_ACTION_TOOLS)
             | (frozenset() if observations is not None
                else frozenset({"poll_list", "poll_read", "observation_query"}))
             | (frozenset() if computer is not None else COMPUTER_TOOLS)
@@ -386,10 +321,6 @@ class ToolRegistry:
         self._reaction = reaction
         # Check Discord scope before accessing the music bridge. No bridge means unavailable.
         self._music = music
-        # Live activity needs injected readers because no client is implicit.
-        self._online = online
-        self._voice = voice
-        self._discord_presence = discord_presence
         # Keep image creation unavailable when generation is disabled.
         self._image_generator = image_generator
         self._image_refs_allowed = image_refs_allowed
@@ -433,6 +364,25 @@ class ToolRegistry:
     def withheld_tools(self) -> frozenset[str]:
         """Omit unwired reads and inactive memory tools consistently across occasions."""
         return self._withheld
+
+    async def proactive_room_tools(
+        self, *, platform: str, conversation_id: str, conversation_type: str,
+        proactive: bool, now: datetime,
+    ) -> tuple[str, ...]:
+        """The acts a proactive pass could take in one room as its permits and budgets stand."""
+        unit_for = self._unit_for
+        scope = room_computer_scope(
+            self._computer_scope_for,
+            lambda: unit_for(platform, conversation_id) if unit_for is not None else None,
+            platform, conversation_id, conversation_type,
+        )
+        return await proactive_room_tools(
+            platform=platform, conversation_id=conversation_id, proactive=proactive, now=now,
+            withheld=self._withheld, social_actions=self._social_actions,
+            social_action_tools=SOCIAL_ACTION_TOOLS, image_generator=self._image_generator,
+            computer_ready=computer_is_ready(
+                scope, self._computer, self._computer_events, self._blobs),
+        )
 
     def read_only_tools(self) -> frozenset[str]:
         """Derive the read-only ceiling from tool effects because configuration must never let
@@ -479,16 +429,11 @@ class ToolRegistry:
             declared = NATIVE_TOOLS[spec.name]
             entry: dict = {
                 "name": spec.name,
-                "budget": declared.budget,
-                "terminal": declared.terminal,
-                "time_shiftable": declared.time_shiftable,
-                "source_tier": declared.source_tier,
-                "cacheable": declared.cacheable,
-                "read_only": declared.read_only,
-                "side_effect_state": declared.side_effect_state,
-                "idempotency": declared.idempotency,
-                "retry": declared.retry,
-                "output_contract": declared.output_contract,
+                **{name: getattr(declared, name) for name in (
+                    "budget", "tool_class", "terminal", "time_shiftable", "source_tier",
+                    "cacheable", "read_only", "side_effect_state", "idempotency", "retry",
+                    "output_contract",
+                )},
             }
             try:
                 metadata = FunctionToolMetadata(spec.call).extract_metadata()
@@ -636,7 +581,7 @@ class ToolRegistry:
             memory_intake=self._memory_intake,
             lineage=self._lineage,
             profile_reader=self._profile_reader,
-            social_items=self._social_items,
+            social_items=self._social_items, social_actions=self._social_actions,
             versions=self._versions, releases=self._releases,
             giphy_source=self._giphy,
             reaction_picker=self._reaction,
@@ -652,8 +597,6 @@ class ToolRegistry:
             computer_context_invalidate=self._computer_context_invalidate,
             artifact_link_base=self._artifact_link_base,
             music=self._music,
-            online_source=self._online, voice_source=self._voice,
-            presence=self._discord_presence,
             image_generator=self._image_generator,
             image_refs_allowed=self._image_refs_allowed,
             media_store=self._media_store,
@@ -739,11 +682,12 @@ class ToolRegistry:
             commit_intentions = engagement
         scope = ToolScope(
             platform=None if room is None else room.platform,
-            dreamer=bool(dream_adaptor),
-            grant=grant,
+            dreamer=bool(dream_adaptor), grant=grant,
             tag_turn=not (fire_turn or dream_adaptor or subagent_job),
-            worker=bool(subagent_job),
-            engagement=engagement,
+            worker=bool(subagent_job), engagement=engagement,
+            proactive_social_engage=bool(
+                getattr(self._social_actions, "proactive_like_enabled", False)
+            ),
         )
         shelf = ToolShelf()
         specs = self.specs(
@@ -758,16 +702,18 @@ class ToolRegistry:
             grant=grant, shelf=shelf, on_rows=on_rows, message=message, engagement=engagement,
             commit_intentions=commit_intentions,
         )
-        withheld = self._withheld
+        withheld = self._withheld | withheld_social_actions(
+            self._social_actions, subagent_job=subagent_job, dream_adaptor=dream_adaptor, room=room,
+            fire_turn=fire_turn, conversation_id=conversation_id, names=SOCIAL_ACTION_TOOLS,
+        )
         if engagement and self._engagement_graph_retrieval is not None:
             withheld = withheld - {"graph_search", "graph_read"}
         if commit_intentions and self._intention_admission is not None:
             withheld = withheld - {"graph_commit"}
         loader = next(spec for spec in specs if spec.name == LOADER_TOOL)
         admitted = [
-            spec for spec in specs
-            if spec.name != LOADER_TOOL and scope.admits(spec.name)
-            and spec.name not in withheld
+            s for s in specs
+            if s.name != LOADER_TOOL and scope.admits(s.name) and s.name not in withheld
         ]
         hot = hot_tools(occasion)
         resident = [spec for spec in admitted if not defer or spec.name in hot]

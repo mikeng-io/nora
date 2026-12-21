@@ -53,13 +53,14 @@ part is [emergence](emergence.md).
 | [claims](claims.md) | profile parts, support and precedence, likes and constraints, disputes and decay |
 | [acts](acts.md) | the act envelope; delegated work |
 | [storage](storage.md) | per-kind tables with shared planes and one edge table, as the truth |
-| [loops](loop.md) | OODAS, the engagement and reflection loops, actions, passes, what a pass leaves, what keeps them open |
+| [loops](loop.md) | OODAS, the engagement and reflection loops, what Nora will, can and did do, actions, passes, what a pass leaves, following up across passes, what keeps them open |
 | [context](context.md) | the four context layers and the presentation blocks for both loops |
-| [observation](observation.md) | sources, aggregates, stimuli |
+| [observation](observation.md) | sources, aggregates, deeds, stimuli |
 | [query engine](query-engine.md) | the one component every graph read goes through, and what a read may cost |
 | [retrieval](retrieval.md) | one read semantics for prefetch and read tools |
-| [surface](surface.md) | the instruction, tools per pass, admission |
+| [surface](surface.md) | the instruction, tool classes, tools per pass, admission |
 | [execution](execution.md) | executors, tool calls and their wait window, waking, replay, time, settlement, tracing |
+| [wake policy](wake-policy.md) | canonical intake emission dispositions and per-source wake rules shared by live evaluation and replay |
 | [boundaries](boundaries.md) | authority of authored text, scope, egress |
 | [learning](learning.md) | verdicts, track records, lessons graded by consequences |
 | [emergence](emergence.md) | closed form over open content; capabilities through the generic loops |

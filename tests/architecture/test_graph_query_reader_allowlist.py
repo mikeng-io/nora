@@ -94,7 +94,10 @@ _METADATA_REVIEW = "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84"
 _EXCUSES = {
     "write-lock", "write-base", "unregistered-intake", "operational-metadata",
     "trusted-restore-copy", "trusted-trial-cut", "blob-custody", "revocation-capture-keys",
-} | {backfill.BACKFILL_EXCUSE}
+} | {backfill.BACKFILL_EXCUSE, backfill.WAKE_EXCUSE}
+SUBJECT_ROOM_KINDS = Site(
+    "nora.memory.adapters.subject_claims", "_is_dm_origin", "6cba305067df34541f08",
+)
 _REVOCATION_TABLES = {
     "forget_request", "graph_restore_revocation", "graph_claim_revocation",
     "graph_aggregate_revocation",
@@ -504,6 +507,10 @@ def _guarded_replacements(
             if new == JOURNEY_ROWS and old.fingerprint == "b6212987074d78b844b0":
                 assert old_guard == new_guard == "guarded"
                 assert old_tables == new_tables | {"debrief_obligation"}
+            elif new == SUBJECT_ROOM_KINDS:
+                # Room kinds are read for the unit, no longer joined to each claim.
+                assert old_guard == new_guard == "guarded"
+                assert old_tables == new_tables | {"claim"}
             else:
                 assert old_tables == new_tables, (old, new, old_tables, new_tables)
             if new_guard == "excused":

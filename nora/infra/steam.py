@@ -5,10 +5,14 @@ mean unavailable because neither establishes a player's state.
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from itertools import batched
 from typing import Any
 
 import aiohttp
 
+from nora.domain.activity import Activity, ActivityObservation, Availability
 from nora.domain.ports import SteamPlayerState
 
 log = logging.getLogger("nora.steam")
@@ -31,6 +35,29 @@ class SteamPresenceClient:
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
         self._timeout_seconds = timeout_seconds
+
+    source = "steam"
+
+    async def observations(self, accounts: frozenset[str]) -> AsyncIterator[ActivityObservation]:
+        states: dict[int, Availability] = {
+            0: "offline", 1: "online", 2: "busy", 3: "away", 4: "snooze",
+            5: "looking_to_trade", 6: "looking_to_play",
+        }
+        for batch in batched(sorted(accounts), _MAX_IDS_PER_REQUEST):
+            values = await self.summaries(steam_ids=frozenset(batch))
+            at = datetime.now(UTC)
+            for account in batch:
+                player = (values or {}).get(account)
+                if player is None:
+                    yield ActivityObservation(self.source, account, at, "unavailable")
+                elif not player.profile_public:
+                    yield ActivityObservation(self.source, account, at, "private_hidden")
+                else:
+                    yield ActivityObservation(
+                        self.source, account, at, "observed",
+                        states.get(player.personastate, "unknown"),
+                        (Activity("playing", player.game),) if player.game else (),
+                    )
 
     async def summaries(
         self, *, steam_ids: frozenset[str],

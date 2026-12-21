@@ -5,6 +5,7 @@ from nora.agent.catalog.model import NativeTool
 TOOLS = {
     "subagent_create": NativeTool(
         4,
+        tool_class="delegation",
         read_only=False,
         side_effect_state="confirmed",
         idempotency="non_idempotent",
@@ -14,6 +15,7 @@ TOOLS = {
     ),
     "subagent_list": NativeTool(
         2,
+        tool_class="delegation",
         time_shiftable=False,
         read_only=True,
         side_effect_state="none",
@@ -24,6 +26,7 @@ TOOLS = {
     ),
     "subagent_read": NativeTool(
         4,
+        tool_class="delegation",
         time_shiftable=False,
         read_only=True,
         side_effect_state="none",
@@ -34,6 +37,7 @@ TOOLS = {
     ),
     "subagent_cancel": NativeTool(
         2,
+        tool_class="delegation",
         read_only=False,
         side_effect_state="confirmed",
         idempotency="idempotent",

@@ -18,9 +18,9 @@ from nora.analytics.runner import RollupRunner, Subject
 from nora.analytics.units import PersonScope, UnitConfig, UnitRollups
 from nora.config import Config
 from nora.config_reload import FileReload, LivePolicy, ReloadFiles, RestartRequiredError
+from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveMapping, LiveSequence
 from nora.domain.managed import Verdict
-from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql import create_sql_engine, run_migrations
 from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
@@ -185,14 +185,13 @@ def build_rollup(
             run_migrations(database_url)
         except Exception as exc:
             raise AnalyticsStartupError(f"migration error: {exc}") from exc
-
-    if engine is None:
         engine = create_sql_engine(database_url)
     if policy is None:
         raise AnalyticsStartupError("analytics policy is unavailable")
     registration = SqlItemRegistration(
         RegistrationScope(policy, persons, access=access),
         RuntimeRevisions(cfg.model_dump(), policy, persons),
+        emission=EmissionPolicy(cfg.cognition.wake.emission),
     )
     mobility = SqlMobilityStore(engine, metrics=metrics, registration=registration,
                                 presence_gap_ms=int(analytics.health_max_poll_gap_seconds * 1000))
@@ -301,9 +300,10 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
                 services = managed_services(managed=cfg.identity.managed, session=session,
                     policy=policy, engine=engine, credentials=cfg.credentials)
                 state = await services.registry.identity_state(external_id="boot-probe")
-                relations = await services.backend.relations_on(
-                    scope=Scope(ScopeKind.WORKSPACE, "boot-probe"))
-                if state.verdict is Verdict.UNAVAILABLE or not isinstance(relations, frozenset):
+                if (
+                    state.verdict is Verdict.UNAVAILABLE
+                    or not await services.grants_reachable()
+                ):
                     raise AnalyticsStartupError("managed services are unavailable")
                 deps = build_rollup(cfg, access=services.access, policy=policy, engine=engine)
                 if deps.refresh_identity is not None:

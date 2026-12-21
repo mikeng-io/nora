@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import datetime
+from html import escape
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -11,7 +12,8 @@ import nora.memory as memory
 from nora.access import IdentityAccess
 from nora.agent.egress import mask_coordinates
 from nora.agent.lineage import LineagePolicy
-from nora.agent.room import Room
+from nora.agent.room import Room, RoomView
+from nora.domain.activity import clean_title
 from nora.domain.blocks import ContextBlock, render_elements, render_group
 from nora.domain.composed import compose_body
 from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
@@ -19,6 +21,8 @@ from nora.domain.documents import DocumentAuthority
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.identity import room_handle
 from nora.domain.lineage import LiveRoom, room_key, split_room
+from nora.domain.managed import Verdict
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus
 from nora.domain.ports import Roster
@@ -101,6 +105,38 @@ class WakeRoomFloor:
                 rooms[room_handle(key)] = room
         return rooms
 
+    async def direct_rooms(
+        self, scope: PassScope,
+    ) -> tuple[Conversation | None, dict[str, Conversation]]:
+        """Return the direct room and the unit rooms whose documents its person may read today."""
+        platform, id_ = scope.room.platform, scope.room.conversation_id
+        room = self._policy.conversation(platform, id_)
+        if room is None or room.unit != scope.unit or not room.absorbed:
+            return None, {}
+        if not (room.ids & await self._access.direct_addresses(platform)):
+            return None, {}
+        holder = await self._access.direct_holder(platform, id_)
+        if holder is None:
+            return None, {}
+        room_verdict = await self._access.permitted(
+            platform=platform, conversation_id=id_, person_id=holder,
+        )
+        # The room's own list is not the grant: `direct` on the primary unit decides.
+        direct_verdict = await self._access.check(
+            scope=Scope(ScopeKind.UNIT, scope.unit), person_id=holder, permit="direct",
+        )
+        if Verdict.UNAVAILABLE in (room_verdict.verdict, direct_verdict.verdict):
+            raise LookupError("Private room access could not be checked")
+        if not (room_verdict.allowed and direct_verdict.allowed):
+            return None, {}
+        readable: dict[str, Conversation] = {
+            room_handle(room_key(room.platform, room.primary_id)): room,
+        }
+        for label, shared in (await self.shared_rooms(scope.unit)).items():
+            if shared.persons is not None and holder in shared.persons:
+                readable[label] = shared
+        return room, dict(sorted(readable.items()))
+
     async def scope_for(self, unit: str, reading_room: str | None) -> tuple[PassScope, bool]:
         if reading_room is None:
             return PassScope(
@@ -167,13 +203,53 @@ class WakeRoomFloor:
             (
                 _unavailable("presence", cause=self._presence_unavailable_cause)
                 if presence is None
-                else render_presence(presence.result())
+                else await self._digital(
+                    render_presence(presence.result()), scope.unit, (view,), now,
+                    await self._access.direct_holder(platform, id_) or "",
+                )
             ),
             transcript,
             render_rooms(rooms, now=now) if room_index.rooms is not None else _unavailable("rooms"),
             render_reads((key,)),
             documents.result(),
         ), shown
+
+    async def _digital(
+        self, block: ContextBlock, unit: str, views: Iterable[RoomView], now: datetime,
+        holder: str | None = None,
+    ) -> ContextBlock:
+        activity = getattr(self._presence, "activity", None)
+        if not activity or self._room_at is not None:
+            return block
+        people = {p.person_id: p.name for view in views if view.available and not view.degraded
+                  for p in view.people if holder is None or p.person_id == holder}
+        if not people:
+            return block
+        try:
+            rows = await activity.live(unit, people, now)
+        except Exception:  # noqa: BLE001 - retain the rest of the floor on a failed read
+            rows = []
+        lines = [] if rows else ["Digital activity unavailable."]
+        for row in rows:
+            state = row["visibility"]
+            if state == "not_linked":
+                continue
+            if state == "observed":
+                parts = []
+                for a in row["activities"]:
+                    if a["kind"] == "custom":
+                        continue
+                    title = mask_coordinates(clean_title(str(a.get("title") or "")))
+                    if title and not self._screen(title):
+                        parts.append(f"{a['kind']} {title}")
+                state = f"{row['availability']} {', '.join(parts)}".rstrip()
+            elif state == "private_hidden":
+                state = "profile hidden"
+            stamp = f" at {row['observed_at']}" if "observed_at" in row else ""
+            lines.append(escape(mask_coordinates(
+                f"{row['person']} on {row['source']}{stamp}: {state}"
+            )))
+        return replace(block, body=compose_body("\n".join([str(block.body), *lines])))
 
     async def _direct_transcript(
         self, room: Conversation, id_: str, unit: str, since_ms: int, now_ms: int,
@@ -280,7 +356,11 @@ class WakeRoomFloor:
             members,
             ContextBlock("documents", compose_body("\n".join(documents)),
                          attrs=(("legend", DOCUMENT_LEGEND),), when_empty="self_close"),
-            presence,
+            await self._digital(presence, scope.unit, [
+                replace(task.result(), people=tuple(
+                    p for p in task.result().people if p.person_id in (rooms[key].persons or ())
+                )) for key, task in seen.items()
+            ], now),
             transcript,
             directory,
             render_reads(tuple(rooms), whole_unit=True),

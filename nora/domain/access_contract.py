@@ -7,9 +7,10 @@ their exact-fit inverse. Standard library and `nora.domain` only.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
+from types import MappingProxyType
 from typing import Protocol
 
 
@@ -23,6 +24,16 @@ class ResourceKind(Enum):
     DIRECT_ROOM = "direct_room"
 
 
+#: The kinds each resource may sit in; any other parent breaks its lineage.
+PARENT_KINDS: Mapping[ResourceKind, frozenset[ResourceKind]] = MappingProxyType({
+    ResourceKind.WORKSPACE: frozenset(),
+    ResourceKind.UNIT: frozenset({ResourceKind.WORKSPACE}),
+    ResourceKind.SPACE: frozenset({ResourceKind.UNIT}),
+    ResourceKind.GROUP_ROOM: frozenset({ResourceKind.UNIT, ResourceKind.SPACE}),
+    ResourceKind.DIRECT_ROOM: frozenset({ResourceKind.UNIT}),
+})
+
+
 class Action(Enum):
     """The closed set of things a statement allows or denies."""
 
@@ -34,6 +45,7 @@ class Action(Enum):
     DELEGATE = "delegate"
 
 
+ACCESS_ACTIONS: frozenset[Action] = frozenset({Action.SPEAK, Action.VIEW, Action.DIRECT})
 MANAGEMENT_ACTIONS: frozenset[Action] = frozenset(
     {Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE}
 )
@@ -97,8 +109,8 @@ class Source:
     roster: str | None = None
 
     def __post_init__(self) -> None:
-        if self.kind is SourceKind.DERIVED and not (self.roster or "").strip():
-            raise ValueError("a derived source names its roster")
+        if self.kind is SourceKind.DERIVED and (self.roster or "").strip() in ("", "authored"):
+            raise ValueError("a derived source names its roster, which is never «authored»")
         if self.kind is SourceKind.AUTHORED and self.roster is not None:
             raise ValueError("an authored source names no roster")
 
@@ -135,6 +147,8 @@ class ResourceRegistry(Protocol):
     """The registry as the contract reads it; `None` means never registered."""
 
     def lookup(self, address: ResourceAddress) -> RegisteredResource | None: ...
+
+    def registered(self) -> tuple[RegisteredResource, ...]: ...
 
     def workspaces(self) -> frozenset[ResourceAddress]: ...
 
@@ -209,81 +223,92 @@ class Question:
             raise ValueError("only a resolved identity can be suspended")
 
 
+@dataclass(frozen=True)
+class EffectiveQuestion:
+    """A question reduced against the registry: active, non-retired, well-formed lineage,
+    with any direct room rewritten to its identity asking `direct` on the primary unit."""
+
+    sender: Identity | None
+    action: Action
+    resource: ResourceAddress
+    reach: frozenset[ResourceAddress]
+
+
+def resolve_question(
+    question: Question, registry: ResourceRegistry
+) -> EffectiveQuestion | None:
+    """Reduce `question` against `registry`, or `None` when the registry alone denies it."""
+    if question.sender is not None and question.suspended:
+        return None
+    held = registry.lookup(question.resource)
+    if held is None or held.retired:
+        return None
+    sender = question.sender
+    action = question.action
+    if held.address.kind is ResourceKind.DIRECT_ROOM:
+        owner = registry.direct_room_identity(question.resource)
+        primary = registry.primary_unit()
+        if (
+            owner is None
+            or sender != owner
+            or primary is None
+            or held.parent != primary
+            or action not in ANYONE_ACTIONS
+        ):
+            return None
+        held = registry.lookup(primary)
+        if held is None or held.retired:
+            return None
+        action = Action.DIRECT
+    elif action is Action.DIRECT:
+        if sender is None or held.address != registry.primary_unit():
+            return None
+    elif sender is None and action not in ANYONE_ACTIONS:
+        return None
+    reach = _live_lineage(held, registry)
+    if reach is None:
+        return None
+    return EffectiveQuestion(sender=sender, action=action, resource=held.address, reach=reach)
+
+
 def evaluate(
     question: Question, statements: Iterable[Statement], registry: ResourceRegistry
 ) -> Verdict:
     """The contract's verdict: suspension first, then deny by default, deny wins.
     A direct room is answered by its identity's `direct` alone, never by the tree."""
-    if question.sender is not None and question.suspended:
-        return Verdict.DENIED
-    held = registry.lookup(question.resource)
-    if held is None or held.retired:
+    effective = resolve_question(question, registry)
+    if effective is None:
         return Verdict.DENIED
     statements = tuple(statements)
-    if held.address.kind is ResourceKind.DIRECT_ROOM:
-        return _direct_room_verdict(question, held, statements, registry)
-    if question.action is Action.DIRECT:
-        if held.address != registry.primary_unit():
-            return Verdict.DENIED
-        return _direct_verdict(question.sender, statements, registry)
-    return _tree_verdict(question.sender, question.action, held, statements, registry)
-
-
-def _direct_room_verdict(
-    question: Question,
-    held: RegisteredResource,
-    statements: tuple[Statement, ...],
-    registry: ResourceRegistry,
-) -> Verdict:
-    """Only a direct room registered under the primary unit can admit its identity."""
-    owner = registry.direct_room_identity(question.resource)
-    if owner is None or question.sender != owner:
-        return Verdict.DENIED
-    if held.parent is None or held.parent != registry.primary_unit():
-        return Verdict.DENIED
-    if question.action not in ANYONE_ACTIONS:
-        return Verdict.DENIED
-    return _direct_verdict(owner, statements, registry)
+    if effective.action is Action.DIRECT:
+        return _direct_verdict(effective, statements, registry)
+    return _tree_verdict(effective, statements)
 
 
 def _direct_verdict(
-    sender: Identity | None, statements: tuple[Statement, ...], registry: ResourceRegistry
+    effective: EffectiveQuestion, statements: tuple[Statement, ...], registry: ResourceRegistry
 ) -> Verdict:
     """`direct` on the primary unit: allowed there only, denied there or on its workspace."""
-    primary = registry.primary_unit()
-    held = registry.lookup(primary) if primary is not None else None
-    if sender is None or primary is None or held is None:
-        return Verdict.DENIED
-    live = _live_lineage(held, registry)
-    if live is None:
-        return Verdict.DENIED
-    deny_places = _direct_deny_places(registry) & live
+    deny_places = _direct_deny_places(registry) & effective.reach
     allowed = False
     for statement in statements:
-        if statement.action is not Action.DIRECT or statement.subject != sender:
+        if statement.action is not Action.DIRECT or statement.subject != effective.sender:
             continue
         if statement.effect is Effect.DENY and statement.resource in deny_places:
             return Verdict.DENIED
-        if statement.effect is Effect.ALLOW and statement.resource == primary:
-            allowed = primary in live
+        if statement.effect is Effect.ALLOW and statement.resource == effective.resource:
+            allowed = True
     return Verdict.ALLOWED if allowed else Verdict.DENIED
 
 
 def _tree_verdict(
-    sender: Identity | None,
-    action: Action,
-    held: RegisteredResource,
-    statements: tuple[Statement, ...],
-    registry: ResourceRegistry,
+    effective: EffectiveQuestion, statements: tuple[Statement, ...]
 ) -> Verdict:
-    reach = _live_lineage(held, registry)
-    if reach is None:
-        return Verdict.DENIED
     allowed = False
     for statement in statements:
-        if statement.action is not action or statement.resource not in reach:
+        if statement.action is not effective.action or statement.resource not in effective.reach:
             continue
-        if not _covers(statement, sender):
+        if not _covers(statement, effective.sender):
             continue
         if statement.effect is Effect.DENY:
             return Verdict.DENIED
@@ -294,7 +319,7 @@ def _tree_verdict(
 def _live_lineage(
     held: RegisteredResource, registry: ResourceRegistry
 ) -> frozenset[ResourceAddress] | None:
-    """Its live ancestors, or `None` for a missing parent, a cycle or no parentless workspace."""
+    """Its live ancestors, or `None` for a missing or misplaced parent, a cycle or no workspace."""
     reach: set[ResourceAddress] = set()
     seen: set[ResourceAddress] = set()
     current = held
@@ -306,7 +331,7 @@ def _live_lineage(
             reach.add(current.address)
         if current.address.kind is ResourceKind.WORKSPACE:
             return frozenset(reach) if current.parent is None else None
-        if current.parent is None:
+        if current.parent is None or current.parent.kind not in PARENT_KINDS[current.address.kind]:
             return None
         parent = registry.lookup(current.parent)
         if parent is None:
@@ -443,7 +468,7 @@ def fit_role_listings(statements: Iterable[Statement], registry: ResourceRegistr
     so an identity that is both is returned as its admin listing alone."""
     remaining: set[Statement] = set()
     misfits: list[Misfit] = []
-    for statement in sorted(set(statements), key=_order):
+    for statement in sorted(set(statements), key=statement_row):
         if statement.source.kind is SourceKind.DERIVED:
             misfits.append(Misfit(MisfitKind.DERIVED_STATEMENT, frozenset({statement})))
         elif statement.effect is Effect.DENY:
@@ -464,7 +489,7 @@ def fit_role_listings(statements: Iterable[Statement], registry: ResourceRegistr
         if present:
             misfits.append(Misfit(MisfitKind.PARTIAL_LISTING, frozenset(present)))
             remaining -= present
-    for statement in sorted(remaining, key=_order):
+    for statement in sorted(remaining, key=statement_row):
         misfits.append(Misfit(MisfitKind.EXTRA_STATEMENT, frozenset({statement})))
     if misfits:
         return ExactFit(frozenset(), tuple(misfits))
@@ -484,7 +509,7 @@ def _candidate_listings(
     primary = registry.primary_unit()
     admins: list[RoleListing] = []
     others: list[RoleListing] = []
-    for statement in sorted(statements, key=_order):
+    for statement in sorted(statements, key=statement_row):
         subject, resource, action = statement.subject, statement.resource, statement.action
         if isinstance(subject, Identity) and resource in workspaces and (
             action in _ADMIN_WORKSPACE_ACTIONS
@@ -499,10 +524,11 @@ def _candidate_listings(
     return list(dict.fromkeys(admins + others))
 
 
-def _order(statement: Statement) -> tuple[str, ...]:
-    subject = statement.subject.id if isinstance(statement.subject, Identity) else ""
+def statement_row(statement: Statement) -> tuple[str, str, str, str, str, str]:
+    """Subject (blank for *anyone*), resource kind and key, action, effect and source, as text."""
+    subject, resource = statement.subject, statement.resource
     return (
-        subject, statement.resource.kind.value, statement.resource.key,
-        statement.action.value, statement.effect.value, statement.source.kind.value,
-        statement.source.roster or "",
+        subject.id if isinstance(subject, Identity) else "",
+        resource.kind.value, resource.key, statement.action.value, statement.effect.value,
+        statement.source.roster or statement.source.kind.value,
     )

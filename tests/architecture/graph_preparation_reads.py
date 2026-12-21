@@ -91,7 +91,7 @@ def _projection(sql: str) -> tuple[str, ...]:
     return tuple(re.findall(r"\bSELECT (.*?) FROM\b", " ".join(sql.split())))
 
 
-def _source_columns(body: list[ast.AST]) -> None:
+def _source_columns(body: list[ast.AST], load: Callable[[str], str | None]) -> None:
     # Readiness receives a typed eligibility row. Native payload is never
     # carried into Python, including when eligibility is unavailable.
     columns = {ast.unparse(node) for node in body if isinstance(node, ast.Attribute)
@@ -100,7 +100,7 @@ def _source_columns(body: list[ast.AST]) -> None:
     assert columns == {
         "c.graph_id", "c.occurred_at", "c.asserted_at", "c.origin_room", "c.state", "c.exposure",
         "c.is_nora", "c.message_id", "c.sender_id", "c.unit", "c.verdict", "parent.id",
-        "parent.unit", "parent.platform", "parent.is_nora", "c.source_healthy",
+        "parent.unit", "parent.platform", "parent.is_nora", "c.source_healthy", "c.stimulates",
     }, columns
     assert _selections(body, "select") == {
         "sa.select(c.graph_id, event_time.label('event_time'), "
@@ -108,10 +108,19 @@ def _source_columns(body: list[ast.AST]) -> None:
         "sa.func.nora_graph_revoked(unit, c.graph_id).label('revoked'))",
     }
     assert _selections(body, "add_columns") == {
-        "query.add_columns(c.origin_room)", "query.add_columns(c.is_nora)",
+        "query.add_columns(c.origin_room, *emission_names(table))",
+        "query.add_columns(c.is_nora)",
         "query.add_columns(c.verdict)", "query.add_columns(c.source_healthy)",
+        "query.add_columns(c.stimulates)",
         "query.add_columns(sa.case((parent.id.is_not(None), own)).label('own'))",
         "query.add_columns(parent.is_nora)",
+    }
+    # The emission policy names an arrival by its source's network and event kind, never payload.
+    names = _body(load("nora.infra.sql.item_registration") or "", "emission_names")
+    assert {ast.unparse(node) for node in names if isinstance(node, ast.Return)} == {
+        "return ((c.source if table.name == 'activity_event' else "
+        "c.get('network', c.get('platform', sa.null()))).label('platform'), "
+        "c.get('source_kind', c.get('event', sa.null())).label('event_kind'))",
     }
 
 
@@ -284,7 +293,7 @@ def prove_preparation_columns(site: Site, load: Callable[[str], str | None]) -> 
     if site == _RESET_SEQUENCES:
         _sequence_columns(source, site)
     elif site == _SOURCE:
-        _source_columns(body)
+        _source_columns(body, load)
     elif site in _RECEIPT_SITES:
         _receipt_columns(body)
     elif site in _MARKS:

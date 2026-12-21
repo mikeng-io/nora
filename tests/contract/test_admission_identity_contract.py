@@ -35,7 +35,7 @@ async def seam(request, aiohttp_server):
             if pid in records:
                 return web.Response(status=409)
             record = {"id": "generated-kratos-id", "external_id": pid,
-                      "state": "active", "traits": body["traits"],
+                      "state": body["state"], "traits": body["traits"],
                       "metadata_admin": body.get("metadata_admin")}
             records[pid] = record
             return web.json_response(record, status=201)
@@ -71,6 +71,13 @@ async def test_create_read_and_collision_preserve_exact_owned_record(seam):
     assert found.status is OutcomeStatus.COMPLETE and reread == view
     absent, other = await backend.read(external_id="generated-sibling")
     assert absent.status is OutcomeStatus.DENIED and other is None
+
+
+async def test_a_suspended_person_is_created_inactive(seam):
+    backend, _ = seam
+    await backend.create(external_id=PERSON, traits=TRAITS, owner=OWNER, active=False)
+    _, view = await backend.read(external_id=PERSON)
+    assert view is not None and view.state == "inactive"
 
 
 async def test_transport_failure_is_unavailable_on_read_and_create(seam):

@@ -1,6 +1,6 @@
 """Account-exact authentication evidence, distinct from service authority and consent."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
@@ -65,3 +65,37 @@ class AuthenticationResult:
     def __post_init__(self) -> None:
         if (self.verdict is Verdict.ALLOWED) != (self.principal is not None):
             raise ValueError("only authenticated results carry a principal")
+
+
+@dataclass(frozen=True)
+class PersonSession:
+    """One session held by an identity, without device details, addresses or tokens."""
+
+    session_id: str
+    external_id: str | None
+    authenticated_at: datetime
+    expires_at: datetime
+    methods: tuple[str, ...]
+    active: bool = True
+
+    def __post_init__(self) -> None:
+        if not self.session_id.strip():
+            raise ValueError("PersonSession.session_id must be non-empty")
+        if self.authenticated_at.tzinfo is None or self.authenticated_at.utcoffset() is None:
+            raise ValueError("PersonSession.authenticated_at must be timezone-aware")
+        if self.expires_at.tzinfo is None or self.expires_at.utcoffset() is None:
+            raise ValueError("PersonSession.expires_at must be timezone-aware")
+
+
+@dataclass(frozen=True)
+class OpenedSession:
+    """One newly opened session and its secret token (excluded from repr)."""
+
+    token: str = field(repr=False)
+    session: PersonSession
+
+    def __post_init__(self) -> None:
+        if not self.token.strip():
+            raise ValueError("OpenedSession.token must be non-empty")
+        if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in self.token):
+            raise ValueError("OpenedSession.token must not contain whitespace or control chars")

@@ -74,6 +74,12 @@ VERBS: tuple[str, ...] = (
     "load",
     # Starts a track.
     "play",
+    # Tier 1 reversible social engagement (like/unlike/save/unsave) with no free-text egress;
+    # none of update, send or publish names a reversible engagement action.
+    "engage",
+    # Tier 2 social relationship mutations (follow/unfollow/approve/reject) plus list_requests;
+    # alters who Nora follows or who may view her account, distinct from update or create.
+    "relation",
 )
 
 

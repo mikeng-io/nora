@@ -456,7 +456,7 @@
     "fingerprint": "8154e2ca68646924a8fb",
     "count": 1,
     "tables": "Dynamic aggregate families",
-    "purpose": "Current build rows absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit\u2019s selected rows.",
+    "purpose": "Current build rows absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit’s selected rows.",
     "guard": "excused",
     "excuse": "write-base",
     "proof": "Reads old build rows only to calculate the members this transaction will retire when the new build has no corresponding row."
@@ -467,7 +467,7 @@
     "fingerprint": "f515fa85836ad5765eaf",
     "count": 1,
     "tables": "Dynamic aggregate families",
-    "purpose": "Current build rows absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit\u2019s selected rows.",
+    "purpose": "Current build rows absent in replacement corpus and selected for retirement. **Cross-unit workflow.** Run the build/current-generation anti-join within each placed unit, then retire only that unit’s selected rows.",
     "guard": "excused",
     "excuse": "write-base",
     "proof": "Reads old build rows only to calculate the members this transaction will retire when the new build has no corresponding row."
@@ -491,7 +491,7 @@
     "fingerprint": "1ae3160e91edfa9c54b3",
     "count": 1,
     "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output\u2019s one source unit; handles alone do not authorize a second unit.",
+    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -501,7 +501,7 @@
     "fingerprint": "8af1161f7d1c56ed15b9",
     "count": 1,
     "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output\u2019s one source unit; handles alone do not authorize a second unit.",
+    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -511,7 +511,7 @@
     "fingerprint": "9d2c1a0cb02513d64862",
     "count": 1,
     "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output\u2019s one source unit; handles alone do not authorize a second unit.",
+    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -521,7 +521,7 @@
     "fingerprint": "9e072003f7c650cbb750",
     "count": 1,
     "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output\u2019s one source unit; handles alone do not authorize a second unit.",
+    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -531,7 +531,7 @@
     "fingerprint": "a6a0d0bfd19e37695dd1",
     "count": 1,
     "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output\u2019s one source unit; handles alone do not authorize a second unit.",
+    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -541,7 +541,7 @@
     "fingerprint": "c432c69715f6b6b0011f",
     "count": 1,
     "tables": "messages, message_reaction, social_item, presence_derived_places, presence_stays",
-    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output\u2019s one source unit; handles alone do not authorize a second unit.",
+    "purpose": "Aggregate basis inputs by explicit source IDs; dual-use sources. **Cross-unit workflow.** Constrain the native message-ID leg by the output’s one source unit; handles alone do not authorize a second unit.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -631,7 +631,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "a6df15037a1e1aedaa9f"
+      "owner": "c516fe303d59d925d727"
     },
     "excuse": "operational-metadata"
   },
@@ -1306,7 +1306,7 @@
     "fingerprint": "9b15434e6312d76cd802",
     "count": 1,
     "tables": "computer_events",
-    "purpose": "Unsettled starts; background reconciliation scan. **Cross-unit workflow.** Run the start/finish anti-join in each authorized unit and reconcile that unit\u2019s orphaned operations.",
+    "purpose": "Unsettled starts; background reconciliation scan. **Cross-unit workflow.** Run the start/finish anti-join in each authorized unit and reconcile that unit’s orphaned operations.",
     "guard": "unguarded",
     "reachable_from": [],
     "proof": "Only the recovery surface defines this reader and no current runtime caller invokes it. Computer audit uses the guarded recent event seam."
@@ -1317,7 +1317,7 @@
     "fingerprint": "fd354d6159a342c085aa",
     "count": 1,
     "tables": "computer_events",
-    "purpose": "Unsettled starts; background reconciliation scan. **Cross-unit workflow.** Run the start/finish anti-join in each authorized unit and reconcile that unit\u2019s orphaned operations.",
+    "purpose": "Unsettled starts; background reconciliation scan. **Cross-unit workflow.** Run the start/finish anti-join in each authorized unit and reconcile that unit’s orphaned operations.",
     "guard": "unguarded",
     "reachable_from": [],
     "proof": "Only the recovery surface defines this reader and no current runtime caller invokes it. Computer audit uses the guarded recent event seam."
@@ -1727,7 +1727,7 @@
     "replacement_reason": "Return each queued row's table so a media item embeds its held bytes, never its reading's text.",
     "count": 1,
     "tables": "S, R, live F and sandbox overlay",
-    "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result\u2019s unit custody.",
+    "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result’s unit custody.",
     "guard": "guarded"
   },
   {
@@ -1736,7 +1736,7 @@
     "fingerprint": "79265c2788484ea7d4db",
     "count": 1,
     "tables": "S, R, live F and sandbox overlay",
-    "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result\u2019s unit custody.",
+    "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result’s unit custody.",
     "guard": "guarded"
   },
   {
@@ -1745,7 +1745,7 @@
     "fingerprint": "b719e64832d4f9c3f477",
     "count": 1,
     "tables": "S, R, live F and sandbox overlay",
-    "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result\u2019s unit custody.",
+    "purpose": "A3 applies live revocation before worker text enters a batch; unit queues preserve bounded priority. **Cross-unit workflow.** Read bounded eligible queue heads in each configured unit and merge only queue priority in the worker, retaining each result’s unit custody.",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "operational-metadata",
@@ -1925,7 +1925,7 @@
     "fingerprint": "1499243042ed70ad5614",
     "count": 1,
     "tables": "messages",
-    "purpose": "Checks whether a prior quoted message in the same room was Nora\u2019s; current intake message does not supply this evidence.",
+    "purpose": "Checks whether a prior quoted message in the same room was Nora’s; current intake message does not supply this evidence.",
     "guard": "guarded",
     "proof": "The own-reply cue requires a visible exact parent.",
     "replaces": "090a9be0fbbc7979111d"
@@ -1936,7 +1936,7 @@
     "fingerprint": "fdc3003ba10611bed530",
     "count": 1,
     "tables": "messages",
-    "purpose": "Checks whether a prior quoted message in the same room was Nora\u2019s; current intake message does not supply this evidence.",
+    "purpose": "Checks whether a prior quoted message in the same room was Nora’s; current intake message does not supply this evidence.",
     "guard": "guarded",
     "proof": "The own-reply cue requires a visible exact parent.",
     "replaces": "7541d61b406f856795d2"
@@ -3301,7 +3301,7 @@
     "fingerprint": "34c36c9fe3b28bfbff9a",
     "count": 1,
     "tables": "messages, message_edit, message_reaction",
-    "purpose": "Source-time interval and changed identities; filtered compute rows. **Cross-unit workflow.** Map the scope\u2019s rooms to one unit for registered messages/edits/reactions; separate unplaced intake and iterate for any multi-unit job.",
+    "purpose": "Source-time interval and changed identities; filtered compute rows. **Cross-unit workflow.** Map the scope’s rooms to one unit for registered messages/edits/reactions; separate unplaced intake and iterate for any multi-unit job.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -3311,7 +3311,7 @@
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
     "tables": "messages, message_edit, message_reaction",
-    "purpose": "Source-time interval and changed identities; filtered compute rows. **Cross-unit workflow.** Map the scope\u2019s rooms to one unit for registered messages/edits/reactions; separate unplaced intake and iterate for any multi-unit job.",
+    "purpose": "Source-time interval and changed identities; filtered compute rows. **Cross-unit workflow.** Map the scope’s rooms to one unit for registered messages/edits/reactions; separate unplaced intake and iterate for any multi-unit job.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -3321,7 +3321,7 @@
     "fingerprint": "d319f4b1d9bf03c71642",
     "count": 1,
     "tables": "messages, message_edit, message_reaction",
-    "purpose": "Source-time interval and changed identities; filtered compute rows. **Cross-unit workflow.** Map the scope\u2019s rooms to one unit for registered messages/edits/reactions; separate unplaced intake and iterate for any multi-unit job.",
+    "purpose": "Source-time interval and changed identities; filtered compute rows. **Cross-unit workflow.** Map the scope’s rooms to one unit for registered messages/edits/reactions; separate unplaced intake and iterate for any multi-unit job.",
     "approved_rewrite": "held-rollup-coverage",
     "guard": "guarded"
   },
@@ -3569,7 +3569,7 @@
     "fingerprint": "5dede76cb8553ab8ccaa",
     "count": 1,
     "tables": "social_item_state",
-    "purpose": "State-head lookup used by aggregate/poll reads, not just writes. **Cross-unit workflow.** Require the parent item\u2019s unit for same-unit place-state lookup; caller iterates explicit eligible placements.",
+    "purpose": "State-head lookup used by aggregate/poll reads, not just writes. **Cross-unit workflow.** Require the parent item’s unit for same-unit place-state lookup; caller iterates explicit eligible placements.",
     "guard": "guarded",
     "replaces": "21c1dc8a0c4a301a1189",
     "replacement_reason": "A visible place state can replace the original tag only in the post's unit and by the read's clock."
@@ -3580,7 +3580,7 @@
     "fingerprint": "7aa91062790263ffa76d",
     "count": 1,
     "tables": "social_item_state",
-    "purpose": "State-head lookup used by aggregate/poll reads, not just writes. **Cross-unit workflow.** Require the parent item\u2019s unit for same-unit place-state lookup; caller iterates explicit eligible placements.",
+    "purpose": "State-head lookup used by aggregate/poll reads, not just writes. **Cross-unit workflow.** Require the parent item’s unit for same-unit place-state lookup; caller iterates explicit eligible placements.",
     "guard": "guarded",
     "replaces": "88265479a5172484d960",
     "replacement_reason": "Select the latest visible place state in the post's unit, up to the read's clock."
@@ -4802,7 +4802,7 @@
     "fingerprint": "6a822bee0d818509b0cb",
     "count": 1,
     "tables": "intention",
-    "purpose": "Cross-unit schedule evidence and lock-before-publish. **Cross-unit workflow.** For each configured unit, page its schedules and publish only that unit\u2019s occurrences.",
+    "purpose": "Cross-unit schedule evidence and lock-before-publish. **Cross-unit workflow.** For each configured unit, page its schedules and publish only that unit’s occurrences.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
@@ -5280,7 +5280,7 @@
     "fingerprint": "7ce4582b4a3be74bac53",
     "count": 1,
     "tables": "graph_stimulus_claim, nora_act, nora_act_outcome via _settle_claims",
-    "purpose": "Discovers aged claims and settled delivery evidence; exact claim locks remain in the write path. **Cross-unit workflow.** Work unit by unit on due claims and that unit\u2019s resulting settlement effects.",
+    "purpose": "Discovers aged claims and settled delivery evidence; exact claim locks remain in the write path. **Cross-unit workflow.** Work unit by unit on due claims and that unit’s resulting settlement effects.",
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the expired proactive claim keys the recovery transaction can settle or release."
@@ -5777,9 +5777,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "fa64f39ca018afb6918f",
-    "replaces": "e3322a60e116459cd937",
-    "replacement_reason": "The claim heads no longer filter on excluded persons.",
+    "fingerprint": "60f40eda2ac88b51f12f",
+    "replaces": "fa64f39ca018afb6918f",
+    "replacement_reason": "The claim heads also read lineage and the unit's room kinds to exclude other direct rooms.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",
@@ -5863,24 +5863,14 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "_is_dm_origin",
-    "fingerprint": "21edaab65b289f763626",
+    "fingerprint": "6cba305067df34541f08",
     "count": 1,
     "tables": "claim, messages",
-    "purpose": "DM origin confirmation scoped to viewer's own rooms",
+    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
     "guard": "guarded",
-    "proof": "A private claim has a DM origin cue only if a currently visible message establishes it.",
-    "replaces": "511613780f2acf5fa703"
-  },
-  {
-    "module": "nora.memory.adapters.subject_claims",
-    "symbol": "_is_dm_origin",
-    "fingerprint": "a09de449f28c7366a52a",
-    "count": 1,
-    "tables": "claim, messages",
-    "purpose": "DM origin confirmation scoped to viewer's own rooms",
-    "guard": "guarded",
-    "proof": "A private claim has a DM origin cue only if a currently visible message establishes it.",
-    "replaces": "67f0c3313fe47efa87dc"
+    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded.",
+    "replaces": "a09de449f28c7366a52a",
+    "replacement_reason": "Read the unit's room kinds once to check both origin_room and lineage."
   },
   {
     "module": "nora.memory.adapters.verify",
@@ -5888,7 +5878,7 @@
     "fingerprint": "793592625cafb9418b61",
     "count": 1,
     "tables": "intention, entity, E",
-    "purpose": "Cross-unit current due heads; owner and budget needed. **Cross-unit workflow.** Open a mechanical context per configured unit and traverse each unit\u2019s due heads only.",
+    "purpose": "Cross-unit current due heads; owner and budget needed. **Cross-unit workflow.** Open a mechanical context per configured unit and traverse each unit’s due heads only.",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
@@ -5949,7 +5939,7 @@
       "to": "excused",
       "reason": "The exact unit and target project only original room and owner state for wake arbitration.",
       "proof_kind": "structural-statement",
-      "owner": "eea3c10bff36817678d8"
+      "owner": "e20e1f52b7073b5348f4"
     }
   },
   {
@@ -5972,7 +5962,7 @@
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "SqlWakeClaims.claim",
-    "fingerprint": "aede899b8cfe50db7d99",
+    "fingerprint": "4e64b2aa746a2c96905f",
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
@@ -5985,13 +5975,13 @@
       "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
       "proof_kind": "shared-visibility"
     },
-    "replacement_reason": "Admission evaluates the same pending stimulus read under the unit or its sealed direct room.",
-    "replaces": "2e36d921fe9d1d2d50c8"
+    "replacement_reason": "Admission reads the same pending scope once, in arrival order, with the ride-alongs the policy classifies.",
+    "replaces": "aede899b8cfe50db7d99"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
     "symbol": "SqlWakeClaims.claim",
-    "fingerprint": "d4ce7f9a2d327caf0e21",
+    "fingerprint": "27fe30bc63e0353618de",
     "count": 1,
     "tables": "graph_stimulus, graph_stimulus_claim",
     "purpose": "Eligibility, history and the locked stimulus selection stay pinned. The write is to graph_stimulus_claim. **Cross-unit workflow.** Own selection stays in group.unit. Global capacity comes from the per-unit _history count.",
@@ -6004,8 +5994,8 @@
       "reason": "The wake acquisition and claim paths share the graph stimulus and source visibility predicate.",
       "proof_kind": "shared-visibility"
     },
-    "replacement_reason": "The locked read keeps the same oldest-first selection and applies the claimed scope.",
-    "replaces": "99a9cafb29f1184ad0b9"
+    "replacement_reason": "The locked read takes only the keys admission chose from the same claimed scope, and admission decides again when one is gone.",
+    "replaces": "d4ce7f9a2d327caf0e21"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -6037,6 +6027,19 @@
     "reachable_from": null,
     "proof": "Reachable or conservatively retained through composed E6 call targets.",
     "replaces": "04839537c98fe1fe7e60"
+  },
+  {
+    "module": "nora.memory.adapters.wake_claims",
+    "symbol": "spent_triggers",
+    "fingerprint": "4ca434d4783648219b42",
+    "count": 1,
+    "tables": "graph_stimulus_claim",
+    "purpose": "Closed wakes each source rule triggered, read back only as far as its cooldown or daily cap can bear on a waiting stimulus.",
+    "guard": "excused",
+    "reachable_from": null,
+    "proof": "Reads pass, rule, room and settlement time of the named unit's closed wake claims, only under the braked rules with a waiting stimulus and each back to the local midnight and cooldown before its oldest one; keys and times only.",
+    "excuse": "wake-bookkeeping",
+    "owner": "df087d74d7b00c058e0f"
   },
   {
     "module": "nora.memory.adapters.wake_claims",
@@ -7247,5 +7250,423 @@
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
     "proof": "Lists other units with a wake claim in flight or an unruled partial, so a unit switch waits for settled state; returns unit names only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_check_source_wakes",
+    "fingerprint": "7777dec7cbc54ac484bd",
+    "count": 1,
+    "owner": "660a4227e0e07783f2bb",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists unit, pass_id and claimant of in-flight wake claims in the finished copy to refuse an unsettled cutover import; returns claim keys only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_check_source_wakes",
+    "fingerprint": "f6e093f1732e0643f8ca",
+    "count": 1,
+    "owner": "660a4227e0e07783f2bb",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists distinct unit and pass_id of parked wake claims in the finished copy to detect unruled partial wakes before cutover import; returns pass keys only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_count_production_and_skipped",
+    "fingerprint": "49c2e0ab5e01b1525cf9",
+    "count": 1,
+    "owner": "4e5d9982d46256ca38c6",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Checks whether a production table has any row in the finished copy before streaming primary-key counts; returns a single 1/None probe."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_count_production_and_skipped",
+    "fingerprint": "82d839978fd58c3217b5",
+    "count": 1,
+    "owner": "4e5d9982d46256ca38c6",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts matching primary-key batches on target for production tables during offline cutover import; returns one integer count per batch."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_count_production_and_skipped",
+    "fingerprint": "f673ed256c119a0d995a",
+    "count": 1,
+    "owner": "4e5d9982d46256ca38c6",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the circle, place and unit keys target holds for a batch of circles during offline cutover import; returns keys only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_pair_social_copies",
+    "fingerprint": "65ddec7be417dd05bc12",
+    "count": 1,
+    "owner": "d64e6063918ffd00d1c4",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Probes target social tables by (unit, graph_id) batches to skip identical copies without loading rows; returns keys only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_pair_social_copies",
+    "fingerprint": "a0bd29a8548ac790e879",
+    "count": 1,
+    "owner": "d64e6063918ffd00d1c4",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Fetches only target social rows that match unmatched source natural keys and keeps a digest of each to pair random multi-unit social copy ids; offline cutover only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_pair_social_copies",
+    "fingerprint": "ba20841578455e472e9d",
+    "count": 1,
+    "owner": "d64e6063918ffd00d1c4",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads source item-about edges only for translated social source ids to recompute their edge ids; returns edge keys only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_pass_wrote",
+    "fingerprint": "1bc97ae2ad28f138eefd",
+    "count": 1,
+    "owner": "d05d9c0068dbf5e8251b",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Builds per-table EXISTS predicates by unit and pass id to test whether a parked pass left graph rows; returns no row data."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_pass_wrote",
+    "fingerprint": "c84195917821b7c80db4",
+    "count": 1,
+    "owner": "d05d9c0068dbf5e8251b",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Evaluates whether a parked pass left any graph row in the finished copy to refuse unruled partial wakes before cutover import; returns one boolean."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_read_unworked_stimuli",
+    "fingerprint": "2d758021401694d95ae6",
+    "count": 1,
+    "owner": "94bb467bee67b7302c8d",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts wake-eligible stimuli without a closed wake claim per unit, UTC month, revocation state and trigger labels; returns counts and labels only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_scan_copy_tables",
+    "fingerprint": "cab3b69164ec64c5289d",
+    "count": 1,
+    "owner": "1bf62a8383c017b0769b",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Probes target copy tables by primary-key batches to refuse target_conflict before writing; returns at most one conflicting key."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_scan_derived_tables",
+    "fingerprint": "457311102961ba790941",
+    "count": 1,
+    "owner": "cf730db79b9564810823",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Probes target entity rows only for source key batches to verify pointer agreement; returns pointer metadata columns only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_scan_derived_tables",
+    "fingerprint": "aa9889bc6dbf6a7ac814",
+    "count": 1,
+    "owner": "cf730db79b9564810823",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Probes target edge rows only for non-rebuilt source key batches to verify about-edge agreement; returns edge key and endpoint columns only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_select_named_audit_rows",
+    "fingerprint": "1d29838721bff967366d",
+    "count": 1,
+    "owner": "21c1899c877a55c4f4ff",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Probes target audit tables by matched primary keys to detect conflicts; returns id, unit and graph_id only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_select_named_audit_rows",
+    "fingerprint": "3b96b942006523c5ce96",
+    "count": 1,
+    "owner": "21c1899c877a55c4f4ff",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads only source audit rows named by unresolved staged graph references during offline cutover import; never reaches a model."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import",
+    "symbol": "_select_named_audit_rows",
+    "fingerprint": "baecb8ad5443717ce86c",
+    "count": 1,
+    "owner": "21c1899c877a55c4f4ff",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Anti-joins staged target temp refs against target registry to find candidate named audit keys; returns (unit, ref_id) pairs only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "_collect_and_assign_history_ids",
+    "fingerprint": "0ace22877352b7b91792",
+    "count": 1,
+    "owner": "717ad983ced4a05b1f51",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads source row_history id and superseded_by only for staged row keys via idx_row_history_key; returns history keys only, no image payloads."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "_collect_and_assign_history_ids",
+    "fingerprint": "22eba2ef0d831e075226",
+    "count": 1,
+    "owner": "717ad983ced4a05b1f51",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Inserts collected source history ids into the transaction-local temp table on target; offline cutover bookkeeping only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "_collect_and_assign_history_ids",
+    "fingerprint": "508a1e73ae12d0c4a1cc",
+    "count": 1,
+    "owner": "717ad983ced4a05b1f51",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Updates target sequence ids in the transaction-local history id temp table; offline cutover bookkeeping only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "_collect_and_assign_history_ids",
+    "fingerprint": "6a9a9c0b3af612485a0a",
+    "count": 1,
+    "owner": "717ad983ced4a05b1f51",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Streams staged history keys from the transaction-local temp table in bounded batches; returns table_name and orig_key only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "_read_missing_evidence",
+    "fingerprint": "3b96b942006523c5ce96",
+    "count": 1,
+    "owner": "05e68944ce8071142c23",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads only source evidence rows absent from target to compute tombstone content digests and occurred_at; offline cutover only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "_registry_rows",
+    "fingerprint": "f25df34d6cc309ecb8ae",
+    "count": 1,
+    "owner": "8b1ac61e084ae738be31",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads source registry metadata only for a batch of staged keys, to copy an owned entry, write a tombstone or compare a reference; offline cutover only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "advance_sequences",
+    "fingerprint": "a6375437db434308b45b",
+    "count": 1,
+    "owner": "3b02d36291abd08ce608",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the maximum integer id of each imported sequence table inside the cutover import transaction to advance its Postgres sequence; returns one integer per table."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "analyze_temp_tables",
+    "fingerprint": "58b3353efb8c068c2ea9",
+    "count": 1,
+    "owner": "0d35a156c1da989e0acd",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Collects planner statistics for the transaction-local staging tables; returns nothing."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "check_existing_references",
+    "fingerprint": "32fb1ca2743cc5c3fa14",
+    "count": 1,
+    "owner": "4b8599611b2599d30d94",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Joins staged references against target registry to refuse an id that names another kind or table of row; returns registry keys, kind and table only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "create_temp_tables",
+    "fingerprint": "a8e5d6e0237239eae070",
+    "count": 1,
+    "owner": "2be4ae1970e82c9e2f02",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Creates transaction-scoped ON COMMIT DROP staging temp tables on the target connection for bounded-memory cutover import."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "keyset_batches",
+    "fingerprint": "391af846f5c0935a1b81",
+    "count": 1,
+    "owner": "fac2810336c66b196a60",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Streams presence_places rows in bounded ordered batches during offline cutover import; never reaches a model."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "keyset_batches",
+    "fingerprint": "6af29f5881d202398b70",
+    "count": 1,
+    "owner": "fac2810336c66b196a60",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Streams source table rows or primary keys in bounded keyset batches during offline cutover import; never reaches a model."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "read_row_count",
+    "fingerprint": "ccb11d2f83b3fb1ad9ac",
+    "count": 1,
+    "owner": "fc739f22b054c1250644",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts rows per table (or filtered rebuilt edges) during offline cutover import for the per-rule report; returns one integer."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "resolve_missing_refs",
+    "fingerprint": "344dd47855e7e29f23ee",
+    "count": 1,
+    "owner": "b3a9dfb57e42f1a62b45",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Anti-joins staged references against target registry in bounded batches to find those absent from target; returns unit, ref_id and the staging tables only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "stage_metadata",
+    "fingerprint": "1f9ab30fa1129744df59",
+    "count": 1,
+    "owner": "eacf302c25eaa5c76edd",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Stages copied row registry owner keys into the target temp table; keys only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "stage_metadata",
+    "fingerprint": "bb3a3c4288e69a4a0148",
+    "count": 1,
+    "owner": "eacf302c25eaa5c76edd",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Stages copied row history keys into the target temp table; keys only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "stage_metadata",
+    "fingerprint": "bc22f1b50d8dcd6bf542",
+    "count": 1,
+    "owner": "eacf302c25eaa5c76edd",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Stages typed graph reference keys into the target temp table; keys only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "write_history",
+    "fingerprint": "b927b55399d50bf257ba",
+    "count": 1,
+    "owner": "1807a68ed381ebe3cb51",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads source row_history images by primary key only for staged imported rows in bounded batches to renumber and copy history into target; offline cutover only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "write_imported_tables",
+    "fingerprint": "86681aae4ff911f0e0ed",
+    "count": 1,
+    "owner": "6f385e19f4ffad3b03e5",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads selected source audit rows by primary key in bounded batches to insert into target; offline cutover only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "write_imported_tables",
+    "fingerprint": "e69849ba3346f9bb77d7",
+    "count": 1,
+    "owner": "6f385e19f4ffad3b03e5",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads only staged non-target entity and edge rows from source by (unit, id) batches to insert into target; offline cutover only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover_import_io",
+    "symbol": "write_owned_registry",
+    "fingerprint": "ad2e1ffdea8b30912fff",
+    "count": 1,
+    "owner": "900f5f502639a7add6d7",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Joins staged owned registry keys against target registry to refuse target_conflict before inserting; returns at most one conflicting key."
   }
 ]

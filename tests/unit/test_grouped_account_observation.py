@@ -41,13 +41,14 @@ from nora.domain.management import (
 )
 from nora.people.app.managed import ManagedServices, RegistrationService
 from nora.people.app.roster_provisioning import RosterProvisioning
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 
 UNIT = Scope(ScopeKind.UNIT, "generated-unit")
 PERSON = "person_alice"
@@ -118,7 +119,7 @@ async def _seed(
 
 def _roster() -> tuple[ManagedServices, RosterProvisioning]:
     services = ManagedServices(
-        FakeBindingStore(), FakeAuthorityBackend(),
+        FakeBindingStore(), FakeStatementRecord(), FakeGrantStore(),
         FakeTopologySource(units={UNIT.id: "generated-workspace"},
                            workspaces={"generated-workspace"}),
         FakeIdentityRegistry(), FakeLinkRequests())

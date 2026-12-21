@@ -24,13 +24,14 @@ from nora.infra.transit import TransitClient
 from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
 from nora.testing import FakeRecordStore, FakeRosterSource
+from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
-    FakeAuthorityBackend,
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import SinkSender
 from tests.unit.record_query_support import NOW, ROOM, _stream
 from tests.unit.record_query_support import policy as policy
@@ -41,10 +42,12 @@ NICK = 'Generated Scoped Author'
 
 
 async def _services(bindings=None):
-    bindings, backend = bindings or FakeBindingStore(), FakeAuthorityBackend()
-    services = ManagedServices(bindings, backend, FakeTopologySource(
-        rooms={SCOPE.id: ('u1', False), 'signal/room-b': ('u1', False),
-               'signal/room-c': ('u1', False)}, units={'u1': 'default'}, workspaces={'default'}),
+    bindings = bindings or FakeBindingStore()
+    services = ManagedServices(
+        bindings, FakeStatementRecord(), FakeGrantStore(), FakeTopologySource(
+            rooms={SCOPE.id: ('u1', False), 'signal/room-b': ('u1', False),
+                   'signal/room-c': ('u1', False)},
+            units={'u1': 'default'}, workspaces={'default'}),
         FakeIdentityRegistry(), FakeLinkRequests())
     account = Identifier('signal', 'phone', '+85200000001')
     assert (await bindings.register(

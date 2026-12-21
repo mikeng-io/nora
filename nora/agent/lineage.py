@@ -107,7 +107,7 @@ def _listed(entry: LineageEntry, target: RenderRoom) -> bool:
     b = target.room
     return (
         b is not None and b.persons is not None
-        and entry.subject is not None and entry.subject in b.persons
+        and entry.subject is not None and entry.subject in b.in_room
     )
 
 
@@ -242,7 +242,8 @@ class LineagePolicy:
         mine = tuple(r for r in rooms if r.unit == target.unit)
         scopes = tuple(Scope(ScopeKind.ROOM, room_scope_id(r.platform, r.primary_id)) for r in mine)
         snapshot = await self._access.lineage_snapshot(scopes)
-        selected = tuple(replace(r, persons=snapshot.members[scope.id])
+        selected = tuple(replace(r, persons=snapshot.members[scope.id],
+                                 present=snapshot.present[scope.id])
                          for r, scope in zip(mine, scopes, strict=True))
         room = next(r for r in selected if r.platform == platform and conversation_id in r.ids)
         result = RenderRoom(room, rooms=selected, circles=snapshot.circles,

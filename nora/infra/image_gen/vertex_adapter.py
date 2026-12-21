@@ -205,7 +205,7 @@ class VertexImageGenerator:
                 return ImageResult(
                     status="nothing_found", reason="unknown_reference", provider=self.provider,
                 )
-            prepared = _prepare_reference_image(data)
+            prepared = await asyncio.to_thread(_prepare_reference_image, data)
             if isinstance(prepared, str):
                 return self._unavailable(prepared)
             clean_bytes, mime = prepared

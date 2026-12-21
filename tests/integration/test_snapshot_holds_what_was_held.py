@@ -101,8 +101,10 @@ async def _write(conn: Any, table: str, i: int) -> None:
         ))
     if table == "watch_result":
         await _seed_watch(conn, row["watch_edge"], i)
-    aggregates = {"claim_support", "intention_verdict", "lesson_tally", "graph_exchange"}
-    if table in aggregates | {"forget_request", "dispute", "watch_result"}:
+    aggregates = {
+        "claim_support", "intention_verdict", "lesson_tally", "graph_exchange", "activity_session",
+    }
+    if table in aggregates | {"forget_request", "dispute", "watch_result", "activity_event"}:
         await conn.execute(sa.insert(_table("registry")).values(
             id=row["graph_id"], unit=row["unit"],
             kind="aggregate" if table in aggregates else "item", table_name=table,

@@ -58,7 +58,9 @@ OMITTED = {
     "intention_verdict": "requires intention and aggregate entries",
     "lesson_tally": "requires claim and aggregate entries",
     "watch_result": "requires a registered watch edge",
+    "activity_session": "requires an aggregate registry entry in the activity unit",
     "rollup_colocation": "requires an aggregate registry entry in the rollup unit",
+    "rollup_coplay": "requires an aggregate registry entry in the rollup unit",
     "rollup_daybook": "requires an aggregate registry entry in the rollup unit",
     "rollup_outing": "requires an aggregate registry entry in the rollup unit",
     "rollup_response": "requires an aggregate registry entry in the rollup unit",
@@ -122,6 +124,8 @@ def _values(table: sa.Table, parents: dict[str, dict], serial: int, at: datetime
             if match and match[1] in values:
                 values[match[1]] = re.findall(r"'([^']+)'", match[2])[0]
     values.update(_VALUES.get(table.name, {}))
+    if table.name == "managed_authority_block":
+        values["subject_id"] = str(serial)
     if table.name == "reminders":
         values["due_tick"] = ceil(at.timestamp() / 60)
     for fk in table.foreign_key_constraints:

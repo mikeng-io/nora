@@ -30,6 +30,8 @@ reads the raw text again ([platform](../platform/README.md)). It carries:
 - the body, with mentions as structure rather than text, and media as handles;
 - the quote facts the sender asserted, and the platform handle of the message;
 - for an edit, an **edit target**;
+- for a message from the portal, what it was
+  [asked about](../web/chat.md#asking-about-what-is-on-screen), as a reference;
 - the raw envelope, kept as provenance.
 
 A mention is structural: whether Nora is addressed is read from the mention

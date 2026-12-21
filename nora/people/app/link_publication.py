@@ -1,17 +1,18 @@
 """Bind bilateral approval to observed ownership and revisions. Under the gate revalidate, journal,
-hold, begin commit, consolidate, retire the old identity and sessions, normalize Keto and verify.
-Release only owned holds before marking committed. Incomplete steps keep access unavailable until
-replay proves agreement."""
+hold, begin commit, consolidate bindings and statements, retire the old identity and sessions,
+publish and verify. Release only owned holds before marking committed. Incomplete steps keep
+access unavailable until replay proves agreement."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any
 
+from nora.domain.access_contract import Identity
 from nora.domain.account_linking import (
     LinkObservation,
     LinkState,
@@ -37,13 +38,12 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.managed_ports import (
-    AuthorityBackend,
     BindingStore,
     IdentityRegistry,
     LinkRequestStore,
-    TopologySource,
 )
 from nora.domain.management import LinkSide, Scope, ScopeKind
+from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.managed_ops import (
     _finish,
     _ident_from,
@@ -52,11 +52,12 @@ from nora.people.app.managed_ops import (
     _person_authority,
     _step_done,
 )
+from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.managed")
 
 _PUBLISH_KIND = "publish_link"
-_PUBLISH_STEPS = ("consolidate", "kratos", "authority", "readback")
+_PUBLISH_STEPS = ("consolidate", "kratos", "publish", "readback")
 _UNLINK_KIND = "unlink_account"
 _UNLINK_STEPS = ("binding", "sessions", "readback")
 _OWNERSHIP_KINDS = frozenset({_PUBLISH_KIND, _UNLINK_KIND})
@@ -80,7 +81,6 @@ class _CommitPlan:
     survivor: str
     loser: str
     loser_kratos: str | None
-    loser_relations: Mapping[Scope, frozenset[str]]
     loser_supports: Mapping[Scope, frozenset[str]]
 
 
@@ -92,14 +92,14 @@ class LinkPublicationService:
     def __init__(
         self,
         bindings: BindingStore,
-        backend: AuthorityBackend,
-        topology: TopologySource,
+        statements: StatementRecord,
+        authority: AuthorityService,
         registry: IdentityRegistry,
         links: LinkRequestStore,
     ) -> None:
         self._bindings = bindings
-        self._backend = backend
-        self._topology = topology
+        self._statements = statements
+        self._authority = authority
         self._registry = registry
         self._links = links
 
@@ -184,7 +184,7 @@ class LinkPublicationService:
     ) -> Mapping[str, str] | CheckResult:
         """The revision set a request records — shared by observe and commit."""
         authority = await _person_authority(
-            self._bindings, self._backend, self._topology, frozenset(people)
+            self._bindings, self._statements, frozenset(people)
         )
         if isinstance(authority, CheckResult):
             return authority
@@ -203,8 +203,8 @@ class LinkPublicationService:
         """The live `authority` digest a holder's observed revisions bind —
         `None` when any store cannot answer (never a guessed value)."""
         result = await _person_authority(
-            self._bindings, self._backend, self._topology,
-            frozenset({person_id}))
+            self._bindings, self._statements, frozenset({person_id})
+        )
         return result if isinstance(result, str) else None
 
     async def commit(self, request_id: str, *, now: datetime) -> Outcome:
@@ -344,10 +344,11 @@ class LinkPublicationService:
         if isinstance(revisions, CheckResult):
             return unavailable(revisions.detail)
         loser = next(p for p in person_ids if p != link.surviving_person)
-        facts = await self._loser_facts(loser)
-        if facts is None:
-            return unavailable("authority-unavailable")
-        relations, supports = facts
+        supports = {
+            m.scope: frozenset(m.sources)
+            for m in await self._bindings.memberships_for(loser)
+            if m.sources
+        }
         return _CommitPlan(
             owners=MappingProxyType(owners),
             active_people=person_ids,
@@ -355,32 +356,8 @@ class LinkPublicationService:
             survivor=link.surviving_person,
             loser=loser,
             loser_kratos=people[loser].kratos_identity_id,
-            loser_relations=MappingProxyType(relations),
             loser_supports=MappingProxyType(supports),
         )
-
-    async def _loser_facts(
-        self, loser: str
-    ) -> tuple[dict[Scope, frozenset[str]], dict[Scope, frozenset[str]]] | None:
-        """The exact relation+support set to move — journaled, never re-derived."""
-        try:
-            scopes = await self._topology.scopes()
-        except Exception:  # noqa: BLE001 — unknown scopes mean the effect cannot be journaled
-            return None
-        relations: dict[Scope, frozenset[str]] = {}
-        for scope in scopes:
-            rows = await self._backend.relations_on(scope=scope)
-            if isinstance(rows, CheckResult):
-                return None
-            owned = frozenset(r for r, s in rows if s == loser)
-            if owned:
-                relations[scope] = owned
-        supports = {
-            m.scope: frozenset(m.sources)
-            for m in await self._bindings.memberships_for(loser)
-            if m.sources
-        }
-        return relations, supports
 
     def _snapshot(self, link: PendingLink, plan: _CommitPlan) -> dict[str, Any]:
         """The journaled effect — the recorded step set a restart replays."""
@@ -393,13 +370,6 @@ class LinkPublicationService:
                 side.value: _ident_snapshot(link.pair.account(side))
                 for side in LinkSide
             },
-            "scopes": [
-                {"kind": scope.kind.value, "id": scope.id,
-                 "relations": sorted(relations)}
-                for scope, relations in sorted(
-                    plan.loser_relations.items(),
-                    key=lambda item: _scope_key(item[0]))
-            ],
             "supports": {
                 _scope_key(scope): sorted(sources)
                 for scope, sources in plan.loser_supports.items()
@@ -425,15 +395,14 @@ class LinkPublicationService:
         snapshot = dict(record.snapshot)
         outcome = await self._step(
             record, "consolidate",
-            lambda: self._bindings.consolidate(
-                survivor=snapshot["survivor"], former=snapshot["loser"]),
+            lambda: self._consolidate(snapshot),
         )
         if outcome.status is OutcomeStatus.COMPLETE:
             outcome = await self._step(
                 record, "kratos", lambda: self._retire_kratos(snapshot))
         if outcome.status is OutcomeStatus.COMPLETE:
             outcome = await self._step(
-                record, "authority", lambda: self._normalize(snapshot))
+                record, "publish", self._authority._publish)
         if outcome.status is OutcomeStatus.COMPLETE:
             outcome = await self._step(
                 record, "readback", lambda: self._readback(snapshot))
@@ -442,6 +411,16 @@ class LinkPublicationService:
                           outcome.status.value, outcome.detail)
             return outcome
         return await self._tail(record, link)
+
+    async def _consolidate(self, snapshot: Mapping[str, Any]) -> Outcome:
+        survivor, loser = snapshot["survivor"], snapshot["loser"]
+        outcome = await self._bindings.consolidate(survivor=survivor, former=loser)
+        if outcome.status is not OutcomeStatus.COMPLETE:
+            return outcome
+        held = [s for s in await self._statements.all_statements() if s.subject == Identity(loser)]
+        return await self._statements.change(
+            add=[replace(s, subject=Identity(survivor)) for s in held], release=held,
+            operation_id=_journal_id(snapshot["request_id"]))
 
     async def _step(
         self, record: OperationRecord, step: str, effect: Any
@@ -461,44 +440,16 @@ class LinkPublicationService:
             return outcome
         return await self._registry.drop_sessions(external_id=loser)
 
-    async def _normalize(self, snapshot: Mapping[str, Any]) -> Outcome:
-        """Move every journaled relation to the survivor — put before drop."""
-        survivor = snapshot["survivor"]
-        loser = snapshot["loser"]
-        for entry in snapshot["scopes"]:
-            scope = Scope(kind=ScopeKind(entry["kind"]), id=entry["id"])
-            rows = await self._backend.relations_on(scope=scope)
-            if isinstance(rows, CheckResult):
-                return unavailable(rows.detail)
-            have = set(rows)
-            for relation in entry["relations"]:
-                if (relation, survivor) not in have:
-                    outcome = await self._backend.put_relation(
-                        scope=scope, relation=relation, person_id=survivor)
-                    if outcome.status is not OutcomeStatus.COMPLETE:
-                        return outcome
-                outcome = await self._backend.drop_relation(
-                    scope=scope, relation=relation, person_id=loser)
-                if outcome.status is not OutcomeStatus.COMPLETE:
-                    return outcome
-        return complete()
-
     async def _readback(self, snapshot: Mapping[str, Any]) -> Outcome:
-        """Fail-closed agreement across bindings, Keto facts, supports and Kratos."""
+        """Fail-closed agreement across bindings, statement record, supports and Kratos."""
         survivor = snapshot["survivor"]
         loser = snapshot["loser"]
         canonical = await self._bindings.canonical_person(loser)
         if canonical != survivor:
             return unavailable("read-back-mismatch")
-        for entry in snapshot["scopes"]:
-            scope = Scope(kind=ScopeKind(entry["kind"]), id=entry["id"])
-            rows = await self._backend.relations_on(scope=scope)
-            if isinstance(rows, CheckResult):
-                return unavailable(rows.detail)
-            have = set(rows)
-            moved = {(relation, survivor) for relation in entry["relations"]}
-            if {pair for pair in have if pair[1] == loser} or not moved <= have:
-                return unavailable("read-back-mismatch")
+        loser_subject = Identity(loser)
+        if any(s.subject == loser_subject for s in await self._statements.all_statements()):
+            return unavailable("read-back-mismatch")
         for side in ("initiating", "receiving"):
             ident = _ident_from(snapshot["pair"][side])
             bound = await self._bindings.record_for(account=ident)

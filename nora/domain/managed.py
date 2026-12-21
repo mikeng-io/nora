@@ -9,13 +9,9 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any, Literal
 
+from nora.domain.access_contract import Action
 from nora.domain.identity import BoundAccount, Identifier
-from nora.domain.management import (
-    ACCESS_PERMITS,
-    MANAGEMENT_PERMITS,
-    Scope,
-    ScopeKind,
-)
+from nora.domain.management import Scope
 
 
 class ManagedError(ValueError):
@@ -112,6 +108,19 @@ class Verdict(Enum):
 
 
 @dataclass(frozen=True)
+class AccessQuestion:
+    """One scoped access check; `person_id` is `None` for an unresolved sender."""
+
+    scope: Scope
+    person_id: str | None
+    action: Action
+
+
+#: The `detail` of a person blocked until a change to their access is confirmed.
+AUTHORITY_BLOCKED = "authority-blocked"
+
+
+@dataclass(frozen=True)
 class CheckResult:
     """One `check` answer: the verdict plus a machine-readable detail. A
     caller must read `verdict`, never infer allow from the absence of an
@@ -141,34 +150,6 @@ def check_unavailable(detail: str = "") -> CheckResult:
     return CheckResult(Verdict.UNAVAILABLE, detail)
 
 
-# ---------------------------------------------------------------------------
-# The Keto encoding (`deploy/ory/keto/namespaces.ts`): declared relations only, never computed.
-# ---------------------------------------------------------------------------
-
-#: Scope kinds to their Keto namespace names — case is the OPL class name.
-KETO_NAMESPACES: MappingProxyType[ScopeKind, str] = MappingProxyType(
-    {
-        ScopeKind.WORKSPACE: "Workspace",
-        ScopeKind.UNIT: "Unit",
-        ScopeKind.ROOM: "Room",
-    }
-)
-
-#: The containment relations Nora publishes after validating real topology:
-#: `room -> unit`, `unit -> workspace` (`authorization.md`).
-CONTAINMENT_RELATIONS: MappingProxyType[ScopeKind, str] = MappingProxyType(
-    {ScopeKind.UNIT: "workspace", ScopeKind.ROOM: "unit"}
-)
-
-#: Non-permit relations a mutation may carry (`member` is membership,
-#: `admin` the full delegated operator, `restricted` the blanket denial).
-STRUCTURAL_RELATIONS: frozenset[str] = frozenset({"member", "admin", "restricted"})
-
-
-def keto_namespace(kind: ScopeKind) -> str:
-    return KETO_NAMESPACES[kind]
-
-
 def room_scope_id(platform: str, conversation_id: str) -> str:
     """A room scope's id: the room's `platform/conversation_id` pair, joined
     so no room can be named on the wrong platform by omitting half its key."""
@@ -187,16 +168,6 @@ def split_room_scope_id(scope_id: str) -> tuple[str, str]:
             f"room scope id {scope_id!r} must be 'platform/conversation_id'"
         )
     return platform, conversation_id
-
-
-def relation_for(direction: str, permit: str) -> str:
-    """The write-side relation name for one permit: `grant_<permit>` for a
-    positive grant, `deny_<permit>` for an explicit restriction."""
-    if permit not in ACCESS_PERMITS | MANAGEMENT_PERMITS:
-        raise ManagedError(f"{permit!r} is not a declared permit")
-    if direction not in ("grant", "deny"):
-        raise ManagedError(f"{direction!r} is not 'grant' or 'deny'")
-    return f"{direction}_{permit}"
 
 
 # ---------------------------------------------------------------------------
@@ -311,23 +282,6 @@ class OperationRecord:
     def __post_init__(self) -> None:
         _nonblank("operation_id", self.operation_id)
         _nonblank("operation kind", self.kind)
-
-
-@dataclass(frozen=True)
-class AuthorityBlock:
-    """Persist a block across restarts because an unconfirmed revocation could leave a stale
-    grant usable. Checks stay unavailable until reconciliation.
-    """
-
-    person_id: str
-    scope: Scope
-    reason: str
-    operation_id: str
-
-    def __post_init__(self) -> None:
-        _nonblank("person_id", self.person_id)
-        _nonblank("block reason", self.reason)
-        _nonblank("operation_id", self.operation_id)
 
 
 class IdentifierConflictError(ManagedError):

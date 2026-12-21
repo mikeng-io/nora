@@ -110,6 +110,16 @@ def _item(row: RetrievedRow, now: datetime) -> str:
     label = (row.source or "item").replace("_", " ").capitalize()
     if row.source == "presence_event":
         return f"{str(data.get('event', 'Presence change')).capitalize()} recorded"
+    if row.source == "activity_event" and data.get("event") == "session_ended":
+        observed = when(row.occurred_at or aware_instant(data.get("valid_from")), now)
+        detail = render_graph_content(
+            {k: data[k] for k in ("source", "activity", "title") if k in data}, now,
+        )
+        return _sentences([
+            f"Activity no longer observed at {observed} "
+            "(actual end is uncertain; check the session for confirmed coverage)",
+            detail,
+        ])
     return _sentences([label, render_graph_content(row.content, now)])
 
 
@@ -268,7 +278,14 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
         if place:
             kind += f" at {place}"
         text = _aggregate_details(details, now) if data else render_graph_content(row.content, now)
-    if row.valid_from and row.valid_to:
+    if row.source == "activity_session" and data.get("end_confirmed") is False and row.valid_from:
+        confirmed = aware_instant(data.get("last_confirmed_at"))
+        cov_state = data.get("coverage") or "partial"
+        kind += (
+            f" from {when(row.valid_from, now)}, last confirmed at {when(confirmed, now)} "
+            f"(end unconfirmed, coverage {cov_state})"
+        )
+    elif row.valid_from and row.valid_to:
         kind += f" from {when(row.valid_from, now)} to {when(row.valid_to, now)}"
     elif row.source in EPISODE_SOURCES and row.valid_from:
         kind += f" open since {when(row.valid_from, now)}"
@@ -300,8 +317,12 @@ def with_edge_note(body: str, rows: Iterable[RetrievedRow]) -> str:
 
 
 def origin_marker(row: RetrievedRow, room: RoomFacts, dm_rooms: Set[str]) -> str:
-    private = row.origin_room in dm_rooms and not room.is_room(row.origin_room)
+    private = _other_dm((row.origin_room, *row.source_rooms), room, dm_rooms)
     return "From a private conversation" if private else ""
+
+
+def _other_dm(sources: Iterable[str | None], room: RoomFacts, dm_rooms: Set[str]) -> bool:
+    return any(source in dm_rooms and not room.is_room(source) for source in sources)
 
 
 def _line(
@@ -318,8 +339,9 @@ def _line(
     else:
         main = {"claim": _claim, "entity": _entity, "aggregate": _aggregate,
                 "item": _item}[row.kind](row, now)
-    internal = not may_disclose(row.exposure, room.location)
-    parts = [origin_marker(row, room, dm_rooms), "Do not share" if internal else ""]
+    private = origin_marker(row, room, dm_rooms)
+    internal = bool(private) or not may_disclose(row.exposure, room.location)
+    parts = [private, "Do not share" if internal else ""]
     if row.room_id and row.origin_room not in dm_rooms:
         parts.append(f"Room {room_handle(row.room_id)}")
     for identity in sorted(row.identities, key=lambda i: (i.role, i.id or "")):
@@ -357,12 +379,15 @@ def _line(
             parts.append("No record closed this intention")
         else:
             value = render_graph_content(ref.content, now)
-            if value and not may_disclose(ref.exposure, room.location):
+            private_ref = _other_dm(ref.source_rooms, room, dm_rooms)
+            if value and (private_ref or not may_disclose(ref.exposure, room.location)):
                 for fragment in (*text_fragments(ref.content), value):
                     remember_internal(mask_coordinates(fragment))
             reference = f"{label} {handles[ref.graph_id]}"
             if value or ref.label == "intention":
                 reference += f" ({value or 'content unknown'})"
+                if value and private_ref:
+                    reference += " from a private conversation, do not share"
             parts.append(reference)
     if internal:
         for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):

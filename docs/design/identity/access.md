@@ -1,16 +1,15 @@
 ---
 class: design
-subject: the access contract, simple access control in the file and fine-grained in the managed store, and the one management boundary that changes it
+subject: the access contract, the store that evaluates it and the one management boundary that changes it
 owns:
   - admission
-  - access model: "the one contract of both backends: the resource registry and a set of statements, each allowing or denying a subject an action on a resource"
+  - access model: "the one contract of who may do what: the resource registry and a set of statements, each allowing or denying a subject an action on a resource"
   - access statement: "a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance"
   - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants and delegate"
-  - simple access control: "the file backend's whole access model: two roles, user and admin, whose listings are fixed sets of statements"
+  - grant store: "the store that holds the statements in force as grants and evaluates every access question"
   - statement source: "how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict"
   - scoped authority
   - management operation
-  - operation outcomes
   - roster synchronisation
   - live policy change
 area: identity
@@ -24,11 +23,10 @@ links:
 
 ## The access model
 
-Access is one contract in both backends: the [resource registry](resources.md) and
-a set of **statements**, each allowing or denying a subject an action on a
-resource. A verdict for an active identity reads nothing else, so the same
-statements over the same registry give the same answer in either store. Each store
-is a way of holding this contract; neither has a rule of its own.
+Access is one contract: the [resource registry](resources.md) and a set of
+**statements**, each allowing or denying a subject an action on a resource. A
+verdict for an active identity reads nothing else, so the same statements over the
+same registry always give the same answer.
 
 | part | is |
 |---|---|
@@ -69,7 +67,7 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   management action. An identity's own deny overrides an *anyone* allow; an
   unresolved sender matches *anyone* statements and nothing else.
 - **Suspension stands in front of the contract.** A suspended identity is refused
-  before any statement is read, in both backends, and never falls back to *anyone*
+  before any statement is read, and never falls back to *anyone*
   ([identity](identity.md#lifecycle)).
 - **A management action writes only within its reach.** Its holder writes
   statements on the resource where they hold it and below, never above, and
@@ -89,9 +87,8 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   management actions on it; speaking there is a separate statement.
 - **Restricting is statements.** Shutting an identity out of a resource is a deny of
   each action there.
-- **A role listing is the only bundle.** Each listing of the file backend's two
-  roles is a fixed set of statements ([below](#one-contract-two-stores)); the
-  contract has no other shorthand.
+- **There is no role.** The portal may offer a usual set of statements to write
+  together; what is stored and judged is the statements.
 - **Subjects are identities, never platform ids**, so adding an account to an
   identity covers it everywhere the identity is already allowed. *Anyone* admits
   unresolved senders too, which widens neither what the room reads nor what it
@@ -100,7 +97,7 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   a server owner, a platform administrator or the holder of a platform role, and no
   statement names a role.
 - **The contract is closed.** A new action, subject or resource kind is a change to
-  the contract in both stores at once, never a rule only one of them knows.
+  the contract, in Nora's record and the grant store at once.
 
 ### What a statement gates
 
@@ -113,56 +110,39 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   only while that identity is allowed **direct**.
 - Tool use, delivery, background work and web reads check current access, not only
   the inbound gate.
+- **Nora holds no identity or statement of her own.** An act nobody asked for
+  rests on its pass, the intention it carries out, the destination room's
+  audience and settings, and the tool's own permits, never on an impersonated
+  person. A tool that needs a person's authority is refused without one.
 - Which tools a room may use and whether it may hear where its people are are
   settings of the room ([resources](resources.md#settings)): gates on the room
   itself, not on a subject, and so not statements.
 
-## One contract, two stores
+## Two records, one meaning
 
-The two backends hold the same contract at two sizes. The file backend is **simple
-access control**: two roles and nothing else. The managed backend is the whole
-contract.
+Nora's record holds every statement with its sources. The **grant store**, Ory Keto,
+holds the declared permission model and evaluates it; Nora publishes to it the
+statements in force and the registry's containment.
 
-| | file backend: simple access control | managed backend: fine-grained |
-|---|---|---|
-| holds | the policy file: the registry's declarations and the role listings | Nora's record of the statements with their sources, and the registry's containment |
-| can express | the role listings below | any statement of the contract |
-| written by | the operator, editing the file | the management boundary |
-| evaluated by | Nora's evaluator | the grant store's declared permission model, to which Nora publishes the statements in force |
-
-| role | listed | as statements |
-|---|---|---|
-| **user** | on a group room or a whole space, as named identities or *anyone* | allow speak and view there |
-| **user** | for private conversation, as named identities only | allow `direct` on the primary unit |
-| **admin** | once, for the installation, as named identities | allow speak, view and the three management actions on every workspace; allow `direct` on the primary unit |
-
-- **A role listing is a fixed set of statements**, so the file backend is the
-  contract, only smaller. Being a user of a room gives no private conversation, and
-  the reverse; *anyone* is only ever a user of a room or space.
-- **The file expresses nothing else**: no deny, no single action, no other grant on a
-  workspace or unit, no source but authored. Whoever needs those selects the managed
-  backend.
-- **In file mode the operator is the only writer.** No in-room or web operation edits
-  the file, and no roster adds to it.
-- **The grant store holds no provenance.** Nora keeps which sources hold each
-  statement and publishes one grant per statement in force; a grant is withdrawn
-  only when its last source lets go.
-- **Both evaluators answer alike.** One conformance set of role listings, unresolved
-  senders, direct rooms and unregistered addresses, with the expected verdicts, runs
-  against both; the managed evaluator also runs the statements only it can hold. A
-  store that answers differently fails the build.
-- **Every consumer asks the selected backend**: admission, tools, delivery, the web
-  app, presence and the bridges' admission projection. Nothing reads grants from the
-  policy file beside it.
-- **A handoff to managed always fits**: each role listing becomes its statements.
-- **A handoff back to the file needs an exact fit**: the statements in force must be
-  exactly the statements of some set of role listings, all authored. A deny, a
-  partial role listing, an extra statement or a derived statement refuses it and is
-  named.
-- **Either handoff asks both evaluators the same questions before the switch**; a
-  disagreement or a refusal changes nothing.
-- An installation's earlier policy file is converted once into role listings; there
-  is no compatibility layer.
+- **The grant store can be rebuilt.** Emptied, it is filled again from Nora's record and
+  checked against the conformance set below. So it is never repaired by hand, and a
+  restored copy of it never brings back a withdrawn grant.
+- **The grant store holds no provenance.** Nora publishes one grant per statement in
+  force, and withdraws a grant only when its last source lets go.
+- **Every consumer asks the grant store's evaluator**: admission, tools, delivery, the
+  portal, presence and the bridges' admission projection. Nothing reads grants from a
+  file or from Nora's record beside it.
+- **One conformance set fixes the meaning.** Unresolved senders, *anyone*, denies,
+  direct rooms and unregistered addresses, each with its expected verdict, run against
+  the evaluator. A model that answers differently fails the build.
+- **The first administrator is made out of band**, by the operator at the host:
+  ordinary statements for the management actions, at the one workspace or unit the
+  operator names. They carry no speak, view or `direct`; those are separate
+  statements, given through the [management boundary](#one-management-boundary) like
+  everyone else's.
+- An installation that held people and grants in files is converted once into
+  identities, bindings and statements. The same questions are asked before and after,
+  and a different answer stops the conversion. There is no compatibility layer.
 
 ## Scoped authority
 
@@ -174,15 +154,15 @@ Authority is scoped by the resource tree; the reading boundary stays the unit
   own authority.
 - Holders approve their own links and ownership changes
   ([linking](linking.md)); room and unit administration cannot.
-- Installation authority sets the backend, the first management authority and the
+- Installation authority sets the first management authority and the
   global identity lifecycle. It is established out of band, never by the first
   identity to issue a command in a room.
 
 ## One management boundary
 
-Platform adapters, in-room requests and the web app change identities, accounts,
-membership and grants through the same private operations. None of them writes a
-backend or a file on its own.
+Platform adapters, in-room requests and every client of [Nora's API](../api/README.md)
+change identities, accounts, membership and grants through the same operations. None of them writes a
+store on its own.
 
 - Every operation carries a **typed actor** resolved once from the authenticated
   invocation: a service acting within its approved sources, a holder, a scoped
@@ -195,20 +175,16 @@ backend or a file on its own.
 - Operations carry an idempotency identity and the revisions they observed. Authority
   is checked again when the effect applies, so a revoked operator cannot act on an
   earlier interpretation, and a revocation invalidates cached decisions.
-- The web app proves provider login, then asserts the holder's identity bound to
-  the exact request. Authentication supplies neither consent nor installation
+- A signed-in person's actor is who their [session](../web/sign-in.md) proves, resolved
+  by Nora for that request. Authentication supplies neither consent nor installation
   authority, and each data path still checks its own unit audience.
 
 ### Outcomes
 
-Every mutation ends in one of four outcomes:
-
-| outcome | means |
-|---|---|
-| **complete** | the effect committed and was read back |
-| **denied** | the actor lacked authority, or the request was invalid |
-| **unavailable** | a store could not be reached; nothing committed |
-| **incomplete** | part committed; reconciliation is owed |
+Every management operation ends in one of the API's [operation
+outcomes](../api/conventions.md#operations). It is *complete* only when the effect
+committed and was read back, *incomplete* when part committed and reconciliation is
+owed, and *unavailable* when a store could not be reached and nothing committed.
 
 An explicit refusal and an inability to check are different, and neither
 authorises. An unreachable authority is unavailable, never an implicit grant.

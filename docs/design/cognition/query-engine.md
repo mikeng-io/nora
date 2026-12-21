@@ -13,7 +13,7 @@ links:
 
 Every read of the Cognitive Graph goes through one **query engine**: Nora's
 passes and read tools, code's own operational and evidence reads, and services
-outside the loops such as the portal, the service API and the evals. No other
+outside the loops such as [Nora's API](../api/README.md) and the evals. No other
 code reads a graph table. [Retrieval](retrieval.md) is the engine's read for
 prefetch and the graph read tools; the transcript tools read the message tables
 through the engine without retrieval.
@@ -40,7 +40,8 @@ chooses or widens its authority.
 |---|---|---|
 | **audience** | what one room may see | engagement passes and their read tools |
 | **unit** | every room of one unit, except what is sealed in a direct room | the reflection loop: the wake, the review and their read tools |
-| **subject** | what is held about one person, for that person | the portal and the service API |
+| **subject** | what is held about one person, for that person, under the whole rule of [who may see a claim about them](claims.md#disputes-deletion-and-decay), its sources and counts included | a signed-in person, through [Nora's API](../api/README.md) |
+| **member** | for one signed-in person, each row that a room they may view could be shown by itself, and what comes from their own direct room; never what another person's direct room contributed, and never another person's facts, traits or guesses | the same |
 | **mechanical** | across the rooms of one unit | verify, condition matching, admission, delivery arbitration, waking and the clock |
 | **operator** | what the operator may inspect | operator tooling and evals |
 
@@ -56,8 +57,8 @@ chooses or widens its authority.
   removed. A retention tombstone keeps its identity and its citations for
   every authority, so a citation of it reads as a deleted source
   ([storage](storage.md#retention-and-forgetting)).
-- A row a forget request or a hide removed is absent for audience, unit and
-  subject reads. Mechanical and operator reads still see its identity, lifecycle and
+- A row a forget request or a hide removed is absent for audience, unit, subject
+  and member reads. Mechanical and operator reads still see its identity, lifecycle and
   structural edges (closed-by, cites, replaces, merged-into), so a closure, a
   uniqueness check or a lineage proof still holds; where they need more, the
   answer is unavailable, never false.
