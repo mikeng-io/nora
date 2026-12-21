@@ -75,7 +75,8 @@ load_persons(Path("/candidate/identity.toml")); load_policy(Path("/candidate/pol
 
 `$IMAGE` is the `nora` image digest in the release's `release.json`, never a tag. Rooms, people,
 units and grants must be the same before and after; only the key names and the approved values differ.
-If the release needs a new value in `secret.toml` or `.env`, prepare that file the same way.
+If the release needs a new value in `secret.toml` or `.env`, prepare that file the same way, in a
+directory of its own: `$CANDIDATE` is mounted into containers and holds no secret.
 
 ## The catch-up
 
@@ -224,7 +225,8 @@ rehearse again. Nothing of it can be done before the stop, because the rows aren
 
 Hold `/tmp/nora-deploy.lock` for steps 1 to 7, as
 [the deploy procedure](../../.agents/skills/nora-deploy/SKILL.md) describes, and release it before
-step 8, which takes it again. Record the time and the exit code of each step.
+step 8, which takes it again. Record the time and the exit code of each step. Run `umask 077` first, in
+every shell of the window: the dumps and the operator's JSON hold private data.
 
 1. **Confirm the ground.** The releases workflow and the poller are off, no attempt is outstanding,
    and the running version and database revision are the ones rehearsed.
@@ -283,7 +285,8 @@ step 8, which takes it again. Record the time and the exit code of each step.
 
    With managed identity, `config.toml` in a copy of `$CANDIDATE` must name the private Kratos and Keto
    of step 4 at addresses the work server's network reaches, because that network has no other host.
-   Pass their credentials with `-e`. The copy is only for this step, never installed.
+   Export their credentials and pass each by name, `-e NAME`, so that no value is in a command line. The
+   copy is only for this step, never installed.
 
 6. **Check, then dump.** `catch_up cutover check --cutover /candidate/cutover.json` exits 0, so every
    [check](graph-cutover-catch-up.md#the-checks) is zero, and production's

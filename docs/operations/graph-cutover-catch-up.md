@@ -183,7 +183,8 @@ from the candidate settings, the result from the database URL those settings nam
 copy from `CUTOVER_FINISHED_URL`. It refuses a result named `nora`, which is the live database's name,
 one database given as both, the two given the wrong way round, and any step before the import. It
 also refuses a requester or a disputing person that the identity settings don't know, by current or
-former id: add the person, or the former id, and run it again.
+former id: add the person, or the former id, and run it again. Someone unknown whose posts are stored
+counts as opted out, so their posts in the gap wake nobody. The finished copy is opened read-only.
 
 The operator's JSON holds what no file of production says. An unknown key or value is refused:
 

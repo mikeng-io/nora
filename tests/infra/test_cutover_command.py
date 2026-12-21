@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 # ruff: noqa: F811 - pytest resolves the imported two-database fixture.
+import argparse
 import json
 from datetime import timedelta
 from uuid import UUID
@@ -10,6 +11,7 @@ from uuid import UUID
 import pytest
 import sqlalchemy as sa
 
+from nora.access import IdentityAccess
 from nora.domain.reminders import Reminder, ReminderState
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.reminders import SqlReminderStore
@@ -17,6 +19,7 @@ from nora.infra.sql.schema import METADATA
 from nora.memory.adapters import cutover, cutover_settle
 from nora.memory.adapters.cutover import read_file, run_step
 from nora.memory.adapters.register_stored import _registration_policy
+from nora.persons import load_persons
 from nora.subject import backfill_state
 from tests.infra.cutover_import_fixtures import (
     PERSON_A,
@@ -226,6 +229,56 @@ def test_an_unknown_key_or_a_time_without_a_zone_is_refused(tmp_path) -> None:
         path.write_text(json.dumps(bad), encoding="utf-8")
         with pytest.raises(SystemExit, match="unusable"):
             read_file(path)
+
+
+async def test_a_post_of_someone_unknown_counts_as_opted_out(tmp_path) -> None:
+    (tmp_path / "identity.toml").write_text(
+        _IDENTITY.replace('name = "Generated"\n', 'name = "Generated"\nsocial = false\n'),
+        encoding="utf-8",
+    )
+    access = IdentityAccess.for_files(load_persons(tmp_path / "identity.toml"), None)
+    assert await cutover._opted_out(access, [PERSON_A, "generated-stranger"]) == {
+        PERSON_A, RETIRED, "generated-stranger",
+    }
+    (tmp_path / "identity.toml").write_text(_IDENTITY, encoding="utf-8")
+    access = IdentityAccess.for_files(load_persons(tmp_path / "identity.toml"), None)
+    assert await cutover._opted_out(access, [PERSON_A]) == frozenset()
+
+
+def test_a_wrong_file_is_refused_without_its_content(tmp_path) -> None:
+    path = tmp_path / "secret.toml"
+    for text in ('api_key = "generated-secret"', '{"generated-secret": "generated-secret"}'):
+        path.write_text(text, encoding="utf-8")
+        with pytest.raises(SystemExit) as refused:
+            read_file(path)
+        assert "generated-secret" not in str(refused.value)
+
+
+async def test_the_command_opens_the_finished_copy_read_only(
+    tmp_path, example_config_path, cutover_dbs, monkeypatch,
+) -> None:
+    finished, result, _ids = cutover_dbs
+    for name, text in (("policy.toml", _POLICY), ("identity.toml", _IDENTITY)):
+        (example_config_path.parent / name).write_text(text, encoding="utf-8")
+    path = tmp_path / "cutover.json"
+    path.write_text(json.dumps({
+        "stop": T_IMPORT.isoformat(), "snapshot_at": T0.isoformat(), "self_ids": {},
+    }), encoding="utf-8")
+    for name, engine in ((cutover._FINISHED_URL, finished), ("DATABASE_URL", result)):
+        monkeypatch.setenv(name, engine.url.render_as_string(hide_password=False))
+
+    async def write(step, *, finished, result, **_inputs):
+        for engine in (result, finished):
+            async with engine.begin() as conn:
+                await conn.execute(sa.text("CREATE TABLE generated_probe (id int)"))
+
+    args = argparse.Namespace(
+        step="import", config=example_config_path, cutover=path, channel_directory=None,
+    )
+    assert (await cutover._run(args)).ok
+    monkeypatch.setattr(cutover, "run_step", write)
+    with pytest.raises(sa.exc.DBAPIError, match="read-only"):
+        await cutover._run(args)
 
 
 def test_the_exit_code_says_whether_the_window_may_go_on(monkeypatch, tmp_path, capsys) -> None:

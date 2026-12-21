@@ -29,7 +29,7 @@ _COMMAND, _CHECK, _IMPORT, _IMPORT_IO, _DRIVER, _STATE = sorted(BACKFILL_MODULES
 # counts, times or a yes/no, never graph content, and nothing from them reaches a model.
 BACKFILL_SITES: dict[Site, tuple[str, str]] = {
     Site(_COMMAND, "_inputs", "31bc7944f2596a1fa091"): (
-        "2748f196fbd7fcea5c18",
+        "9b54f7576c4409a2ef9b",
         "Lists the person ids named by the offline cutover result's social rows, to read "
         "each one's opt-out; returns ids only.",
     ),

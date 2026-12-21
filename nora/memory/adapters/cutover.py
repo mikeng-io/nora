@@ -30,7 +30,7 @@ from nora.app.wake_poller import wake_policy
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.reminders import PROACTIVE_KIND
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
-from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
@@ -143,8 +143,8 @@ async def _refuse_wrong_databases(finished: AsyncEngine, result: AsyncEngine) ->
         async with engine.connect() as conn:
             names.append(await conn.scalar(sa.select(sa.func.current_database())))
             clocks.append(await conn.scalar(sa.select(sa.func.to_regnamespace("nora_eval_clock"))))
-    if names[1] == _LIVE:
-        raise SystemExit(f"refused: the result database is named {_LIVE!r}, the live one")
+    if _LIVE in names:
+        raise SystemExit(f"refused: a database is named {_LIVE!r}, the live one")
     if names[0] == names[1]:
         raise SystemExit("refused: the finished copy and the result are one database")
     if clocks[1] is not None:
@@ -222,9 +222,20 @@ async def _inputs(
             registered, RuntimeRevisions(cfg.model_dump(), policy, persons), emission=emission,
         ),
         self_ids=lambda platform: file.self_ids[platform],
-        opted_out=await access.social_off_ids(sorted(p for p in social if p)),
+        opted_out=await _opted_out(access, sorted(p for p in social if p)),
         emission=emission,
     )
+
+
+async def _opted_out(access: IdentityAccess, people: Iterable[str]) -> frozenset[str]:
+    """Who opted out. Nobody can say whether an unknown person did, so they count as opted out."""
+    out: set[str] = set()
+    for person in people:
+        if await access.identity_ids(person) is None:
+            out.add(person)
+        else:
+            out |= await access.social_off_ids((person,))
+    return frozenset(out)
 
 
 def _units(policy: Policy) -> list[str]:
@@ -268,8 +279,15 @@ async def _began(
 def read_file(path: Path) -> CutoverFile:
     try:
         return CutoverFile.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, ValidationError) as exc:
-        raise SystemExit(f"refused: the cutover JSON is unusable: {exc}") from None
+    except OSError as exc:
+        raise SystemExit(f"refused: the cutover JSON is unusable: {exc.strerror}") from None
+    except ValidationError as exc:
+        # Where and what kind only: a wrong path could name a file of secrets.
+        wrong = "; ".join(
+            f"{e['loc'][0] if e['loc'] and e['loc'][0] in CutoverFile.model_fields else '?'}: "
+            f"{e['type']}" for e in exc.errors(include_input=False, include_url=False)
+        )
+        raise SystemExit(f"refused: the cutover JSON is unusable: {wrong}") from None
 
 
 async def _run(args: argparse.Namespace) -> Report:
@@ -279,7 +297,7 @@ async def _run(args: argparse.Namespace) -> Report:
     if not result_url or not finished_url:
         raise SystemExit(f"both {cfg.store.database_url_env} and {_FINISHED_URL} must be set")
     policy = _registration_policy(cfg.policy_file, args.channel_directory)
-    finished, result = create_sql_engine(finished_url), create_sql_engine(result_url)
+    finished, result = create_readonly_sql_engine(finished_url), create_sql_engine(result_url)
     try:
         return await run_step(
             args.step, cfg=cfg, policy=policy, file=read_file(args.cutover),
