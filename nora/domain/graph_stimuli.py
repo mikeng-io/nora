@@ -11,6 +11,7 @@ StimulusKind = Literal[
     "new_item", "strong_cue", "failed_act", "dependency", "aggregate_crossing",
     "intention_due", "review_time", "valid_to", "deadline",
     "watched_source_changed", "absence", "verdict", "presence_change", "leftovers",
+    "job_outcome",
 ]
 STIMULUS_KINDS: tuple[str, ...] = get_args(StimulusKind)
 REPLAY_ITEM_STIMULI = (
@@ -88,6 +89,10 @@ class EmissionPolicy:
         return event_kind is not None and not self.stimulates(source, platform, event_kind)
 
 
+#: Prefixes the occurrence of the request an ended parent raises for each held child.
+RECONSIDER_CHILDREN = "children"
+
+
 @dataclass(frozen=True, slots=True)
 class GraphStimulus:
     unit: str
@@ -112,8 +117,15 @@ class GraphStimulus:
 
     @property
     def item_refs(self) -> tuple[str, ...]:
-        """The pass's other items, carried alongside its primary graph reference."""
-        return self.dependents if self.kind == "leftovers" else ()
+        """The rows shown with the primary reference: a pass's other items, or the children
+        an ended parent leaves to reconsider."""
+        if self.kind in ("leftovers", "job_outcome") or self.asks_children:
+            return self.dependents
+        return ()
+
+    @property
+    def asks_children(self) -> bool:
+        return self.kind == "dependency" and self.occurrence.startswith(f"{RECONSIDER_CHILDREN}:")
 
     @property
     def urgent(self) -> bool:

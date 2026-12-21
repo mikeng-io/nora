@@ -95,11 +95,22 @@ class RowFacts:
     evidence_at: datetime | None = None
     verdict_ending: str | None = None
     aimed_at_nora: bool = False
+    #: Its author is an active member of the unit, as admission resolved it.
+    author_member: bool = False
     pointer_ref: str | None = None
     part: str | None = None
     asserted_at: datetime | None = None
     window_end: datetime | None = None
     has_place_tag: bool = False
+    output_kind: str | None = None
+    deed_revision: int | None = None
+    about_nora_only: bool = False
+    deadline: datetime | None = None
+    drop_when_form: str | None = None
+    drop_when: object = None
+    date_moves: int = 0
+    finished_job: bool = False
+    on_nora_message: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,9 +224,17 @@ class CloseIntention(ProposalFields):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class AnswerDeed(ProposalFields):
+    deed_id: str
+    revision: int
+    written: tuple[str, ...] = ()
+    dismissal_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class MergeEntities(ProposalFields):
     source: str
     survivor: str
 
 
-Proposal = Create | Revise | Retire | MergeEntities | CloseIntention
+Proposal = Create | Revise | Retire | MergeEntities | CloseIntention | AnswerDeed

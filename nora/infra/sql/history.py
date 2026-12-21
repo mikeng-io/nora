@@ -64,6 +64,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "legacy_relation_evidence": ("id",),
     "legacy_memory_work_item": ("id",),
     "registry": ("id", "unit"),
+    "graph_deed": ("unit", "graph_id"),
     "graph_exchange": ("unit", "graph_id"),
     "tool_call_log": ("id",),
     "watch_result": ("id",),
@@ -182,6 +183,8 @@ APPEND_ONLY: dict[str, str] = {
     # 0087_document_state: a document's lifecycle, one row per change; the current
     # state is the latest row, so archive, delete and restore never update anything.
     "document_state": "recorded_at",
+    # 0174_document_operation: append-only per-actor operation records for document changes.
+    "document_operation": "recorded_at",
     # 0097_otp: a one-time code and the attempts against it; spending, failing and
     # superseding a code are all rows, so nothing is updated.
     "otp_challenge": "recorded_at",

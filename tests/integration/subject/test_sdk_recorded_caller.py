@@ -21,7 +21,7 @@ from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events, validate_events
 from nora.subject.obtain import SubjectSpec, build_config, default_policy
 from nora.subject.recorded_services import RecordedServices
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 from scripts.memory_graph_spike import measured_run_budget
 
 NOW = 2_000_000_000_000
@@ -32,7 +32,7 @@ IDENTITY = '[persons.miles_novak]\nname="Miles"\n[[persons.miles_novak.signal]]\
 def sdk_capture(tmp_path):
     backbone._prefill_capture()
     budget = {}
-    with eval_host_lock() as lock_fd:
+    with eval_live_slot() as lock_fd:
         evidence = RunEvidence(run_id="generated-sdk", lock_fd=lock_fd,
             private_root=tmp_path / "capture", metadata={"behavior": "UNMEASURED"})
         with evidence.capture(trace.get_tracer_provider()), measured_run_budget(

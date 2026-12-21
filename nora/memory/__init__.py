@@ -1,4 +1,5 @@
 from importlib import import_module
+from typing import Any
 
 from nora.memory.app.act_scope import ActRefused as ActRefused
 from nora.memory.app.act_scope import act_event as act_event
@@ -8,12 +9,18 @@ from nora.memory.app.act_scope import begin_pass_tool as begin_pass_tool
 from nora.memory.app.act_scope import declare_act as declare_act
 from nora.memory.app.act_scope import graph_handles as graph_handles
 from nora.memory.app.act_scope import internal_corpus as internal_corpus
+from nora.memory.app.act_scope import mark_pass_do_not_share as mark_pass_do_not_share
+from nora.memory.app.act_scope import pass_deed_revision as pass_deed_revision
 from nora.memory.app.act_scope import pass_shown as pass_shown
 from nora.memory.app.act_scope import record_interrupted_pass_tools as record_interrupted_pass_tools
 from nora.memory.app.act_scope import record_pass_expression as record_pass_expression
 from nora.memory.app.act_scope import record_pass_failure as record_pass_failure
+from nora.memory.app.act_scope import record_pass_handoff_note as record_pass_handoff_note
+from nora.memory.app.act_scope import record_pass_lost_tools as record_pass_lost_tools
 from nora.memory.app.act_scope import record_pass_silence as record_pass_silence
+from nora.memory.app.act_scope import record_pass_started_by as record_pass_started_by
 from nora.memory.app.act_scope import record_pass_tool as record_pass_tool
+from nora.memory.app.act_scope import remember_deed_revision as remember_deed_revision
 from nora.memory.app.act_scope import remember_internal as remember_internal
 from nora.memory.app.act_scope import resolve_graph_handle as resolve_graph_handle
 from nora.memory.app.act_scope import seed_pass_shown as seed_pass_shown
@@ -125,6 +132,8 @@ from nora.memory.domain.registration import (
 from nora.memory.domain.retrieval import ReadingRoom as ReadingRoom
 from nora.memory.domain.retrieval import RetrievalUnavailableError as RetrievalUnavailableError
 from nora.memory.domain.review_admission import grade_target as grade_target
+from nora.memory.domain.skill_admission import LEARNED_PARTS as LEARNED_PARTS
+from nora.memory.domain.skill_admission import SkillRules as SkillRules
 from nora.memory.domain.time_trigger import decode_time_trigger as decode_time_trigger
 from nora.memory.domain.wake import ReplayCoverage as ReplayCoverage
 from nora.memory.domain.wake import ReplayItem as ReplayItem
@@ -139,8 +148,14 @@ from nora.memory.domain.wake import WakePolicy as WakePolicy
 from nora.memory.domain.wake import WindowStep as WindowStep
 from nora.memory.domain.wake import next_wake as next_wake
 
+_API_EXPORTS = frozenset({"claims_route"})
 
-def __getattr__(name: str):
+
+def __getattr__(name: str) -> Any:
     if name == "wire":
         return import_module(".wire", __name__)
+    if name in _API_EXPORTS:
+        return getattr(import_module(".adapters.api", __name__), name)
+    if name == "SubjectClaimsRead":
+        return getattr(import_module(".app.subject_claims", __name__), name)
     raise AttributeError(name)

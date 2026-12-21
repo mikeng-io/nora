@@ -14,7 +14,6 @@ from nora.domain.models import ConversationTarget, NormalizedMessage
 from nora.domain.ports import ImageResult, OutboundAttachment, SendResult
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.transit import TransitClient
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import (
@@ -25,16 +24,6 @@ from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
 TARGET = ConversationTarget("signal", "g1", "group")
-
-# `transit_read` is the one tool with a collaborator outside the host. A real `TransitClient` aimed
-# at `127.0.0.1:1` refuses immediately, so the tool degrades to `unavailable` as real behaviour; a
-# one-method stub would be a second port implementation without a contract suite.
-UNREACHABLE_TRANSIT = TransitClient(
-    kmb_base_url="http://127.0.0.1:1",
-    mtr_schedule_url="http://127.0.0.1:1/getSchedule",
-    mtr_routes_url="http://127.0.0.1:1/mtr_bus_routes.csv",
-    timeout_seconds=0.5,
-)
 
 
 @pytest.fixture
@@ -52,7 +41,6 @@ def wiring_with(wiring):
             conversation_type="group", persons=wiring["persons"],
             deliverer=wiring["deliverer"],
             metrics=wiring["metrics"], room=wiring["room"],
-            transit_source=UNREACHABLE_TRANSIT,
             question="who is here", context_window=40,
             # Several verbs are unit-scoped, so a fixture that did not
             # name one would exercise only the no-unit refusal — which is
@@ -100,7 +88,6 @@ async def wiring(record_pg_url, tmp_path):
     tools = build_tools(store=store, conversation_id="g1", conversation_type="group",
                         persons=persons,
                         deliverer=deliverer, metrics=metrics, room=room,
-                        transit_source=UNREACHABLE_TRANSIT,
                         question="who is here", context_window=40, display_name="Nora")
     try:
         yield {"tools": {t.tool_name: t for t in tools}, "sink": sink,
@@ -240,7 +227,7 @@ def _with_image_tools(wiring, *, generator=None, refs_allowed=False,
     return {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=wiring["metrics"], room=wiring["room"],
         image_generator=generator, image_refs_allowed=refs_allowed,
         media_store=media_store, blob_store=blob_store,
     )}
@@ -306,7 +293,7 @@ def _tools_over(wiring, deliverer, **extra) -> dict:
     return {t.tool_name: t for t in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=deliverer,
-        metrics=Metrics(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=Metrics(), room=wiring["room"],
         **extra,
     )}
 
@@ -348,7 +335,7 @@ def _held_tools(wiring):
         store=store, conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=held,
         metrics=Metrics(), room=wiring["room"],
-        transit_source=UNREACHABLE_TRANSIT, question="who is here",
+        question="who is here",
         context_window=40, unit_for=lambda *_a: "ws-main",
     )
     return {t.tool_name: t for t in tools}, held

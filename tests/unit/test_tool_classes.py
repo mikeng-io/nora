@@ -79,9 +79,9 @@ SHARED_BOB = "fixture-shared-bob"
 _BEFORE_CALLED_SIGNAL = frozenset({
     "activity_query", "activity_read", "clock_read", "file_fetch", "gif_search", "image_create",
     "location_query", "location_read", "math_run", "media_fetch", "media_search", "member_list",
-    "member_search", "member_update", "message_send", "parking_read", "parking_search",
+    "member_search", "member_update", "message_send",
     "place_list", "place_read", "room_list", "route_search", "routine_read", "transcript_read",
-    "transcript_search", "transit_read", "version_list", "version_read", "weather_read",
+    "transcript_search", "version_list", "version_read",
     "web_fetch", "web_search",
 }) | {n for n in NATIVE_TOOLS if n in {
     name for name, spec in NATIVE_TOOLS.items()

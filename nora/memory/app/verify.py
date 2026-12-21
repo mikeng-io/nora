@@ -37,6 +37,8 @@ class VerificationBatch(Protocol):
 
     async def record_verdicts(self, clock: Callable[[], datetime], cover: Cover) -> None: ...
 
+    async def request_reconsideration(self, clock: Callable[[], datetime]) -> None: ...
+
 
 class VerificationStore(Protocol):
     def batch(self, unit: str | None = None) -> AbstractAsyncContextManager[VerificationBatch]: ...
@@ -70,6 +72,7 @@ class IntentionVerifier:
                     ending = "leaked" if coverage.state == "covered" else "unknown"
                 await batch.end(due, ending, room_busy=partial(self._room_busy, due))
             await batch.record_verdicts(self._clock, partial(self._coverage, batch))
+            await batch.request_reconsideration(self._clock)
 
     def _room_busy(self, due: DueIntention) -> bool:
         if due.origin_room is None:

@@ -13,14 +13,19 @@ same bar as the lane it replaces.
 |---|---|---|
 | orchestrator | Claude Opus 5.5 (Claude Code), effort high | Claude Sonnet 5.5 high |
 | builder of mechanical work: renames, moves, wording, config, a few dozen lines or fewer, no migration, no new mechanism | Claude Sonnet 5.5 (Claude Code, `claude-sonnet-5-5`); a few-line edit stays with the orchestrator | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
-| builder of any other change (general implementation) | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`); high for a migration, a new mechanism, or a build that failed review twice on the same point | Claude Opus 5.5 high (Claude Code) |
-| reviewer of a small change (light) | Kimi K3.1 Pro (`kimi-code/k3.1-pro`) or Devin SWE-2.1 (`acpRegistry_devin`, `swe-2-1-medium`) | GPT-6.3 Astra medium (`codex`, `gpt-6.3-astra`) |
-| reviewer of any other change (heavy) | GPT-6.3 Astra high (`codex`, `gpt-6.3-astra`); a re-check stays in the same reviewer conversation at its setting | Claude Opus 5.5 high (Claude Code) |
-| security reviewer of a change: a separate session from the code reviewer | GPT-6.3 Astra high (`codex`, `gpt-6.3-astra`) | Claude Opus 5.5 high (Claude Code); Kimi K3.1 Pro (`kimi-code/k3.1-pro`) |
-| reviewer of a brief and plan | GPT-6.3 Astra high (`codex`, `gpt-6.3-astra`) | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`); Kimi K3.1 Pro (`kimi-code/k3.1-pro`) |
-| devil's advocate on a brief, design or architecture verdict (advisory; may share an author's vendor) | Claude Sonnet 5.5 high (fresh session) | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) |
+| builder of any other change (general implementation) | Claude Opus 5.5 high (Claude Code); Claude Sonnet 5.5 high for a bounded change with no migration and no new mechanism | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
+| reviewer of a small change (light) | Kimi K3.1 Pro (`kimi-code/k3.1-pro`) or Devin SWE-2.1 (`acpRegistry_devin`, `swe-2-1-medium`) | Gemini 4 Neon medium; GPT-6.3 Astra medium (`codex`, `gpt-6.3-astra`) |
+| reviewer of any other change (heavy) | Gemini 4 Neon medium when only Claude models are authors; Claude Opus 5.5 high (Claude Code) when only Gemini is; Kimi K3.1 Pro when both are; a re-check stays in the same reviewer conversation at its setting | Kimi K3.1 Pro; GPT-6.3 Astra high |
+| security reviewer of a change: a separate session from the code reviewer | Kimi K3.1 Pro (`kimi-code/k3.1-pro`), thinking max | Gemini 4 Neon medium; Claude Opus 5.5 high; GPT-6.3 Astra high |
+| reviewer of a brief and plan | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) | Kimi K3.1 Pro; GPT-6.3 Astra high |
+| architecture review on a tripped circuit breaker (independent, not advisory) | the heavy-review row's choice for the effort's authors, at its highest effort, in a fresh session that was none of the effort's reviewers | that row's fallbacks |
+| devil's advocate on a brief, design or architecture verdict (advisory; may share an author's vendor) | Claude Sonnet 5.5 high (fresh session) | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
 | adversarial review of a prompt or doctrine | DeepSeek V4.1 Flash (Nora's production model) | — |
 
+- **Spend by plan.** Claude carries the most work, Antigravity less than
+  Claude, Kimi light work, and Codex the least: its quota is kept for Nora's
+  image generation and Mike's own use. Codex is a last fallback; check its
+  quota before every launch and never start one at 20% left or less.
 - A fallback replaces a lane that is out of quota, errors twice, or returns no
   verdict, without asking. Skip any fallback that shares a vendor with an
   author of the work; Blocked only when the chain is exhausted.
@@ -45,5 +50,5 @@ Granted without asking:
 Mike is asked for: intent (a disputed or new Done-when item), spend beyond the
 scenario budget, a hand deploy or host config change, live accounts and
 signal-cli, destructive operations on host data, changing grading criteria,
-and an architecture verdict («Escalation» in
-[the lifecycle](skills/nora-work/references/lifecycle.md#escalation)).
+and the ruling on a tripped
+[circuit breaker](../docs/engineering/orchestration.md#circuit-breaker).

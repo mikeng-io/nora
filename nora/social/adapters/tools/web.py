@@ -35,9 +35,9 @@ def _make_web_search(deps):
         conversation and no other tool covers it. Returns ranked links with a
         snippet each.
 
-        Other tools come first: `transit_read`, `route_search`, `weather_read`, memory for a
-        person you know, `place_read` for a shop's hours or rating, and
-        `parking_read` or `parking_search` for car park vacancy.
+        Other tools come first: `route_search`, memory for a person you know,
+        `place_read` for a shop's hours or rating, and any tool made for the
+        question.
 
         Never search a post's ID (a tweet or video id, a status number): the
         engine cannot resolve one. Read the post with `social_fetch`, or ask for
@@ -207,6 +207,8 @@ async def _web_fetch__guards(c):
         except Exception:
             log.exception("web_fetch failed")
             c.out = dict(_FETCH_OFF)
+        if fallback := c.out.pop("fallback", None):
+            c.metrics.inc("nora_web_fetch_fallback_total", reason=fallback)
         if c.out.get("status") != "ok":
             _record(c.metrics, "web_fetch", c.out.get("status", "unavailable"))
             return (True, None, _with_note(dict(c.out), _FETCH_NOTES))
@@ -215,6 +217,7 @@ async def _web_fetch__guards(c):
             "saved_copy": bool(c.out.get("saved_copy")),
             "truncated": bool(c.out.get("truncated")),
             "images": list(c.out.get("images") or []),
+            "backend": c.out.get("backend"),
         }
         if c.can_store:
             c.key = await c.blob_store.put(data=c.text.encode("utf-8"))
@@ -248,6 +251,7 @@ async def _web_fetch__serve(c):
         images=c.provenance.get("images") or [],
         truncated=bool(c.provenance.get("truncated")),
         saved_copy=bool(c.provenance.get("saved_copy")),
+        backend=c.provenance.get("backend"),
     )
     _record(
         c.metrics,
@@ -257,5 +261,6 @@ async def _web_fetch__serve(c):
         about=bool(c.about),
         truncated=bool(c.provenance.get("truncated")),
         saved_copy=bool(c.provenance.get("saved_copy")),
+        backend=c.provenance.get("backend"),
     )
     return (True, None, _with_note(dict(c.served), _FETCH_NOTES))

@@ -17,7 +17,6 @@ from tests.fakes import SinkSender
 from tests.test_tools import (
     _DASHES,
     TARGET,
-    UNREACHABLE_TRANSIT,
     _assert_noted,
     _BrokenMediaStore,
     _call,
@@ -51,7 +50,7 @@ async def test_a_gif_caption_is_stripped_of_media_markers_like_a_reply(wiring):
     tools = {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=wiring["metrics"], room=wiring["room"],
         giphy_source=source,
     )}
 
@@ -73,7 +72,7 @@ async def test_gif_send_failure_raises_so_the_agent_can_send_a_text_reply(wiring
     tools = {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=wiring["metrics"], room=wiring["room"],
         giphy_source=source,
     )}
 
@@ -121,7 +120,7 @@ async def test_a_held_reply_gets_no_gif_after_it(wiring):
     tools = {t.tool_name: t for t in build_tools(
         store=store, conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=held,
-        metrics=Metrics(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=Metrics(), room=wiring["room"],
         giphy_source=_GifSource(), reaction_picker=picker,
     )}
     long = "一個幾長嘅答案，講晒成件事點解會咁，同埋下一步點做"
@@ -146,7 +145,7 @@ async def test_a_gif_the_platform_refuses_still_sends_her_words(wiring):
     tools = {t.tool_name: t for t in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=deliverer,
-        metrics=Metrics(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=Metrics(), room=wiring["room"],
         giphy_source=_GifSource(), reaction_picker=_Picker(_nod("alone")),
     )}
     assert await _call(tools["message_send"], text="係囉") == {"status": "ok"}
@@ -157,7 +156,7 @@ async def test_a_fire_turn_never_asks_the_picker(wiring):
     specs = build_tool_specs(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=wiring["metrics"], room=wiring["room"],
         giphy_source=_GifSource(), reaction_picker=picker, fire_turn=True,
     )
     reply = next(s for s in specs if s.name == "message_send")
@@ -520,14 +519,6 @@ async def test_the_gif_candidates_carry_the_untrusted_metadata_note(wiring):
     assert found["status"] == "ok"
     assert "untrusted" in found["note"] and "only from these" in found["note"]
 
-async def test_parking_search_unavailable_without_route_source(wiring):
-    """No RouteClient wired (`route_source` None — every offline/eval
-    composition) → the tool answers `unavailable`, never a crash ()."""
-    tools = wiring["tools"]
-    assert "parking_search" in tools
-    out = await tools["parking_search"](place="銅鑼灣")
-    assert out["status"] == "unavailable"
-
 async def test_reply_send_tells_a_held_message_apart_from_a_refused_one(wiring):
     tools, held = _held_tools(wiring)
 
@@ -553,7 +544,7 @@ async def test_reply_send_still_says_refused_when_a_guard_stops_it(wiring):
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=capped,
         metrics=Metrics(), room=wiring["room"],
-        transit_source=UNREACHABLE_TRANSIT, question="who is here",
+        question="who is here",
         context_window=40, unit_for=lambda *_a: "ws-main",
     )}
 

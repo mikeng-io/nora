@@ -56,7 +56,6 @@ def test_the_registry_exposes_every_declared_tool():
         "member_search",
         "member_update",
         "math_run",
-        "transit_read",
         "route_search",
         "place_read",
         "place_list",
@@ -80,11 +79,6 @@ def test_the_registry_exposes_every_declared_tool():
         "web_fetch",
         "social_fetch",
         "social_search",
-        "weather_read",
-        # HK parking: TD open-data vacancy for a named car park,
-        # and Google Places nearby-search + street meters for «near X».
-        "parking_read",
-        "parking_search",
         # Discord-only music.
         "music_play",
         "music_cancel",
@@ -172,7 +166,6 @@ def test_budgets_match_todays_table():
         "subagent_create": 4, "subagent_list": 2, "subagent_read": 4, "subagent_cancel": 2,
         "checkpoint_update": 2,
         "math_run": 16,
-        "transit_read": 8,
         "route_search": 16,
         "place_read": 8,
         "place_list": 2,
@@ -193,9 +186,6 @@ def test_budgets_match_todays_table():
         "social_search": 10,
         "social_engage": 4,
         "social_relation": 4,
-        "weather_read": 4,
-        "parking_read": 4,
-        "parking_search": 6,
         "music_play": 4, "music_cancel": 4, "music_update": 4, "music_read": 4,
         "version_list": 2, "version_read": 4,
         "graph_dispute": 2,
@@ -232,7 +222,7 @@ def test_specs_carry_the_same_budgets_as_budgets():
     # No Cognitive Graph reader or active intention surface is wired here.
     non_plugin_budgets = {
         name: spec.budget for name, spec in NATIVE_TOOLS.items()
-        if not spec.plugin and name not in {*GRAPH_TOOLS, "graph_commit"}
+        if not spec.per_pass and name not in {*GRAPH_TOOLS, "graph_commit"}
     }
     assert {s.name: s.budget for s in specs} == non_plugin_budgets
 
@@ -290,17 +280,11 @@ def test_every_tool_declares_whether_it_can_be_asked_about_another_moment():
     assert {s.name: s.time_shiftable for s in specs} == {
         name: spec.time_shiftable
         for name, spec in NATIVE_TOOLS.items()
-        if not spec.plugin  # `skills` is not built as a spec ()
+        if not spec.per_pass  # `skills` is not built as a spec ()
         # the Honcho memory surface: no index wired ()
         and name not in {*GRAPH_TOOLS, "graph_commit"}
     }
     assert {s.time_shiftable for s in specs} <= {None, False, True}
-
-def test_transit_read_is_declared_live_only_and_not_terminal():
-    from nora.agent.catalog.entries import NATIVE_TOOLS
-    assert NATIVE_TOOLS["transit_read"].time_shiftable is False
-    assert NATIVE_TOOLS["transit_read"].terminal is False
-    assert "transit_read" not in ToolRegistry().terminal_tools()
 
 def test_web_search_prefers_scoped_sources():
     description = " ".join(ToolRegistry()._descriptions()["web_search"].split())
@@ -362,7 +346,7 @@ def test_the_confusable_retrieval_tools_all_declare_a_source_tier():
     the tier of each tool in the seed confusability clusters."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
     expected = {
-        "weather_read": "confirmed", "transit_read": "confirmed", "route_search": "confirmed",
+        "route_search": "confirmed",
         "place_read": "confirmed", "location_read": "confirmed",
         "place_list": "remembered", "web_search": "web", "web_fetch": "web",
         "social_fetch": "web", "social_search": "web",
@@ -387,7 +371,7 @@ def test_skills_is_budgeted_so_r7_admits_it_but_the_registry_does_not_build_it()
 def test_skills_declares_terminal_false_and_no_time_dimension():
     from nora.agent.catalog.entries import NATIVE_TOOLS
     spec = NATIVE_TOOLS["skills"]
-    assert spec.plugin is True
+    assert spec.per_pass is True
     assert spec.terminal is False
     assert spec.time_shiftable is None
 
@@ -503,7 +487,7 @@ def test_no_override_leaves_the_table_exactly_as_it_is():
 def test_cacheable_tools_matches_the_declared_set():
     from nora.agent.registry import ToolRegistry
     assert ToolRegistry().cacheable_tools() == frozenset(
-        {"place_read", "route_search", "web_search", "web_fetch", "weather_read", "transit_read",
+        {"place_read", "route_search", "web_search", "web_fetch",
          "music_read", "social_fetch", "social_search"}
         # location_query is deliberately NOT cacheable: the recall
         # log replays a persisted result verbatim with no guard re-check, so a
@@ -529,12 +513,12 @@ def test_every_registered_tool_declares_whether_it_only_reads():
 
     unclassified = {
         name for name, spec in NATIVE_TOOLS.items()
-        if not spec.plugin and not spec.read_only and name not in ACT_VERBS
+        if not spec.per_pass and not spec.read_only and name not in ACT_VERBS
     }
     assert unclassified == set(), (
         "every native tool must be a read or an act: " + ", ".join(sorted(unclassified))
     )
-    assert {n for n, s in NATIVE_TOOLS.items() if s.plugin} == {"skills"}
+    assert {n for n, s in NATIVE_TOOLS.items() if s.per_pass} == {"skills"}
 
 def test_read_only_tools_is_the_declared_set():
     """The ceiling, pinned. `read_only_tools()` is not a grant — every adaptor

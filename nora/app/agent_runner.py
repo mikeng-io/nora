@@ -7,21 +7,23 @@ import asyncio
 import dataclasses
 import logging
 import time
-from collections.abc import Callable, Mapping
-from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 from nora.agent import factory, tool_choice
 from nora.agent.guards import ReplyGuard
+from nora.agent.skill_tool import offered_tool_names
 from nora.agent.tag_trace_extract import extract_tag_trace
 from nora.agent.turn_recording import TurnRecording
 from nora.doctrine.loader import Doctrine
+from nora.domain.learned_skills import SkillScope
 from nora.domain.models import TagContext
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.domain.turn_deadline import seconds_left
 from nora.domain.turn_record import retain_exchange
 from nora.memory import record_interrupted_pass_tools, record_pass_expression
 from nora.obs.metrics import Metrics
+from nora.skills.catalogue import SkillCatalogueSource
 
 log = logging.getLogger(__name__)
 
@@ -113,13 +115,22 @@ async def _record_pass_output(messages: object, tag_id: str) -> None:
         log.exception("engagement expression write failed (tag=%s)", tag_id)
 
 
+def skill_scope(ctx: TagContext) -> SkillScope | None:
+    """The pass's unit and room, or None when admission found no unit: authored skills only."""
+    unit = ctx.message.admitted_unit
+    if not unit:
+        return None
+    return SkillScope(
+        unit=unit, platform=ctx.message.platform, conversation_id=ctx.message.conversation_id,
+    )
+
+
 class LiveAgentRunner:
     """Satisfies `nora.engagement.stages.invoke.AgentRunner`."""
 
     def __init__(
         self, *, models: Any, retry: factory.RetryPolicy,
-        skills_dir: Path | None = None,
-        skill_variants: Mapping[str, str] | None = None,
+        skills: SkillCatalogueSource | None = None,
         agent_name: str = factory.DEFAULT_AGENT_NAME,
         max_trace_chars: int = DEFAULT_MAX_TRACE_CHARS,
         metrics: Metrics | None = None,
@@ -135,8 +146,7 @@ class LiveAgentRunner:
         # is not (see `factory.RetryPolicy`).
         self._retry = retry
         # None keeps on-demand skills disabled for offline and evaluation runners.
-        self._skills_dir = skills_dir
-        self._skill_variants: dict[str, str] = dict(skill_variants or {})
+        self._skills = skills
         # `TagTrace` extraction — cap and metrics sink for
         # `nora.agent.tag_trace_extract.extract_tag_trace`.
         self._max_trace_chars = max_trace_chars
@@ -173,6 +183,11 @@ class LiveAgentRunner:
         limits to prevent regranting budgets. Return the final stop reason and trace."""
         recording = TurnRecording()
         started_at = int(time.time() * 1000)
+        skills = None
+        if self._skills is not None:
+            skills = await self._skills.for_pass(
+                offered=offered_tool_names(tools, tool_hooks), scope=skill_scope(ctx),
+            )
         agent = factory.create_agent(
             # ONE MODEL PER TAG. See this module's docstring: `tool_choice` is
             # per-turn state and two tags overlap.
@@ -189,7 +204,7 @@ class LiveAgentRunner:
             tool_hooks=(*tool_hooks, recording),
             trace_attributes=trace_attributes,
             retry=self._retry,
-            skills_dir=self._skills_dir, skill_variants=self._skill_variants,
+            skills=skills,
             agent_name=self._agent_name,
         )
         baseline = len(agent.messages)

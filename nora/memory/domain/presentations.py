@@ -209,6 +209,7 @@ class Standing:
     status: RetrievalStatus
     limits: tuple[RetrievalLimit, ...]
     cause: str | None
+    deeds: tuple[RetrievedRow, ...] = ()
 
 
 def intention_is_due(row: RetrievedRow, now: datetime) -> bool:
@@ -269,6 +270,7 @@ def _open_intentions(
 
 
 SETTLED_LIMIT = 10
+DEED_LIMIT = 5
 
 
 def standing(
@@ -310,16 +312,29 @@ def standing(
             and not set(room_entities).isdisjoint(_about(row))
         )
     )
+    deed_rows = [
+        row for row in result.rows
+        if row.source == "graph_deed"
+        and row.state == "live"
+        and row.unavailable is None
+        and (whole_unit or _in_room(row, room))
+    ]
+    deed_rows.sort(key=lambda row: row.graph_id)
+    deed_rows.sort(key=lambda row: row.asserted_at, reverse=True)
+    deeds = () if open_room_and_unit else tuple(deed_rows[:DEED_LIMIT])
     return Standing(
         _open_intentions(intentions, due), tuple(settled), situations,
-        result.status, result.limits, result.cause,
+        result.status, result.limits, result.cause, deeds=deeds,
     )
 
 
-def lessons(result: RetrievalResult) -> tuple[RetrievedRow, ...]:
-    """Read the unit's lesson claims, including exact references to retired lessons."""
+def lessons(result: RetrievalResult, *, skills: bool = False) -> tuple[RetrievedRow, ...]:
+    """Read the unit's lesson claims, including exact references to retired lessons. `skills`
+    adds its learned skills, whole, for the pass that revises them; a conversation lists them
+    only through its skill catalogue."""
+    parts = ("lesson", "skill") if skills else ("lesson",)
     rows = (
-        row for row in result.rows if row.kind == "claim" and row.part == "lesson"
+        row for row in result.rows if row.kind == "claim" and row.part in parts
         and row.state in ("live", "retired")
     )
     def key(row: RetrievedRow) -> tuple[int, bool, int, timedelta, str]:
@@ -334,7 +349,8 @@ def lessons(result: RetrievalResult) -> tuple[RetrievedRow, ...]:
 
 
 def related(result: RetrievalResult, shown: Collection[str]) -> tuple[RetrievedRow, ...]:
-    """Read reached rows outside the other presentations, with exchanges before items."""
+    """Read reached rows outside the other presentations, with exchanges before items. A learned
+    skill is never one: a pass reads it whole in its lessons or loads it from its catalogue."""
     messages = {
         cite.graph_id for row in result.rows if row.source == "graph_exchange"
         for cite in row.evidence
@@ -343,5 +359,5 @@ def related(result: RetrievalResult, shown: Collection[str]) -> tuple[RetrievedR
     return tuple(sorted(order_rows(
         row for row in result.rows
         if row.kind in {*derived, "item"} and row.graph_id not in shown
-        and row.graph_id not in messages
+        and row.graph_id not in messages and not (row.kind == "claim" and row.part == "skill")
     ), key=lambda row: row.kind not in derived))

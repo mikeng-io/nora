@@ -33,7 +33,10 @@ untouched, and credentials come through the environment.
    measure the intended difference. Use the [case coverage guide](../../../docs/engineering/evaluation-coverage.md)
    when changing the corpus.
 3. **Set up on the eval host.** Check the SOP prerequisites in the dedicated
-   checkout. Follow its procedure for any needed calibration and judge lock
+   checkout. Up to `NORA_EVAL_MAX_CONCURRENT` runs share the host; the source is
+   the newest clone `make eval-source` made unless `NORA_EVAL_SOURCE_URL` names
+   one, and `NORA_EVAL_EMBEDDER_URL` points `subject-config` at the embedder
+   ([concurrent runs](../../../docs/engineering/evaluation-subject.md#concurrent-runs-and-the-source-clone)). Follow its procedure for any needed calibration and judge lock
    activation. The operator owns every `approve` command.
 4. **Plan each arm.** Use `python -m evals plan` with the SOP's live options,
    explicit request and output-token caps, and the restore check last. Review

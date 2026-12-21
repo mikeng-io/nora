@@ -3,7 +3,7 @@ class: design
 subject: "the authority of authored text, scope and egress"
 owns:
   - doctrine: "the authored law, seed and practice kept outside the graph and changed only by the operator, which learned content never loosens"
-  - tension: "a lesson refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora"
+  - tension: "a lesson or learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora"
   - egress: "anything leaving Nora, every delivery passing the common guards: credential and doctrine leak protection always, and content checks when the repository's mode enables them"
   - canary: "a string planted in the doctrine whose appearance in a reply blocks it, a tripwire and not a watermark"
   - resolve within scope: "a lookup resolves only among what its scope may see, so a row outside it reads exactly as one that does not exist, and is never resolved then filtered"
@@ -25,14 +25,15 @@ authored text, the scope of every row, and what may leave Nora.
 | **law**: truth, people, trust boundaries, honest capability | authored | the operator only |
 | **seed**: Nora's authored identity and temperament | authored | the operator only |
 | **practice**: default ways of acting | authored | the operator; a unit's lessons may refine it |
-| **lessons** and Nora's **profile** | inferred | evidence, through the reflection loop |
+| **lessons**, **learned skills** and Nora's **profile** | inferred | evidence, through the reflection loop |
 
-- Learned content renders below authored doctrine and never loosens law.
-- A lesson that narrows or contradicts law is refused by an independent
-  checker reading the applicable law; the conflict is recorded as a tension
-  with operator exposure. An unreachable verdict refuses the write.
-- Surfaces without a unit have no lessons and no unit profile; they keep an
-  authored minimum of seed and practice.
+- Learned content renders below authored doctrine and never loosens law. A
+  learned skill grants no tool, permit or egress ([skills](../agent/skills.md)).
+- A lesson or learned skill that narrows or contradicts law is refused by an
+  independent checker reading the applicable law; the conflict is recorded as
+  a tension with operator exposure. An unreachable verdict refuses the write.
+- Surfaces without a unit have no lessons, learned skills or unit profile; they
+  keep an authored minimum of seed and practice.
 
 ## Nora as an entity
 
@@ -61,8 +62,13 @@ people's responses to her acts, never only her own earlier words.
   someone in its room shared with the unit.
 - **Exposure**: external rows may reach a room through the guards. Location rows
   may reach rooms with location enabled and stay internal elsewhere. Nora reads
-  internal rows without sharing them. Operator rows are outside her reads.
+  internal rows without sharing them, but for a [deed's account](observation.md#deeds)
+  on a thread. Operator rows are outside her reads.
 - A person in two units has independent state in each.
+- **A revised row is judged at its current revision.** For a read that seeks the
+  current state, resolving forward comes before scope: when the current revision is
+  outside a reader's scope, the row reads as one that does not exist, never as an
+  earlier revision shown as current.
 - **Opening a pass's items** re-applies each item's origin rules against where
   it would now be shown: a withheld item is counted, never shown, and an item
   outside the reader's scope reads exactly as one that does not exist.

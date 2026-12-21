@@ -9,6 +9,7 @@ from typing import Any
 
 from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent, HookProvider, HookRegistry
 
+from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.ports import ToolSpec
 from nora.domain.lineage import message, room_key
 from nora.domain.turn_record import DisclosureRequirement
@@ -17,13 +18,12 @@ _CURRENT: ContextVar[list[DisclosureRequirement] | None] = ContextVar(
     "turn_item_requirements", default=None,
 )
 
-# Sources whose only disclosure boundary is the room they ran in. All other
-# tools must record their source's gates; an unmodelled gate stays withheld.
-_ROOM_SOURCES = frozenset({
-    "clock_read", "math_run", "transit_read", "route_search", "place_read", "weather_read",
-    "web_search", "web_fetch", "parking_read", "parking_search",
-    "gif_search", "message_send",
-})
+
+# The room a tool ran in is its only disclosure boundary when its catalogue entry says so; any
+# other tool records its source's gates, and an unmodelled gate stays withheld.
+def _room_disclosed(name: str) -> bool:
+    spec = NATIVE_TOOLS.get(name)
+    return spec is not None and spec.room_disclosed
 
 
 def record_requirement(requirement: DisclosureRequirement) -> None:
@@ -64,7 +64,7 @@ def in_room(spec: ToolSpec, *, platform: str, conversation_id: str) -> ToolSpec:
         try:
             return await spec.call(*args, **kwargs)
         finally:
-            local = spec.name in _ROOM_SOURCES
+            local = _room_disclosed(spec.name)
             if spec.name == "message_send":
                 local = kwargs.get("room") is None and kwargs.get("reaction") is None
             if current is not None and len(current) == before + 1 and not local:

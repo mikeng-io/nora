@@ -240,7 +240,7 @@ async def _run_journey_cli(tmp_path, clean_pg_url, label, services, steps, plan=
     from evals.__main__ import _run_one
     from evals.journey_cohort import load_cohort
     from nora.subject.eval_evidence import RunEvidence
-    from nora.subject.sandbox import eval_host_lock
+    from nora.subject.sandbox import eval_live_slot
 
     cohort_path = tmp_path / f"cohort-{label}.json"
     cohort_path.write_text(json_mod.dumps({
@@ -251,7 +251,7 @@ async def _run_journey_cli(tmp_path, clean_pg_url, label, services, steps, plan=
     from evals import backbone
 
     backbone._prefill_capture()
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = RunEvidence(
             run_id=f"world-{label}", lock_fd=fd,
             private_root=tmp_path / f"evidence-{label}", metadata={})

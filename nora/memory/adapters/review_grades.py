@@ -17,6 +17,7 @@ from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import AdmissionWriteRefusedError
 from nora.memory.domain.admission_proposals import CreateClaim
 from nora.memory.domain.review_admission import grade_target
+from nora.memory.domain.skill_admission import LEARNED_PARTS
 
 
 def current_grade(
@@ -43,14 +44,14 @@ async def check_grade(
     c, t = CLAIM.c, LESSON_TALLY.c
     target = (await conn.execute(sa.select(CLAIM).where(
         c.unit == unit, c.id == grade_target(proposal),
-        c.part.in_(("guess", "lesson")), c.state.in_(("live", "awaiting_weighing")),
+        c.part.in_(("guess", *LEARNED_PARTS)), c.state.in_(("live", "awaiting_weighing")),
         visible_to_reads(CLAIM),
     ).with_for_update())).mappings().one_or_none()
     if target is None:
         raise AdmissionWriteRefusedError(Refusal("grade_target", "links"))
     citations = proposal.citations
     newer = None
-    if target["part"] == "lesson":
+    if target["part"] in LEARNED_PARTS:
         newer = await conn.scalar(sa.select(t.asserted_at).where(
             t.unit == unit, t.claim_id == target["id"], visible_to_reads(LESSON_TALLY),
         ))

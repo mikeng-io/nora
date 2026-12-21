@@ -15,7 +15,12 @@ from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 from nora.memory.adapters.tools.intentions import resolve_operation_handles, submit_operations
 from nora.memory.adapters.tools.search import GraphReadTools, graph_read_specs
-from nora.memory.app.act_scope import active_act_authority, pass_shown, resolve_graph_handle
+from nora.memory.app.act_scope import (
+    active_act_authority,
+    pass_deed_revision,
+    pass_shown,
+    resolve_graph_handle,
+)
 from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import PassContext, Proposal
@@ -30,6 +35,7 @@ from nora.memory.domain.graph_operations import (
 )
 from nora.memory.domain.intention_operations import (
     WakeIntentionOperation,
+    parse_answer_deed,
     parse_intention_operation,
 )
 from nora.memory.domain.pass_inputs import PassScope
@@ -86,6 +92,11 @@ def _describe_inputs(name: str, schema: dict) -> None:
         definitions["Recurrence"]["description"] = "How often the delivery repeats."
 
 
+def _pass_context() -> PassContext | None:
+    authority = active_act_authority()
+    return authority.pass_context if authority is not None else None
+
+
 class WakeToolSurface:
     def __init__(
         self, admission: AdmissionService, graph: GraphReadTools,
@@ -115,8 +126,7 @@ class WakeToolSurface:
         room = (None if reading.whole_unit
                 else self._room_for(reading.platform, reading.conversation_id))
         def read_now() -> datetime:
-            authority = active_act_authority()
-            context = authority.pass_context if authority is not None else None
+            context = _pass_context()
             if context is not None and context.ceiling is not None:
                 return context.ceiling
             return max(now, self._clock())
@@ -141,8 +151,8 @@ class WakeToolSurface:
             Use fact for an attribute that still holds and situation for a one-off event.
             To promote a guess, create the trait with a ref and retire the guess with
             confirmed_by naming that ref. Guess claims carry a prediction and window end.
-            On a wake, a lesson about Nora's practice needs an inferred about link to
-            Nora and three verdicts or a person's correction. A law check can refuse it.
+            A lesson cites three results or a correction; a skill gives name, when_to_load, tools
+            and its steps as content, and cites its deeds. Link both to nora. A check may refuse.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
             Args:
@@ -161,7 +171,7 @@ class WakeToolSurface:
             Content says what you intend and why. A revise restates every field
             with base and takes no rooms.
             The condition says when it ends. An untyped achieve needs a deadline;
-            an untyped maintain needs a drop_when of form deadline.
+            a maintain needs a drop_when of form deadline.
             Condition, awaiting a person's answer (achieve, with a deadline):
             {form: identity_event, value: {identity_id, platform, room}}. Their
             answer is the closing_evidence.
@@ -175,7 +185,7 @@ class WakeToolSurface:
             For when_it_comes_up, omit trigger and rooms. To look again yourself,
             set review_time.
             Use about to link an inferred subject, or a sibling entity by its ref.
-            Cite evidence when you move a trigger. Close and drop name the base.
+            Cite evidence when you move a trigger or deadline. Close and drop name the base.
             Put message items in citations. Use rests_on only for shown claims or aggregates
             and serves only for parent intentions.
             Returns `status`: ok, refused or unavailable, with a `note`.
@@ -184,6 +194,9 @@ class WakeToolSurface:
                 operations: Intention operations in order. For owner and owed_to use nora,
                     a member ID or a person profile's exact handle or full entity ID.
                     Use exact shown handles or full graph IDs for references.
+                    Answer a deed that needs one with op answer_deed: deed, revision, and
+                    either written, naming the rows you wrote or revised for it, or a
+                    dismissal_reason.
             """
             return await submit_operations(
                 operations, self._admission, self._metrics, "graph_commit", _parse_wake_commit,
@@ -192,7 +205,7 @@ class WakeToolSurface:
 
         async def propose_grade(operations: list[_GradeInput]) -> dict:
             """Propose grades for claims due for review. Call this when later
-            evidence supports a guess or lesson grade.
+            evidence shows a guess came true or not, or a lesson or skill still holds.
 
             Use the target's shown ID and cite the later evidence. Returns
             `status`: ok, refused or unavailable, with a `note`.
@@ -200,8 +213,7 @@ class WakeToolSurface:
             Args:
                 operations: Grade proposals with evidence rows shown in this pass.
             """
-            authority = active_act_authority()
-            context = authority.pass_context if authority is not None else None
+            context = _pass_context()
             shown = pass_shown()
             if stage is None or context is None or shown is None:
                 _record(self._metrics, "graph_propose", "unavailable")
@@ -244,10 +256,17 @@ class WakeToolSurface:
 
 def _parse_wake_commit(operations: list, context: PassContext) -> list[Proposal | Refusal]:
     topics = operation_refs(operations, _TOPIC_OPERATION)
-    return [
-        parse_graph_operation(raw, context, _TOPIC_OPERATION, topics)
-        if (context.occasion == "wake" and isinstance(raw, Mapping)
-            and raw.get("op") == "create_entity")
-        else parse_intention_operation(raw, context, topics=topics)
-        for raw in operations
-    ]
+    parsed: list[Proposal | Refusal] = []
+    for raw in operations:
+        if context.occasion == "wake" and isinstance(raw, Mapping):
+            op = raw.get("op")
+            if op == "create_entity":
+                parsed.append(parse_graph_operation(raw, context, _TOPIC_OPERATION, topics))
+                continue
+            if op == "answer_deed":
+                deed = raw.get("deed")
+                default_rev = pass_deed_revision(deed) if isinstance(deed, str) else None
+                parsed.append(parse_answer_deed(raw, context, default_revision=default_rev))
+                continue
+        parsed.append(parse_intention_operation(raw, context, topics=topics))
+    return parsed

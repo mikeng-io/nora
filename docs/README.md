@@ -78,7 +78,7 @@
 | design | [design/social/public-web.md](design/social/public-web.md) | how Nora searches the public web and fetches a known page as untrusted evidence |
 | design | [design/social/threads.md](design/social/threads.md) | how Nora is summoned and answers on Threads |
 | design | [design/social/x.md](design/social/x.md) | how Nora reads and searches X |
-| design | [design/subagents/README.md](design/subagents/README.md) | a sub-agent takes a long job in the background and reports its result once |
+| design | [design/subagents/README.md](design/subagents/README.md) | a sub-agent takes a model-driven job in the background and reports its result once |
 | design | [design/subagents/worker.md](design/subagents/worker.md) | the worker, a coding harness that is not Nora, driven through a session port inside the computer |
 | design | [design/voice/README.md](design/voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room |
 | design | [design/voice/music.md](design/voice/music.md) | music as a deterministic per-guild player, a control surface of voice |
@@ -136,6 +136,7 @@
 | adr | [adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md](adr/0043-trace-content-stays-owner-local-and-the-sdk-redaction-lever-stays-off.md) | Trace content stays on the owner's host and the SDK redaction lever stays off; field-level redaction is a collector's job |
 | adr | [adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md](adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md) | The portal is rebuilt as a static app that calls Nora's own API; every installation signs in through Ory |
 | adr | [adr/0045-nora-has-one-api-and-every-client-derives-from-it.md](adr/0045-nora-has-one-api-and-every-client-derives-from-it.md) | Nora has one API; the portal, the command line and MCP are callers of it, derived from one contract document |
+| adr | [adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md](adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md) | Nora runs in two deployment lanes, local self-hosted and serverless AWS, to scale elastically on demand over one cloud-agnostic cognitive core |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |

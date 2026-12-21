@@ -11,12 +11,12 @@ from importlib.machinery import ModuleSpec
 from types import ModuleType
 
 HOOKS = {
-    "nora.subject.sandbox": (),
+    "nora.subject.sandbox_lock": (),
     "nora.subject.obtain": ("evals.subject_config",),
 }
 
 _by_leaf = {name.rpartition(".")[2]: name for name in HOOKS}
-SANDBOX = _by_leaf["sandbox"]
+SANDBOX_LOCK = _by_leaf["sandbox_lock"]
 OBTAIN = _by_leaf["obtain"]
 
 _ModuleCallback = Callable[[ModuleType], None]

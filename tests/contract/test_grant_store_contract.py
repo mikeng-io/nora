@@ -355,6 +355,61 @@ async def test_an_answer_never_mixes_the_grants_before_and_after_a_write(
         assert (await asking)[0].verdict is Verdict.DENIED
 
 
+async def test_an_answer_waits_for_no_write_in_flight(keto_module: tuple[str, str]) -> None:
+    """The write never finishes until the answer is in, so a reader that waits never answers."""
+    read_url, write_url = keto_module
+
+    class _SlowPatchClient(KetoClient):
+        async def patch_tuples(self, *, inserts=(), deletes=()):
+            patching.set()
+            await answered.wait()
+            return await super().patch_tuples(inserts=inserts, deletes=deletes)
+
+    patching, answered = asyncio.Event(), asyncio.Event()
+    async with aiohttp.ClientSession() as session:
+        store = KetoGrantStore(
+            _SlowPatchClient(session=session, read_url=read_url, write_url=write_url)
+        )
+        open_room = (allow(ID_A, Action.SPEAK, R),)
+        answered.set()
+        assert (await store.rebuild(TREE, open_room)).status is OutcomeStatus.COMPLETE
+        answered.clear()
+        patching.clear()
+        writing = asyncio.create_task(store.rebuild(TREE, ()))
+        await patching.wait()
+        answer = await asyncio.wait_for(store.ask([ask(ID_A, Action.SPEAK, R)], TREE), 5)
+        answered.set()
+        assert answer[0].verdict is Verdict.UNAVAILABLE
+        assert (await writing).status is OutcomeStatus.COMPLETE
+        assert (await store.ask([ask(ID_A, Action.SPEAK, R)], TREE))[0].verdict is Verdict.DENIED
+
+
+async def test_an_answer_overtaken_by_every_write_is_unavailable(
+    keto_module: tuple[str, str],
+) -> None:
+    """Each check answers from grants a write then replaces; none of those answers is kept."""
+    read_url, write_url = keto_module
+
+    class _OvertakenClient(KetoClient):
+        async def batch_check(self, tuples):
+            answers = await super().batch_check(tuples)
+            flips.append(not flips[-1])
+            statements = (allow(ID_A, Action.SPEAK, R),) if flips[-1] else ()
+            assert (await store.rebuild(TREE, statements)).status is OutcomeStatus.COMPLETE
+            return answers
+
+    flips = [True]
+    async with aiohttp.ClientSession() as session:
+        store = KetoGrantStore(
+            _OvertakenClient(session=session, read_url=read_url, write_url=write_url)
+        )
+        assert (
+            await store.rebuild(TREE, (allow(ID_A, Action.SPEAK, R),))
+        ).status is OutcomeStatus.COMPLETE
+        answer = await asyncio.wait_for(store.ask([ask(ID_A, Action.SPEAK, R)], TREE), 5)
+        assert answer[0].verdict is Verdict.UNAVAILABLE
+
+
 async def test_keto_patch_applies_as_one_transaction(keto_module: tuple[str, str]) -> None:
     read_url, write_url = keto_module
     async with aiohttp.ClientSession() as session:

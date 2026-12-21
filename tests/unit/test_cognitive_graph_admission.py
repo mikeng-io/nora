@@ -484,7 +484,7 @@ _ROOMLESS_AGGREGATES = {
     "presence_stays", "presence_trips", "presence_derived_places", "presence_occupancy",
     "presence_place_rhythm", "presence_corridors", "rollup_colocation", "rollup_outing",
     "rollup_response", "rollup_tie", "rollup_daybook", "presence_places",
-    "platform_object_state", "graph_exchange",
+    "platform_object_state", "graph_exchange", "graph_deed",
 }
 
 
@@ -502,6 +502,9 @@ def test_every_source_without_a_room_has_a_known_answer() -> None:
         )
         proposal = replace(NEW_CLAIM, citations=(source.id,))
         result = _one(proposal, extra=(source,), context=replace(PASS, room=None))
+        if table == "graph_deed":  # it grounds only a claim about Nora's own acts
+            assert result == Refusal("echo", "citations", source.id)
+            continue
         assert isinstance(result, Admitted), (table, result)
         entries = (unresolved(None),) if table in _ROOMLESS_ITEMS | _ROOMLESS_AGGREGATES else ()
         assert result.row.lineage.section(ROW) == entries, table
@@ -655,7 +658,7 @@ def test_merge_is_an_evidenced_relation() -> None:
 
 def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
     nora = replace(ENTITY, basis="computed", pointer_kind="nora", pointer_ref="nora")
-    correction = replace(ITEM, aimed_at_nora=True)
+    correction = replace(ITEM, aimed_at_nora=True, author_member=True)
     lesson = replace(
         NEW_CLAIM, part="lesson", content="Check the plan before committing.",
         links=(replace(ENTITY_LINK, source=NEW_CLAIM.id, target=nora.id),),
@@ -680,6 +683,8 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
         (lesson, {"extra": (nora, replace(ITEM, author="nora"))}),
         (replace(lesson, content="Short"), {"extra": (nora, correction)}),
         (replace(lesson, content="Long " * 90), {"extra": (nora, correction)}),
+        (replace(lesson, part="skill", links=()), {}),
+        (replace(lesson, part="skill"), {"extra": (nora,)}),
         (cast(Proposal, object()), {}),
         (replace(NEW_EDGE, type="invalid"), {}),
         (replace(NEW_EDGE, target=INTENTION.id), {}),
@@ -706,6 +711,16 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
                 ),
             ),
             {},
+        ),
+        (
+            Revise(
+                base=INTENTION.id,
+                replacement=replace(
+                    NEW_INTENTION, delivery_mode="choose_moment", trigger={"at": 2},
+                    citations=(ITEM.id,),
+                ),
+            ),
+            {"extra": (replace(INTENTION, date_moves=3),)},
         ),
         (NEW_CLAIM, {"context": replace(PASS, occasion="called")}),
         (replace(NEW_CLAIM, id=""), {}),
@@ -745,4 +760,12 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
         "check_unavailable",
         "occasion_part",
         "already_graded",
+        "not_deed_evidence",
+        "deed_not_achieved",
+        "tool_not_called",
+        "thin_evidence",
+        "unbacked_address",
+        "unknown_tool",
+        "shadows_authored_skill",
+        "skill_exists",
     }

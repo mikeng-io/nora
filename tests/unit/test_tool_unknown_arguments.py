@@ -21,11 +21,8 @@ BUDGETS = REGISTRY.budgets()
 TERMINAL = REGISTRY.terminal_tools()
 PARAM_NAMES = REGISTRY.tool_param_names()
 
-#: Tools this registry never BUILDS at all — a `plugin=True` entry (`skills`,
-#: DEC-50) is registered by `strands.vended_plugins.skills.AgentSkills`, not
-#: by `build_tool_specs`, so there is no callable here to read a signature
-#: off. Named explicitly so the parametrized coverage test below states what
-#: it does NOT reach rather than silently skipping an unnamed subset.
+#: Tools this registry never BUILDS: a `per_pass=True` entry (`skills`) is built per pass from its
+#: catalogue, so there is no signature to read. Named so the coverage test states what it misses.
 UNCOVERED = frozenset(name for name in BUDGETS if name not in PARAM_NAMES)
 
 

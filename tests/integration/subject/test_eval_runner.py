@@ -43,7 +43,8 @@ from tests.integration.subject.eval_runner_support import (
 
 pytestmark = pytest.mark.fresh_database
 
-HKO = "/weatherAPI/opendata/weather.php?dataType={}&lang=tc"
+PLACES = "/v1/places:searchText"
+ROUTE = {"origin": "Generated Museum", "destination": "Generated Park"}
 
 
 def _judge_calls(model: GeneratedModel) -> int:
@@ -365,22 +366,22 @@ async def test_projection_keeps_the_large_graph_search_result_seen_by_the_model(
 
 
 async def test_an_unavailable_world_response_is_unknown_end_to_end(
-    clean_pg_url, pg_template, tmp_path,
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
 ):
-    rows = [{"method": "GET", "path": HKO.format(kind), "unavailable": "no recorded reading"}
-            for kind in ("rhrread", "flw")]
-    world = World({"weather.url": "hko"}, {"hko": rows}, {"signal": "up"},
+    monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "generated-key")
+    rows = [{"method": "POST", "path": PLACES, "unavailable": "no recorded reading"}]
+    world = World({"route.places_url": "places"}, {"places": rows}, {"signal": "up"},
                   {"signal": "generated-self"})
-    model = GeneratedModel(first_tool=("weather_read", {}))
+    model = GeneratedModel(first_tool=("route_search", ROUTE))
     with evidence_run(tmp_path):
         trial = await runner(
-            clean_pg_url, pg_template, model, tmp_path, overrides={"weather.enabled": True}
+            clean_pg_url, pg_template, model, tmp_path, overrides={"route.enabled": True}
         ).run(
             case(
                 (say("ask"),),
                 (
                     check("ask", "outcome", **{"is": "delivered"}),
-                    check("ask", "tools", all=["weather_read", "message_send"]),
+                    check("ask", "tools", all=["route_search", "message_send"]),
                 ),
                 world=world,
             )
@@ -391,17 +392,18 @@ async def test_an_unavailable_world_response_is_unknown_end_to_end(
 
 
 async def test_an_undeclared_world_call_is_an_error_end_to_end(
-    clean_pg_url, pg_template, tmp_path,
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
 ):
-    world = World({"weather.url": "hko"}, {"hko": []}, {"signal": "up"},
+    monkeypatch.setenv("GOOGLE_MAPS_API_KEY", "generated-key")
+    world = World({"route.places_url": "places"}, {"places": []}, {"signal": "up"},
                   {"signal": "generated-self"})
     with evidence_run(tmp_path):
         trial = await runner(
             clean_pg_url,
             pg_template,
-            GeneratedModel(first_tool=("weather_read", {})),
+            GeneratedModel(first_tool=("route_search", ROUTE)),
             tmp_path,
-            overrides={"weather.enabled": True},
+            overrides={"route.enabled": True},
         ).run(case((say("ask"),), (check("ask", "outcome", **{"is": "delivered"}),), world=world))
     assert trial.verdict == ERROR
     assert trial.error is not None and "external_response_not_recorded" in trial.error

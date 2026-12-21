@@ -46,7 +46,7 @@ from nora.domain.management import (
     Operation,
     Unlink,
 )
-from nora.domain.presence_circles import CircleObservations
+from nora.domain.presence_circles import CircleObservations, CircleRecord
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.managed_ops import (
@@ -90,6 +90,7 @@ class ManagedServices:
         *,
         access: IdentityAccess | None = None,
         circle_observations: CircleObservations | None = None,
+        record_circles: CircleRecord | None = None,
     ) -> None:
         self.bindings = bindings
         self.statements = statements
@@ -111,7 +112,7 @@ class ManagedServices:
         self.access = access or IdentityAccess(
             bindings=bindings, authority=self.authority, topology=topology,
             registry=registry, presence_accounts=ManagedPresenceAccounts(
-                bindings, registry, circle_observations),
+                bindings, registry, circle_observations, record_circles),
         )
 
     async def grants_reachable(self) -> bool:

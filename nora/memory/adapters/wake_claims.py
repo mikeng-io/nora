@@ -11,7 +11,14 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, GRAPH_STIMULUS_CLAIM
+from nora.infra.sql.cognitive_graph_schema import (
+    GRAPH_DEED,
+    GRAPH_STIMULUS,
+    GRAPH_STIMULUS_CLAIM,
+    NORA_ACT,
+    NORA_ACT_OUTCOME,
+    NORA_PASS_OUTPUT,
+)
 from nora.memory.adapters.act_store import recover_pass_stimuli
 from nora.memory.adapters.graph_clock import next_clock_publication
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
@@ -39,6 +46,34 @@ _ORDER = (S.eligible_at, S.kind, S.graph_id, S.occurrence)
 
 
 _MATCH = sa.and_(*(C[key] == S[key] for key in KEY), C.claimant == "wake")
+
+
+async def _deed_forgotten(
+    conn: AsyncConnection, unit: str | None, now: datetime | None = None,
+) -> list[Any]:
+    """Waiting deed stimuli whose deed is forgotten: no wake schedules, claims or owes them."""
+    d = GRAPH_DEED.c
+    statement = (
+        sa.select(S.unit, S.room, S.kind, S.graph_id, S.occurrence, S.source, S.platform,
+                  S.event_kind)
+        .select_from(GRAPH_STIMULUS.join(
+            GRAPH_DEED, (d.unit == S.unit) & (d.graph_id == S.graph_id),
+        ).outerjoin(GRAPH_STIMULUS_CLAIM, _MATCH))
+        .where(S.kind.in_(("leftovers", "job_outcome")),
+               sa.or_(C.state.is_(None), C.state == "released"),
+               sa.func.nora_deed_revoked(
+                   d.unit, d.started_by, d.intention_id, sa.func.to_jsonb(d["items"]),
+               ))
+    )
+    if unit is not None:
+        statement = statement.where(S.unit == unit)
+    if now is not None:
+        statement = statement.where(S.eligible_at <= now)
+    return list(await conn.execute(statement))
+
+
+async def _forgotten_keys(conn: AsyncConnection, unit: str) -> set[tuple[str, str, str]]:
+    return {_key(row) for row in await _deed_forgotten(conn, unit)}
 
 
 def _available(now: datetime | None, *where: sa.ColumnElement[bool]) -> sa.Select:
@@ -178,7 +213,10 @@ class SqlWakeClaims:
                 return False
             # Read schedules first so each clock occurrence is seen here or in the later batch read.
             publication = await next_clock_publication(conn, unit)
-            rows = (await conn.execute(_available(None, S.unit == unit).order_by(*_ORDER))).all()
+            forgotten = await _forgotten_keys(conn, unit)
+            rows = [row for row in await conn.execute(
+                _available(None, S.unit == unit).order_by(*_ORDER),
+            ) if _key(row) not in forgotten]
             _, keys, direct = await self._access.unit_room_index(unit)
             if any(origin is not None and origin not in keys for origin in rooms):
                 raise ValueError("target room is outside the unit")
@@ -223,11 +261,12 @@ class SqlWakeClaims:
             publication = await next_clock_publication(conn, unit)
             if publication is not None and publication > until:
                 publication = None
+            forgotten = await _forgotten_keys(conn, unit)
             rows = [row for row in await conn.execute(
                 _available(None, S.unit == unit, S.eligible_at <= until)
                 .add_columns(C.state.label("claim_state"))
                 .order_by(*_ORDER),
-            ) if not policy.suppresses(_stimulus(row))]
+            ) if not policy.suppresses(_stimulus(row)) and _key(row) not in forgotten]
             _, keys, direct = await self._access.unit_room_index(unit)
             pending: dict[str | None, list[tuple[GraphStimulus, int]]] = defaultdict(list)
             for row in rows:
@@ -267,6 +306,17 @@ class SqlWakeClaims:
                    .order_by(first, S.unit, S.room))
         async with self._engine.connect() as conn:
             rows = (await conn.execute(pending)).all()
+            forgotten = Counter(
+                (row.unit, row.room, row.source, row.platform, row.event_kind)
+                for row in await _deed_forgotten(conn, None, now)
+            )
+        remaining = {
+            row: row.total - (0 if row.crossing else forgotten[
+                (row.unit, row.room, row.source, row.platform, row.event_kind)
+            ])
+            for row in rows
+        }
+        rows = [row for row in rows if remaining[row] > 0]
         units = {row.unit for row in rows}
         topology = {unit: await self._access.unit_room_index(unit) for unit in units}
         groups: dict[WakeGroup, None] = {}
@@ -278,7 +328,7 @@ class SqlWakeClaims:
             if policy.emission.suppresses(source, row.platform, row.event_kind):
                 continue
             if row.room is not None and row.room not in keys:
-                unplaced += row.total
+                unplaced += remaining[row]
                 continue
             _, rule = policy.rule_for(source, row.platform, row.event_kind)
             if rule.disposition != "ride_along":
@@ -309,7 +359,7 @@ class SqlWakeClaims:
                 aliases = sorted(ref for ref in direct if keys[ref] == group.room)
                 origin = S.room.in_(aliases) & (S.kind != "aggregate_crossing")
             available = _available(now, S.unit == group.unit, origin)
-            lost: set[tuple[str, str, str]] = set()
+            lost = await _forgotten_keys(conn, group.unit)
             while True:
                 waiting = [(_stimulus(row), row.attempts or 0)
                            for row in await conn.execute(available.order_by(*_ORDER))
@@ -354,17 +404,43 @@ class SqlWakeClaims:
             return claim
 
     async def settle(self, claim: WakeClaim, outcome: WakeOutcome, now: datetime) -> int:
-        attempts: sa.ColumnElement[int] = C.attempts
-        state: str | sa.ColumnElement = "closed"
-        if outcome.state == "failed":
-            attempts = C.attempts + int(outcome.cause != "room_busy")
-            state = sa.case((attempts >= _ATTEMPT_LIMIT, "parked"), else_="released")
         async with self._engine.begin() as conn:
-            updated = await conn.scalars(sa.update(GRAPH_STIMULUS_CLAIM).where(
+            if outcome.state == "failed":
+                attempts: sa.ColumnElement[int] = C.attempts + int(outcome.cause != "room_busy")
+                state: str | sa.ColumnElement = sa.case(
+                    (attempts >= _ATTEMPT_LIMIT, "parked"), else_="released",
+                )
+                updated = await conn.scalars(sa.update(GRAPH_STIMULUS_CLAIM).where(
+                    C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
+                    C.state == "claimed",
+                ).values(state=state, attempts=attempts, settled=now).returning(C.state))
+                return sum(value == "parked" for value in updated)
+
+            unanswered = await _unanswered_deed_claims(conn, claim.group.unit, claim.pass_id)
+            if not unanswered:
+                await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
+                    C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
+                    C.state == "claimed",
+                ).values(state="closed", settled=now))
+                return 0
+
+            keys = sa.tuple_(C.kind, C.graph_id, C.occurrence)
+            await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
-                C.state == "claimed",
-            ).values(state=state, attempts=attempts, settled=now).returning(C.state))
-            return sum(value == "parked" for value in updated)
+                C.state == "claimed", keys.not_in(sorted(unanswered)),
+            ).values(state="closed", settled=now))
+            deed_attempts: sa.ColumnElement[int] = C.attempts + 1
+            deed_state: sa.ColumnElement = sa.case(
+                (deed_attempts >= _ATTEMPT_LIMIT, "parked"), else_="released",
+            )
+            deed_states = await conn.scalars(sa.update(GRAPH_STIMULUS_CLAIM).where(
+                C.unit == claim.group.unit, C.claimant == "wake", C.pass_id == claim.pass_id,
+                C.state == "claimed", keys.in_(sorted(unanswered)),
+            ).values(state=deed_state, attempts=deed_attempts, settled=now).returning(C.state))
+            parked = sum(value == "parked" for value in deed_states)
+            if parked and self._metrics is not None:
+                self._metrics.inc("nora_deed_unanswered_parked_total", value=parked)
+            return parked
 
     async def recover(
         self, now: datetime, bound: timedelta, running: frozenset[str] = frozenset(),
@@ -398,3 +474,92 @@ async def _insert_claim(conn: AsyncConnection, claim: WakeClaim) -> None:
     ).returning(C.pass_id)
     if len((await conn.scalars(statement)).all()) != len(claim.stimuli):
         raise RuntimeError("wake claim changed while its stimuli were locked")
+
+
+async def owed_deed_revisions(
+    conn: AsyncConnection, unit: str, pass_id: str, deed_id: str | None = None,
+) -> list[tuple[tuple[str, str, str], int]]:
+    """Each deed stimulus `pass_id` claimed, with the revision whose obligation it presents."""
+    one_deed = C.graph_id == deed_id if deed_id is not None else sa.true()
+    d = GRAPH_DEED.c
+    claims = (await conn.execute(
+        sa.select(
+            C.kind, C.graph_id, C.occurrence, S.revision_id,
+            d.pass_id.label("deed_pass"), d.revision, d.needs_answer,
+            sa.func.nora_deed_revoked(
+                d.unit, d.started_by, d.intention_id, sa.func.to_jsonb(d["items"]),
+            ).label("forgotten"),
+        )
+        .select_from(
+            GRAPH_STIMULUS_CLAIM
+            .join(GRAPH_STIMULUS, _MATCH)
+            .outerjoin(GRAPH_DEED, (d.unit == C.unit) & (d.graph_id == C.graph_id)),
+        )
+        .where(
+            C.unit == unit, C.claimant == "wake", C.pass_id == pass_id,
+            C.state == "claimed", C.kind.in_(("leftovers", "job_outcome")), one_deed,
+        ),
+    )).all()
+    owed: list[tuple[tuple[str, str, str], int]] = []
+    for row in claims:
+        if row.deed_pass is None or row.forgotten:
+            continue  # A wake is never shown a forgotten deed, so it owes it nothing.
+        if row.kind == "leftovers":
+            if not row.needs_answer:
+                continue
+            required_rev = 1
+        else:
+            required_rev = await _job_outcome_revision(
+                conn, unit, row.deed_pass, row.revision_id, int(row.revision or 1),
+            )
+        owed.append(((row.kind, row.graph_id, row.occurrence), required_rev))
+    return owed
+
+
+async def _unanswered_deed_claims(
+    conn: AsyncConnection, unit: str, pass_id: str,
+) -> set[tuple[str, str, str]]:
+    """Claimed deed stimuli of `pass_id` whose obligation no standing answer was given."""
+    owed = await owed_deed_revisions(conn, unit, pass_id)
+    if not owed:
+        return set()
+    out = NORA_PASS_OUTPUT.c
+    deed_ref = out.content["deed_id"].astext
+    # An answer closes only the obligations its own wake was presented with.
+    covered: dict[str, set[int]] = defaultdict(set)
+    for deed_id, covers in await conn.execute(
+        sa.select(deed_ref, out.content["covers"]).where(
+            out.unit == unit, out.output_kind == "deed_answer", out.state == "live",
+            deed_ref.in_(sorted({key[1] for key, _ in owed})),
+        ),
+    ):
+        covered[deed_id].update(int(rev) for rev in covers or ())
+    return {key for key, required in owed if required not in covered[key[1]]}
+
+
+async def _job_outcome_revision(
+    conn: AsyncConnection, unit: str, deed_pass: str, outcome_graph_id: str | None,
+    fallback_revision: int,
+) -> int:
+    if not outcome_graph_id:
+        return fallback_revision
+    act, outcome = NORA_ACT.c, NORA_ACT_OUTCOME.c
+    seq = await conn.scalar(sa.select(outcome.id).where(
+        outcome.unit == unit, outcome.graph_id == outcome_graph_id,
+    ))
+    if seq is None:
+        return fallback_revision
+    completed = await conn.scalar(
+        sa.select(sa.func.count(sa.distinct(act.id)))
+        .select_from(
+            NORA_ACT_OUTCOME.join(
+                NORA_ACT, (outcome.act_id == act.id) & (outcome.unit == act.unit),
+            ),
+        )
+        .where(
+            act.unit == unit, act["pass"] == deed_pass, act.act_kind == "delegation",
+            act.state == "live", outcome.state == "live",
+            outcome.verdict.in_(("done", "failed")), outcome.id <= seq,
+        ),
+    )
+    return 1 + int(completed or 0)

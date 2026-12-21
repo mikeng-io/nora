@@ -21,7 +21,6 @@ from nora.testing import (
 from tests.fakes import SinkSender
 from tests.test_tools import (
     TARGET,
-    UNREACHABLE_TRANSIT,
     _assert_noted,
     _call,
     _GifSource,
@@ -59,7 +58,6 @@ def test_every_declared_tool_is_built(wiring):
         "member_list",
         "member_search",
         "math_run",
-        "transit_read",
         "route_search",
         "place_read",
         "place_list",
@@ -82,11 +80,6 @@ def test_every_declared_tool_is_built(wiring):
         "social_search",
         "social_engage",
         "social_relation",
-        "weather_read",
-        # TD open-data parking vacancy (data.gov.hk hk-td-tis_5).
-        "parking_read",
-        # Google Nearby Search parking discovery around a named place/position.
-        "parking_search",
         # The six music verbs are built here too. The Discord-only cut
         # is `ToolScope`'s, pinned by
         # `test_non_discord_catalog_omits_music_tools`.
@@ -146,7 +139,7 @@ def test_exactly_these_tools_are_cacheable():
     from nora.agent.catalog.entries import NATIVE_TOOLS
     cacheable = {name for name, spec in NATIVE_TOOLS.items() if spec.cacheable}
     assert cacheable == {
-        "place_read", "route_search", "web_search", "web_fetch", "weather_read", "transit_read",
+        "place_read", "route_search", "web_search", "web_fetch",
         "music_read", "social_fetch", "social_search",
         # location_query is deliberately NOT cacheable: its disclosure gate runs against the live
         # roster, and the recall log replays verbatim with no guard re-check.
@@ -214,7 +207,8 @@ def test_strands_drops_an_out_of_schema_argument_instead_of_rejecting_the_call(w
         ("message_send", {"conversation_id": "gEVIL", "conversation_type": "group",
                         "text": "hi"}, {"text": "hi", "reply_to": None, "more": False,
                                        "heads_up": False, "room": None, "media": None,
-                                       "reaction": None, "caption": None}),
+                                       "reaction": None, "caption": None,
+                                       "handoff_note": None}),
         ("transcript_read", {"conversation_id": "gEVIL", "limit": 5},
          {"limit": 5, "before": None, "thread": None, "kind": "all", "room": None}),
     ):
@@ -405,15 +399,6 @@ async def test_a_refused_send_is_not_counted_as_a_sent_one(wiring):
     assert metrics.get("nora_tool_calls_total", tool="message_send", status="refused") == 1
     assert wiring["sink"].texts == sent
 
-async def test_parking_search_unavailable_without_route_source(wiring):
-    """No RouteClient wired (`route_source` None — every offline/eval
-    composition) → the tool answers `unavailable`, never a crash."""
-    tools = wiring["tools"]
-    assert "parking_search" in tools
-    out = await tools["parking_search"](place="銅鑼灣")
-    assert out["status"] == "unavailable"
-
-
 # A held send and a refusal both return False but have different tool outcomes.
 
 
@@ -430,7 +415,7 @@ def _held_tools(wiring):
         store=store, conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=held,
         metrics=Metrics(), room=wiring["room"],
-        transit_source=UNREACHABLE_TRANSIT, question="who is here",
+        question="who is here",
         context_window=40, unit_for=lambda *_a: "ws-main",
     )
     return {t.tool_name: t for t in tools}, held
@@ -462,7 +447,7 @@ async def test_reply_send_still_says_refused_when_a_guard_stops_it(wiring):
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=capped,
         metrics=Metrics(), room=wiring["room"],
-        transit_source=UNREACHABLE_TRANSIT, question="who is here",
+        question="who is here",
         context_window=40, unit_for=lambda *_a: "ws-main",
     )}
 

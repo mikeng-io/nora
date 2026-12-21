@@ -24,16 +24,15 @@ from tests.unit.test_engagement_egress import PRIVATE, _authority, _show
 
 ROOT = Path(__file__).resolve().parents[2] / "nora"
 OUTSIDE = frozenset({
-    "computer_import", "file_fetch", "parking_search", "image_create", "social_fetch",
+    "computer_import", "file_fetch", "image_create", "social_fetch",
     "social_search", "social_engage", "social_relation", "media_fetch", "place_read",
-    "music_play", "route_search", "gif_search", "transit_read", "video_create",
+    "music_play", "route_search", "gif_search", "video_create",
     "web_fetch", "web_search",
 })
 OUTSIDE_SOURCES = frozenset({
     "external_files", "fetch_source", "geocoder", "giphy_source", "image_generator",
-    "music", "parking_source", "route_source", "search_source",
-    "social_source", "street_parking_source", "transit_source", "video", "vision_source",
-    "weather_source",
+    "music", "route_source", "search_source",
+    "social_source", "video", "vision_source",
 })
 # These resolve configured IDs or serve Nora-owned state.
 LOCAL_SOURCES = frozenset({
@@ -41,8 +40,6 @@ LOCAL_SOURCES = frozenset({
 })
 # These exemptions end if a wired provider starts sending the model argument.
 LOCAL_ARGUMENTS = {
-    "parking_read": "parking_source",
-    "weather_read": "weather_source",
     # Fetches an already issued candidate. Deliverer scans the caption.
     "send_media": "giphy_source",
     "location_read": "geocoder",  # An unused collaborator; the person is resolved locally.
@@ -98,21 +95,17 @@ PERSON = PersonRef("test-person", "Juniper")
 PROBES = {
     "computer_import": ("link", FILE_URL, "files", {}),
     "file_fetch": ("link", FILE_URL, "files", {}),
-    "parking_search": ("place", PLACE, "locate", {}),
     "social_fetch": ("link", "https://x.com/example", "social", {}),
     "social_search": ("query", "ferry timetables", "social", {"platform": "x"}),
     "image_create": ("prompt", "A painting of a lighthouse", "generate", {}),
     "media_fetch": ("question", "What colour is the boat?", "files", {"url": FILE_URL}),
-    "parking_read": ("name", "Harbour Car Park", "vacancy", {}),
     "place_read": ("name", PLACE, "place", {}),
     "music_play": ("query", "Ocean overture", "play", {}),
     "route_search": ("origin", PLACE, "route", {"destination": "Town Hall"}),
     "gif_search": ("query", "a little wave", "gifs", {}),
     "social_engage": ("link", "https://www.instagram.com/p/ABC123/", "engage", {"action": "like"}),
     "social_relation": ("handle", "example", "relation", {"action": "follow"}),
-    "transit_read": ("near", PLACE, "arrivals", {"route": "1A"}),
     "video_create": ("prompt", "A boat at sunrise", "video", {}),
-    "weather_read": ("place", "Kowloon", "weather", {}),
     "web_fetch": ("url", "https://example.org/public", "fetch", {}),
     "web_search": ("query", "ferry timetables", "search", {}),
 }
@@ -130,23 +123,17 @@ def _world(*, content_checks=True):
 
     calls = {
         name: AsyncMock(side_effect=lookup)
-        for name in ("arrivals", "fetch", "place", "route", "search", "social")
+        for name in ("fetch", "place", "route", "search", "social")
     }
     calls.update(
         generate=AsyncMock(side_effect=lambda *, prompt, **_: ImageResult(
             "ok", artifact="https://example.org/artifact") if "lighthouse" in prompt
             else ImageResult("nothing_found")),
         gifs=AsyncMock(side_effect=lambda *, query: [] if query else None),
-        locate=AsyncMock(side_effect=lambda place: SimpleNamespace(
-            status="not_found", place=None) if place else None),
         play=AsyncMock(side_effect=lambda *, query_or_url, **_: MusicToolOutcome(
             "nothing_found" if query_or_url else "unavailable")),
-        vacancy=AsyncMock(side_effect=lambda *, name: (
-            {"vacancy": 7} if name == "Harbour Car Park" else None)),
         video=AsyncMock(side_effect=lambda *, request, **_: SimpleNamespace(
             status="unavailable" if request.prompt else "refused", reason="")),
-        weather=AsyncMock(side_effect=lambda *, place, **_: (
-            None if place else pytest.fail("expected a place"))),
     )
 
     async def act(*, network, verb, ctx, link=None, handle=None, **_):
@@ -165,10 +152,9 @@ def _world(*, content_checks=True):
         store=FakeRecordStore(), conversation_id="guild/room", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(), room=room,
         content_checks=content_checks,
-        unit_for=lambda *_: "unit", transit_source=SimpleNamespace(arrivals=calls["arrivals"]),
+        unit_for=lambda *_: "unit",
         route_source=SimpleNamespace(
             route=calls["route"], place_read=calls["place"],
-            _resolver=SimpleNamespace(resolve=calls["locate"]),
         ),
         fetch_source=SimpleNamespace(fetch=calls["fetch"]),
         search_source=SimpleNamespace(search=calls["search"]),
@@ -177,8 +163,6 @@ def _world(*, content_checks=True):
             engage=calls["engage"], relation=calls["relation"],
             active_networks_for_tier=lambda _tier: ("instagram",),
         ),
-        weather_source=SimpleNamespace(current=calls["weather"]),
-        parking_source=SimpleNamespace(vacancy=calls["vacancy"]),
         giphy_source=SimpleNamespace(search=calls["gifs"]),
         music=SimpleNamespace(play=calls["play"]),
         image_generator=SimpleNamespace(generate=calls["generate"], max_reference_images=0),
@@ -192,7 +176,7 @@ def _world(*, content_checks=True):
 
 @pytest.mark.parametrize("name", sorted(PROBES))
 async def test_provider_tools_refuse_phone_before_the_client(name):
-    assert set(PROBES) == OUTSIDE | {"weather_read", "parking_read"}
+    assert set(PROBES) == OUTSIDE
     tools, calls, files = _world()
     argument, public, backend, kwargs = PROBES[name]
 

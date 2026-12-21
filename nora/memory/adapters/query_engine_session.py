@@ -115,6 +115,11 @@ class SqlGraphRead:
     def unit(self) -> str:
         return self._unit
 
+    def shows_origin(self, origin: str | None) -> bool:
+        """A row grounded in a direct room shows only in that room."""
+        a = self._audience
+        return a is not None and (origin not in a.dm_rooms or origin in a.aliases)
+
     def close(self) -> None:
         self._closed = True
         self._reuse = None
@@ -702,6 +707,8 @@ class SqlGraphRead:
         if image.get("exposure") == "operator" and self._authority != "operator":
             return False
         if self._authority == "subject":
+            if route.source == "nora_pass_output" and image.get("output_kind") == "handoff_note":
+                return False
             return self._subject in (image.get("identities") or ())
         if self._audience is None:
             return self._authority in ("mechanical", "operator")
@@ -709,8 +716,10 @@ class SqlGraphRead:
         scope = audience.scope
         origin = image.get("origin_room")
         dm = origin in audience.dm_rooms or image.get("conversation_type") == "dm"
-        raw_room_text = route.kind == "item" or route.source == "graph_exchange"
+        raw_room_text = route.kind == "item" or route.source in ("graph_exchange", "graph_deed")
         if raw_room_text and dm and (not scope.is_dm or origin not in audience.aliases):
+            return False
+        if route.source == "graph_deed" and origin is None and not scope.whole_unit:
             return False
         if social_blocked:
             return False
@@ -787,5 +796,5 @@ class SqlGraphRead:
             asserted,
             image.get("origin_room"),
             image.get("exposure"),
-            image.get("possible_successor"), valid_to=valid_to,
+            image.get("possible_successor"), valid_to=valid_to, part=image.get("part"),
         )

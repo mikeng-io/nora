@@ -14,7 +14,7 @@ from evals import grading_contract as binding
 from evals import judge_controls as controls
 from evals.rebuilt.grading import Judge
 from nora.agent import structured
-from nora.subject import sandbox
+from nora.subject import sandbox, sandbox_lock
 from nora.subject.eval_evidence import EvidenceError, fingerprint, read_events, revision
 from nora.subject.run_budget_transport import gate_client
 from scripts import memory_graph_spike as spike
@@ -314,14 +314,15 @@ def test_oracle_drift_is_refused_before_consumers(job_files):
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("otlp_wire")
 async def test_controls_share_the_official_inner_lock_and_allow_the_outer_wrapper(
-        tmp_path, job_files, model_wire):
+        tmp_path, job_files, model_wire, monkeypatch):
+    monkeypatch.setenv("NORA_EVAL_MAX_CONCURRENT", "1")
     cfg, _, path, sha = job_files
     prepared = controls.prepare(path, sha, cfg)
     out = tmp_path / "serialized-run"
-    with sandbox.eval_host_lock(), pytest.raises(sandbox.EvalLockHeldError):
+    with sandbox.eval_live_slot(), pytest.raises(sandbox.EvalLockHeldError):
         await controls.execute(*prepared, config=cfg, output=out, job_sha256=sha)
     assert model_wire[0] == [] and not out.exists()
-    outer = os.open(sandbox.EVAL_HOST_LOCK.parent / "nora-eval.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    outer = os.open(sandbox_lock.EVAL_LOCK_DIR / "nora-eval.lock", os.O_CREAT | os.O_RDWR, 0o600)
     try:
         fcntl.flock(outer, fcntl.LOCK_EX | fcntl.LOCK_NB)
         report = await controls.execute(*prepared, config=cfg, output=out, job_sha256=sha)
@@ -330,9 +331,11 @@ async def test_controls_share_the_official_inner_lock_and_allow_the_outer_wrappe
     assert report["status"] == "PASS" and len(model_wire[0]) == 8
     records = read_events(next(p.parent for p in out.glob("*/events.jsonl")))
     started = next(r for r in records if r["kind"] == "run_started")
-    assert started["metadata"]["lock_inode"] == sandbox.EVAL_HOST_LOCK.stat().st_ino
+    slot = sandbox_lock.EVAL_LOCK_DIR / "nora-eval-slot-0.lock"
+    assert started["metadata"]["lock_inode"] == slot.stat().st_ino
+    assert started["metadata"]["slot_index"] == 0
     # Released after completion, including both the refusal and completed paths.
-    with sandbox.eval_host_lock():
+    with sandbox.eval_live_slot():
         pass
 
 

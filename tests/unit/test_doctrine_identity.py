@@ -193,7 +193,6 @@ async def test_transcript_search_names_the_speaker_and_read_uses_her_id(
             for t in build_tools(
                 **common,
                 display_name=cfg.doctrine.display_name,
-                transit_source=None,
                 clock=lambda: now,
                 graph_retrieval=StaticTranscriptGraph(),
             )

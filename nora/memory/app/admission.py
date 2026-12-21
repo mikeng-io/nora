@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import fields as data_fields
 from dataclasses import is_dataclass, replace
 from urllib.parse import unquote
@@ -10,9 +10,10 @@ from uuid import uuid4
 
 from nora.agent.egress import LeakGuard, scan_identifiers, scan_reply
 from nora.agent.security import looks_like_coordinate
+from nora.domain.doctrine_check import LawRule
 from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
-from nora.memory.app.lesson_review import LessonReview
+from nora.memory.app.lesson_review import LessonReview, SkillReview
 from nora.memory.domain.admission import (
     Admitted,
     Refusal,
@@ -37,9 +38,11 @@ from nora.memory.domain.admission_ports import (
 )
 from nora.memory.domain.admission_proposals import (
     AddEdge,
+    AnswerDeed,
     CloseIntention,
     CreateClaim,
     CreateIntention,
+    IdentityAuthor,
     MergeEntities,
     PassContext,
     Proposal,
@@ -53,6 +56,7 @@ from nora.memory.domain.admission_proposals import (
 )
 from nora.memory.domain.delivery_identity import DuplicateDeliveryError
 from nora.memory.domain.graph import StaleBaseError
+from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import annotate, span
 
@@ -64,6 +68,7 @@ _PROPOSAL_KINDS: dict[type, str] = {
     AddEdge: "add_edge",
     MergeEntities: "merge_entities",
     CloseIntention: "close_intention",
+    AnswerDeed: "answer_deed",
 }
 
 
@@ -78,6 +83,7 @@ class AdmissionService:
         room_slots: RoomSlots,
         watch_kinds: Collection[str] = (),
         lesson_review: LessonReview | None = None,
+        skill_rules: Callable[[], SkillRules] | None = None,
         metrics: Metrics | None = None,
     ) -> None:
         self._store = store
@@ -87,6 +93,11 @@ class AdmissionService:
         self._room_slots = room_slots
         self._watch_kinds = watch_kinds
         self._lesson_review = lesson_review
+        self._skill_rules = skill_rules
+        self._skill_review = (
+            SkillReview(lesson_review, skill_rules)
+            if lesson_review is not None and skill_rules is not None else None
+        )
         self._metrics = metrics
 
     async def confirmed(self, context: PassContext, proposal: Proposal) -> bool:
@@ -204,6 +215,18 @@ class AdmissionService:
                             if isinstance(proposal, Retire) and isinstance(outcome, Stored))
         return AdmissionResult(ordered, revisions, retirements)
 
+    async def _members(
+        self, rows: Mapping[str, RowFacts], unit: str,
+    ) -> dict[str, RowFacts]:
+        """Mark a cited message's author when an active member of the unit wrote it."""
+        marked = dict(rows)
+        for key, row in rows.items():
+            author = row.author
+            if (row.aimed_at_nora and isinstance(author, IdentityAuthor)
+                    and await self._identity.is_active_member(author.id, unit)):
+                marked[key] = replace(row, author_member=True)
+        return marked
+
     async def _context(self, context: PassContext) -> PassContext | Refusal:
         if self._identity.resolve_admission_unit(context.unit) is None:
             return Refusal("wrong_unit", "unit")
@@ -234,6 +257,10 @@ class AdmissionService:
             if context.occasion in {"operator", "review"}:
                 return Refusal("occasion_basis", "basis"), ()
             return await self._close(proposal, context, shown), ()
+        if isinstance(proposal, AnswerDeed):
+            if context.occasion != "wake":
+                return Refusal("occasion_basis", "basis"), ()
+            return await self._answer_deed(proposal, context, shown), ()
         destinations = data.rooms if isinstance(data, CreateIntention) else ()
         if isinstance(data, CreateIntention) and destinations and (
             not isinstance(proposal, CreateIntention) or data.delivery_mode != "choose_moment"
@@ -257,7 +284,9 @@ class AdmissionService:
                 for ref in principals if identities.get(ref) is None
             }
             readable = ids.union(entities.values()) & shown
-            rows = await self._store.read(context.unit, frozenset(readable))
+            rows = await self._members(
+                await self._store.read(context.unit, frozenset(readable)), context.unit,
+            )
             for ref, key in entities.items():
                 row = rows.get(key)
                 if (key in readable and row is not None and row.unit == context.unit
@@ -290,17 +319,9 @@ class AdmissionService:
             )
             if any(_unsafe_page(ref) for ref in references):
                 return Refusal("unsafe_page_reference", "source_ref"), ()
-            checked_law = None
-            if isinstance(data, CreateClaim) and data.part == "lesson":
-                if self._lesson_review is None or not isinstance(data.content, str):
-                    return Refusal("check_unavailable", "content"), ()
-                result = await self._lesson_review.review(
-                    self._store, data.content, data.citations,
-                    choice.held_lesson, choice.lesson_evidence_at, context,
-                )
-                if isinstance(result, Refusal):
-                    return result, ()
-                checked_law = result
+            checked_law = await self._learned_check(data, choice, rows, context)
+            if isinstance(checked_law, Refusal):
+                return checked_law, ()
             stored = Stored(
                 choice.row.id, choice.base.id if choice.base is not None else None,
                 tuple(extra.row.id for extra in choice.deliveries),
@@ -309,6 +330,7 @@ class AdmissionService:
                             for topic in choice.topics)
             await self._store.persist_admitted_proposal(
                 choice, context, stored, checked_law=checked_law,
+                skill_rules=self._rules_for(data),
             )
         except AdmissionWriteRefusedError as exc:
             return exc.refusal, ()
@@ -319,6 +341,36 @@ class AdmissionService:
         except AdmissionUnavailableError as exc:
             return Unavailable(data.id, exc.commit_uncertain), related
         return stored, related
+
+    async def _learned_check(
+        self, data: ProposalFields, choice: Admitted, rows: Mapping[str, RowFacts],
+        context: PassContext,
+    ) -> Refusal | tuple[LawRule, ...] | None:
+        """A lesson or learned skill passes its inventory and the independent check, else None."""
+        if not isinstance(data, CreateClaim) or data.part not in ("lesson", SKILL_PART):
+            return None
+        if data.part == SKILL_PART:
+            if self._skill_review is None:
+                return Refusal("check_unavailable", "content")
+            return await self._skill_review.review(
+                self._store, data, choice, rows, context, self._identity.is_active_member)
+        if self._lesson_review is None or not isinstance(data.content, str):
+            return Refusal("check_unavailable", "content")
+        return await self._lesson_review.review(
+            self._store, data.content, data.citations,
+            choice.held_lesson, choice.lesson_evidence_at, context,
+        )
+
+    def _rules_for(self, data: ProposalFields) -> SkillRules | None:
+        """The budget a skill's write re-checks under the unit lock; None refuses it there."""
+        if self._skill_rules is None or not (
+            isinstance(data, CreateClaim) and data.part == SKILL_PART
+        ):
+            return None
+        try:
+            return self._skill_rules()
+        except Exception:  # noqa: BLE001 - an unreadable catalogue fails closed
+            return None
 
     async def _event_room(self, value: object, unit: str) -> object:
         if not isinstance(value, Mapping):
@@ -419,6 +471,32 @@ class AdmissionService:
                 if refusal := self._wake_room(rows.get(proposal.id)):
                     return refusal
             return await self._store.close(proposal.id, proposal.witness, context)
+        except AdmissionUnavailableError as exc:
+            return Unavailable(proposal.id, exc.commit_uncertain)
+
+    async def _answer_deed(
+        self, proposal: AnswerDeed, context: PassContext, shown: set[str],
+    ) -> Stored | Refusal | Unavailable:
+        if proposal.deed_id not in shown:
+            return Refusal("citation_not_shown", "deed")
+        for ref in proposal.written:
+            if ref not in shown:
+                return Refusal("citation_not_shown", "written")
+        try:
+            # An answer names what this wake wrote or revised, never a row it was only shown.
+            for ref in proposal.written:
+                if ref == proposal.deed_id or not await self._store.confirmed(context, ref, None):
+                    return Refusal("invalid_field", "written")
+            rows = await self._store.read(context.unit, frozenset({proposal.deed_id}))
+            deed = rows.get(proposal.deed_id)
+            if deed is None or deed.table != "graph_deed" or deed.state != "live":
+                return Refusal("invalid_field", "deed")
+            if deed.deed_revision is not None and proposal.revision > deed.deed_revision:
+                return Refusal("invalid_field", "revision")
+            return await self._store.answer_deed(
+                proposal.deed_id, proposal.revision, proposal.written,
+                proposal.dismissal_reason, context,
+            )
         except AdmissionUnavailableError as exc:
             return Unavailable(proposal.id, exc.commit_uncertain)
 

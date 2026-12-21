@@ -734,14 +734,10 @@ async def test_retrieval_emits_cognition_query_span_and_status_metrics(traced_sp
         async def seed_anchors(self, *_a, **_k):
             return Candidates()
 
-        async def search_lexical(self, *_a, **_k):
-            return Candidates()
-
-        async def search_dense(self, *_a, **_k):
-            return Candidates()
-
-        async def recent_settled(self):
-            return Candidates()
+        async def search_lexical(self, *_a, **_k): return Candidates()
+        async def search_dense(self, *_a, **_k): return Candidates()
+        async def recent_settled(self): return Candidates()
+        async def recent_deeds(self): return Candidates()
 
     class _Reader:
         def __init__(self, fail: bool) -> None:

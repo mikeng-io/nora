@@ -20,7 +20,6 @@ from tests.test_tools import (
     _DOCTRINE,
     JORDAN_ACI,
     OTHER_ACI,
-    UNREACHABLE_TRANSIT,
     _call,
     _flat,
     _GifSource,
@@ -57,7 +56,6 @@ def test_every_declared_tool_is_built(wiring):
         "member_list",
         "member_search",
         "math_run",
-        "transit_read",
         "route_search",
         "place_read",
         "place_list",
@@ -81,11 +79,6 @@ def test_every_declared_tool_is_built(wiring):
         "social_search",
         "social_engage",
         "social_relation",
-        "weather_read",
-        # TD open-data parking vacancy (data.gov.hk hk-td-tis_5).
-        "parking_read",
-        # Google Nearby Search parking discovery around a named place/position.
-        "parking_search",
         # The six music verbs are built here too. The Discord-only cut
         # is `ToolScope`'s, pinned by
         # `test_non_discord_catalog_omits_music_tools`.
@@ -145,7 +138,7 @@ def test_exactly_these_tools_are_cacheable():
     from nora.agent.catalog.entries import NATIVE_TOOLS
     cacheable = {name for name, spec in NATIVE_TOOLS.items() if spec.cacheable}
     assert cacheable == {
-        "place_read", "route_search", "web_search", "web_fetch", "weather_read", "transit_read",
+        "place_read", "route_search", "web_search", "web_fetch",
         # social_fetch and social_search : a public social read carries no
         # room/person disclosure decision baked into the moment it ran, the
         # same exemption shape as `web_search`/`web_fetch`.
@@ -190,7 +183,8 @@ def test_no_tool_asks_the_model_which_conversation_it_is_in(wiring):
     # handle the model can READ — not an id it has to produce.
     assert set(
         wiring["tools"]["message_send"].tool_spec["inputSchema"]["json"]["properties"]
-    ) == {"text", "room", "reply_to", "media", "reaction", "caption", "more", "heads_up"}
+    ) == {"text", "room", "reply_to", "media", "reaction", "caption", "more", "heads_up",
+          "handoff_note"}
 
 def test_conduct_limits_reminders_to_parts_still_owed():
     conduct = _flat("conduct")
@@ -230,7 +224,8 @@ def test_strands_drops_an_out_of_schema_argument_instead_of_rejecting_the_call(w
         ("message_send", {"conversation_id": "gEVIL", "conversation_type": "group",
                         "text": "hi"}, {"text": "hi", "reply_to": None, "more": False,
                                        "heads_up": False, "room": None, "media": None,
-                                       "reaction": None, "caption": None}),
+                                       "reaction": None, "caption": None,
+                                       "handoff_note": None}),
         ("transcript_read", {"conversation_id": "gEVIL", "limit": 5},
          {"limit": 5, "before": None, "thread": None, "kind": "all", "room": None}),
     ):
@@ -608,19 +603,12 @@ async def test_a_math_run_ok_note_appears_only_with_a_split(wiring):
     assert even["status"] == "ok" and "split" not in even
     assert "note" not in even
 
-async def test_weather_read_is_unavailable_without_a_provider(wiring):
-    """This fixture wires no `weather_source` (`[weather]` off), so the closure answers
-    `unavailable`: never a crash or a bare empty, like keyless `route_search`."""
-    out = await _call(wiring["tools"]["weather_read"])
-    assert out["status"] == "unavailable"
-    assert "note" in out
-
 async def test_gif_tools_bind_turn_candidate_and_audit_a_gif_only_reply(wiring):
     source = _GifSource()
     tools = {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=wiring["metrics"], room=wiring["room"],
         giphy_source=source,
     )}
 

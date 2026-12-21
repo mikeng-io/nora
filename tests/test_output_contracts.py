@@ -127,14 +127,7 @@ def test_the_malformed_replacement_is_an_honest_unavailable() -> None:
 
 
 def _built_tools() -> dict[str, str | None]:
-    """{tool name: its callable's return annotation} for every tool BUILT here.
-
-    Read off the source rather than off `NATIVE_TOOLS`, because the question
-    this answers — "does this tool's result have a shape to check" — is a
-    property of the callable, and the table entry cannot see it. `skills` is
-    absent by construction: it is `plugin=True`, so `build_tool_specs` never
-    names it in a `_spec(...)` call and there is no body of ours to classify.
-    """
+    """{tool name: return annotation} of every tool BUILT here, read off source, not the table."""
     # Scanned across every module that now carries tool code (the area split
     # moved `_spec` calls into each area's `build()`); the callable usually sits
     # in the same file — siblings resolved by the `_make_<callable>` owner.
@@ -203,17 +196,12 @@ BUILT = _built_tools()
 
 
 def test_the_structural_reader_sees_the_whole_built_table() -> None:
-    """The positive control for every source-read assertion below.
-
-    An AST reader that silently stops matching — `_spec` renamed, the calls
-    moved behind a loop — would turn the declaration tests into green no-ops
-    that never look at a tool. This pins the reader against the live table: it
-    must find every entry except the one plugin, and every one it finds must
-    carry a return annotation it could actually classify.
-    """
-    plugins = {n for n, s in NATIVE_TOOLS.items() if s.plugin}
-    assert plugins, "no plugin tools found — the flag moved"
-    assert set(BUILT) == set(NATIVE_TOOLS) - plugins
+    """Positive control for the source reads below: an AST reader that silently stops matching
+    (`_spec` renamed, calls moved behind a loop) would turn them into no-ops. It must find every
+    entry except the per-pass `skills`, each with a return annotation it can classify."""
+    per_pass = {n for n, s in NATIVE_TOOLS.items() if s.per_pass}
+    assert per_pass, "no per-pass tools found — the flag moved"
+    assert set(BUILT) == set(NATIVE_TOOLS) - per_pass
     assert len(BUILT) > 40
     assert all(BUILT.values()), f"unannotated: {sorted(n for n, r in BUILT.items() if not r)}"
 
@@ -242,12 +230,11 @@ def test_a_declared_contract_names_one_this_module_can_validate(tool: str) -> No
 
 
 def test_only_a_shaped_result_declares_a_contract() -> None:
-    """The other direction: `clock_read` returns a string; it and plugin tools have no object to
-    validate.
+    """The other direction: `clock_read` returns a string and has no object to validate.
 
-    A `three_state` declaration on one would fail every success closed."""
+    A `three_state` declaration on one would fail every success closed. The per-pass `skills`
+    returns a three-state dict, held by the skill catalogue tests."""
     unshaped = {n for n, ret in BUILT.items() if ret != "dict"}
-    unshaped |= {n for n, s in NATIVE_TOOLS.items() if s.plugin}
     assert unshaped, "no unshaped tools found — the reader stopped classifying"
     offenders = {n for n in unshaped if NATIVE_TOOLS[n].output_contract is not None}
     assert offenders == set(), f"declares a contract with no object to check: {sorted(offenders)}"

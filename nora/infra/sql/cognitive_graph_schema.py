@@ -11,6 +11,7 @@ from sqlalchemy.dialects import postgresql as pg
 
 from nora.domain.graph_registration import SourceKind, identities_column
 from nora.infra.sql import activity_schema
+from nora.infra.sql.graph_deed_schema import attach_deed_keys, graph_deed_table
 from nora.infra.sql.graph_exchange_schema import attach_exchange_keys, graph_exchange_table
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT as GRAPH_REPLAY_RECEIPT
 from nora.infra.sql.graph_revocation_schema import (
@@ -220,8 +221,10 @@ CLAIM = sa.Table(
     sa.Column("window_end", sa.DateTime(timezone=True)),
     sa.Column("grade", sa.Text),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_claim"),
-    sa.CheckConstraint("part IN ('fact', 'trait', 'guess', 'lesson', 'situation', 'grade')",
-                       name="ck_claim_part"),
+    sa.CheckConstraint(
+        "part IN ('fact', 'trait', 'guess', 'lesson', 'situation', 'grade', 'skill')",
+        name="ck_claim_part",
+    ),
     sa.CheckConstraint("state = 'tombstoned' OR content IS NOT NULL", name="ck_claim_content"),
     sa.CheckConstraint(
         "state = 'tombstoned' OR part <> 'guess' "
@@ -260,7 +263,9 @@ INTENTION = sa.Table(
     sa.Column("trigger", pg.JSONB(none_as_null=True)),
     sa.Column("ending", sa.Text),
     sa.Column("ended_at", sa.DateTime(timezone=True)),
+    sa.Column("date_moves", sa.Integer, nullable=False, server_default="0"),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_intention"),
+    sa.CheckConstraint("date_moves >= 0", name="ck_intention_date_moves"),
     sa.CheckConstraint("form IN ('achieve', 'maintain')", name="ck_intention_form"),
     sa.CheckConstraint(
         "done_when_form IS NULL OR done_when_form IN "
@@ -519,7 +524,8 @@ NORA_PASS_OUTPUT = sa.Table(
     sa.Column("authority_intention", sa.Text),
     sa.Column("content", pg.JSONB(none_as_null=True)),
     sa.CheckConstraint(
-        "output_kind IN ('expression', 'silence', 'tool_call', 'failure')",
+        "output_kind IN ('expression', 'silence', 'tool_call', 'failure',"
+        " 'handoff_note', 'deed_answer', 'lost_tool', 'started')",
         name="ck_nora_pass_output_kind",
     ),
     sa.CheckConstraint(
@@ -551,11 +557,13 @@ _ITEM_WRITERS = {
     "dispute": ("SqlMemoryIntake", "internal"),
 }
 
+GRAPH_DEED = graph_deed_table(METADATA)
 GRAPH_EXCHANGE = graph_exchange_table(METADATA)
 
 _AGGREGATE_WRITERS = {
     "activity_session": ("SqlActivityStore", "external"),
     "rollup_coplay": ("SqlActivityStore", "external"),
+    "graph_deed": ("SqlActStore", "internal"),
     "graph_exchange": ("SqlExchanges", "external"),
     "presence_stays": ("SqlMobilityStore", "location"),
     "presence_trips": ("SqlMobilityStore", "location"),
@@ -578,7 +586,7 @@ _AGGREGATE_WRITERS = {
 _SCOPED_ONLY = frozenset({
     "activity_event", "activity_session", "rollup_coplay",
     "forget_request", "dispute", "claim_support", "intention_verdict", "lesson_tally",
-    "graph_exchange",
+    "graph_deed", "graph_exchange",
 })
 
 
@@ -640,6 +648,7 @@ for _log in ("computer_events", "tool_call_log"):
 _attach_registration_planes()
 
 activity_schema.attach_keys()
+attach_deed_keys(GRAPH_DEED)
 attach_exchange_keys(GRAPH_EXCHANGE)
 attach_presence_event_key(PRESENCE_EVENT)
 
@@ -665,6 +674,8 @@ sa.Index(
     "idx_q_due_guess_window", CLAIM.c.unit, CLAIM.c.window_end, CLAIM.c.id,
     postgresql_where=sa.text("part = 'guess' AND state IN ('live', 'awaiting_weighing')"),
 )
+sa.Index("idx_q_live_skill", CLAIM.c.unit, CLAIM.c.asserted_at.desc(), CLAIM.c.id,
+         postgresql_where=sa.text("part = 'skill' AND state = 'live'"))
 sa.Index("idx_q_intention_review", INTENTION.c.unit, INTENTION.c.state,
          INTENTION.c.review_time, INTENTION.c.id)
 sa.Index("idx_q_entity_pointer", ENTITY.c.unit, ENTITY.c.pointer_kind, ENTITY.c.pointer_ref)
@@ -757,22 +768,11 @@ _TOMBSTONE_NULLABLE = {
     ),
     "rollup_outing": ("lat", "lng"),
     "rollup_response": (
-        "replies",
-        "reactions",
-        "edits",
-        "follows",
-        "responders",
-        "named_persons",
-        "outcome",
+        "replies", "reactions", "edits", "follows", "responders", "named_persons", "outcome",
     ),
     "rollup_tie": (
-        "replies_ab",
-        "replies_ba",
-        "mentions_ab",
-        "mentions_ba",
-        "reactions_ab",
-        "reactions_ba",
-        "colocation_ms",
+        "replies_ab", "replies_ba", "mentions_ab", "mentions_ba",
+        "reactions_ab", "reactions_ba", "colocation_ms",
     ),
 }
 

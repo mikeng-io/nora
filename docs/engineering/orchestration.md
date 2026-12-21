@@ -47,7 +47,8 @@ At the end, review the whole change once against the request and the evidence.
 Use a reviewer in its own session, separate from the builder, from a
 different vendor than every author, including any orchestrator who committed.
 The builder that implemented the change fixes its findings and the same
-reviewer re-checks the whole repair delta, each in its running conversation; a
+reviewer re-checks the whole repair delta, each in its running conversation,
+within the [circuit breaker](#circuit-breaker); a
 new agent starts only when that conversation is gone or broken, or a different
 model or setting is needed. How a session host continues a conversation is in
 `.agents/runtimes/`. Choose the reviewer and any qualifying fallback
@@ -65,11 +66,63 @@ same PR once the review and required checks pass. Report what was verified
 and what remains unknown.
 Keep merge, release, deployment and observed runtime behavior distinct.
 
+## Circuit breaker
+
+Review rounds converge, or they show the design is wrong. A BLOCKER is first
+a signal, then a fix.
+
+- An **effort** is the request Mike approved and every PR stacked on it or
+  continuing its unfinished acceptance. A later request on the same design
+  starts a new count; a new PR, lane, reviewer or vendor does not.
+- A **round** is a completed code-review verdict at one head, with any
+  security review of that head. A review that ends without a verdict is
+  recorded and not counted.
+- A BLOCKER's **class** is the requirement, standard or boundary it breaks;
+  its **root** is the one seam its reviewer names as the cause. Both are
+  recorded verbatim, and the conditions below compare those labels.
+
+Two rounds at most. A third needs Mike, asked with the tally; his yes buys
+one round and resets nothing.
+
+The breaker trips when any of these holds:
+
+- a re-check finds a BLOCKER of a class no earlier round recorded;
+- three BLOCKERs across the effort share one root, such as a path left
+  unfollowed or a row judged by its absence;
+- a finding is still open after its second repair;
+- after the first review, the reviewed approach is replaced or its design
+  takes an [architecture change](../../AGENTS.md#design-documents-and-comments);
+- Mike pauses the effort or doubts its architecture.
+
+When it trips, stop: no repair commit and no review round on any of the
+effort's branches. Tell Mike the same turn, with the tally. An independent
+architecture review follows
+([nora-diagnose](../../.agents/skills/nora-diagnose/SKILL.md#architecture-verdict)):
+a fresh session at high effort from a vendor other than every author's and
+none of the effort's reviewers, given the request, the design and the tally,
+never the builder's account. It may conclude keep, simplify or replace. Mike
+rules before any more code; only his ruling restarts the count, and a second
+trip goes straight to him. He is asked for that ruling, never for another
+round.
+
+Before each repair commit and each review request, the builder checks the
+conditions against the tally and records the result in it. Each round's
+reviewer verifies that record, adds its round and leads its return with the
+breaker's state. The builder never rules that the breaker does not apply.
+The tally leads the PR's `### Review` and every report to Mike:
+
+```
+Rounds <n> on this effort (<PRs>). BLOCKERs <n> in <k> classes; <m> share <root>.
+Breaker: holds | tripped at round <n> (<condition>).
+- round <n> BLOCKER: class <requirement>; root <seam>
+```
+
 ## Escalation
 
 Proceed within the [standing authorities](../../.agents/lanes.md). Ask Mike
 only to settle intent or authority, authorize spend, approve a deploy or
-authorize a destructive host operation. Honor existing limits and continue
+authorize a destructive host operation, or rule on a tripped
+[circuit breaker](#circuit-breaker). Honor existing limits and continue
 independent work while a decision is pending.
 
 The repo owns the rules. When a ruling changes, edit or delete the old rule

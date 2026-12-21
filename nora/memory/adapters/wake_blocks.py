@@ -25,7 +25,8 @@ _ITEM_LABELS: dict[StimulusKind, str] = {
     "absence": "expected_record_missing",
     "verdict": "intention_outcome",
     "presence_change": "presence_change",
-    "leftovers": "conversation_actions_to_review",
+    "leftovers": "deed",
+    "job_outcome": "job_outcome",
 }
 
 
@@ -36,6 +37,8 @@ _CUE_LABELS = (
 
 
 def _change_kind(stimulus: GraphStimulus) -> str:
+    if stimulus.asks_children:
+        return "parent_ended_revise_or_drop_children"
     if stimulus.kind == "strong_cue":
         return " ".join(label for cue, label in _CUE_LABELS if cue in stimulus.cues) or "new_record"
     return _ITEM_LABELS[stimulus.kind]

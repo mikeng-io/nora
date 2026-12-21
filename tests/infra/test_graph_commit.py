@@ -12,8 +12,16 @@ import sqlalchemy as sa
 from nora.agent.ports import adapt
 from nora.agent.toolkit.spec import _spec
 from nora.domain.identity import room_handle
-from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
+    ENTITY,
+    INTENTION,
+    NORA_ACT,
+    NORA_ACT_OUTCOME,
+    REGISTRY,
+)
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import ActAuthority, act_pass, parse_intention_operation
 from nora.memory.adapters.tools.intentions import _make_graph_commit
@@ -215,6 +223,55 @@ async def test_moving_a_condition_trigger_requires_a_citation(engine):
     assert accepted["status"] == "ok", accepted
     row = (await _rows(engine, INTENTION))[accepted["operations"][0]["id"]]
     assert (row["replaces"], row["trigger"]) == (base, moved)
+
+
+async def _act_outcome(engine, act_kind: str, verdict: str) -> str:
+    act_id = f"act:{act_kind}-{verdict}"
+    act_gid = item_graph_id("nora_act", (act_id,), PASS.unit)
+    outcome_gid = item_graph_id("nora_act_outcome", (act_id,), PASS.unit)
+    plane = {
+        "unit": PASS.unit, "kind": "item", "basis": "observed", "state": "live",
+        "exposure": "internal", "writer": "SqlActStore", "identities": [], "lineage": {},
+        "asserted_at": sa.func.clock_timestamp(),
+    }
+    async with engine.begin() as conn:
+        for graph_id in (act_gid, outcome_gid):
+            await conn.execute(sa.insert(REGISTRY).values(id=graph_id, unit=PASS.unit, kind="item"))
+        await conn.execute(sa.insert(NORA_ACT).values(
+            id=act_id, executor="job.run", trigger_id="pass-job", ordinal=0, act_kind=act_kind,
+            destination="job", guarantee="unknown", graph_id=act_gid, **plane,
+        ))
+        await conn.execute(sa.insert(NORA_ACT_OUTCOME).values(
+            act_id=act_id, verdict=verdict, graph_id=outcome_gid, **plane,
+        ))
+    return outcome_gid
+
+
+async def test_dates_moved_without_news_stop_at_the_bound_until_a_job_finishes(engine):
+    tool = _tool(engine)
+    head = await _opened(tool)
+    for day in (2, 3, 4):
+        with _pass(head, "item-1"):
+            moved = await tool([
+                _open(op="revise", base=head, deadline=f"2099-01-0{day}T00:00:00Z"),
+            ])
+        assert moved["status"] == "ok", moved
+        head = moved["operations"][0]["id"]
+        assert (await _rows(engine, INTENTION))[head]["date_moves"] == day - 1
+    late = _open(op="revise", base=head, deadline="2099-01-05T00:00:00Z")
+    failed = await _act_outcome(engine, "delegation", "failed")
+    sent = await _act_outcome(engine, "delivery", "done")
+    finished = await _act_outcome(engine, "delegation", "done")
+    for own in ("item-1", failed, sent):
+        with _pass(head, own):
+            refused = await tool([{**late, "citations": [own]}])
+        assert (refused["operations"][0]["reason"], refused["operations"][0]["field"]) == (
+            "date_move_bound", "citations",
+        ), own
+    with _pass(head, finished):
+        news = await tool([{**late, "citations": [finished]}])
+    assert news["status"] == "ok", news
+    assert (await _rows(engine, INTENTION))[news["operations"][0]["id"]]["date_moves"] == 0
 
 
 async def test_drop_writes_the_dropped_ending(engine):

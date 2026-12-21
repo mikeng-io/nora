@@ -21,6 +21,8 @@ TOOLS = {
     "web_search": NativeTool(
         8,
         tool_class="look",
+        room_disclosed=True,
+        same_from_any_room=True,
         outside=True,
         source_tier="web",
         cacheable=True,
@@ -34,6 +36,7 @@ TOOLS = {
     "web_fetch": NativeTool(
         10,
         tool_class="look",
+        room_disclosed=True,
         outside=True,
         source_tier="web",
         cacheable=True,
@@ -48,6 +51,7 @@ TOOLS = {
     "social_fetch": NativeTool(
         sum(row[0] for row in NETWORK_READ_POLICY.values()),
         tool_class="look",
+        same_from_any_room=True,
         outside=True,
         time_shiftable=False,
         source_tier="web",
@@ -62,6 +66,7 @@ TOOLS = {
     "social_search": NativeTool(
         sum(row[1] for row in NETWORK_READ_POLICY.values()),
         tool_class="look",
+        same_from_any_room=True,
         outside=True,
         time_shiftable=False,
         source_tier="web",

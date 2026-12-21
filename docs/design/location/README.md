@@ -7,6 +7,7 @@ links:
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/cognition/retrieval.md, rel: uses}
   - {to: docs/design/presence/README.md, rel: uses}
+  - {to: docs/design/agent/plugins.md, rel: uses}
 ---
 
 # Location
@@ -24,7 +25,7 @@ and what she may say about a place or a person is set by
 | **position reads** | where a person is now, and where they have been: a day, the places, a rhythm, the routes |
 | **place resolution** | which saved or public place a name means |
 | **routing and geocoding** | how to travel between places, including with a future arrival |
-| **live structured data** | what is true now: transit arrivals, parking and transport state, weather |
+| **live structured data** | what is true now, such as arrivals, vacancies and conditions, from the sources a [plugin](../agent/plugins.md) installs |
 | **wayfinding** | composing schedules, live readings, routes and the person's own intent into one answer |
 
 ## Position reads
@@ -69,9 +70,12 @@ The model sees only the place's name.
 Sources that answer different questions compose; they never fail over into a
 semantically different one.
 
-- **Live structured data** answers the present: arrivals, vacancies, weather. It has a
+- **Live structured data** answers the present: arrivals, vacancies, conditions. It has a
   short useful life and its own timestamp. Free text inside a structured envelope is
-  untrusted input and never an instruction.
+  untrusted input and never an instruction. Its sources are local to a region, so core
+  carries none: they are [plugins](../agent/plugins.md), or a
+  [learned skill](../agent/skills.md) over the open web. A page read that way answers
+  what its author published and when, never a reading of now unless it says so.
 - **Routing and geocoding** answers how to travel, including a future arrival. A
   route is not a live arrival prediction, and a live prediction cannot answer a future
   journey.

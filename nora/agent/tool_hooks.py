@@ -20,10 +20,9 @@ from strands.hooks import (
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.entries.conversation import MESSAGE_MODE_BUDGETS
+from nora.agent.pass_tools import PassToolRecorder, _unwrap_tool_status
 from nora.agent.toolkit.clock import utc_now
-from nora.domain.blocks import graph_result_status
 from nora.infra.social.policy import LIVE_SOCIAL_TOOLS, NETWORK_READ_POLICY, social_network
-from nora.memory import begin_pass_tool, record_pass_tool
 
 from ..obs.metrics import Metrics
 from . import tool_choice
@@ -106,19 +105,7 @@ def _live_social_cacheable(platform: object, link: object) -> bool:
     )[2]
 
 
-def _unwrap_tool_status(result: Any, name: str = "") -> str | None:
-    """Read the semantic status inside Strands' result envelope."""
-    try:
-        text = result["content"][0]["text"]
-        if status := graph_result_status(name, text):
-            return status
-        payload = json.loads(text)
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError):
-        return None
-    return payload.get("status") if isinstance(payload, dict) else None
-
-
-class ToolCallLog(HookProvider):
+class ToolCallLog(PassToolRecorder):
     """Cache successful recallable tools and retain every in-pass call."""
 
     def __init__(
@@ -133,20 +120,6 @@ class ToolCallLog(HookProvider):
         self._store = store
         self._metrics = metrics
         self._clock = clock
-
-    def _before_pass_tool(self, event: BeforeToolCallEvent) -> None:
-        begin_pass_tool(dict(event.tool_use))
-
-    async def _record_pass_tool(self, event: AfterToolCallEvent) -> None:
-        try:
-            result = event.result
-            status = (
-                "cancelled" if getattr(event, "cancel_message", None) is not None else
-                _unwrap_tool_status(result, event.tool_use["name"]) or result["status"]
-            )
-            await record_pass_tool(dict(event.tool_use), status, result.get("content", ()))
-        except Exception:
-            log.exception("Pass tool evidence write failed")
 
     async def _after_tool_async(self, event: Any) -> None:
         try:
@@ -195,8 +168,7 @@ class ToolCallLog(HookProvider):
             )
 
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
-        registry.add_callback(BeforeToolCallEvent, self._before_pass_tool)
-        registry.add_callback(AfterToolCallEvent, self._record_pass_tool)
+        super().register_hooks(registry, **kwargs)
         registry.add_callback(AfterToolCallEvent, self._after_tool_async)
 
 

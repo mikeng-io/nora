@@ -30,7 +30,7 @@ Kind = Literal["entity", "item", "aggregate", "claim", "intention", "edge"]
 Reasoning = Literal["told", "deduced", "induced", "abduced"]
 Confidence = Literal["low", "medium", "high"]
 
-ClaimPart = Literal["fact", "trait", "guess", "lesson", "situation", "grade"]
+ClaimPart = Literal["fact", "trait", "guess", "lesson", "situation", "grade", "skill"]
 Grade = Literal["confirmed", "refuted", "expired", "holds", "weakened"]
 PointerKind = Literal["identity", "room", "unit", "nora", "source"]
 

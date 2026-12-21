@@ -40,11 +40,14 @@ from nora.app.subagent_backend import SubagentBackend
 from nora.app.subagent_runner import SubagentRunner, load_system_prompt
 from nora.domain.computer import computer_unit_scope
 from nora.domain.computer_leases import ComputerLeases, lease_key
+from nora.domain.learned_skills import NullLearnedSkills
 from nora.domain.models import PersonRef
 from nora.domain.ports import JobStatus, LaunchRequest
 from nora.domain.subagent import Decision, SubagentBrief, SubagentLaunch
 from nora.language.subagent_render import render_brief
 from nora.obs.metrics import Metrics
+from nora.skills.catalogue import SkillCatalogueSource
+from nora.skills.loader import SkillStore
 from nora.testing import (
     FakeBlobStore,
     FakeComputerEventStore,
@@ -156,7 +159,11 @@ class _Rig:
         return SubagentRunner(
             models=_Models(model), metrics=self.metrics, tools=self.source,
             retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
-            system_prompt="You are a worker.", skills_dir=ROOT / "nora" / "skills",
+            system_prompt="You are a worker.",
+            skills=SkillCatalogueSource(
+                authored=SkillStore(ROOT / "nora" / "skills"), learned=NullLearnedSkills(),
+                learned_cap=0,
+            ),
             budget=AdaptorBudget(
                 turns=turns, total_tokens=10_000_000, output_tokens=1_000_000,
                 timeout_seconds=timeout,

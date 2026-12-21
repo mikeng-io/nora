@@ -1,6 +1,6 @@
 ---
 class: design
-subject: a sub-agent takes a long job in the background and reports its result once
+subject: a sub-agent takes a model-driven job in the background and reports its result once
 owns:
   - sub-agent job: "delegated work run by a background agent of Nora's own, with a closed tool surface and no voice"
   - brief: "the typed hand-over of a job, interpreted once by Nora, from which the sub-agent never re-reads the room"
@@ -25,7 +25,7 @@ tools and reports once when it ends. The room hears the result from Nora.
 | part | is |
 |---|---|
 | **the tools** | start, list, read and cancel a job; each is a delegation or a read, and only a turn in a room calls them |
-| **the sub-agent** | a background agent of Nora's own, built per job from the brief, with no voice and no memory of people |
+| **the sub-agent** | a background agent of Nora's own, built per job from the brief, with no voice and no memory of people; it runs on Nora's side and starts computer tasks for any untrusted code |
 | **the executor** | runs the job to its end and records its outcome as an item, as every executor does |
 | **the worker** | an optional coding harness that is not Nora and does the multi-step computer work for the sub-agent ([worker](worker.md)) |
 

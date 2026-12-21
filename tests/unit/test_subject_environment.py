@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import multiprocessing
 import multiprocessing.process
 import multiprocessing.util
 import os
 import socket
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -26,6 +28,13 @@ from nora.subject.decoder_admission import OS_PROCESS_ENTRIES
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import JourneyDriver
+
+
+@pytest.fixture(autouse=True)
+def _collect_abandoned_tasks() -> Iterator[None]:
+    """Collect closed-loop tasks here, so their ERROR log cannot land in a later test."""
+    yield
+    gc.collect()
 
 
 async def _open() -> IsolatedServices:

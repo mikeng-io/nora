@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
+import os
 import signal
 import sys
+import tempfile
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -37,10 +41,13 @@ from evals.scenarios import (
     JUDGED_CORPORA,
     census,
     corpus_entry,
+    enabled_plugins,
     experiment_for,
     selected_cases,
 )
 from evals.services import load_services
+from evals.source import EVAL_CLONE as EVAL_CLONE
+from evals.source import source_url_for
 from evals.subject_config import materialise
 from evals.terminal import safe_print as print
 from nora.subject import (
@@ -59,7 +66,7 @@ from nora.subject.eval_evidence import (
     fingerprint,
     revision,
 )
-from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
+from nora.subject.sandbox import EvalLockHeldError, eval_live_slot, source_db_lock
 
 #: Coarse S-class grouping for `--class`. Approximate on purpose where a
 #: corpus is not wholly one class — good enough to pick
@@ -88,8 +95,8 @@ JUDGED_DRAW_SECONDS = 211
 JUDGE_SAMPLE_SECONDS = (JUDGED_DRAW_SECONDS - UNJUDGED_DRAW_SECONDS) / DEFAULT_SAMPLES
 
 #: The longest run `python -m evals` starts without `--allow-long`. The deploy
-#: host has ONE eval lock (`/tmp/nora-eval.lock`), shared by every session:
-#: a run that holds it past an hour blocks every other session's PR.
+#: host has a few live eval slots (`NORA_EVAL_MAX_CONCURRENT`), shared by every
+#: session: a run that holds one past an hour holds up every other session's PR.
 
 
 @dataclass(frozen=True)
@@ -131,7 +138,7 @@ def over_budget(est: Estimate, *, allow_long: bool) -> str | None:
         return None
     return (
         f"~{est.minutes:.0f} min is over the {BUDGET_MINUTES}-minute budget. The "
-        "deploy host's eval lock is shared, so a run that holds it past an hour "
+        "deploy host's eval slots are shared, so a run that holds one past an hour "
         "blocks every other session. Narrow it with --case or --class, or lower "
         "--sample; pass --allow-long only when the operator asked for a full run"
     )
@@ -148,66 +155,6 @@ def _list_corpora() -> None:
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-
-#: The clone's name on the deploy host, and the loopback publish its compose
-#: file gives the database container (`ports: ["127.0.0.1:5435:5432"]`).
-EVAL_CLONE = "nora_eval"
-_DEPLOY_DB_HOST = "127.0.0.1"
-_DEPLOY_DB_PORT = 5435
-
-
-def source_url_for(stated: str, deployment_dir: Path) -> str:
-    """The source URL, or a refusal.
-
-    Stated wins and no credential file is read. Otherwise the URL is derived
-    from the deployment's own credentials — `scripts.secret_delivery.source`'s
-    precedence, process environment > `.env` > `secret.toml`, so a
-    secret-only deployment still resolves and a present-empty value refuses —
-    and the clone's name. On the deploy host the default is right and nowhere
-    else is there one. Either way the database NAME must be a clone's: the
-    live database is `nora`, and one flag away from running 150 cases' seeds
-    and turns into production is not a default anybody should be able to
-    reach.
-    """
-    from sqlalchemy.engine import URL, make_url
-
-    if not stated:
-        from scripts.secret_delivery import source
-
-        try:
-            password = source(deployment_dir).get("POSTGRES_PASSWORD", "")
-        except (OSError, ValueError) as exc:
-            raise ValueError(
-                "--source-url not given and the deployment's credentials "
-                f"under {deployment_dir} are unreadable ({exc}); the default "
-                "source is the deploy host's clone, derived from its "
-                "secret.toml/.env"
-            ) from exc
-        if not password:
-            raise ValueError(
-                "--source-url not given and the deployment's credentials "
-                f"under {deployment_dir} state no POSTGRES_PASSWORD"
-            )
-        stated = URL.create(
-            "postgresql+asyncpg",
-            username="nora",
-            password=password,
-            host=_DEPLOY_DB_HOST,
-            port=_DEPLOY_DB_PORT,
-            database=EVAL_CLONE,
-        ).render_as_string(hide_password=False)
-    name = make_url(stated).database or ""
-    if not name.endswith("_eval"):
-        raise ValueError(
-            f"--source-url names database {name!r}, which is not a clone "
-            f"(`*_eval`). The source is read to seed sandboxes and every "
-            "case composes against a sandbox cloned BESIDE it; naming the "
-            "deployment's own database here would put 150 cases' seeds on "
-            "the same server as production with one rename between them. "
-            "Make a clone: scripts/refresh_eval_clone.sh."
-        )
-    return stated
-
 
 def _corpora_for(args: argparse.Namespace) -> list[str]:
     if args.all:
@@ -274,6 +221,7 @@ def _run_one(
     contract: GradingContract | None = None, services: dict[str, Any] | None = None,
     cohort: Any = None, measurement: Measurement = PROTOCOL,
     revocation_authority_url: str | None = None,
+    plugins: tuple[str, ...] | None = None,
 ) -> bool:
     experiment, task = experiment_for(
         name, source_url=source_url, judge=judge, sample=sample, only=only,
@@ -281,6 +229,7 @@ def _run_one(
         contract=contract, services=services,
         cohort=cohort, measurement=measurement,
         revocation_authority_url=revocation_authority_url,
+        plugins=plugins,
     )
     report = experiment.run_evaluations(task=task)
     coverage, outcome = accounted(report, experiment, measurement=measurement)
@@ -293,7 +242,7 @@ def _run_one(
         evidence.check()
         evidence.record("corpus_report", **retained)
     scope = f" [{len(experiment.cases)} selected]" if only else ""
-    print(f"--- {name}: {census(name, cohort=cohort)}{scope} ---")
+    print(f"--- {name}: {census(name, cohort=cohort, plugins=plugins)}{scope} ---")
     print(f"mode: {measurement.phrase}; model behavior: {outcome['behavior']['status']}")
     describe_outcome(coverage, outcome)
     _print_spend()
@@ -330,9 +279,9 @@ def _run_one(
 
 
 def main() -> int:
-    """One run per host: the whole run, from its first line to its last, holds
-    the host's eval lock (`eval_host_lock`). A run that finds it held is refused
-    before it does anything, so no two runs share the shared template."""
+    """The whole run, from its first line to its last, holds one of the host's
+    live eval slots (`eval_live_slot`). A run that finds every slot held is
+    refused before it does anything."""
     if len(sys.argv) > 1 and sys.argv[1] == "computer-scope":
         from evals.computer_scope import computer_scope_main
         return computer_scope_main(sys.argv[2:])
@@ -360,7 +309,7 @@ def main() -> int:
         return {"approve": approve_main, "calibrate": calibrate_main, "lock": lock_main}[
             sys.argv[1]](sys.argv[2:])
     try:
-        with eval_host_lock() as lock_fd:
+        with eval_live_slot() as lock_fd:
             return _main(lock_fd=lock_fd)
     except (EvalLockHeldError, EvidenceError) as exc:
         print(f"refusing to run: {exc}", file=sys.stderr)
@@ -417,7 +366,6 @@ def _main(*, lock_fd: int = -1) -> int:
     )
     from opentelemetry import trace
 
-    from nora.subject.sandbox import EVAL_HOST_LOCK
     _prefill_capture()
     subject_overrides: dict[str, Any] | None = None
     overrides_sha: str | None = None
@@ -443,7 +391,7 @@ def _main(*, lock_fd: int = -1) -> int:
             **revision(_REPO_ROOT), "corpora": names, "cases": sorted(only or ()),
             "sample": args.sample, "judge": args.judge, "judge_samples": args.judge_samples,
             "deployment_config_sha256": fingerprint(Path(args.deployment_config)),
-            "lock_path": str(EVAL_HOST_LOCK), "lock_acquired": True,
+            "lock_acquired": True,
             "measurement": args.bound_measurement.mode,
             **({"subject_overrides_file": str(args.subject_overrides),
                 "subject_overrides_sha256": overrides_sha,
@@ -490,7 +438,42 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
     except ValueError as exc:
         print(f"refusing to run: {exc}", file=sys.stderr)
         return 2
+    # Concurrent runs share the source; replacing or dropping it waits for every reader.
+    try:
+        with source_db_lock(source_url), _subject_config_target() as config_target:
+            return _execute_on_source(args, names, only, source_url, config_target,
+                                      subject_overrides=subject_overrides)
+    except EvalLockHeldError as exc:
+        print(f"refusing to run: {exc}", file=sys.stderr)
+        return 2
 
+
+@contextlib.contextmanager
+def _subject_config_target() -> Iterator[Path]:
+    # The run's private evidence directory, else an owner-only temporary one: two runs from one
+    # checkout never share the generated config. Subjects find it through `SUBJECT_CONFIG_ENV`.
+    from nora.subject.eval_evidence import current
+    from nora.subject.obtain import SUBJECT_CONFIG_ENV
+
+    with contextlib.ExitStack() as stack:
+        evidence = current()
+        directory = evidence.path if evidence is not None else Path(stack.enter_context(
+            tempfile.TemporaryDirectory(prefix="nora-eval-config-")))
+        target = directory / "config.evaluation.toml"
+        previous = os.environ.get(SUBJECT_CONFIG_ENV)
+        os.environ[SUBJECT_CONFIG_ENV] = str(target)
+        try:
+            yield target
+        finally:
+            if previous is None:
+                os.environ.pop(SUBJECT_CONFIG_ENV, None)
+            else:
+                os.environ[SUBJECT_CONFIG_ENV] = previous
+
+
+def _execute_on_source(args: argparse.Namespace, names: list[str], only: frozenset[str] | None,
+                       source_url: str, config_target: Path, *,
+                       subject_overrides: dict[str, Any] | None) -> int:
     # FAIL-CLOSED, BEFORE ANY CASE: the source is read-only and this run will
     # never migrate it, so a branch ahead of (or behind) it would silently
     # misread it rather than write to it — `snapshot()` naming a column the
@@ -509,12 +492,9 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
     # — see `sweep_stale_private_blank_templates`'s own age+connection guard.
     _sweep_stale_private_blanks(source_url)
 
-    # THE GUARD. Recorded here, before any case, and
-    # re-read in the `finally` below through `assert_shared_databases_unchanged`
-    # — a run must never change the alembic version of `nora_eval` or
-    # `nora_eval_blank`, the two databases every OTHER session on the host
-    # also reads. This does not trust that `_blank_template`'s own guard held;
-    # it measures the outcome.
+    # THE GUARD, re-read in the `finally` below: a run must never change the Alembic version of
+    # the source clone or its `_blank` template, which every other session on the host reads.
+    # It measures the outcome rather than trusting `_blank_template`'s own guard.
     shared_before = shared_database_versions(source_url)
 
     # A SIGTERM (`kill <pid>`, no `-9`) must not skip the `finally` below —
@@ -527,23 +507,14 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
     previous_sigterm = signal.signal(signal.SIGTERM, _raise_on_sigterm)
     try:
         try:
-            # THE SUBJECT'S CONFIG, REBUILT FOR THIS RUN, BEFORE ANY CASE.
-            #
-            # Every subject composes `config.evaluation.toml`, and this is
-            # the only thing that writes it. Regenerated per run rather than
-            # reused: a stale file is a run measuring a Nora the deployment
-            # has since stopped being, and nothing downstream would say so.
-            #
-            # It is also the one gate that can compare the two —
-            # `materialise()` REFUSES when the generated config disagrees
-            # with the deployment outside `ALLOWED_TO_DIFFER`, so a run
-            # never starts against a Nora nobody deployed. Fail-closed here,
-            # or every number after it is unattributable.
+            # THE SUBJECT'S CONFIG, rebuilt privately for this run before any case: a stale file
+            # measures a Nora nobody deploys, and `materialise()` refuses a config that disagrees
+            # with the deployment outside `ALLOWED_TO_DIFFER`.
             try:
                 generated = materialise(
                     example=_REPO_ROOT / "config.example.toml",
                     deployment=Path(args.deployment_config),
-                    target=_REPO_ROOT / "config.evaluation.toml",
+                    target=config_target,
                 )
             except FileNotFoundError:
                 print(
@@ -564,7 +535,8 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
 
             if evidence := current():
                 evidence.record("subject_config", sha256=fingerprint(Path(generated)))
-            print(f"subject config rebuilt from {args.deployment_config} -> {generated}")
+            print(f"subject config rebuilt from {args.deployment_config} -> {generated}; "
+                  f"plugin cases from: {(plugins := enabled_plugins(Path(generated)))}")
             measurement = getattr(args, "bound_measurement", None) or PROTOCOL
             print(f"run {RUN_ID}: {measurement.phrase} with case-owned external services")
             print(pseudonyms.status())
@@ -575,7 +547,7 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
             cohort = getattr(args, "bound_cohort", None)
             try:
                 est = estimate([
-                    (len(selected_cases(n, only=only, cohort=cohort)),
+                    (len(selected_cases(n, only=only, cohort=cohort, plugins=plugins)),
                      bool(args.judge) and n in JUDGED_CORPORA)
                     for n in names
                 ], args.sample, args.judge_samples)
@@ -588,7 +560,7 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
                 return 2
             if contract := getattr(args, "bound_contract", None):
                 contract.verify_cases({f"{n}:{c.name}": c for n in names
-                    for c in selected_cases(n, only=only, cohort=cohort)})
+                    for c in selected_cases(n, only=only, cohort=cohort, plugins=plugins)})
             if measurement.behavioral and names == ["tool_selection"]:
                 validate_routing_selection(args, Path(generated), subject_overrides or {}, only)
             judge = _eval_judge(args) if args.judge else None
@@ -596,14 +568,13 @@ def _execute(args: argparse.Namespace, names: list[str], only: frozenset[str] | 
             for name in names:
                 ok = _run_one(
                     name, source_url=source_url, judge=judge, sample=args.sample,
-                    only=only, all_reasons=args.reasons,
-                    subject_overrides=subject_overrides,
+                    only=only, all_reasons=args.reasons, subject_overrides=subject_overrides,
                     contract=getattr(args, "bound_contract", None),
                     services=(args.service_inputs.corpora.get(name)
                               if args.service_inputs else None),
                     cohort=getattr(args, "bound_cohort", None),
                     measurement=measurement,
-                    revocation_authority_url=args.revocation_authority_url) and ok
+                    revocation_authority_url=args.revocation_authority_url, plugins=plugins) and ok
             return 0 if ok else 1
         finally:
             # Check shared databases even on a case failure or SIGTERM. Cleanup precedes the

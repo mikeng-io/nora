@@ -9,7 +9,7 @@ from opentelemetry import trace
 from evals import backbone
 from nora.subject.effects import observed_effects
 from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events, validate_events
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 
 
 class DispatchCapture:
@@ -49,7 +49,7 @@ def unit_dispatch_capture(tmp_path, monkeypatch, example_config):
         yield DispatchCapture(subject)
 
     monkeypatch.setattr(backbone, "subject_effects", dispatch)
-    with eval_host_lock() as lock_fd:
+    with eval_live_slot() as lock_fd:
         evidence = RunEvidence(run_id="unit-dispatch", private_root=tmp_path / "capture",
                                metadata={"scope": "unit dispatch"}, lock_fd=lock_fd)
         try:

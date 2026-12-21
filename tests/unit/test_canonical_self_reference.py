@@ -92,7 +92,7 @@ def _tool(persons, *, store, media_store, blob_store, generator, refs_allowed=Tr
         persons=persons, deliverer=None, metrics=Metrics(),
         room=Room(platform="signal", conversation_id=HERE,
                   roster_source=FakeRosterSource(groups={}), persons=persons),
-        transit_source=None, image_generator=generator,
+        image_generator=generator,
         image_refs_allowed=refs_allowed, media_store=media_store,
         blob_store=blob_store,
     )

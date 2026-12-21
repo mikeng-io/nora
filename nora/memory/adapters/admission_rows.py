@@ -18,6 +18,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
     ENTITY,
+    GRAPH_DEED,
     GRAPH_EXCHANGE,
     GRAPH_STIMULUS,
     INTENTION,
@@ -82,6 +83,13 @@ class SqlAdmissionRows:
             exchange.unit == unit, exchange.graph_id == REGISTRY.c.id,
             sa.func.nora_exchange_revoked(unit, sa.func.to_jsonb(exchange.members)),
         ))
+        deed = GRAPH_DEED.c
+        revoked_deed = sa.exists(sa.select(deed.graph_id).where(
+            deed.unit == unit, deed.graph_id == REGISTRY.c.id,
+            sa.func.nora_deed_revoked(
+                unit, deed.started_by, deed.intention_id, sa.func.to_jsonb(deed["items"]),
+            ),
+        ))
         registry = dict(
             (
                 await conn.execute(
@@ -90,6 +98,8 @@ class SqlAdmissionRows:
                         ~sa.func.nora_graph_revoked(unit, REGISTRY.c.id),
                         sa.or_(REGISTRY.c.table_name.is_distinct_from("graph_exchange"),
                                ~revoked_exchange),
+                        sa.or_(REGISTRY.c.table_name.is_distinct_from("graph_deed"),
+                               ~revoked_deed),
                     )
                 )
             ).all()
@@ -145,7 +155,10 @@ class SqlAdmissionRows:
         platform = row.get("source_platform")
         room = await self._identity.room(origin, unit, platform=platform) if origin else None
         author: IdentityAuthor | Literal["nora"] | None = None
-        if row.get("document_write"):
+        if row.get("document_write") or table == "graph_deed" or (
+            table == "nora_pass_output"
+            and row.get("output_kind") in ("handoff_note", "deed_answer")
+        ):
             author = "nora"
         if table in _SPEECH:
             sender = row["sender"]
@@ -183,6 +196,15 @@ class SqlAdmissionRows:
             pointer_ref=row.get("pointer_ref"), part=row.get("part"),
             asserted_at=row["asserted_at"], window_end=row.get("window_end"),
             has_place_tag=bool(row.get("has_place_tag")),
+            output_kind=row.get("output_kind"),
+            deed_revision=row.get("revision") if table == "graph_deed" else None,
+            about_nora_only=bool(row.get("about_nora_only")),
+            deadline=row.get("deadline") if table == "intention" else None,
+            drop_when_form=row.get("drop_when_form") if table == "intention" else None,
+            drop_when=row.get("drop_when") if table == "intention" else None,
+            date_moves=row.get("date_moves") or 0,
+            finished_job=bool(row.get("finished_job")),
+            on_nora_message=bool(row.get("on_nora_message")),
         )
 
 
@@ -191,6 +213,33 @@ def _document_write(table: sa.Table) -> sa.ColumnElement[bool]:
         NORA_ACT.c.id == table.c.act_id, NORA_ACT.c.unit == table.c.unit,
         NORA_ACT.c.executor == "document.write",
     ))
+
+
+def _finished_job(table: sa.Table) -> sa.ColumnElement[bool]:
+    return sa.and_(table.c.verdict == "done", sa.exists(sa.select(1).where(
+        NORA_ACT.c.id == table.c.act_id, NORA_ACT.c.unit == table.c.unit,
+        NORA_ACT.c.act_kind == "delegation",
+    )))
+
+
+def _about_nora_only(table: sa.Table) -> sa.ColumnElement[bool]:
+    e_tbl, ent_tbl = EDGE.alias("claim_about_edge"), ENTITY.alias("claim_about_entity")
+    e, ent = e_tbl.c, ent_tbl.c
+    has_nora = sa.exists(sa.select(1).select_from(
+        e_tbl.join(ent_tbl, (ent.unit == e.unit) & (ent.id == e.dst_id)),
+    ).where(
+        e.unit == table.c.unit, e.src_id == table.c.id, e.type == "about", e.state == "live",
+        ent.pointer_kind == "nora", ent.pointer_ref == "nora",
+    ))
+    has_other = sa.exists(sa.select(1).select_from(
+        e_tbl.join(ent_tbl, (ent.unit == e.unit) & (ent.id == e.dst_id)),
+    ).where(
+        e.unit == table.c.unit, e.src_id == table.c.id, e.type == "about", e.state == "live",
+        sa.or_(ent.pointer_kind.is_distinct_from("nora"), ent.pointer_ref.is_distinct_from("nora")),
+    ))
+    return sa.and_(
+        has_nora, ~has_other, sa.func.coalesce(sa.func.cardinality(table.c.identities), 0) == 0,
+    )
 
 
 def _select(table: sa.Table, id_column: str) -> sa.Select:
@@ -216,11 +265,18 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         table.c[name]
         for name in ("form", "trigger", "delivery_mode", "pointer_kind", "pointer_ref",
                      "part", "ending", "source_ref_kind", "source_ref_value",
-                     "window_end")
+                     "window_end", "deadline", "drop_when_form", "drop_when", "date_moves")
         if name in table.c
     )
     if table.name == "nora_act_outcome":
         needed.append(_document_write(table).label("document_write"))
+        needed.append(_finished_job(table).label("finished_job"))
+    if table.name == "nora_pass_output":
+        needed.append(table.c.output_kind)
+    if table.name == "graph_deed":
+        needed.append(table.c.revision)
+    if table.name == "claim":
+        needed.append(_about_nora_only(table).label("about_nora_only"))
     if table.name == "fetched_pages":
         needed.append(table.c.url.label("fetched_url"))
     if table.name == "social_item":
@@ -241,7 +297,11 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         needed.extend((
             MESSAGES.c.platform.label("source_platform"),
             MESSAGES.c.conversation_type.label("source_room_type"),
+            MESSAGES.c.is_nora.label("on_nora_message"),
         ))
+    if table.name == "media_item":
+        source = source.outerjoin(MESSAGES, MESSAGES.c.id == table.c.message_id)
+        needed.append(MESSAGES.c.is_nora.label("on_nora_message"))
     if table.name not in _SPEECH:
         stmt = sa.select(*needed).select_from(source)
         return stmt.where(visibility)

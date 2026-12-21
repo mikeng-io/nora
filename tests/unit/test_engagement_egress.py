@@ -121,7 +121,6 @@ async def test_only_engagement_can_compose_a_delivery(reflection):
         store=None, conversation_id="room", conversation_type="group", persons=persons,
         deliverer=delivery, metrics=metrics,
         room=Room(platform="signal", conversation_id="room", roster_source=None, persons=persons),
-        transit_source=None,
     )}
     with act_event("pass-1", _authority(reflection)):
         result = await tools["message_send"](text=PUBLIC)

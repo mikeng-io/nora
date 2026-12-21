@@ -4,15 +4,23 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from aiohttp import web
 
-from nora.documents import documents_route
+from nora.documents import (
+    documents_blob_route,
+    documents_operations_route,
+    documents_route,
+)
 from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
+from nora.domain.ports import BlobStore
+from nora.domain.presence import PresencePositionsStore
+from nora.location import positions_route
+from nora.memory import SubjectClaimsRead, claims_route
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
@@ -22,14 +30,20 @@ from nora.people import (
     AuthorityService,
     CodeSignIn,
     SessionAuthority,
+    accounts_route,
     identify_operator,
     identify_person,
     identify_person_token,
+    identities_route,
+    management_operations_route,
     named_viewable_rooms,
+    rooms_route,
     sessions_route,
     sign_in_steps,
+    viewer_scopes,
 )
-from nora.web.v1 import CollectionRoute, build_door
+from nora.policy import Policy
+from nora.web.v1 import BlobRoute, CollectionRoute, OperationRoute, build_door
 
 log = logging.getLogger("nora.app.api")
 
@@ -44,6 +58,18 @@ def _make_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
             "nora_api_reads_total",
             contract=contract,
             collection=collection,
+            outcome=outcome,
+        )
+
+    return _record
+
+
+def _make_operation_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
+    def _record(contract: str, kind: str, outcome: str) -> None:
+        metrics.inc(
+            "nora_api_operations_total",
+            contract=contract,
+            kind=kind,
             outcome=outcome,
         )
 
@@ -80,6 +106,8 @@ def build_public_door(
     sessions: SessionAuthority,
     sign_in: CodeSignIn | None = None,
     portal_origin: str | None = None,
+    operations: Sequence[OperationRoute] = (),
+    blobs: Sequence[BlobRoute] = (),
 ) -> web.Application:
     """Build the instrumented public door; accepts a person's session (cookie or bearer,
     never both) and person routes only, plus optional sign-in steps bound to `portal_origin`."""
@@ -87,6 +115,16 @@ def build_public_door(
         if CallerKind.PERSON not in route.callers:
             raise ValueError(
                 f"public door serves only person routes; refusing {route.stable_name!r}"
+            )
+    for op_route in operations:
+        if CallerKind.PERSON not in op_route.callers:
+            raise ValueError(
+                f"public door serves only person routes; refusing {op_route.stable_name!r}"
+            )
+    for blob in blobs:
+        if CallerKind.PERSON not in blob.callers:
+            raise ValueError(
+                f"public door serves only person routes; refusing {blob.stable_name!r}"
             )
 
     async def _identify(authorization: str | None) -> Caller | None:
@@ -116,9 +154,25 @@ def build_public_door(
         session_cookie=SESSION_COOKIE_NAME,
         identify_cookie=_identify_cookie,
         on_close=close_hooks,
+        operations=operations,
+        record_operation=_make_operation_recorder(metrics),
+        blobs=blobs,
     )
+
+    async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
+        response.headers.setdefault("Cache-Control", "no-store")
+
+    app.on_response_prepare.append(_no_store)
     instrument_aiohttp_app(app)
     return app
+
+
+def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> str | None:
+    """Return a room's unit when the policy explicitly enables location disclosure, else None."""
+    convo = policy.conversation(platform, conversation_id)
+    if convo is None or convo.location is not True or not convo.unit:
+        return None
+    return convo.unit
 
 
 def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
@@ -141,13 +195,20 @@ def public_routes(
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
+    presence: PresencePositionsStore | None = None,
+    presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
+    location_unit: Callable[[str, str], str | None] | None = None,
+    subject_claims: SubjectClaimsRead | None = None,
+    screen: Callable[[str], str | None] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
+        identities_route(bindings=bindings),
+        accounts_route(bindings=bindings),
         sessions_route(bindings=bindings, sessions=sessions),
     ]
-    if any(dep is not None for dep in (documents, topology, authority)):
-        if documents is None or topology is None or authority is None:
+    if documents is not None:
+        if topology is None or authority is None:
             raise ValueError(
                 "documents, topology and authority must be provided together"
             )
@@ -161,7 +222,110 @@ def public_routes(
                 room_label=room_label,
             )
         )
+    if any(dep is not None for dep in (presence, presence_circles, location_unit)):
+        if (
+            presence is None
+            or presence_circles is None
+            or location_unit is None
+            or topology is None
+            or authority is None
+        ):
+            raise ValueError(
+                "presence, presence_circles, location_unit, topology and authority "
+                "must be provided together"
+            )
+        routes.append(
+            positions_route(
+                store=presence,
+                bindings=bindings,
+                named_rooms=functools.partial(
+                    named_viewable_rooms, topology=topology, authority=authority,
+                ),
+                current_circles=presence_circles,
+                location_unit=location_unit,
+            )
+        )
+    if any(dep is not None for dep in (subject_claims, screen)):
+        if subject_claims is None or screen is None or topology is None or authority is None:
+            raise ValueError(
+                "subject_claims, screen, topology and authority must be provided together"
+            )
+        routes.append(
+            claims_route(
+                read=subject_claims,
+                bindings=bindings,
+                viewer_access=functools.partial(
+                    viewer_scopes, topology=topology, authority=authority,
+                ),
+                screen=screen,
+                room_label=room_label,
+            )
+        )
+    if topology is not None and authority is not None and room_label is not None:
+        routes.append(
+            rooms_route(
+                bindings=bindings,
+                topology=topology,
+                authority=authority,
+                room_label=room_label,
+            )
+        )
     return tuple(routes)
+
+
+def public_operations(
+    *,
+    documents: DocumentStore | None = None,
+    topology: TopologySource | None = None,
+    authority: AuthorityService | None = None,
+    bindings: BindingStore | None = None,
+    sessions: SessionAuthority | None = None,
+) -> tuple[OperationRoute, ...]:
+    """Every operation route the public door serves, gathered from its owners."""
+    routes: list[OperationRoute] = []
+    if bindings is not None or sessions is not None:
+        if bindings is None or sessions is None:
+            raise ValueError("bindings and sessions must be provided together")
+        routes.append(management_operations_route(bindings=bindings, sessions=sessions))
+    if any(dep is not None for dep in (documents, topology, authority)):
+        if documents is None or topology is None or authority is None:
+            raise ValueError(
+                "documents, topology and authority must be provided together"
+            )
+        routes.append(
+            documents_operations_route(
+                store=documents,
+                named_rooms=functools.partial(
+                    named_viewable_rooms, topology=topology, authority=authority,
+                ),
+            )
+        )
+    return tuple(routes)
+
+
+def public_blobs(
+    *,
+    bindings: BindingStore,
+    documents: DocumentStore | None = None,
+    topology: TopologySource | None = None,
+    authority: AuthorityService | None = None,
+    blobs: BlobStore | None = None,
+) -> tuple[BlobRoute, ...]:
+    """Every blob route the public door serves, gathered from its owners."""
+    if not any(dep is not None for dep in (documents, topology, authority, blobs)):
+        return ()
+    if documents is None or topology is None or authority is None:
+        raise ValueError("documents, topology and authority must be provided together")
+    return (
+        documents_blob_route(
+            store=documents,
+            bindings=bindings,
+            named_rooms=functools.partial(
+                named_viewable_rooms, topology=topology, authority=authority,
+            ),
+            blobs=blobs,
+        ),
+    )
 
 
 async def open_private_door(

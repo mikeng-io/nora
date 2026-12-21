@@ -133,7 +133,6 @@ def _built_tools(registry: ToolRegistry, *, dream_adaptor: str = "proactive") ->
 
 # ---- time-shiftability (DEC-40) ------------------------------
 
-
 # ---- the plugin-provided activation tool (DEC-50, activating DEC-48) ----------
 
 
@@ -224,7 +223,7 @@ READ_ONLY = frozenset({"document_list",
     # registers shelf tools onto this turn's own
     # agent and nothing else — no store, no room, nothing outside the turn.
     "tool_load",
-    "clock_read", "math_run", "transit_read", "route_search", "location_read", "place_read",
+    "clock_read", "math_run", "route_search", "location_read", "place_read",
     # `location_query` reads only the derived store (SELECT-only): a read everywhere,
     # Dreamer-ELIGIBLE but not granted; `place_read` above resolves coordinates without writing. A
     # read verb missing the flag turns the classification test red by name.
@@ -247,11 +246,8 @@ READ_ONLY = frozenset({"document_list",
     "graph_search", "graph_read",
     # reads a shared file; the account cannot write.
     "file_fetch", "media_search",
-    "web_search", "web_fetch", "weather_read",
+    "web_search", "web_fetch",
     "version_list", "version_read", "gif_search",
-    # The two parking verbs: live reads that act on nothing —
-    # vacancy lookups and nearby discovery, no writes anywhere.
-    "parking_read", "parking_search",
 
     "social_read",
     "music_read",

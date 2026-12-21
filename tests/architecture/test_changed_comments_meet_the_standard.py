@@ -122,6 +122,32 @@ def test_pass_owned_tool_requires_a_matching_native_declaration(repo, capsys):
     assert capsys.readouterr().err.count("public function has 4 lines") == 2
 
 
+def test_a_plugin_catalogue_tool_and_a_constant_tool_name_are_tools(repo, capsys):
+    doc = '"""First.\n        Second.\n        Third.\n        Fourth."""\n'
+    factory = f"def make():\n    def render():\n        {doc}    return render\n"
+    _stage(repo, CATALOG, '_KEY_ORDER = ["skills"]\n')
+    _stage(repo, "plugins/x/x/tools.py", factory)
+    _stage(repo, "plugins/x/x/catalog.py", 'TOOLS = {"render_view": NativeTool(4)}\n')
+    _stage(
+        repo,
+        "plugins/x/x/plugin.py",
+        "def specs(wire):\n"
+        "    from .tools import make\n"
+        '    return wire({"render_view": lambda d: make()})\n',
+    )
+    _stage(
+        repo,
+        REGISTRAR,
+        'NAME = "skills"\n'
+        f"def build():\n    async def skills():\n        {doc}"
+        "    return ToolSpec(name=NAME, call=skills)\n",
+    )
+    assert main(["--staged"], root=repo) == 0, capsys.readouterr().err
+    _stage(repo, "plugins/x/x/catalog.py", "TOOLS = {}\n")
+    assert main(["--staged"], root=repo) == 1
+    assert capsys.readouterr().err.startswith("plugins/x/x/tools.py:3: public function has 4")
+
+
 def test_rename_carries_a_violation_but_editing_the_block_does_not(repo, capsys):
     _stage(repo, "old.py", LONG_BLOCK + "# It used to be open.\n")
     _git(repo, "commit", "-qm", "legacy")

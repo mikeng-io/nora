@@ -124,7 +124,7 @@ test test-fast test-affected:
 # corpus adds a dict entry there, not a target here.
 #
 # WHERE IT RUNS: on the deploy host, against the deployment's clone
-# (`nora_eval`, made by `scripts/refresh_eval_clone.sh`). Every case names a
+# (the newest `*_eval`, made by `scripts/refresh_eval_clone.sh`). Every case names a
 # real room at a real instant, is seeded from the clone into a sandbox
 # database of its own, and composes the deployment's own config, policy and
 # roster (docs/engineering/evaluation-subject.md). Off the deploy

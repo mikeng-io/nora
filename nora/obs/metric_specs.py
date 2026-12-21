@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from nora.domain.api import CONTRACT_NAMES, READ_OUTCOMES
+from nora.domain.api import CONTRACT_NAMES, OPERATION_OUTCOMES, READ_OUTCOMES
 from nora.domain.assess import DQ_CHECKS
 from nora.domain.config_reload import RELOAD_OUTCOMES
 from nora.domain.cues import CUES
@@ -238,7 +238,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_revision_record_failures_total",
         "Revision writes that failed (kind: deploy, config, doctrine, dreamer, roster, "
-        "history_size); each is retried on the next 30s tick, a roster on its next read.",
+        "circles, history_size); each is retried on the next 30s tick, a roster or the "
+        "circles on their next read.",
         ("kind",),
     ),
     # Track Dreamer instructions separately because they can fail independently of
@@ -546,6 +547,12 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         f"(caller={' / '.join(MEDIA_FETCH_CALLERS)}).",
         ("status", "cached", "caller"),
     ),
+    _CounterSpec(
+        "nora_web_fetch_fallback_total",
+        "web_fetch reads answered by a later backend because an earlier one could not, by why "
+        "(unreachable / timeout / error).",
+        ("reason",),
+    ),
     # A person's alias can occur in a legitimate query. Count the overlap without
     # blocking it.
     _CounterSpec(
@@ -779,6 +786,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     ),
     _CounterSpec("nora_wake_stimulus_parked_total",
                  "Reflection stimuli parked after repeated counted failures.", ()),
+    _CounterSpec("nora_deed_unanswered_parked_total",
+                 "Deeds parked alone after three wakes left them unanswered.", ()),
     # Count only tag turns that reached sending with a reaction picker available.
     _CounterSpec(
         "nora_reaction_total",
@@ -1150,6 +1159,15 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         + ").",
         ("contract", "collection", "outcome"),
     ),
+    _CounterSpec(
+        "nora_api_operations_total",
+        "API operations by declared contract ("
+        + "/".join(CONTRACT_NAMES)
+        + "), declared kind and outcome ("
+        + "/".join(OPERATION_OUTCOMES)
+        + ").",
+        ("contract", "kind", "outcome"),
+    ),
 )
 
 _GAUGES: tuple[_GaugeSpec, ...] = (
@@ -1453,7 +1471,7 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
 _PASS_NAMES: tuple[str, ...] = ("called", "proactive", "wake", "review")
 _ADMISSION_KINDS: tuple[str, ...] = (
     "create_claim", "create_intention", "revise", "retire",
-    "add_edge", "merge_entities", "close_intention",
+    "add_edge", "merge_entities", "close_intention", "answer_deed",
 )
 _SEEDED_UNAVAILABLE_SERIES: tuple[tuple[str, dict[str, str]], ...] = (
     ("nora_cognition_review_total", {"outcome": "unavailable"}),
