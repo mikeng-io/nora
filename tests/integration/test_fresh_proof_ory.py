@@ -1,8 +1,8 @@
 """Integration: fresh proof on the real public door against the real pinned Kratos v26.2.0.
 
 A stale session is refused before an act needing fresh proof and let through once it proves
-itself again; a person with a second factor must use it, signing in again is not enough;
-ending one's own session needs no fresh proof at all.
+itself again, on the deploy config as on the test one; a person with a second factor must use
+it, signing in again is not enough; ending one's own session needs no fresh proof at all.
 """
 
 from __future__ import annotations
@@ -29,11 +29,13 @@ from nora.web.v1 import OperationRoute
 from tests.integration.managed_ory import kratos_service
 from tests.integration.test_person_caller_ory import (
     _TEST_PASSWORD,
+    _code_person,
     _create_identity_with_password,
     _enroll_totp,
     _mint_session,
     _reauthenticate,
     _register_binding,
+    _sign_in_by_code,
     _totp_code,
     _write_test_kratos_config,
 )
@@ -51,6 +53,12 @@ def kratos_urls(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[str,
     config = tmp_path_factory.mktemp("kratos-cfg")
     _write_test_kratos_config(config)
     with kratos_service(config_dir=config) as kratos:
+        yield kratos.public_url, kratos.admin_url
+
+
+@pytest.fixture(scope="module")
+def deploy_kratos_urls() -> Iterator[tuple[str, str]]:
+    with kratos_service() as kratos:  # deploy/ory/kratos as committed: sign-in codes only
         yield kratos.public_url, kratos.admin_url
 
 
@@ -73,19 +81,43 @@ class _World:
                                                 username=name)
         return name, token, session_id
 
+    async def code_person(self) -> tuple[str, str]:
+        """A person as Nora makes one on the deploy config, signed in by code: name, token."""
+        name = f"person_{uuid.uuid4().hex[:12]}"
+        kratos_id = await _code_person(self.http, admin_url=self.admin_url, external_id=name)
+        await _register_binding(
+            self.bindings, person_id=name, kratos_identity_id=kratos_id, account_val=name)
+        token, _ = await self.sign_in_by_code(name)
+        return name, token
+
+    async def sign_in_by_code(self, name: str) -> tuple[str, str]:
+        return await _sign_in_by_code(
+            self.http, public_url=self.public_url, admin_url=self.admin_url, external_id=name)
+
     async def reauthenticate(self, token: str, body: dict[str, Any], *, aal2: bool = False
                              ) -> None:
         await _reauthenticate(self.http, public_url=self.public_url, token=token, body=body,
                               aal2=aal2)
 
 
-@pytest.fixture
-async def world(kratos_urls: tuple[str, str]) -> AsyncIterator[_World]:
-    public_url, admin_url = kratos_urls
+async def _world(urls: tuple[str, str]) -> AsyncIterator[_World]:
+    public_url, admin_url = urls
     async with aiohttp.ClientSession() as http:
         authority = KratosSessionAuthority(
             public=KratosPublicClient(http, public_url), admin=KratosClient(http, admin_url))
         yield _World(http, public_url, admin_url, FakeBindingStore(), authority)
+
+
+@pytest.fixture
+async def world(kratos_urls: tuple[str, str]) -> AsyncIterator[_World]:
+    async for made in _world(kratos_urls):
+        yield made
+
+
+@pytest.fixture
+async def deploy_world(deploy_kratos_urls: tuple[str, str]) -> AsyncIterator[_World]:
+    async for made in _world(deploy_kratos_urls):
+        yield made
 
 
 async def _served(world: _World, operation: OperationRoute) -> tuple[str, Any]:
@@ -127,6 +159,24 @@ async def test_a_stale_session_is_refused_and_let_through_after_signing_in_again
             "method": "password", "identifier": name, "password": _TEST_PASSWORD})
         assert (await _probe(world, base, token))[0] == 200
         assert applied == ["probe", "probe"]
+    finally:
+        await runner.cleanup()
+
+
+async def test_on_the_deploy_config_a_stale_code_session_is_refused_until_a_fresh_sign_in(
+    deploy_world: _World,
+) -> None:
+    world = deploy_world
+    name, stale_token = await world.code_person()
+    applied: list[str] = []
+    base, runner = await _served(world, probe_route(_fresh_proof(world).missing_step, applied))
+    try:
+        await asyncio.sleep(WINDOW.total_seconds() + 1)
+        assert await _probe(world, base, stale_token) == (
+            403, {"error": "fresh_proof_required", "step": "sign_in"})
+        fresh_token, _ = await world.sign_in_by_code(name)
+        assert (await _probe(world, base, fresh_token))[0] == 200
+        assert applied == ["probe"]
     finally:
         await runner.cleanup()
 

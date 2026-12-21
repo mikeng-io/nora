@@ -27,7 +27,7 @@ from nora.domain.managed import (
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
-from nora.people import KratosSessionAuthority
+from nora.people import KratosSessionAuthority, KratosSessionOpener
 from nora.testing.managed import FakeBindingStore
 from tests.integration.managed_ory import _docker, kratos_service
 
@@ -180,6 +180,28 @@ async def _reauthenticate(
         f"{public_url}/self-service/login", params={"flow": flow_id}, headers=headers, json=body,
     ) as resp:
         assert resp.status == 200, await resp.text()
+
+
+async def _code_person(
+    http: aiohttp.ClientSession, *, admin_url: str, external_id: str,
+) -> str:
+    """A person as Nora creates one on the deploy config: no credentials at all."""
+    admin = KratosClient(http, admin_url)
+    outcome, identity = await admin.create_identity(
+        external_id=external_id, traits={"display_name": external_id})
+    assert outcome.status is OutcomeStatus.COMPLETE and identity is not None
+    return identity.kratos_identity_id
+
+
+async def _sign_in_by_code(
+    http: aiohttp.ClientSession, *, public_url: str, admin_url: str, external_id: str,
+) -> tuple[str, str]:
+    """Open a session the way a redeemed sign-in code does; returns its token and id."""
+    opener = KratosSessionOpener(
+        public=KratosPublicClient(http, public_url), admin=KratosClient(http, admin_url))
+    outcome, opened = await opener.open_session(external_id=external_id)
+    assert outcome.status is OutcomeStatus.COMPLETE and opened is not None
+    return opened.token, opened.session.session_id
 
 
 async def _register_binding(
@@ -350,7 +372,8 @@ async def test_a_person_ends_another_of_their_sessions_and_then_the_one_they_use
             )
             door = build_public_door(
                 routes=public_routes(bindings=bindings, sessions=authority),
-                operations=public_operations(bindings=bindings, sessions=authority),
+                operations=public_operations(
+                    bindings=bindings, sessions=authority, fresh_proof_seconds=300),
                 metrics=Metrics(),
                 bindings=bindings,
                 sessions=authority,

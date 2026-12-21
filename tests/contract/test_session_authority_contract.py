@@ -17,9 +17,11 @@ from nora.people import KratosSessionAuthority, SessionAuthority
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.integration.managed_ory import kratos_service
 from tests.integration.test_person_caller_ory import (
+    _code_person,
     _create_identity_with_password,
     _enroll_totp,
     _mint_session,
+    _sign_in_by_code,
     _write_test_kratos_config,
 )
 
@@ -40,6 +42,12 @@ def kratos_urls(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[str,
     config = tmp_path_factory.mktemp("kratos-cfg")
     _write_test_kratos_config(config)
     with kratos_service(config_dir=config) as kratos:
+        yield kratos.public_url, kratos.admin_url
+
+
+@pytest.fixture(scope="module")
+def deploy_kratos_urls() -> Iterator[tuple[str, str]]:
+    with kratos_service() as kratos:  # deploy/ory/kratos as committed
         yield kratos.public_url, kratos.admin_url
 
 
@@ -218,3 +226,21 @@ async def test_a_session_dates_each_proof_and_a_second_factor_shows_once_set_up(
     assert outcome.status is OutcomeStatus.COMPLETE and second is True
     _, held = await world.authority.list_sessions(external_id=ada)
     assert held is not None and [p.second_factor for p in held[0].proofs] == [False, True]
+
+
+async def test_a_person_signed_in_by_code_on_the_deploy_config_has_no_second_factor(
+    deploy_kratos_urls: tuple[str, str],
+) -> None:
+    # Kratos leaves `credentials` out for an identity that has none, as Nora creates them.
+    public_url, admin_url = deploy_kratos_urls
+    ada = _person()
+    async with aiohttp.ClientSession() as http:
+        await _code_person(http, admin_url=admin_url, external_id=ada)
+        token, _ = await _sign_in_by_code(
+            http, public_url=public_url, admin_url=admin_url, external_id=ada)
+        authority = KratosSessionAuthority(
+            public=KratosPublicClient(http, public_url), admin=KratosClient(http, admin_url))
+        outcome, second = await authority.second_factor(external_id=ada)
+        assert outcome.status is OutcomeStatus.COMPLETE and second is False
+        _, session = await authority.whoami(token)
+        assert session is not None and [p.second_factor for p in session.proofs] == [False]

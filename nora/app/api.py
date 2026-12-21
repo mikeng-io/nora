@@ -10,7 +10,6 @@ from typing import Any
 
 from aiohttp import web
 
-from nora.config_identity import ManagedOryConfig
 from nora.documents import (
     documents_blob_route,
     documents_operations_route,
@@ -282,13 +281,14 @@ def public_operations(
     authority: AuthorityService | None = None,
     bindings: BindingStore | None = None,
     sessions: SessionAuthority | None = None,
-    fresh_proof_seconds: float = ManagedOryConfig.model_fields["fresh_proof_seconds"].default,
+    fresh_proof_seconds: float | None = None,
 ) -> tuple[OperationRoute, ...]:
-    """Every operation route the public door serves, gathered from its owners."""
+    """Every operation route the public door serves, gathered from its owners. People's
+    routes take `fresh_proof_seconds` from `[identity.managed]`, never a silent default."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
-        if bindings is None or sessions is None:
-            raise ValueError("bindings and sessions must be provided together")
+        if bindings is None or sessions is None or fresh_proof_seconds is None:
+            raise ValueError("bindings, sessions and fresh_proof_seconds go together")
         routes.append(management_operations_route(
             bindings=bindings, sessions=sessions,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds),

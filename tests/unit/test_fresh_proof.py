@@ -70,6 +70,16 @@ async def test_with_a_second_factor_only_a_recent_use_of_it_is_fresh() -> None:
     assert await check.missing_step(caller) is None
 
 
+async def test_a_proof_dated_in_the_future_is_not_believed() -> None:
+    check, _, caller = await _world(
+        SessionProof(NOW + timedelta(minutes=1), second_factor=False))
+    with pytest.raises(FreshProofUnavailableError):
+        await check.missing_step(caller)
+    check, _, caller = await _world(  # a few seconds of clock skew is still believed
+        SessionProof(NOW + timedelta(seconds=2), second_factor=False))
+    assert await check.missing_step(caller) is None
+
+
 async def test_a_caller_without_a_session_has_no_proof_and_is_told_its_step() -> None:
     check, _, _ = await _world(SessionProof(RECENT, second_factor=True), second_factor=True)
     sessionless = Caller(CallerKind.PERSON, person_id="ada")

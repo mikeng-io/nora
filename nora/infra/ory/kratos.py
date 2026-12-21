@@ -39,15 +39,15 @@ SECOND_FACTOR_METHODS = frozenset({"totp", "lookup_secret", "webauthn", "passkey
 @dataclass(frozen=True)
 class KratosIdentity:
     """The parts of a Kratos identity Nora reads: id, correlation key, state, traits, admin
-    metadata, and whether a second factor or passkey is set up (`None` when the answer listed
-    no credentials, as a session's identity never does)."""
+    metadata, and whether a second factor or passkey is set up. Kratos omits `credentials`
+    when there are none; read `second_factor` from an admin read, never a session's identity."""
 
     kratos_identity_id: str
     external_id: str | None
     state: str
     traits: dict[str, Any]
     metadata_admin: dict[str, Any] | None = None
-    second_factor: bool | None = None
+    second_factor: bool = False
 
 
 def _parse_identity(body: Any) -> KratosIdentity | None:
@@ -76,9 +76,7 @@ def _parse_identity(body: Any) -> KratosIdentity | None:
         state=state,
         traits=traits,
         metadata_admin=metadata_admin if isinstance(metadata_admin, dict) else None,
-        second_factor=(
-            None if credentials is None else not SECOND_FACTOR_METHODS.isdisjoint(credentials)
-        ),
+        second_factor=not SECOND_FACTOR_METHODS.isdisjoint(credentials or {}),
     )
 
 
@@ -124,20 +122,22 @@ def _parse_methods(raw: Any) -> tuple[str, ...] | None:
     return tuple(methods)
 
 
-# A method without a readable completion time is left out: it cannot show a proof is fresh.
-def _parse_proofs(raw: Any) -> tuple[SessionProof, ...]:
-    if not isinstance(raw, list):
+# A method without a readable completion time makes the session unreadable, never skipped.
+def _parse_proofs(raw: Any) -> tuple[SessionProof, ...] | None:
+    if raw is None:
         return ()
+    if not isinstance(raw, list):
+        return None
     proofs: list[SessionProof] = []
     for entry in raw:
-        if not isinstance(entry, dict):
-            continue
-        completed_at = _parse_timestamp(entry.get("completed_at"))
-        if completed_at is not None:
-            proofs.append(SessionProof(
-                completed_at=completed_at,
-                second_factor=entry.get("method") in SECOND_FACTOR_METHODS,
-            ))
+        completed_at = _parse_timestamp(entry.get("completed_at")) if isinstance(
+            entry, dict) else None
+        if completed_at is None:
+            return None
+        proofs.append(SessionProof(
+            completed_at=completed_at,
+            second_factor=entry.get("method") in SECOND_FACTOR_METHODS,
+        ))
     return tuple(proofs)
 
 
@@ -155,11 +155,13 @@ def _parse_session(body: Any) -> KratosSession | None:
     authenticated_at = _parse_timestamp(body.get("authenticated_at"))
     expires_at = _parse_timestamp(body.get("expires_at"))
     methods = _parse_methods(body.get("authentication_methods"))
+    proofs = _parse_proofs(body.get("authentication_methods"))
     identity = _parse_identity(body.get("identity"))
     if (
         authenticated_at is None
         or expires_at is None
         or methods is None
+        or proofs is None
         or identity is None
     ):
         return None
@@ -170,7 +172,7 @@ def _parse_session(body: Any) -> KratosSession | None:
         expires_at=expires_at,
         methods=methods,
         identity=identity,
-        proofs=_parse_proofs(body.get("authentication_methods")),
+        proofs=proofs,
     )
 
 

@@ -70,6 +70,11 @@ def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
+# Exemption from fresh proof is the explicit act: every other kind here needs it.
+_NO_FRESH_PROOF = frozenset({END_SESSION})
+_KINDS: tuple[tuple[str, type[BaseModel]], ...] = ((END_SESSION, EndSessionOperation),)
+
+
 def management_operations_route(
     *,
     bindings: BindingStore,
@@ -103,7 +108,10 @@ def management_operations_route(
         contract=ContractName.MANAGEMENT,
         stable_name="management_operations",
         callers=frozenset({CallerKind.PERSON}),
-        kinds=(OperationKindSpec(END_SESSION, EndSessionOperation, fresh_proof=False),),
+        kinds=tuple(
+            OperationKindSpec(kind, model, fresh_proof=kind not in _NO_FRESH_PROOF)
+            for kind, model in _KINDS
+        ),
         result_type=ManagementOperationItem,
         submit_handler=_submit,
         get_handler=_get,

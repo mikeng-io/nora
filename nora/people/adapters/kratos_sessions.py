@@ -68,8 +68,6 @@ class KratosSessionAuthority(SessionAuthority):
         outcome, identity = await self._admin.get_by_external_id(external_id)
         if outcome.status is not OutcomeStatus.COMPLETE or identity is None:
             return outcome, None
-        if identity.second_factor is None:
-            return unavailable("credentials-unlisted"), None
         return complete(), identity.second_factor
 
 

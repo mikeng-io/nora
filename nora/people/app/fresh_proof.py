@@ -18,6 +18,10 @@ from nora.people.app.authentication import list_own_sessions
 from nora.people.domain.sessions import SessionAuthority
 
 
+# How far ahead of Nora's clock Kratos may date a proof before the date is not believed.
+_CLOCK_SKEW = timedelta(seconds=5)
+
+
 class FreshProofUnavailableError(RuntimeError):
     """Raised when whether a proof is fresh cannot be checked: it is never waived."""
 
@@ -61,7 +65,10 @@ class FreshProof:
         if listed.status is not OutcomeStatus.COMPLETE or live is None:
             raise FreshProofUnavailableError(listed.detail or "sessions-unread")
         session = next(item for item in live if item.session_id == caller.session_id)
-        since = self._clock() - self._window
+        now = self._clock()
+        if any(proof.completed_at > now + _CLOCK_SKEW for proof in session.proofs):
+            raise FreshProofUnavailableError("proof-dated-in-the-future")
+        since = now - self._window
         if any(
             proof.completed_at >= since and (proof.second_factor or not second_factor)
             for proof in session.proofs

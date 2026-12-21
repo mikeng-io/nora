@@ -150,7 +150,8 @@ def test_a_kind_needing_fresh_proof_cannot_be_declared_without_the_check() -> No
 def test_every_management_kind_but_ending_a_session_needs_fresh_proof() -> None:
     bindings, sessions = FakeBindingStore(), FakeSessionAuthority()
     doc = build_contract_document(
-        (), operations=public_operations(bindings=bindings, sessions=sessions))
+        (), operations=public_operations(
+            bindings=bindings, sessions=sessions, fresh_proof_seconds=300))
     submit = doc["paths"][OPERATIONS]["post"]
     exempt = set(submit["x-nora-operation-kinds"]) - set(submit["x-nora-fresh-proof"])
     assert exempt == {"end_session"}
@@ -164,3 +165,5 @@ def test_the_window_comes_from_configuration_with_a_safe_default() -> None:
         with pytest.raises(ValueError):
             ManagedOryConfig(fresh_proof_seconds=unsafe)
     assert timedelta(seconds=ManagedOryConfig().fresh_proof_seconds) <= timedelta(minutes=15)
+    with pytest.raises(ValueError, match="fresh_proof_seconds"):  # never a silent default
+        public_operations(bindings=FakeBindingStore(), sessions=FakeSessionAuthority())

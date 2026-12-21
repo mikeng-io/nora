@@ -89,8 +89,8 @@ class SignInStepName(StrEnum):
 
 
 class FreshProofStep(StrEnum):
-    """What a person must do again before an act that needs fresh proof: prove themselves
-    with the second factor or passkey they set up, or, holding none, sign in again."""
+    """What a person must do again before an act that needs fresh proof: use the second factor
+    or passkey they set up (`second_factor`), or, holding none, sign in again (`sign_in`)."""
 
     SECOND_FACTOR = "second_factor"
     SIGN_IN = "sign_in"
