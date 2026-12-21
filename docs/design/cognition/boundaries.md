@@ -63,8 +63,8 @@ people's responses to her acts, never only her own earlier words.
 - **Exposure**: external rows may reach a room through the guards. Location rows
   may reach rooms with location enabled and stay internal elsewhere. Nora reads
   internal rows without sharing them, but for the account of a
-  [deed](observation.md#deeds) or of an ended intention on a
-  [thread](../web/threads.md#who-sees-a-thread). Operator rows are outside her reads.
+  [deed](observation.md#deeds) on a [thread](../web/threads.md#who-sees-a-thread).
+  Operator rows are outside her reads.
 - A person in two units has independent state in each.
 - **A revised row is judged at its current revision.** For a read that seeks the
   current state, resolving forward comes before scope: when the current revision is

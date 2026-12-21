@@ -676,7 +676,7 @@ sa.Index(
 )
 sa.Index("idx_q_live_skill", CLAIM.c.unit, CLAIM.c.asserted_at.desc(), CLAIM.c.id,
          postgresql_where=sa.text("part = 'skill' AND state = 'live'"))
-sa.Index("idx_q_live_situation", CLAIM.c.unit, CLAIM.c.id,
+sa.Index("idx_q_live_situation", CLAIM.c.unit, CLAIM.c.id, CLAIM.c.valid_to,
          postgresql_where=sa.text("part = 'situation' AND state = 'live'"))
 sa.Index("idx_q_intention_review", INTENTION.c.unit, INTENTION.c.state,
          INTENTION.c.review_time, INTENTION.c.id)

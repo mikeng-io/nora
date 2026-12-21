@@ -62,6 +62,12 @@ from nora.memory.domain.intention_operations import limit_to_delivery as limit_t
 from nora.memory.domain.intention_operations import (
     parse_intention_operation as parse_intention_operation,
 )
+from nora.memory.domain.member_scope import MemberScope as MemberScope
+from nora.memory.domain.member_scope import Place as Place
+from nora.memory.domain.member_scope import deed_account_permits as deed_account_permits
+from nora.memory.domain.member_scope import evidence_rooms as evidence_rooms
+from nora.memory.domain.member_scope import member_permits as member_permits
+from nora.memory.domain.member_scope import place_room as place_room
 from nora.memory.domain.pass_declarations import PassName as PassName
 from nora.memory.domain.pass_inputs import (
     AnchorItem as AnchorItem,
@@ -95,6 +101,7 @@ from nora.memory.domain.proactive import DueIntention as DueIntention
 from nora.memory.domain.proactive import ProactiveClaim as ProactiveClaim
 from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS as EXACT_VECTOR_SCOPE_ROWS
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS as LEXICAL_SCOPE_ROWS
+from nora.memory.domain.query_engine import DeedAccount as DeedAccount
 from nora.memory.domain.query_engine import (
     EntityGraphKey as EntityGraphKey,
 )

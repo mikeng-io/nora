@@ -24,14 +24,22 @@ from nora.memory.adapters.query_engine_ranges import (
     deed_ids_serving,
     newest_room_items,
     open_anchor_ids,
-    open_exposures,
 )
 from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_scope import opted_out_rows
 from nora.memory.domain.graph import EdgeType
-from nora.memory.domain.member_scope import MemberScope, Place, evidence_rooms, member_permits
+from nora.memory.domain.member_scope import (
+    MemberScope,
+    Place,
+    deed_account_permits,
+    evidence_rooms,
+    member_permits,
+    place_room,
+    stored_room_refs,
+)
 from nora.memory.domain.query_engine import (
+    DeedAccount,
     GraphReadBudget,
     GraphReadResult,
     GraphReadTime,
@@ -70,14 +78,22 @@ async def member_scope(
     unit: str,
     viewer: str,
 ) -> tuple[MemberScope, MemberScopeSnapshot]:
-    """Mint the member's scope in `unit` from one answer of managed access."""
+    """Mint the member's scope in `unit` from one answer of managed access, with the
+    addresses of the viewer's own direct rooms, before any snapshot opens."""
     try:
         snapshot = await viewer_access(viewer)
         family = await access.identity_ids(viewer)
+        if isinstance(snapshot, CheckResult) or family is None:
+            raise RetrievalUnavailableError("member_access_unavailable")
+        own: set[tuple[str, str]] = set()
+        for platform in sorted(PLATFORMS):
+            for person in dict.fromkeys((viewer, *family)):
+                values = await access.platform_ids(platform, person)
+                own.update((platform, value) for value in values)
+    except RetrievalUnavailableError:
+        raise
     except Exception as exc:
         raise RetrievalUnavailableError("member_access_unavailable") from exc
-    if isinstance(snapshot, CheckResult) or family is None:
-        raise RetrievalUnavailableError("member_access_unavailable")
     readable = unit in snapshot.units
     rooms = frozenset(
         room_key(platform, ref) for (platform, ref), owner in snapshot.room_units.items()
@@ -90,6 +106,7 @@ async def member_scope(
     scope = MemberScope(
         unit=unit, viewer=viewer, viewer_ids=frozenset((viewer, *family)), rooms=rooms,
         direct=readable and unit in snapshot.direct_units, location_rooms=location,
+        direct_ids=frozenset(own),
     )
     return scope, snapshot
 
@@ -115,49 +132,32 @@ class _MemberSession(SqlGraphRead):
         self._identity = access
         self._places: dict[str, Place] = {}
         self._unplaced: set[str] = set()
-        self._open_exposure: dict[str, str] = {}
+        self._accounts = False
 
     def from_direct_room(self, row: GraphRow) -> bool:
         """Whether an admitted row was said in a direct room (its holder's own)."""
         place = self._places.get(row.origin_room or "")
         return place is not None and place[1] is not None
 
-    async def _place(self, ref: str) -> None:
-        """Resolve a stored room reference to one canonical room and its direct holder."""
+    def _place(self, ref: str) -> None:
         if ref in self._places or ref in self._unplaced:
             return
-        platform, conversation = split_room(ref)
-        platforms = (platform,) if platform is not None else tuple(sorted(PLATFORMS))
-        options: set[Place] = set()
-        for name in platforms:
-            key = room_key(name, conversation)
-            holder = await self._identity.direct_holder(name, conversation)
-            if holder is not None or key in self.scope.rooms or platform is not None:
-                options.add((key, holder))
-        if len(options) == 1:
-            self._places[ref] = options.pop()
-        else:
+        placed = place_room(self.scope, ref)
+        if placed is None:
             self._unplaced.add(ref)
+        else:
+            self._places[ref] = placed
 
     async def _load_social_preferences(
         self, versions: Mapping[str, tuple[Mapping[str, Any], bool]],
     ) -> set[str]:
         try:
             blocked = await opted_out_rows(self._identity, versions, self._social)
-            for image, _ in versions.values():
-                refs = evidence_rooms(image.get("origin_room"), image.get("lineage")) or ()
-                for ref in refs:
-                    await self._place(ref)
         except Exception as exc:
             raise GraphReadError("access_view_unavailable") from exc
-        # A close by a witness stamps an intention internal; judge it as it stood while open.
-        ended = tuple(
-            key for key, (image, _) in versions.items()
-            if key not in self._open_exposure and image.get("kind") == "intention"
-            and image.get("state") == "ended" and image.get("exposure") == "internal"
-        )
-        if ended:
-            self._open_exposure.update(await open_exposures(self._conn, self._unit, ended))
+        for image, _ in versions.values():
+            for ref in evidence_rooms(image.get("origin_room"), image.get("lineage")) or ():
+                self._place(ref)
         return blocked
 
     def _permits(
@@ -167,10 +167,14 @@ class _MemberSession(SqlGraphRead):
             # The engine answers a retention tombstone to every authority; a presentation
             # decides what it shows of one (query-engine.md «Authority»).
             return not removed
+        if self._accounts and route.source == "graph_deed":
+            return deed_account_permits(
+                self.scope, image=image, places=self._places, removed=removed,
+                social_blocked=social_blocked,
+            )
         return member_permits(
             self.scope, source=route.source, image=image, places=self._places,
             removed=removed, social_blocked=social_blocked,
-            open_exposure=self._open_exposure.get(route.graph_id),
         )
 
     async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
@@ -178,7 +182,9 @@ class _MemberSession(SqlGraphRead):
         cap = self._budget.candidates
         try:
             async with asyncio.timeout_at(self._deadline):
-                kinds = await open_anchor_ids(self._conn, self._unit, self._time.clock, cap + 1)
+                kinds = await open_anchor_ids(
+                    self._conn, self._unit, self._time.clock, cap + 1, stored_room_refs(self.scope),
+                )
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         rows: list[GraphRow] = []
@@ -193,15 +199,31 @@ class _MemberSession(SqlGraphRead):
             return GraphReadResult("partial", tuple(rows), GraphStop("range", "candidates"))
         return GraphReadResult("ok", tuple(rows))
 
-    async def deeds_serving(self, intentions: tuple[str, ...]) -> GraphReadResult[GraphRow]:
-        """Deeds of the passes that served `intentions`, newest first, with content."""
+    async def deed_accounts(
+        self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",
+    ) -> GraphReadResult[DeedAccount]:
+        """The accounts of deeds that served `intentions`, newest first; the deed rows
+        themselves never leave this read."""
         cap = min(self._budget.candidates, self._budget.rows)
         try:
             async with asyncio.timeout_at(self._deadline):
                 ids = await deed_ids_serving(self._conn, self._unit, intentions, cap + 1)
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        return _capped(await self.open_rows(ids[:cap]), len(ids) > cap, "range")
+        self._accounts = True
+        try:
+            opened = await self.open_rows(ids[:cap], projection=projection)
+        finally:
+            self._accounts = False
+        accounts = tuple(
+            _account(row) for row in opened.values
+            if row.source == "graph_deed" and not row.deleted_source
+        )
+        if opened.status == "unavailable":
+            return GraphReadResult("unavailable", accounts, cause=opened.cause)
+        return _capped(
+            GraphReadResult(opened.status, accounts, opened.stop), len(ids) > cap, "range",
+        )
 
     async def current(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, GraphRow]]:
         """Each visible id's current revision, ended ones included: (asked id, current row)."""
@@ -288,8 +310,10 @@ class SqlMemberRead:
     async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
         return await self._session.anchor_candidates()
 
-    async def deeds_serving(self, intentions: tuple[str, ...]) -> GraphReadResult[GraphRow]:
-        return await self._session.deeds_serving(intentions)
+    async def deed_accounts(
+        self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",
+    ) -> GraphReadResult[DeedAccount]:
+        return await self._session.deed_accounts(intentions, projection=projection)
 
     async def current(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, GraphRow]]:
         return await self._session.current(graph_ids)
@@ -317,3 +341,14 @@ def _capped(result: GraphReadResult[_T], over: bool, operation: Any) -> GraphRea
     if result.status != "ok" or not over:
         return result
     return GraphReadResult("partial", result.values, GraphStop(operation, "candidates"))
+
+
+def _account(row: GraphRow) -> DeedAccount:
+    image = row.image or {}
+    text, outcome, intention = image.get("text"), image.get("outcome"), image.get("intention_id")
+    return DeedAccount(
+        intention=intention if isinstance(intention, str) else "",
+        text=text if isinstance(text, str) else None,
+        outcome=outcome if isinstance(outcome, str) else None,
+        incomplete=image.get("incomplete") is True, at=row.event_time or row.asserted_at,
+    )

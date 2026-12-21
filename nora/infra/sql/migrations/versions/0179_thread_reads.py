@@ -14,7 +14,7 @@ depends_on = None
 
 def upgrade() -> None:
     op.create_index(
-        "idx_q_live_situation", "claim", ["unit", "id"],
+        "idx_q_live_situation", "claim", ["unit", "id", "valid_to"],
         postgresql_where=sa.text("part = 'situation' AND state = 'live'"),
     )
     op.create_index(

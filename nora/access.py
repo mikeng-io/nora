@@ -34,7 +34,7 @@ from nora.domain.models import (
     PersonRef,
     TranscriptRow,
 )
-from nora.domain.whatsapp_jid import LID_SERVER, PHONE_SERVER, lid_form, parse_jid, phone_form
+from nora.domain.whatsapp_jid import direct_identifier
 from nora.persons import (
     Life360Membership,
     Persons,
@@ -231,12 +231,10 @@ class IdentityAccess:
 
     async def direct_holder(self, platform: str, address: str) -> str | None:
         """Resolve the person who holds a direct conversation's address."""
-        if platform == "whatsapp":
-            jid = parse_jid(address)
-            if jid is None or jid.server not in (PHONE_SERVER, LID_SERVER):
-                return None
-            address = phone_form(jid.user) if jid.server == PHONE_SERVER else lid_form(jid.user)
-        person = await self.resolve_ref(platform, address)
+        identifier = direct_identifier(platform, address)
+        if identifier is None:
+            return None
+        person = await self.resolve_ref(platform, identifier)
         return person.person_id if person is not None else None
 
     async def direct_addresses(self, platform: str) -> frozenset[str]:

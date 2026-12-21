@@ -90,14 +90,15 @@ engine owns that rule. A thread adds these:
   none, even to its holder ([boundaries](../cognition/boundaries.md#scope)).
 - Someone else's facts, traits and guesses, which the member authority refuses,
   are read under You by the people they are about.
-- **An ended intention shows its account.** A close by a witness makes an intention
-  internal, because it merges what closed it. Its account, its own sentence, who it
-  concerned, how it ended and when, and never anything a model wrote, is shown where
-  the intention itself showed while open, read from its recorded history: to people
-  who may view its room, a direct room's to its holder alone, a roomless one closed
-  by a witness to nobody, and none to an [MCP client](../api/callers.md#mcp). One
-  that was internal while open stays hidden, and so does one ended by words said in
-  another room.
+- **An ended intention shows its account.** Its close keeps the stricter exposure
+  and every room of the intention and of what closed it, so the ended row carries
+  its own limits; the link to what closed it stays internal. Its account, its own
+  sentence, who it concerned, how it ended and when, and never anything a model
+  wrote, is shown by those limits like any row: to people who may view its room, a
+  direct room's to its holder alone, and none to an [MCP client](../api/callers.md#mcp).
+  One internal while open, closed by something internal, or ended by words said in
+  another room stays hidden. Nora's own delivery into its room closes it at its own
+  exposure: that room heard nothing new.
 - **The thread decides what a tombstone shows.** The engine answers a source deleted
   by [retention](../cognition/storage.md#retention-and-forgetting) to every
   authority; a thread leaves it out and counts nothing from it, like a row the

@@ -74,6 +74,9 @@ chooses or widens its authority.
   member, even when it is also about them; one about no person, any situation and
   a learned skill are judged by their evidence alone. A lesson is the operator's
   ([contracts](../api/contracts.md#reading)).
+- Member passes only external and location rows. A [deed](observation.md#deeds)
+  stays internal: its account, its sentence, outcome and time, is read apart under
+  the same room limits, and the deed row never leaves the read.
 - The viewer is their identity and each retired id now an
   [alias](../identity/linking.md#after-a-link) of it.
 - No authority receives content that a forget request, a hide or retention

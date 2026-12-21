@@ -6,7 +6,13 @@ from typing import Any
 import pytest
 
 from nora.domain.lineage import ROW, Lineage, LineageEntry, message
-from nora.memory.domain.member_scope import MemberScope, Place, evidence_rooms, member_permits
+from nora.memory.domain.member_scope import (
+    MemberScope,
+    Place,
+    deed_account_permits,
+    evidence_rooms,
+    member_permits,
+)
 
 GROUP = "signal:group"
 HIDDEN = "signal:hidden"
@@ -81,11 +87,24 @@ def test_member_refuses_a_unit_row_to_a_viewer_with_no_room_and_no_direct():
     assert not _permits(_row(origin_room=None), scope=bare)
 
 
-def test_member_shows_a_deed_account_only_from_a_room():
+def test_a_deed_row_is_refused_and_its_account_is_judged_apart():
     deed = _row(exposure="internal")
-    assert _permits(deed, source="graph_deed")
-    assert not _permits({**deed, "origin_room": None}, source="graph_deed")
-    assert not _permits({**deed, "origin_room": BOB_DM}, source="graph_deed")
+    assert not _permits(deed, source="graph_deed")
+
+    def account(image, **kwargs):
+        return deed_account_permits(SCOPE, image=image, places=PLACES, **{
+            "removed": False, "social_blocked": False, **kwargs})
+
+    assert account(deed)
+    for case, image, kwargs in (
+        ("roomless", {**deed, "origin_room": None}, {}),
+        ("another's direct room", {**deed, "origin_room": BOB_DM}, {}),
+        ("room they may not view", {**deed, "origin_room": HIDDEN}, {}),
+        ("operator", {**deed, "exposure": "operator"}, {}),
+        ("revoked", deed, {"removed": True}),
+        ("social opt-out", deed, {"social_blocked": True}),
+    ):
+        assert not account(image, **kwargs), case
 
 
 def test_member_never_shows_a_handoff_note():
@@ -115,19 +134,11 @@ def test_a_roomless_location_row_is_refused_even_where_a_room_has_location_on():
     assert _permits(_row(origin_room=None), scope=located)
 
 
-def test_an_ended_intention_is_judged_as_it_stood_while_open():
-    ended = _row(exposure="internal", state="ended")
-    assert member_permits(SCOPE, source="intention", image=ended, places=PLACES,
-                          removed=False, social_blocked=False, open_exposure="external")
-    for case, image, was in (
-        ("born internal", ended, "internal"),
-        ("no history", ended, None),
-        ("roomless", {**ended, "origin_room": None}, "external"),
-        ("another's direct room", {**ended, "origin_room": BOB_DM}, "external"),
-        ("still open", {**ended, "state": "open"}, "external"),
-    ):
-        assert not member_permits(SCOPE, source="intention", image=image, places=PLACES,
-                                  removed=False, social_blocked=False, open_exposure=was), case
+def test_an_ended_intention_is_judged_by_its_own_exposure():
+    ended = _row(state="ended")
+    assert _permits(ended, source="intention")
+    assert not _permits({**ended, "exposure": "internal"}, source="intention")
+    assert not _permits({**ended, "origin_room": BOB_DM}, source="intention")
 
 
 def test_a_learned_skill_is_judged_on_its_evidence_and_a_lesson_never_passes():

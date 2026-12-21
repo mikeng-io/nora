@@ -6,7 +6,8 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 
-from nora.infra.sql.cognitive_graph_schema import INTENTION_VERDICT, REGISTRY
+from nora.domain.lineage import Lineage
+from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION, INTENTION_VERDICT, REGISTRY
 from nora.infra.sql.engine import bind_sql_clock
 from nora.infra.sql.schema import MESSAGE_REACTION, MESSAGES
 from nora.memory.adapters.condition_matcher import SqlIntentionBatch
@@ -100,3 +101,40 @@ async def test_a_settled_intention_inherits_the_scope_of_its_answer(scenario, ki
         )
         assert result.status != "unavailable"
         assert any(row.graph_id == "waiting" for row in result.rows) == (not direct)
+
+
+@pytest.mark.parametrize(("witness", "source", "destination", "shown"), [
+    ("external", "messages", None, "external"),
+    ("internal", "messages", None, "internal"),
+    ("location", "presence_event", None, "location"),
+    ("internal", "nora_act_outcome", f"signal:{ROOM}", "external"),
+    ("internal", "nora_act_outcome", ROOM, "internal"),
+    ("internal", "nora_act_outcome", f"signal:{OTHER_ROOM}", "internal"),
+], ids=["external", "internal", "location", "own-delivery", "no-platform", "elsewhere"])
+async def test_an_ended_intention_takes_the_stricter_of_itself_and_its_witness(
+    scenario, witness, source, destination, shown,
+):
+    await intention(scenario, "waiting", exposure="external", origin_room=f"signal:{ROOM}")
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="witness", unit=UNIT, kind="item", table_name=source,
+        ))
+        row = (await conn.execute(
+            sa.select(INTENTION).where(INTENTION.c.id == "waiting"),
+        )).mappings().one()
+        await scenario.graph.end_intention_in(
+            conn, dict(row), "achieved", witness_id="witness", witness_at=AT,
+            witness_scope={
+                "exposure": witness, "lineage": Lineage().to_json(),
+                "origin_room": f"signal:{ROOM}", "destination": destination,
+            },
+            witness_source=source,
+        )
+        ended = await conn.scalar(sa.select(INTENTION.c.exposure).where(
+            INTENTION.c.id == "waiting", INTENTION.c.state == "ended",
+        ))
+        link = await conn.scalar(sa.select(EDGE.c.exposure).where(
+            EDGE.c.src_id == "waiting", EDGE.c.type == "closed_by",
+        ))
+    assert ended == shown
+    assert link == "internal"

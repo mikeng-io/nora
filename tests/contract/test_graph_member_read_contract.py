@@ -1,0 +1,119 @@
+"""The member read's contract, on the engine and its in-memory peer alike."""
+
+from types import MappingProxyType
+
+import pytest
+import sqlalchemy as sa
+
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
+from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, REGISTRY
+from nora.memory import GraphReadBudget, GraphReadTime, GraphRow
+from nora.memory.domain.retrieval import RetrievalUnavailableError
+from nora.memory.wire import graph_query_engine
+from nora.people import ViewerScopes
+from nora.testing import FakeGraphQueryEngine, FakeGraphVersion
+from tests.infra.test_retrieval_scope import AT, DM, OTHER, OTHER_ROOM, ROOM, UNIT
+from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_situation_staleness import intention
+
+_BUDGET = GraphReadBudget(anchors=20, candidates=40, revision_hops=4, edges=20, rows=20, seconds=10)
+
+
+async def _viewer(viewer):
+    """`OTHER` views the shared room and holds `direct`, so their own direct room too."""
+    return ViewerScopes(
+        units=frozenset({UNIT}), rooms=frozenset({("signal", ROOM)}),
+        direct_units=frozenset({UNIT}),
+        room_units=MappingProxyType({("signal", ROOM): UNIT}),
+    )
+
+
+async def _no_access(viewer):
+    raise RuntimeError("access unavailable")
+
+
+def _member_backend(kind, scenario, viewer_access=_viewer):
+    if kind == "sql":
+        access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+        lineage = LineagePolicy.from_policy(scenario.policy, access=access)
+        return graph_query_engine(scenario.engine, access, lineage, viewer_access=viewer_access)
+    return FakeGraphQueryEngine(
+        {("signal", room): UNIT for room in (ROOM, OTHER_ROOM, DM)},
+        direct_rooms=frozenset({("signal", DM)}), viewer_access=viewer_access,
+        holders={("signal", DM): OTHER},
+    )
+
+
+async def _member_row(scenario, backend, graph_id, *, kind="claim", room=ROOM, **image):
+    """A row of `kind` said in `room`: claims and intentions external, deeds internal."""
+    exposure = "internal" if kind == "graph_deed" else "external"
+    if isinstance(backend, FakeGraphQueryEngine):
+        source, row_kind, state = {
+            "claim": ("claim", "claim", "live"), "intention": ("intention", "intention", "open"),
+            "graph_deed": ("graph_deed", "aggregate", "live"),
+        }[kind]
+        backend.versions.append(FakeGraphVersion(GraphRow(
+            UNIT, graph_id, row_kind, source, state, AT, asserted_at=AT, origin_room=room,
+            exposure=image.pop("exposure", exposure), part="fact" if kind == "claim" else None,
+            image={"content": {"text": graph_id}, "identities": [], **image},
+        ), recorded_at=AT))
+        return
+    if kind == "claim":
+        await scenario.claim(graph_id, exposure=image.pop("exposure", exposure), origin_room=room)
+    elif kind == "intention":
+        await intention(scenario, graph_id, exposure=exposure, origin_room=room)
+    else:
+        async with scenario.engine.begin() as conn:
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=graph_id, unit=UNIT, kind="aggregate", table_name="graph_deed",
+            ))
+            await conn.execute(sa.insert(GRAPH_DEED).values(
+                graph_id=graph_id, unit=UNIT, kind="aggregate", basis="computed", state="live",
+                exposure=exposure, writer="SqlActStore", identities=[], lineage={},
+                origin_room=room, occurred_at=AT, asserted_at=AT, pass_id=f"pass-{graph_id}",
+                **image,
+            ))
+
+
+@pytest.mark.parametrize("kind", ["sql", "fake"])
+async def test_a_member_read_shows_only_what_the_member_rule_admits(kind, scenario):
+    backend = _member_backend(kind, scenario)
+    await _member_row(scenario, backend, "shown")
+    await _member_row(scenario, backend, "own-direct", room=DM)
+    await _member_row(scenario, backend, "internal", exposure="internal")
+    await _member_row(scenario, backend, "elsewhere", room=OTHER_ROOM)
+    await _member_row(scenario, backend, "plan", kind="intention")
+    await _member_row(scenario, backend, "plan-elsewhere", kind="intention", room=OTHER_ROOM)
+    async with backend.open_member(UNIT, OTHER, GraphReadTime(AT), _BUDGET) as read:
+        opened = await read.open_rows(("shown", "own-direct", "internal", "elsewhere"))
+        assert (opened.status, [row.graph_id for row in opened.values]) == (
+            "ok", ["shown", "own-direct"],
+        )
+        anchors = await read.anchor_candidates()
+        assert [row.graph_id for row in anchors.values] == ["plan"]
+
+
+@pytest.mark.parametrize("kind", ["sql", "fake"])
+async def test_a_member_is_told_a_deed_only_as_its_account(kind, scenario):
+    backend = _member_backend(kind, scenario)
+    await _member_row(scenario, backend, "plan", kind="intention")
+    words = {"text": "Called pass: ended answered.", "outcome": "answered"}
+    await _member_row(scenario, backend, "deed", kind="graph_deed", intention_id="plan", **words)
+    await _member_row(scenario, backend, "deed-roomless", kind="graph_deed", room=None,
+                      intention_id="plan", text="roomless words", outcome="silent")
+    async with backend.open_member(UNIT, OTHER, GraphReadTime(AT), _BUDGET) as read:
+        assert (await read.open_rows(("deed", "deed-roomless"))).values == ()
+        told = await read.deed_accounts(("plan",))
+        assert told.status == "ok"
+        assert [(a.intention, a.text, a.outcome, a.incomplete) for a in told.values] == [
+            ("plan", words["text"], "answered", False),
+        ]
+
+
+@pytest.mark.parametrize("kind", ["sql", "fake"])
+async def test_a_member_read_is_unavailable_without_an_answer_from_access(kind, scenario):
+    backend = _member_backend(kind, scenario, viewer_access=_no_access)
+    with pytest.raises(RetrievalUnavailableError, match="member_access_unavailable"):
+        async with backend.open_member(UNIT, OTHER, GraphReadTime(AT), _BUDGET):
+            pytest.fail("a read opened without an answer from managed access")

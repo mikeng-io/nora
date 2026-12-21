@@ -3,7 +3,7 @@
 Narrower than the design where a limit needs a room's roster (cognition/query-engine.md
 «Authority»): a row drawn from more than one room, or resting on presence, play, social,
 face or perception evidence, is left out, because a limit it cannot decide leaves the row
-out. Only the deed's account crosses the internal floor (observation.md «Deeds»).
+out. A deed's account is judged apart and leaves only as that account (observation.md «Deeds»).
 """
 
 from __future__ import annotations
@@ -12,14 +12,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from nora.domain.lineage import MESSAGE, UNRESOLVED, Lineage
+from nora.domain.lineage import MESSAGE, PLATFORMS, UNRESOLVED, Lineage, room_key, split_room
+from nora.domain.whatsapp_jid import direct_addresses, direct_identifier
 
 #: Claim parts that are about someone: shown only when every identity is the viewer.
 _PERSONAL_PARTS = frozenset({"fact", "trait", "guess", "grade"})
 #: Claim parts that are never a member's to read.
 _OPERATOR_PARTS = frozenset({"lesson"})
 _EVIDENCE_KINDS = frozenset({MESSAGE, UNRESOLVED})
-_DEED = "graph_deed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +36,8 @@ class MemberScope:
     direct: bool
     #: Room keys of the unit's rooms with location disclosure on.
     location_rooms: frozenset[str] = frozenset()
+    #: The viewer's identifiers by platform: the addresses of their own direct rooms.
+    direct_ids: frozenset[tuple[str, str]] = frozenset()
 
 
 def evidence_rooms(origin: str | None, raw_lineage: Any) -> frozenset[str] | None:
@@ -58,6 +60,32 @@ def evidence_rooms(origin: str | None, raw_lineage: Any) -> frozenset[str] | Non
 Place = tuple[str, str | None]
 
 
+def place_room(scope: MemberScope, ref: str) -> Place | None:
+    """Place a stored room reference as a room the viewer may view or their own direct room;
+    anything else, or a reference two rooms could share, is None."""
+    platform, conversation = split_room(ref)
+    platforms = (platform,) if platform is not None else tuple(sorted(PLATFORMS))
+    options: set[Place] = set()
+    for name in platforms:
+        key = room_key(name, conversation)
+        if (name, direct_identifier(name, conversation)) in scope.direct_ids:
+            options.add((key, scope.viewer))
+        elif key in scope.rooms:
+            options.add((key, None))
+    return options.pop() if len(options) == 1 else None
+
+
+def stored_room_refs(scope: MemberScope) -> tuple[str, ...]:
+    """Every stored form of a room the viewer could be shown a row from."""
+    refs: set[str] = set()
+    for key in scope.rooms:
+        refs.update((key, split_room(key)[1]))
+    for platform, value in scope.direct_ids:
+        for address in direct_addresses(platform, value):
+            refs.update((room_key(platform, address), address))
+    return tuple(sorted(refs))
+
+
 def member_permits(
     scope: MemberScope,
     *,
@@ -66,25 +94,11 @@ def member_permits(
     places: Mapping[str, Place],
     removed: bool,
     social_blocked: bool,
-    open_exposure: str | None = None,
 ) -> bool:
     """Whether the member may be shown this row; anything not established refuses it.
-    `places` holds each evidence reference the caller placed; an unplaced one refuses.
-    `open_exposure` is an ended intention's exposure while open, from its history."""
-    if removed or social_blocked:
-        return False
+    `places` holds each evidence reference the caller placed; an unplaced one refuses."""
     exposure = image.get("exposure")
-    origin = image.get("origin_room")
-    if source == "intention" and image.get("state") == "ended" and exposure == "internal":
-        # A witness's close stamps it internal: it shows as it stood while open, from a room.
-        if origin is None:
-            return False
-        exposure = open_exposure
-    if source == _DEED:
-        # A deed's account crosses the internal floor; a roomless deed reaches nobody.
-        if origin is None or exposure == "operator":
-            return False
-    elif exposure not in ("external", "location"):
+    if removed or social_blocked or exposure not in ("external", "location"):
         return False
     if source == "nora_pass_output" and image.get("output_kind") == "handoff_note":
         return False
@@ -93,7 +107,25 @@ def member_permits(
         return False
     if part in _PERSONAL_PARTS and not set(image.get("identities") or ()) <= scope.viewer_ids:
         return False
-    refs = evidence_rooms(origin, image.get("lineage"))
+    return _in_view(scope, image, places, exposure=exposure)
+
+
+def deed_account_permits(
+    scope: MemberScope, *, image: Mapping[str, Any], places: Mapping[str, Place],
+    removed: bool, social_blocked: bool,
+) -> bool:
+    """Whether the member may be told a deed's account: its sentence, outcome and time.
+    The deed row itself stays internal; a roomless or operator deed reaches nobody."""
+    exposure = image.get("exposure")
+    if removed or social_blocked or image.get("origin_room") is None or exposure == "operator":
+        return False
+    return _in_view(scope, image, places, exposure=exposure)
+
+
+def _in_view(
+    scope: MemberScope, image: Mapping[str, Any], places: Mapping[str, Place], *, exposure: Any,
+) -> bool:
+    refs = evidence_rooms(image.get("origin_room"), image.get("lineage"))
     if refs is None or any(ref not in places for ref in refs):
         return False
     rooms = {places[ref] for ref in refs}

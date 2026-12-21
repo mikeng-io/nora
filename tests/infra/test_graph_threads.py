@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
@@ -39,6 +40,7 @@ from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from tests.infra.test_pass_leftovers import CONTEXT, opening, wiring
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT, Scenario
+from tests.infra.test_situation_staleness import intention
 
 A, B = "fixture-thread-a", "fixture-thread-b"
 DM_A = str(uuid5(NAMESPACE_DNS, "threads.direct.a"))
@@ -52,13 +54,14 @@ GROUP_KEY = f"signal:{ROOM}"
 class _Graph:
     """The member engine with B's or A's access, answered as managed access would."""
 
-    def __init__(self, scenario: Scenario) -> None:
+    def __init__(self, scenario: Scenario, access: IdentityAccess | None = None) -> None:
         self.scopes = {
             A: _scopes(ROOM), B: _scopes(ROOM, OTHER_ROOM),
         }
         self.calls = 0
         self.change_on: int | None = None
-        access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+        access = access or IdentityAccess(file_persons=scenario.persons,
+                                          file_policy=scenario.policy)
         self.engine = graph_query_engine(
             scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
             viewer_access=self.ask,
@@ -99,11 +102,41 @@ class _Bindings:
         return False
 
 
-def _reads(graph: _Graph, **changes: Any) -> ThreadReads:
+def _reads(graph: _Graph, *, engine: Any = None, bindings: Any = None,
+           **changes: Any) -> ThreadReads:
     return ThreadReads(
-        graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask,  # type: ignore[arg-type]
-        screen=_screen(), **changes,
+        graph=engine or graph.engine, bindings=bindings or _Bindings(),
+        viewer_access=graph.ask, screen=_screen(), **changes,
     )
+
+
+class _Loads:
+    """The member engine, recording what each read asks its snapshot to load and how."""
+
+    def __init__(self, engine: Any) -> None:
+        self.engine = engine
+        self.loads: list[tuple[str, tuple[str, ...]]] = []
+
+    @asynccontextmanager
+    async def open_member(self, *args: Any) -> AsyncIterator[Any]:
+        async with self.engine.open_member(*args) as read:
+            yield _LoadsOf(read, self.loads)
+
+
+class _LoadsOf:
+    def __init__(self, read: Any, loads: list[tuple[str, tuple[str, ...]]]) -> None:
+        self._read, self._loads = read, loads
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._read, name)
+
+    async def open_rows(self, ids: tuple[str, ...], *, projection: str = "content") -> Any:
+        self._loads.append((projection, ids))
+        return await self._read.open_rows(ids, projection=projection)
+
+    async def deed_accounts(self, ids: tuple[str, ...], *, projection: str = "content") -> Any:
+        self._loads.append((f"deeds:{projection}", ids))
+        return await self._read.deed_accounts(ids, projection=projection)
 
 
 @pytest.fixture
@@ -568,3 +601,66 @@ async def test_an_old_crowded_situation_never_nulls_a_newer_ones_count(world, sc
     page = (await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)).payload
     counts = {t.text: t.items_since for t in page.items}
     assert counts == {"Old situation": None, "New situation": 1} and not page.complete
+
+
+async def test_a_list_loads_content_only_for_what_orders_it(world, scenario):
+    keys = await _shared(world)
+    graph = _Graph(scenario)
+    recorded = _Loads(graph.engine)
+    page = (await _reads(graph, engine=recorded).list_threads(A, unit=UNIT)).payload
+    assert [t.text for t in page.items] == ["Plan the dinner for four"]
+    content = {key for how, ids in recorded.loads if how == "content" for key in ids}
+    assert content == {keys["child"]}
+    assert [how for how, _ in recorded.loads if how.startswith("deeds:")] == ["deeds:structure"]
+
+
+async def test_rooms_the_viewer_may_not_view_never_crowd_out_their_anchors(world, scenario):
+    for index in range(THREAD_BUDGET.candidates + 1):
+        await intention(scenario, f"a-hidden:{index:04d}", origin_room=f"signal:{OTHER_ROOM}",
+                        exposure="external", owed_to=B, identities=[B])
+    mine = await world.intention(ROOM, content="Mine to see")
+    page = (await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)).payload
+    assert [t.id for t in page.items] == [thread_address(UNIT, mine)] and page.complete
+
+
+async def test_no_access_question_is_asked_while_the_snapshot_is_open(world, scenario):
+    keys = await _shared(world)
+    await world.intention(ROOM, content="Owed to A", owed_to=A)
+    held = 0
+    asked: list[tuple[str, int]] = []
+
+    def checkout(*_args: Any) -> None:
+        nonlocal held
+        held += 1
+
+    def checkin(*_args: Any) -> None:
+        nonlocal held
+        held -= 1
+
+    class _Access(IdentityAccess):
+        async def platform_ids(self, platform: str, person_id: str) -> frozenset[str]:
+            asked.append(("platform_ids", held))
+            return await super().platform_ids(platform, person_id)
+
+        async def direct_holder(self, platform: str, address: str) -> str | None:
+            asked.append(("direct_holder", held))
+            return await super().direct_holder(platform, address)
+
+    class _Names(_Bindings):
+        async def person(self, person: str) -> Any:
+            asked.append(("person", held))
+            return await super().person(person)
+
+    graph = _Graph(scenario, _Access(file_persons=scenario.persons, file_policy=scenario.policy))
+    reads = _reads(graph, bindings=_Names())
+    sa.event.listen(scenario.engine.sync_engine, "checkout", checkout)
+    sa.event.listen(scenario.engine.sync_engine, "checkin", checkin)
+    try:
+        address = thread_address(UNIT, keys["revised"])
+        assert (await reads.get_thread(A, thread_id=address)).outcome is ReadOutcome.OK
+        assert (await reads.list_threads(A, unit=UNIT)).outcome is ReadOutcome.OK
+    finally:
+        sa.event.remove(scenario.engine.sync_engine, "checkout", checkout)
+        sa.event.remove(scenario.engine.sync_engine, "checkin", checkin)
+    assert {name for name, _ in asked} >= {"platform_ids", "person"}
+    assert [(name, open_) for name, open_ in asked if open_] == []

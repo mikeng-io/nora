@@ -5,7 +5,6 @@ from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
@@ -32,7 +31,6 @@ from nora.infra.sql.schema import (
     PRESENCE_TRIPS,
     ROLLUP_COLOCATION,
     ROLLUP_OUTING,
-    ROW_HISTORY,
 )
 from nora.memory.adapters.condition_sources import ConditionSources
 from nora.memory.domain.conditions import OwnDelivery
@@ -204,36 +202,21 @@ def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Selec
 
 
 async def open_anchor_ids(
-    conn: AsyncConnection, unit: str, at: datetime, cap: int,
+    conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...],
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """A unit's open intentions and its situations not closed at `at`, by id, each kind
-    capped on its own so one kind never hides the other."""
+    """A unit's open intentions and its situations not closed at `at`, roomless or from
+    `rooms`, by id, each kind capped on its own so one kind never hides the other."""
     i, c = INTENTION.c, CLAIM.c
-    intentions = sa.select(i.id).where(i.unit == unit, i.state == "open").order_by(i.id)
+    intentions = sa.select(i.id).where(
+        i.unit == unit, i.state == "open", i.origin_room.is_(None) | i.origin_room.in_(rooms),
+    ).order_by(i.id)
     situations = sa.select(c.id).where(
         c.unit == unit, c.part == "situation", c.state == "live",
         c.valid_to.is_(None) | (c.valid_to > at),
+        c.origin_room.is_(None) | c.origin_room.in_(rooms),
     ).order_by(c.id)
     return (tuple(await conn.scalars(intentions.limit(cap))),
             tuple(await conn.scalars(situations.limit(cap))))
-
-
-async def open_exposures(
-    conn: AsyncConnection, unit: str, intentions: tuple[str, ...],
-) -> dict[str, str]:
-    """The exposure each ended intention last had while open, from its recorded history."""
-    if not intentions:
-        return {}
-    h = ROW_HISTORY.c
-    # These literals match the expression keys in idx_q_history_graph_at.
-    unit_key = h.image.op("->>")(sa.literal_column("'unit'"))
-    id_key = sa.func.coalesce(h.image.op("->>")(sa.literal_column("'graph_id'")),
-                              h.image.op("->>")(sa.literal_column("'id'")))
-    statement = sa.select(id_key, h.image.op("->>")(sa.literal_column("'exposure'"))).where(
-        h.table_name == "intention", unit_key == unit, id_key.in_(intentions),
-        h.image.op("->>")(sa.literal_column("'state'")) == "open",
-    ).order_by(id_key, h.recorded_at.desc(), h.id.desc()).ext(distinct_on(id_key))
-    return {str(row[0]): str(row[1]) for row in await conn.execute(statement)}
 
 
 async def newest_room_items(

@@ -112,15 +112,15 @@ class _CountingKeto(KetoGrantStore):
         return await super().ask(questions, registry)
 
 
-class _FailingHolderAccess(IdentityAccess):
+class _FailingDirectRooms(IdentityAccess):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.fail = False
 
-    async def direct_holder(self, platform: str, address: str) -> str | None:
+    async def platform_ids(self, platform: str, person_id: str) -> frozenset[str]:
         if self.fail:
-            raise TimeoutError("direct holder lookup timed out")
-        return await super().direct_holder(platform, address)
+            raise TimeoutError("direct room lookup timed out")
+        return await super().platform_ids(platform, person_id)
 
 
 async def _change(statements: SqlStatementRecord, authority: AuthorityService, **change: Any):
@@ -208,7 +208,7 @@ async def test_graph_threads_member_authority_with_real_ory(clean_pg_url: str) -
                               authored()),
                 ))
                 await _seed(engine)
-                access = _FailingHolderAccess(
+                access = _FailingDirectRooms(
                     bindings=bindings, authority=authority, topology=topology,
                     registry=FakeIdentityRegistry(),
                 )
@@ -298,7 +298,7 @@ async def _assert_reads(
 
 async def _assert_failures(
     http: aiohttp.ClientSession, base: str, statements: SqlStatementRecord,
-    authority: AuthorityService, grants: _CountingKeto, access: _FailingHolderAccess,
+    authority: AuthorityService, grants: _CountingKeto, access: _FailingDirectRooms,
     keto: str,
 ) -> None:
     # Access lost between the two questions of one read: unavailable, never the old answer.
