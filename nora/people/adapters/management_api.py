@@ -1,0 +1,264 @@
+"""Route declarations for self-scoped `management` reads (`identities`, `accounts`, `rooms`)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import TypeVar
+
+from pydantic import BaseModel
+
+from nora.domain.api import (
+    CallerKind,
+    ContractName,
+    Page,
+    Read,
+    ReadOutcome,
+    ReadRequest,
+    Scope,
+    ScopeKind,
+)
+from nora.domain.managed import ManagedAccount, ManagedPerson, OutcomeStatus
+from nora.domain.managed_ports import BindingStore, TopologySource
+from nora.people.app.managed_authority import AuthorityService
+from nora.people.app.management_reads import (
+    RoomLabel,
+    ViewableRoom,
+    list_own_accounts,
+    list_own_rooms,
+    read_own_identity,
+)
+from nora.web.v1 import CollectionRoute
+
+T = TypeVar("T")
+
+_SELF_SCOPE = Scope(kind=ScopeKind.SELF)
+_IDENTITIES_SOURCE = "people.identities"
+_ACCOUNTS_SOURCE = "people.accounts"
+_ROOMS_SOURCE = "people.rooms"
+
+
+class IdentityItem(BaseModel):
+    """The asking person's canonical identity record."""
+
+    id: str
+    display_name: str
+
+
+class AccountItem(BaseModel):
+    """One platform account bound to the asking person: carries no identifier."""
+
+    id: str
+    platform: str
+    label: str | None = None
+
+
+class RoomItem(BaseModel):
+    """One group room the asking person may view: carries no conversation or guild id."""
+
+    id: str
+    name: str | None = None
+    platform: str
+    unit: str
+
+
+def _now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+def _unavailable_read(source: str, observed_at: datetime) -> Read[T]:
+    return Read(
+        outcome=ReadOutcome.UNAVAILABLE,
+        payload=None,
+        observed_at=observed_at,
+        source=source,
+        scope=_SELF_SCOPE,
+        failed_sources=(source,),
+        complete=False,
+    )
+
+
+def _nothing_found_read(source: str, observed_at: datetime) -> Read[T]:
+    return Read(
+        outcome=ReadOutcome.NOTHING_FOUND,
+        payload=None,
+        observed_at=observed_at,
+        source=source,
+        scope=_SELF_SCOPE,
+    )
+
+
+def _project_identity(person: ManagedPerson) -> IdentityItem:
+    return IdentityItem(id=person.person_id, display_name=person.display_name)
+
+
+def _project_account(account: ManagedAccount) -> AccountItem:
+    return AccountItem(
+        id=account.account_id,
+        platform=account.platform,
+        label=account.label or None,
+    )
+
+
+def _project_room(room: ViewableRoom) -> RoomItem:
+    return RoomItem(
+        id=room.id,
+        name=room.name,
+        platform=room.platform,
+        unit=room.unit,
+    )
+
+
+def identities_route(
+    *,
+    bindings: BindingStore,
+    clock: Callable[[], datetime] = _now_utc,
+) -> CollectionRoute[IdentityItem]:
+    """Declare the `management` `identities` collection and one-item read route for a person."""
+
+    async def _list_identities(request: ReadRequest) -> Read[Page[IdentityItem]]:
+        observed_at = clock()
+        outcome, person = await read_own_identity(request.caller, bindings=bindings)
+        if outcome.status is not OutcomeStatus.COMPLETE or person is None:
+            return _unavailable_read(_IDENTITIES_SOURCE, observed_at)
+        item = _project_identity(person)
+        return Read(
+            outcome=ReadOutcome.OK,
+            payload=Page(items=(item,), order="id", next_cursor=None, complete=True),
+            observed_at=observed_at,
+            source=_IDENTITIES_SOURCE,
+            scope=_SELF_SCOPE,
+        )
+
+    async def _get_identity(request: ReadRequest) -> Read[IdentityItem]:
+        observed_at = clock()
+        outcome, person = await read_own_identity(request.caller, bindings=bindings)
+        if outcome.status is not OutcomeStatus.COMPLETE or person is None:
+            return _unavailable_read(_IDENTITIES_SOURCE, observed_at)
+        if request.item_id != person.person_id:
+            return _nothing_found_read(_IDENTITIES_SOURCE, observed_at)
+        return Read(
+            outcome=ReadOutcome.OK,
+            payload=_project_identity(person),
+            observed_at=observed_at,
+            source=_IDENTITIES_SOURCE,
+            scope=_SELF_SCOPE,
+        )
+
+    return CollectionRoute(
+        contract=ContractName.MANAGEMENT,
+        collection="identities",
+        stable_name="identities",
+        item_type=IdentityItem,
+        callers=frozenset({CallerKind.PERSON}),
+        list_handler=_list_identities,
+        item_handler=_get_identity,
+    )
+
+
+def accounts_route(
+    *,
+    bindings: BindingStore,
+    clock: Callable[[], datetime] = _now_utc,
+) -> CollectionRoute[AccountItem]:
+    """Declare the `management` `accounts` collection and one-item read route for a person."""
+
+    async def _list_accounts(request: ReadRequest) -> Read[Page[AccountItem]]:
+        observed_at = clock()
+        outcome, found = await list_own_accounts(request.caller, bindings=bindings)
+        if outcome.status is not OutcomeStatus.COMPLETE or found is None:
+            return _unavailable_read(_ACCOUNTS_SOURCE, observed_at)
+        items = tuple(_project_account(entry) for entry in found)
+        return Read(
+            outcome=ReadOutcome.OK,
+            payload=Page(items=items, order="platform,id", next_cursor=None, complete=True),
+            observed_at=observed_at,
+            source=_ACCOUNTS_SOURCE,
+            scope=_SELF_SCOPE,
+        )
+
+    async def _get_account(request: ReadRequest) -> Read[AccountItem]:
+        observed_at = clock()
+        outcome, found = await list_own_accounts(request.caller, bindings=bindings)
+        if outcome.status is not OutcomeStatus.COMPLETE or found is None:
+            return _unavailable_read(_ACCOUNTS_SOURCE, observed_at)
+        matched = next((entry for entry in found if entry.account_id == request.item_id), None)
+        if matched is None:
+            return _nothing_found_read(_ACCOUNTS_SOURCE, observed_at)
+        return Read(
+            outcome=ReadOutcome.OK,
+            payload=_project_account(matched),
+            observed_at=observed_at,
+            source=_ACCOUNTS_SOURCE,
+            scope=_SELF_SCOPE,
+        )
+
+    return CollectionRoute(
+        contract=ContractName.MANAGEMENT,
+        collection="accounts",
+        stable_name="accounts",
+        item_type=AccountItem,
+        callers=frozenset({CallerKind.PERSON}),
+        list_handler=_list_accounts,
+        item_handler=_get_account,
+    )
+
+
+def rooms_route(
+    *,
+    topology: TopologySource,
+    authority: AuthorityService,
+    room_label: RoomLabel,
+    clock: Callable[[], datetime] = _now_utc,
+) -> CollectionRoute[RoomItem]:
+    """Declare the `management` `rooms` collection and one-item read route for a person."""
+
+    async def _list_rooms(request: ReadRequest) -> Read[Page[RoomItem]]:
+        observed_at = clock()
+        outcome, found = await list_own_rooms(
+            request.caller,
+            topology=topology,
+            authority=authority,
+            room_label=room_label,
+        )
+        if outcome.status is not OutcomeStatus.COMPLETE or found is None:
+            return _unavailable_read(_ROOMS_SOURCE, observed_at)
+        items = tuple(_project_room(entry) for entry in found)
+        return Read(
+            outcome=ReadOutcome.OK,
+            payload=Page(items=items, order="unit,platform,id", next_cursor=None, complete=True),
+            observed_at=observed_at,
+            source=_ROOMS_SOURCE,
+            scope=_SELF_SCOPE,
+        )
+
+    async def _get_room(request: ReadRequest) -> Read[RoomItem]:
+        observed_at = clock()
+        outcome, found = await list_own_rooms(
+            request.caller,
+            topology=topology,
+            authority=authority,
+            room_label=room_label,
+        )
+        if outcome.status is not OutcomeStatus.COMPLETE or found is None:
+            return _unavailable_read(_ROOMS_SOURCE, observed_at)
+        matched = next((entry for entry in found if entry.id == request.item_id), None)
+        if matched is None:
+            return _nothing_found_read(_ROOMS_SOURCE, observed_at)
+        return Read(
+            outcome=ReadOutcome.OK,
+            payload=_project_room(matched),
+            observed_at=observed_at,
+            source=_ROOMS_SOURCE,
+            scope=_SELF_SCOPE,
+        )
+
+    return CollectionRoute(
+        contract=ContractName.MANAGEMENT,
+        collection="rooms",
+        stable_name="rooms",
+        item_type=RoomItem,
+        callers=frozenset({CallerKind.PERSON}),
+        list_handler=_list_rooms,
+        item_handler=_get_room,
+    )

@@ -6,6 +6,12 @@ from nora.people.adapters.kratos_sessions import (
 from nora.people.adapters.kratos_sessions import (
     KratosSessionOpener as KratosSessionOpener,
 )
+from nora.people.adapters.management_api import AccountItem as AccountItem
+from nora.people.adapters.management_api import IdentityItem as IdentityItem
+from nora.people.adapters.management_api import RoomItem as RoomItem
+from nora.people.adapters.management_api import accounts_route as accounts_route
+from nora.people.adapters.management_api import identities_route as identities_route
+from nora.people.adapters.management_api import rooms_route as rooms_route
 from nora.people.adapters.operator_auth import (
     OPERATOR_TOKEN_ENV as OPERATOR_TOKEN_ENV,
 )
