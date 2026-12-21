@@ -1,7 +1,8 @@
-"""Let a trigger's search refresh use its indexes.
+"""Let the search and history triggers use their indexes.
 
 `TG_TABLE_NAME` is a `name`, whose collation is "C". As an argument it set the collation of every
-comparison inside the refresh, so no index matched and each write scanned four whole tables.
+comparison inside the search refresh, so no index matched and each write scanned four whole tables.
+Compared with `row_history.table_name`, it kept the open version's index from its first column.
 """
 
 from __future__ import annotations
@@ -63,14 +64,27 @@ CREATE OR REPLACE FUNCTION nora_episode_search_sync() RETURNS trigger LANGUAGE p
 """
 
 
-def _install(table: str) -> None:
+_BARE = "TG_TABLE_NAME"
+_INDEXABLE = 'TG_TABLE_NAME::text COLLATE "default"'
+
+
+def _install(before: str, after: str) -> None:
+    bind = op.get_bind()
     for function in (_SYNC, _EPISODE_SYNC):
-        op.get_bind().exec_driver_sql(function.replace("{table}", table))
+        bind.exec_driver_sql(function.replace("{table}", after))
+    # Edited in place: a backfill's copy keeps its own clock in this function.
+    body = bind.exec_driver_sql(
+        "SELECT pg_get_functiondef('public.nora_row_history'::regproc)",
+    ).scalar_one()
+    old, new = (f"table_name = {name} AND row_key" for name in (before, after))
+    if body.count(old) != 2:
+        raise RuntimeError("nora_row_history doesn't close a version the way this revision expects")
+    bind.exec_driver_sql(body.replace(old, new))
 
 
 def upgrade() -> None:
-    _install('TG_TABLE_NAME::text COLLATE "default"')
+    _install(_BARE, _INDEXABLE)
 
 
 def downgrade() -> None:
-    _install("TG_TABLE_NAME")
+    _install(_INDEXABLE, _BARE)

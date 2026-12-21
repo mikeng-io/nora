@@ -3965,8 +3965,8 @@ WHERE sha256 = OLD.sha256 AND unit = OLD.unit
 WHERE state <> 'retired'
 WHERE status IN ('current', 'building') AND created_at <= p_at
 WHERE substr(ref, pos, 64) ~ '^[0-9a-f]{64}$'
-WHERE table_name = TG_TABLE_NAME AND row_key = new_key
-WHERE table_name = TG_TABLE_NAME AND row_key = old_key
+WHERE table_name = TG_TABLE_NAME::text COLLATE "default" AND row_key = new_key
+WHERE table_name = TG_TABLE_NAME::text COLLATE "default" AND row_key = old_key
 WHERE unit = NEW.unit AND graph_id = NEW.replaces)
 WHERE unit = NEW.unit AND pass_id = NEW.pass_id AND NOT (NEW.inputs ? graph_id);
 WHERE unit = p_unit AND graph_id = ANY(members);

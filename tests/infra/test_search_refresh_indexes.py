@@ -1,8 +1,10 @@
-"""A write that refreshes search finds its rows by index, however large the graph is."""
+"""A tracked or searchable write finds its rows by index, however large the graph is."""
 
 from __future__ import annotations
 
 # ruff: noqa: F811 - pytest resolves the imported scenario fixture.
+import re
+
 import pytest
 import sqlalchemy as sa
 
@@ -15,7 +17,7 @@ async def _scans(conn) -> dict[str, int]:
     rows = await conn.execute(sa.text(
         "SELECT relname, seq_scan FROM pg_stat_xact_user_tables WHERE relname = ANY(:names)",
     ), {"names": list(_READ)})
-    return dict(rows.tuples().all())
+    return dict(rows.all())
 
 
 @pytest.mark.parametrize(("table", "key", "change"), [
@@ -37,10 +39,21 @@ async def test_a_trigger_refresh_scans_no_whole_table(scenario, table, key, chan
         assert await _scans(conn) == before
 
 
-async def test_no_trigger_passes_its_bare_table_name_to_the_refresh(scenario) -> None:
+async def test_no_trigger_looks_a_row_up_by_its_bare_table_name(scenario) -> None:
+    """A cast to `text` alone keeps the C collation, so only the named collation will do."""
     async with scenario.engine.connect() as conn:
-        bare = (await conn.scalars(sa.text(
-            "SELECT proname FROM pg_proc WHERE prosrc ~ "
-            r"'nora_graph_search_refresh\([^;]*TG_TABLE_NAME\s*\)'",
-        ))).all()
-    assert bare == []
+        bodies = dict((await conn.execute(sa.text(
+            "SELECT proname, prosrc FROM pg_proc WHERE prosrc ~ 'TG_TABLE_NAME'",
+        ))).all())
+    named = 'TG_TABLE_NAME::text COLLATE "default"'
+    lookups = {
+        name: re.findall(
+            r"(?:nora_graph_search_refresh\([^;]*?|table_name = )(TG_TABLE_NAME[^,);\n]*?)"
+            r"(?= AND |\)|,)", body,
+        ) for name, body in bodies.items()
+    }
+    found = {name: set(uses) for name, uses in lookups.items() if uses}
+    assert found == {
+        "nora_graph_search_sync": {named}, "nora_episode_search_sync": {named},
+        "nora_row_history": {named},
+    }
