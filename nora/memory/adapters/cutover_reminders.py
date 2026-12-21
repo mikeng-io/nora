@@ -1,6 +1,7 @@
 """Leave one open intention for each reminder production would still keep.
 
 It runs on the target alone, after the withdrawals, and writes in one transaction with history on.
+It runs once on a fresh restore: a second run with rulings finds them answered and refuses them.
 Every change of an intention is a revision, so its earlier wording and schedule stay readable.
 """
 
@@ -58,14 +59,14 @@ async def settle_reminders(
 ) -> ReminderReport:
     """Keep, create, end or silence intentions after production's reminders at the stop.
 
-    `places` gives the unit and room of each (platform, conversation) under production's policy, and
-    `person` the current id of someone whose identities were merged.
+    `places` maps each (platform, conversation) to its unit and room, `person` merges identities.
     """
     async with engine.begin() as conn:
         await check_head(conn, head_revision(), "target")
+        hidden = await _hidden_open(conn, person)
         plan = plan_reminders(
             await _reminders(conn, places, person), await _open_intentions(conn, person),
-            withdrawn=await _withdrawn_intentions(conn, person), stop=stop,
+            withdrawn=[*hidden, *await _deleted_open(conn, person)], stop=stop,
             rulings=rulings or ReminderRulings(),
         )
         kept = revised = created = 0
@@ -84,8 +85,13 @@ async def settle_reminders(
             ).values(state="ended", ending=end.ending, ended_at=end.at))
         for silent in plan.silenced:
             await _revise(conn, silent.place, silent.id, stop, _SILENT)
+        # A hidden one keeps its schedule, and would speak again if it were ever shown.
+        for gone in hidden:
+            await conn.execute(sa.update(INTENTION).where(
+                INTENTION.c.unit == gone.place.unit, INTENTION.c.id == gone.id,
+            ).values(state="ended", ending="dropped", ended_at=stop))
     return ReminderReport(
-        kept, revised, created, len(plan.ended), len(plan.silenced), plan.proactive,
+        kept, revised, created, len(plan.ended) + len(hidden), len(plan.silenced), plan.proactive,
         plan.questions, plan.unruled,
     )
 
@@ -114,14 +120,23 @@ async def _open_intentions(
     ))).mappings(), person)
 
 
-async def _withdrawn_intentions(
+async def _hidden_open(
     conn: AsyncConnection, person: Callable[[str], str],
 ) -> list[OpenIntention]:
-    """Those a read may no longer show. A tombstone's schedule is only in its history."""
-    i, h = INTENTION.c, ROW_HISTORY.c
-    hidden = sa.select(i.id, i.unit, i.origin_room, i.owed_to, i.trigger).where(
+    """Open ones a read may no longer show."""
+    i = INTENTION.c
+    return _as_open((await conn.execute(sa.select(
+        i.id, i.unit, i.origin_room, i.owed_to, i.trigger,
+    ).where(
         i.state == "open", i.delivery_mode == "choose_moment", ~visible_to_reads(INTENTION),
-    )
+    ))).mappings(), person)
+
+
+async def _deleted_open(
+    conn: AsyncConnection, person: Callable[[str], str],
+) -> list[OpenIntention]:
+    """Tombstones that were open: their schedule is only in their history."""
+    i, h = INTENTION.c, ROW_HISTORY.c
     was = h.image
     deleted = sa.select(
         i.id, i.unit, i.origin_room, i.owed_to, was["trigger"].label("trigger"),
@@ -132,10 +147,7 @@ async def _withdrawn_intentions(
         i.state == "tombstoned", was["state"].astext == "open",
         was["delivery_mode"].astext == "choose_moment",
     )
-    out = []
-    for statement in (hidden, deleted):
-        out += _as_open((await conn.execute(statement)).mappings(), person)
-    return out
+    return _as_open((await conn.execute(deleted)).mappings(), person)
 
 
 def _as_open(rows: Iterable[Any], person: Callable[[str], str]) -> list[OpenIntention]:

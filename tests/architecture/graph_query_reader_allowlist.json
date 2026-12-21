@@ -7891,36 +7891,25 @@
   },
   {
     "module": "nora.memory.adapters.cutover_reminders",
-    "symbol": "_withdrawn_intentions",
-    "fingerprint": "a3cde15c2ede93ddf442",
-    "count": 1,
-    "owner": "023617979b631f752459",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads the schedule, place and person of withdrawn intentions, also from their history, so that no promise is made again from them; returns no wording."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_reminders",
-    "symbol": "_withdrawn_intentions",
+    "symbol": "_hidden_open",
     "fingerprint": "a6621dbed5d97ba82125",
     "count": 1,
-    "owner": "023617979b631f752459",
+    "owner": "d011591d9f363178a1ef",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
-    "proof": "Reads the schedule, place and person of withdrawn intentions, also from their history, so that no promise is made again from them; returns no wording."
+    "proof": "Reads the schedule, place and person of open intentions a read may no longer show, to end them and so that no promise is made again from them; returns no wording."
   },
   {
     "module": "nora.memory.adapters.cutover_reminders",
-    "symbol": "_withdrawn_intentions",
-    "fingerprint": "b568ba51f7065ec2f8f2",
+    "symbol": "_deleted_open",
+    "fingerprint": "a3cde15c2ede93ddf442",
     "count": 1,
-    "owner": "023617979b631f752459",
+    "owner": "21f488851b68ea6051aa",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
-    "proof": "Reads the schedule, place and person of withdrawn intentions, also from their history, so that no promise is made again from them; returns no wording."
+    "proof": "Reads the schedule, place and person of intention tombstones from their history, so that no promise is made again from them; returns no wording."
   },
   {
     "module": "nora.memory.adapters.cutover_withdrawals",

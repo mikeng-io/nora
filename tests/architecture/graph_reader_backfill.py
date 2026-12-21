@@ -364,20 +364,15 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Reads the schedule of one matched open intention, to see whether it already starts"
         " at production's next occurrence.",
     ),
-    Site(_REMINDERS, "_withdrawn_intentions", "a3cde15c2ede93ddf442"): (
-        "023617979b631f752459",
-        "Reads the schedule, place and person of withdrawn intentions, also from their "
-        "history, so that no promise is made again from them; returns no wording.",
+    Site(_REMINDERS, "_deleted_open", "a3cde15c2ede93ddf442"): (
+        "21f488851b68ea6051aa",
+        "Reads the schedule, place and person of intention tombstones from their history, so "
+        "that no promise is made again from them; returns no wording.",
     ),
-    Site(_REMINDERS, "_withdrawn_intentions", "a6621dbed5d97ba82125"): (
-        "023617979b631f752459",
-        "Reads the schedule, place and person of withdrawn intentions, also from their "
-        "history, so that no promise is made again from them; returns no wording.",
-    ),
-    Site(_REMINDERS, "_withdrawn_intentions", "b568ba51f7065ec2f8f2"): (
-        "023617979b631f752459",
-        "Reads the schedule, place and person of withdrawn intentions, also from their "
-        "history, so that no promise is made again from them; returns no wording.",
+    Site(_REMINDERS, "_hidden_open", "a6621dbed5d97ba82125"): (
+        "d011591d9f363178a1ef",
+        "Reads the schedule, place and person of open intentions a read may no longer show, "
+        "to end them and so that no promise is made again from them; returns no wording.",
     ),
     Site(_WITHDRAWALS, "_evidence_tables", "72a86d46f6b730ed73ed"): (
         "180e69e9d9c68f0d636f",

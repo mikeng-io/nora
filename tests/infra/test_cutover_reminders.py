@@ -9,7 +9,7 @@ from uuid import UUID
 import pytest
 import sqlalchemy as sa
 
-from nora.domain.reminders import PROACTIVE_KIND, Reminder
+from nora.domain.reminders import PROACTIVE_KIND, Reminder, Series, occurrence_at
 from nora.domain.ticks import due_tick_of_at
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -34,7 +34,7 @@ from nora.memory.domain.cutover_reminder import (
 )
 from nora.memory.domain.cutover_rules import GraphImportError
 from nora.memory.domain.time_trigger import decode_time_trigger
-from tests.unit.test_cutover_reminder_plan import HERE, HOUR, STOP, daily, reminder
+from tests.unit.test_cutover_reminder_plan import ANCHOR, HERE, HOUR, RULE, STOP, daily, reminder
 
 PLACES = {("signal", "room-a"): HERE}
 ONCE, SERIES, NEW, CANCELLED, IDEA = 1, 2, 3, 4, 5
@@ -130,12 +130,14 @@ async def test_a_revision_keeps_its_ground_and_the_earlier_wording(engine) -> No
         ground = (await conn.scalars(sa.select(CLAIM.c.content["text"].astext).join(
             EDGE, EDGE.c.dst_id == CLAIM.c.id,
         ).where(EDGE.c.src_id == series["id"], EDGE.c.type == "rests_on"))).all()
-        versions = await conn.scalar(sa.select(sa.func.count()).where(
+        earlier = (await conn.scalars(sa.select(
+            ROW_HISTORY.c.image["trigger"]["at"].astext,
+        ).where(
             ROW_HISTORY.c.table_name == "intention",
             ROW_HISTORY.c.row_key["id"].astext == "intention:series",
-        ))
+        ))).all()
     assert ground == ["Generated series"]
-    assert versions >= 1
+    assert reminder_trigger(daily(0))["at"] in earlier
     assert decode_time_trigger(rows["intention:series"]["trigger"]).at == daily(0).due_at
 
 
@@ -151,6 +153,21 @@ async def test_one_due_by_the_stop_speaks_only_when_ruled_so(engine) -> None:
     assert (report.questions, report.unruled) == ((question,), ())
     [revised] = [r for r in (await _intentions(engine)).values() if r["replaces"] == held]
     assert (revised["id"], STOP - HOUR) in await _speaks(engine, STOP)
+
+
+async def test_a_series_ruled_to_send_days_late_speaks_once_and_goes_on(engine) -> None:
+    anchor = ANCHOR + 2 * HOUR
+    series = Series(UUID(int=901), anchor, 2, RULE)
+    late = reminder(10, due=occurrence_at(anchor=anchor, rule=RULE, index=2), series=series)
+    await SqlReminderStore(engine).create(late)
+    await _intend(engine, "late-series", replace(
+        late, due_at=anchor, series=replace(series, occurrence=0),
+    ))
+    await _settle(engine, rulings=ReminderRulings(due={str(late.id): "send"}))
+    assert [at for _, at in await _speaks(engine, STOP)] == [late.due_at]
+    rows = await _intentions(engine)
+    [going_on] = [r for r in rows.values() if r["replaces"] == "intention:late-series"]
+    assert decode_time_trigger(going_on["trigger"]).at == STOP + 3 * HOUR
 
 
 async def test_without_a_ruling_one_due_by_the_stop_stays_silent(engine) -> None:
@@ -181,6 +198,9 @@ async def test_a_withdrawn_promise_is_not_made_again_without_a_ruling(engine, ho
     question = ReminderQuestion("withdrawn", str(UUID(int=ONCE)))
     report = await _settle(engine)
     assert (report.unruled, report.kept, report.created) == ((question,), 0, 1)
+    if how == "forgotten":
+        # Hidden, it kept its schedule; ended, it can't speak if it is ever shown again.
+        assert (await _intentions(engine))["intention:once"]["state"] == "ended"
     spoken = await _speaks(engine, STOP + 2 * HOUR)
     assert [at for _, at in spoken] == [STOP + HOUR, STOP + 2 * HOUR], "only the series and the new"
 

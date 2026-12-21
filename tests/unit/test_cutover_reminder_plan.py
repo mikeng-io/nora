@@ -155,7 +155,34 @@ def test_a_series_due_by_the_stop_goes_on_after_what_was_sent():
     [only] = result.kept
     assert (only.intention, only.reminder.due_at) == ("i", daily(5).due_at)
     result = plan([daily(4)], [intention("i", daily(0, 9))], due={ONE: "send"})
-    assert result.kept[0].reminder.due_at == daily(4).due_at
+    assert [(k.intention, k.reminder.due_at) for k in result.kept] == [
+        ("i", daily(5).due_at), (None, daily(4).due_at),
+    ]
+    assert "recurrence" not in result.kept[1].trigger
+
+
+def test_a_series_several_occurrences_late_is_sent_once_and_goes_on():
+    """Production claims an overdue row once and resumes after now, so the release does too."""
+    result = plan([daily(2)], [intention("i", daily(0, 9))], due={ONE: "send"})
+    [series, once] = result.kept
+    assert (series.intention, series.reminder.due_at) == ("i", daily(5).due_at)
+    assert (once.intention, once.reminder.due_at, once.reminder.series) == (
+        None, daily(2).due_at, None,
+    )
+    trigger = decode_time_trigger(series.trigger)
+    assert trigger is not None
+    assert trigger.at == daily(5).due_at
+
+
+def test_an_interrupted_last_occurrence_ends_nothing_before_the_ruling():
+    rows = [daily(8, 2, state="done"), daily(9, 1, state="firing")]
+    result = plan(rows, [intention("i", daily(0, 9))])
+    assert result.unruled == (ReminderQuestion("due", ONE),)
+    assert result.ended == ()
+    result = plan(rows, [intention("i", daily(0, 9))], due={ONE: "sent"})
+    assert [(e.intention, e.ending) for e in result.ended] == [("i", "achieved")]
+    result = plan(rows, [intention("i", daily(0, 9))], due={ONE: "send"})
+    assert kept(result) == [(ONE, "i")]
 
 
 def test_an_interrupted_occurrence_is_settled_apart_from_its_series():

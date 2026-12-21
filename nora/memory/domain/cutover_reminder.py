@@ -158,20 +158,25 @@ class _Planner:
     def matching(self, row: Reminder, place: Place) -> list[OpenIntention]:
         return _matching(row, place, self.free.values())
 
-    def settle_due(self, item: ProductionReminder) -> Reminder | None:
-        """The row to keep after the operator's word on one that was due by the stop."""
+    def settle_due(self, item: ProductionReminder) -> tuple[Reminder | None, Reminder | None]:
+        """What goes on after the operator's word on a row due by the stop: (series, one to send).
+
+        The ruled occurrence is sent once, apart from its series, which resumes after the stop as
+        production's successor would, so occurrences it missed don't all come due at once.
+        """
         row = item.row
         if row.state is not ReminderState.FIRING and due_tick_of_at(row.due_at) > due_tick_of_at(
             self.stop,
         ):
-            return row
+            return row, None
         verdict = self.rulings.due.get(str(row.id))
         self.ask("due", row, ruled=verdict is not None)
         if row.state is ReminderState.FIRING:
             row = replace(row, series=None)
-        if verdict == "send":
-            return row
-        return None if verdict is None else plan_successor(row, now=self.stop)
+        if verdict is None:
+            return None, None
+        going_on = plan_successor(row, now=self.stop)
+        return going_on, replace(row, series=None) if verdict == "send" else None
 
     def keep(
         self, row: Reminder, place: Place, matched: list[OpenIntention], asked: Reminder,
@@ -214,6 +219,8 @@ def plan_reminders(
     opened: list[ProductionReminder] = []
     closed: dict[object, ProductionReminder] = {}
     live_series = set()
+    #: Series with an open row, pending or interrupted: their earlier rows end nothing.
+    open_series = set()
     for item in sorted(reminders, key=lambda i: (i.row.due_at, str(i.row.id))):
         row = item.row
         if row.kind == PROACTIVE_KIND:
@@ -222,8 +229,10 @@ def plan_reminders(
             closed[row.series.id if row.series else row.id] = item
         else:
             opened.append(item)
-            if row.series and row.state is ReminderState.PENDING:
-                live_series.add(row.series.id)
+            if row.series:
+                open_series.add(row.series.id)
+                if row.state is ReminderState.PENDING:
+                    live_series.add(row.series.id)
     # Claiming a row wrote the next one of its series, so an interrupted one stands alone.
     opened = [
         replace(item, row=replace(item.row, series=None))
@@ -241,13 +250,16 @@ def plan_reminders(
             planner.ask("no_room", item.row, ruled=False)
             continue
         matched = [i for i in spoken[str(item.row.id)] if i.id in planner.free]
-        going_on = planner.settle_due(item)
+        going_on, once = planner.settle_due(item)
         if going_on is not None:
             planner.keep(going_on, item.place, matched, item.row)
-        elif rulings.due.get(str(item.row.id)) == "sent":
+        if once is not None:
+            # The series kept the matching intention; with none left, the sending takes it.
+            planner.keep(once, item.place, [] if going_on else matched, item.row)
+        elif going_on is None and rulings.due.get(str(item.row.id)) == "sent":
             planner.end(matched, "achieved", item.row)
     for key, item in closed.items():
-        if key not in live_series and item.place is not None:
+        if key not in open_series and item.place is not None:
             matched = planner.matching(item.row, item.place)
             planner.end(matched, _ENDINGS[item.row.state], item.row)
     _refuse_unused(planner, rulings)

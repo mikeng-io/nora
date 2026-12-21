@@ -227,12 +227,21 @@ series. So the unit of comparison is the series, or the single reminder when it 
 | an open reminder for a person | several | listed for the operator |
 | an open reminder for a person | only one whose words were withdrawn from the graph | listed for the operator, who says whether the promise stands; none is created before that |
 | a series or a reminder that ended | a matching open intention | it is ended, with the outcome and the time production recorded |
-| a reminder interrupted while being sent, or due at or before the stop and still open | any | listed for the operator, who rules that it was sent or that it is still to be sent |
+| a reminder interrupted while being sent, or due at or before the stop and still open | any | listed for the operator, who rules that it was sent or that it is still to be sent. Either way a series goes on from its first occurrence after the stop, as production's would; one still to be sent is sent once, on its own |
 | an idea Nora booked for herself, of the proactive kind | any | not carried over, and counted: nobody was promised it |
 | nothing | an open intention that chooses its moment, by time or by condition | it stays open and known, but is revised to come up only when the subject does |
 
 The last row keeps a model's reading of an old conversation from messaging someone after the cutover.
-The revision goes through the graph, so the earlier wording stays in its history.
+The revision goes through the graph, so the earlier wording stays in its history. An open intention
+that a read may no longer show, hidden by a forget request for example, is ended: hidden, it keeps its
+schedule and would speak again if it were ever shown.
+
+It runs once on a fresh restore, like every step here. A second run without rulings changes nothing;
+one with rulings finds their questions answered and refuses them.
+
+The release's clock makes due every occurrence that fell while it was down, as after any restart. So a
+series that repeats more often than the cutover window lasts comes due more than once when the release
+starts.
 
 Other open work of the pre-graph loop, such as a wake Nora set for herself, stays in its table and is
 counted.
