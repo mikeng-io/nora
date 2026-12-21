@@ -1,13 +1,13 @@
 """Settle what production changed under the imported graph, with the release's own code.
 
-It runs once on the import's result: the revocation overlays, a recount of every claim's support,
-the pre-graph disputes, the open reminders, the gap's arrivals, and then search and readiness.
+It runs once on the import's result: the revocation overlays, the pre-graph disputes, one recount
+of every claim's support, the open reminders, the gap's arrivals, and then search and readiness.
 Every step calls the release's own writer or rebuilder; the catch-up adds only the reminder plan.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -66,7 +66,7 @@ class SettleInputs:
     """What production's configuration says, read by the command that runs the settle."""
 
     stop: datetime
-    #: A pre-graph dispute recorded at or after it is listed; the finished copy holds the rest.
+    #: A pre-graph dispute recorded after it is listed; the snapshot holds those recorded by then.
     snapshot_at: datetime
     #: Each unit's first backfill instant: the gap is everything since.
     backfill_began: Mapping[str, datetime]
@@ -119,7 +119,10 @@ async def settle(
     """Settle the result once. Refuses an unruled case before writing, and a settled database."""
     plan = await plan_settle(engine, inputs, rulings)
     require_ruled(plan.questions, rulings)
-    intake = SqlMemoryIntake(engine, inputs.registration, SqlCognitiveGraph(engine))
+    graph = SqlCognitiveGraph(engine)
+    intake = SqlMemoryIntake(
+        engine, inputs.registration, graph, support=_RecountAfter(engine, graph),
+    )
     targets = await _dispute_targets(engine, inputs, rulings, intake)
     async with engine.begin() as conn:
         await _claim_the_run(conn)
@@ -158,6 +161,15 @@ def reminder_place(rooms: Rooms, platform: str, conversation_id: str) -> Place |
     if room is None or not room.unit:
         return None
     return Place(room.unit, room_key(platform, room.primary_id))
+
+
+class _RecountAfter(SqlClaimSupport):
+    """The forget writer's own recount, left to the settle's one pass over every claim."""
+
+    async def rebuild_revoked(
+        self, conn: AsyncConnection, unit: str, targets: Sequence[str], at: datetime,
+    ) -> None:
+        del conn, unit, targets, at
 
 
 async def _claim_the_run(conn: AsyncConnection) -> None:
@@ -200,7 +212,7 @@ async def _disputes(conn: AsyncConnection, since: datetime) -> list[sa.RowMappin
     """Rows recorded since the snapshot: the dump's own boundary, not the request's own time."""
     p = PROFILE_DISPUTE.c
     rows = await conn.execute(sa.select(p.id, p.unit, p.kind, p.disputed_by, p.written_at).where(
-        p.recorded_at >= since,
+        p.recorded_at > since,
     ).order_by(p.recorded_at, p.id))
     return list(rows.mappings())
 

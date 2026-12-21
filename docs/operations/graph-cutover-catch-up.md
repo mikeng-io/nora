@@ -106,14 +106,14 @@ intentions. The order is fixed:
 
 1. **Overlays.** The import silences the revocation triggers, so the claim, media and aggregate
    overlays are rebuilt by the release's own preparation code before anything reads them.
-2. **Pre-graph disputes.** Each `profile_dispute` row recorded since the snapshot is listed, by the
-   time the row was recorded, which is the dump's own boundary. The operator names the claims it
+2. **Pre-graph disputes.** Each `profile_dispute` row recorded after the snapshot is listed, by the
+   time the row was recorded, which is the snapshot's own boundary. The operator names the claims it
    reaches, and each keeps its kind: a dispute through `dispute`, a forget request through `forget`
    without deleting at once, and only when its author is a person the claim is about, as the
-   `graph_dispute` tool does. Any other forget is counted as refused.
+   `graph_dispute` tool does. Any other forget is counted as refused. The forget writer's own recount
+   is left to the next step.
 3. **Support.** Every live or awaiting claim's support is counted once by the release's tally
-   (`SqlClaimSupport.rebuild`), after the writers above, so its count is the last word whatever a forget
-   counted on the way. It counts what a claim cites that is still live and visible, so a hidden
+   (`SqlClaimSupport.rebuild`), after the writers above, and only here. It counts what a claim cites that is still live and visible, so a hidden
    message, a retired exchange and an expired item stop counting. The running Nora counts a claim again
    only when a hide or a forget reaches it; the catch-up can't find that set without comparing two
    databases, so it counts every claim. The report gives the number whose count changed.

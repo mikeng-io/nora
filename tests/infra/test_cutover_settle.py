@@ -15,13 +15,16 @@ from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     CLAIM_SUPPORT,
     FORGET_REQUEST,
+    GRAPH_EXCHANGE,
     GRAPH_STIMULUS,
     INTENTION,
+    REGISTRY,
 )
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.schema import MESSAGES, PROFILE_DISPUTE
 from nora.memory.adapters import cutover_settle
+from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.cutover_check import check_settled
 from nora.memory.adapters.cutover_settle import SettleInputs, plan_settle, settle
 from nora.memory.adapters.graph_clock import SqlDueSchedules
@@ -46,7 +49,9 @@ pytestmark = pytest.mark.fresh_database
 STOP = AT + timedelta(days=2)
 HOUR = timedelta(hours=1)
 LATER, LATE, IDEA = UUID(int=1), UUID(int=2), UUID(int=3)
-FORGET, NOT_THEIRS, DISPUTE, BEFORE = (str(UUID(int=n)) for n in (11, 12, 13, 14))
+FORGET, NOT_THEIRS, DISPUTE, BEFORE, AT_SNAPSHOT = (
+    str(UUID(int=n)) for n in (11, 12, 13, 14, 15)
+)
 SNAPSHOT = datetime.now(UTC) - timedelta(minutes=5)
 RULINGS = SettleRulings(
     due={str(LATE): "send"},
@@ -107,9 +112,24 @@ async def result(scenario):
     for evidence in ("said", "kept"):
         await write_edge(scenario, "trait", evidence, "cites")
     assert await claim_support(engine).rebuild(unit=UNIT, claim_id="trait", at=AT) == 2
+    # Derived evidence the hide revokes: the forget's own recount would reach this claim.
+    await scenario.exchange("talk", body="Generated exchange later hidden")
+    await scenario.claim("talked", part="trait")
+    for evidence in ("talk", "kept"):
+        await write_edge(scenario, "talked", evidence, "cites")
+    assert await claim_support(engine).rebuild(unit=UNIT, claim_id="talked", at=AT) == 2
     async with engine.begin() as conn:
-        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id == "said").values(
+        await conn.execute(sa.update(MESSAGES).where(
+            MESSAGES.c.graph_id.in_(("said", "talk-message")),
+        ).values(
             hidden_at=int((AT + HOUR).timestamp() * 1000),
+        ))
+        # The hide's refold retired the exchange that held the message, as `SqlExchanges` does.
+        await conn.execute(sa.update(GRAPH_EXCHANGE).where(
+            GRAPH_EXCHANGE.c.graph_id == "talk",
+        ).values(state="tombstoned", text="", members=[]))
+        await conn.execute(sa.update(REGISTRY).where(REGISTRY.c.id == "talk").values(
+            state="tombstoned", content_hash="talk", tombstoned_at=AT + HOUR,
         ))
     await scenario.claim("mine", identities=[PERSON])
     await scenario.claim("fact", identities=[PERSON])
@@ -121,6 +141,7 @@ async def result(scenario):
     await _dispute(engine, FORGET, "forget", PERSON, written=SNAPSHOT - HOUR)
     await _dispute(engine, BEFORE, "forget", PERSON, written=SNAPSHOT - HOUR,
                    recorded=SNAPSHOT - HOUR)
+    await _dispute(engine, AT_SNAPSHOT, "forget", PERSON, written=SNAPSHOT, recorded=SNAPSHOT)
     await _dispute(engine, NOT_THEIRS, "forget", OTHER)
     await _dispute(engine, DISPUTE, "dispute", OTHER)
     async with engine.begin() as conn:
@@ -140,8 +161,18 @@ async def _rows(engine, table, *columns):
         return {row[0]: tuple(row[1:]) for row in await conn.execute(sa.select(*columns))}
 
 
-async def test_the_release_settles_what_production_changed_and_the_check_passes(result) -> None:
+async def test_the_release_settles_what_production_changed_and_the_check_passes(
+    result, monkeypatch,
+) -> None:
     engine, inputs = result.engine, _inputs(result)
+    counted: list[str] = []
+    rebuild = SqlClaimSupport.rebuild
+
+    async def spy(self, *, unit, claim_id, at, conn=None):
+        counted.append(claim_id)
+        return await rebuild(self, unit=unit, claim_id=claim_id, at=at, conn=conn)
+
+    monkeypatch.setattr(SqlClaimSupport, "rebuild", spy)
     plan = await plan_settle(engine, inputs)
     assert plan.questions == tuple(sorted((
         SettleQuestion("due", str(LATE)), *(SettleQuestion("dispute", d) for d in (
@@ -151,13 +182,15 @@ async def test_the_release_settles_what_production_changed_and_the_check_passes(
 
     report = await settle(engine, inputs, RULINGS)
 
-    assert (report.support_changed, report.proactive, report.owed) == (1, 1, 2)
+    assert sorted(counted) == sorted(set(counted)), "each claim is counted once"
+    assert {"trait", "talked"} <= set(counted)
+    assert (report.support_changed, report.proactive, report.owed) == (2, 1, 2)
     assert (report.disputes, report.forgets, report.forgets_refused) == (1, 1, 1)
     assert report.silenced == 1
     assert report.gap[UNIT]["messages"] == 1, "the hidden message wakes nobody"
     support = await _rows(engine, CLAIM_SUPPORT, CLAIM_SUPPORT.c.claim_id,
                           CLAIM_SUPPORT.c.support_count)
-    assert support["trait"] == (1,)
+    assert support["trait"] == support["talked"] == (1,)
     claims = await _rows(engine, CLAIM, CLAIM.c.id, CLAIM.c.state)
     assert (claims["mine"], claims["fact"]) == (("hidden",), ("awaiting_weighing",))
     forgets = await _rows(engine, FORGET_REQUEST, FORGET_REQUEST.c.author)
