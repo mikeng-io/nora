@@ -125,7 +125,7 @@ revoked caller learns nothing from a connection it already held.
   caller is sent an *access changed* notice for that collection. It hides what it shows
   from that collection at once and shows again only what the next read returns. What
   happens there afterwards is silent.
-- A connection whose own session or grant ends is closed.
+- A connection whose own session, client sign-in or MCP grant ends is closed.
 
 ## What a request may cost
 

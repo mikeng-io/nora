@@ -66,7 +66,7 @@ nothing out.
 The portal exposes only the steps it uses: signing in, adding and removing a passkey, and
 the OAuth requests a client signs in with. Signing out, and ending a session or a client
 sign-in from You, is not a step: it is the `management` operation
-[end a session](../api/contracts.md#who-owns-what), which needs no [fresh proof](#fresh-proof).
+[end a session](../api/contracts.md#who-owns-what) (see [fresh proof](#fresh-proof)).
 Everything else Kratos offers a person, including registering, editing the record and
 attaching a provider account, is closed. Attaching an account is a [link](../identity/linking.md), which needs both
 holders; a settings page that could do it alone would go around that consent.
@@ -85,13 +85,15 @@ holders; a settings page that could do it alone would go around that consent.
 ## Fresh proof
 
 Some acts must not be possible on a phone left on a table: every management
-operation a person makes, forgetting, unlinking, adding a passkey. They need a proof made
+operation a person makes except ending a session or client sign-in of their own,
+approving a client sign-in, forgetting, unlinking, and adding or removing a passkey while
+signed in. They need a proof made
 moments ago. A person who has set up a second factor or a passkey proves themselves again
 with it; one who has not signs in again. A missing or old proof asks for one; it is never
 waived because the check could not be made.
 
-Ending a session or a client sign-in of one's own needs none, signing out included: it only
-takes access away, so a borrowed device gains nothing by it.
+Ending one's own session or client sign-in, signing out included, needs none: it only takes
+access away, so a borrowed device gains nothing by it.
 
 ## When it is down
 

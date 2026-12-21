@@ -65,17 +65,23 @@ to: the command line, an MCP client, and in future another agent.
 | the command line | device authorization | the person approves in any browser, not in the terminal |
 | an MCP client | authorization code with PKCE | it is what MCP's authorization expects |
 
-- **A server URL is all a client is given.** It finds the rest in the authorization
-  server's metadata at that URL's well-known path, because every Nora, and in future every
-  agent, has its own URL, and one client may hold sign-ins with several.
+- **A server URL is all a client is given**, because every Nora, and in future every
+  agent, has its own URL, and one client may hold sign-ins with several. An MCP client
+  finds the authorization server through the metadata of the resource it calls; the
+  authorization server's own metadata then tells any client how to sign in.
 - **The person approves it in the browser**, signed in by any [way in](../web/sign-in.md)
-  they have. The client never sees a password, code or passkey.
+  they have. The client never sees the person's password, sign-in code or passkey.
+  Approving it needs [fresh proof](../web/sign-in.md#fresh-proof), and the page names the
+  client asking and the code it shows, so a code from someone else's device is not
+  approved by mistake.
 - **A token is bound to the Nora that issued it.** It names her as its audience, and no
   other Nora accepts it.
 - **A token grants nothing.** It says who is asking, through which client. What they may
   see or do is asked of [access](../identity/access.md) on every request, as for a session.
-- **It is listed under the person's devices and ended there.** Ending it, or suspending the
-  person, takes effect on the next request.
+- **It is listed under the person's devices and ended there.** It records the account that
+  approved it and ends as a [session](../web/sign-in.md#the-session) does: when it is ended,
+  when the person is suspended, and when that account's binding ends or is
+  [unlinked](../identity/linking.md#unlinking). Each takes effect on the next request.
 
 ## The portal
 
