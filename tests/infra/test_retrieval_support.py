@@ -147,10 +147,12 @@ async def test_a_touch_stops_counting_when_its_message_is_withdrawn(scenario, to
             message_id=message_id, now_ms=int(later.timestamp() * 1000),
         )
     else:
-        await memory_intake(scenario.engine, _registration()).forget(
+        result = await memory_intake(scenario.engine, _registration()).forget(
             unit=UNIT, author="generated-person", targets=["touched-message"], at=later,
             delete_now=how == "forgotten-and-deleted",
         )
+        if how == "forgotten-and-deleted":
+            assert (result.tombstoned, result.blocked) == (("touched-message",), ())
     assert await _stored_support(scenario, "trait") == (1, later)
 
 

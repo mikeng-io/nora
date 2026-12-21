@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
@@ -21,7 +22,9 @@ async def claims_citing_revoked(
 ) -> list[str]:
     """Return the ids of live claims citing a revoked target or revoked derived evidence."""
     edge = EDGE.c
-    affected: list[sa.ColumnElement[bool]] = [edge.dst_id.in_(targets), edge.id.in_(targets)]
+    # One array parameter each, so a large forget stays under the driver's parameter limit.
+    ids = sa.literal(list(targets), pg.ARRAY(sa.Text))
+    affected: list[sa.ColumnElement[bool]] = [edge.dst_id == sa.any_(ids), edge.id == sa.any_(ids)]
     for source in DERIVED_SUPPORT_SOURCES:
         c = METADATA.tables[source].c
         affected.append(sa.exists(sa.select(c.graph_id).where(
