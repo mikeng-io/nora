@@ -27,7 +27,7 @@ _PHYSICAL_SINKS = {
     "nora.infra.sql.social_stream.SqlSocialStreamStore.held_elsewhere": "3be1ac3b05d32f73b84e",
     "nora.infra.sql.fetched_pages.SqlFetchedPageStore.purge_expired": "cd3f6b6f8d9ccd5c362d",
     "nora.app.social_expiry.StoryMediaExpiry._delete": "bca4de298cfdcd79caa9",
-    "nora.social.adapters.tools.web._web_fetch__guards": "4c13fa2fe2fb981f0937",
+    "nora.social.adapters.tools.web._web_fetch__guards": "b190a91876ba80b3cf2b",
 }
 _DIRECT = Counter({
     (_READER, "nora.infra.sql.social_stream.SqlSocialStreamStore.held_elsewhere"): 1,

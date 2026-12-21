@@ -49,6 +49,7 @@ from ..domain.ports import (
     MediaDescriptionStore,
     MediaObjectStore,
     MusicToolBridge,
+    PageFetcher,
     ParkingProvider,
     SandboxRuntime,
     SearchProvider,
@@ -121,9 +122,9 @@ class ToolRegistry:
         descriptions: MediaDescriptionStore | None = None,
         video_readings: VideoReadingStore | None = None,
         search: SearchProvider | None = None,
-        # `web_fetch`'s OWN backend ([search] fetch_provider): None means the
-        # `search` provider serves both verbs, the pre-split shape.
-        fetch: SearchProvider | None = None,
+        # `web_fetch`'s ordered backends ([search] fetch_provider): None means the
+        # `search` provider serves both verbs.
+        fetch: PageFetcher | None = None,
         # `web_fetch`'s page index (fetched_pages): None leaves every call
         # serving straight from the provider's text with no persistence.
         fetched_pages: Any = None,

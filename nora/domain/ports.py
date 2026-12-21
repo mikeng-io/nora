@@ -1052,6 +1052,14 @@ class StreetParkingProvider(Protocol):
 
 
 @runtime_checkable
+class PageFetcher(Protocol):
+    """Page extraction with explicit status. The page is requested by the backend or through the
+    egress gateway, never directly from Nora's network."""
+
+    async def fetch(self, *, url: str, max_chars: int | None = None) -> dict[str, Any]: ...
+
+
+@runtime_checkable
 class SearchProvider(Protocol):
     """Search and page extraction with explicit status so upstream failure cannot appear as an empty
     result. The provider fetches a URL from its own servers, never from Nora's network."""

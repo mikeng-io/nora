@@ -215,6 +215,7 @@ async def _web_fetch__guards(c):
             "saved_copy": bool(c.out.get("saved_copy")),
             "truncated": bool(c.out.get("truncated")),
             "images": list(c.out.get("images") or []),
+            "backend": c.out.get("backend"),
         }
         if c.can_store:
             c.key = await c.blob_store.put(data=c.text.encode("utf-8"))
@@ -248,6 +249,7 @@ async def _web_fetch__serve(c):
         images=c.provenance.get("images") or [],
         truncated=bool(c.provenance.get("truncated")),
         saved_copy=bool(c.provenance.get("saved_copy")),
+        backend=c.provenance.get("backend"),
     )
     _record(
         c.metrics,
@@ -257,5 +259,6 @@ async def _web_fetch__serve(c):
         about=bool(c.about),
         truncated=bool(c.provenance.get("truncated")),
         saved_copy=bool(c.provenance.get("saved_copy")),
+        backend=c.provenance.get("backend"),
     )
     return (True, None, _with_note(dict(c.served), _FETCH_NOTES))
