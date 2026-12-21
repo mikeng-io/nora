@@ -94,6 +94,18 @@ cases:
                 - title: Synthetic article
                   url: https://example.org/article
                   text: Synthetic article body text.
+        https://www.instagram.com/:
+          path_prefix: true
+          outage: 503
+        https://x.com/:
+          path_prefix: true
+          outage: 503
+        https://www.linkedin.com/:
+          path_prefix: true
+          outage: 503
+        https://example.org/:
+          path_prefix: true
+          outage: 503
     stimuli:
       - id: message
         message:
