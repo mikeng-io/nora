@@ -1,4 +1,4 @@
-"""Resolve typed conditions to the health sources that can witness them."""
+"""Resolve typed conditions to the health sources and recorded items that can witness them."""
 
 
 import sqlalchemy as sa
@@ -6,7 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.lineage import ROW, Lineage, split_room
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
-from nora.infra.sql.cognitive_graph_schema import NORA_ACT
+from nora.infra.sql.cognitive_graph_schema import (
+    EDGE,
+    ENTITY,
+    NORA_ACT,
+)
 from nora.infra.sql.cognitive_graph_store import RowData
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.presence import fixes_at_clock
@@ -16,9 +20,16 @@ from nora.infra.sql.schema import (
     PRESENCE_FIXES,
     ROLLUP_BUILD,
     SOCIAL_ITEM,
+    SOCIAL_POLL,
 )
 from nora.memory.domain.act_executors import executor_health_platform
-from nora.memory.domain.conditions import ActEvent, ConditionValue, IdentityEvent, OwnDelivery
+from nora.memory.domain.conditions import (
+    ActEvent,
+    ConditionValue,
+    IdentityEvent,
+    ItemMatch,
+    OwnDelivery,
+)
 from nora.memory.domain.registration import AGGREGATE_FAMILIES
 
 Source = tuple[str, str]
@@ -35,6 +46,8 @@ class ConditionSources:
     async def resolve(self, intention: RowData, condition: ConditionValue) -> set[Source]:
         if isinstance(condition, IdentityEvent):
             return {(condition.platform, "")}
+        if isinstance(condition, ItemMatch):
+            return await self.items(intention, condition)
         if isinstance(condition, (ActEvent, OwnDelivery)):
             stmt = sa.select(_ACT.executor, _ACT.destination).where(
                 _ACT.unit == intention["unit"], _ACT.state == "live", graph_visible(NORA_ACT),
@@ -122,6 +135,31 @@ class ConditionSources:
             else:
                 return set()
         return sources
+
+    async def items(self, intention: RowData, condition: ItemMatch) -> set[Source]:
+        """The health sources an item family's items come from; none known is never healthy."""
+        unit = intention["unit"]
+        if condition.family == "presence":
+            return await self._presence_sources(unit, condition.about)
+        if condition.family == "social":
+            p = SOCIAL_POLL.c
+            stmt = sa.select(p.network).where(
+                p.unit == unit, p.person == condition.about, graph_visible(SOCIAL_POLL),
+            ).distinct()
+            # A trigger on one network depends on that network's poll alone.
+            named = {c.value for c in condition.where if c.field == "network" and c.op == "equals"}
+            if named:
+                stmt = stmt.where(p.network.in_(named))
+            return {(f"social.{network}", "") for network in await self._conn.scalars(stmt)}
+        e, target = EDGE.c, ENTITY.c
+        kinds = await self._conn.scalars(sa.select(target.source_ref_kind).join(
+            EDGE, sa.and_(e.dst_id == target.id, e.unit == target.unit),
+        ).where(
+            e.unit == unit, e.type == "watches", e.state == "live", e.src_id == intention["id"],
+            e.dst_id == condition.about, target.state == "admitted",
+            target.source_ref_kind.is_not(None), graph_visible(EDGE), graph_visible(ENTITY),
+        ).distinct())
+        return {(f"watch.{kind}", condition.about) for kind in kinds}
 
     async def _presence_sources(self, unit: str, subject: str | None) -> set[Source]:
         if subject is None:

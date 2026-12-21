@@ -1,7 +1,7 @@
 """Run Observe's clock, matcher and verifier without an agent occasion."""
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import datetime
 from time import monotonic
 from typing import Any, Protocol
@@ -10,10 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.tick_grid import aligned_ticks
 from nora.config import AnalyticsConfig
-from nora.domain.lineage import RoomFacts
 from nora.domain.ports import PageFetcher
 from nora.domain.ticks import TICK_SECONDS
-from nora.memory import RoomSlots
+from nora.memory import DeliveryAudiences, RoomSlots
 
 log = logging.getLogger(__name__)
 
@@ -70,16 +69,23 @@ class GraphObserve:
 def graph_observe(
     engine: AsyncEngine, clock: Callable[[], datetime], metrics: Any,
     provider: PageFetcher | None = None, *, room_slots: RoomSlots,
-    rooms: Sequence[RoomFacts] | None = None,
     analytics: AnalyticsConfig | None = None,
     operational_clock: Callable[[], datetime] | None = None,
+    graph_reads: tuple[Any, Any] | None = None,
+    delivery_rooms: DeliveryAudiences | None = None,
 ) -> GraphObserve:
     import nora.memory as memory
 
     analytics = analytics if analytics is not None else AnalyticsConfig()
     return GraphObserve(
         clock=memory.wire.graph_clock(engine, clock),
-        matcher=memory.wire.condition_matcher(engine, rooms),
+        matcher=memory.wire.condition_matcher(
+            engine,
+            # The identity access and lineage policy every pass's audience read is built from.
+            memory.wire.graph_query_engine(engine, *graph_reads) if graph_reads else None,
+            delivery_rooms,
+            known_rooms=graph_reads[1].rooms if graph_reads else None,
+        ),
         verifier=memory.wire.intention_verifier(
             engine, clock, max_poll_gap_seconds=analytics.health_max_poll_gap_seconds,
             room_slots=room_slots,

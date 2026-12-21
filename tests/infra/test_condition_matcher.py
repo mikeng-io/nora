@@ -9,6 +9,9 @@ from typing import cast
 import pytest
 import sqlalchemy as sa
 
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
+from nora.app.graph_observe import graph_observe
 from nora.domain.lineage import ROW, Lineage, LineageEntry, RoomFacts
 from nora.domain.observations import (
     Observation,
@@ -47,7 +50,11 @@ from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.acts import Outcome, Verdict
 from nora.memory.domain.conditions import Predicate
 from nora.memory.wire import condition_matcher
+from nora.obs.metrics import Metrics
+from nora.persons import Persons
+from nora.policy import Policy
 from nora.subject import sandbox_as_of
+from nora.testing.room_slots import FakeRoomSlots
 from tests.infra.test_act_envelope import _act
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_item_registration import (
@@ -527,7 +534,13 @@ async def test_own_delivery_into_a_live_conversations_room_keeps_its_exposure(
     await _health(engine, "signal", "up")
     assert await store.reserve(act)
     await store.observe(act, Outcome("done"))
-    await condition_matcher(engine, rooms).run_once()
+    # Observe built as composition builds it: the lineage policy carries the known rooms.
+    access = IdentityAccess(file_persons=Persons({}, {}), file_policy=Policy(()))
+    observe = graph_observe(
+        engine, lambda: _AT + timedelta(minutes=1), Metrics(), room_slots=FakeRoomSlots({}),
+        graph_reads=(access, LineagePolicy(rooms=rooms)),
+    )
+    await observe.tick()
     [row] = (await _rows(engine, INTENTION)).values()
     assert (row["ending"], row["exposure"]) == ("achieved", shown)
 

@@ -7,11 +7,18 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy, section_permits
 from nora.agent.whereis import circles_from_persons
 from nora.domain.identity import room_handle
-from nora.domain.lineage import LiveRoom, room_key, social_subjects, split_room
+from nora.domain.lineage import (
+    LiveRoom,
+    RenderRoom,
+    room_key,
+    social_subjects,
+    split_room,
+)
 from nora.domain.live import LiveSequence
 from nora.domain.managed import PersonLifecycle
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import RoomReference, RowFacts
+from nora.memory.domain.retrieval import ReadingRoom
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -32,7 +39,7 @@ class AdmissionIdentity:
             access = IdentityAccess.for_files(persons, policy)
         self._access = access
         self._units = frozenset(policy.unit_workspaces())
-        self._rooms = policy.rooms()
+        self._rooms = LiveSequence(policy.rooms)  # Re-read: a room's location can turn off.
         self._nora_accounts = frozenset(nora_accounts)
         self._lineage = LineagePolicy.from_policy(
             policy, access=access, mode="on", content_checks=content_checks,
@@ -71,6 +78,7 @@ class AdmissionIdentity:
             room_key(selected.platform, selected.primary_id),
             selected.unit,
             not selected.ids.isdisjoint(direct),
+            selected.location,
         )
 
     async def identity(self, ref: str) -> str | None:
@@ -80,24 +88,48 @@ class AdmissionIdentity:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
         return person.person_id if person is not None else None
 
+    async def audience(self, unit: str, room: str) -> ReadingRoom | None:
+        """The delivery room read as admission reads it: its configured roster, for a
+        background read; delivery reads the live room again."""
+        destination = await self.room(room, unit)
+        if destination is None:
+            return None
+        platform, room_id = split_room(destination.id)
+        if platform is None:
+            return None
+        try:
+            target = await self._configured(platform, room_id, unit, destination)
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+        if target is None or target.live is None:
+            return None
+        return ReadingRoom(platform, room_id, live=target.live, expected_unit=unit)
+
+    async def _configured(
+        self, platform: str, room_id: str, unit: str, destination: RoomReference,
+    ) -> RenderRoom | None:
+        """The room with its configured roster as the live one: a direct room's holder."""
+        target = await self._lineage.read_room(platform=platform, conversation_id=room_id)
+        if target.room is None or target.room.unit != unit:
+            return None
+        people = target.room.persons
+        if destination.is_dm:
+            holder = await self._access.direct_holder(platform, room_id)
+            if holder is None:
+                return None
+            people = frozenset({holder})
+            target = replace(target, room=replace(target.room, persons=people, present=people))
+        return target.with_live(LiveRoom(people) if people is not None else None)
+
     async def delivery_permits(self, row: RowFacts, destination: RoomReference) -> bool:
         platform, room_id = split_room(destination.id)
         if platform is None:
             return False
         try:
-            target = await self._lineage.read_room(platform=platform, conversation_id=room_id)
-            if target.room is None or target.room.unit != row.unit:
-                return False
-            people = target.room.persons
-            if destination.is_dm:
-                holder = await self._access.direct_holder(platform, room_id)
-                if holder is None:
-                    return False
-                people = frozenset({holder})
-                target = replace(target, room=replace(
-                    target.room, persons=people, present=people))
             # Admission checks the configured audience. Delivery checks the live room again.
-            target = target.with_live(LiveRoom(people) if people is not None else None)
+            target = await self._configured(platform, room_id, row.unit, destination)
+            if target is None:
+                return False
             if not all(
                 entries and section_permits(entries, target, origin=row.origin_room)
                 for _, entries in row.lineage.sections

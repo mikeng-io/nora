@@ -7,7 +7,7 @@ from datetime import datetime
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.graph_stimuli import WATCH_TRIGGERED, GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, WATCH_RESULT
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
@@ -19,11 +19,16 @@ from nora.memory.domain.admission_proposals import SourceReference
 
 async def raise_watch_changed(
     conn: AsyncConnection, *, unit: str, graph_id: str, at: datetime, room: str | None,
+    triggered: bool = False,
 ) -> None:
-    """Raise the watched-source-changed stimulus for one watch result."""
+    """Raise the watched-source-changed stimulus for one watch result; it only rides along when
+    the watching intention has a condition delivery trigger."""
     await SqlGraphStimuli.append_in(
         conn,
-        GraphStimulus(unit, "watched_source_changed", graph_id, at, WATCH_RESULT.name, room=room),
+        GraphStimulus(
+            unit, "watched_source_changed", graph_id, at, WATCH_RESULT.name, room=room,
+            event_kind=WATCH_TRIGGERED if triggered else None,
+        ),
     )
 
 
@@ -45,8 +50,12 @@ class SqlWatchResults:
     ) -> AsyncIterator[WatchAttempt | None]:
         e, i, target = EDGE.c, INTENTION.c, ENTITY.c
         order = (e.unit, e.id)
+        triggered = sa.func.coalesce(i.trigger["kind"].astext == "condition", False)
         stmt = (
-            sa.select(EDGE, target.source_ref_kind, target.source_ref_value)
+            sa.select(
+                EDGE, target.source_ref_kind, target.source_ref_value,
+                triggered.label("triggered"),
+            )
             .select_from(
                 INTENTION.join(EDGE, (e.src_id == i.id) & (e.unit == i.unit)).join(
                     ENTITY, (target.id == e.dst_id) & (target.unit == e.unit)
@@ -148,4 +157,5 @@ class _Attempt:
         )
         await raise_watch_changed(
             self._conn, unit=unit, graph_id=planes["graph_id"], at=at, room=row["origin_room"],
+            triggered=row["triggered"],
         )

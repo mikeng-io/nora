@@ -6100,14 +6100,14 @@
   {
     "module": "nora.memory.adapters.watch_results",
     "symbol": "SqlWatchResults.next",
-    "fingerprint": "f18beeeadd281a754159",
+    "fingerprint": "0b9a452cb063a89c0fe3",
     "count": 1,
     "tables": "E, entity, intention",
     "purpose": "Fused candidate discovery and source-reference selection stays pinned. Watch-result recording targets a different row. **Cross-unit workflow.** Walk an ordered configured unit roster with (unit, edge ID) continuation, and seek candidates within the current unit before taking its exact locks.",
     "approved_rewrite": "observation-and-journey-revocations",
     "guard": "guarded",
-    "replaces": "33c342849ecc44567f9a",
-    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
+    "replaces": "f18beeeadd281a754159",
+    "replacement_reason": "Also selects whether the watching intention has a condition delivery trigger, so its result rides along. Same tables, rows and guard."
   },
   {
     "module": "nora.memory.adapters.watch_results",

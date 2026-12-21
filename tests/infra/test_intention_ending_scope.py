@@ -202,7 +202,7 @@ async def test_a_batch_places_a_bare_room_from_the_rooms_it_was_given(scenario, 
         await conn.execute(sa.insert(REGISTRY).values(
             id="witness", unit=UNIT, kind="item", table_name="nora_act_outcome",
         ))
-        batch = SqlIntentionBatch(conn, scenario.graph, rooms=rooms)
+        batch = SqlIntentionBatch(conn, scenario.graph, known_rooms=rooms)
         assert await batch.end(await batch.one(UNIT, "waiting"), "achieved", Witness(
             "witness", AT, {"exposure": "internal", "lineage": Lineage().to_json(),
                             "origin_room": f"signal:{ROOM}", **_DELIVERED},
