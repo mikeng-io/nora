@@ -48,6 +48,7 @@ from nora.subject.bridge_stubs import GuildChannels
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.sandbox import _maintenance, _sibling, sandbox_as_of, sandbox_database
 from nora.subject.sandbox_index import index_sandbox
+from nora.subject.sandbox_lock import live_slots_held, template_clone_lock_async
 from nora.subject.sandbox_restore import (
     _same_schema_copy,
     harness_engine,
@@ -282,7 +283,9 @@ class RegisteredTemplates:
         return f"nora_e6_kept_{_source_tag(source_url)}_{digest[:24]}"
 
     async def sweep(self, source_url: str, *, include_owner: bool = False) -> tuple[str, ...]:
-        """Drop disconnected E6 databases for this source under the eval host lock."""
+        """Drop disconnected E6 databases for this source. While another run holds a live slot,
+        its idle databases look abandoned, so only this owner's are dropped then."""
+        alone = live_slots_held() <= 1
         source = _source_tag(source_url)
         pattern = f"^nora_e6_(template|trial|head)_{source}_[0-9a-f]{{12}}_[0-9a-f]{{12}}$"
         admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
@@ -296,7 +299,8 @@ class RegisteredTemplates:
                     "WHERE datname = pg_database.datname) ORDER BY datname"
                 ), {"pattern": pattern})
                 for name in names:
-                    if not include_owner and name.rsplit("_", 2)[1] == self._owner:
+                    mine = name.rsplit("_", 2)[1] == self._owner
+                    if (mine and not include_owner) or (not mine and not alone):
                         continue
                     try:
                         # Without FORCE, Postgres also refuses a connection that races the scan.
@@ -318,9 +322,14 @@ class RegisteredTemplates:
                 _LOG.warning("eval stopped build drop failed (%s)", type(exc).__name__)
 
     async def _publish(self, source_url: str, name: str, kept: str) -> None:
-        # Track the name before the DDL: cancellation can race a committed rename.
-        self._published.add(kept)
-        await _rename(source_url, name, kept)
+        # A concurrent run with the same key may publish first; its copy is the same template,
+        # so this build's own copy is left to its owner's drop and never claimed as published.
+        async with template_clone_lock_async(_sibling(source_url, kept)):
+            if await _exists(source_url, kept):
+                return
+            # Track the name before the DDL: cancellation can race a committed rename.
+            self._published.add(kept)
+            await _rename(source_url, name, kept)
 
     async def _source_for(self, source_url: str) -> str:
         head = head_revision()
@@ -450,15 +459,19 @@ class RegisteredTemplates:
             ), {"name": name})).one()
             return allowed, marker or ""
 
-        allowed, marker = await _admin(source_url, read)
-        if allowed:
-            # Backfill the maintenance receipt for chains built before vacuuming.
-            vacuum_seconds = await _vacuum_moment(_sibling(source_url, name))
-            seconds = await self._measure_and_seal(source_url, name, name, cut, registration_cut)
-            if (evidence := current()) is not None:
-                evidence.record("moment.maintained", template=name, cut=cut.isoformat(),
-                                status="PASS", vacuum_seconds=vacuum_seconds, gate_seconds=seconds)
-            return
+        # A concurrent run may be maintaining or cloning the same kept moment.
+        async with template_clone_lock_async(_sibling(source_url, name)):
+            allowed, marker = await _admin(source_url, read)
+            if allowed:
+                # Backfill the maintenance receipt for chains built before vacuuming.
+                vacuum_seconds = await _vacuum_moment(_sibling(source_url, name))
+                seconds = await self._measure_and_seal(
+                    source_url, name, name, cut, registration_cut)
+                if (evidence := current()) is not None:
+                    evidence.record("moment.maintained", template=name, cut=cut.isoformat(),
+                                    status="PASS", vacuum_seconds=vacuum_seconds,
+                                    gate_seconds=seconds)
+                return
         prefix = _moment_marker(name, cut, registration_cut)
         if marker.startswith(prefix):
             try:
@@ -757,7 +770,9 @@ class RegisteredTemplates:
                 name, owner = self._templates.pop(key)
                 if owner is not None:
                     await owner.aclose()
-                elif changed and name != self.reuse_template:
+                elif changed and name != self.reuse_template and live_slots_held() <= 1:
+                    # ponytail: a kept template another live run may clone stays until
+                    # `templates drop`; its key names the old overlay, so no run reuses it.
                     await _drop(source_url, name)
 
 

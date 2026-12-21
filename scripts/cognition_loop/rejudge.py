@@ -26,7 +26,7 @@ from evals.backbone import _prefill_capture
 from evals.services import load_services
 from nora.config import load
 from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events, validate_events
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 from scripts.cognition_loop.accounting import (
     frozen_turn_identity,
     frozen_wake_identity,
@@ -264,7 +264,7 @@ async def _isolated_judging(output: Path, report: dict[str, Any], case: Any,
         raise EvidenceError("external_responses_missing: " + case.name)
     cfg = load(config, require_secrets=False)
     _prefill_capture()
-    with eval_host_lock() as lock_fd:
+    with eval_live_slot() as lock_fd:
         evidence = RunEvidence(run_id="cognition-rejudge", metadata={
             "mode": "protocol-rehearsal", "behavior": "UNMEASURED",
             "source": report["rejudged"], "judges": models,

@@ -90,7 +90,7 @@ def test_a_stable_run_captures_the_baseline_before_materialise_and_checks_it_las
     order: list[object] = []
     sentinel_before = object()
 
-    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "URL")
+    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "postgresql+asyncpg://u:p@h/generated_eval")
     monkeypatch.setattr(
         m, "refuse_if_source_diverges_from_head", lambda url: order.append("refuse"),
     )
@@ -134,7 +134,7 @@ def test_a_shared_database_mutation_is_never_swallowed_into_a_return_code(
     """ERROR is never a PASS: even a run that otherwise SUCCEEDED (every
     case passed) must not report `0` if the guard finds a shared database
     moved. The finding is raised out of `main()`, not folded into `rc`."""
-    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "URL")
+    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "postgresql+asyncpg://u:p@h/generated_eval")
     monkeypatch.setattr(m, "refuse_if_source_diverges_from_head", lambda url: None)
     _stub_leaked_blank_sweep(monkeypatch)
     monkeypatch.setattr(m, "shared_database_versions", lambda url: object())
@@ -171,7 +171,7 @@ def test_the_guard_still_runs_when_a_case_raises(monkeypatch):
     exists for."""
     order: list[object] = []
 
-    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "URL")
+    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "postgresql+asyncpg://u:p@h/generated_eval")
     monkeypatch.setattr(m, "refuse_if_source_diverges_from_head", lambda url: None)
     _stub_leaked_blank_sweep(monkeypatch)
     monkeypatch.setattr(m, "shared_database_versions", lambda url: object())
@@ -207,7 +207,7 @@ def test_a_case_raising_and_a_shared_mutation_both_surface(monkeypatch, capsys):
     it by hand). Neither is swallowed: the mutation is not silently folded
     into the case's own traceback, and the case's error is not discarded
     just because something else was raised over it."""
-    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "URL")
+    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "postgresql+asyncpg://u:p@h/generated_eval")
     monkeypatch.setattr(m, "refuse_if_source_diverges_from_head", lambda url: None)
     _stub_leaked_blank_sweep(monkeypatch)
     monkeypatch.setattr(m, "shared_database_versions", lambda url: object())
@@ -261,7 +261,7 @@ def test_main_installs_the_handler_and_restores_the_previous_one(monkeypatch):
     REAL handler on the real signal table, and proves it by reading
     `signal.getsignal` before and after. Safe: nothing here ever sends the
     process a SIGTERM, so the handler is never actually invoked."""
-    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "URL")
+    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "postgresql+asyncpg://u:p@h/generated_eval")
     monkeypatch.setattr(m, "refuse_if_source_diverges_from_head", lambda url: None)
     _stub_leaked_blank_sweep(monkeypatch)
     monkeypatch.setattr(m, "shared_database_versions", lambda url: object())
@@ -300,7 +300,7 @@ def test_a_sigterm_mid_run_still_drops_the_private_template_and_checks_the_guard
     timing), and the `finally` still runs before the process exits."""
     order: list[object] = []
 
-    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "URL")
+    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "postgresql+asyncpg://u:p@h/generated_eval")
     monkeypatch.setattr(m, "refuse_if_source_diverges_from_head", lambda url: None)
     _stub_leaked_blank_sweep(monkeypatch)
     monkeypatch.setattr(m, "shared_database_versions", lambda url: object())
@@ -340,7 +340,7 @@ def test_graph_preflight_cannot_dispatch_outside_the_case(monkeypatch, tmp_path)
 
     generated = tmp_path / "config.evaluation.toml"
     generated.write_text("[memory.index]\nembed = false\n")
-    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "URL")
+    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "postgresql+asyncpg://u:p@h/generated_eval")
     monkeypatch.setattr(m, "refuse_if_source_diverges_from_head", lambda url: None)
     _stub_leaked_blank_sweep(monkeypatch)
     monkeypatch.setattr(m, "shared_database_versions", lambda url: object())

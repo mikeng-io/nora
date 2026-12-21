@@ -402,7 +402,7 @@ def plan_main(
             except OSError:
                 raise ValueError(
                     "the embedder upstream does not resolve on this host; generate the "
-                    "subject config with --embedder-url") from None
+                    "subject config with --embedder-url or NORA_EVAL_EMBEDDER_URL") from None
         if not args.source_url:
             raise ValueError("a source URL is required")
         authority = require_revocation_authority(args.revocation_authority_url)

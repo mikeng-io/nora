@@ -99,7 +99,7 @@ _COPY_BODIES = {
     f"{_REGISTRATION}._seal_moment": "3b1a5597c72a0dd239a4",
     f"{_REGISTRATION}._vacuum_moment": "3bafb80188d2f7c24142",
     f"{_TEMPLATES}._measure_and_seal": "6ff21227a78acb3076a3",
-    f"{_TEMPLATES}._ready_kept_moment": "c328b2b1f5dfc678f175",
+    f"{_TEMPLATES}._ready_kept_moment": "d6ecbd62b0cac6bb3d93",
     f"{_TEMPLATES}.moment_verified_at_build": "816b6da6e7f61fe90607",
     f"{_TEMPLATES}._remember_gate": "24b320f83c6e12193593",
     f"{_TEMPLATES}._kept_moment_chain": "be978a42db3799cb6f87",
