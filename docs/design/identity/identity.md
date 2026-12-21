@@ -111,6 +111,7 @@ an account name reaches a person entry through its verified binding.
 | which accounts it holds | Nora's verified binding store |
 | what it may do | [access](access.md) statements, in Nora's record and published to the grant store |
 | consent to a link | Nora's [bilateral link service](linking.md) |
+| a [client sign-in](../api/callers.md#client-sign-in): the client, the person's approval and its tokens | the issuer, Ory Hydra, which knows the person only by canonical person id |
 | the rooms and units themselves | the [resource registry](resources.md), from Nora's configuration |
 
 - Each fact has that one writer. A store that cannot answer is unavailable: nothing
