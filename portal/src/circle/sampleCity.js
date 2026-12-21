@@ -1,6 +1,6 @@
-// The sample's places on a real map of Hong Kong: public streets and MTR stations, with
-// invented names where the sample needs them. Nobody real lives or goes anywhere here.
-//
+// The sample's places on a real map of Hong Kong, invented names on public streets and MTR
+// stations; nobody real lives or goes anywhere here.
+
 // The map engine works in units of 6 m east and south of a fixed origin, so its timing and
 // distances read as they did in the draft; the basemap is drawn in longitude and latitude.
 
