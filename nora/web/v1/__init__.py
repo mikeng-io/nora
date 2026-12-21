@@ -1,5 +1,8 @@
 """Transport layer for Nora's v1 API."""
 
+from .blobs import BlobHandler as BlobHandler
+from .blobs import BlobPayload as BlobPayload
+from .blobs import BlobRoute as BlobRoute
 from .contract import build_contract_document as build_contract_document
 from .door import Identify as Identify
 from .door import RecordRead as RecordRead

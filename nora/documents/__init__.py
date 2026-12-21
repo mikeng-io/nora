@@ -8,10 +8,35 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from nora.documents import wire as wire
     from nora.documents.adapters.api import (
+        documents_blob_route as documents_blob_route,
+    )
+    from nora.documents.adapters.api import (
         documents_route as documents_route,
     )
+    from nora.documents.app.media import (
+        decode_blob_key as decode_blob_key,
+    )
+    from nora.documents.app.media import (
+        encode_blob_key as encode_blob_key,
+    )
+    from nora.documents.app.media import (
+        is_full_sha as is_full_sha,
+    )
+    from nora.documents.app.media import (
+        load_document_picture as load_document_picture,
+    )
+    from nora.documents.app.media import (
+        sniff_raster as sniff_raster,
+    )
 
-_API_EXPORTS = frozenset({"documents_route"})
+_API_EXPORTS = frozenset({"documents_route", "documents_blob_route"})
+_MEDIA_EXPORTS = frozenset({
+    "decode_blob_key",
+    "encode_blob_key",
+    "is_full_sha",
+    "load_document_picture",
+    "sniff_raster",
+})
 
 
 def __getattr__(name: str) -> Any:
@@ -26,6 +51,11 @@ def __getattr__(name: str) -> Any:
 
         api = importlib.import_module(f"{__name__}.adapters.api")
         return getattr(api, name)
+    if name in _MEDIA_EXPORTS:
+        import importlib
+
+        media = importlib.import_module(f"{__name__}.app.media")
+        return getattr(media, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

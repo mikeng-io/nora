@@ -14,6 +14,7 @@ from nora.domain.api import (
     ContractName,
 )
 
+from .blobs import BlobRoute, add_blob_paths
 from .envelope import PagePayload, ReadEnvelope
 from .routes import CONTRACT_PATH, CollectionRoute, SignInStep, SubCollectionRoute
 
@@ -314,6 +315,7 @@ def build_contract_document(
     routes: Sequence[CollectionRoute[Any]],
     *,
     sign_in_steps: Sequence[SignInStep[Any, Any]] = (),
+    blobs: Sequence[BlobRoute] = (),
 ) -> dict[str, Any]:
     """Generate the OpenAPI 3.1 contract document from declared routes and item types."""
     schemas: dict[str, Any] = {}
@@ -414,6 +416,8 @@ def build_contract_document(
                 "responses": _sign_in_responses(step, resp_ref),
             },
         }
+
+    add_blob_paths(paths, schemas, blobs)
 
     return {
         "openapi": "3.1.0",

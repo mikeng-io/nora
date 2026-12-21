@@ -25,6 +25,7 @@ from nora.domain.api import (
     decode_cursor,
 )
 
+from .blobs import BlobRoute, blob_callers, register_blob_routes
 from .contract import build_contract_document
 from .envelope import serialize_item_read, serialize_list_read, unavailable_envelope
 from .routes import (
@@ -622,6 +623,7 @@ def _make_auth_middleware(
     identify: Identify,
     session_cookie: str | None,
     identify_cookie: Identify | None,
+    declared_blobs: tuple[BlobRoute, ...] = (),
 ) -> Any:
     @web.middleware
     async def _authenticate(
@@ -663,6 +665,7 @@ def _make_auth_middleware(
             return _not_found()
         except web.HTTPMethodNotAllowed:
             allowed = _callers_for_path(request.path, declared_routes)
+            allowed = blob_callers(request.path, declared_blobs) if allowed is None else allowed
             if allowed is not None and caller.kind not in allowed:
                 return _not_found()
             raise
@@ -718,6 +721,7 @@ def build_door(
     session_cookie: str | None = None,
     identify_cookie: Identify | None = None,
     on_close: Sequence[CloseHook] = (),
+    blobs: Sequence[BlobRoute] = (),
 ) -> web.Application:
     """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract."""
     declared_routes = tuple(routes)
@@ -735,7 +739,8 @@ def build_door(
             raise ValueError("sign-in steps require a session_cookie")
 
     sign_in_paths = frozenset(step.path for step in declared_steps)
-    contract_doc = build_contract_document(declared_routes, sign_in_steps=declared_steps)
+    contract_doc = build_contract_document(
+        declared_routes, sign_in_steps=declared_steps, blobs=blobs)
 
     auth_middleware = _make_auth_middleware(
         declared_routes=declared_routes,
@@ -743,6 +748,7 @@ def build_door(
         identify=identify,
         session_cookie=session_cookie,
         identify_cookie=identify_cookie,
+        declared_blobs=tuple(blobs),
     )
     app = web.Application(middlewares=[auth_middleware])
 
@@ -751,6 +757,7 @@ def build_door(
 
     app.router.add_get(CONTRACT_PATH, _contract)
     _register_collection_routes(app, declared_routes, record=record, trace_id=trace_id)
+    register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id)
     if declared_steps:
         if validated_origin is None or session_cookie is None:
             raise ValueError("sign-in steps require portal_origin and session_cookie")
