@@ -82,7 +82,10 @@ class FakeMemoryOperations:
             states = (
                 FORGETTABLE_CLAIM_STATES if record.kind == "forget" else ACTIONABLE_CLAIM_STATES
             )
-            if claim is None or claim.state not in states:
+            forgotten = ("forget", record.unit, record.subject) in self.effects
+            if claim is None or claim.state not in states or (
+                claim.state == "hidden" and forgotten
+            ):
                 return MemoryOperationWrite("gone")
             if record.kind == "forget" and record.actor in claim.identities:
                 claim.state = "hidden"

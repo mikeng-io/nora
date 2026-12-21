@@ -339,6 +339,13 @@ _KEYED_WRITE_BASES = {
     # The withdrawn message's unit and key pick the claim-unit lock and the revocation.
     Site("nora.infra.sql.item_retention", "hide_message_in",
          "fb00ba826c04f677d5e6"): ("sa.select(c.unit, c.graph_id)", "sa.update(MESSAGES)"),
+    # A claim already forgotten takes no second forget.
+    Site("nora.memory.adapters.memory_intake", "SqlMemoryIntake.apply",
+         "7c77c0433c6120043695"): (
+        "sa.select(FORGET_REQUEST.c.id)",
+        "self._forget_in(conn, unit=record.unit, author=record.actor, "
+        "targets=(record.subject,), at=at)",
+    ),
 }
 
 

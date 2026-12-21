@@ -5221,6 +5221,19 @@
   },
   {
     "module": "nora.memory.adapters.memory_intake",
+    "symbol": "SqlMemoryIntake.apply",
+    "fingerprint": "7c77c0433c6120043695",
+    "count": 1,
+    "tables": "forget_request",
+    "purpose": "A forget of a hidden claim asks whether a live forget request already targets it.",
+    "guard": "excused",
+    "excuse": "write-base",
+    "reachable_from": null,
+    "proof": "Under the unit claim lock and the claim row lock, the exact unit and claim key decide only whether this forget writes; no row content is read.",
+    "owner": "5dc9d8fb9b3ec89dab68"
+  },
+  {
+    "module": "nora.memory.adapters.memory_intake",
     "symbol": "SqlMemoryIntake.claim_identities",
     "fingerprint": "9c60c1c4c0c43fa1ff9d",
     "count": 1,

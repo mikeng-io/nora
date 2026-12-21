@@ -184,6 +184,14 @@ class SqlMemoryIntake:
                 )
                 if claim is None or claim["state"] not in states:
                     return MemoryOperationWrite("gone")
+                # A hidden claim may already be forgotten: forgetting is done once.
+                if claim["state"] == "hidden" and await conn.scalar(
+                    sa.select(FORGET_REQUEST.c.id).where(
+                        FORGET_REQUEST.c.unit == record.unit, FORGET_REQUEST.c.state == "live",
+                        FORGET_REQUEST.c.targets.overlap([record.subject]),
+                    ).limit(1),
+                ):
+                    return MemoryOperationWrite("gone")
                 if record.kind == "forget":
                     await self._forget_in(
                         conn, unit=record.unit, author=record.actor,

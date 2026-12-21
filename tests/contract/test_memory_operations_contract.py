@@ -139,6 +139,17 @@ async def test_a_forget_takes_a_disputed_claim_and_a_second_dispute_does_not(
     assert await world.state("claim-1") == "hidden"
 
 
+@pytest.mark.parametrize("disputed", [False, True])
+async def test_a_second_forget_of_one_claim_applies_nothing(world: Any, disputed: bool) -> None:
+    await world.claim("claim-1")
+    if disputed:
+        assert (await world.store.apply(_op("claim-1"), at=AT)).status == "written"
+    assert (await world.store.apply(_op("claim-1", kind="forget"), at=AT)).status == "written"
+    applied = (await world.effects(), await world.records())
+    assert (await world.store.apply(_op("claim-1", kind="forget"), at=AT)).status == "gone"
+    assert (await world.effects(), await world.records()) == applied
+
+
 async def test_current_claim_follows_revisions_to_the_latest(world: Any) -> None:
     await world.claim("claim-a")
     await world.claim("claim-b", replaces="claim-a")
