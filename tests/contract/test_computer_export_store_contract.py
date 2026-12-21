@@ -198,3 +198,29 @@ async def test_the_list_pages_and_searches_titles_as_text(store):
     assert [e.title for e in pct.items] == ["Trip 100%"]
     second = await store.list_shared(rooms=room, limit=1, offset=1)
     assert ([e.title for e in second.items], second.total) == (["trip map"], 3)
+
+
+async def test_a_walk_places_links_at_their_newest_revision_as_of_its_start(store):
+    """FALSIFIER: rank over every row rather than the rows of the walk's start, and a
+    revision made mid-walk moves its link past the cursor and out of the walk."""
+    old = _export(created_at=T0, title="v1")
+    mid = _chat(created_at=T0 + timedelta(minutes=1), title="mid")
+    tied = [_chat(created_at=T0 + timedelta(minutes=2), title="tied") for _ in range(2)]
+    new = _export(created_at=T0 + timedelta(hours=1), revised=True, title="v2")
+    kept = _export(destination="keep", artifact_id=None, url=None, title="kept")
+    for row in (old, mid, *tied, new, kept):
+        await store.record(row)
+    room = frozenset({ROOM})
+    start = T0 + timedelta(minutes=30)
+
+    first = await store.page_shared(rooms=room, limit=1, as_of=start)
+    rest = await store.page_shared(
+        rooms=room, limit=10, as_of=start, after=(first[0].created_at, first[0].id),
+    )
+
+    assert [e.id for e in (*first, *rest)] == [
+        *sorted(t.id for t in tied), mid.id, old.id,
+    ]
+    later = await store.page_shared(rooms=room, limit=10, as_of=T0 + timedelta(hours=2))
+    assert [e.title for e in later] == ["v2", "tied", "tied", "mid"]
+    assert await store.page_shared(rooms=frozenset(), limit=10, as_of=start) == ()

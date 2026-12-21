@@ -78,19 +78,19 @@ async def test_a_document_in_a_listed_room_is_read_by_a_person_the_room_names() 
 async def test_a_person_a_listed_room_no_longer_names_cannot_read_its_document() -> None:
     """Revocation: the same read after `mei` is removed from the room's list is refused."""
     removed = _policy()
-    svc, _ = _service(
-        rooms_of=lambda p: rooms_named(
-            Policy(
-                conversations=tuple(
-                    c
-                    if c.platform != "signal" or "room-1" not in c.ids
-                    else Conversation(platform="signal", ids=c.ids, persons=frozenset({"ken"}))
-                    for c in removed.conversations
-                )
-            ),
-            p,
+    narrowed = Policy(
+        conversations=tuple(
+            c
+            if c.platform != "signal" or "room-1" not in c.ids
+            else Conversation(platform="signal", ids=c.ids, persons=frozenset({"ken"}))
+            for c in removed.conversations
         )
     )
+
+    async def named(person_id: str) -> frozenset[tuple[str, str]]:
+        return rooms_named(narrowed, person_id)
+
+    svc, _ = _service(rooms_of=named)
     made = await _publish(svc, _doc(title="shared"), room=ROOM)
     read = await svc.read(
         platform=ROOM[0],

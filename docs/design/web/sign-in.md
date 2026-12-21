@@ -3,7 +3,7 @@ class: design
 subject: "sign-in to the portal: the ways in, the session, fresh proof and what an outage does"
 owns:
   - sign-in: "proving to the portal which registered person this is"
-  - sign-in step: "a request on the public door that a visitor or a client may make before anyone knows who they are, to open a session or a client sign-in and for nothing else"
+  - sign-in step: "a request on the public door that opens a session or a client sign-in and does nothing else: made before anyone knows who is asking, except the issuer's hand-offs, which need the browser's session"
   - sign-in code: "a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else"
   - fresh proof: "a proof of control made moments ago, required before an act that a borrowed device must not perform"
 area: web
@@ -18,6 +18,8 @@ links:
 Ory Kratos, which already holds the [identity record](../identity/identity.md#where-each-fact-is-held),
 holds the credentials and the session too. The portal has no login of its own. The one proof
 Nora checks herself is a [sign-in code](#a-sign-in-code); Kratos still opens the session.
+Ory Hydra, the [issuer](../api/callers.md#client-sign-in), holds the client sign-ins, and
+asks Nora, who answers from the session.
 
 ## Only people Nora already knows
 
@@ -63,8 +65,8 @@ A visitor who is not signed in reaches the **sign-in steps** on the
 someone is, opens a session or a [client sign-in](../api/callers.md#client-sign-in), and reads
 nothing out.
 
-The portal exposes only the steps it uses: signing in and the OAuth requests a client signs
-in with. Adding and removing a passkey is done while signed in, with
+The portal exposes only the steps it uses: signing in, the OAuth requests a client signs
+in with, and the issuer's hand-offs to Nora. Adding and removing a passkey is done while signed in, with
 [fresh proof](#fresh-proof). Signing out, and ending a session or a client
 sign-in from You, is not a step: it is the `management` operation
 [end a session](../api/contracts.md#who-owns-what) (see [fresh proof](#fresh-proof)).
