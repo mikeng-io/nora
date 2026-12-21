@@ -147,6 +147,11 @@ WRITE_SQL_OWNERS = {
     # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
     ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
+    # Children of an ended parent wait for reconsideration: the proactive gate and the
+    # verify sweep read which are held; ids and one request stimulus leave SQL.
+    ("nora.memory.adapters.ended_parents", "held_children"),
+    ("nora.memory.adapters.ended_parents", "held_intentions"),
+    ("nora.memory.adapters.ended_parents", "request_reconsideration"),
     # Admission checks whether the cited outcome is a document write or a finished delegated
     # job, or a claim is nora-only.
     ("nora.memory.adapters.admission_rows", "_document_write"),
