@@ -28,6 +28,7 @@ TOOLS = {
     "computer_read": NativeTool(
         16,
         tool_class="workspace",
+        same_from_any_room=True,
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",
@@ -76,6 +77,7 @@ TOOLS = {
     "computer_session_list": NativeTool(
         4,
         tool_class="workspace",
+        same_from_any_room=True,
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",

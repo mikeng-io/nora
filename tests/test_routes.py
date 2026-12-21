@@ -421,7 +421,7 @@ def _tool_wiring(route_source):
         persons=persons, deliverer=None, metrics=metrics,
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
-        transit_source=None, route_source=route_source,
+        route_source=route_source,
         question="點去 Yoho", context_window=40,
     )
     by_name = {t.tool_name: t for t in tools}

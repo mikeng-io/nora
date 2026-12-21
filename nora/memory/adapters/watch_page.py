@@ -3,7 +3,7 @@ check admission runs on a reference before a watch may read it."""
 
 from datetime import timedelta
 
-from nora.domain.ports import SearchProvider
+from nora.domain.ports import PageFetcher
 from nora.memory.app.watches import WatchContent, WatchKind
 from nora.memory.domain.admission import WatchCheck
 
@@ -13,7 +13,7 @@ PAGE_LIMIT = 3
 
 
 class PageWatch:
-    def __init__(self, provider: SearchProvider) -> None:
+    def __init__(self, provider: PageFetcher) -> None:
         self._provider = provider
 
     async def __call__(self, url: str) -> WatchContent:
@@ -22,7 +22,7 @@ class PageWatch:
         return text if result.get("status") == "ok" and isinstance(text, str) else None
 
 
-def watch_kinds(search: SearchProvider) -> dict[str, WatchKind]:
+def watch_kinds(search: PageFetcher) -> dict[str, WatchKind]:
     return {"page": WatchKind(PageWatch(search), PAGE_EVERY, PAGE_LIMIT)}
 
 

@@ -66,7 +66,6 @@ async def test_unwired_or_unreadable_never_means_idle(failed):
         deliverer=None,
         metrics=metrics,
         room=room,
-        transit_source=None,
         supplied_unit="generated",
     )
     for spec in tools:

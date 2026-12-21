@@ -17,6 +17,7 @@ from nora.domain.lineage import (
     unresolved,
 )
 from nora.domain.live import LiveSequence
+from nora.domain.managed import PersonLifecycle
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import RoomReference, RowFacts
 from nora.persons import Persons
@@ -131,6 +132,15 @@ class AdmissionIdentity:
                 return False
             subjects = social_subjects(lineage)
             return not subjects or not await self._access.social_off_ids(subjects)
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def is_active_member(self, person: str, unit: str) -> bool:
+        """Active, and a member of the unit by the rule registration places rows with."""
+        try:
+            if await self._access.person_lifecycle(person) is not PersonLifecycle.ACTIVE:
+                return False
+            return unit in await self._access.member_units(person)
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 

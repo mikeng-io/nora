@@ -106,6 +106,10 @@ ENGINE_SQL_OWNERS = (
             "audience_guess_ids",
         )
     }
+    # Learned skills: live heads and their cited rows, on the audience snapshot that scopes them,
+    # and whether a unit holds any before that audience read is opened.
+    | {("nora.memory.adapters.query_engine_skills", name)
+       for name in ("live_skills", "any_live_skill")}
     | {
         ("nora.memory.adapters.query_engine_replay", name)
         for name in (
@@ -181,6 +185,15 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.wake_claims", "_job_outcome_revision"),
     # A wake never claims a forgotten deed's stimulus.
     ("nora.memory.adapters.wake_claims", "_deed_forgotten"),
+    # A learned skill's admission checks: its unit's skill names and retirement times (re-read
+    # under the unit lock) and its cited deeds' passes, verdicts and tool calls. Only a refusal
+    # reason and the cited id the proposal already named leave admission.
+    ("nora.memory.adapters.skill_reads", "skill_inventory"),
+    ("nora.memory.adapters.skill_reads", "skill_deeds"),
+    # Whether deeds' answers stood a day with no reply: their requests and requesters, the turns'
+    # sent answers and any reply quoting them, in one batch. Only each standing and requester id
+    # leave; no row reaches a model.
+    ("nora.memory.adapters.skill_reads", "answer_standings"),
     # A retire's confirming trait id under the claim write; a miss refuses as stale_base.
     ("nora.memory.adapters.admission_store",
      "SqlAdmissionStore.persist_admitted_proposal.before_write"),
@@ -190,6 +203,15 @@ WRITE_SQL_OWNERS = {
     for name in (
         "SqlClaimSupport.rebuild", "_cited_evidence",
     )
+} | {
+    # Skill tally recount in the admission or verdict write: which resting intentions found a
+    # skill tool unavailable; only support and contradiction counts are written.
+    ("nora.memory.adapters.lesson_tally", "_source_down"),
+    # Passes that loaded a skill since it was written, and the live skills with a recent pass that
+    # the verifier tick re-tallies: only support and contradiction counts are written.
+    ("nora.memory.adapters.skill_reads", "loaded_answers"),
+    ("nora.memory.adapters.lesson_tally", "rebuild_skill_tallies"),
+    ("nora.memory.adapters.lesson_tally", "skills_to_recount"),
 } | {
     # Finds claims citing revoked evidence under the claim-unit lock; returns claim keys only.
     ("nora.memory.adapters.support_revocation", name)

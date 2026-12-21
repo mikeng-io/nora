@@ -33,7 +33,6 @@ from nora.infra.sql.graph_revocations import (
     install_revocations_in,
 )
 from nora.infra.sql.social_stream import SqlSocialStreamStore, readable_social_store
-from nora.infra.transit import TransitClient
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
@@ -130,10 +129,6 @@ last_name = "Wong"
 phone = "+85200000005"
 '''
 
-_UNREACHABLE = TransitClient(
-    kmb_base_url="http://127.0.0.1:1", mtr_schedule_url="http://127.0.0.1:1/s",
-    mtr_routes_url="http://127.0.0.1:1/r.csv", timeout_seconds=0.5,
-)
 _ROSTER = FakeRosterSource(groups={
     "ROOM-A": (frozenset({ADA}), frozenset({BEN}), frozenset({CY})),
     "ROOM-B": (frozenset({BEN}),),
@@ -177,7 +172,7 @@ def _tool(engine, tmp_path, *, room_id="ROOM-A", wired=True, metrics=None,
     tools = build_tools(
         store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
         persons=persons, deliverer=SinkSender(),
-        metrics=metrics or Metrics(), room=room, transit_source=_UNREACHABLE,
+        metrics=metrics or Metrics(), room=room,
         clock=lambda: NOW,
         social_items=_store(engine, persons) if wired else None,
         lineage=LineagePolicy.from_policy(policy, circles=(circle,)),

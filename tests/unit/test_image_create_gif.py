@@ -58,7 +58,7 @@ def _tool(persons, generator, deliverer):
         persons=persons, deliverer=deliverer, metrics=Metrics(),
         room=Room(platform="signal", conversation_id="g",
                   roster_source=FakeRosterSource(groups={}), persons=persons),
-        transit_source=None, image_generator=generator, image_refs_allowed=False,
+        image_generator=generator, image_refs_allowed=False,
         media_store=FakeMediaObjectStore([]), blob_store=FakeBlobStore(),
     )
     return next(s for s in specs if s.name == "image_create").call

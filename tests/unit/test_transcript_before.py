@@ -17,7 +17,6 @@ from nora.agent.room import Room
 from nora.agent.toolkit.transcript import _before_bound
 from nora.agent.tools import build_tools
 from nora.domain.models import NormalizedMessage
-from nora.infra.transit import TransitClient
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeRecordStore
@@ -26,12 +25,6 @@ from tests.fakes import SinkSender
 HKT = timezone(timedelta(hours=8), "HKT")
 NOW = datetime(2026, 9, 25, 10, 0, tzinfo=HKT)          # Friday morning
 CONV = "g1"
-
-_UNREACHABLE_TRANSIT = TransitClient(
-    kmb_base_url="http://127.0.0.1:1", mtr_schedule_url="http://127.0.0.1:1/s",
-    mtr_routes_url="http://127.0.0.1:1/r.csv", timeout_seconds=0.5,
-)
-
 
 def _ms(moment: datetime) -> int:
     return int(moment.timestamp() * 1000)
@@ -63,7 +56,7 @@ def _transcript_read(persons, store):
     tools = build_tools(
         store=store, conversation_id=CONV, conversation_type="group",
         persons=persons, deliverer=SinkSender(),
-        metrics=Metrics(), room=room, transit_source=_UNREACHABLE_TRANSIT,
+        metrics=Metrics(), room=room,
         question="what did we say yesterday", context_window=40,
         clock=lambda: NOW,
     )
@@ -246,7 +239,7 @@ def _loader_with_rows(persons, store, on_rows):
     tools = build_tools(
         store=store, conversation_id=CONV, conversation_type="group",
         persons=persons, deliverer=SinkSender(),
-        metrics=Metrics(), room=room, transit_source=_UNREACHABLE_TRANSIT,
+        metrics=Metrics(), room=room,
         question="", context_window=40, clock=lambda: NOW, on_rows=on_rows,
     )
     return {t.tool_name: t for t in tools}["transcript_read"]

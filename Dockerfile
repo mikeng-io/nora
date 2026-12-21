@@ -25,6 +25,8 @@ WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
 COPY nora/ ./nora/
+# The in-repo plugins, installed below; one runs only where config enables it.
+COPY plugins/ ./plugins/
 COPY evals/ ./evals/
 COPY scripts/check_version_stamp.py ./scripts/
 COPY config.example.toml identity.example.toml alembic.ini ./
@@ -51,8 +53,9 @@ RUN python scripts/check_version_stamp.py "$NORA_VERSION"
 # is `[obs.errors] enabled` plus a DSN in the environment, both off by default.
 # Installing it unconditionally and leaving it inert is the right way round: an
 # operator turning Sentry on should not need a rebuild, and `nora/obs/errors.py`
-# is a no-op without a DSN.
-RUN uv sync --frozen --no-dev --extra sentry
+# is a no-op without a DSN. `--extra hk` the same way: the Hong Kong plugin is
+# installed and does nothing until `[plugins] enabled` names it.
+RUN uv sync --frozen --no-dev --extra sentry --extra hk
 
 RUN mkdir -p /app/data && chown -R nora:nora /app
 

@@ -52,7 +52,7 @@ def _turn(persons, routes, mobility, *, circles=None, members=(MILES, GRANT)):
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
-        room=_room(persons, members=members), transit_source=None,
+        room=_room(persons, members=members),
         presence_circles=circles or (_circle(persons),), location_trusted=False,
         mobility=mobility, route_source=routes, clock=lambda: NOW.astimezone(UTC),
     )
@@ -192,7 +192,7 @@ def _location_query_turn(persons, routes, mobility):
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
-        room=_room(persons, members=(MILES, GRANT)), transit_source=None,
+        room=_room(persons, members=(MILES, GRANT)),
         presence_circles=(_circle(persons),), location_trusted=False,
         mobility=mobility, route_source=routes, clock=lambda: NOW.astimezone(UTC),
     )
@@ -236,7 +236,7 @@ async def test_a_saved_place_wins_over_a_bound_name_of_the_same_words(persons):
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
-        room=_room(persons, members=(MILES, GRANT)), transit_source=None,
+        room=_room(persons, members=(MILES, GRANT)),
         presence_circles=(_circle(persons),), location_trusted=False,
         mobility=_Mobility(places=[labelled], by_id={SECOND: labelled}),
         route_source=routes, presence_source=_Presence(),

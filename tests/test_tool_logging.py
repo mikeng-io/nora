@@ -21,7 +21,6 @@ from nora.agent.room import Room
 from nora.agent.tools import build_tools
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.models import ConversationTarget, DeliveryStatus, TranscriptRow
-from nora.infra.transit import TransitClient
 from nora.obs.logging import bind_tag_id, clear_tag_id, setup_logging
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
@@ -74,15 +73,6 @@ class _Store:
     async def recent_before(self, *, conversation_id, before_ts, limit, as_of_ms=None):
         bound = min(before_ts, as_of_ms + 1) if as_of_ms is not None else before_ts
         return [row for row in self.rows if row.ts < bound][-limit:] if limit > 0 else []
-
-
-# `transit_read` is not what these tests are about — see `UNREACHABLE_TRANSIT` in
-# tests/test_tools.py for why this is a real client aimed at a closed port
-# rather than a stand-in object.
-_UNREACHABLE_TRANSIT = TransitClient(
-    kmb_base_url="http://127.0.0.1:1", mtr_schedule_url="http://127.0.0.1:1/s",
-    mtr_routes_url="http://127.0.0.1:1/r.csv", timeout_seconds=0.5,
-)
 
 
 @pytest.fixture
@@ -151,7 +141,7 @@ def wiring(tmp_path, restore_logging):
         store=_Store(), conversation_id=GROUP, conversation_type="group",
         persons=persons,
         deliverer=deliverer, metrics=metrics, room=room, question="邊個係阿豹",
-        transit_source=_UNREACHABLE_TRANSIT, context_window=40,
+        context_window=40,
     )
     return {"tools": {t.tool_name: t for t in tools}, "log": log, "metrics": metrics,
             "sink": sink, "notes": notes}

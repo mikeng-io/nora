@@ -6,6 +6,8 @@ TOOLS = {
     "clock_read": NativeTool(
         8,
         tool_class="look",
+        room_disclosed=True,
+        same_from_any_room=True,
         as_of=True,
         time_shiftable=False,
         source_tier="confirmed",
@@ -18,6 +20,8 @@ TOOLS = {
     "math_run": NativeTool(
         16,
         tool_class="look",
+        room_disclosed=True,
+        same_from_any_room=True,
         as_of=True,
         read_only=True,
         side_effect_state="none",
@@ -44,9 +48,13 @@ TOOLS = {
         tool_class="runtime",
         terminal=False,
         time_shiftable=None,
-        plugin=True,
-        side_effect_state="unknown",
-        idempotency="non_idempotent",
-        retry="never",
+        per_pass=True,
+        # Reads only, but not `read_only`: that flag is the ceiling unattended research may be
+        # granted, and the Dreamer has no skill layer.
+        side_effect_state="none",
+        idempotency="idempotent",
+        retry="safe",
+        output_contract="three_state",
+        level=2,
     ),
 }

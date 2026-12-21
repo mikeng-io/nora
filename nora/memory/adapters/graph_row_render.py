@@ -135,7 +135,7 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
                "deduced": "inferred"}.get(row.reasoning or "", "inferred")
         parts[0] += f", {how}" + (f" with {row.confidence} confidence" if row.confidence else "")
     parts.append(render_graph_content(row.content, now))
-    if row.part == "lesson":
+    if row.part in ("lesson", "skill"):
         t = row.lesson_tally
         parts.append(f"Supporting results {t.support}, contradictions {t.contradiction}"
                      if t else "Support and contradictions unknown")
@@ -144,7 +144,7 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
                      f"{when(row.support.last_evidenced_at, now)}")
     else:
         parts.append("Support unknown")
-    if row.part == "situation" or (not row.support and row.part != "lesson"):
+    if row.part == "situation" or (not row.support and row.part not in ("lesson", "skill")):
         parts.append(f"Recorded at {when(row.asserted_at, now)}")
     if row.part == "situation":
         parts.append(f"{row.items_since} newer records" if row.items_since is not None

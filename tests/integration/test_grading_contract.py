@@ -52,13 +52,14 @@ def load_generated(tmp_path, **kwargs):
 
 
 
-def eval_contract_flags(tmp_path, *, names, only=(), sample=1, judges=(), judge_samples=3):
+def eval_contract_flags(tmp_path, *, names, only=(), sample=1, judges=(), judge_samples=3,
+                        plugins=None):
     from evals.scenarios import selected_cases
     cases = {f"{name}:{case.name}": {
         "input_sha256": binding.digest(binding.case_scenario(case)),
         "expected_output": "", "units": []}
         for name in names for case in selected_cases(
-            name, only=frozenset(only) if only else None)}
+            name, only=frozenset(only) if only else None, plugins=plugins)}
     path, sha = write_contract(
         tmp_path, entrypoint="eval", judges=judges, cases=cases,
         selection={"corpora": names, "only": sorted(only), "sample": sample,
@@ -73,12 +74,15 @@ def generated_cli_contract(tmp_path, monkeypatch):
     These fixtures do not validate product labels. The binding tests below do
     not use this helper and exercise missing/wrong independently supplied files.
     """
+    from evals.scenarios import enabled_plugins
+
     original = binding.contract_for
     def bind(args, *, entrypoint, judges, selection):
+        # The run draws the cases of the plugins its deployment config enables.
         flags = eval_contract_flags(
             tmp_path, names=selection["corpora"], only=selection["only"],
             sample=selection["sample"], judge_samples=selection["judge_samples"],
-            judges=judges)
+            judges=judges, plugins=enabled_plugins(Path(args.deployment_config)))
         args.grading_contract, args.grading_contract_sha256 = Path(flags[1]), flags[3]
         return original(args, entrypoint=entrypoint, judges=judges, selection=selection)
     monkeypatch.setattr(binding, "contract_for", bind)

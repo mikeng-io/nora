@@ -141,7 +141,7 @@ def _tools(source, computer: _Computer, store=None, blobs=None) -> dict:
         unit_for=lambda platform, cid: cid,
         store=store or FakeRecordStore(), conversation_id=GROUP, conversation_type="group",
         persons=_NoPersons(), deliverer=None, metrics=Metrics(),
-        room=room, transit_source=None, blob_store=blobs or FakeBlobStore(),
+        room=room, blob_store=blobs or FakeBlobStore(),
         computer=computer.runtime, computer_events=computer.events,
         computer_settings=computer.settings, computer_leases=computer.leases,
         external_files=source, google_account="nora@example.org",

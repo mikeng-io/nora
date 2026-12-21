@@ -124,7 +124,6 @@ class World:
             rooms=SimpleNamespace(activity=self.service),
             graph_retrieval=self.graph_tools,
             deliverer=None,
-            transit_source=None,
             clock=lambda: self.now,
         )
         return {s.name: s.call for s in specs}, room

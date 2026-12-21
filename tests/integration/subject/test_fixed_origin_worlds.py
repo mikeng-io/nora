@@ -11,8 +11,6 @@ import jwt
 import pytest
 from aiohttp import web
 
-from nora.agent.registry import ToolRegistry
-from nora.agent.room import Room
 from nora.app.composition_agent import _lookup_tool_args
 from nora.app.composition_media import _image_gen_wiring
 from nora.app.composition_readers import external_files_source, google_credentials, reverse_geocoder
@@ -56,14 +54,6 @@ def _model_apps(cfg):
     model = web.Application()
     return {"llm.base_url": model, **dict.fromkeys(
         (f"providers.{name}.base_url" for name in cfg.providers), model)}
-
-
-async def _transit(cfg, _tmp_path):
-    await _lookup(cfg)["transit"].arrivals("K1", near="Generated stop")
-
-
-async def _street(cfg, _tmp_path):
-    await _lookup(cfg)["street_parking"].near(lat=0.125, lng=0.25)
 
 
 async def _route(cfg, _tmp_path):
@@ -110,20 +100,6 @@ _CODEX_TOKEN = jwt.encode({
 
 
 @pytest.mark.parametrize("probe,overrides,replies", [
-    pytest.param(_transit, {}, [
-        Reply("transit.kmb_base_url", "GET", "/v1/transport/kmb/route/", {"data": []}),
-        Reply("transit.kmb_base_url", "GET", "/v1/transport/kmb/stop", {"data": []}),
-        Reply("transit.mtr_routes_url", "GET", "/data/mtr_bus_routes.csv",
-              "ROUTE_ID,ROUTE_NAME_ENG,LINE_UP\nK1,Generated to Park,K1_P\n"),
-        Reply("transit.mtr_stops_url", "GET", "/data/mtr_bus_stops.csv", ""),
-        Reply("transit.mtr_schedule_url", "POST", "/v1/transport/mtr/bus/getSchedule", {}),
-    ], id="transit"),
-    pytest.param(_street, {}, [
-        Reply("street_parking.spaces_url", "GET",
-              "/td/psiparkingspaces/spaceinfo/parkingspaces.csv", "generated"),
-        Reply("street_parking.occupancy_url", "GET",
-              "/td/psiparkingspaces/occupancystatus/occupancystatus.csv", "generated"),
-    ], id="street-parking"),
     pytest.param(_route, {"route.enabled": True}, [
         Reply("route.places_url", "POST", "/v1/places:searchText", _PLACES),
         Reply("route.routes_url", "POST", "/directions/v2:computeRoutes", {"routes": []}),
@@ -201,56 +177,12 @@ async def test_each_origin_serves_the_client_and_is_required(
             await exercise(missing)
 
 
-@pytest.mark.parametrize("tool,arguments", [
-    ("transit_read", {"route": "K1"}),
-    ("parking_read", {"name": "Generated Garage"}),
-])
-async def test_unwired_registry_tools_report_unavailable_without_egress(tool, arguments):
-    registry = ToolRegistry(transit=None, parking=None, street_parking=None)
-    specs = registry.specs(
-        store=None, conversation_id="generated", conversation_type="group",
-        persons=None, deliverer=None, metrics=Metrics(),
-        room=Room(platform="signal", conversation_id="generated", roster_source=None, persons=None),
-    )
-    spec = next(spec for spec in specs if spec.name == tool)
-    async with IsolatedServices(database_url="sqlite://", applications={}, promote_denials=True):
-        result = await spec.call(**arguments)
-    assert result["status"] == "unavailable"
-    assert "couldn't check" in result["note"]
-
-
-async def _car_park(cfg, _tmp_path):
-    result = await _lookup(cfg)["parking"].vacancy(name="Generated Garage")
-    return None if result is None else (result["vacancy"], result["address"])
-
-
 async def _xai(cfg, tmp_path):
     image = await _image(cfg, tmp_path)
     return image.status, image.raw
 
 
-_PARKING_INDEX = (
-    "Parking ID,Car Park Name (English),Parking Vacancy Data,Basic Information\n"
-    "generated,Generated Garage,${service_origin}/vacancy,${service_origin}/basic\n"
-)
-
-
 @pytest.mark.parametrize("probe,overrides,bindings,endpoints,expected", [
-    pytest.param(_car_park, {}, {"tool_origins.parking_index_url": "parking"}, {
-        "parking": [
-            {"method": "GET", "path": "/td/parking-vacancy/dataspec/car_park_list.csv",
-             "response": {"status": 200, "headers": {"Content-Type": "text/csv"},
-                          "text": _PARKING_INDEX}},
-            {"method": "GET", "path": "/vacancy", "response": {"status": 200, "json": {
-                "car_park": [{"vehicle_type": [{"service_category": [
-                    {"category": "HOURLY", "vacancy": 7},
-                ]}]}],
-            }}},
-            {"method": "GET", "path": "/basic", "response": {"status": 200, "json": {
-                "car_park": [{"displayAddress_en": "Generated Road"}],
-            }}},
-        ],
-    }, (7, "Generated Road"), id="car-park"),
     pytest.param(_xai, {"image_gen.enabled": True, "image_gen.provider": "xai"}, {
         "image_gen.xai.issuer_url": "issuer",
         "image_gen.xai.base_url": "images",
@@ -313,8 +245,8 @@ async def test_fixed_entries_can_follow_world_owned_response_urls(
 def test_world_text_requires_a_string_and_excludes_other_bodies(bad_body, expected):
     with pytest.raises(ValueError, match=expected):
         CaseWorld({
-            "bindings": {"tool_origins.parking_index_url": "parking"},
-            "endpoints": {"parking": [
+            "bindings": {"tool_origins.giphy_url": "giphy"},
+            "endpoints": {"giphy": [
                 {"method": "GET", "path": "/index", "response": {"status": 200, **bad_body}},
             ]},
         })

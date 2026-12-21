@@ -1,4 +1,4 @@
-"""Read and retire graph lessons and report tensions."""
+"""Read and retire graph lessons and learned skills, and report tensions."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, LESSON_TALLY
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
-from nora.memory import PassContext, Refusal, Retire, Scope, Unavailable
+from nora.memory import LEARNED_PARTS, PassContext, Refusal, Retire, Scope, Unavailable
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -39,14 +39,14 @@ async def _read_lessons(
     c, t, e = CLAIM.c, LESSON_TALLY.c, EDGE.c
     evidence = sa.case((c.state == "retired", c.replaces), else_=c.id)
     rows = sa.select(
-        c.id, c.unit, c.state, c.content, t.support, t.contradiction,
+        c.id, c.unit, c.state, c.part, c.content, t.support, t.contradiction,
         evidence.label("evidence"),
     ).select_from(CLAIM.outerjoin(
         LESSON_TALLY, sa.and_(
             t.unit == c.unit, t.claim_id == evidence, visible_to_reads(LESSON_TALLY),
         ),
     )).where(
-        c.part == "lesson", visible_to_reads(CLAIM), where,
+        c.part.in_(LEARNED_PARTS), visible_to_reads(CLAIM), where,
     ).order_by(c.asserted_at.desc(), c.id)
     engine = create_readonly_sql_engine(url)
     try:
@@ -66,7 +66,7 @@ async def _read_lessons(
     for row in lessons:
         support = row.support if row.support is not None else 0
         contradiction = row.contradiction if row.contradiction is not None else 0
-        print(f"{row.id} [{row.state}] unit={row.unit} "
+        print(f"{row.id} [{row.state}] {row.part} unit={row.unit} "
               f"support={support} contradiction={contradiction}")
         print(f"  {row.content}")
         print("  citations: " + ", ".join(citations.get((row.unit, row.evidence), ())))
@@ -102,7 +102,8 @@ async def retire_lesson(
     try:
         async with engine.connect() as conn:
             units = (await conn.execute(sa.select(c.unit).where(
-                c.unit.in_(policy.unit_workspaces()), c.id == graph_id, c.part == "lesson",
+                c.unit.in_(policy.unit_workspaces()), c.id == graph_id,
+                c.part.in_(LEARNED_PARTS),
                 _live(), visible_to_reads(CLAIM),
             ).limit(2))).scalars().all()
         if len(units) != 1:

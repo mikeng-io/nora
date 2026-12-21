@@ -7,7 +7,7 @@ import logging
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from datetime import datetime
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from strands.tools.decorator import FunctionToolMetadata
 
@@ -24,6 +24,7 @@ from nora.agent.catalog.groups import (
     VIDEO_TOOLS,
     hot_tools,
 )
+from nora.agent.plugins import Plugin, extend_catalogue
 from nora.agent.toolkit.clock import utc_now
 from nora.agent.toolkit.ports import (
     DocumentPublisher,
@@ -49,13 +50,11 @@ from ..domain.ports import (
     MediaDescriptionStore,
     MediaObjectStore,
     MusicToolBridge,
-    ParkingProvider,
+    PageFetcher,
     SandboxRuntime,
     SearchProvider,
     SocialProvider,
-    StreetParkingProvider,
     VideoReadingStore,
-    WeatherProvider,
 )
 from ..infra.releases import GithubReleases
 from ..infra.routes import RouteClient
@@ -82,9 +81,6 @@ from .surface import (
 from .video_desk import VideoDesk
 from .whereis import Circle, PresenceReader
 
-if TYPE_CHECKING:
-    from ..infra.transit import TransitClient
-
 log = logging.getLogger("nora.agent.registry")
 
 # Exclude Strands-injected names from model argument checks. tool_context is fixed because the
@@ -100,15 +96,14 @@ def _opening(description: str) -> str:
 
 class ToolRegistry:
     """Keep tools and budgets together. Share process-wide clients so each tag can reuse expensive
-    daily transit catalogs."""
+    daily catalogues."""
     _historical = False
 
     def __init__(
         self, *,
         display_name: str = "",
-        transit: TransitClient | None = None,
-        parking: ParkingProvider | None = None,
-        street_parking: StreetParkingProvider | None = None,
+        # The enabled plugins' tools, `(plugin, sources)` (`nora.app.plugins.plugin_tools`).
+        plugins: Sequence[tuple[Plugin, Any]] = (),
         route: RouteClient | None = None,
         vision: VisionClient | None = None,
         describe_models: Mapping[str, str] | None = None,
@@ -121,15 +116,14 @@ class ToolRegistry:
         descriptions: MediaDescriptionStore | None = None,
         video_readings: VideoReadingStore | None = None,
         search: SearchProvider | None = None,
-        # `web_fetch`'s OWN backend ([search] fetch_provider): None means the
-        # `search` provider serves both verbs, the pre-split shape.
-        fetch: SearchProvider | None = None,
+        # `web_fetch`'s ordered backends ([search] fetch_provider): None means the
+        # `search` provider serves both verbs.
+        fetch: PageFetcher | None = None,
         # `web_fetch`'s page index (fetched_pages): None leaves every call
         # serving straight from the provider's text with no persistence.
         fetched_pages: Any = None,
         social: SocialProvider | None = None,
         linkedin: SocialProvider | None = None,
-        weather: WeatherProvider | None = None,
         presence: PresenceReader | None = None,
         circles: Sequence[Circle] = (),
         # Without a room sender, offline compositions must report unavailability.
@@ -243,9 +237,9 @@ class ToolRegistry:
         self._subagent = subagent
         self._video = video
         self._video_ref_kinds = video_ref_kinds
-        self._transit = transit
-        self._parking = parking
-        self._street_parking = street_parking
+        self._plugins = tuple(plugins)
+        for plugin, _sources in self._plugins:
+            extend_catalogue(plugin)
         # Leave route search discoverable without a key so it reports unavailability.
         self._route = route
         # Media reads require both vision and blob storage. Either missing makes media_fetch
@@ -283,8 +277,6 @@ class ToolRegistry:
         # Gate LinkedIn separately because the router also serves X. None leaves both LinkedIn tools
         # unconfigured.
         self._linkedin = linkedin
-        # Require explicit weather wiring so disabled deployments cannot issue requests.
-        self._weather = weather
         # Leave missing readers unavailable because there is no default source of presence fixes.
         self._presence = presence
         self._circles = circles
@@ -328,11 +320,14 @@ class ToolRegistry:
         self._image_generator = image_generator
         self._image_refs_allowed = image_refs_allowed
         self._media_store = media_store
-        # `_descriptions()`'s memo — process-lifetime for the reason the
-        # transit catalogue is, and empty until the first catalogue renders.
+        # `_descriptions()`'s memo — process-lifetime like the shared clients' catalogues, and
+        # empty until the first catalogue renders.
         self._described: dict[str, str] | None = None
         # Memoize argument names because callable signatures are fixed for the process.
         self._param_names: dict[str, frozenset[str]] | None = None
+        if self._plugins:
+            # Build the surface once now, so a plugin that emits a tool it may not stops startup.
+            self.tool_param_names()
 
     def budgets(self, *, allowed_mcp: frozenset[str] = frozenset()) -> Mapping[str, int]:
         """Admit only allowed MCP budgets because guard vetoes show the model every key."""
@@ -395,7 +390,7 @@ class ToolRegistry:
 
     def tool_names(self) -> tuple[str, ...]:
         """Supply names to the doctrine gate without reversing the import boundary."""
-        return tuple(name for name, spec in NATIVE_TOOLS.items() if not spec.plugin)
+        return tuple(name for name, spec in NATIVE_TOOLS.items() if not spec.per_pass)
 
     def _digest_lines(
         self, names: Iterable[str], *, hot: Container[str] = frozenset()
@@ -467,7 +462,7 @@ class ToolRegistry:
             all_memory_surfaces=True,
             question="",
             context_window=40,
-            transit_source=self._transit,
+            plugins=self._plugins,
             # Supply the real generator so image_create states the deployed reference limit.
             image_generator=self._image_generator,
             content_checks=self._content_checks,
@@ -544,7 +539,7 @@ class ToolRegistry:
             display_name=self._display_name,
             store=store, conversation_id=conversation_id, conversation_type=conversation_type,
             persons=persons, deliverer=deliverer, metrics=metrics,
-            room=room, transit_source=self._transit, route_source=self._route,
+            room=room, route_source=self._route,
             vision_source=self._vision, blob_store=self._blobs,
             vision_cache=self._vision_cache, video_readings=self._video_readings,
             describe_models=self._describe_models,
@@ -553,10 +548,9 @@ class ToolRegistry:
             video_chunk_seconds=self._video_chunk_seconds,
             video_max_chunks=self._video_max_chunks,
             media_join=self._media_join,
-            search_source=self._search, weather_source=self._weather,
+            search_source=self._search,
             fetch_source=self._fetch, fetched_pages=self._fetched_pages,
-            parking_source=self._parking,
-            street_parking_source=self._street_parking,
+            plugins=self._plugins,
             social_source=self._social,
             linkedin_source=self._linkedin,
             presence_source=self._presence, presence_circles=self._circles,

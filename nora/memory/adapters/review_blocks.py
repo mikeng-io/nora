@@ -8,6 +8,7 @@ from nora.domain.composed import compose_body
 from nora.memory.adapters.graph_row_render import with_edge_note
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks
 from nora.memory.domain.retrieval import RetrievalResult, RetrievedRow
+from nora.memory.domain.skill_admission import LEARNED_PARTS
 
 
 def review_block(
@@ -21,7 +22,7 @@ def review_block(
     }
     docket = tuple(
         (id_, tallies.get(id_, row_map[id_].asserted_at)) for id_ in due
-        if id_ in row_map and (row_map[id_].part != "lesson" or id_ in tallies)
+        if id_ in row_map and (row_map[id_].part not in LEARNED_PARTS or id_ in tallies)
     )
     targets: dict[str, list[str]] = defaultdict(list)
     for ref, target in evidence:

@@ -194,16 +194,21 @@ def describers(
 class SearchWiring:
     fetch_client: Any
     search_client: Any
+    watch_client: Any
 
 
 def search(cfg) -> SearchWiring:
     # Require search enablement and the selected backend's key. Otherwise both tools report
     # unavailable.
     search_client = search_provider(cfg)
-    # `web_fetch`'s OWN backend (`[search] fetch_provider`): None means the
-    # one search client serves both verbs, the pre-split shape.
+    # `web_fetch`'s ordered backends (`[search] fetch_provider`): None means none could be
+    # built, and the search client serves both verbs.
     fetch_client = fetch_provider(cfg)
-    return SearchWiring(fetch_client=fetch_client, search_client=search_client)
+    # A watched page is compared read to read, so it is read by one backend only.
+    watch_client = fetch_client.first() if fetch_client else search_client
+    return SearchWiring(
+        fetch_client=fetch_client, search_client=search_client, watch_client=watch_client
+    )
 
 
 @dataclass(frozen=True)

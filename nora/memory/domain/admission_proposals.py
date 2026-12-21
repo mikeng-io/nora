@@ -97,6 +97,8 @@ class RowFacts:
     evidence_at: datetime | None = None
     verdict_ending: str | None = None
     aimed_at_nora: bool = False
+    #: Its author is an active member of the unit, as admission resolved it.
+    author_member: bool = False
     pointer_ref: str | None = None
     part: str | None = None
     asserted_at: datetime | None = None

@@ -418,7 +418,7 @@ async def location(case):
         deps = ToolDeps(store=None, conversation_id="generated-location-room",
             conversation_type="group",
             persons=access.persons_view(), deliverer=None, metrics=Metrics(),
-            room=room, supplied_unit=unit, transit_source=None, presence_source=store,
+            room=room, supplied_unit=unit, presence_source=store,
             presence_circles=(),
             content_checks=True, location_trusted=True)
         yield SimpleNamespace(access=access, deps=deps, room=room, server=server,
@@ -569,21 +569,16 @@ async def test_current_circle_reads_fold_old_fixes_without_rewriting_history(cas
     assert [row["person_id"] for row in await _fixes(case)] == [PERSON]
 
 
-async def test_public_weather_read_and_route_search_do_not_require_circle_availability(
-    case, location,
-):
+async def test_public_route_search_does_not_require_circle_availability(case, location):
     from dataclasses import replace
 
     from nora.location.adapters.tools import build
-    from nora.testing.eval_backends import CannedRouteSource, CannedWeatherProvider
+    from nora.testing.eval_backends import CannedRouteSource
 
     case.status = 503
     await case.collector.collect_once(case.circle, now_ms=int(time.time() * 1000))
-    deps = replace(location.deps, weather_source=CannedWeatherProvider(),
-                   route_source=CannedRouteSource())
+    deps = replace(location.deps, route_source=CannedRouteSource())
     tools = {tool.name: tool.call for tool in build(deps)}
-    weather = await tools["weather_read"]()
-    assert weather["status"] == "ok" and "30" in str(weather)
     route = await tools["route_search"]("Generated Public Station", "Generated Public Park")
     assert route["status"] == "ok", route
 

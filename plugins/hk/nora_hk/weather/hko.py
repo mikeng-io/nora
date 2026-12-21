@@ -11,7 +11,7 @@ from typing import Any
 
 import aiohttp
 
-from nora.domain.models import DailyForecast, WeatherObservation
+from .records import DailyForecast, WeatherObservation
 
 log = logging.getLogger("nora.weather")
 
