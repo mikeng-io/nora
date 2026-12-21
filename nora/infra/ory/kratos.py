@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 import aiohttp
 from yarl import URL
 
+from nora.domain.authentication import SessionProof
 from nora.domain.managed import (
     CheckResult,
     Outcome,
@@ -30,17 +31,24 @@ from nora.domain.managed import (
 )
 from nora.infra.ory.http import HttpStatus, request
 
+# Kratos's names for a second factor or a passkey, as a credential type and as the
+# method a session records alike.
+SECOND_FACTOR_METHODS = frozenset({"totp", "lookup_secret", "webauthn", "passkey"})
+
 
 @dataclass(frozen=True)
 class KratosIdentity:
     """The parts of a Kratos identity Nora reads — id, correlation key,
-    state, the descriptive traits and the admin-only metadata."""
+    state, the descriptive traits and the admin-only metadata. `second_factor` says whether
+    a second factor or passkey is set up; it is `None` when the answer listed no credentials,
+    as the identity inside a session never does."""
 
     kratos_identity_id: str
     external_id: str | None
     state: str
     traits: dict[str, Any]
     metadata_admin: dict[str, Any] | None = None
+    second_factor: bool | None = None
 
 
 def _parse_identity(body: Any) -> KratosIdentity | None:
@@ -54,10 +62,13 @@ def _parse_identity(body: Any) -> KratosIdentity | None:
     traits = body.get("traits")
     external_id = body.get("external_id")
     metadata_admin = body.get("metadata_admin")
+    credentials = body.get("credentials")
     if not isinstance(traits, dict) or (
         external_id is not None and not isinstance(external_id, str)
     ) or (
         metadata_admin is not None and not isinstance(metadata_admin, dict)
+    ) or (
+        credentials is not None and not isinstance(credentials, dict)
     ):
         return None
     return KratosIdentity(
@@ -66,6 +77,9 @@ def _parse_identity(body: Any) -> KratosIdentity | None:
         state=state,
         traits=traits,
         metadata_admin=metadata_admin if isinstance(metadata_admin, dict) else None,
+        second_factor=(
+            None if credentials is None else not SECOND_FACTOR_METHODS.isdisjoint(credentials)
+        ),
     )
 
 
@@ -80,6 +94,7 @@ class KratosSession:
     expires_at: datetime
     methods: tuple[str, ...]
     identity: KratosIdentity
+    proofs: tuple[SessionProof, ...] = ()
 
 
 def _parse_timestamp(value: Any) -> datetime | None:
@@ -108,6 +123,23 @@ def _parse_methods(raw: Any) -> tuple[str, ...] | None:
             return None
         methods.append(method)
     return tuple(methods)
+
+
+# A method without a readable completion time is left out: it cannot show a proof is fresh.
+def _parse_proofs(raw: Any) -> tuple[SessionProof, ...]:
+    if not isinstance(raw, list):
+        return ()
+    proofs: list[SessionProof] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        completed_at = _parse_timestamp(entry.get("completed_at"))
+        if completed_at is not None:
+            proofs.append(SessionProof(
+                completed_at=completed_at,
+                second_factor=entry.get("method") in SECOND_FACTOR_METHODS,
+            ))
+    return tuple(proofs)
 
 
 def _parse_session(body: Any) -> KratosSession | None:
@@ -139,6 +171,7 @@ def _parse_session(body: Any) -> KratosSession | None:
         expires_at=expires_at,
         methods=methods,
         identity=identity,
+        proofs=_parse_proofs(body.get("authentication_methods")),
     )
 
 

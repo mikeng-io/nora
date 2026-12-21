@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 import aiohttp
 import pytest
 
-from nora.domain.authentication import PersonSession
+from nora.domain.authentication import PersonSession, SessionProof
 from nora.domain.managed import OutcomeStatus
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.people import KratosSessionAuthority, SessionAuthority
@@ -18,6 +18,7 @@ from nora.testing.session_authority import FakeSessionAuthority
 from tests.integration.managed_ory import kratos_service
 from tests.integration.test_person_caller_ory import (
     _create_identity_with_password,
+    _enroll_totp,
     _mint_session,
     _write_test_kratos_config,
 )
@@ -31,6 +32,7 @@ class _World:
     sign_in: Callable[[str], Awaitable[tuple[str, str]]]
     end: Callable[[str], Awaitable[None]]
     suspend: Callable[[str], Awaitable[None]]
+    set_up_second_factor: Callable[[str, str], Awaitable[None]]
 
 
 @pytest.fixture(scope="module")
@@ -52,7 +54,8 @@ def _fake_world() -> _World:
         token, session_id = f"token-{uuid.uuid4().hex}", f"session-{uuid.uuid4().hex}"
         now = datetime.now(UTC)
         fake.mint(token, PersonSession(
-            session_id, person, now, now + timedelta(hours=1), ("password",)))
+            session_id, person, now, now + timedelta(hours=1), ("password",),
+            proofs=(SessionProof(now, second_factor=False),)))
         return token, session_id
 
     async def end(session_id: str) -> None:
@@ -61,7 +64,13 @@ def _fake_world() -> _World:
     async def suspend(person: str) -> None:
         fake.suspended.add(person)
 
-    return _World(fake, down, admit, sign_in, end, suspend)
+    async def set_up_second_factor(person: str, token: str) -> None:
+        fake.second_factors.add(person)
+        session = fake.by_token[token]
+        fake.mint(token, replace(session, proofs=(
+            *session.proofs, SessionProof(datetime.now(UTC), second_factor=True))))
+
+    return _World(fake, down, admit, sign_in, end, suspend, set_up_second_factor)
 
 
 @pytest.fixture(params=["fake", "kratos"])
@@ -92,11 +101,14 @@ async def world(request: pytest.FixtureRequest) -> AsyncIterator[_World]:
                 kratos_identity_id=identity.kratos_identity_id, active=False)
             assert changed.status is OutcomeStatus.COMPLETE
 
+        async def set_up_second_factor(_person: str, token: str) -> None:
+            await _enroll_totp(http, public_url=public_url, token=token)
+
         yield _World(
             KratosSessionAuthority(public=KratosPublicClient(http, public_url), admin=admin),
             KratosSessionAuthority(
                 public=KratosPublicClient(http, nowhere), admin=KratosClient(http, nowhere)),
-            admit, sign_in, end, suspend,
+            admit, sign_in, end, suspend, set_up_second_factor,
         )
 
 
@@ -164,6 +176,8 @@ async def test_no_sessions_is_empty_and_no_identity_is_absent(world: _World) -> 
     assert outcome.status is OutcomeStatus.COMPLETE and held == ()
     outcome, held = await world.authority.list_sessions(external_id=_person())
     assert outcome.status is OutcomeStatus.DENIED and held is None
+    outcome, second = await world.authority.second_factor(external_id=_person())
+    assert outcome.status is OutcomeStatus.DENIED and second is None
 
 
 async def test_a_suspended_holder_is_refused(world: _World) -> None:
@@ -183,3 +197,24 @@ async def test_an_authority_out_of_reach_is_unavailable_never_a_refusal(world: _
     assert outcome.status is OutcomeStatus.UNAVAILABLE and held is None
     ended = await world.unreachable.end_session(external_id=_person(), session_id="any-session")
     assert ended.status is OutcomeStatus.UNAVAILABLE
+    outcome, second = await world.unreachable.second_factor(external_id=_person())
+    assert outcome.status is OutcomeStatus.UNAVAILABLE and second is None
+
+
+async def test_a_session_dates_each_proof_and_a_second_factor_shows_once_set_up(
+    world: _World,
+) -> None:
+    ada = _person()
+    await world.admit(ada)
+    token, _ = await world.sign_in(ada)
+    outcome, second = await world.authority.second_factor(external_id=ada)
+    assert outcome.status is OutcomeStatus.COMPLETE and second is False
+    _, session = await world.authority.whoami(token)
+    assert session is not None and [p.second_factor for p in session.proofs] == [False]
+    assert abs(datetime.now(UTC) - session.proofs[0].completed_at) < timedelta(minutes=1)
+
+    await world.set_up_second_factor(ada, token)
+    outcome, second = await world.authority.second_factor(external_id=ada)
+    assert outcome.status is OutcomeStatus.COMPLETE and second is True
+    _, held = await world.authority.list_sessions(external_id=ada)
+    assert held is not None and [p.second_factor for p in held[0].proofs] == [False, True]

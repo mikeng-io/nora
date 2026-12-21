@@ -18,6 +18,7 @@ from nora.domain.api import (
     Caller,
     CallerKind,
     ContractName,
+    FreshProofStep,
     OperationAnswer,
     OperationOutcome,
     OperationRequest,
@@ -50,8 +51,18 @@ _UNAUTHORIZED: dict[str, Any] = {
     "description": "No known caller.",
     "content": {"application/json": {"schema": _UNIDENTIFIED}},
 }
+_REFUSED: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "error": {"type": "string", "enum": ["forbidden", "fresh_proof_required"]},
+        "step": {"type": "string", "enum": [step.value for step in FreshProofStep]},
+    },
+    "required": ["error"],
+}
 
 OperationHandler = Callable[[OperationRequest], Awaitable[OperationAnswer[Any]]]
+FreshProofCheck = Callable[[Caller], Awaitable[FreshProofStep | None]]
+"""`None` when the caller holds fresh proof, else the step to take; raises when unreadable."""
 RecordOperation = Callable[[str, str, str], None]
 RecordReadFn = Callable[[str, str, str], None]
 TraceIdFn = Callable[[], str | None]
@@ -72,10 +83,14 @@ class OperationEnvelope(BaseModel, Generic[PayloadT]):
 
 @dataclass(frozen=True)
 class OperationKindSpec:
-    """One closed operation kind and its strict Pydantic request model."""
+    """One closed operation kind and its strict Pydantic request model. A kind marked
+    `fresh_proof` is refused with 403 `fresh_proof_required` and the `step` to take unless the
+    caller proved themselves moments ago: `second_factor` is a Kratos login flow with
+    `refresh=true&aal=aal2`, `sign_in` is signing in again."""
 
     kind: str
     request_type: type[BaseModel]
+    fresh_proof: bool = False
 
     def __post_init__(self) -> None:
         if not _KIND_RE.fullmatch(self.kind):
@@ -95,6 +110,7 @@ class OperationRoute:
     result_type: type[BaseModel]
     submit_handler: OperationHandler
     get_handler: ItemHandler[Any]
+    fresh_proof: FreshProofCheck | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.contract, ContractName):
@@ -116,6 +132,10 @@ class OperationRoute:
             raise TypeError("OperationRoute.submit_handler must be callable")
         if not callable(self.get_handler):
             raise TypeError("OperationRoute.get_handler must be callable")
+        if self.fresh_proof is not None and not callable(self.fresh_proof):
+            raise TypeError("OperationRoute.fresh_proof must be callable")
+        if self.fresh_proof is None and any(k.fresh_proof for k in self.kinds):
+            raise ValueError(f"{self.stable_name!r} has a kind needing fresh proof but no check")
 
     @property
     def submit_path(self) -> str:
@@ -237,6 +257,7 @@ def _make_submit_view(
     trace_id: TraceIdFn,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
     adapter = _build_union_adapter(route.kinds)
+    needs_fresh_proof = frozenset(spec.kind for spec in route.kinds if spec.fresh_proof)
 
     async def _handle(request: web.Request) -> web.Response:
         caller: Caller = request[CALLER_KEY]
@@ -259,6 +280,13 @@ def _make_submit_view(
         kind: str = payload.kind
         op_request = OperationRequest(caller=caller, payload=payload)
         try:
+            if kind in needs_fresh_proof and route.fresh_proof is not None:
+                step = await route.fresh_proof(caller)
+                if step is not None:
+                    if record_operation is not None:
+                        record_operation(route.contract.value, kind, OperationOutcome.DENIED.value)
+                    return web.json_response(
+                        {"error": "fresh_proof_required", "step": step.value}, status=403)
             answer = await route.submit_handler(op_request)
             status, body = serialize_operation_answer(
                 answer, result_type=route.result_type, trace_id=trace_id(),
@@ -400,6 +428,7 @@ def add_operation_paths(
                 "x-nora-callers": callers,
                 "x-nora-kind": "operation",
                 "x-nora-operation-kinds": [k.kind for k in route.kinds],
+                "x-nora-fresh-proof": [k.kind for k in route.kinds if k.fresh_proof],
                 "x-nora-outcomes": list(OPERATION_OUTCOMES),
                 "requestBody": {
                     "required": True,
@@ -416,8 +445,11 @@ def add_operation_paths(
                     },
                     "401": _UNAUTHORIZED,
                     "403": {
-                        "description": "Request origin refused for browser session.",
-                        "content": {"application/json": {"schema": _UNIDENTIFIED}},
+                        "description": (
+                            "Request origin refused for a browser session, or a kind needing "
+                            "fresh proof without it: `step` names the one to take."
+                        ),
+                        "content": {"application/json": {"schema": _REFUSED}},
                     },
                     "413": {
                         "description": "Request body too large.",

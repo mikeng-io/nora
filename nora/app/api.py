@@ -5,10 +5,12 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from datetime import timedelta
 from typing import Any
 
 from aiohttp import web
 
+from nora.config_identity import ManagedOryConfig
 from nora.documents import (
     documents_blob_route,
     documents_operations_route,
@@ -280,13 +282,17 @@ def public_operations(
     authority: AuthorityService | None = None,
     bindings: BindingStore | None = None,
     sessions: SessionAuthority | None = None,
+    fresh_proof_seconds: float = ManagedOryConfig.model_fields["fresh_proof_seconds"].default,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if bindings is None or sessions is None:
             raise ValueError("bindings and sessions must be provided together")
-        routes.append(management_operations_route(bindings=bindings, sessions=sessions))
+        routes.append(management_operations_route(
+            bindings=bindings, sessions=sessions,
+            fresh_proof_window=timedelta(seconds=fresh_proof_seconds),
+        ))
     if any(dep is not None for dep in (documents, topology, authority)):
         if documents is None or topology is None or authority is None:
             raise ValueError(

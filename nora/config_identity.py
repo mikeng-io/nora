@@ -16,7 +16,8 @@ from nora.domain.identity import id_kinds
 
 
 class ManagedOryConfig(BaseModel):
-    """Ory endpoints and environment-variable names for optional credentials."""
+    """Ory endpoints, environment-variable names for optional credentials, and how fresh a
+    person's proof must be."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -31,6 +32,9 @@ class ManagedOryConfig(BaseModel):
     kratos_admin_key_env: str = ""
     keto_key_env: str = ""
     timeout_seconds: float = Field(default=5.0, gt=0, le=60)
+    # How recent a person's proof must be before an act that needs fresh proof
+    # (docs/design/web/sign-in.md#fresh-proof).
+    fresh_proof_seconds: float = Field(default=300.0, ge=30, le=900)
 
 
 class ProvisioningScopeConfig(BaseModel):

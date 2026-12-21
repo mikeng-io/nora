@@ -778,6 +778,7 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # kratos_admin_key_env = ""      # env var NAME holding a bearer key, never the value
 # keto_key_env = ""
 # timeout_seconds = 5.0
+# fresh_proof_seconds = 300   # 30–900: how recent a person's proof must be before a management act
 
 # [identity.provisioning.community_bridge]
 # token_env = "NORA_COMMUNITY_PROVISIONING_TOKEN"  # private secret reference

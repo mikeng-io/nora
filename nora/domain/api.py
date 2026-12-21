@@ -88,6 +88,14 @@ class SignInStepName(StrEnum):
     SESSION = "session"
 
 
+class FreshProofStep(StrEnum):
+    """What a person must do again before an act that needs fresh proof: prove themselves
+    with the second factor or passkey they set up, or, holding none, sign in again."""
+
+    SECOND_FACTOR = "second_factor"
+    SIGN_IN = "sign_in"
+
+
 class ReadOutcome(StrEnum):
     """Closed three-state outcome for every API read."""
 

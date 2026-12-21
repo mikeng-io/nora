@@ -1,10 +1,13 @@
-"""Route declaration for the `management` operations on Nora's API: «end a session»."""
+"""Route declaration for the `management` operations on Nora's API: «end a session».
+
+Every `management` kind a person makes needs fresh proof, except ending their own session:
+that only takes access away, so a borrowed device gains nothing by it."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
@@ -19,6 +22,7 @@ from nora.domain.api import (
     ReadRequest,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.session_operations import (
     END_SESSION,
     ManagementOperation,
@@ -70,10 +74,14 @@ def management_operations_route(
     *,
     bindings: BindingStore,
     sessions: SessionAuthority,
+    fresh_proof_window: timedelta,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`."""
     ops = SessionOperations(bindings=bindings, sessions=sessions, clock=clock)
+    fresh_proof = FreshProof(
+        bindings=bindings, sessions=sessions, window=fresh_proof_window, clock=clock,
+    )
 
     async def _submit(request: OperationRequest) -> OperationAnswer[ManagementOperationItem]:
         body = request.payload
@@ -95,8 +103,9 @@ def management_operations_route(
         contract=ContractName.MANAGEMENT,
         stable_name="management_operations",
         callers=frozenset({CallerKind.PERSON}),
-        kinds=(OperationKindSpec(END_SESSION, EndSessionOperation),),
+        kinds=(OperationKindSpec(END_SESSION, EndSessionOperation, fresh_proof=False),),
         result_type=ManagementOperationItem,
         submit_handler=_submit,
         get_handler=_get,
+        fresh_proof=fresh_proof.missing_step,
     )
