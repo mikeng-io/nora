@@ -152,3 +152,20 @@ def test_a_ruling_on_no_listed_case_is_refused() -> None:
 
 def _successor_id(index: int) -> str:
     return str(uuid5(SERIES, str(index)))
+
+
+def test_the_stop_is_floored_to_its_minute_as_production_reads_its_clock() -> None:
+    stop = STOP + timedelta(seconds=10)
+    next_minute = reminder(due=STOP + timedelta(minutes=1))
+    result = plan_reminders([(next_minute, HERE)], stop=stop, rulings=SettleRulings())
+    assert (len(result.owed), result.questions) == (1, ())
+    this_minute = reminder(due=STOP - timedelta(seconds=5))
+    result = plan_reminders([(this_minute, HERE)], stop=stop, rulings=SettleRulings())
+    assert result.questions == (SettleQuestion("due", ONE),)
+
+
+def test_a_due_ruling_other_than_sent_or_send_is_refused() -> None:
+    asked = plan(daily(4)).questions
+    with pytest.raises(GraphImportError) as refused:
+        require_ruled(asked, SettleRulings(due={ONE: "sned"}))  # type: ignore[dict-item]
+    assert refused.value.details == (f"due:{ONE}",)

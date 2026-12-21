@@ -262,10 +262,10 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "Lists the constraints left NOT VALID on the offline cutover result, to validate "
         "each in a rolled-back transaction; returns names only.",
     ),
-    Site(_CHECK, "_claimable_before", "4bf354ffe1204f28c094"): (
-        "9f46c3cef60b1bba43d4",
-        "Counts due stimuli from before the stop whose intention is an open head the "
-        "settle didn't write, on the offline cutover result; returns one count.",
+    Site(_CHECK, "_claimable_before", "fa6f8183fbde946f37a9"): (
+        "72082cbb7ebc3198a738",
+        "Counts unclaimed due stimuli from before the stop whose intention is a visible open "
+        "head the settle didn't write, on the offline cutover result; returns one count.",
     ),
     Site(_CHECK, "_count", "d68bb746b6958098dd14"): (
         "bd64223d036fb01fa5bb",

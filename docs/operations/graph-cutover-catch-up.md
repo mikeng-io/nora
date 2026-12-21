@@ -106,22 +106,25 @@ intentions. The order is fixed:
 
 1. **Overlays.** The import silences the revocation triggers, so the claim, media and aggregate
    overlays are rebuilt by the release's own preparation code before anything reads them.
-2. **Support.** Every live or awaiting claim's support is counted once by the release's tally
-   (`SqlClaimSupport.rebuild`). It counts what a claim cites that is still live and visible, so a hidden
+2. **Pre-graph disputes.** Each `profile_dispute` row recorded since the snapshot is listed, by the
+   time the row was recorded, which is the dump's own boundary. The operator names the claims it
+   reaches, and each keeps its kind: a dispute through `dispute`, a forget request through `forget`
+   without deleting at once, and only when its author is a person the claim is about, as the
+   `graph_dispute` tool does. Any other forget is counted as refused.
+3. **Support.** Every live or awaiting claim's support is counted once by the release's tally
+   (`SqlClaimSupport.rebuild`), after the writers above, so its count is the last word whatever a forget
+   counted on the way. It counts what a claim cites that is still live and visible, so a hidden
    message, a retired exchange and an expired item stop counting. The running Nora counts a claim again
    only when a hide or a forget reaches it; the catch-up can't find that set without comparing two
    databases, so it counts every claim. The report gives the number whose count changed.
-3. **Pre-graph disputes.** Each `profile_dispute` row written since the snapshot is listed. The operator
-   names the claims it reaches, and each keeps its kind: a dispute through `dispute`, a forget request
-   through `forget` without deleting at once, and only when its author is a person the claim is about,
-   as the `graph_dispute` tool does. Any other forget is counted as refused.
 4. **Reminders.** Every open intention of the finished copy that chooses its moment is revised to come
    up only with its subject, so a due stimulus already published for it can't be claimed. Then each
    open production reminder becomes one intention from its own row, owed to its requester in its own
-   room: its words, and its schedule from the row's occurrence with the series' anchor, offset and the
+   room, named by the policy's room key that the delivery recheck compares: its words, and its schedule from the row's occurrence with the series' anchor, offset and the
    number that remain. Nothing is matched with the graph's intentions, which share no key with a
    reminder.
-   - A reminder due at or before the stop, or interrupted while it was sent, is listed. The operator
+   - A reminder due by the stop, as production's clock reads it (a row's minute has started), or
+     interrupted while it was sent, is listed. The operator
      rules it `sent` or `send`. One to send becomes a one-time intention; a series goes on from its first
      occurrence after the stop, and an interrupted one from the next row production already wrote.
    - A reminder whose room no unit holds is listed and blocks the settle until the policy is fixed, which
@@ -131,8 +134,9 @@ intentions. The order is fixed:
    live: see [who works the gap](#who-works-the-gap).
 6. **Search and readiness.** Search, receipt inputs and replay readiness are rebuilt by their own code.
 
-The settle reads every list first and refuses before writing while one isn't ruled, or when a ruling
-answers no listed case. It marks the database when it starts, and refuses a database it has marked:
+The settle reads every list first and refuses before writing while one isn't ruled, when a ruling
+answers no listed case or isn't `sent` or `send`, or when it names a claim its unit doesn't hold. It
+marks the database in a transaction of its own when it starts, and refuses a database it has marked:
 a failed settle is thrown away and the catch-up starts again from the restore.
 
 A claim learned from a hidden message stays readable until reflection revises it, unless the person

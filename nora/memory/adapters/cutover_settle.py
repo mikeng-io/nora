@@ -10,14 +10,14 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 from uuid import NAMESPACE_URL, uuid5
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_stimuli import EmissionPolicy
-from nora.domain.lineage import BODY, Lineage
+from nora.domain.lineage import BODY, Lineage, room_key
 from nora.infra.sql.aggregate_revocations import backfill_aggregate_revocations
 from nora.infra.sql.claim_revocation_prepare import rebuild_claim_revocations
 from nora.infra.sql.cognitive_graph_schema import CLAIM, CLAIM_SUPPORT, EDGE, INTENTION, REGISTRY
@@ -48,16 +48,29 @@ _MARK = "nora cutover settle"
 _SILENT = {"delivery_mode": "when_it_comes_up", "trigger": None}
 
 
+class _Room(Protocol):
+    @property
+    def unit(self) -> str | None: ...
+    @property
+    def primary_id(self) -> str: ...
+
+
+class Rooms(Protocol):
+    """The candidate policy's rooms, as the release's delivery recheck reads them."""
+
+    def conversation(self, platform: str, conversation_id: str) -> _Room | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class SettleInputs:
     """What production's configuration says, read by the command that runs the settle."""
 
     stop: datetime
-    #: A pre-graph dispute written at or after it is listed; the finished copy holds the rest.
+    #: A pre-graph dispute recorded at or after it is listed; the finished copy holds the rest.
     snapshot_at: datetime
     #: Each unit's first backfill instant: the gap is everything since.
     backfill_began: Mapping[str, datetime]
-    room_unit: Callable[[str, str], str | None]
+    rooms: Rooms
     person: Callable[[str], str]
     registration: SqlItemRegistration
     self_ids: Callable[[str], frozenset[str]]
@@ -93,8 +106,7 @@ async def plan_settle(
         rows = [_row_to_reminder(row) for row in await conn.execute(sa.select(REMINDERS))]
         disputes = await _disputes(conn, inputs.snapshot_at)
     plan = plan_reminders(
-        [(row, _place(inputs, row.platform, row.conversation_id, row.requester_person_id))
-         for row in rows],
+        [(row, reminder_place(inputs.rooms, row.platform, row.conversation_id)) for row in rows],
         stop=inputs.stop, rulings=rulings,
     )
     asked = [*plan.questions, *(SettleQuestion("dispute", row["id"]) for row in disputes)]
@@ -107,13 +119,17 @@ async def settle(
     """Settle the result once. Refuses an unruled case before writing, and a settled database."""
     plan = await plan_settle(engine, inputs, rulings)
     require_ruled(plan.questions, rulings)
+    intake = SqlMemoryIntake(engine, inputs.registration, SqlCognitiveGraph(engine))
+    targets = await _dispute_targets(engine, inputs, rulings, intake)
     async with engine.begin() as conn:
         await _claim_the_run(conn)
+    async with engine.begin() as conn:
         await rebuild_claim_revocations(conn)
     await backfill_media_revocations(engine)
     await backfill_aggregate_revocations(engine)
+    # The writers run as on any day; the recount after them is the last word on every claim.
+    disputes, forgets, refused = await _apply_disputes(intake, targets)
     recounted, changed = await _recount(engine)
-    disputes, forgets, refused = await _apply_disputes(engine, inputs, rulings)
     async with engine.begin() as conn:
         silenced = await _silence(conn, inputs.stop)
         for owed in plan.owed:
@@ -136,14 +152,17 @@ async def settle(
     )
 
 
-def _place(inputs: SettleInputs, platform: str, room: str, requester: str) -> Place | None:
-    del requester
-    unit = inputs.room_unit(platform, room)
-    return None if unit is None else Place(unit, room)
+def reminder_place(rooms: Rooms, platform: str, conversation_id: str) -> Place | None:
+    """The unit and the room key the delivery recheck compares, or None when no unit holds it."""
+    room = rooms.conversation(platform, conversation_id)
+    if room is None or not room.unit:
+        return None
+    return Place(room.unit, room_key(platform, room.primary_id))
 
 
 async def _claim_the_run(conn: AsyncConnection) -> None:
     """A database the settle has started on is never settled again: the next run takes a new one."""
+    await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(sa.func.hashtextextended(_MARK, 0))))
     name = await conn.scalar(sa.select(sa.func.current_database()))
     mark = await conn.scalar(sa.text(
         "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = :name",
@@ -178,24 +197,32 @@ async def _recount(engine: AsyncEngine) -> tuple[int, int]:
 
 
 async def _disputes(conn: AsyncConnection, since: datetime) -> list[sa.RowMapping]:
+    """Rows recorded since the snapshot: the dump's own boundary, not the request's own time."""
     p = PROFILE_DISPUTE.c
     rows = await conn.execute(sa.select(p.id, p.unit, p.kind, p.disputed_by, p.written_at).where(
-        p.written_at >= int(since.timestamp() * 1000),
-    ).order_by(p.written_at, p.id))
+        p.recorded_at >= since,
+    ).order_by(p.recorded_at, p.id))
     return list(rows.mappings())
 
 
-async def _apply_disputes(
-    engine: AsyncEngine, inputs: SettleInputs, rulings: SettleRulings,
-) -> tuple[int, int, int]:
-    """Each keeps its kind and goes through the release's writer, as `graph_dispute` does."""
-    intake = SqlMemoryIntake(engine, inputs.registration, SqlCognitiveGraph(engine))
+@dataclass(frozen=True, slots=True)
+class _Target:
+    unit: str
+    kind: str
+    author: str
+    claim_id: str
+    identities: tuple[str, ...]
+    at: datetime
+
+
+async def _dispute_targets(
+    engine: AsyncEngine, inputs: SettleInputs, rulings: SettleRulings, intake: SqlMemoryIntake,
+) -> list[_Target]:
+    """Every ruled claim, resolved before anything is written."""
     async with engine.connect() as conn:
         rows = await _disputes(conn, inputs.snapshot_at)
-    disputes = forgets = refused = 0
+    targets = []
     for row in rows:
-        author = inputs.person(row["disputed_by"])
-        at = datetime.fromtimestamp(row["written_at"] / 1000, UTC)
         for claim_id in rulings.disputes[row["id"]]:
             identities = await intake.claim_identities(unit=row["unit"], claim_id=claim_id)
             if identities is None:
@@ -203,14 +230,27 @@ async def _apply_disputes(
                     "invalid_ruling", "a ruling names a claim its unit doesn't hold",
                     details=(f"dispute:{row['id']}",),
                 )
-            if row["kind"] == "dispute":
-                await intake.dispute(unit=row["unit"], author=author, claim_id=claim_id, at=at)
-                disputes += 1
-            elif author not in identities:
-                refused += 1
-            else:
-                await intake.forget(unit=row["unit"], author=author, targets=(claim_id,), at=at)
-                forgets += 1
+            targets.append(_Target(
+                row["unit"], row["kind"], inputs.person(row["disputed_by"]), claim_id, identities,
+                datetime.fromtimestamp(row["written_at"] / 1000, UTC),
+            ))
+    return targets
+
+
+async def _apply_disputes(
+    intake: SqlMemoryIntake, targets: list[_Target],
+) -> tuple[int, int, int]:
+    """Each keeps its kind and goes through the release's writer, as `graph_dispute` does."""
+    disputes = forgets = refused = 0
+    for t in targets:
+        if t.kind == "dispute":
+            await intake.dispute(unit=t.unit, author=t.author, claim_id=t.claim_id, at=t.at)
+            disputes += 1
+        elif t.author not in t.identities:
+            refused += 1
+        else:
+            await intake.forget(unit=t.unit, author=t.author, targets=(t.claim_id,), at=t.at)
+            forgets += 1
     return disputes, forgets, refused
 
 

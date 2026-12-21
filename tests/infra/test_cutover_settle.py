@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 # ruff: noqa: F811 - pytest resolves the imported scenario fixture.
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -21,13 +21,15 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.schema import MESSAGES, PROFILE_DISPUTE
+from nora.memory.adapters import cutover_settle
 from nora.memory.adapters.cutover_check import check_settled
 from nora.memory.adapters.cutover_settle import SettleInputs, plan_settle, settle
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.legacy_agenda import insert_agenda_intention
 from nora.memory.domain.cutover_rules import GraphImportError
 from nora.memory.domain.cutover_settle import SettleQuestion, SettleRulings
-from nora.memory.wire import claim_support
+from nora.memory.wire import claim_support, delivery_arbitration
+from nora.policy import Conversation, Policy
 from tests.infra.test_item_registration import _FixedRevisions
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -44,10 +46,22 @@ pytestmark = pytest.mark.fresh_database
 STOP = AT + timedelta(days=2)
 HOUR = timedelta(hours=1)
 LATER, LATE, IDEA = UUID(int=1), UUID(int=2), UUID(int=3)
-FORGET, NOT_THEIRS, DISPUTE = (str(UUID(int=n)) for n in (11, 12, 13))
+FORGET, NOT_THEIRS, DISPUTE, BEFORE = (str(UUID(int=n)) for n in (11, 12, 13, 14))
+SNAPSHOT = datetime.now(UTC) - timedelta(minutes=5)
 RULINGS = SettleRulings(
     due={str(LATE): "send"},
     disputes={FORGET: ("mine",), NOT_THEIRS: ("mine",), DISPUTE: ("fact",)},
+)
+
+
+ALIAS = "generated-room-alias"
+#: The candidate policy: the room takes reminders, and production's row may name it by an alias.
+ROOMS = Policy(
+    (room := Conversation(
+        "signal", frozenset({ROOM, ALIAS}), frozenset({PERSON}), primary_id=ROOM, unit=UNIT,
+        proactive=True,
+    ),),
+    _by_id={("signal", key): room for key in (ROOM, ALIAS)},
 )
 
 
@@ -56,27 +70,30 @@ def _inputs(scenario) -> SettleInputs:
         RegistrationScope(scenario.policy, scenario.persons), _FixedRevisions(),
     )
     return SettleInputs(
-        stop=STOP, snapshot_at=AT - timedelta(days=1), backfill_began={UNIT: AT - HOUR},
-        room_unit=lambda _platform, room: UNIT if room == ROOM else None,
+        stop=STOP, snapshot_at=SNAPSHOT, backfill_began={UNIT: AT - HOUR},
+        rooms=ROOMS,
         person=lambda person: person, registration=registration,
         self_ids=lambda _platform: frozenset({"generated-nora"}), opted_out=frozenset(),
     )
 
 
-def _reminder(number: UUID, due, **extra) -> Reminder:
+def _reminder(number: UUID, due, *, room=ROOM, **extra) -> Reminder:
     return Reminder(
-        id=number, requester_person_id=PERSON, platform="signal", conversation_id=ROOM,
+        id=number, requester_person_id=PERSON, platform="signal", conversation_id=room,
         conversation_type="group", text="Generated reminder", created_at=AT, due_at=due,
         state=ReminderState.PENDING, fired_at=None, outcome=None, **extra,
     )
 
 
-async def _dispute(engine, dispute_id: str, kind: str, by: str) -> None:
+async def _dispute(
+    engine, dispute_id: str, kind: str, by: str, *, written=AT + HOUR, recorded=None,
+) -> None:
     async with engine.begin() as conn:
         await conn.execute(sa.insert(PROFILE_DISPUTE).values(
             id=dispute_id, profile_key=f"profile:{by}", disputed_by=by, kind=kind,
             claim="Generated words", message_id=1, unit=UNIT,
-            written_at=int((AT + HOUR).timestamp() * 1000),
+            written_at=int(written.timestamp() * 1000),
+            **({} if recorded is None else {"recorded_at": recorded}),
         ))
 
 
@@ -97,10 +114,13 @@ async def result(scenario):
     await scenario.claim("mine", identities=[PERSON])
     await scenario.claim("fact", identities=[PERSON])
     store = SqlReminderStore(engine)
-    await store.create(_reminder(LATER, STOP + HOUR))
+    await store.create(_reminder(LATER, STOP + HOUR, room=ALIAS))
     await store.create(_reminder(LATE, STOP - HOUR))
     await store.create(_reminder(IDEA, STOP + HOUR, kind=PROACTIVE_KIND, payload={}))
-    await _dispute(engine, FORGET, "forget", PERSON)
+    # Begun before the snapshot and recorded after it: the dump's boundary lists it.
+    await _dispute(engine, FORGET, "forget", PERSON, written=SNAPSHOT - HOUR)
+    await _dispute(engine, BEFORE, "forget", PERSON, written=SNAPSHOT - HOUR,
+                   recorded=SNAPSHOT - HOUR)
     await _dispute(engine, NOT_THEIRS, "forget", OTHER)
     await _dispute(engine, DISPUTE, "dispute", OTHER)
     async with engine.begin() as conn:
@@ -154,6 +174,16 @@ async def test_the_release_settles_what_production_changed_and_the_check_passes(
     check = await check_settled(engine, inputs, owed=report.owed)
     assert check.failures == (), check.counts
 
+    async with engine.connect() as conn:
+        owed = (await conn.execute(sa.select(i.id, i.origin_room).where(
+            i.writer == "cutover_settle", i.replaces.is_(None),
+        ))).tuples().all()
+    recheck = delivery_arbitration(engine, ROOMS)
+    for intention_id, room in owed:
+        assert room == f"signal:{ROOM}"
+        decision = await recheck.recheck(intention_id, room, STOP)
+        assert decision.status == "deliver", decision
+
     with pytest.raises(GraphImportError) as again:
         await settle(engine, inputs, RULINGS)
     assert again.value.code == "already_settled"
@@ -186,3 +216,27 @@ async def test_the_check_catches_a_second_speaker_and_an_unmarked_arrival(result
     assert check.failures == (
         "claimable_before_stop", "gap_unmarked", "other_speakers", "owed_mismatch",
     ), check.counts
+
+
+async def test_a_failure_after_the_mark_leaves_the_database_refused(result, monkeypatch) -> None:
+    engine, inputs = result.engine, _inputs(result)
+
+    async def broken(conn) -> None:
+        raise RuntimeError("generated failure")
+
+    monkeypatch.setattr(cutover_settle, "rebuild_claim_revocations", broken)
+    with pytest.raises(RuntimeError):
+        await settle(engine, inputs, RULINGS)
+    monkeypatch.undo()
+    with pytest.raises(GraphImportError) as again:
+        await settle(engine, inputs, RULINGS)
+    assert again.value.code == "already_settled"
+
+
+async def test_a_ruling_on_a_claim_the_unit_lacks_refuses_before_the_mark(result) -> None:
+    engine, inputs = result.engine, _inputs(result)
+    wrong = SettleRulings(due=RULINGS.due, disputes={**RULINGS.disputes, DISPUTE: ("missing",)})
+    with pytest.raises(GraphImportError) as refused:
+        await settle(engine, inputs, wrong)
+    assert refused.value.code == "invalid_ruling"
+    assert (await settle(engine, inputs, RULINGS)).owed == 2

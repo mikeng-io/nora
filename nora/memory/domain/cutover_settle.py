@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from nora.domain.reminders import PROACTIVE_KIND, Reminder, ReminderState, plan_successor
-from nora.domain.ticks import due_tick_of_at
+from nora.domain.ticks import due_tick_of_at, tick_of_at
 from nora.memory.domain.cutover_rules import GraphImportError
 
 #: What the operator says of a reminder that was due by the stop and has no outcome.
@@ -95,7 +95,8 @@ def plan_reminders(
             asked.append(SettleQuestion("no_room", str(row.id)))
             continue
         firing = row.state is ReminderState.FIRING
-        if not firing and due_tick_of_at(row.due_at) > due_tick_of_at(stop):
+        # Production's clock floors the instant: a row is due once its tick has started.
+        if not firing and due_tick_of_at(row.due_at) > tick_of_at(stop):
             owe(str(row.id), row, place)
             continue
         asked.append(SettleQuestion("due", str(row.id)))
@@ -124,7 +125,9 @@ def require_ruled(
             "unruled", f"{len(open_) + len(rooms)} case(s) wait for the operator",
             details=tuple(f"{q.question}:{q.row}" for q in (*open_, *rooms)),
         )
-    if wrong := sorted(answered - asked):
+    wrong = sorted(answered - asked)
+    wrong += [SettleQuestion("due", k) for k, v in rulings.due.items() if v not in ("sent", "send")]
+    if wrong:
         raise GraphImportError(
             "invalid_ruling", f"{len(wrong)} ruling(s) answer no listed case",
             details=tuple(f"{q.question}:{q.row}" for q in wrong),

@@ -99,11 +99,15 @@ async def _speakers(conn: AsyncConnection, writer: sa.ColumnElement[bool]) -> in
 
 async def _claimable_before(conn: AsyncConnection, stop: datetime) -> int:
     """A due stimulus from before the stop that an open head of the finished copy could claim."""
-    s, i = GRAPH_STIMULUS.c, INTENTION.c
+    s, i, c = GRAPH_STIMULUS.c, INTENTION.c, GRAPH_STIMULUS_CLAIM.c
+    # The proactive claim's own conditions: an open, visible head and no claim held.
+    held = sa.and_(*(c[key] == s[key] for key in ("unit", "kind", "graph_id", "occurrence")),
+                   c.claimant == "proactive")
     return await _count(conn, sa.select(sa.func.count()).select_from(GRAPH_STIMULUS.join(
         INTENTION, (i.unit == s.unit) & (i.id == s.graph_id),
-    )).where(
+    ).outerjoin(GRAPH_STIMULUS_CLAIM, held)).where(
         s.kind == "intention_due", s.eligible_at <= stop, i.state == "open", i.writer != WRITER,
+        visible_to_reads(INTENTION), sa.or_(c.state.is_(None), c.state == "released"),
     ))
 
 

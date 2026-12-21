@@ -7279,13 +7279,13 @@
   {
     "module": "nora.memory.adapters.cutover_check",
     "symbol": "_claimable_before",
-    "fingerprint": "4bf354ffe1204f28c094",
+    "fingerprint": "fa6f8183fbde946f37a9",
     "count": 1,
-    "owner": "9f46c3cef60b1bba43d4",
+    "owner": "72082cbb7ebc3198a738",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
-    "proof": "Counts due stimuli from before the stop whose intention is an open head the settle didn't write, on the offline cutover result; returns one count."
+    "proof": "Counts unclaimed due stimuli from before the stop whose intention is a visible open head the settle didn't write, on the offline cutover result; returns one count."
   },
   {
     "module": "nora.memory.adapters.cutover_check",
