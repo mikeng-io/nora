@@ -7,6 +7,7 @@ from nora.testing.decision_log import (
     DuplicateDecisionError,
     InMemoryDecisionLogStore,
 )
+from nora.testing.documents import FakeDocumentStore
 from nora.testing.eval_backends import (
     BACKED_TOOLS,
     EVAL_CIRCLE_ID,
@@ -29,7 +30,6 @@ from nora.testing.fakes import (
     FakeComputerExportStore,
     FakeComputerSessionStore,
     FakeComputerTaskStore,
-    FakeDocumentStore,
     FakeGeocodeCacheStore,
     FakeInstagramAccountLookup,
     FakeLinkPreviewSource,
@@ -59,6 +59,7 @@ from nora.testing.online import (
     FakeVoicePresenceSource,
 )
 from nora.testing.platform import HANG, FakePlatformAdapter
+from nora.testing.presence import FakePresenceStore
 from nora.testing.scripted_agent import (
     TOOL_CHOICE_FIRST_CALL,
     FakeAgentRunner,
@@ -113,6 +114,7 @@ __all__ = [
     "FakeMediaSource",
     "FakeObservationStore",
     "FakePlatformAdapter",
+    "FakePresenceStore",
     "FakeRecordStore",
     "FakeRecordedSocialItems",
     "FakeReverseGeocoder",

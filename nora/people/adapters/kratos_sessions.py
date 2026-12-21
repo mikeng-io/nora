@@ -55,6 +55,14 @@ class KratosSessionAuthority(SessionAuthority):
             return unavailable("session-owner-mismatch"), None
         return complete(), tuple(_to_person_session(item) for item in sessions)
 
+    async def end_session(self, *, external_id: str, session_id: str) -> Outcome:
+        id_outcome, identity = await self._admin.get_by_external_id(external_id)
+        if id_outcome.status is not OutcomeStatus.COMPLETE or identity is None:
+            return id_outcome
+        return await self._admin.drop_session(
+            kratos_identity_id=identity.kratos_identity_id, session_id=session_id,
+        )
+
 
 class KratosSessionOpener(SessionOpener):
     """Opens a session for one active identity via Kratos admin recovery code and ends

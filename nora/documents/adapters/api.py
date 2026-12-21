@@ -6,20 +6,36 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, TypeVar, cast
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from nora.documents.app.reads import DocumentReads, NamedRooms, RoomLabel, Shown
+from nora.documents.app.media import RASTER_MEDIA_TYPES, encode_blob_key, is_full_sha
+from nora.documents.app.operations import DocumentOperations
+from nora.documents.app.reads import (
+    DocumentReads,
+    NamedRooms,
+    RevisionView,
+    RoomLabel,
+    Shown,
+)
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
+    Caller,
     CallerKind,
     ContractName,
+    OperationAnswer,
+    OperationRequest,
     Page,
     Read,
     ReadRequest,
 )
 from nora.domain.documents import (
     DOCUMENT_QUERY_MAX,
+    DocumentOperationKind,
+    DocumentOperationOutcome,
+    DocumentOperationRecord,
+    DocumentRejectionReason,
     DocumentState,
     DocumentStore,
     DocumentSummary,
@@ -30,13 +46,22 @@ from nora.domain.documents import (
     normalize_query,
 )
 from nora.domain.managed_ports import BindingStore
-from nora.web.v1 import CollectionRoute, SubCollectionRoute
+from nora.domain.ports import BlobStore
+from nora.web.v1 import (
+    BlobPayload,
+    BlobRoute,
+    CollectionRoute,
+    OperationKindSpec,
+    OperationRoute,
+    SubCollectionRoute,
+)
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
 
 #: What a person's own edit is recorded as; every other writer is Nora.
 _PORTAL_WRITER = "portal:"
+_MAX_REVISION = 2**31 - 1
 
 def _now_utc() -> datetime:
     return datetime.now(UTC)
@@ -89,11 +114,19 @@ class DocumentItem(BaseModel):
     platform: str
 
 
+class DocumentBlobRef(BaseModel):
+    """Opaque blob key and content hash for one picture a document revision names."""
+
+    key: str
+    hash: str
+
+
 class DocumentDetail(DocumentItem):
-    """One document with its checked specification and picture hashes."""
+    """One document with its checked specification, picture hashes and opaque blob keys."""
 
     spec: dict[str, Any]
     media: list[str]
+    blobs: list[DocumentBlobRef]
 
 
 class DocumentRevisionItem(BaseModel):
@@ -106,10 +139,11 @@ class DocumentRevisionItem(BaseModel):
 
 
 class DocumentRevisionDetail(DocumentRevisionItem):
-    """One revision snapshot with its checked specification and picture hashes."""
+    """One revision snapshot with its checked specification, picture hashes and blob keys."""
 
     spec: dict[str, Any]
     media: list[str]
+    blobs: list[DocumentBlobRef]
 
 
 def _summary_fields(shown: Shown[Any], summary: DocumentSummary) -> dict[str, Any]:
@@ -131,11 +165,20 @@ def _to_item(shown: Shown[DocumentSummary]) -> DocumentItem:
     return DocumentItem(**_summary_fields(shown, shown.stored))
 
 
+def _blob_refs(document_id: UUID, media: tuple[str, ...]) -> list[DocumentBlobRef]:
+    return [
+        DocumentBlobRef(key=encode_blob_key(document_id, sha), hash=sha)
+        for sha in media
+        if is_full_sha(sha)
+    ]
+
+
 def _to_detail(shown: Shown[StoredDocument]) -> DocumentDetail:
     return DocumentDetail(
         **_summary_fields(shown, shown.stored.summary),
         spec=shown.stored.spec,
         media=list(shown.stored.media),
+        blobs=_blob_refs(shown.stored.summary.id, shown.stored.media),
     )
 
 
@@ -152,9 +195,13 @@ def _to_revision_item(entry: RevisionRecord) -> DocumentRevisionItem:
     return DocumentRevisionItem(**_revision_fields(entry))
 
 
-def _to_revision_detail(entry: StoredRevision) -> DocumentRevisionDetail:
+def _to_revision_detail(view: RevisionView) -> DocumentRevisionDetail:
+    entry = view.stored
     return DocumentRevisionDetail(
-        **_revision_fields(entry), spec=entry.spec, media=list(entry.media),
+        **_revision_fields(entry),
+        spec=entry.spec,
+        media=list(entry.media),
+        blobs=_blob_refs(view.document_id, entry.media),
     )
 
 
@@ -272,4 +319,194 @@ def documents_route(
         query_body_type=DocumentQueryParams,
         query_handler=_query_documents,
         sub_collection=revisions,
+    )
+
+
+class ArchiveDocumentOperation(BaseModel):
+    """Typed request body for the `archive` document operation."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    kind: Literal["archive"]
+    subject: UUID
+    observed_revision: Annotated[int, Field(ge=1, le=_MAX_REVISION)]
+
+
+class DeleteDocumentOperation(BaseModel):
+    """Typed request body for the `delete` document operation."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    kind: Literal["delete"]
+    subject: UUID
+    observed_revision: Annotated[int, Field(ge=1, le=_MAX_REVISION)]
+
+
+class RestoreDocumentOperation(BaseModel):
+    """Typed request body for `restore`: without `revision` activates archived; with `revision`
+    publishes that earlier revision again."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    kind: Literal["restore"]
+    subject: UUID
+    observed_revision: Annotated[int, Field(ge=1, le=_MAX_REVISION)]
+    revision: Annotated[int, Field(ge=1, le=_MAX_REVISION)] | None = None
+
+
+class PublishDocumentOperation(BaseModel):
+    """Declared request body for `publish`; answers `unsupported` until content writes land."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    kind: Literal["publish"]
+    subject: UUID
+    observed_revision: Annotated[int, Field(ge=1, le=_MAX_REVISION)]
+
+
+class ReviseDocumentOperation(BaseModel):
+    """Declared request body for `revise`; answers `unsupported` until content writes land."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    id: UUID
+    kind: Literal["revise"]
+    subject: UUID
+    observed_revision: Annotated[int, Field(ge=1, le=_MAX_REVISION)]
+
+
+class DocumentOperationItem(BaseModel):
+    """One recorded document operation: echoed ids, outcome, revision and state only."""
+
+    id: str
+    kind: DocumentOperationKind
+    subject: str
+    outcome: DocumentOperationOutcome
+    reason: DocumentRejectionReason | None = None
+    revision: int | None = None
+    state: DocumentState | None = None
+    recorded_at: datetime
+
+
+def _to_operation_item(record: DocumentOperationRecord) -> DocumentOperationItem:
+    return DocumentOperationItem(
+        id=str(record.id),
+        kind=record.kind,
+        subject=str(record.subject),
+        outcome=record.outcome,
+        reason=record.reason,
+        revision=record.revision,
+        state=record.state,
+        recorded_at=record.recorded_at,
+    )
+
+
+def _map_operation_answer(
+    answer: OperationAnswer[DocumentOperationRecord],
+) -> OperationAnswer[DocumentOperationItem]:
+    payload = _to_operation_item(answer.payload) if answer.payload is not None else None
+    mapped: OperationAnswer[DocumentOperationItem] = replace(cast("Any", answer), payload=payload)
+    return mapped
+
+
+def _actor_id(request: OperationRequest) -> str:
+    person_id = request.caller.person_id
+    if person_id is None:
+        raise ValueError("documents operation route requires a person caller")
+    return person_id
+
+
+def documents_operations_route(
+    *,
+    store: DocumentStore,
+    named_rooms: NamedRooms,
+    clock: Callable[[], datetime] = _now_utc,
+) -> OperationRoute:
+    """Declare `POST /v1/documents/operations` and `GET /v1/documents/operations/{id}`."""
+    ops = DocumentOperations(store=store, named_rooms=named_rooms, clock=clock)
+
+    async def _submit(request: OperationRequest) -> OperationAnswer[DocumentOperationItem]:
+        body = request.payload
+        if not isinstance(
+            body,
+            (
+                ArchiveDocumentOperation,
+                DeleteDocumentOperation,
+                RestoreDocumentOperation,
+                PublishDocumentOperation,
+                ReviseDocumentOperation,
+            ),
+        ):
+            raise TypeError("unexpected documents operation payload")
+        target_rev = body.revision if isinstance(body, RestoreDocumentOperation) else None
+        result = await ops.apply(
+            actor=_actor_id(request),
+            operation_id=body.id,
+            kind=body.kind,
+            subject=body.subject,
+            observed_revision=body.observed_revision,
+            revision=target_rev,
+        )
+        return _map_operation_answer(result)
+
+    async def _get(request: ReadRequest) -> Read[DocumentOperationItem]:
+        if request.item_id is None:
+            raise ValueError("get_operation requires item_id")
+        result = await ops.get_operation(_viewer_id(request), operation_id=request.item_id)
+        return _map_item_read(result, _to_operation_item)
+
+    return OperationRoute(
+        contract=ContractName.DOCUMENTS,
+        stable_name="document_operations",
+        callers=frozenset({CallerKind.PERSON}),
+        kinds=(
+            OperationKindSpec("archive", ArchiveDocumentOperation),
+            OperationKindSpec("delete", DeleteDocumentOperation),
+            OperationKindSpec("restore", RestoreDocumentOperation),
+            OperationKindSpec("publish", PublishDocumentOperation),
+            OperationKindSpec("revise", ReviseDocumentOperation),
+        ),
+        result_type=DocumentOperationItem,
+        submit_handler=_submit,
+        get_handler=_get,
+    )
+
+
+def documents_blob_route(
+    *,
+    store: DocumentStore,
+    bindings: BindingStore,
+    named_rooms: NamedRooms,
+    blobs: BlobStore | None = None,
+    clock: Callable[[], datetime] = _now_utc,
+) -> BlobRoute:
+    """Declare the `documents` picture blob read route (`GET /v1/documents/blobs/{key}`)."""
+    reads = DocumentReads(
+        store=store,
+        bindings=bindings,
+        named_rooms=named_rooms,
+        blobs=blobs,
+        clock=clock,
+    )
+
+    async def _get_blob(caller: Caller, key: str) -> Read[BlobPayload]:
+        person_id = caller.person_id
+        if person_id is None:
+            raise ValueError("documents blob route requires a person caller")
+        result = await reads.get_blob(person_id, key)
+        return _map_item_read(
+            result,
+            lambda pic: BlobPayload(media_type=pic.media_type, data=pic.data, sha256=pic.sha256),
+        )
+
+    return BlobRoute(
+        contract=ContractName.DOCUMENTS,
+        stable_name="document_blobs",
+        callers=frozenset({CallerKind.PERSON}),
+        media_types=RASTER_MEDIA_TYPES,
+        handler=_get_blob,
     )

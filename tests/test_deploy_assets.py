@@ -119,7 +119,7 @@ def test_compose_passes_every_search_backend_key_into_the_container():
     """
     compose = (ROOT / "docker-compose.yml").read_text()
     nora_service = compose[compose.index("\n  nora:"):]
-    from nora.config import ExaBackendConfig, TavilyBackendConfig
+    from nora.config_search import ExaBackendConfig, TavilyBackendConfig
 
     for backend in (TavilyBackendConfig(), ExaBackendConfig()):
         var = backend.api_key_env
@@ -179,3 +179,38 @@ def test_audio_controller_reads_the_existing_config_read_only():
 
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
     assert "./config.toml:/app/config.toml:ro" in compose["services"]["voice-sidecar"]["volumes"]
+
+
+def test_the_scraper_reaches_the_web_only_through_the_egress_gateway():
+    """A model-chosen URL is loaded by these containers, so no network of theirs may
+    reach anything but each other and the gateway."""
+    import yaml
+
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
+    services, networks = compose["services"], compose["networks"]
+    scraper = {name for name in services if name.startswith("firecrawl-")}
+    # A page scrape needs no queue, so the API role runs without the queue services.
+    assert scraper == {f"firecrawl-{part}" for part in ("relay", "api", "playwright", "redis")}
+    assert services["firecrawl-api"]["command"] == ["node", "dist/src/main.js", "api"]
+    assert networks["firecrawl"]["internal"] is True
+    assert networks["firecrawl"]["driver_opts"] == {
+        "com.docker.network.bridge.gateway_mode_ipv4": "isolated"
+    }
+    assert networks["firecrawl-front"]["internal"] is True
+    members = {
+        network: {n for n, s in services.items() if network in s.get("networks", [])}
+        for network in ("firecrawl", "firecrawl-front")
+    }
+    assert members["firecrawl"] == scraper | {"http-egress"}
+    assert members["firecrawl-front"] == {"nora", "firecrawl-relay"}
+    for name in scraper:
+        service = services[name]
+        expected = {"firecrawl"} | ({"firecrawl-front"} if name == "firecrawl-relay" else set())
+        assert set(service["networks"]) == expected, name
+        assert "ports" not in service and "network_mode" not in service, name
+        assert "@sha256:" in service["image"], name
+        assert "no-new-privileges:true" in service["security_opt"], name
+        assert service["mem_limit"] and service["pids_limit"], name
+    for name in ("firecrawl-api", "firecrawl-playwright"):
+        assert "PROXY_SERVER=http://http-egress:4750" in services[name]["environment"], name
+    assert "USE_DB_AUTHENTICATION=false" in services["firecrawl-api"]["environment"]

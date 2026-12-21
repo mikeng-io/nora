@@ -53,6 +53,27 @@ from nora.domain.standing import (
     WORKING_SET_CEILING_ITEMS,
 )
 from nora.infra.sql.metadata import METADATA as METADATA
+from nora.infra.sql.schema_documents import (
+    DOCUMENT_OPERATION as DOCUMENT_OPERATION,
+)
+from nora.infra.sql.schema_documents import (
+    DOCUMENT_REVISION as DOCUMENT_REVISION,
+)
+from nora.infra.sql.schema_documents import (
+    DOCUMENT_STATE as DOCUMENT_STATE,
+)
+from nora.infra.sql.schema_documents import (
+    DOCUMENTS as DOCUMENTS,
+)
+from nora.infra.sql.schema_documents import (
+    IDX_DOCUMENT_STATE_LATEST as IDX_DOCUMENT_STATE_LATEST,
+)
+from nora.infra.sql.schema_documents import (
+    IDX_DOCUMENTS_CREATOR as IDX_DOCUMENTS_CREATOR,
+)
+from nora.infra.sql.schema_documents import (
+    IDX_DOCUMENTS_ROOM as IDX_DOCUMENTS_ROOM,
+)
 from nora.infra.sql.schema_managed import (
     MANAGED_LINK_DECISION as MANAGED_LINK_DECISION,
 )
@@ -3201,68 +3222,6 @@ IDX_BROWSER_TASKS_OPEN = sa.Index(
 IDX_COMPUTER_EXPORTS_ROOM = sa.Index(
     "idx_computer_exports_room",
     COMPUTER_EXPORTS.c.conversation_id, COMPUTER_EXPORTS.c.created_at,
-)
-
-# Keep published document revisions immutable.
-DOCUMENTS = sa.Table(
-    "documents",
-    METADATA,
-    sa.Column("id", pg.UUID(as_uuid=True), primary_key=True),
-    sa.Column("platform", sa.Text, nullable=False),
-    sa.Column("conversation_id", sa.Text, nullable=False),
-    sa.Column("created_by", sa.Text, nullable=False),
-    _recorded_at(),
-)
-IDX_DOCUMENTS_ROOM = sa.Index(
-    "idx_documents_room", DOCUMENTS.c.platform, DOCUMENTS.c.conversation_id,
-)
-IDX_DOCUMENTS_CREATOR = sa.Index("idx_documents_creator", DOCUMENTS.c.created_by)
-
-DOCUMENT_REVISION = sa.Table(
-    "document_revision",
-    METADATA,
-    sa.Column("document_id", pg.UUID(as_uuid=True), nullable=False),
-    sa.Column("revision", sa.Integer, nullable=False),
-    sa.Column("title", sa.Text, nullable=False),
-    sa.Column("spec", pg.JSONB, nullable=False),
-    sa.Column("text", sa.Text, nullable=False),
-    sa.Column("sha256", sa.Text, nullable=False),
-    sa.Column(
-        "media", pg.ARRAY(sa.Text), nullable=False, server_default=sa.text("'{}'::text[]"),
-    ),
-    sa.Column("written_by", sa.Text, nullable=False),
-    _recorded_at(),
-    sa.PrimaryKeyConstraint("document_id", "revision", name="pk_document_revision"),
-    sa.CheckConstraint("revision >= 1", name="ck_document_revision_positive"),
-    sa.CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="ck_document_revision_sha256"),
-    # Every element of `media` is a content address, and a spec is bounded: the checker
-    # caps a document at 256 KiB and the table says so too, so a raw insert cannot
-    # land a path-like media entry or an oversize spec.
-    sa.CheckConstraint(
-        "array_to_string(media, ',') ~ '^([0-9a-f]{64}(,[0-9a-f]{64})*)?$'",
-        name="ck_document_revision_media",
-    ),
-    sa.CheckConstraint(
-        "octet_length(spec::text) <= 1048576", name="ck_document_revision_spec_size",
-    ),
-)
-
-# Record lifecycle transitions independently of document content revisions.
-DOCUMENT_STATE = sa.Table(
-    "document_state",
-    METADATA,
-    sa.Column("id", sa.Integer, sa.Identity(always=False), primary_key=True),
-    sa.Column("document_id", pg.UUID(as_uuid=True), nullable=False),
-    sa.Column("state", sa.Text, nullable=False),
-    sa.Column("set_by", sa.Text, nullable=False),
-    _recorded_at(),
-    sa.CheckConstraint(
-        "state IN ('active', 'archived', 'deleted')", name="ck_document_state_state",
-    ),
-    sa.CheckConstraint("length(set_by) > 0", name="ck_document_state_set_by"),
-)
-IDX_DOCUMENT_STATE_LATEST = sa.Index(
-    "idx_document_state_latest", DOCUMENT_STATE.c.document_id, DOCUMENT_STATE.c.id,
 )
 
 # Keep code challenges separate from verification attempts so unsuccessful attempts

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.tick_grid import aligned_ticks
 from nora.config import AnalyticsConfig
-from nora.domain.ports import SearchProvider
+from nora.domain.ports import PageFetcher
 from nora.domain.ticks import TICK_SECONDS
 from nora.memory import RoomSlots
 
@@ -68,7 +68,7 @@ class GraphObserve:
 
 def graph_observe(
     engine: AsyncEngine, clock: Callable[[], datetime], metrics: Any,
-    provider: SearchProvider | None = None, *, room_slots: RoomSlots,
+    provider: PageFetcher | None = None, *, room_slots: RoomSlots,
     analytics: AnalyticsConfig | None = None,
     operational_clock: Callable[[], datetime] | None = None,
 ) -> GraphObserve:

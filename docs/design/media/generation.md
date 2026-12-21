@@ -34,7 +34,7 @@ come from the turn's actual situation, written out for the image model.
 Creation is asynchronous. A turn starts one provider job through the job
 runner and returns; the finished clip later reaches the same room as an
 attachment. A render is slow external work with no model running while it
-waits, so it is one kind of external job and not a reasoning sub-agent.
+waits, so it is a [service job](../cognition/acts.md#delegated-work), not a sub-agent job.
 
 - **The tool** binds the request to the current room and requester. The model
   supplies creative intent, never deployment settings or a destination.
