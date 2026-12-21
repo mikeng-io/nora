@@ -16,7 +16,7 @@ from typing import Any
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.domain.models import PersonRef
-from nora.infra.search import FetchChain
+from nora.infra.search import FetchChain, FirecrawlFetcher
 from nora.obs.metrics import Metrics
 from nora.testing.fakes import FakeBlobStore
 from tests.fakes import SinkSender
@@ -579,3 +579,13 @@ async def test_a_page_a_backend_could_not_read_names_that_backend():
     out = await tools["web_fetch"](url="https://example.com/a")
     assert (out["status"], out["backend"]) == ("nothing_found", "firecrawl")
     assert out["note"]
+
+
+async def test_a_read_that_fell_back_is_counted_by_why():
+    down = FirecrawlFetcher(url="http://127.0.0.1:1", timeout_seconds=2.5)
+    fake = _FakeSearchProvider(fetch={"status": "ok", "url": "u", "text": "the page"})
+    metrics = Metrics()
+    tools = _tools(fetch=FetchChain([("firecrawl", down), ("tavily", fake)]), metrics=metrics)
+    out = await tools["web_fetch"](url="https://example.com/a")
+    assert out["backend"] == "tavily" and "fallback" not in out
+    assert metrics.get("nora_web_fetch_fallback_total", reason="unreachable") == 1
