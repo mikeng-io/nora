@@ -136,9 +136,11 @@ class DirectTranscriptReads:
         return scope
 
     async def _authors_are_viewer(self, viewer: str, hits: list[RecordHit]) -> None:
-        # A direct room holds only its person and Nora; any other author means the room map
-        # is wrong, and the answer is unavailable rather than another person's words.
-        for raw in {h.row.person_id for h in hits if not h.row.is_nora and h.row.person_id}:
+        # A direct room holds only its person and Nora. An unresolved author may be a previous
+        # holder of the address, and is never presumed to be the viewer.
+        for raw in {h.row.person_id for h in hits if not h.row.is_nora}:
+            if raw is None:
+                raise _Unsettled
             if raw != viewer and await self._bindings.canonical_person(raw) != viewer:
                 raise _Unsettled
 

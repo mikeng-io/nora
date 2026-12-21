@@ -17,7 +17,14 @@ from nora.app.direct_scope import DirectScopeUnavailableError, direct_scope_for
 from nora.conversation.app.direct_transcript import DirectTranscriptReads
 from nora.domain.api import ReadOutcome
 from nora.domain.identity import Identifier
-from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
+from nora.domain.managed import (
+    AccountState,
+    CheckResult,
+    ManagedAccount,
+    ManagedPerson,
+    PersonLifecycle,
+    Verdict,
+)
 from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
@@ -169,9 +176,9 @@ def store(engine, world) -> SqlRecordStore:
 
 async def _say(store: SqlRecordStore, room: tuple[str, str], *, person: str | None, ts: int,
                body: str, nora: bool = False, kind: str = "dm",
-               known: datetime | None = None) -> int:
-    message = NormalizedMessage(room[0], room[1], kind, "nora" if nora else room[1], None, ts,
-                                body, {})
+               known: datetime | None = None, sender: str | None = None) -> int:
+    message = NormalizedMessage(room[0], room[1], kind,
+                                "nora" if nora else sender or room[1], None, ts, body, {})
     row_id = await store.append(message=message, is_nora=nora, person_id=person,
                                 delivery_status=DeliveryStatus.SENT)
     # Known when it was said, so a walk started at NOW holds it.
@@ -300,6 +307,57 @@ async def test_a_direct_room_that_names_another_person_is_refused(world, binding
     with pytest.raises(DirectScopeUnavailableError):
         await direct_scope_for("p1", policy=load_policy(tmp_path / "mixed.toml"),
                                access=access, bindings=bindings)
+
+
+@pytest.mark.parametrize("persons", ['["p1", "p2"]', '"*"', '["p2"]'],
+                         ids=["shared", "anyone", "previous-holder-still-listed"])
+async def test_a_room_on_the_viewers_address_declared_for_others_is_refused(
+    world, bindings, tmp_path, persons,
+):
+    _, access = world
+    (tmp_path / "declared.toml").write_text(_POLICY.replace(
+        'label = "Ada on Signal"\npersons = ["p1"]',
+        f'label = "Ada on Signal"\npersons = {persons}',
+    ))
+
+    with pytest.raises(DirectScopeUnavailableError):
+        await direct_scope_for("p1", policy=load_policy(tmp_path / "declared.toml"),
+                               access=access, bindings=bindings)
+
+
+async def test_a_line_by_an_unresolved_earlier_holder_is_unavailable_not_the_viewers(
+    engine, world, bindings, store, said,
+):
+    await _say(store, ADA_SIGNAL, person=None, ts=T0 + 500, body="unresolved earlier holder",
+               sender="+85299999999")
+
+    read = await _reads(engine, world, bindings, _Clock()).list_messages("p1")
+
+    assert read.outcome is ReadOutcome.UNAVAILABLE and read.payload is None
+
+
+async def test_one_account_with_undecided_access_makes_the_whole_read_unavailable(
+    engine, world, bindings, said,
+):
+    policy, access = world
+
+    class _UnknownSignal:
+        def __getattr__(self, name):
+            return getattr(access, name)
+
+        async def permitted(self, *, platform, conversation_id, person_id, permit="speak"):
+            if platform == "signal":
+                return CheckResult(Verdict.UNKNOWN_SCOPE)
+            return await access.permitted(platform=platform, conversation_id=conversation_id,
+                                          person_id=person_id, permit=permit)
+
+    async def _scope(viewer: str):
+        return await direct_scope_for(viewer, policy=policy, access=_UnknownSignal(),
+                                      bindings=bindings)
+
+    read = await _reads(engine, world, bindings, _Clock(), scope=_scope).list_messages("p1")
+
+    assert read.outcome is ReadOutcome.UNAVAILABLE and read.payload is None
 
 
 async def test_an_id_another_room_also_uses_is_refused_not_dropped(world, bindings, tmp_path):
