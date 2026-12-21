@@ -328,8 +328,9 @@ def test_the_projection_gate_is_gone() -> None:
 
 def test_only_the_projector_writes_the_index() -> None:
     """The retained substrate still has its boundary: no second writer of memory tables."""
-    index_tables = {name for name in schema.METADATA.tables
-                    if name.startswith("memory_") and name != "legacy_memory_work_item"}
+    # `memory_operation` is memory's `intake` operation record, not part of the index.
+    index_tables = {name for name in schema.METADATA.tables if name.startswith("memory_")
+                    and name not in {"legacy_memory_work_item", "memory_operation"}}
     assert index_tables == {
         "memory_node", "memory_edge", "memory_projection_queue", "memory_index_state",
     }

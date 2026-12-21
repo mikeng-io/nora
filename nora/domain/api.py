@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import re
 from collections.abc import Mapping
@@ -54,6 +55,12 @@ def encode_cursor(payload: Mapping[str, Any]) -> str:
     if len(token) > MAX_CURSOR_LENGTH:
         raise ValueError("encoded cursor exceeds maximum length")
     return token
+
+
+def operation_digest(effect: Mapping[str, Any]) -> str:
+    """Canonical SHA-256 of an operation's effect: what one actor's repeat must match."""
+    raw = json.dumps(dict(effect), separators=(",", ":"), sort_keys=True, ensure_ascii=True)
+    return hashlib.sha256(raw.encode("ascii")).hexdigest()
 
 
 def decode_cursor(token: str) -> dict[str, Any]:

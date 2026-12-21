@@ -3,9 +3,11 @@
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
+from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_stimuli import GraphStimulus
@@ -16,9 +18,16 @@ from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.item_retention import tombstone_items
-from nora.infra.sql.schema import MESSAGES, METADATA
+from nora.infra.sql.schema import MEMORY_OPERATION, MESSAGES, METADATA
 from nora.memory.adapters.admission_rows import GRAPH_TABLES
 from nora.memory.adapters.claim_support import SqlClaimSupport
+from nora.memory.domain.operations import (
+    ACTIONABLE_CLAIM_STATES,
+    MemoryCommitUncertainError,
+    MemoryOperationIn,
+    MemoryOperationRecord,
+    MemoryOperationWrite,
+)
 from nora.memory.domain.registration import (
     AGGREGATE_FAMILIES,
     ITEM_SOURCES,
@@ -55,6 +64,53 @@ async def raise_dispute_dependency(
     return True
 
 
+def _record(row: Any) -> MemoryOperationRecord:
+    return MemoryOperationRecord(
+        actor=row.actor, id=row.id, kind=row.kind, unit=row.unit, subject=row.subject,
+        digest=row.digest, outcome=row.outcome, reason=row.reason, current=row.current,
+        recorded_at=row.recorded_at,
+    )
+
+
+async def _find_operation(
+    conn: AsyncConnection, actor: str, operation_id: UUID,
+) -> MemoryOperationRecord | None:
+    row = (await conn.execute(sa.select(MEMORY_OPERATION).where(
+        MEMORY_OPERATION.c.actor == actor, MEMORY_OPERATION.c.id == operation_id,
+    ))).first()
+    return None if row is None else _record(row)
+
+
+def _held(existing: MemoryOperationRecord, digest: str) -> MemoryOperationWrite:
+    """What an id that already holds a record answers."""
+    if existing.digest == digest:
+        return MemoryOperationWrite("repeat", existing)
+    return MemoryOperationWrite("conflict")
+
+
+async def _write_operation(
+    conn: AsyncConnection, op: MemoryOperationIn,
+) -> MemoryOperationWrite:
+    row = (await conn.execute(pg_insert(MEMORY_OPERATION).values(
+        actor=op.actor, id=op.id, kind=op.kind, unit=op.unit, subject=op.subject,
+        digest=op.digest, outcome=op.outcome, reason=op.reason, current=op.current,
+    ).on_conflict_do_nothing(index_elements=["actor", "id"]).returning(MEMORY_OPERATION))).first()
+    if row is not None:
+        return MemoryOperationWrite("written", _record(row))
+    existing = await _find_operation(conn, op.actor, op.id)
+    if existing is None:  # the row that won the key was rolled back since
+        raise RuntimeError("memory operation key held by no committed record")
+    return _held(existing, op.digest)
+
+
+async def _rollback(trans: Any) -> None:
+    try:
+        if trans.is_active:
+            await trans.rollback()
+    except Exception:  # noqa: BLE001 — never mask the failure that left it open
+        return
+
+
 class SqlMemoryIntake:
     def __init__(
         self, engine: AsyncEngine, registration: SqlItemRegistration, graph: SqlCognitiveGraph,
@@ -73,45 +129,113 @@ class SqlMemoryIntake:
             ))).first()
         return None if row is None else tuple(row.identities or ())
 
+    async def operation(
+        self, *, actor: str, operation_id: UUID,
+    ) -> MemoryOperationRecord | None:
+        async with self._engine.connect() as conn:
+            return await _find_operation(conn, actor, operation_id)
+
+    async def record_rejection(self, record: MemoryOperationIn) -> MemoryOperationWrite:
+        async with self._engine.begin() as conn:
+            return await _write_operation(conn, record)
+
+    async def current_claim(self, *, unit: str, claim_id: str) -> str | None:
+        c = CLAIM.c
+        chain = sa.select(c.id, c.state).where(
+            c.unit == unit, c.id == claim_id,
+        ).cte("revisions", recursive=True)
+        chain = chain.union_all(sa.select(c.id, c.state).where(
+            c.unit == unit, c.replaces == chain.c.id, chain.c.state == "superseded",
+        ))
+        async with self._engine.connect() as conn:
+            # One successor per claim, so the chain has at most one head that is not superseded.
+            head = await conn.scalar(sa.select(chain.c.id).where(chain.c.state != "superseded"))
+        return None if head is None or head == claim_id else str(head)
+
+    async def apply(self, record: MemoryOperationIn, *, at: datetime) -> MemoryOperationWrite:
+        async with self._engine.connect() as conn:
+            trans = await conn.begin()
+            committed = False
+            try:
+                await lock_claim_unit(conn, record.unit)
+                existing = await _find_operation(conn, record.actor, record.id)
+                if existing is not None:
+                    return _held(existing, record.digest)
+                state = await conn.scalar(sa.select(CLAIM.c.state).where(
+                    CLAIM.c.unit == record.unit, CLAIM.c.id == record.subject,
+                ).with_for_update())
+                if state not in ACTIONABLE_CLAIM_STATES:
+                    return MemoryOperationWrite("gone")
+                if record.kind == "forget":
+                    await self._forget_in(
+                        conn, unit=record.unit, author=record.actor,
+                        targets=(record.subject,), at=at,
+                    )
+                else:
+                    await self._dispute_in(
+                        conn, unit=record.unit, author=record.actor,
+                        claim_id=record.subject, at=at,
+                    )
+                written = await _write_operation(conn, record)
+                if written.status != "written":
+                    return written  # a lost key race: the effect rolls back below
+                try:
+                    await trans.commit()
+                except Exception as exc:
+                    raise MemoryCommitUncertainError("memory operation commit unknown") from exc
+                committed = True
+                return written
+            finally:
+                if not committed:
+                    await _rollback(trans)
+
     async def forget(
         self, *, unit: str, author: str, targets: Sequence[str], at: datetime,
         delete_now: bool = False,
     ) -> ForgetResult:
+        async with self._engine.begin() as conn:
+            await lock_claim_unit(conn, unit)
+            return await self._forget_in(
+                conn, unit=unit, author=author, targets=targets, at=at, delete_now=delete_now,
+            )
+
+    async def _forget_in(
+        self, conn: AsyncConnection, *, unit: str, author: str, targets: Sequence[str],
+        at: datetime, delete_now: bool = False,
+    ) -> ForgetResult:
         targets = tuple(sorted(set(targets)))
         tombstoned: list[str] = []
         blocked: list[BlockedTarget] = []
-        async with self._engine.begin() as conn:
-            await lock_claim_unit(conn, unit)
-            exchange_sources = await self._lock_exchange_sources(conn, unit, targets)
-            planes = await self._registration.planes(
-                conn, FORGET_REQUEST, unit=unit, occurred_at=at, identities=(author,),
-            )
-            graph_id: str = planes["graph_id"]
-            await conn.execute(sa.update(CLAIM).where(
-                CLAIM.c.unit == unit, CLAIM.c.id.in_(targets),
-                sa.any_(CLAIM.c.identities) == author,
-                CLAIM.c.state.not_in(("superseded", "tombstoned")),
-            ).values(state="hidden"))
-            if delete_now:
-                # ponytail: a blocked target waits for its blocker to go.
-                # The blocked list is durable. There is no retry sweep.
-                for target in targets:
-                    failure = await self._try_delete(conn, unit, target)
-                    if failure is None:
-                        tombstoned.append(target)
-                    else:
-                        blocked.append(failure)
-            # Finish source writes before taking the search eviction locks. A
-            # searchable writer already holding its source row needs the same lock.
-            await conn.execute(sa.insert(FORGET_REQUEST).values(
-                **planes, author=author, targets=list(targets), delete_now=delete_now,
-                blocked=[asdict(target) for target in blocked],
-            ))
-            exchanges = SqlExchanges()
-            await exchanges.refresh_removed(
-                conn, [row for row in exchange_sources if row["graph_id"] not in tombstoned],
-            )
-            await self._support.rebuild_revoked(conn, unit=unit, targets=targets, at=at)
+        exchange_sources = await self._lock_exchange_sources(conn, unit, targets)
+        planes = await self._registration.planes(
+            conn, FORGET_REQUEST, unit=unit, occurred_at=at, identities=(author,),
+        )
+        graph_id: str = planes["graph_id"]
+        await conn.execute(sa.update(CLAIM).where(
+            CLAIM.c.unit == unit, CLAIM.c.id.in_(targets),
+            sa.any_(CLAIM.c.identities) == author,
+            CLAIM.c.state.not_in(("superseded", "tombstoned")),
+        ).values(state="hidden"))
+        if delete_now:
+            # ponytail: a blocked target waits for its blocker to go.
+            # The blocked list is durable. There is no retry sweep.
+            for target in targets:
+                failure = await self._try_delete(conn, unit, target)
+                if failure is None:
+                    tombstoned.append(target)
+                else:
+                    blocked.append(failure)
+        # Finish source writes before taking the search eviction locks. A
+        # searchable writer already holding its source row needs the same lock.
+        await conn.execute(sa.insert(FORGET_REQUEST).values(
+            **planes, author=author, targets=list(targets), delete_now=delete_now,
+            blocked=[asdict(target) for target in blocked],
+        ))
+        exchanges = SqlExchanges()
+        await exchanges.refresh_removed(
+            conn, [row for row in exchange_sources if row["graph_id"] not in tombstoned],
+        )
+        await self._support.rebuild_revoked(conn, unit=unit, targets=targets, at=at)
         return ForgetResult(graph_id, tuple(tombstoned), tuple(blocked))
 
     @staticmethod
@@ -134,26 +258,33 @@ class SqlMemoryIntake:
     ) -> str:
         async with self._engine.begin() as conn:
             await lock_claim_unit(conn, unit)
-            claim = (await conn.execute(sa.select(
-                CLAIM.c.identities, CLAIM.c.state, CLAIM.c.origin_room,
-            ).where(CLAIM.c.unit == unit, CLAIM.c.id == claim_id).with_for_update()
-            )).mappings().one()
-            planes = await self._registration.planes(
-                conn, DISPUTE, unit=unit, occurred_at=at, identities=(author,),
-                room=claim["origin_room"],
+            return await self._dispute_in(
+                conn, unit=unit, author=author, claim_id=claim_id, at=at,
             )
-            await conn.execute(sa.insert(DISPUTE).values(
-                **planes, author=author, claim_id=claim_id,
-            ))
-            dispute_id: str = planes["graph_id"]
-            if claim["state"] not in {"hidden", "tombstoned"}:
-                await conn.execute(sa.update(CLAIM).where(
-                    CLAIM.c.id == claim_id, CLAIM.c.unit == unit,
-                ).values(state="hidden" if author in claim["identities"] else "awaiting_weighing"))
-            await raise_dispute_dependency(
-                conn, unit=unit, claim_id=claim_id, dispute_id=dispute_id,
-                at=at, room=claim["origin_room"],
-            )
+
+    async def _dispute_in(
+        self, conn: AsyncConnection, *, unit: str, author: str, claim_id: str, at: datetime,
+    ) -> str:
+        claim = (await conn.execute(sa.select(
+            CLAIM.c.identities, CLAIM.c.state, CLAIM.c.origin_room,
+        ).where(CLAIM.c.unit == unit, CLAIM.c.id == claim_id).with_for_update()
+        )).mappings().one()
+        planes = await self._registration.planes(
+            conn, DISPUTE, unit=unit, occurred_at=at, identities=(author,),
+            room=claim["origin_room"],
+        )
+        await conn.execute(sa.insert(DISPUTE).values(
+            **planes, author=author, claim_id=claim_id,
+        ))
+        dispute_id: str = planes["graph_id"]
+        if claim["state"] not in {"hidden", "tombstoned"}:
+            await conn.execute(sa.update(CLAIM).where(
+                CLAIM.c.id == claim_id, CLAIM.c.unit == unit,
+            ).values(state="hidden" if author in claim["identities"] else "awaiting_weighing"))
+        await raise_dispute_dependency(
+            conn, unit=unit, claim_id=claim_id, dispute_id=dispute_id,
+            at=at, room=claim["origin_room"],
+        )
         return dispute_id
 
     async def _try_delete(

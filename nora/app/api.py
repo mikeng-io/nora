@@ -18,7 +18,13 @@ from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.ports import BlobStore
-from nora.memory import SubjectClaimsRead, claims_route
+from nora.memory import (
+    ClaimSight,
+    MemoryOperations,
+    SubjectClaimsRead,
+    claims_route,
+    intake_operations_route,
+)
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
@@ -235,14 +241,31 @@ def public_operations(
     documents: DocumentStore | None = None,
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
+    memory_operations: MemoryOperations | None = None,
+    claim_sight: ClaimSight | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners."""
     routes: list[OperationRoute] = []
-    if any(dep is not None for dep in (documents, topology, authority)):
-        if documents is None or topology is None or authority is None:
+    intake = (memory_operations, claim_sight)
+    if any(dep is not None for dep in (documents, topology, authority, *intake)):
+        owner = documents is not None or any(dep is not None for dep in intake)
+        if not owner or topology is None or authority is None:
             raise ValueError(
-                "documents, topology and authority must be provided together"
+                "documents or intake, with topology and authority, must be provided together"
             )
+        if any(dep is not None for dep in intake):
+            if memory_operations is None or claim_sight is None:
+                raise ValueError("memory_operations and claim_sight must be provided together")
+            routes.append(
+                intake_operations_route(
+                    store=memory_operations,
+                    sight=claim_sight,
+                    viewer_access=functools.partial(
+                        viewer_scopes, topology=topology, authority=authority,
+                    ),
+                )
+            )
+    if documents is not None and topology is not None and authority is not None:
         routes.append(
             documents_operations_route(
                 store=documents,

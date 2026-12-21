@@ -185,6 +185,8 @@ APPEND_ONLY: dict[str, str] = {
     "document_state": "recorded_at",
     # 0174_document_operation: append-only per-actor operation records for document changes.
     "document_operation": "recorded_at",
+    # 0175_memory_operation: append-only per-actor records of `intake` disputes and forgets.
+    "memory_operation": "recorded_at",
     # 0097_otp: a one-time code and the attempts against it; spending, failing and
     # superseding a code are all rows, so nothing is updated.
     "otp_challenge": "recorded_at",

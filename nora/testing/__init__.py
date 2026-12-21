@@ -51,6 +51,7 @@ from nora.testing.fakes import (
     transcript_rows,
 )
 from nora.testing.graph_query_engine import FakeGraphQueryEngine, FakeGraphVersion
+from nora.testing.memory_operations import FakeClaim, FakeMemoryOperations
 from nora.testing.note_store import InMemoryNoteStore
 from nora.testing.observations import FakeObservationStore
 from nora.testing.online import (
@@ -94,6 +95,7 @@ __all__ = [
     "FakeBlobStore",
     "FakeBrowserRunner",
     "FakeBrowserTabStore",
+    "FakeClaim",
     "FakeComputeBackend",
     "FakeComputeJobStore",
     "FakeComputerEventStore",
@@ -111,6 +113,7 @@ __all__ = [
     "FakeMediaInterpreter",
     "FakeMediaObjectStore",
     "FakeMediaSource",
+    "FakeMemoryOperations",
     "FakeObservationStore",
     "FakePlatformAdapter",
     "FakeRecordStore",

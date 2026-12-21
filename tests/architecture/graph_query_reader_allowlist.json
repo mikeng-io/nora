@@ -5228,7 +5228,7 @@
   },
   {
     "module": "nora.memory.adapters.memory_intake",
-    "symbol": "SqlMemoryIntake.dispute",
+    "symbol": "SqlMemoryIntake._dispute_in",
     "fingerprint": "5d997496165324bc0dac",
     "count": 1,
     "tables": "claim, E via dependent_claims",
@@ -5236,6 +5236,50 @@
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the exact claim whose subject authority and current lifecycle are checked before the dispute write."
+  },
+  {
+    "module": "nora.memory.adapters.memory_intake",
+    "symbol": "SqlMemoryIntake.apply",
+    "fingerprint": "67cf01642ec6fcfb6a1d",
+    "count": 1,
+    "tables": "claim",
+    "purpose": "The exact claim's lifecycle decides whether an intake operation may still act on it.",
+    "guard": "excused",
+    "excuse": "write-lock",
+    "proof": "Locks the exact claim the dispute or forget write is about to change, under the unit's claim lock."
+  },
+  {
+    "module": "nora.memory.adapters.memory_intake",
+    "symbol": "SqlMemoryIntake.current_claim",
+    "fingerprint": "2af22ba2da1174c5d99a",
+    "count": 1,
+    "tables": "claim",
+    "purpose": "Follow one claim's revision chain to its latest id; returns an id, never content.",
+    "guard": "excused",
+    "excuse": "operational-metadata",
+    "proof": "Reads only id, unit, state and replaces; the id it returns is shown only if the guarded claims read shows it."
+  },
+  {
+    "module": "nora.memory.adapters.memory_intake",
+    "symbol": "SqlMemoryIntake.current_claim",
+    "fingerprint": "eb485f3f6108d66a4ccc",
+    "count": 1,
+    "tables": "claim",
+    "purpose": "Follow one claim's revision chain to its latest id; returns an id, never content.",
+    "guard": "excused",
+    "excuse": "operational-metadata",
+    "proof": "Reads only id, unit, state and replaces; the id it returns is shown only if the guarded claims read shows it."
+  },
+  {
+    "module": "nora.memory.adapters.memory_intake",
+    "symbol": "SqlMemoryIntake.current_claim",
+    "fingerprint": "f7a51e973fc638eba858",
+    "count": 1,
+    "tables": "claim",
+    "purpose": "Follow one claim's revision chain to its latest id; returns an id, never content.",
+    "guard": "excused",
+    "excuse": "operational-metadata",
+    "proof": "Reads only id, unit, state and replaces; the id it returns is shown only if the guarded claims read shows it."
   },
   {
     "module": "nora.memory.adapters.proactive_claims",
@@ -5777,9 +5821,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "60f40eda2ac88b51f12f",
-    "replaces": "fa64f39ca018afb6918f",
-    "replacement_reason": "The claim heads also read lineage and the unit's room kinds to exclude other direct rooms.",
+    "fingerprint": "2db0de9ecee026a34978",
+    "replaces": "60f40eda2ac88b51f12f",
+    "replacement_reason": "The claim heads may be narrowed to one claim id, for an intake operation that asks whether the viewer sees it.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",
