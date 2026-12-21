@@ -311,6 +311,8 @@ class ThreadReads:
                     *(closers[k.graph_id] for k in kids[key] if k.graph_id in closers))
             changed = max((at for row in rows if (at := row.asserted_at) is not None),
                           default=now)
+            if not is_open(anchor) and (end := ended_at(anchor)) is not None:
+                changed = end
             address = thread_address(read.scope.unit, key)
             # An ended intention's header is its account alone: sentence, people, ending, time.
             account = anchor.kind == "intention" and not is_open(anchor)

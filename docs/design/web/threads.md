@@ -94,9 +94,10 @@ engine owns that rule. A thread adds these:
   internal, because it merges what closed it. Its account, its own sentence, who it
   concerned, how it ended and when, and never anything a model wrote, is shown where
   the intention itself showed while open, read from its recorded history: to people
-  who may view its room, a direct room's to its holder alone, a roomless one to
-  nobody, and none to an [MCP client](../api/callers.md#mcp). One that was internal
-  while open stays hidden, and so does one ended by words said in another room.
+  who may view its room, a direct room's to its holder alone, a roomless one closed
+  by a witness to nobody, and none to an [MCP client](../api/callers.md#mcp). One
+  that was internal while open stays hidden, and so does one ended by words said in
+  another room.
 - **The thread decides what a tombstone shows.** The engine answers a source deleted
   by [retention](../cognition/storage.md#retention-and-forgetting) to every
   authority; a thread leaves it out and counts nothing from it, like a row the

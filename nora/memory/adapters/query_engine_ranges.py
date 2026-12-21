@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
@@ -231,7 +232,7 @@ async def open_exposures(
     statement = sa.select(id_key, h.image.op("->>")(sa.literal_column("'exposure'"))).where(
         h.table_name == "intention", unit_key == unit, id_key.in_(intentions),
         h.image.op("->>")(sa.literal_column("'state'")) == "open",
-    ).order_by(id_key, h.recorded_at.desc(), h.id.desc()).distinct(id_key)
+    ).order_by(id_key, h.recorded_at.desc(), h.id.desc()).ext(distinct_on(id_key))
     return {str(row[0]): str(row[1]) for row in await conn.execute(statement)}
 
 

@@ -659,39 +659,34 @@ class IdentityAccess:
         return tuple(rows)
 
     async def lineage_snapshot(self, scopes: tuple[Scope, ...]) -> LineageSnapshot:
-        from contextlib import AsyncExitStack
-
+        """A read waits for no writer: no managed mutation lock is held. The grant store keeps
+        an answer only if no grant write overlapped it, else every verdict is unavailable and
+        each room's members are `None` (deny)."""
         from nora.domain.managed import Verdict
 
-        async with AsyncExitStack() as stack:
-            try:
-                circle_rows = await stack.enter_async_context(self._presence_accounts.reading())
-            except Exception:  # noqa: BLE001 — unavailable circles do not authorize presence
-                circle_rows = ()
-                await stack.enter_async_context(self._bindings.mutation())
-            identities = await self._bindings.persons()
-            askers = (None, *(identity.person_id for identity in identities))
-            verdicts = iter(await self._authority.check_many(tuple(
-                AccessQuestion(scope, asker, Action.VIEW) for scope in scopes for asker in askers)))
-            aliases = {}
-            for identity in identities:
-                for former in await self._bindings.former_persons(identity.person_id):
-                    aliases[former] = identity.person_id
-            # A room's audience is everyone allowed to view it, on its member list or not.
-            members: dict[str, frozenset[str] | None] = {}
-            present: dict[str, frozenset[str]] = {}
-            for scope in scopes:
-                unresolved, *known = (next(verdicts) for _ in askers)
-                members[scope.id] = None if unresolved.allowed or any(
-                    v.verdict is Verdict.UNAVAILABLE for v in (unresolved, *known)
-                ) else frozenset(
-                    i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
-                present[scope.id] = (members[scope.id] or frozenset()) & {
-                    aliases.get(row.person_id, row.person_id)
-                    for row in await self._bindings.members_of(scope)}
-            circles: dict[str, set[str]] = {}
-            for row in circle_rows:
-                if row.circle_id is not None:
-                    circles.setdefault(row.circle_id, set()).add(row.person_id)
-            return LineageSnapshot(
-                members, present, tuple(frozenset(p) for p in circles.values()), aliases)
+        try:
+            circles = await self._presence_accounts.current_circles()
+        except Exception:  # noqa: BLE001 — unavailable circles do not authorize presence
+            circles = {}
+        identities = await self._bindings.persons()
+        askers = (None, *(identity.person_id for identity in identities))
+        verdicts = iter(await self._authority.check_many(tuple(
+            AccessQuestion(scope, asker, Action.VIEW) for scope in scopes for asker in askers)))
+        aliases = {}
+        for identity in identities:
+            for former in await self._bindings.former_persons(identity.person_id):
+                aliases[former] = identity.person_id
+        # A room's audience is everyone allowed to view it, on its member list or not.
+        members: dict[str, frozenset[str] | None] = {}
+        present: dict[str, frozenset[str]] = {}
+        for scope in scopes:
+            unresolved, *known = (next(verdicts) for _ in askers)
+            members[scope.id] = None if unresolved.allowed or any(
+                v.verdict is Verdict.UNAVAILABLE for v in (unresolved, *known)
+            ) else frozenset(
+                i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
+            present[scope.id] = (members[scope.id] or frozenset()) & {
+                aliases.get(row.person_id, row.person_id)
+                for row in await self._bindings.members_of(scope)}
+        return LineageSnapshot(
+            members, present, tuple(people for people in circles.values() if people), aliases)

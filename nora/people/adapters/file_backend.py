@@ -48,6 +48,7 @@ from nora.domain.managed_ports import (
     TopologySource,
 )
 from nora.domain.management import LinkSide, Operation, Scope, ScopeKind
+from nora.domain.resource_registry import PolicyRegistry
 from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
 from nora.persons import Persons
@@ -288,7 +289,12 @@ class FileTopologySource(TopologySource):
         return None
 
     async def scopes(self) -> tuple[Scope, ...]:
-        """Every scope policy.toml admits — workspaces, units, spaces, and rooms."""
+        """Every scope policy.toml admits — workspaces, units, spaces, and rooms. Raises while a
+        declared space cannot be listed: its rooms would be missing, not absent."""
+        rooms = self._policy.rooms()
+        registry = self._policy.registry
+        if isinstance(registry, PolicyRegistry) and not registry.discovery_complete:
+            raise RuntimeError("room discovery is incomplete")
         out: set[Scope] = (
             set()
             if self._policy.units_declared
@@ -306,7 +312,7 @@ class FileTopologySource(TopologySource):
             Scope(ScopeKind.SPACE, room_scope_id(platform, guild_id))
             for platform, guild_id, _ in self._policy.registry.spaces()
         }
-        for convo in self._policy.rooms():
+        for convo in rooms:
             out |= {
                 Scope(ScopeKind.ROOM, room_scope_id(convo.platform, cid))
                 for cid in convo.ids
