@@ -147,8 +147,8 @@ differs: the release gives the same answer the next time it counts that claim, f
 whose evidence expired loses that support at the cutover, where the running Nora would keep the older
 count until then. The report gives the number of claims whose count changed, per unit and per cause.
 
-The pre-graph disputes and forget requests run after the recount, so their writers count again as they
-do on any day.
+The pre-graph disputes and forget requests run after the recount, and each writer has its usual
+effects: a forget counts its claims' support again, and a dispute changes the claim's state.
 
 ## Open promises
 
@@ -249,8 +249,8 @@ listing of production's storage. It reads nothing that the import wrote about it
    interrupted one owes that occurrence at once if the operator ruled it still to be sent, and nothing
    for it if ruled sent; a series owes its next occurrence after the stop in both cases.
    Obligations and open intentions that can speak first pair one to one, and each pair has the same
-   words, unit, room, requester and schedule: first due time, cadence, interval, zone, end and the
-   number that remain. No other intention can be claimed to speak first: none chooses its moment, and
+   words, unit, room, requester and schedule: anchor, offset, first due time, cadence, interval, zone,
+   end and the number that remain. No other intention can be claimed to speak first: none chooses its moment, and
    no published due stimulus belongs to an open head outside the pairs. No pending job, schedule or
    bridge work comes from the finished copy.
 6. **Gap.** Every arrival that should wake a reflection, by unit, item and occurrence, has exactly one
