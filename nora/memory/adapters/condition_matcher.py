@@ -1,6 +1,7 @@
 """Read in-unit witnesses and close intentions through the graph transaction."""
 
-from collections.abc import Mapping
+import logging
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -9,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_registration import InputScope, inherited_scope
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.lineage import ROW, Lineage
+from nora.domain.lineage import ROW, Lineage, RoomFacts, room_aliases
 from nora.domain.source_coverage import HEALTHY_OUTCOMES
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
@@ -49,25 +50,35 @@ _FORMS = ("act_event", "identity_event", "predicate")
 _ACT, _OUTCOME = NORA_ACT.c, NORA_ACT_OUTCOME.c
 _INTENT = INTENTION.c
 
+log = logging.getLogger(__name__)
+
 
 class SqlConditionMatcher:
-    def __init__(self, engine: AsyncEngine, graph: SqlCognitiveGraph) -> None:
+    def __init__(
+        self, engine: AsyncEngine, graph: SqlCognitiveGraph,
+        rooms: Sequence[RoomFacts] | None = None,
+    ) -> None:
         self._engine = engine
         self._graph = graph
+        self._rooms = rooms
         self._matcher = ConditionMatcher()
 
     async def run_once(self, *, unit: str | None = None) -> None:
         async with self._engine.begin() as conn:
-            await self._matcher.observe(batch=SqlIntentionBatch(conn, self._graph, unit=unit))
+            await self._matcher.observe(
+                batch=SqlIntentionBatch(conn, self._graph, unit=unit, rooms=self._rooms),
+            )
 
 
 class SqlIntentionBatch:
     def __init__(
         self, conn: AsyncConnection, graph: SqlCognitiveGraph, *, pass_id: str | None = None,
-        unit: str | None = None,
+        unit: str | None = None, rooms: Sequence[RoomFacts] | None = None,
     ) -> None:
         self._conn = conn
         self._graph = graph
+        # The rooms the policy lists, read in memory: they place a stored room reference.
+        self._rooms = rooms
         # Observe one unit only: its open intentions are the only ones this batch matches.
         self._unit = unit
         # The pass closing intentions in this batch, if a pass is: its edges carry the id.
@@ -337,8 +348,19 @@ class SqlIntentionBatch:
             self._conn, intention, ending,
             witness_id=witness.graph_id, witness_at=witness.recorded_at,
             witness_scope=witness.scope, witness_source=witness.source, pass_id=self._pass_id,
+            rooms=self._known_rooms(intention["unit"]),
         )
         return True
+
+    def _known_rooms(self, unit: str) -> Mapping[str, str] | None:
+        """Each stored reference of the unit's rooms at its one room; unreadable, none."""
+        if self._rooms is None:
+            return None
+        try:
+            return room_aliases(room for room in self._rooms if room.unit == unit)
+        except Exception:
+            log.exception("known rooms unreadable; only an exact room reference matches")
+            return None
 
     async def publish_due(self, intention: Mapping[str, Any], witness: Witness) -> None:
         await SqlGraphStimuli.append_in(self._conn, GraphStimulus(

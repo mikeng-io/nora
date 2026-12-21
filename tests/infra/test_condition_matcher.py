@@ -9,7 +9,7 @@ from typing import cast
 import pytest
 import sqlalchemy as sa
 
-from nora.domain.lineage import ROW, Lineage, LineageEntry
+from nora.domain.lineage import ROW, Lineage, LineageEntry, RoomFacts
 from nora.domain.observations import (
     Observation,
     Operation,
@@ -508,6 +508,28 @@ async def test_own_delivery_uses_the_latest_live_outcome_across_acts(engine):
     await condition_matcher(engine).run_once()
     assert await _endings(engine) == {"waiting": None}
     assert await _edges(engine) == {}
+
+
+@pytest.mark.parametrize(("rooms", "shown"), [
+    ((RoomFacts("signal", frozenset({_ROOM}), _UNIT, None, primary_id=_ROOM),), "external"),
+    ((RoomFacts("signal", frozenset({_ROOM}), _UNIT, None, primary_id=_ROOM),
+      RoomFacts("discord", frozenset({_ROOM}), _UNIT, None, primary_id=_ROOM)), "internal"),
+], ids=["one-room", "two-platforms"])
+async def test_own_delivery_into_a_live_conversations_room_keeps_its_exposure(
+    engine, rooms, shown,
+):
+    # A live conversation stores the bare conversation id; the delivery names platform:id.
+    act = _platform_act()
+    act = replace(act, authority=replace(act.authority, unit=_UNIT, intention="waiting"))
+    store = SqlActStore(engine, _registration())
+    await _intention(engine, "waiting", "act_event", {"own_delivery": True},
+                     origin_room=_ROOM, exposure="external")
+    await _health(engine, "signal", "up")
+    assert await store.reserve(act)
+    await store.observe(act, Outcome("done"))
+    await condition_matcher(engine, rooms).run_once()
+    [row] = (await _rows(engine, INTENTION)).values()
+    assert (row["ending"], row["exposure"]) == ("achieved", shown)
 
 
 @pytest.mark.parametrize("case", [

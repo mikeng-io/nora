@@ -6,13 +6,13 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 
-from nora.domain.lineage import Lineage
+from nora.domain.lineage import Lineage, RoomFacts, room_aliases
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION, INTENTION_VERDICT, REGISTRY
 from nora.infra.sql.engine import bind_sql_clock
 from nora.infra.sql.schema import MESSAGE_REACTION, MESSAGES
 from nora.memory.adapters.condition_matcher import SqlIntentionBatch
 from nora.memory.adapters.intention_verdicts import record_intention_verdicts
-from nora.memory.app.condition_matcher import ConditionMatcher
+from nora.memory.app.condition_matcher import ConditionMatcher, Witness
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.policy import Policy
 from tests.infra.test_retrieval_scope import (
@@ -152,3 +152,63 @@ async def test_an_ended_intention_takes_the_stricter_of_itself_and_its_witness(
         ))
     assert ended == shown
     assert link == ("operator" if shown == "operator" else "internal")
+
+
+def _room(platform: str, ref: str) -> RoomFacts:
+    return RoomFacts(platform, frozenset({ref}), UNIT, None, primary_id=ref)
+
+
+@pytest.mark.parametrize(("known", "shown"), [
+    ((_room("signal", ROOM),), "external"),
+    ((_room("signal", ROOM), _room("discord", ROOM)), "internal"),
+    ((_room("signal", OTHER_ROOM),), "internal"),
+    ((), "internal"),
+], ids=["one-room", "two-platforms", "unknown-id", "no-rooms"])
+async def test_a_bare_room_is_the_delivery_room_only_when_one_known_room_has_it(
+    scenario, known, shown,
+):
+    await intention(scenario, "waiting", exposure="external", origin_room=ROOM)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="witness", unit=UNIT, kind="item", table_name="nora_act_outcome",
+        ))
+        row = (await conn.execute(
+            sa.select(INTENTION).where(INTENTION.c.id == "waiting"),
+        )).mappings().one()
+        await scenario.graph.end_intention_in(
+            conn, dict(row), "achieved", witness_id="witness", witness_at=AT,
+            witness_scope={"exposure": "internal", "lineage": Lineage().to_json(),
+                           "origin_room": f"signal:{ROOM}", **_DELIVERED},
+            witness_source="nora_act_outcome", rooms=room_aliases(known),
+        )
+        ended = await conn.scalar(sa.select(INTENTION.c.exposure).where(
+            INTENTION.c.id == "waiting", INTENTION.c.state == "ended",
+        ))
+    assert ended == shown
+
+
+class _Unreadable(tuple):
+    def __iter__(self):
+        raise RuntimeError("policy rooms unreadable")
+
+
+@pytest.mark.parametrize(("rooms", "shown"), [
+    ((_room("signal", ROOM),), "external"),
+    (_Unreadable(), "internal"),
+], ids=["readable", "unreadable"])
+async def test_a_batch_places_a_bare_room_from_the_rooms_it_was_given(scenario, rooms, shown):
+    await intention(scenario, "waiting", exposure="external", origin_room=ROOM)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="witness", unit=UNIT, kind="item", table_name="nora_act_outcome",
+        ))
+        batch = SqlIntentionBatch(conn, scenario.graph, rooms=rooms)
+        assert await batch.end(await batch.one(UNIT, "waiting"), "achieved", Witness(
+            "witness", AT, {"exposure": "internal", "lineage": Lineage().to_json(),
+                            "origin_room": f"signal:{ROOM}", **_DELIVERED},
+            "nora_act_outcome",
+        ))
+        ended = await conn.scalar(sa.select(INTENTION.c.exposure).where(
+            INTENTION.c.id == "waiting", INTENTION.c.state == "ended",
+        ))
+    assert ended == shown

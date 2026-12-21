@@ -1034,7 +1034,7 @@ async def _compose_dependencies(
         story_expiry=story_expiry,
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics,
-            room_slots=WakeRoomSlots(policy, slots)),
+            room_slots=WakeRoomSlots(policy, slots), rooms=lineage.rooms),
         memory_embed=(
             MemoryEmbedWorker(
                 engine, LlamaEmbedder(cfg.memory.index.embedder_url),

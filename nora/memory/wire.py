@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable, Set
+from collections.abc import Callable, Iterable, Sequence, Set
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
+from nora.domain.lineage import RoomFacts
 from nora.domain.live import LiveSet
 from nora.domain.memory_index import QueryEmbedder
 from nora.domain.ports import PageFetcher
@@ -171,8 +172,10 @@ def admission(
     )
 
 
-def condition_matcher(engine: AsyncEngine) -> SqlConditionMatcher:
-    return SqlConditionMatcher(engine, SqlCognitiveGraph(engine))
+def condition_matcher(
+    engine: AsyncEngine, rooms: Sequence[RoomFacts] | None = None,
+) -> SqlConditionMatcher:
+    return SqlConditionMatcher(engine, SqlCognitiveGraph(engine), rooms)
 
 
 def intention_verifier(
