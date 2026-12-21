@@ -4,6 +4,7 @@ subject: "the callers of Nora's API: how each proves who it is, the two doors, a
 owns:
   - API caller: "the authenticated party behind a request: a signed-in person, an MCP client a person allowed, one of Nora's own services, or the operator at the host"
   - API doors: "the public door, which serves people and the MCP clients they allowed, and the private door, which serves Nora's own network"
+  - service: "a process of Nora's own that calls her API under a credential of its own, registered by the installation and never an identity"
   - client sign-in: "what a client other than the browser holds to call one Nora for a person: standard OAuth issued by that Nora's own Ory Hydra, approved by the person in the browser, listed with their devices and ended there"
   - issuer: "Ory Hydra, run by each Nora at her own public URL: it holds the clients, approvals and tokens of client sign-ins, and asks Nora who is signed in"
   - command line: "the `nora` command: a caller of Nora's API whose commands come from the contract document, with a few for when she is not running"
@@ -51,13 +52,42 @@ Both doors serve the same routes from the same code. They differ in who is let t
   [each may call](contracts.md). Her [issuer](#client-sign-in) is reached at the same URL.
   A service or operator credential is refused there, so one that leaks is useless from
   outside.
-- **The private door** is on Nora's own network. Her services and the operator use it,
-  and every call on it is authenticated: being on the network proves nothing.
+- **The private door** listens only inside Nora's own network, the private one her
+  installation's processes share. It is a listener apart from the public door's,
+  reachable from nowhere outside that network and forwarded by nothing in front of the
+  public door, so no rule written for one door opens the other. Her services and the operator
+  use it, the operator from inside that network, and every call on it is authenticated:
+  being on the network proves nothing.
 - An operation that changes a running process is served on the private door only.
 
 The browser is bound more tightly than other clients, because it sends its session by
 itself: an operation or an upload is accepted from a browser only when the request names the
 portal's own configured origin. One that names another, or none, changes nothing.
+
+## Her services
+
+A **service** is a process of Nora's own that calls her API in its own name: a bridge, a
+collector, the wake gate, an audio controller, and the app where it calls theirs. It is
+part of the installation and never an identity. It holds no session, client sign-in or
+grant, and [access](../identity/access.md) is never asked about it.
+
+- **The installation registers it.** The installation's settings name each service with
+  the contracts, kinds, sources and platform account it may use. Nothing a service sends
+  widens that, and a process the settings do not name is an unknown caller.
+- **One credential each, issued at the host.** The operator issues a service's credential
+  with `nora auth`, a [host command](#the-command-line), when the service is set up. It is
+  kept among the installation's [secrets](../../operations/configuration.md). The
+  deployment gives each service its own and no other, and never the operator's.
+- **No process holds another's credential.** A process that serves a contract is given
+  what recognises the callers that contract names, and no more. What recognises a
+  credential can never be presented as it, so a process that is compromised can call as
+  itself and as nobody else.
+- **No operation issues, shows or replaces one.** Nothing a person, an MCP client or
+  another service can do through the API yields a service credential.
+- **Replacing one is the deployment's.** The operator replaces the secret, and the service
+  and Nora take it up when they are next started. From then the old one is an unknown
+  caller. The two are never both accepted: a service still holding the old one is told it
+  is not signed in, and what it has [captured durably](../platform/README.md#inbound) waits.
 
 ## Client sign-in
 
@@ -122,7 +152,7 @@ addition to a contract is a command without a change to the command line.
 | `nora get {collection} [id]` | a read; `--watch` follows [live changes](conventions.md#live-changes) |
 | `nora do {contract}.{kind}` | an operation; it waits for the outcome and exits by it |
 | `nora login {server}`, `nora logout` | the person's [client sign-in](#client-sign-in) at one Nora, for this device |
-| `nora init`, `up`, `down`, `pair`, `doctor`, `config`, `auth`, `db` | for when Nora is not running or must not be needed: setting her up, her configuration, her own logins at providers, her database. Written by hand, at the host |
+| `nora init`, `up`, `down`, `pair`, `doctor`, `config`, `auth`, `db` | for when Nora is not running or must not be needed: setting her up, her configuration, her own logins at providers and her [services' credentials](#her-services), her database. Written by hand, at the host |
 
 - **Names are part of the contract.** Each collection and each operation kind has one
   stable name in the contract document. Renaming one is a breaking change.
