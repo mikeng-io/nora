@@ -102,9 +102,14 @@ export const router = createRouter({
   defaultViewTransition: true,
   defaultNotFoundComponent: NoPage,
   defaultErrorComponent: Broken,
-  scrollRestoration: true,
-  getScrollRestorationKey: (location) => location.pathname,
 });
+
+// Each page reopens where it was left. The router's own way of doing this also moves the
+// conversation and the menu, which stay on screen from page to page.
+const left = new Map<string, number>();
+history.scrollRestoration = "manual";
+router.subscribe("onBeforeLoad", ({ fromLocation }) => { if (fromLocation) left.set(fromLocation.pathname, scrollY); });
+router.subscribe("onRendered", ({ toLocation }) => scrollTo(0, left.get(toLocation.pathname) ?? 0));
 
 declare module "@tanstack/react-router" {
   interface Register {

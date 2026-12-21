@@ -79,6 +79,7 @@ function reply({ text, about, quote }: Said): { text: string; card?: Card } {
       card: card({ type: "Moment", props: { at: peakMoment(), people: [theo.id, mei.id, you.id] } }),
     };
   }
+  if (/loud|noisy|quiet/.test(asked)) return { text: "Harbour Lane is quiet, with a separate room at the back. Kiln Street is lively, and louder after eight." };
   if (/pier|nearest|harbour/.test(asked)) {
     const last = sampleWeek().days[3]!.people.find((p) => p.person.id === theo.id)!.segments.at(-1)!;
     return {
