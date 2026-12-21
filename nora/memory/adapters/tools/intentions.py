@@ -96,6 +96,7 @@ _REFUSALS = {
         "lessons to a live wake.",
     "unbacked_page_reference": "Cite the fetched page shown for that URL or remove the reference.",
     "unpollable_watch_target": "Choose a page target the watcher supports, or remove the watch.",
+    "already_recorded": "Their posts are already recorded; match them there instead of a watch.",
     "unsafe_page_reference": "Remove the unsafe page reference or use a shown public source.",
     "not_a_commit": "Use an intention operation here and graph_propose for claims.",
     "lesson_not_about_nora": "Link the lesson to Nora with an inferred about relation.",

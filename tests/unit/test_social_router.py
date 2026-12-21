@@ -718,3 +718,33 @@ async def test_a_handle_story_with_no_readable_roster_is_unavailable_and_looks_n
     assert accounts.asked == [] and instagram.calls == []
 
     assert (await router.read(**_by_handle("profile", "example_friend", None)))["status"] == "ok"
+
+
+class _ItemsProvider(FakeSocialProvider):
+    """A backend that also lists items: the fake with one twist, recording each item read."""
+
+    async def read_items(self, *, platform: str, what: str, target: str, limit: int) -> dict:
+        self.calls.append((platform, what, target, limit))
+        return {"status": "ok", "items": [{"id": "1"}]}
+
+
+async def test_an_item_read_is_resolved_and_reach_checked_on_every_call_like_a_read():
+    instagram = _ItemsProvider()
+    posts = {"platform": "instagram", "what": "posts", "limit": 5, "target_kind": TARGET_PERSON}
+    router = _router(instagram=instagram)
+    out = await router.read_items(**posts, target="miles")
+    assert out == {"status": "ok", "items": [{"id": "1"}]}
+    assert instagram.calls == [("instagram", "posts", _SUBJECTS["miles"], 5)]
+    # Their account is gone from the index now: the next read is refused before any request.
+    gone = _router(instagram=instagram, subjects=FakeSocialSubjectIndex())
+    assert (await gone.read_items(**posts, target="miles"))["status"] == "nothing_found"
+    assert len(instagram.calls) == 1
+
+
+async def test_an_item_read_from_a_backend_that_cannot_list_items_is_unavailable():
+    default = FakeSocialProvider({("x", "posts"): {"status": "ok", "text": "rendered"}})
+    out = await _router(default=default).read_items(
+        platform="x", what="posts", target="fixture_account", limit=5,
+    )
+    assert out["status"] == "unavailable"
+    assert default.calls == []

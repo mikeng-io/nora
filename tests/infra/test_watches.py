@@ -37,8 +37,11 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.schema import FETCHED_PAGES, SOURCE_HEALTH
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.watch_page import (
+    ACCOUNT_EVERY,
+    ACCOUNT_LIMIT,
     PAGE_EVERY,
     PAGE_LIMIT,
+    SocialAccountWatch,
 )
 from nora.memory.adapters.watch_results import SqlWatchResults
 from nora.memory.app.admission import AdmissionService
@@ -58,6 +61,7 @@ from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.subject import sandbox_as_of
+from nora.testing import FakeSocialProvider
 from nora.testing.room_slots import FakeRoomSlots
 from tests.fakes import FakeClock
 
@@ -567,3 +571,44 @@ async def test_every_read_records_its_outcome_under_the_watched_entity(world):
     assert [(h["source"], h["scope"], h["outcome"], h["units"]) for h in health] == [
         ("watch.page", "target", outcome, ["unit-a"]) for outcome in ("ok", "ok", "error")
     ]
+
+
+class _Social(FakeSocialProvider):
+    """Answers each item read with the next scripted answer, as the router would hand it on."""
+
+    def __init__(self, answers: list[dict]) -> None:
+        super().__init__()
+        self._answers = iter(answers)
+
+    async def read_items(self, *, platform: str, what: str, target: str, limit: int) -> dict:
+        self.calls.append((platform, what, target, limit))
+        return next(self._answers)
+
+
+def _posts(*keys: str) -> dict:
+    return {"status": "ok", "items": [
+        {"id": key, "author": "fixture_account", "likes": int(key)} for key in keys
+    ]}
+
+
+async def test_a_read_the_router_refuses_at_poll_time_is_unhealthy_and_writes_nothing(world):
+    await _watch_reference(world, "account", "x:fixture_account", id="account")
+    social = _Social([
+        _posts("1"), {"status": "refused", "note": "fixture"},
+        {"status": "nothing_found", "note": "fixture"}, _posts("2", "1"),
+    ])
+    kind = WatchKind(SocialAccountWatch(social), ACCOUNT_EVERY, ACCOUNT_LIMIT)
+    clock = FakeClock(_AT.timestamp())
+    poller = _poller(world, _Page([]), clock, account=kind)
+    for _ in range(3):
+        await poller.run_once()
+        clock.advance(ACCOUNT_EVERY.total_seconds())
+    assert social.calls == [("x", "posts", "fixture_account", 10)] * 3
+    assert await world.rows(WATCH_RESULT) == []
+    health = await world.rows(SOURCE_HEALTH)
+    assert [(h["source"], h["scope"], h["outcome"]) for h in health] == [
+        ("watch.account", "account", outcome) for outcome in ("ok", "error", "error")
+    ]
+    # The baseline the refused reads left alone still holds: the next post is news.
+    await poller.run_once()
+    assert [r["record_key"] for r in await world.rows(WATCH_RESULT)] == ["2"]

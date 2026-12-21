@@ -9,7 +9,12 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, Literal
 
-from ...domain.ports import InstagramAccountLookup, SocialProvider, SocialSubjectIndex
+from ...domain.ports import (
+    InstagramAccountLookup,
+    SocialItemProvider,
+    SocialProvider,
+    SocialSubjectIndex,
+)
 from .readings import READS_WITH_READINGS, TurnLook
 from .results import (
     AMBIGUOUS,
@@ -193,6 +198,31 @@ class SocialRouter(SocialProvider):
             )
         except Exception:
             # Report a backend exception as unavailable. Never retry on the other backend.
+            log.exception("social backend raised")
+            return dict(UNAVAILABLE)
+
+    async def read_items(
+        self, *, platform: str, what: str, target: str, limit: int,
+        target_kind: TargetKind = TARGET_NAMED,
+    ) -> dict[str, Any]:
+        """The read's items as fields, for code that compares them (a watch). The same backend
+        choice, resolution and reach as `read`, decided again on every call; a backend that
+        cannot list items is unavailable."""
+        provider = self._provider_for((platform, what))
+        if provider is None:
+            return not_set_up(platform)
+        authorized = await self._authorize(
+            platform=platform, what=what, target=target, target_kind=target_kind,
+        )
+        if isinstance(authorized, dict):
+            return authorized
+        if not isinstance(provider, SocialItemProvider):
+            return dict(UNAVAILABLE)
+        try:
+            return await provider.read_items(
+                platform=platform, what=what, target=authorized, limit=limit,
+            )
+        except Exception:
             log.exception("social backend raised")
             return dict(UNAVAILABLE)
 

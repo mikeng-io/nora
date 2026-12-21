@@ -53,7 +53,51 @@ class OpenCliBridgeClient(SocialProvider):
             log.exception("social bridge read failed")
             return dict(_UNAVAILABLE)
 
+    async def read_items(
+        self, *, platform: str, what: str, target: str, limit: int,
+    ) -> dict[str, Any]:
+        """The read's items as the bridge listed them, for code that compares fields; never
+        rendered, so never handed to a model."""
+        try:
+            payload = await self._envelope(platform=platform, what=what, target=target, limit=limit)
+        except Exception:
+            log.exception("social bridge read failed")
+            return dict(_UNAVAILABLE)
+        if payload.get("status") != "ok":
+            return payload
+        data = payload["data"]
+        return {"status": "ok", "items": [
+            item for item in (data if isinstance(data, list) else [data]) if isinstance(item, dict)
+        ]}
+
     async def _read(self, *, platform: str, what: str, target: str, limit: int) -> dict[str, Any]:
+        payload = await self._envelope(platform=platform, what=what, target=target, limit=limit)
+        if payload.get("status") != "ok":
+            return payload
+        content = _render_text(payload["data"])
+        if not content.strip():
+            # Treat a successful response without any readable fields as empty.
+            return dict(_NOTHING_FOUND)
+        clamped, truncated = _clamp_chars(content, self._content_max_chars)
+        url = payload.get("source_url")
+        url = str(url) if url else None
+        # Wrap outside text separately from its citation URL. Use text because Strands reserves
+        # content for formatted results.
+        out: dict[str, Any] = {
+            "status": "ok",
+            "text": wrap_outside_text(
+                "social_post", url or f"{platform} {what}", clamped,
+            ),
+            "truncated": truncated,
+        }
+        if url is not None:
+            out["url"] = url
+        return out
+
+    async def _envelope(
+        self, *, platform: str, what: str, target: str, limit: int,
+    ) -> dict[str, Any]:
+        """The bridge's checked `ok` envelope, or the status payload of a read that has none."""
         body = {"platform": platform, "what": what, "target": target, "limit": limit}
         timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
         async with (
@@ -86,25 +130,7 @@ class OpenCliBridgeClient(SocialProvider):
         if "data" not in payload:
             log.warning("social bridge ok envelope carries no data")
             return dict(_UNAVAILABLE)
-        content = _render_text(payload["data"])
-        if not content.strip():
-            # Treat a successful response without any readable fields as empty.
-            return dict(_NOTHING_FOUND)
-        clamped, truncated = _clamp_chars(content, self._content_max_chars)
-        url = payload.get("source_url")
-        url = str(url) if url else None
-        # Wrap outside text separately from its citation URL. Use text because Strands reserves
-        # content for formatted results.
-        out: dict[str, Any] = {
-            "status": "ok",
-            "text": wrap_outside_text(
-                "social_post", url or f"{platform} {what}", clamped,
-            ),
-            "truncated": truncated,
-        }
-        if url is not None:
-            out["url"] = url
-        return out
+        return payload
 
 
 def _render_text(data: Any) -> str:

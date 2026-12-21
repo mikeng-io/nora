@@ -303,7 +303,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/routes/http.py': {'post_json session.post url': 1},
  'infra/search/_http.py': {'post_json session.post url': 1},
  'infra/social/action_client.py': {"InstagramSocialActionAdapter._post session.post f'{self._base_url}{path}'": 1},
- 'infra/social/bridge_client.py': {"OpenCliBridgeClient._read session.post f'{self._bridge_url}/read'": 1},
+ 'infra/social/bridge_client.py': {"OpenCliBridgeClient._envelope session.post f'{self._bridge_url}/read'": 1},
  'infra/social/bridge_server.py': {'_spawn_opencli asyncio.create_subprocess_exec': 1},
  'infra/social/session_probe/alerts.py': {'FanOutSink.send s.send': 1},
  'infra/social/session_probe/probe.py': {'Probe._emit_alerts self._sink.send': 1},

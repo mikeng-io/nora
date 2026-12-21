@@ -71,6 +71,7 @@ def graph_observe(
     provider: SearchProvider | None = None, *, room_slots: RoomSlots,
     analytics: AnalyticsConfig | None = None,
     operational_clock: Callable[[], datetime] | None = None,
+    social: Any = None,
 ) -> GraphObserve:
     import nora.memory as memory
 
@@ -82,7 +83,7 @@ def graph_observe(
             engine, clock, max_poll_gap_seconds=analytics.health_max_poll_gap_seconds,
             room_slots=room_slots,
         ),
-        watches=(memory.wire.watch_poller(engine, operational_clock or clock, provider)
-                 if provider is not None else None),
+        watches=(memory.wire.watch_poller(engine, operational_clock or clock, provider, social)
+                 if provider is not None or social is not None else None),
         metrics=metrics,
     )

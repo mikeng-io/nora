@@ -553,3 +553,13 @@ async def test_a_dead_host_is_unavailable_never_raises():
         bridge_url="http://127.0.0.1:1/dead", timeout_seconds=1.0,
     )
     assert (await _read(client))["status"] == "unavailable"
+
+
+async def test_an_item_read_returns_the_bridges_items_unrendered_and_unwrapped(bridge):
+    fake, client = bridge
+    fake.mode = "realistic-media-post"
+    out = await client.read_items(platform="x", what="posts", target="MrAhmadAwais", limit=5)
+    assert out["status"] == "ok"
+    (item,) = out["items"]
+    assert (item["author"], item["has_media"]) == ("MrAhmadAwais", True)
+    assert "text" not in out

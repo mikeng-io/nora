@@ -1096,6 +1096,16 @@ class SocialProvider(Protocol):
 
 
 @runtime_checkable
+class SocialItemProvider(Protocol):
+    """A social backend that also lists a read's items as their fields, unrendered, for code that
+    compares them. `{"status": "ok", "items": [...]}`, or the status of a read that found none."""
+
+    async def read_items(
+        self, *, platform: str, what: str, target: str, limit: int,
+    ) -> dict[str, Any]: ...
+
+
+@runtime_checkable
 class SocialSubjectIndex(Protocol):
     """Resolve a person's network account and read permission together. An unreadable index
     answers None or False, which can withhold access but never grant it."""

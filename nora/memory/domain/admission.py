@@ -48,8 +48,8 @@ from nora.memory.domain.review_admission import (
     review_operation,
 )
 
-#: Why a watch cannot read a reference: no watch kind reads it.
-WatchRefusal = Literal["unpollable_watch_target"]
+#: Why a watch cannot read a reference: no kind reads it, or Nora already records what it names.
+WatchRefusal = Literal["unpollable_watch_target", "already_recorded"]
 WatchCheck = Callable[[str], WatchRefusal | None]  # a watch kind's check of a reference's value
 
 FormRefusal = Literal[

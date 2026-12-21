@@ -731,6 +731,11 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
             replace(NEW_EDGE, type="watches", target=ENTITY.id),
             {"extra": (replace(INTENTION, form="maintain"),)},
         ),
+        (
+            replace(NEW_EDGE, type="watches", target=ENTITY.id),
+            {"extra": (replace(ENTITY, source_ref=SourceReference("account", "x:member")),),
+             "watch_kinds": {"account": lambda _value: "already_recorded"}},
+        ),
     )
     decisions = [_one(proposal, **kwargs) for proposal, kwargs in cases]
     assert all(isinstance(result, Refusal) and result.field for result in decisions)
