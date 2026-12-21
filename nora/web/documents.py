@@ -5,7 +5,6 @@ or the database can restore deleted documents. The portal validates stored specs
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,6 +12,7 @@ from typing import Literal
 from uuid import UUID
 
 from nora.documents import change_document_state as _change_document_state
+from nora.documents import is_full_sha, load_document_picture
 from nora.domain.documents import (
     DocumentStore,
     DocumentSummary,
@@ -194,23 +194,6 @@ def _detail(
     }
 
 
-_FULL_SHA = re.compile(r"[0-9a-f]{64}")
-
-
-def sniff_raster(data: bytes) -> str | None:
-    """Trust signatures alone for PNG, JPEG, GIF and WebP. Return None for anything else because
-    mislabeled HTML or SVG can execute scripts."""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return "image/gif"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
-
-
 @dataclass(frozen=True)
 class DocumentMedia:
     """Return the same not_found for hidden or missing documents, unreferenced pictures, absent
@@ -236,35 +219,19 @@ async def build_document_media(
 ) -> DocumentMedia:
     # The address is a full sha256 in lower case: it is compared with what the document
     # names, so a prefix or a different case must not match by accident.
-    if not _FULL_SHA.fullmatch(sha):
+    if not is_full_sha(sha):
         return _not_found()
     try:
         stored = await store.get_visible(
             document_id=document_id, person_id=person_id, rooms=rooms_of(person_id),
         )
-    except Exception:  # noqa: BLE001 - a store that is down is "could not check"
-        return DocumentMedia("unavailable")
-    # Readable, AND named by one of ITS revisions (the current one, or an earlier one the
-    # history view shows): being able to open a document is not a
-    # licence to read any picture Nora holds.
-    if stored is None:
-        return _not_found()
-    if sha not in stored.media:
-        try:
-            history = await store.history(document_id=document_id)
-        except Exception:  # noqa: BLE001
-            return DocumentMedia("unavailable")
-        if not any(sha in h.media for h in history):
+        if stored is None:
             return _not_found()
-    if blobs is None:
+        picture = await load_document_picture(
+            store=store, blobs=blobs, stored=stored, sha256=sha,
+        )
+    except Exception:  # noqa: BLE001 — a store that is down or unwired is unavailable
         return DocumentMedia("unavailable")
-    try:
-        data = await blobs.get(key=sha)
-    except Exception:  # noqa: BLE001
-        return DocumentMedia("unavailable")
-    if not data:
+    if picture is None:
         return _not_found()
-    media_type = sniff_raster(data)
-    if media_type is None:
-        return _not_found()
-    return DocumentMedia("ok", media_type, data)
+    return DocumentMedia("ok", picture.media_type, picture.data)

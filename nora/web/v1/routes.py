@@ -30,6 +30,8 @@ STABLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_.-]*$")
 _PARAM_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _PAGING_FIELDS = frozenset({"cursor", "limit"})
 
+RecordRead = Callable[[str, str, str], None]
+TraceId = Callable[[], str | None]
 ListHandler = Callable[[ReadRequest], Awaitable[Read[Page[ItemT]]]]
 ItemHandler = Callable[[ReadRequest], Awaitable[Read[ItemT]]]
 

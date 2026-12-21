@@ -25,18 +25,11 @@ from nora.domain.api import (
     decode_cursor,
 )
 
-from .body import (
-    CALLER_KEY as _CALLER_KEY,
-)
-from .body import (
-    COOKIE_AUTH_KEY as _COOKIE_AUTH_KEY,
-)
-from .body import (
-    SIGN_IN_MAX_BODY_BYTES as SIGN_IN_MAX_BODY_BYTES,
-)
-from .body import (
-    read_bounded_body as _read_bounded_body,
-)
+from .blobs import BlobRoute, is_blob_path, register_blob_routes
+from .body import CALLER_KEY as _CALLER_KEY
+from .body import COOKIE_AUTH_KEY as _COOKIE_AUTH_KEY
+from .body import SIGN_IN_MAX_BODY_BYTES as SIGN_IN_MAX_BODY_BYTES
+from .body import read_bounded_body as _read_bounded_body
 from .contract import build_contract_document
 from .envelope import serialize_item_read, serialize_list_read, unavailable_envelope
 from .operations import (
@@ -51,15 +44,15 @@ from .routes import (
     CollectionRoute,
     ItemHandler,
     ListHandler,
+    RecordRead,
     SignInStep,
     SignInStepResult,
+    TraceId,
 )
 
 log = logging.getLogger("nora.web.v1")
 
 Identify = Callable[[str | None], Caller | Awaitable[Caller | None] | None]
-RecordRead = Callable[[str, str, str], None]
-TraceId = Callable[[], str | None]
 CloseHook = Callable[[], Awaitable[None]]
 
 _NO_STORE = {"Cache-Control": "no-store"}
@@ -626,6 +619,7 @@ def _make_auth_middleware(
     identify: Identify,
     session_cookie: str | None,
     identify_cookie: Identify | None,
+    declared_blobs: tuple[BlobRoute, ...] = (),
 ) -> Any:
     @web.middleware
     async def _authenticate(
@@ -670,6 +664,7 @@ def _make_auth_middleware(
             return _not_found()
         except web.HTTPMethodNotAllowed:
             allowed = _callers_for_path(request.path, declared_routes, declared_operations)
+            allowed = frozenset() if is_blob_path(request.path, declared_blobs) else allowed
             if allowed is not None and caller.kind not in allowed:
                 return _not_found()
             raise
@@ -727,6 +722,7 @@ def build_door(
     on_close: Sequence[CloseHook] = (),
     operations: Sequence[OperationRoute] = (),
     record_operation: RecordOperation | None = None,
+    blobs: Sequence[BlobRoute] = (),
 ) -> web.Application:
     """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract."""
     declared_routes = tuple(routes)
@@ -747,6 +743,7 @@ def build_door(
     sign_in_paths = frozenset(step.path for step in declared_steps)
     contract_doc = build_contract_document(
         declared_routes, sign_in_steps=declared_steps, operations=declared_operations,
+        blobs=blobs,
     )
 
     auth_middleware = _make_auth_middleware(
@@ -756,6 +753,7 @@ def build_door(
         identify=identify,
         session_cookie=session_cookie,
         identify_cookie=identify_cookie,
+        declared_blobs=tuple(blobs),
     )
     app = web.Application(middlewares=[auth_middleware])
 
@@ -772,6 +770,7 @@ def build_door(
         record_operation=record_operation,
         trace_id=trace_id,
     )
+    register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id)
     if declared_steps:
         if validated_origin is None or session_cookie is None:
             raise ValueError("sign-in steps require portal_origin and session_cookie")

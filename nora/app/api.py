@@ -9,10 +9,15 @@ from typing import Any
 
 from aiohttp import web
 
-from nora.documents import documents_operations_route, documents_route
+from nora.documents import (
+    documents_blob_route,
+    documents_operations_route,
+    documents_route,
+)
 from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
+from nora.domain.ports import BlobStore
 from nora.memory import SubjectClaimsRead, claims_route
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
@@ -34,7 +39,7 @@ from nora.people import (
     sign_in_steps,
     viewer_scopes,
 )
-from nora.web.v1 import CollectionRoute, OperationRoute, build_door
+from nora.web.v1 import BlobRoute, CollectionRoute, OperationRoute, build_door
 
 log = logging.getLogger("nora.app.api")
 
@@ -98,6 +103,7 @@ def build_public_door(
     sign_in: CodeSignIn | None = None,
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
+    blobs: Sequence[BlobRoute] = (),
 ) -> web.Application:
     """Build the instrumented public door; accepts a person's session (cookie or bearer,
     never both) and person routes only, plus optional sign-in steps bound to `portal_origin`."""
@@ -110,6 +116,11 @@ def build_public_door(
         if CallerKind.PERSON not in op_route.callers:
             raise ValueError(
                 f"public door serves only person routes; refusing {op_route.stable_name!r}"
+            )
+    for blob in blobs:
+        if CallerKind.PERSON not in blob.callers:
+            raise ValueError(
+                f"public door serves only person routes; refusing {blob.stable_name!r}"
             )
 
     async def _identify(authorization: str | None) -> Caller | None:
@@ -141,6 +152,7 @@ def build_public_door(
         on_close=close_hooks,
         operations=operations,
         record_operation=_make_operation_recorder(metrics),
+        blobs=blobs,
     )
     instrument_aiohttp_app(app)
     return app
@@ -240,6 +252,31 @@ def public_operations(
             )
         )
     return tuple(routes)
+
+
+def public_blobs(
+    *,
+    bindings: BindingStore,
+    documents: DocumentStore | None = None,
+    topology: TopologySource | None = None,
+    authority: AuthorityService | None = None,
+    blobs: BlobStore | None = None,
+) -> tuple[BlobRoute, ...]:
+    """Every blob route the public door serves, gathered from its owners."""
+    if not any(dep is not None for dep in (documents, topology, authority, blobs)):
+        return ()
+    if documents is None or topology is None or authority is None:
+        raise ValueError("documents, topology and authority must be provided together")
+    return (
+        documents_blob_route(
+            store=documents,
+            bindings=bindings,
+            named_rooms=functools.partial(
+                named_viewable_rooms, topology=topology, authority=authority,
+            ),
+            blobs=blobs,
+        ),
+    )
 
 
 async def open_private_door(
