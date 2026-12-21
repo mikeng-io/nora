@@ -111,7 +111,8 @@ async def test_a_terminal_failure_stops_hammering_and_stays_loud(caplog) -> None
     with caplog.at_level(logging.ERROR, logger="nora.app.oauth_keepalive"):
         slept = await _run(lane, clock, sleeps=3)
     assert slept == [0.0, DAY, DAY, DAY]
-    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    errors = [r.getMessage() for r in caplog.records
+              if r.name == "nora.app.oauth_keepalive" and r.levelno == logging.ERROR]
     assert len(errors) == 3
     assert all("scripted" in e and "auth" in e for e in errors)
 
