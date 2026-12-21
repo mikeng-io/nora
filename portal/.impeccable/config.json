@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/styles.css"
+        ],
+        "createdAt": "2026-12-21T19:37:15.422Z",
+        "reason": "L212 .convo border-left is the divider between the page and the docked full-height conversation panel; it has no border radius and is not an accent bar"
+      }
+    ]
+  }
+}
