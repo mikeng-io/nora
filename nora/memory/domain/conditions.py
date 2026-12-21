@@ -47,7 +47,7 @@ class Predicate:
 
 
 #: Deterministic comparisons only: what needs reading for meaning belongs to a pass.
-Op = Literal["equals", "one_of", "at_least", "at_most", "present"]
+Op = Literal["equals", "present"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +58,8 @@ class MatchFamily:
     kinds: frozenset[str]
     #: Its items are location rows: a trigger on it delivers only where location is on.
     location: bool = False
+    #: Its items are a person's, so a trigger names that person's identity; else an entity.
+    by_identity: bool = True
 
 
 #: The closed registry of item families an item match reads. A new source is one entry here.
@@ -70,7 +72,7 @@ MATCH_FAMILIES: Mapping[str, MatchFamily] = {
         frozenset({"network", "account"}),
         frozenset({"story_frame", "post", "reel", "thread_post"}),
     ),
-    "watch": MatchFamily(frozenset(), frozenset({"changed"})),
+    "watch": MatchFamily(frozenset(), frozenset({"changed"}), by_identity=False),
 }
 
 
@@ -78,15 +80,11 @@ def declares(family: MatchFamily, field: str) -> bool:
     return field in family.fields
 
 
-def _number(value: object) -> bool:
-    return type(value) in (int, float)
-
-
 @dataclass(frozen=True, slots=True)
 class Comparison:
     field: str
     op: Op
-    value: Scalar | tuple[Scalar, ...] = None
+    value: Scalar = None
 
     def holds(self, fields: Mapping[str, Scalar]) -> bool:
         """A missing field fails every comparison but `present` alike: it never matches."""
@@ -95,14 +93,7 @@ class Comparison:
         found = fields[self.field]
         if self.op == "present":
             return True
-        if self.op == "equals":
-            return isinstance(found, bool) == isinstance(self.value, bool) and found == self.value
-        if self.op == "one_of":
-            return isinstance(self.value, tuple) and any(
-                Comparison(self.field, "equals", option).holds(fields) for option in self.value)
-        if not (_number(found) and _number(self.value)):
-            return False
-        return found >= self.value if self.op == "at_least" else found <= self.value  # type: ignore[operator]
+        return isinstance(found, bool) == isinstance(self.value, bool) and found == self.value
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,15 +122,7 @@ def _comparison(raw: object) -> tuple[Comparison | None, str]:
     op, value = raw.get("op"), raw.get("value")
     if not isinstance(op, str) or op not in get_args(Op):
         return None, ".op"
-    if op == "one_of" and isinstance(value, list) and value and all(map(_scalar, value)):
-        return Comparison(str(raw.get("field")), "one_of", tuple(value)), ""
-    valid = {
-        "present": "value" not in raw,
-        "at_least": _number(value),
-        "at_most": _number(value),
-        "equals": _scalar(value),
-    }.get(op, False)
-    if not valid:
+    if not ("value" not in raw if op == "present" else _scalar(value)):
         return None, ".value"
     return Comparison(str(raw.get("field")), cast(Op, op), cast(Scalar, value)), ""
 
@@ -257,6 +240,14 @@ def location_trigger(trigger: object) -> bool:
     """True when a delivery trigger matches location rows, which only a location room may show."""
     condition = decode_condition_trigger(trigger)
     return isinstance(condition, ItemMatch) and MATCH_FAMILIES[condition.family].location
+
+
+def trigger_identity(trigger: object) -> str | None:
+    """The identity an item match on a person's items names, which must be a known one."""
+    condition = decode_condition_trigger(trigger)
+    if isinstance(condition, ItemMatch) and MATCH_FAMILIES[condition.family].by_identity:
+        return condition.about
+    return None
 
 
 def condition_trigger_field(trigger: Mapping[str, object]) -> str | None:

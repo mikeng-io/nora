@@ -188,8 +188,9 @@ Either form carries:
   with a **source reference** an intake adapter can poll; admission refuses others;
 - **delivery** — *choose a moment*, re-judged at delivery, or *when it comes
   up*, raised only in a natural opening. A chosen moment has a [delivery
-  trigger](../agenda/README.md#delivery-triggers): a time, or a typed condition
-  holding, such as a person arriving. Moving it is a revision citing its evidence;
+  trigger](../agenda/README.md#delivery-triggers): a time, a typed condition, or an
+  item match: an item family, the entity it is about, its kind and fields equal to
+  a value or present, such as a person arriving. Moving it is a revision citing its evidence;
 - **closed-by** — the item or aggregate that ended it, and its outcome.
 
 **Outcomes.** An achieve intention ends with a verdict: **achieved** (its done-when was
@@ -216,7 +217,6 @@ form decides the witness and who writes the ending:
 | what it waits for | form | closing witness | written by |
 |---|---|---|---|
 | Nora's own work done, spoken or silent | item match on her act, naming the operation and target that fulfil it | that act's outcome item reporting done | observe's compute |
-| something observed happening: an arrival, a post, a watched change, an outside system's event | item match on an item family: the entity it is about, its kind and field comparisons from a closed set (equal, one of, numeric bound, present) | the first matching item recorded after the intention opened | observe's compute |
 | a person's response, such as accepting a suggestion | a named item of theirs | the person's explicit item: the acceptance, the pick, the confirmation | observe's compute, once a pass names the item |
 | a state reached | predicate over an aggregate or current head, such as a poll having a winner or an [offer](../web/cards.md#offers) being answered by everyone asked | the aggregate revision that meets it | observe's compute |
 | time passing | deadline | the clock instant, with the health of the sources it depended on | study's verify; no closed-by edge |

@@ -1,6 +1,6 @@
 """Resolve graph references through the selected identity backend and room topology."""
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable
 from dataclasses import replace
 
 from nora.access import IdentityAccess
@@ -8,18 +8,18 @@ from nora.agent.lineage import LineagePolicy, section_permits
 from nora.agent.whereis import circles_from_persons
 from nora.domain.identity import room_handle
 from nora.domain.lineage import (
-    ROW,
-    Lineage,
     LiveRoom,
+    RenderRoom,
     room_key,
     social_subjects,
     split_room,
-    unresolved,
 )
 from nora.domain.live import LiveSequence
 from nora.domain.managed import PersonLifecycle
+from nora.memory.app.condition_matcher import DeliveryAudience
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import RoomReference, RowFacts
+from nora.memory.domain.retrieval import ReadingRoom
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -89,54 +89,55 @@ class AdmissionIdentity:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
         return person.person_id if person is not None else None
 
-    async def delivery_permits(self, row: RowFacts, destination: RoomReference) -> bool:
-        return await self._permits(row.unit, row.lineage, row.origin_room, destination)
-
-    async def shows(self, unit: str, room: str, item: Mapping[str, object]) -> bool:
-        """Whether the delivery room may be shown a recorded item now, by its exposure and
-        lineage. What cannot be told is not shown."""
+    async def audience(self, unit: str, room: str) -> DeliveryAudience | None:
+        """The delivery room read as admission reads it: its configured roster, for a
+        background read; delivery reads the live room again."""
         destination = await self.room(room, unit)
-        exposure = item.get("exposure")
-        if destination is None or exposure == "operator" or (
-            exposure == "location" and not destination.location
-        ):
-            return False
-        raw, origin = item.get("lineage"), item.get("origin_room")
-        recorded = origin if isinstance(origin, str) else None
-        lineage = Lineage.from_json(raw)
-        if not lineage.sections:
-            if recorded is None:
-                return False  # Unknown limits and no room of its own: it shows nowhere.
-            # Unknown limits keep an item in the room it was recorded in.
-            lineage = Lineage.of({ROW: (unresolved(recorded),)})
-        return await self._permits(unit, lineage, recorded, destination)
+        if destination is None:
+            return None
+        platform, room_id = split_room(destination.id)
+        if platform is None:
+            return None
+        try:
+            target = await self._configured(platform, room_id, unit, destination)
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+        if target is None or target.live is None:
+            return None
+        reading = ReadingRoom(platform, room_id, live=target.live, expected_unit=unit)
+        return DeliveryAudience(reading, destination.location)
 
-    async def _permits(
-        self, unit: str, lineage: Lineage, origin_room: str | None, destination: RoomReference,
-    ) -> bool:
+    async def _configured(
+        self, platform: str, room_id: str, unit: str, destination: RoomReference,
+    ) -> RenderRoom | None:
+        """The room with its configured roster as the live one: a direct room's holder."""
+        target = await self._lineage.read_room(platform=platform, conversation_id=room_id)
+        if target.room is None or target.room.unit != unit:
+            return None
+        people = target.room.persons
+        if destination.is_dm:
+            holder = await self._access.direct_holder(platform, room_id)
+            if holder is None:
+                return None
+            people = frozenset({holder})
+            target = replace(target, room=replace(target.room, persons=people, present=people))
+        return target.with_live(LiveRoom(people) if people is not None else None)
+
+    async def delivery_permits(self, row: RowFacts, destination: RoomReference) -> bool:
         platform, room_id = split_room(destination.id)
         if platform is None:
             return False
         try:
-            target = await self._lineage.read_room(platform=platform, conversation_id=room_id)
-            if target.room is None or target.room.unit != unit:
-                return False
-            people = target.room.persons
-            if destination.is_dm:
-                holder = await self._access.direct_holder(platform, room_id)
-                if holder is None:
-                    return False
-                people = frozenset({holder})
-                target = replace(target, room=replace(
-                    target.room, persons=people, present=people))
             # Admission checks the configured audience. Delivery checks the live room again.
-            target = target.with_live(LiveRoom(people) if people is not None else None)
+            target = await self._configured(platform, room_id, row.unit, destination)
+            if target is None:
+                return False
             if not all(
-                entries and section_permits(entries, target, origin=origin_room)
-                for _, entries in lineage.sections
+                entries and section_permits(entries, target, origin=row.origin_room)
+                for _, entries in row.lineage.sections
             ):
                 return False
-            subjects = social_subjects(lineage)
+            subjects = social_subjects(row.lineage)
             return not subjects or not await self._access.social_off_ids(subjects)
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc

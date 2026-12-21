@@ -1,0 +1,126 @@
+"""Item-match keys: the recorded items one delivery trigger may match, sought by key only.
+
+The keys decide nothing about what a room may see. The matcher opens every key through the
+delivery room's audience read, which applies revocations, opt-outs, direct rooms, location and
+the replay clock, as it does for every pass.
+"""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, array
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_STIMULUS, PRESENCE_EVENT, WATCH_RESULT
+from nora.infra.sql.mobility import current_build_id
+from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, PRESENCE_STAYS, SOCIAL_ITEM
+from nora.memory.domain.conditions import ItemMatch, Scalar
+
+
+@dataclass(frozen=True, slots=True)
+class ItemKey:
+    graph_id: str
+    asserted_at: datetime
+    #: Compared values read from the item itself.
+    fields: Mapping[str, Scalar]
+    #: Compared values that are graph rows, each with the path of rows it is reached through:
+    #: the value holds only when every row on its path opens.
+    refs: Mapping[str, tuple[str, ...]]
+    #: Rows the item counts only with, such as the live watch that produced it.
+    requires: tuple[str, ...]
+    #: False when the source could not prove the event happened: it proves nothing either way.
+    proved: bool
+
+
+_NO_REFS = sa.cast(sa.literal("{}"), JSONB)
+_NO_ROWS = sa.cast(array([], type_=sa.Text), ARRAY(sa.Text))
+
+
+def _presence(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
+    """A presence event; `place` is the derived place of the stay the event bounds."""
+    e, s, p = PRESENCE_EVENT.c, PRESENCE_STAYS.c, PRESENCE_DERIVED_PLACES.c
+    stay = sa.and_(
+        s.unit == e.unit, s.subject_id == e.subject_id, s.started_ts == e.episode_ts,
+        e.event.in_(("stay_began", "stay_ended")), s.build_id == current_build_id(),
+        s.state == "live",
+    )
+    path = sa.func.jsonb_build_array(s.graph_id, p.graph_id)
+    return sa.select(
+        e.graph_id, e.asserted_at, e.occurred_at, sa.cast(None, JSONB).label("fields"),
+        sa.case((p.graph_id.is_not(None), sa.func.jsonb_build_object("place", path)),
+                else_=_NO_REFS).label("refs"),
+        _NO_ROWS.label("requires"), e.source_healthy.label("proved"),
+    ).select_from(PRESENCE_EVENT.outerjoin(PRESENCE_STAYS, stay).outerjoin(
+        PRESENCE_DERIVED_PLACES, sa.and_(p.unit == s.unit, p.id == s.place_id),
+    )).where(e.unit == unit, e.subject_id == condition.about, e.event == condition.kind)
+
+
+def _social(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
+    c = SOCIAL_ITEM.c
+    return sa.select(
+        c.graph_id, c.asserted_at, c.occurred_at,
+        sa.func.jsonb_strip_nulls(sa.func.jsonb_build_object(
+            "network", c.network, "account", c.account,
+        )).label("fields"),
+        _NO_REFS.label("refs"), _NO_ROWS.label("requires"), sa.true().label("proved"),
+    ).where(c.unit == unit, c.person == condition.about, c.source_kind == condition.kind)
+
+
+def _watch(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
+    """The results of this intention's own watch on the watched entity: each one a change."""
+    c, e = WATCH_RESULT.c, EDGE.c
+    return sa.select(
+        c.graph_id, c.asserted_at, c.occurred_at, sa.cast(None, JSONB).label("fields"),
+        _NO_REFS.label("refs"), array([e.id, e.dst_id]).label("requires"),
+        sa.true().label("proved"),
+    ).join(EDGE, sa.and_(e.id == c.watch_edge, e.unit == c.unit)).where(
+        c.unit == unit, e.type == "watches", e.src_id == intention, e.dst_id == condition.about,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ItemFamily:
+    table: sa.Table
+    keys: Callable[[str, ItemMatch, str], sa.Select[Any]]
+    #: Whose identities the family's retention is kept by: the subject, or any for a watch.
+    by_subject: bool = True
+
+
+#: One seek per family of `MATCH_FAMILIES`: a new family is one entry here and one there.
+ITEM_FAMILIES: Mapping[str, ItemFamily] = {
+    "presence": ItemFamily(PRESENCE_EVENT, _presence),
+    "social": ItemFamily(SOCIAL_ITEM, _social),
+    "watch": ItemFamily(WATCH_RESULT, _watch, by_subject=False),
+}
+
+
+async def item_keys(
+    conn: AsyncConnection, intention: Mapping[str, Any], condition: ItemMatch,
+    now: datetime | None, cap: int,
+) -> tuple[ItemKey, ...]:
+    """The family's items recorded after the intention opened and by the clock, that are not
+    already one of its due occurrences, oldest first."""
+    family = ITEM_FAMILIES[condition.family]
+    stimulus = GRAPH_STIMULUS.c
+    unit = intention["unit"]
+    keys = family.keys(unit, condition, intention["id"]).subquery()
+    stmt = sa.select(keys).where(
+        keys.c.graph_id.is_not(None), keys.c.asserted_at > intention["asserted_at"],
+        ~sa.exists().where(
+            stimulus.unit == unit, stimulus.graph_id == intention["id"],
+            stimulus.kind == "intention_due", stimulus.occurrence == keys.c.graph_id,
+        ),
+    )
+    if now is not None:
+        happened = sa.func.coalesce(keys.c.occurred_at, keys.c.asserted_at)
+        stmt = stmt.where(keys.c.asserted_at <= now, happened <= now)
+    rows = await conn.execute(stmt.order_by(keys.c.asserted_at, keys.c.graph_id).limit(cap))
+    return tuple(
+        ItemKey(row.graph_id, row.asserted_at, row.fields or {},
+                {name: tuple(path) for name, path in (row.refs or {}).items()},
+                tuple(row.requires or ()), bool(row.proved))
+        for row in rows
+    )

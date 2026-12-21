@@ -1,7 +1,7 @@
 """Read in-unit witnesses and close intentions through the graph transaction."""
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -32,16 +32,13 @@ from nora.infra.sql.schema import (
     ROW_HISTORY,
 )
 from nora.infra.sql.source_coverage import latest_outcome
-from nora.memory.adapters.condition_sources import (
-    ITEM_FAMILIES,
-    ConditionSources,
-    Source,
-    item_candidates,
-)
+from nora.memory.adapters.condition_sources import ConditionSources, Source
 from nora.memory.adapters.intention_lineage import intention_lineages
+from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.query_engine_items import ITEM_FAMILIES, ItemKey, item_keys
 from nora.memory.app.condition_matcher import (
     ConditionMatcher,
-    DeliveryRooms,
+    DeliveryAudiences,
     Evaluation,
     Witness,
 )
@@ -55,36 +52,47 @@ from nora.memory.domain.conditions import (
     OwnDelivery,
     Predicate,
 )
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, GraphRow
+from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.memory.domain.time_trigger import decode_time_trigger
 
 _FORMS = ("act_event", "identity_event", "predicate")
+#: Items one item match weighs per tick, each opened with up to three rows it rests on.
+_ITEM_CAP = 64
+_ITEM_READ = GraphReadBudget(256, 256, 1, 256, 256, 10)
+#: The row states an opened row counts in: a live item or edge, an admitted entity.
+_OPEN_STATES = frozenset({"live", "admitted"})
 _ACT, _OUTCOME = NORA_ACT.c, NORA_ACT_OUTCOME.c
 _INTENT = INTENTION.c
 
 
 class SqlConditionMatcher:
     def __init__(
-        self, engine: AsyncEngine, graph: SqlCognitiveGraph, *, rooms: DeliveryRooms | None = None,
+        self, engine: AsyncEngine, graph: SqlCognitiveGraph, *,
+        queries: SqlGraphQueryEngine | None = None, rooms: DeliveryAudiences | None = None,
     ) -> None:
         self._engine = engine
         self._graph = graph
         self._matcher = ConditionMatcher()
+        self._queries = queries
         self._rooms = rooms
 
     async def run_once(self, *, unit: str | None = None) -> None:
         async with self._engine.begin() as conn:
             await self._matcher.observe(batch=SqlIntentionBatch(
-                conn, self._graph, unit=unit, rooms=self._rooms))
+                conn, self._graph, unit=unit, queries=self._queries, rooms=self._rooms))
 
 
 class SqlIntentionBatch:
     def __init__(
         self, conn: AsyncConnection, graph: SqlCognitiveGraph, *, pass_id: str | None = None,
-        unit: str | None = None, rooms: DeliveryRooms | None = None,
+        unit: str | None = None, queries: SqlGraphQueryEngine | None = None,
+        rooms: DeliveryAudiences | None = None,
     ) -> None:
         self._conn = conn
         self._graph = graph
-        # What a delivery room may be shown now; without it no item match can fire.
+        # The audience read an item match opens its items through; without it none can fire.
+        self._queries = queries
         self._rooms = rooms
         # Observe one unit only: its open intentions are the only ones this batch matches.
         self._unit = unit
@@ -244,34 +252,76 @@ class SqlIntentionBatch:
     async def _item_match(
         self, intention: Mapping[str, Any], condition: ItemMatch,
     ) -> Evaluation:
-        """The first new matching item that is proved and its delivery room may show now."""
+        # The first new matching item that is proved and the delivery room's audience read
+        # opens: that read alone decides what the room may be shown.
         sources = await self._sources.items(intention, condition)
         if not await self._sources_healthy(intention["unit"], sources):
             return Evaluation("unknown")
         family = ITEM_FAMILIES[condition.family]
-        # ponytail: matching on `where` and the room in code rescans a repeating intention's
-        # passed-over items each tick, bounded by its drop-when; push `where` into SQL if it grows.
-        rows = (await self._conn.execute(item_candidates(
-            intention, condition, self._semantic_now(),
-        ).with_for_update(of=family.table, read=True))).mappings().all()
+        now = self._semantic_now()
+        keys = await item_keys(self._conn, intention, condition, now, _ITEM_CAP)
+        opened = await self._open(intention, keys, now) if keys else ({}, True)
+        if opened is None:
+            return Evaluation("unknown")
+        rows, location = opened
         unproved = False
-        for row in rows:
-            if not condition.matches(row["fields"] or {}):
+        for key in keys:
+            fields = {**key.fields, **{
+                name: path[-1] for name, path in key.refs.items() if all(p in rows for p in path)
+            }}
+            if not condition.matches(fields):
                 continue
-            if not row["proved"]:
+            if not key.proved:
                 unproved = True  # An unproved event proves nothing either way.
                 continue
-            shown = await self._shows(intention, row)
-            if shown is None:
-                return Evaluation("unknown")
-            if shown:
-                witness = _witness(row, row["asserted_at"], source=family.table.name)
-                return Evaluation("true", witness)
+            row = rows.get(key.graph_id)
+            if row is None or not all(required in rows for required in key.requires):
+                continue
+            if (row.image or {}).get("media_withheld") or (
+                row.exposure == "location" and not location
+            ):
+                continue
+            witness = Witness(key.graph_id, key.asserted_at, {}, family.table.name)
+            return Evaluation("true", witness)
         expired = unproved or await self._expired_since(
             intention, sources=(family.table.name,),
             identities=(condition.about,) if family.by_subject else None,
         )
         return Evaluation("unknown" if expired else "false")
+
+    async def _open(
+        self, intention: Mapping[str, Any], keys: tuple[ItemKey, ...], now: datetime | None,
+    ) -> tuple[dict[str, GraphRow], bool] | None:
+        # The rows the delivery room's audience read opens, and whether that room shares
+        # location; None when that read cannot be made.
+        room, unit = intention["origin_room"], intention["unit"]
+        if self._queries is None or self._rooms is None or room is None:
+            return None
+        ids = tuple(dict.fromkeys(
+            row for key in keys for row in (
+                key.graph_id, *key.requires, *(p for path in key.refs.values() for p in path),
+            )
+        ))
+        time = GraphReadTime(now or datetime.now(UTC), event_ceiling=now)
+        try:
+            audience = await self._rooms.audience(unit, room)
+            if audience is None:
+                return None
+            # Its own snapshot: the engine reads only at repeatable read, and sees no less than
+            # this transaction does.
+            async with self._queries.open_audience(
+                audience.room, frozenset(), time, _ITEM_READ,
+            ) as read:
+                result = await read.open_rows(ids)
+        except (AdmissionUnavailableError, RetrievalUnavailableError):
+            return None
+        if result.status != "ok":
+            return None
+        rows = {
+            row.graph_id: row for row in result.values
+            if row.state in _OPEN_STATES and not row.revoked and not row.deleted_source
+        }
+        return rows, audience.location
 
     async def _expired_since(
         self, intention: Mapping[str, Any], *, sources: tuple[str, ...],
@@ -285,16 +335,6 @@ class SqlIntentionBatch:
             clock() if clock is not None else sa.func.clock_timestamp(),
             sources=sources, identities=identities,
         ))))
-
-    async def _shows(self, intention: Mapping[str, Any], item: Mapping[str, Any]) -> bool | None:
-        """May the delivery room be shown the item now: None when that cannot be told."""
-        room = intention["origin_room"]
-        if self._rooms is None or room is None:
-            return None
-        try:
-            return await self._rooms.shows(intention["unit"], room, item)
-        except AdmissionUnavailableError:
-            return None
 
     async def named_answer(
         self, intention: Mapping[str, Any], condition: IdentityEvent, witness_id: str,

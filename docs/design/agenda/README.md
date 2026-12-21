@@ -70,7 +70,8 @@ machine with different sources.
   on every match until its drop-when.
 - **An unhealthy source fires nothing:** the trigger is unknown, never false.
 - **A trigger matches only what its delivery room may show, at the time it
-  matches.** Admission refuses a trigger whose items could never be shown where
+  matches,** read through the graph's one audience read, as every pass reads.
+  Admission refuses a trigger whose items could never be shown where
   it would deliver, such as a presence event in a room without location, and the
   matcher passes over an item that room may not show now, such as one recorded
   in a direct room or a location row after location was turned off.

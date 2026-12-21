@@ -12,7 +12,7 @@ from nora.agent.ports import adapt
 from nora.agent.toolkit.spec import _spec
 from nora.domain.reminders import Recurrence
 from nora.domain.ticks import due_tick_of_at
-from nora.memory.adapters.condition_sources import ITEM_FAMILIES
+from nora.memory.adapters.query_engine_items import ITEM_FAMILIES
 from nora.memory.adapters.tools.intentions import _make_graph_commit, _parse_commit
 from nora.memory.adapters.tools.wake import _parse_wake_commit
 from nora.memory.domain.admission import Admitted, Refusal
@@ -84,7 +84,7 @@ def _admit(surface: str, raw: dict) -> Admitted | Refusal:
 #: The tool text: an item match uses its family's own item kind and a field it declares.
 _EVENT = {"presence": ("stay_began", "place"), "social": ("post", "account"),
           "watch": ("changed", None)}
-_COMPARED = {"equals": "home", "one_of": ["home"], "at_least": 1, "at_most": 1}
+_COMPARED = {"equals": "home"}
 
 
 def _item_match(value: dict) -> dict:
@@ -222,10 +222,8 @@ def test_an_admitted_series_uses_its_end_bound(
          "trigger.value.where.0.op"),
         ("event-present-with-a-value", {"where": [
             {"field": "place", "op": "present", "value": "home"}]}, "trigger.value.where.0.value"),
-        ("event-bound-not-a-number", {"where": [
-            {"field": "place", "op": "at_least", "value": "1"}]}, "trigger.value.where.0.value"),
-        *((f"event-keyword-{op}", {"where": [{"field": "place", "op": op, "value": "ho"}]},
-           "trigger.value.where.0.op") for op in ("prefix", "contains")),
+        *((f"event-op-{op}", {"where": [{"field": "place", "op": op, "value": "ho"}]},
+           "trigger.value.where.0.op") for op in ("prefix", "contains", "one_of", "at_least")),
         ("event-equals-null", {"where": [{"field": "place", "op": "equals", "value": None}]},
          "trigger.value.where.0.value"),
     )),
@@ -294,21 +292,18 @@ def test_a_malformed_operation_still_gets_a_refusal_note(raw):
 def test_the_published_match_families_are_the_registry() -> None:
     assert set(get_args(ItemMatchValue.__annotations__["family"])) == set(MATCH_FAMILIES)
     assert set(ITEM_FAMILIES) == set(MATCH_FAMILIES)
-    assert set(get_args(Op)) == {"equals", "one_of", "at_least", "at_most", "present"}
+    assert set(get_args(Op)) == {"equals", "present"}
 
 
 @pytest.mark.parametrize(("op", "value", "found", "holds"), [
     ("equals", 1, 1, True), ("equals", 1, True, False), ("equals", "home", "Home", False),
-    ("one_of", ("home", "work"), "work", True), ("one_of", ("home",), "gym", False),
-    ("at_least", 1, 50, True), ("at_least", 1, 0, False), ("at_least", 1, "50", False),
-    ("at_least", 1, True, False), ("at_most", 10, 9.5, True), ("at_most", 10, 11, False),
     ("present", None, "x", True), ("present", None, None, False),
 ])
 def test_a_comparison_holds_only_on_a_value_of_its_own_type(op, value, found, holds) -> None:
     assert Comparison("field", op, value).holds({"field": found}) is holds
 
 
-@pytest.mark.parametrize("op", ["equals", "one_of", "at_least", "present"])
+@pytest.mark.parametrize("op", ["equals", "present"])
 def test_a_field_missing_from_the_record_never_matches(op) -> None:
-    comparison = Comparison("data.price", op, {"at_least": 1, "one_of": ("x",)}.get(op, "x"))
+    comparison = Comparison("data.price", op, "x")
     assert comparison.holds({"kind": "x"}) is False

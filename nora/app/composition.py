@@ -1033,7 +1033,7 @@ async def _compose_dependencies(
         social_perception=social_perception,
         story_expiry=story_expiry,
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
-            operational_clock=op_clock, analytics=cfg.analytics,
+            operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
             room_slots=WakeRoomSlots(policy, slots), delivery_rooms=graph_admission.rooms),
         memory_embed=(
             MemoryEmbedWorker(

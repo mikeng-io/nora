@@ -1,12 +1,7 @@
 """Resolve typed conditions to the health sources and recorded items that can witness them."""
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from datetime import datetime
-from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.lineage import ROW, Lineage, split_room
@@ -14,10 +9,7 @@ from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,
-    GRAPH_STIMULUS,
     NORA_ACT,
-    PRESENCE_EVENT,
-    WATCH_RESULT,
 )
 from nora.infra.sql.cognitive_graph_store import RowData
 from nora.infra.sql.graph_revocations import graph_visible
@@ -26,12 +18,10 @@ from nora.infra.sql.schema import (
     METADATA,
     PRESENCE_DERIVED_PLACES,
     PRESENCE_FIXES,
-    PRESENCE_STAYS,
     ROLLUP_BUILD,
     SOCIAL_ITEM,
     SOCIAL_POLL,
 )
-from nora.infra.sql.social_item_writes import social_item_hidden
 from nora.memory.domain.act_executors import executor_health_platform
 from nora.memory.domain.conditions import (
     ActEvent,
@@ -150,17 +140,17 @@ class ConditionSources:
         """The health sources an item family's items come from; none known is never healthy."""
         unit = intention["unit"]
         if condition.family == "presence":
-            e = PRESENCE_EVENT.c
-            circles = await self._conn.scalars(sa.select(e.circle_id).where(
-                e.unit == unit, e.subject_id == condition.about, graph_visible(PRESENCE_EVENT),
-            ).distinct())
-            return {("presence", circle) for circle in circles}
+            return await self._presence_sources(unit, condition.about)
         if condition.family == "social":
             p = SOCIAL_POLL.c
-            networks = await self._conn.scalars(sa.select(p.network).where(
+            stmt = sa.select(p.network).where(
                 p.unit == unit, p.person == condition.about, graph_visible(SOCIAL_POLL),
-            ).distinct())
-            return {(f"social.{network}", "") for network in networks}
+            ).distinct()
+            # A trigger on one network depends on that network's poll alone.
+            named = {c.value for c in condition.where if c.field == "network" and c.op == "equals"}
+            if named:
+                stmt = stmt.where(p.network.in_(named))
+            return {(f"social.{network}", "") for network in await self._conn.scalars(stmt)}
         e, target = EDGE.c, ENTITY.c
         kinds = await self._conn.scalars(sa.select(target.source_ref_kind).join(
             EDGE, sa.and_(e.dst_id == target.id, e.unit == target.unit),
@@ -179,108 +169,3 @@ class ConditionSources:
             p.unit == unit, p.person_id == subject, fixes_at_clock(self._conn),
         ).distinct())
         return {("presence", circle) for circle in circles}
-
-
-@dataclass(frozen=True, slots=True)
-class ItemFamily:
-    """How one event-match family reads its items: the table, and per row its fields and proof."""
-
-    table: sa.Table
-    #: The select of candidate items: each row carries `event_kind`, `fields` and `proved`.
-    select: Callable[[str, ItemMatch, str], sa.Select[Any]]
-    #: Whose identities the family's retention is kept by: the subject, or any for a watch.
-    by_subject: bool = True
-    #: Items the source has withdrawn by the clock (None: now), which never match.
-    withdrawn: Callable[[datetime | None], sa.ColumnElement[bool]] | None = None
-
-
-def _planes(table: sa.Table) -> tuple[sa.ColumnElement[Any], ...]:
-    c = table.c
-    return (c.graph_id, c.unit, c.origin_room, c.lineage, c.exposure, c.identities,
-            c.asserted_at, c.occurred_at, c.state)
-
-
-def _presence(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
-    """A presence event, with the derived place of the stay it bounds as `place`."""
-    e, s, p = PRESENCE_EVENT.c, PRESENCE_STAYS.c, PRESENCE_DERIVED_PLACES.c
-    stay = sa.and_(
-        s.unit == e.unit, s.subject_id == e.subject_id, s.started_ts == e.episode_ts,
-        e.event.in_(("stay_began", "stay_ended")), s.build_id == _CURRENT_BUILD,
-        s.state == "live", graph_visible(PRESENCE_STAYS), ~aggregate_unavailable(PRESENCE_STAYS),
-    )
-    place = sa.and_(
-        p.unit == s.unit, p.id == s.place_id, p.build_id == s.build_id, p.state == "live",
-        graph_visible(PRESENCE_DERIVED_PLACES), ~aggregate_unavailable(PRESENCE_DERIVED_PLACES),
-    )
-    return sa.select(
-        *_planes(PRESENCE_EVENT), e.id, e.event.label("event_kind"),
-        sa.func.jsonb_strip_nulls(sa.func.jsonb_build_object("place", p.graph_id)).label("fields"),
-        e.source_healthy.label("proved"),
-    ).select_from(
-        PRESENCE_EVENT.outerjoin(PRESENCE_STAYS, stay).outerjoin(PRESENCE_DERIVED_PLACES, place),
-    ).where(e.unit == unit, e.subject_id == condition.about, e.event == condition.kind,
-            graph_visible(PRESENCE_EVENT))
-
-
-def _social(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
-    c = SOCIAL_ITEM.c
-    return sa.select(
-        *_planes(SOCIAL_ITEM), c.id, c.source_kind.label("event_kind"),
-        sa.func.jsonb_strip_nulls(sa.func.jsonb_build_object(
-            "network", c.network, "account", c.account,
-        )).label("fields"),
-        sa.true().label("proved"),
-    ).where(c.unit == unit, c.person == condition.about, c.source_kind == condition.kind,
-            graph_visible(SOCIAL_ITEM))
-
-
-def _watch(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
-    """The results of this intention's own live watches on the admitted watched entity: each one
-    a change."""
-    c, e, target = WATCH_RESULT.c, EDGE.c, ENTITY.c
-    return sa.select(
-        *_planes(WATCH_RESULT), c.id, sa.literal("changed").label("event_kind"),
-        sa.cast(sa.null(), JSONB).label("fields"), sa.true().label("proved"),
-    ).join(EDGE, sa.and_(e.id == c.watch_edge, e.unit == c.unit)).join(
-        ENTITY, sa.and_(target.id == e.dst_id, target.unit == e.unit),
-    ).where(
-        c.unit == unit, e.type == "watches", e.state == "live", e.src_id == intention,
-        e.dst_id == condition.about, target.state == "admitted",
-        graph_visible(WATCH_RESULT), graph_visible(EDGE), graph_visible(ENTITY),
-    )
-
-
-#: One reader per family of `MATCH_FAMILIES`: a new family is one entry here and one there.
-ITEM_FAMILIES: Mapping[str, ItemFamily] = {
-    "presence": ItemFamily(PRESENCE_EVENT, _presence),
-    "social": ItemFamily(SOCIAL_ITEM, _social, withdrawn=lambda now: social_item_hidden(
-        SOCIAL_ITEM.c.network, SOCIAL_ITEM.c.item_id, at=now,
-    )),
-    "watch": ItemFamily(WATCH_RESULT, _watch, by_subject=False),
-}
-
-
-def item_candidates(
-    intention: RowData, condition: ItemMatch, now: datetime | None,
-) -> sa.Select[Any]:
-    """The family's visible items recorded after the intention opened and by the clock, that are
-    not already one of its due occurrences, oldest first."""
-    family = ITEM_FAMILIES[condition.family]
-    c, stimulus = family.table.c, GRAPH_STIMULUS.c
-    unit = intention["unit"]
-    # Each reader guards its own tables; the composed statement repeats the item's guard so it
-    # stands as visible wherever it is executed.
-    stmt = family.select(unit, condition, intention["id"]).where(
-        c.graph_id.is_not(None), c.state == "live", graph_visible(family.table),
-        c.asserted_at > intention["asserted_at"],
-        ~sa.exists().where(
-            stimulus.unit == unit, stimulus.graph_id == intention["id"],
-            stimulus.kind == "intention_due", stimulus.occurrence == c.graph_id,
-        ),
-    )
-    if family.withdrawn is not None:
-        stmt = stmt.where(~family.withdrawn(now))
-    if now is not None:
-        happened = sa.func.coalesce(c.occurred_at, c.asserted_at)
-        stmt = stmt.where(c.asserted_at <= now, happened <= now)
-    return stmt.order_by(c.asserted_at, c.id)

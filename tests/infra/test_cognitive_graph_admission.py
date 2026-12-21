@@ -276,8 +276,7 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
     assert rows["revision"]["origin_room"] == f"signal:{destination}"
 
 
-@pytest.mark.parametrize("location", [True, False])
-async def test_a_presence_trigger_delivers_only_to_a_room_with_location(engine, location) -> None:
+async def _admit_trigger(engine, *, location: bool, about: str):
     persons, policy, guard = _authority()
     rooms = tuple(replace(room, persons=frozenset({PERSON.person_id}), location=location)
                   if room.primary_id == "room-1" else room for room in policy.rooms())
@@ -288,12 +287,23 @@ async def test_a_presence_trigger_delivers_only_to_a_room_with_location(engine, 
         owed_to=PERSON.person_id, form="achieve", delivery_mode="choose_moment",
         condition=Condition("act_event", {"own_delivery": True}),
         trigger={"kind": "condition", "form": "item_match", "value": {
-            "family": "presence", "about": PERSON.person_id, "kind": "stay_began"}},
+            "family": "presence", "about": about, "kind": "stay_began"}},
         scope=Scope(PASS.unit), citations=("item-1",),
     )
     result = await service.admit((proposal,), replace(PASS, occasion="called"), ("item-1",))
-    assert result.outcomes == (
+    return result.outcomes
+
+
+@pytest.mark.parametrize("location", [True, False])
+async def test_a_presence_trigger_delivers_only_to_a_room_with_location(engine, location) -> None:
+    assert await _admit_trigger(engine, location=location, about=PERSON.person_id) == (
         (Stored("arrival"),) if location else (Refusal("scope_widening", "trigger.value.family"),))
+
+
+async def test_a_trigger_names_the_identity_its_items_are_recorded_under(engine) -> None:
+    """Items carry a canonical identity: a trigger naming anything else would never match."""
+    assert await _admit_trigger(engine, location=True, about="nobody-generated") == (
+        Refusal("unresolved_identity", "trigger.value.about"),)
 
 
 async def test_a_delete_can_resolve_its_parent_written_without_a_unit(engine) -> None:

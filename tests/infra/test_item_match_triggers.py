@@ -8,7 +8,13 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 
+from nora import memory
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
+from nora.agent.whereis import circles_from_persons
 from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, unresolved
+from nora.domain.live import LiveSequence
+from nora.domain.social_stream import SocialItem
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,
@@ -21,12 +27,14 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import (
     PRESENCE_DERIVED_PLACES,
+    PRESENCE_FIXES,
     PRESENCE_STAYS,
     ROLLUP_BUILD,
     SOCIAL_ITEM,
     SOCIAL_ITEM_STATE,
     SOCIAL_POLL,
 )
+from nora.infra.sql.social_item_writes import SocialItemWrites
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.condition_matcher import SqlIntentionBatch
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -75,12 +83,26 @@ class _Rooms:
         return {_UNIT: _UNIT}
 
 
-def _identity(rooms: _Rooms) -> AdmissionIdentity:
-    persons = Persons(
+def _persons(*, social: bool = True) -> Persons:
+    return Persons(
         {_PERSON: PersonRef(_PERSON, "Generated")}, {},
         life360=(Life360Membership(_PERSON, "test-member", _CIRCLE),),
+        _social_off=frozenset() if social else frozenset({_PERSON}),
     )
-    return AdmissionIdentity(persons, rooms)  # type: ignore[arg-type]
+
+
+def _identity(rooms: _Rooms, persons: Persons | None = None) -> AdmissionIdentity:
+    return AdmissionIdentity(persons or _persons(), rooms)  # type: ignore[arg-type]
+
+
+def _queries(engine, rooms: _Rooms, persons: Persons):
+    """The graph query engine every pass reads through, as composition builds it."""
+    access = IdentityAccess.for_files(persons, rooms)  # type: ignore[arg-type]
+    lineage = LineagePolicy.from_policy(
+        rooms, access=access, mode="on", content_checks=False,  # type: ignore[arg-type]
+        circles=LiveSequence(lambda: circles_from_persons(persons)),
+    )
+    return memory.wire.graph_query_engine(engine, access, lineage)
 
 
 @dataclass
@@ -88,8 +110,11 @@ class _World:
     engine: object
     rooms: _Rooms
 
-    def matcher(self):
-        return condition_matcher(self.engine, _identity(self.rooms))
+    def matcher(self, *, social: bool = True):
+        persons = _persons(social=social)
+        return condition_matcher(
+            self.engine, _queries(self.engine, self.rooms, persons), _identity(self.rooms, persons),
+        )
 
     async def due(self) -> list[str | None]:
         return [stimulus.occurrence for stimulus in await SqlGraphStimuli(self.engine).read(_UNIT)
@@ -146,12 +171,29 @@ class _World:
             origin="poll", lineage=lineage, origin_room=origin_room, **values,
         )
 
+    async def recorded(self, item_id: str) -> str:
+        """A post written as the social poller writes it; its graph id."""
+        writes = SocialItemWrites(self.engine, registration=_registration())
+        assert await writes.insert_item(
+            SocialItem("x", item_id, "generated-account", "post", _AT, None,
+                       caption="Generated caption", alt_text=None, media=()),
+            person=_PERSON, origin="poll", seen_at=_AT,
+        )
+        async with self.engine.begin() as conn:
+            return await conn.scalar(sa.select(SOCIAL_ITEM.c.graph_id).where(
+                SOCIAL_ITEM.c.item_id == item_id))
+
 
 @pytest.fixture
 async def world(engine):
     await _health(engine, "presence", "up", scope=_CIRCLE, at=_AT - timedelta(minutes=1))
     await _health(engine, "social.x", "up", at=_AT - timedelta(minutes=1))
     async with engine.begin() as conn:
+        # The subject's circle, as the presence collector records it.
+        ms = int((_AT - timedelta(minutes=1)).timestamp() * 1000)
+        await conn.execute(sa.insert(PRESENCE_FIXES).values(
+            circle_id=_CIRCLE, person_id=_PERSON, unit=_UNIT, ts=ms, lat=0.0, lng=0.0,
+            wire_state="live", recorded_at=ms))
         await _register(conn, SOCIAL_POLL, "item:generated-poll")
         await conn.execute(sa.insert(SOCIAL_POLL).values(
             network="x", person=_PERSON, stage="probe", outcome="unchanged", unit=_UNIT,
@@ -265,8 +307,10 @@ async def test_no_match_is_false_only_while_the_source_is_healthy_and_held(world
     intention = {"unit": _UNIT, "id": "waiting", "asserted_at": _AT, "origin_room": _ROOM}
     condition = decode_condition_trigger(_ARRIVING_HOME)
     async with world.engine.begin() as conn:
-        batch = SqlIntentionBatch(conn, SqlCognitiveGraph(world.engine),
-                                  rooms=_identity(world.rooms))
+        batch = SqlIntentionBatch(
+            conn, SqlCognitiveGraph(world.engine),
+            queries=_queries(world.engine, world.rooms, _persons()), rooms=_identity(world.rooms),
+        )
         result = await batch.evaluate(intention, condition, trigger=True)
     assert result.truth == truth
     assert (result.witness.graph_id if result.witness else None) == (
@@ -295,24 +339,33 @@ async def test_an_item_from_a_direct_room_never_fires_a_group_room_trigger(world
     assert await world.due() == ["item:public"]
 
 
-async def test_an_item_whose_limits_cannot_be_told_never_fires(world):
+async def test_a_post_the_poller_recorded_fires_unless_its_author_opted_out(world):
     await _repeating(world.engine, _trigger("social", "post"))
-    await world.post("item:no-lineage", _AT + timedelta(minutes=1), lineage=Lineage().to_json())
-    await world.post("item:operator", _AT + timedelta(minutes=2), exposure="operator")
-    await world.post("item:public", _AT + timedelta(minutes=3))
+    post = await world.recorded("generated-post")
+    await world.matcher(social=False).run_once()
+    assert await world.due() == []
+    await world.matcher().run_once()
+    assert await world.due() == [post]
+
+
+async def test_an_operator_item_never_fires(world):
+    await _repeating(world.engine, _trigger("social", "post"))
+    await world.post("item:operator", _AT + timedelta(minutes=1), exposure="operator")
+    await world.post("item:public", _AT + timedelta(minutes=2))
     await world.matcher().run_once()
     assert await world.due() == ["item:public"]
 
 
 async def test_a_post_its_source_withdrew_before_the_tick_never_fires(world):
     await _repeating(world.engine, _trigger("social", "post"))
-    await world.post("item:withdrawn", _AT + timedelta(minutes=1))
-    await world.post("item:visible", _AT + timedelta(minutes=2))
+    withdrawn = await world.recorded("generated-withdrawn")
+    visible = await world.recorded("generated-visible")
     async with world.engine.begin() as conn:
         await conn.execute(sa.insert(SOCIAL_ITEM_STATE).values(
-            network="x", item_id="item:withdrawn", source_state="gone"))
+            network="x", item_id="generated-withdrawn", source_state="gone"))
     await world.matcher().run_once()
-    assert await world.due() == ["item:visible"]
+    assert withdrawn not in await world.due()
+    assert await world.due() == [visible]
 
 
 async def test_without_a_room_check_an_item_match_never_fires(world):
