@@ -56,8 +56,7 @@ def test_sdk_report_survives_a_failed_real_evidence_recorder(monkeypatch, tmp_pa
 
 @pytest.fixture
 def configured_main(monkeypatch, tmp_path, example_config_path, otlp_wire, generated_cli_contract):
-    from nora.subject import sandbox
-    monkeypatch.setattr(sandbox, "EVAL_HOST_LOCK", tmp_path / "eval.lock")
+    monkeypatch.setattr("nora.subject.sandbox_lock.EVAL_LOCK_DIR", tmp_path)
     config = tmp_path / "generated-deployment.toml"
     configured_sink(example_config_path, config)
     monkeypatch.setenv("NORA_CONFIG", str(config))
@@ -121,7 +120,7 @@ model = "routed-judge"
 
 
 def _stub(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, runs: list[str]) -> None:
-    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "URL")
+    monkeypatch.setattr(m, "source_url_for", lambda *a, **k: "postgresql+asyncpg://u:p@h/generated_eval")
     monkeypatch.setattr(m, "refuse_if_source_diverges_from_head", lambda url: None)
     monkeypatch.setattr(m, "_sweep_stale_private_blanks", lambda url: None)
     monkeypatch.setattr(m, "shared_database_versions", lambda url: None)

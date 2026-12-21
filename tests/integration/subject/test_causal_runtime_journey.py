@@ -23,7 +23,7 @@ from nora.subject.eval_evidence import RunEvidence, read_events, validate_events
 from nora.subject.journey import envelope, settled_event
 from nora.subject.journey_world import action_service
 from nora.subject.obtain import SubjectSpec, build_config, default_policy, obtain
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 from nora.testing.causal_protocol import completion
 from nora.testing.signal_daemon import FakeSignalDaemon
 from scripts.memory_graph_spike import measured_run_budget
@@ -36,7 +36,7 @@ def runtime_evidence(tmp_path, request):
 
     _prefill_capture()
     report = {}
-    with eval_host_lock() as lock_fd:
+    with eval_live_slot() as lock_fd:
         evidence = RunEvidence(run_id="generated-app", metadata={
             "mode": "protocol-rehearsal", "behavior": "UNMEASURED"},
             lock_fd=lock_fd, private_root=tmp_path / "capture")

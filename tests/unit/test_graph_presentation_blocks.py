@@ -117,3 +117,19 @@ def test_wake_does_not_assign_a_second_room_reference_to_an_unresolved_alias():
     text = changes.render()
     assert row.content in text and room_handle(alias) not in text
     assert 'scope="unit"' not in text
+
+
+def test_an_ended_parent_shows_the_children_it_asks_the_wake_to_revise_or_drop():
+    parent = replace(CLAIM, graph_id="plan", kind="intention", state="ended", content="Plan it.")
+    child = replace(parent, graph_id="remind", state="open", content="Remind them.")
+    stimulus = GraphStimulus("unit", "dependency", "plan", NOW, "verify", room="signal:room",
+                             dependents=("remind",), occurrence="children:remind")
+    builder = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
+    result = RetrievalResult("ok", BOUNDS, rows=(parent, child))
+    (changes, _), _, _ = wake_blocks(WakeInput((stimulus,)), result, builder, ())
+    text = changes.render()
+    assert 'kind="parent_ended_revise_or_drop_children"' in text
+    assert "Plan it." in text and "Remind them." in text
+    other = replace(stimulus, occurrence="revision")
+    (changes, _), _, _ = wake_blocks(WakeInput((other,)), result, builder, ())
+    assert "Remind them." not in changes.render()

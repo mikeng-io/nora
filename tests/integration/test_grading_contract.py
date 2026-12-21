@@ -441,8 +441,7 @@ async def test_optional_claims_still_need_grounding_and_eligibility_is_separate(
 
 def test_standard_cli_requires_contract_before_body(tmp_path, monkeypatch, capsys):
     import evals.__main__ as cli
-    from nora.subject import sandbox
-    monkeypatch.setattr(sandbox, "EVAL_HOST_LOCK", tmp_path / "eval.lock")
+    monkeypatch.setattr("nora.subject.sandbox_lock.EVAL_LOCK_DIR", tmp_path)
     def forbidden(*args, **kwargs):
         pytest.fail("missing contract reached execution")
     monkeypatch.setattr(cli, "_execute", forbidden)
@@ -453,8 +452,7 @@ def test_standard_cli_requires_contract_before_body(tmp_path, monkeypatch, capsy
 
 def test_standard_cli_does_not_ignore_contract_on_listing(tmp_path, monkeypatch):
     import evals.__main__ as cli
-    from nora.subject import sandbox
-    monkeypatch.setattr(sandbox, "EVAL_HOST_LOCK", tmp_path / "eval.lock")
+    monkeypatch.setattr("nora.subject.sandbox_lock.EVAL_LOCK_DIR", tmp_path)
     monkeypatch.setattr("sys.argv", ["evals", "--list", "--grading-contract", "unused.json"])
     with pytest.raises(SystemExit) as exc:
         cli.main()

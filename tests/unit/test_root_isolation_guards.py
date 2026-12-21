@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from nora.subject import sandbox as collection_sandbox
+from nora.subject import sandbox_lock as collection_locks
 
 
 def test_lock_is_isolated_for_a_collection_import(tmp_path):
-    assert collection_sandbox.EVAL_HOST_LOCK.parent == tmp_path
+    assert tmp_path == collection_locks.EVAL_LOCK_DIR
 
 
 def _forget_module(patch: pytest.MonkeyPatch, name: str) -> None:
@@ -27,25 +27,26 @@ def test_lock_is_isolated_when_the_eval_cli_imports_sandbox(tmp_path, monkeypatc
     import evals  # noqa: F401 - load the parent before forgetting its submodule
 
     with monkeypatch.context() as patch:
-        _forget_module(patch, collection_sandbox.__name__)
+        _forget_module(patch, collection_locks.__name__)
+        _forget_module(patch, "nora.subject.sandbox")
         _forget_module(patch, "evals.__main__")
         importlib.import_module("evals.__main__")
-        sandbox = sys.modules[collection_sandbox.__name__]
-        assert sandbox is not collection_sandbox
-        assert sandbox.EVAL_HOST_LOCK.parent == tmp_path
+        locks = sys.modules[collection_locks.__name__]
+        assert locks is not collection_locks
+        assert tmp_path == locks.EVAL_LOCK_DIR
 
 
 def test_lock_is_isolated_when_an_intermediate_module_imports_sandbox(tmp_path, monkeypatch):
     (tmp_path / "sandbox_consumer.py").write_text(
-        "from nora.subject.sandbox import EVAL_HOST_LOCK\n", encoding="utf-8",
+        "from nora.subject.sandbox_lock import EVAL_LOCK_DIR\n", encoding="utf-8",
     )
     with monkeypatch.context() as patch:
-        _forget_module(patch, collection_sandbox.__name__)
+        _forget_module(patch, collection_locks.__name__)
         patch.syspath_prepend(str(tmp_path))
         try:
             consumer = importlib.import_module("sandbox_consumer")
-            assert sys.modules[collection_sandbox.__name__] is not collection_sandbox
-            assert consumer.EVAL_HOST_LOCK.parent == tmp_path
+            assert sys.modules[collection_locks.__name__] is not collection_locks
+            assert tmp_path == consumer.EVAL_LOCK_DIR
         finally:
             sys.modules.pop("sandbox_consumer", None)
 

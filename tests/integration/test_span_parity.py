@@ -15,7 +15,7 @@ from strands import tool
 from nora.agent import factory
 from nora.agent.surface import deferred_surface
 from nora.subject.eval_evidence import EvidenceError, validate_events
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 from tests.integration.eval_observability_env import (
     _completion,
     _invoke_with_responder,
@@ -280,7 +280,7 @@ def _assert_wire_bodies(events: list[dict[str, Any]], wire_bodies: list[str]) ->
 async def _capture_work(
     evidence_root, work: Callable[[], Awaitable[Any]], *, expect_evidence_error: bool = False
 ):
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         failure = None
         result = None

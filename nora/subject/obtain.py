@@ -3,6 +3,7 @@ collaborators could silently drop context and make suites measure different agen
 
 from __future__ import annotations
 
+import os
 import shutil
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -35,6 +36,13 @@ DEFAULT_ROOM = ("signal", "g1")
 # Use the deployment template because fresh-install defaults change model and reasoning effort and
 # disable context and tools.
 _TEMPLATE = _REPO_ROOT / "config.evaluation.toml"
+#: A run's own generated config, which `python -m evals` writes outside the checkout so runs
+#: sharing one checkout never compose each other's.
+SUBJECT_CONFIG_ENV = "NORA_EVAL_SUBJECT_CONFIG"
+
+
+def _template() -> Path:
+    return Path(stated) if (stated := os.environ.get(SUBJECT_CONFIG_ENV)) else _TEMPLATE
 
 #: One person, one room, `default = "deny"`. A caller that does not care about
 #: identity gets something VALID and CLOSED rather than an accident — the same
@@ -432,7 +440,7 @@ def _baseline(cfg: Config, workdir: Path) -> Config:
 
 def subject_identity_backend(spec: SubjectSpec) -> str:
     """Read the effective identity backend before a subject database exists."""
-    cfg = _read_eval_config(spec.config or _TEMPLATE)
+    cfg = _read_eval_config(spec.config or _template())
     for path, value in (spec.overrides or {}).items():
         if path == "identity" or path.startswith("identity."):
             cfg = _with(cfg, path, value)
@@ -441,7 +449,7 @@ def subject_identity_backend(spec: SubjectSpec) -> str:
 
 def subject_memory_index(spec: SubjectSpec) -> MemoryIndexConfig:
     """Read the effective index settings before a subject database exists."""
-    cfg = _read_eval_config(spec.config or _TEMPLATE)
+    cfg = _read_eval_config(spec.config or _template())
     for path, value in (spec.overrides or {}).items():
         if path == "memory" or path.startswith("memory."):
             cfg = _with(cfg, path, value)
@@ -450,7 +458,7 @@ def subject_memory_index(spec: SubjectSpec) -> MemoryIndexConfig:
 
 def subject_emission(spec: SubjectSpec) -> EmissionPolicy:
     """Read the effective emission policy a registered template's replay inputs follow."""
-    cfg = _read_eval_config(spec.config or _TEMPLATE)
+    cfg = _read_eval_config(spec.config or _template())
     for path, value in (spec.overrides or {}).items():
         if path == "cognition" or path.startswith("cognition."):
             cfg = _with(cfg, path, value)
@@ -469,7 +477,7 @@ def build_config(spec: SubjectSpec) -> Config:
     # Load config first so policy checks the actual unit used for note writes without duplicating
     # override parsing or fallback values.
     cfg_path = spec.workdir / "config.toml"
-    shutil.copy(spec.config or _TEMPLATE, cfg_path)
+    shutil.copy(spec.config or _template(), cfg_path)
     loaded = _load_config(cfg_path, require_secrets=False)
     # Credential custody stays with the DEPLOYMENT's `secret.toml`, wherever
     # the declared configuration came from: a recorded `in_force/` directory

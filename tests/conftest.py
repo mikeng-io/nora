@@ -39,7 +39,7 @@ from scripts.ci_shards import NAMED_TEST_FILES
 from tests.infra.pg_baseline import PgBaseline
 from tests.isolation_hooks import (
     OBTAIN,
-    SANDBOX,
+    SANDBOX_LOCK,
     after_import,
     load_template_inputs,
     when_template_needed,
@@ -580,12 +580,15 @@ prune_enabled = false
 def eval_host_lock_is_this_test_s(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[None]:
-    """An eval test must take its own lock and write only its own exchanges."""
-    def isolate_lock(sandbox: ModuleType) -> None:
-        monkeypatch.setattr(sandbox, "EVAL_HOST_LOCK", tmp_path / sandbox.EVAL_HOST_LOCK.name)
+    """An eval test takes its own locks and reads and writes only its own eval state."""
+    def isolate_lock(locks: ModuleType) -> None:
+        monkeypatch.setattr(locks, "EVAL_LOCK_DIR", tmp_path)
 
     monkeypatch.setenv("NORA_EVAL_EXCHANGES", str(tmp_path / "eval-evidence"))
-    with after_import((SANDBOX,), isolate_lock):
+    monkeypatch.setenv("NORA_EVAL_STATE_DIR", str(tmp_path / "eval-state"))
+    for name in ("NORA_EVAL_EMBEDDER_URL", "NORA_EVAL_MAX_CONCURRENT", "NORA_EVAL_SUBJECT_CONFIG"):
+        monkeypatch.delenv(name, raising=False)
+    with after_import((SANDBOX_LOCK,), isolate_lock):
         yield
 
 

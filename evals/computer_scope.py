@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from nora.domain.computer import EVAL_SCOPE_PREFIX, is_eval_computer_scope
-from nora.subject.sandbox import EvalLockHeldError, eval_host_lock
+from nora.subject.sandbox import EvalLockHeldError, eval_live_slot
 
 _WRAPPER = Path(__file__).resolve().parents[1] / "deploy/computer/nora-computer"
 
@@ -30,7 +30,7 @@ def computer_scope_main(argv: Sequence[str]) -> int:
         parser.error("expected a reserved eval scope")
     verb = "eval-up" if args.action == "up" else "destroy"
     try:
-        with eval_host_lock():
+        with eval_live_slot():
             result = subprocess.run(  # noqa: S603 — fixed wrapper and validated scope
                 [str(_WRAPPER), "scope", verb, scope],
                 check=False, stdout=subprocess.DEVNULL,

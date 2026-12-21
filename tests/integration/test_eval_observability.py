@@ -17,7 +17,7 @@ import evals.backbone as backbone
 from nora.agent import factory
 from nora.agent.surface import ToolScope, ToolShelf, ToolSurface, deferred_surface
 from nora.subject.eval_evidence import EvidenceError
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 from tests.integration.eval_observability_env import (
     capture,
     model_round_trip,
@@ -51,7 +51,7 @@ def test_real_case_request_tools_results_logs_and_report_are_durable(evidence_ro
     monkeypatch.setattr(cli, "experiment_for", lambda *a, **k: (
         experiment, backbone.nora_task(backbone.Spec(source_url="", entry="tag"))))
     monkeypatch.setattr(cli, "census", lambda _, *, cohort: "generated census")
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(trace.get_tracer_provider()):
             cli._run_one("generated", source_url="", judge=None, sample=1)
@@ -113,7 +113,7 @@ async def test_eval_span_events_are_private_positive_controls_and_public_absent(
         SimpleSpanProcessor(ConsoleSpanExporter(out=external))
     )
     requests = []
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(trace.get_tracer_provider()):
             await model_round_trip(requests, rounds=2, reasoning_prefill=True)
@@ -145,7 +145,7 @@ async def test_eval_span_events_are_private_positive_controls_and_public_absent(
 def test_diagnostic_artifacts_stay_private_and_cannot_replace_files(evidence_root, tmp_path):
     outside = tmp_path / "outside.json"
     outside.write_bytes(b"unchanged")
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(trace.get_tracer_provider()):
             evidence.retain("generated.json", b"generated input")
@@ -164,7 +164,7 @@ def test_diagnostic_artifacts_stay_private_and_cannot_replace_files(evidence_roo
 
 
 def test_started_case_and_failure_survive_interrupt_and_lock_releases(evidence_root):
-    with pytest.raises(SystemExit), eval_host_lock() as fd:
+    with pytest.raises(SystemExit), eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(trace.get_tracer_provider()), evidence.case(
                 "interrupted", input="generated", metadata={}):
@@ -176,7 +176,7 @@ def test_started_case_and_failure_survive_interrupt_and_lock_releases(evidence_r
     assert not any(r["kind"] == "run_finished" for r in data)
     from nora.subject.eval_evidence import read_events, validate_events
     assert validate_events(data)["status"] == "ERROR"
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         assert os.fstat(fd).st_ino > 0
     assert read_events(evidence.path) == data
     record = evidence.path / "events.jsonl"
@@ -188,7 +188,7 @@ def test_started_case_and_failure_survive_interrupt_and_lock_releases(evidence_r
 
 def test_unwritable_evidence_stops_before_work_and_never_finishes_ok(evidence_root, monkeypatch):
     work = []
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         def disk_full(*_):
             raise OSError("generated disk full")
@@ -201,14 +201,14 @@ def test_unwritable_evidence_stops_before_work_and_never_finishes_ok(evidence_ro
 
 def test_a_private_artifact_is_required_before_any_case(evidence_root):
     evidence_root.mkdir(mode=0o755)
-    with eval_host_lock() as fd, pytest.raises(EvidenceError, match="0700"):
+    with eval_live_slot() as fd, pytest.raises(EvidenceError, match="0700"):
         capture(fd)
     assert not list(evidence_root.iterdir())
 
 
 def test_mid_run_disk_failure_invalidates_later_work_and_releases_lock(evidence_root, monkeypatch):
     reached = []
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with pytest.raises(EvidenceError), evidence.capture(trace.get_tracer_provider()):
             with evidence.case("first", input="generated", metadata={}):
@@ -225,7 +225,7 @@ def test_mid_run_disk_failure_invalidates_later_work_and_releases_lock(evidence_
     data = rows(evidence)
     assert any(r["kind"] == "case_result" for r in data)
     assert not any(r["kind"] == "run_finished" for r in data)
-    with eval_host_lock():
+    with eval_live_slot():
         pass
 
 
@@ -288,7 +288,7 @@ def test_no_private_capture_event_outside_eval(evidence_root):
 def test_default_evidence_is_mandatory_without_remote_export(evidence_root, monkeypatch, tmp_path):
     monkeypatch.delenv("NORA_EVAL_EXCHANGES")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "private-state"))
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(trace.get_tracer_provider()):
             evidence.exit_code = 0
@@ -300,7 +300,7 @@ def test_default_evidence_is_mandatory_without_remote_export(evidence_root, monk
 @pytest.mark.asyncio
 async def test_request_write_failure_prevents_model_dispatch(evidence_root, monkeypatch):
     requests = []
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with pytest.raises(EvidenceError), evidence.capture(trace.get_tracer_provider()):
             original_write = os.write
@@ -385,7 +385,7 @@ async def test_structured_call_captures_beta_parse(evidence_root):
         model = factory.create_model_provider(model="generated-model", max_tokens=100,
                                               temperature=0, client=client, tool_choice="auto")
         model.update_config(stream=False)
-        with eval_host_lock() as fd:
+        with eval_live_slot() as fd:
             evidence = capture(fd)
             with evidence.capture(trace.get_tracer_provider()):
                 result = await ask_structured(
@@ -420,7 +420,7 @@ async def test_review_judge_verdict_keeps_run_complete(evidence_root, monkeypatc
                             "confidence": 0.5, "rationale": "Generated ambiguity"}])
 
     monkeypatch.setattr(judges, "call", borderline)
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(trace.get_tracer_provider()):
             assert await judges.score({"generated": "borderline"}) == ["ERROR"]
@@ -434,7 +434,7 @@ async def test_review_judge_verdict_keeps_run_complete(evidence_root, monkeypatc
 async def test_strip_detector_probes_are_not_dispatched_requests(evidence_root):
     from nora.subject.eval_evidence import read_events
     requests = []
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(trace.get_tracer_provider()):
             await model_round_trip(requests, sentinel="Generated reasoning", reasoning_prefill=True)
@@ -453,7 +453,7 @@ def test_private_eval_events_never_attach_bodies_to_spans(evidence_root, name):
     from nora.obs.tracing import record_eval_event
     from nora.subject.eval_evidence import read_events
     sentinel = "GENERATED_SPAN_ABSENCE_SENTINEL"
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with (evidence.capture(trace.get_tracer_provider()),
               trace.get_tracer(__name__).start_as_current_span("generated-event-sink")):
@@ -518,7 +518,7 @@ async def test_cancelled_model_pass_has_its_own_complete_lifecycle(
         model.update_config(stream=False)
         guard = ReplyGuard(conversation_id="generated", budgets={"generated_finish": 1},
                            terminal={"generated_finish"}, metrics=Metrics())
-        with eval_host_lock() as fd:
+        with eval_live_slot() as fd:
             evidence = capture(fd)
             with evidence.capture(trace.get_tracer_provider()):
                 agent = factory.create_agent(
@@ -565,7 +565,7 @@ async def test_adverse_nested_and_reused_attribution(evidence_root, nested):
         assert len(matches) == 1, (name, attempt_id, matches)
         return matches[0]
 
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(trace.get_tracer_provider()):
             requests = await nested_or_reused(nested, adverse=True)
@@ -630,7 +630,7 @@ async def test_sdk_invocation_attribution_and_windows(evidence_root, nested):
     from scripts.cognition_loop.trajectory import terminal_response
     from tests.integration.eval_observability_env import nested_or_reused
 
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(trace.get_tracer_provider()):
             requests = await nested_or_reused(nested)
@@ -715,7 +715,7 @@ async def test_stream_attempt_finalizes_on_dispatch_span_when_consumed_under_a_t
 async def test_canonical_judge_captures_one_physical_attempt(evidence_root):
     from tests.unit.test_canonical_judge import answer, completion, run_judge
 
-    with eval_host_lock() as fd:
+    with eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(trace.get_tracer_provider()):
             result, (request,) = await run_judge(completion(json.dumps(answer())))
@@ -779,7 +779,7 @@ async def test_a_streamed_response_names_its_served_model_without_the_header(
                                        api_key="generated", http_client=transport)
         model = factory.create_model_provider(model="generated-model", max_tokens=100,
                                               temperature=0, client=client, tool_choice="auto")
-        with eval_host_lock() as fd:
+        with eval_live_slot() as fd:
             evidence = capture(fd)
             with evidence.capture(trace.get_tracer_provider()):
                 await ask_structured(

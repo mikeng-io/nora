@@ -274,3 +274,32 @@ def test_the_host_embedder_address_is_bound_and_reported(deployment, tmp_path, m
     assert _generate(deployment, plain, monkeypatch) == 0
     assert tomllib.loads((plain / "config.toml").read_text())["memory"]["index"].get(
         "embedder_url") != "http://127.0.0.1:18080"
+
+
+def test_the_embedder_address_follows_flag_then_environment_then_dotenv(
+        deployment, tmp_path, monkeypatch):
+    config = deployment[0]
+    (config.parent / ".env").write_text("NORA_EVAL_EMBEDDER_URL=http://127.0.0.1:18092\n")
+
+    def bound(name, *args):
+        assert _generate(deployment, tmp_path / name, monkeypatch, *args) == 0
+        rendered = tomllib.loads((tmp_path / name / "config.toml").read_text())
+        return rendered["memory"]["index"]["embedder_url"]
+
+    assert bound("dotenv") == "http://127.0.0.1:18092"
+    monkeypatch.setenv("NORA_EVAL_EMBEDDER_URL", "http://127.0.0.1:18091")
+    assert bound("environment") == "http://127.0.0.1:18091"
+    assert bound("flag", "--embedder-url", "http://127.0.0.1:18090") == "http://127.0.0.1:18090"
+
+
+@pytest.mark.parametrize("url", [
+    "ftp://127.0.0.1:18090", "http://name@127.0.0.1:18090", "http://127.0.0.1:18090/?q=1",
+    "http://127.0.0.1:18090/#f", "http://127.0.0.1:0", "http://127.0.0.1:99999", "embedder",
+])
+def test_a_malformed_eval_embedder_url_refuses_before_writing(
+        url, deployment, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("NORA_EVAL_EMBEDDER_URL", url)
+    out = tmp_path / "subject"
+    assert _generate(deployment, out, monkeypatch) == 2
+    assert "plain http(s) upstream" in capsys.readouterr().err
+    assert not out.exists()

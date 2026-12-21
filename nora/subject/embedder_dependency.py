@@ -10,9 +10,26 @@ from urllib.parse import urlsplit
 from nora.infra.embedder import fingerprint
 
 EMBEDDER_PATH = "memory.index.embedder_url"
+#: The embedder as the eval host reaches it, when that differs from the deployment's URL.
+EVAL_EMBEDDER_URL_ENV = "NORA_EVAL_EMBEDDER_URL"
 _PORTS = {"http": 80, "https": 443}
 _REQUESTS = (("GET", "/props"), ("GET", "/health"),
              ("POST", "/tokenize"), ("POST", "/embedding"))
+
+
+def plain_upstream(url: str) -> str:
+    """`url` if it is a plain http(s) endpoint: a host, a nonzero port, no credentials, query or
+    fragment. Anything else refuses without echoing it."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise ValueError("embedder requires a plain http(s) upstream") from None
+    if ("?" in url or "#" in url or parts.scheme not in _PORTS or not parts.hostname
+            or parts.username is not None or parts.password is not None
+            or parts.query or parts.fragment or port == 0):
+        raise ValueError("embedder requires a plain http(s) upstream")
+    return url
 
 
 def _loopback(host: str | None) -> bool:
@@ -37,10 +54,7 @@ class EmbedderDependency:
         if not self.fingerprint:
             raise ValueError("embedder fingerprint is missing")
         if self.upstream is not None:
-            parts = urlsplit(self.upstream)
-            if (parts.scheme not in _PORTS or not parts.hostname or parts.username is not None
-                    or parts.query or parts.fragment or parts.port == 0):
-                raise ValueError("embedder requires a plain http(s) upstream")
+            plain_upstream(self.upstream)
 
     @property
     def upstream_host(self) -> str | None:
