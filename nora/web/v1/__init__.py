@@ -24,3 +24,4 @@ from .routes import ListHandler as ListHandler
 from .routes import SignInHandler as SignInHandler
 from .routes import SignInStep as SignInStep
 from .routes import SignInStepResult as SignInStepResult
+from .routes import SubCollectionRoute as SubCollectionRoute

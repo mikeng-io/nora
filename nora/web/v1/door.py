@@ -11,13 +11,30 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from aiohttp import web
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
-from nora.domain.api import Caller, CallerKind, ReadOutcome, ReadRequest
+from nora.domain.api import (
+    DEFAULT_PAGE_LIMIT,
+    MAX_PAGE_LIMIT,
+    Caller,
+    CallerKind,
+    ContractName,
+    InvalidCursorError,
+    ReadOutcome,
+    ReadRequest,
+    decode_cursor,
+)
 
 from .contract import build_contract_document
 from .envelope import serialize_item_read, serialize_list_read, unavailable_envelope
-from .routes import CONTRACT_PATH, CollectionRoute, SignInStep, SignInStepResult
+from .routes import (
+    CONTRACT_PATH,
+    CollectionRoute,
+    ItemHandler,
+    ListHandler,
+    SignInStep,
+    SignInStepResult,
+)
 
 log = logging.getLogger("nora.web.v1")
 
@@ -50,6 +67,66 @@ def _not_found() -> web.Response:
     return web.json_response({"error": "not_found"}, status=404)
 
 
+def _bad_request() -> web.Response:
+    """Return a minimal 400 response without echoing request values."""
+    return web.json_response({"error": "bad_request"}, status=400)
+
+
+def _parse_limit_str(raw: str) -> int | None:
+    if not raw or not raw.isascii() or not raw.isdigit() or len(raw) > 4:
+        return None
+    if len(raw) > 1 and raw[0] == "0":
+        return None
+    value = int(raw)
+    return value if 1 <= value <= MAX_PAGE_LIMIT else None
+
+
+def _parse_limit_json(raw: Any) -> int | None:
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return None
+    return raw if 1 <= raw <= MAX_PAGE_LIMIT else None
+
+
+def _parse_query_params(
+    request: web.Request,
+    *,
+    query_type: type[BaseModel] | None,
+    paged: bool,
+) -> tuple[Any, str | None, int | None] | None:
+    """Parse typed query params and paging controls; return None on any malformed or extra key."""
+    if len(request.query) != len(set(request.query)):
+        return None
+    raw = dict(request.query)
+    cursor: str | None = None
+    limit: int | None = None
+    if paged:
+        raw_limit = raw.pop("limit", None)
+        if raw_limit is None:
+            limit = DEFAULT_PAGE_LIMIT
+        else:
+            limit = _parse_limit_str(raw_limit)
+            if limit is None:
+                return None
+        raw_cursor = raw.pop("cursor", None)
+        if raw_cursor is not None:
+            try:
+                decode_cursor(raw_cursor)
+            except InvalidCursorError:
+                return None
+            cursor = raw_cursor
+    if query_type is not None:
+        if set(raw) - set(query_type.model_fields):
+            return None
+        try:
+            params: Any = query_type.model_validate(raw)
+        except ValidationError:
+            return None
+        return params, cursor, limit
+    if raw:
+        return None
+    return None, cursor, limit
+
+
 def _validate_portal_origin(origin: str) -> str:
     """Validate an exact HTTP(S) origin with no wildcard, userinfo, path, query or fragment."""
     if not isinstance(origin, str) or not origin or any(ch.isspace() for ch in origin):
@@ -79,17 +156,35 @@ def _validate_unique(
     """Refuse duplicate stable names, duplicate steps or duplicate paths when building a door."""
     seen_names: set[str] = set()
     seen_paths: set[str] = {CONTRACT_PATH}
+    query_contracts: set[ContractName] = set()
     for route in routes:
         if route.stable_name in seen_names:
             raise ValueError(f"duplicate route stable name: {route.stable_name!r}")
         seen_names.add(route.stable_name)
-        if route.list_path in seen_paths:
-            raise ValueError(f"duplicate route path: {route.list_path!r}")
-        seen_paths.add(route.list_path)
-        if route.item_path is not None:
-            if route.item_path in seen_paths:
-                raise ValueError(f"duplicate route path: {route.item_path!r}")
-            seen_paths.add(route.item_path)
+        for path in (
+            route.list_path,
+            route.item_path,
+            route.sub_list_path,
+            route.sub_item_path,
+        ):
+            if path is None:
+                continue
+            if path in seen_paths:
+                raise ValueError(f"duplicate route path: {path!r}")
+            seen_paths.add(path)
+        if route.sub_collection is not None:
+            if route.sub_collection.stable_name in seen_names:
+                raise ValueError(
+                    f"duplicate route stable name: {route.sub_collection.stable_name!r}"
+                )
+            seen_names.add(route.sub_collection.stable_name)
+        if route.query_handler is not None:
+            query_contracts.add(route.contract)
+    for contract in query_contracts:
+        qpath = f"/v1/{contract.value}/queries"
+        if qpath in seen_paths:
+            raise ValueError(f"duplicate route path: {qpath!r}")
+        seen_paths.add(qpath)
     seen_steps: set[str] = set()
     for step in sign_in_steps:
         if not isinstance(step, SignInStep):
@@ -107,13 +202,24 @@ def _callers_for_path(
     routes: Sequence[CollectionRoute[Any]],
 ) -> frozenset[CallerKind] | None:
     """Return the allowed caller kinds for a concrete request path, or None if unmatched."""
+    query_callers: dict[str, set[CallerKind]] = {}
     for route in routes:
+        if route.query_path is not None:
+            query_callers.setdefault(route.query_path, set()).update(route.callers)
         if path == route.list_path:
             return route.callers
-        if route.item_path is not None and path.startswith(route.list_path + "/"):
-            rest = path[len(route.list_path) + 1 :]
-            if rest and "/" not in rest:
+        if path.startswith(route.list_path + "/"):
+            parts = path[len(route.list_path) + 1 :].split("/")
+            if len(parts) == 1 and parts[0] and route.item_path is not None:
                 return route.callers
+            sub = route.sub_collection
+            if sub is not None and parts[0] and len(parts) >= 2 and parts[1] == sub.name:
+                if len(parts) == 2:
+                    return route.callers
+                if len(parts) == 3 and parts[2] and sub.item_handler is not None:
+                    return route.callers
+    if path in query_callers:
+        return frozenset(query_callers[path])
     return None
 
 
@@ -134,6 +240,78 @@ async def _read_bounded_body(
     return b"".join(chunks)
 
 
+async def _run_list_handler(
+    *,
+    handler: ListHandler[Any],
+    item_type: type[BaseModel],
+    read_request: ReadRequest,
+    contract: str,
+    collection: str,
+    source: str,
+    record: RecordRead,
+    trace_id: TraceId,
+) -> web.Response:
+    try:
+        read = await handler(read_request)
+        status, body = serialize_list_read(
+            read, item_type=item_type, trace_id=trace_id(),
+        )
+        outcome = read.outcome
+    except InvalidCursorError:
+        return _bad_request()
+    except Exception as exc:  # noqa: BLE001 — fail closed as unavailable, never empty ok
+        log.error(
+            "api read failed: contract=%s collection=%s error=%s",
+            contract,
+            collection,
+            type(exc).__name__,
+        )
+        outcome = ReadOutcome.UNAVAILABLE
+        status = 503
+        body = unavailable_envelope(
+            source=source,
+            when=datetime.now(UTC),
+            trace_id=trace_id(),
+        )
+    record(contract, collection, outcome.value)
+    return web.json_response(body, status=status)
+
+
+async def _run_item_handler(
+    *,
+    handler: ItemHandler[Any],
+    item_type: type[BaseModel],
+    read_request: ReadRequest,
+    contract: str,
+    collection: str,
+    source: str,
+    record: RecordRead,
+    trace_id: TraceId,
+) -> web.Response:
+    try:
+        read = await handler(read_request)
+        status, body = serialize_item_read(
+            read, item_type=item_type, trace_id=trace_id(),
+        )
+        outcome = read.outcome
+    except Exception as exc:  # noqa: BLE001 — fail closed as unavailable, never empty ok
+        log.error(
+            "api item read failed: contract=%s collection=%s error=%s",
+            contract,
+            collection,
+            type(exc).__name__,
+        )
+        outcome = ReadOutcome.UNAVAILABLE
+        status = 503
+        body = unavailable_envelope(
+            source=source,
+            when=datetime.now(UTC),
+            trace_id=trace_id(),
+        )
+    record(contract, collection, outcome.value)
+    return web.json_response(body, status=status)
+
+
 def _make_list_view(
     route: CollectionRoute[Any],
     *,
@@ -146,29 +324,25 @@ def _make_list_view(
         caller: Caller = request[_CALLER_KEY]
         if caller.kind not in route.callers:
             return _not_found()
-        read_request = ReadRequest(caller=caller)
-        try:
-            read = await route.list_handler(read_request)
-            status, body = serialize_list_read(
-                read, item_type=route.item_type, trace_id=trace_id(),
-            )
-            outcome = read.outcome
-        except Exception as exc:  # noqa: BLE001 — fail closed as unavailable, never empty ok
-            log.error(
-                "api read failed: contract=%s collection=%s error=%s",
-                route.contract.value,
-                route.collection,
-                type(exc).__name__,
-            )
-            outcome = ReadOutcome.UNAVAILABLE
-            status = 503
-            body = unavailable_envelope(
-                source=route.stable_name,
-                when=datetime.now(UTC),
-                trace_id=trace_id(),
-            )
-        record(route.contract.value, route.collection, outcome.value)
-        return web.json_response(body, status=status)
+        parsed = _parse_query_params(
+            request, query_type=route.query_type, paged=route.paged,
+        )
+        if parsed is None:
+            return _bad_request()
+        params, cursor, limit = parsed
+        read_request = ReadRequest(
+            caller=caller, params=params, cursor=cursor, limit=limit,
+        )
+        return await _run_list_handler(
+            handler=route.list_handler,
+            item_type=route.item_type,
+            read_request=read_request,
+            contract=route.contract.value,
+            collection=route.collection,
+            source=route.stable_name,
+            record=record,
+            trace_id=trace_id,
+        )
 
     return _handle
 
@@ -188,32 +362,184 @@ def _make_item_view(
         caller: Caller = request[_CALLER_KEY]
         if caller.kind not in route.callers:
             return _not_found()
+        if request.query:
+            return _bad_request()
         item_id = request.match_info["id"]
         if not item_id.strip():
             return _not_found()
         read_request = ReadRequest(caller=caller, item_id=item_id)
+        return await _run_item_handler(
+            handler=item_handler,
+            item_type=route.effective_detail_type,
+            read_request=read_request,
+            contract=route.contract.value,
+            collection=route.collection,
+            source=route.stable_name,
+            record=record,
+            trace_id=trace_id,
+        )
+
+    return _handle
+
+
+def _make_sub_list_view(
+    route: CollectionRoute[Any],
+    *,
+    record: RecordRead,
+    trace_id: TraceId,
+) -> Callable[[web.Request], Awaitable[web.Response]]:
+    """Build the aiohttp handler for a declared sub-collection list route."""
+    sub = route.sub_collection
+    if sub is None:
+        raise ValueError(f"route {route.stable_name!r} has no sub_collection")
+
+    async def _handle(request: web.Request) -> web.Response:
+        caller: Caller = request[_CALLER_KEY]
+        if caller.kind not in route.callers:
+            return _not_found()
+        parsed = _parse_query_params(
+            request, query_type=sub.query_type, paged=sub.paged,
+        )
+        if parsed is None:
+            return _bad_request()
+        item_id = request.match_info["id"]
+        if not item_id.strip():
+            return _not_found()
+        params, cursor, limit = parsed
+        read_request = ReadRequest(
+            caller=caller, item_id=item_id, params=params, cursor=cursor, limit=limit,
+        )
+        return await _run_list_handler(
+            handler=sub.list_handler,
+            item_type=sub.item_type,
+            read_request=read_request,
+            contract=route.contract.value,
+            collection=sub.name,
+            source=sub.stable_name,
+            record=record,
+            trace_id=trace_id,
+        )
+
+    return _handle
+
+
+def _make_sub_item_view(
+    route: CollectionRoute[Any],
+    *,
+    record: RecordRead,
+    trace_id: TraceId,
+) -> Callable[[web.Request], Awaitable[web.Response]]:
+    """Build the aiohttp handler for a declared sub-collection one-item route."""
+    sub = route.sub_collection
+    if sub is None or sub.item_handler is None:
+        raise ValueError(f"route {route.stable_name!r} has no sub_collection item_handler")
+    sub_handler = sub.item_handler
+    sub_param = sub.item_param
+
+    async def _handle(request: web.Request) -> web.Response:
+        caller: Caller = request[_CALLER_KEY]
+        if caller.kind not in route.callers:
+            return _not_found()
+        if request.query:
+            return _bad_request()
+        item_id = request.match_info["id"]
+        sub_item_id = request.match_info[sub_param]
+        if not item_id.strip() or not sub_item_id.strip():
+            return _not_found()
+        read_request = ReadRequest(
+            caller=caller, item_id=item_id, sub_item_id=sub_item_id,
+        )
+        return await _run_item_handler(
+            handler=sub_handler,
+            item_type=sub.effective_detail_type,
+            read_request=read_request,
+            contract=route.contract.value,
+            collection=sub.name,
+            source=sub.stable_name,
+            record=record,
+            trace_id=trace_id,
+        )
+
+    return _handle
+
+
+def _make_query_view(
+    routes: Sequence[CollectionRoute[Any]],
+    *,
+    record: RecordRead,
+    trace_id: TraceId,
+) -> Callable[[web.Request], Awaitable[web.Response]]:
+    """Build the aiohttp handler for `POST /v1/{contract}/queries`."""
+    by_collection = {route.collection: route for route in routes}
+    allowed_callers = frozenset(c for route in routes for c in route.callers)
+
+    async def _handle(request: web.Request) -> web.Response:
+        caller: Caller = request[_CALLER_KEY]
+        if caller.kind not in allowed_callers:
+            return _not_found()
+        if request.query:
+            return _bad_request()
+
+        raw = await _read_bounded_body(request)
+        if raw is None:
+            return web.json_response({"error": "payload_too_large"}, status=413)
         try:
-            read = await item_handler(read_request)
-            status, body = serialize_item_read(
-                read, item_type=route.item_type, trace_id=trace_id(),
-            )
-            outcome = read.outcome
-        except Exception as exc:  # noqa: BLE001 — fail closed as unavailable, never empty ok
-            log.error(
-                "api item read failed: contract=%s collection=%s error=%s",
-                route.contract.value,
-                route.collection,
-                type(exc).__name__,
-            )
-            outcome = ReadOutcome.UNAVAILABLE
-            status = 503
-            body = unavailable_envelope(
-                source=route.stable_name,
-                when=datetime.now(UTC),
-                trace_id=trace_id(),
-            )
-        record(route.contract.value, route.collection, outcome.value)
-        return web.json_response(body, status=status)
+            parsed = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return _bad_request()
+        if not isinstance(parsed, dict):
+            return _bad_request()
+
+        collection = parsed.pop("collection", None)
+        if not isinstance(collection, str) or collection not in by_collection:
+            return _bad_request()
+        target = by_collection[collection]
+        if caller.kind not in target.callers:
+            return _not_found()
+
+        cursor: str | None = None
+        limit: int | None = None
+        if target.paged:
+            if "limit" not in parsed:  # absent is the default; an explicit null is refused
+                limit = DEFAULT_PAGE_LIMIT
+            else:
+                limit = _parse_limit_json(parsed.pop("limit"))
+                if limit is None:
+                    return _bad_request()
+            raw_cursor = parsed.pop("cursor", None)
+            if raw_cursor is not None:
+                if not isinstance(raw_cursor, str):
+                    return _bad_request()
+                try:
+                    decode_cursor(raw_cursor)
+                except InvalidCursorError:
+                    return _bad_request()
+                cursor = raw_cursor
+
+        body_type = target.query_body_type
+        query_handler = target.query_handler
+        if body_type is None or query_handler is None:
+            return _bad_request()
+        if set(parsed) - set(body_type.model_fields):
+            return _bad_request()
+        try:
+            query_model = body_type.model_validate(parsed)
+        except ValidationError:
+            return _bad_request()
+
+        read_request = ReadRequest(
+            caller=caller, params=query_model, cursor=cursor, limit=limit,
+        )
+        return await _run_list_handler(
+            handler=query_handler,
+            item_type=target.item_type,
+            read_request=read_request,
+            contract=target.contract.value,
+            collection=target.collection,
+            source=target.stable_name,
+            record=record,
+            trace_id=trace_id,
+        )
 
     return _handle
 
@@ -289,36 +615,14 @@ def _make_sign_in_view(
     return _handle
 
 
-def build_door(
+def _make_auth_middleware(
     *,
-    routes: Sequence[CollectionRoute[Any]],
+    declared_routes: tuple[CollectionRoute[Any], ...],
+    sign_in_paths: frozenset[str],
     identify: Identify,
-    record: RecordRead,
-    trace_id: TraceId,
-    sign_in_steps: Sequence[SignInStep[Any, Any]] = (),
-    portal_origin: str | None = None,
-    session_cookie: str | None = None,
-    identify_cookie: Identify | None = None,
-    on_close: Sequence[CloseHook] = (),
-) -> web.Application:
-    """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract."""
-    declared_routes = tuple(routes)
-    declared_steps = tuple(sign_in_steps)
-    _validate_unique(declared_routes, declared_steps)
-    if (session_cookie is None) != (identify_cookie is None):
-        raise ValueError("session_cookie and identify_cookie must be set together")
-    validated_origin: str | None = None
-    if portal_origin is not None:
-        validated_origin = _validate_portal_origin(portal_origin)
-    if declared_steps:
-        if validated_origin is None:
-            raise ValueError("sign-in steps require a configured portal_origin")
-        if session_cookie is None:
-            raise ValueError("sign-in steps require a session_cookie")
-
-    sign_in_paths = frozenset(step.path for step in declared_steps)
-    contract_doc = build_contract_document(declared_routes, sign_in_steps=declared_steps)
-
+    session_cookie: str | None,
+    identify_cookie: Identify | None,
+) -> Any:
     @web.middleware
     async def _authenticate(
         request: web.Request,
@@ -363,12 +667,17 @@ def build_door(
                 return _not_found()
             raise
 
-    app = web.Application(middlewares=[_authenticate])
+    return _authenticate
 
-    async def _contract(_request: web.Request) -> web.Response:
-        return web.json_response(contract_doc)
 
-    app.router.add_get(CONTRACT_PATH, _contract)
+def _register_collection_routes(
+    app: web.Application,
+    declared_routes: tuple[CollectionRoute[Any], ...],
+    *,
+    record: RecordRead,
+    trace_id: TraceId,
+) -> None:
+    query_groups: dict[ContractName, list[CollectionRoute[Any]]] = {}
     for route in declared_routes:
         app.router.add_get(
             route.list_path,
@@ -379,6 +688,69 @@ def build_door(
                 route.item_path,
                 _make_item_view(route, record=record, trace_id=trace_id),
             )
+        if route.sub_list_path is not None:
+            app.router.add_get(
+                route.sub_list_path,
+                _make_sub_list_view(route, record=record, trace_id=trace_id),
+            )
+        if route.sub_item_path is not None:
+            app.router.add_get(
+                route.sub_item_path,
+                _make_sub_item_view(route, record=record, trace_id=trace_id),
+            )
+        if route.query_handler is not None:
+            query_groups.setdefault(route.contract, []).append(route)
+    for contract, group in query_groups.items():
+        app.router.add_post(
+            f"/v1/{contract.value}/queries",
+            _make_query_view(group, record=record, trace_id=trace_id),
+        )
+
+
+def build_door(
+    *,
+    routes: Sequence[CollectionRoute[Any]],
+    identify: Identify,
+    record: RecordRead,
+    trace_id: TraceId,
+    sign_in_steps: Sequence[SignInStep[Any, Any]] = (),
+    portal_origin: str | None = None,
+    session_cookie: str | None = None,
+    identify_cookie: Identify | None = None,
+    on_close: Sequence[CloseHook] = (),
+) -> web.Application:
+    """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract."""
+    declared_routes = tuple(routes)
+    declared_steps = tuple(sign_in_steps)
+    _validate_unique(declared_routes, declared_steps)
+    if (session_cookie is None) != (identify_cookie is None):
+        raise ValueError("session_cookie and identify_cookie must be set together")
+    validated_origin: str | None = None
+    if portal_origin is not None:
+        validated_origin = _validate_portal_origin(portal_origin)
+    if declared_steps:
+        if validated_origin is None:
+            raise ValueError("sign-in steps require a configured portal_origin")
+        if session_cookie is None:
+            raise ValueError("sign-in steps require a session_cookie")
+
+    sign_in_paths = frozenset(step.path for step in declared_steps)
+    contract_doc = build_contract_document(declared_routes, sign_in_steps=declared_steps)
+
+    auth_middleware = _make_auth_middleware(
+        declared_routes=declared_routes,
+        sign_in_paths=sign_in_paths,
+        identify=identify,
+        session_cookie=session_cookie,
+        identify_cookie=identify_cookie,
+    )
+    app = web.Application(middlewares=[auth_middleware])
+
+    async def _contract(_request: web.Request) -> web.Response:
+        return web.json_response(contract_doc)
+
+    app.router.add_get(CONTRACT_PATH, _contract)
+    _register_collection_routes(app, declared_routes, record=record, trace_id=trace_id)
     if declared_steps:
         if validated_origin is None or session_cookie is None:
             raise ValueError("sign-in steps require portal_origin and session_cookie")

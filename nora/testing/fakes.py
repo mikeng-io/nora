@@ -61,6 +61,7 @@ from nora.domain.documents import (
     RevisionIn,
     RevisionOutcome,
     RevisionRecord,
+    RevisionSlice,
     RoomKey,
     StoredDocument,
     StoredRevision,
@@ -2033,6 +2034,14 @@ class FakeDocumentStore:
             for i, (r, at) in enumerate(self._revisions.get(document_id, []), start=1)
         )
 
+    async def page_history(
+        self, *, document_id: UUID, before: int | None, limit: int,
+    ) -> RevisionSlice:
+        newest = [r for r in reversed(await self.history(document_id=document_id))
+                  if before is None or r.revision < before]
+        limit = min(max(limit, 0), 1_000)
+        return RevisionSlice(items=tuple(newest[:limit]), has_more=len(newest) > limit)
+
     async def revision(self, *, document_id: UUID, revision: int) -> StoredRevision | None:
         revisions = self._revisions.get(document_id, [])
         if not 1 <= revision <= len(revisions):
@@ -2066,6 +2075,37 @@ class FakeDocumentStore:
         offset = min(max(offset, 0), 2**31 - 1)
         return VisiblePage(items=tuple(seen[offset : offset + limit] if limit > 0 else ()),
                            total=len(seen))
+
+    async def page_visible(
+        self, *, person_id: str | DocumentAuthority, rooms: frozenset[RoomKey],
+        limit: int, after: Any = None,
+        state: ListedState = "active", query: str = "",
+    ) -> Any:
+        from nora.domain.documents import DocumentCursor, VisibleSlice
+
+        listed = "archived" if state == "archived" else "active"
+        needle = normalize_query(query).lower()
+        as_of = after.as_of if after is not None else self._now()
+        placed = {doc_id: max(at for _, at in revs if at <= as_of)
+                  for doc_id, revs in self._revisions.items() if any(at <= as_of for _, at in revs)}
+        seen = [
+            (placed[doc_id], d.summary) for doc_id in self._rooms
+            if doc_id in placed and (d := self._stored(doc_id)) is not None
+            and self._sees(d.summary, person_id, rooms)
+            and d.summary.state == listed
+            and (not needle or needle in normalize_query(d.summary.title).lower()
+                 or needle in normalize_query(d.text).lower())
+            and (after is None or placed[doc_id] < after.updated_at
+                 or (placed[doc_id] == after.updated_at and doc_id > after.document_id))
+        ]
+        seen.sort(key=lambda p: p[1].id)
+        seen.sort(key=lambda p: p[0], reverse=True)
+        limit = min(max(limit, 0), 1_000)
+        last = seen[limit - 1] if len(seen) > limit and limit > 0 else None
+        return VisibleSlice(
+            items=tuple(s for _, s in seen[:limit]), has_more=len(seen) > limit,
+            next=None if last is None else DocumentCursor(as_of, last[0], last[1].id),
+        )
 
     async def list_room(
         self, *, platform: str, conversation_ids: frozenset[str], limit: int,
