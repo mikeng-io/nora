@@ -99,8 +99,11 @@ def _view(
         if len(origins) != 1 or origins[0] != portal_origin:
             return web.json_response({"error": "forbidden"}, status=403, headers=_NO_STORE)
         raw = await read_bounded_body(request, limit=8192)
+        if raw is None:
+            return web.json_response({"error": "payload_too_large"}, status=413,
+                                     headers=_NO_STORE)
         try:
-            parsed: Any = json.loads(raw.decode("utf-8")) if raw is not None else None
+            parsed: Any = json.loads(raw.decode("utf-8"))
             body = model.model_validate(parsed)
         except (UnicodeDecodeError, json.JSONDecodeError, ValidationError):
             return web.json_response({"error": "bad_request"}, status=400, headers=_NO_STORE)

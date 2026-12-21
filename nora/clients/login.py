@@ -258,13 +258,17 @@ def _live_token(
     origin: str, record: dict[str, Any], timeout: float, *, renew: bool = False,
 ) -> tuple[str | None, int]:
     """A live access token, renewed and saved when needed or asked, under the caller's lock."""
-    if not renew and float(record.get("expires_at") or 0) - _REFRESH_MARGIN_SECONDS > time.time():
-        return str(record.get("access_token") or ""), 200
+    kept, expires_at = record.get("access_token"), record.get("expires_at")
+    if (not renew and isinstance(kept, str) and kept and isinstance(expires_at, int | float)
+            and expires_at - _REFRESH_MARGIN_SECONDS > time.time()):
+        return kept, 200
     status, body, _ = _call("POST", str(record.get("token_endpoint")), form={
         "grant_type": "refresh_token", "refresh_token": str(record.get("refresh_token") or ""),
         "client_id": str(record.get("client_id") or "")}, timeout_seconds=timeout)
     if status == 200 and isinstance(body, dict) and isinstance(body.get("access_token"), str):
-        _save(origin, {**record, **_token_fields(body)})
+        # An issuer that does not rotate the refresh token leaves it out: the kept one stands.
+        _save(origin, {**record, **_token_fields({"refresh_token": record.get("refresh_token"),
+                                                  **body})})
         return body["access_token"], 200
     return None, status or 0
 
@@ -309,7 +313,10 @@ def run_logout(
         return EXIT_OK
     with _locked(origin):
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
+            info = path.stat()
+            # Another user could have written where the tokens go: forget it and call nothing.
+            foreign = info.st_uid != os.getuid() or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+            record = None if foreign else json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             record = None
         ended = False
@@ -321,7 +328,8 @@ def run_logout(
             else:
                 read_back = _call("GET", origin + CONTRACT_PATH, token=token,
                                   timeout_seconds=timeout_seconds)[0]
-                ended = read_back == 401
+                # Nora also refuses a suspended person's token: only a removed registration ends it.
+                ended = removed and read_back == 401
         path.unlink(missing_ok=True)
     if ended:
         err.write(f"signed out of {origin}\n")

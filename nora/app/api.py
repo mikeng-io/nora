@@ -133,6 +133,8 @@ def build_public_door(
     `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
         raise ValueError("issuer, issuer_url and resource_url must be set together")
+    if issuer is not None and not (issuer_url and resource_url):
+        raise ValueError("issuer_url and resource_url must not be empty")
     if issuer is not None and portal_origin is None:
         raise ValueError("the issuer's hand-offs need a configured portal_origin")
     for route in routes:

@@ -47,7 +47,7 @@ def _parse_token(body: Any) -> IssuedToken | None:
     if not isinstance(client_id, str) or not client_id.strip():
         return None
     issued_at, expires = body.get("iat"), body.get("exp")
-    if not isinstance(issued_at, int) or not isinstance(expires, int) or expires < issued_at:
+    if type(issued_at) is not int or type(expires) is not int or expires < issued_at:
         return None
     ext = body.get("ext")
     approved = isinstance(ext, dict) and ext.get(APPROVAL_MARK) is True
