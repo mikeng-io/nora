@@ -31,6 +31,7 @@ export const q = {
       queryFn: () => read(api.GET("/v1/documents/documents/{id}/revisions", { params: { path: { id } } })),
     }),
 
+  week: queryOptions({ queryKey: ["map-week"], queryFn: () => proposal(proposed.mapWeek()), staleTime: Infinity }),
   me: queryOptions({ queryKey: ["me"], queryFn: () => proposal(proposed.me()) }),
   portalLines: queryOptions({ queryKey: ["portal-lines"], queryFn: () => proposal(proposed.portalLines()) }),
   progress: queryOptions({ queryKey: ["progress"], queryFn: () => proposal(proposed.progress()) }),

@@ -47,15 +47,18 @@ language is a second catalogue with the same keys.
 
 ## The map
 
-`src/circle/mapEngine.js` is the approved draft's map: the sample's people moving on one
-clock, drawn with one camera. It stands in until the map read exists.
+Circle and every small map draw one city: its streets, buildings, water and railway from
+OpenStreetMap (a Protomaps extract), its hills from the Mapzen terrain tiles, drawn by MapLibre
+in Nora's own colours. `src/map/` is that drawing and knows nothing of people; `src/circle/`
+puts one moment of the room's week on it.
 
-Under it are real streets: OpenStreetMap data of Hong Kong from a Protomaps extract, drawn
-by MapLibre. The tiles, fonts and icons are served from the portal's own origin, so no map
+The tiles, the hills and the letters are served from the portal's own origin, so no map
 provider learns who looks where. They are not in git; fetch them once with
 
 ```
 scripts/basemap.sh
 ```
 
-(it needs the go-pmtiles command or Docker). Without them the map shows only its pins.
+(it needs the go-pmtiles command or Docker; give it a `west,south,east,north` box for another
+city). Without them the page says the map could not be drawn, and the list beside it still
+says where everyone is.

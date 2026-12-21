@@ -1,17 +1,19 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Me, Person, AskedAbout, Choices, ClientGrant, Doctrine, FileItem, Grant, Health, Lesson, NoraState,
+  Act, Me, Person, AskedAbout, Choices, ClientGrant, Doctrine, FileItem, Grant, Health, Lesson, MapWeek, NoraState,
   Offer, Passkey, PortalLine, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import { demo } from "../demo";
 import { ago, at, people, rooms } from "./common";
+import { peakMoment, samplePlace, sampleWeek } from "./days";
 import { announce, sampleState } from "./state";
-import { threadRoom } from "./threads";
+import { sampleThreads, threadRoom } from "./threads";
+import { now as clockNow } from "../../now";
 
 const { you, theo, mei, ravi } = people;
 
 function read<T>(payload: T | null): Read<T> {
-  return { outcome: payload === null ? "nothing_found" : "ok", when: new Date().toISOString(), payload };
+  return { outcome: payload === null ? "nothing_found" : "ok", when: clockNow().toISOString(), payload };
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -27,6 +29,7 @@ const compare = {
     { label: "Seats", values: ["Eight, inside", "Eight, outside"] },
     { label: "From you", values: ["25 min", "12 min"] },
   ],
+  places: [samplePlace("pier"), samplePlace("kiln")],
   offer: "offer-dinner",
   thread: "thread-dinner",
 };
@@ -50,8 +53,20 @@ function reply(text: string, about: AskedAbout | null): { text: string; card: Po
     return { text: "Mei asked for somewhere you can hear each other, and Harbour Lane is the only one of the two with a separate room.", card: null };
   }
   if (/morning/.test(t)) return { text: "You answered me before eight on nine of the last ten days. It is a guess. Tell me if it is wrong.", card: null };
-  if (/leave|hill/.test(t)) return { text: "At five past twelve, the three of you together. Mei went on to the pier; you and Theo went home.", card: null };
-  if (/pier|nearest/.test(t)) return { text: "Mei is, by a few minutes. She is probably on the train towards Northgate.", card: null };
+  if (/leave|peak/.test(t)) {
+    const { at: when, marks } = peakMoment();
+    return {
+      text: "At five past twelve, the three of you together. Mei went on to Harbour Lane; you and Theo walked home.",
+      card: { kind: "moment", at: when, who: null, label: "The Peak, 12:05", marks },
+    };
+  }
+  if (/pier|nearest|harbour/.test(t)) {
+    const last = sampleWeek().days[3]!.people.find((p) => p.person.id === theo.id)!.segments.at(-1)!;
+    return {
+      text: "Theo. He is walking there now, or has just arrived. Mei left it at two and is probably on the train to Causeway Bay.",
+      card: { kind: "moment", at: last.from, who: theo.id, label: "Theo, on the way to Harbour Lane", marks: [{ person: theo, at: samplePlace("pier").at }] },
+    };
+  }
   if (about) return { text: "What would you like changed? I will tell you when it is.", card: null };
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box.", card: null };
 }
@@ -65,7 +80,7 @@ async function answer(text: string, about: AskedAbout | null) {
   }
   progress = null;
   const r = reply(text, about);
-  lines = [...lines, { id: `l${seq++}`, from: "nora", text: r.text, at: new Date().toISOString(), about: null, card: r.card }];
+  lines = [...lines, { id: `l${seq++}`, from: "nora", text: r.text, at: clockNow().toISOString(), about: null, card: r.card }];
   announce("conversation");
 }
 
@@ -81,8 +96,8 @@ function offer(): Offer {
     open_until: at(0, 20),
     mine: sampleState.picks.get(you.id) ?? null,
     options: [
-      { id: "harbour", label: "Harbour Lane", detail: "Quiet, by the pier", picked_by: by("harbour") },
-      { id: "kiln", label: "Kiln Street", detail: "Closer, and louder", picked_by: by("kiln") },
+      { id: "harbour", label: "Harbour Lane", detail: "Quiet, by the pier", place: samplePlace("pier"), picked_by: by("harbour") },
+      { id: "kiln", label: "Kiln Street", detail: "Closer, and louder", place: samplePlace("kiln"), picked_by: by("kiln") },
     ],
   };
 }
@@ -92,12 +107,12 @@ export const sampleProposed = {
     return read(lines);
   },
   async progress(): Promise<Read<Progress>> {
-    return { outcome: "ok", when: new Date().toISOString(), payload: progress };
+    return { outcome: "ok", when: clockNow().toISOString(), payload: progress };
   },
   /** Records the message, then the sample answers it the way a pass would: step by step, then whole. */
   async sendMessage(text: string, about: AskedAbout | null): Promise<Act> {
     if (demo.offline.get()) return { outcome: "unavailable" };
-    lines = [...lines, { id: `l${seq++}`, from: "person", text, at: new Date().toISOString(), about, card: null }];
+    lines = [...lines, { id: `l${seq++}`, from: "person", text, at: clockNow().toISOString(), about, card: null }];
     announce("conversation");
     void answer(text, about);
     return complete;
@@ -116,6 +131,7 @@ export const sampleProposed = {
       offer: id === "thread-dinner" ? "offer-dinner" : null,
       stoppable: id === "thread-passport",
       stopped: sampleState.stopped.has(id),
+      ahead: (sampleThreads().find((th) => th.id === id)?.next ?? []).flatMap((n) => (n.text && n.next_delivery_at ? [{ text: n.text, at: n.next_delivery_at }] : [])),
     });
   },
   async offer(id: string): Promise<Read<Offer>> {
@@ -143,6 +159,10 @@ export const sampleProposed = {
     announce("conversation");
   },
 
+  /** The map read, for a week around today. */
+  async mapWeek(): Promise<Read<MapWeek>> {
+    return read(sampleWeek());
+  },
   async me(): Promise<Read<Me>> {
     return read({ person: you, may_manage: true, operator: true });
   },
@@ -155,7 +175,7 @@ export const sampleProposed = {
     return read(Object.entries(threadRoom).filter(([, r]) => r === room).map(([id]) => id));
   },
   async nora(): Promise<Read<NoraState>> {
-    const evening = new Date();
+    const evening = clockNow();
     evening.setHours(18, 0, 0, 0);
     return read({ state: "awake", doing: null, next_step: "Ask Theo about Wednesday's dinner", next_step_at: evening.toISOString() });
   },
@@ -194,7 +214,7 @@ export const sampleProposed = {
 
   async files(): Promise<Read<FileItem[]>> {
     return read([
-      { id: "file-trail", name: "lantern-hill-trail.pdf", kind: "export", size: 182_000, room: rooms.hikers.name, at: ago(20), document: "doc-hill" },
+      { id: "file-trail", name: "peak-trail.pdf", kind: "export", size: 182_000, room: rooms.hikers.name, at: ago(20), document: "doc-hill" },
       { id: "file-boiler", name: "boiler-invoice.jpg", kind: "attachment", size: 640_000, room: rooms.flat.name, at: ago(26), document: "doc-boiler" },
       { id: "file-kyoto", name: "kyoto-days.csv", kind: "export", size: 4_100, room: null, at: ago(24 * 2), document: "doc-kyoto" },
     ]);

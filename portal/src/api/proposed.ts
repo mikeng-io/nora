@@ -14,7 +14,8 @@ export type AskedAbout = { kind: "thread" | "person" | "place" | "document" | "r
 
 /** A card names records and offers; it never names an operation of its own. */
 export type Card =
-  | { kind: "compare"; columns: string[]; rows: { label: string; values: string[] }[]; offer: string | null; thread: string | null }
+  | { kind: "compare"; columns: string[]; rows: { label: string; values: string[] }[]; places: MapPlace[]; offer: string | null; thread: string | null }
+  | { kind: "moment"; at: string; who: string | null; label: string; marks: { person: Person | null; at: LngLat }[] }
   | { kind: "draft"; id: string; room: string; text: string; sent: boolean };
 
 /** One line of the person's portal room. */
@@ -30,6 +31,32 @@ export type PortalLine = {
 /** Which step a running pass is at, in plain words; never its content. */
 export type Progress = { step: "reading" | "looking" | "drafting" | "writing" } | null;
 
+/* The map read: where a day went, for the people the viewer may see (docs/design/web/map.md). */
+
+/** Longitude, then latitude. */
+export type LngLat = [number, number];
+/** A place on the map. A saved one belongs to the location circle it was saved in. */
+export type MapPlace = { id: string; name: string; kind: "saved" | "public"; circle: string | null; at: LngLat; radius_m: number | null };
+export type Stay = { kind: "stay"; place: string; from: string; to: string };
+/** A trip's one line. By train, the stations the line passes, in the order it reaches them. */
+export type Trip = {
+  kind: "trip"; from_place: string; to_place: string; from: string; to: string;
+  by: "road" | "foot" | "train"; line: LngLat[]; stations: { name: string; at: LngLat }[];
+};
+export type MapDay = {
+  date: string;
+  people: { person: Person; segments: (Stay | Trip)[] }[];
+  together: { label: string; place: string; from: string; to: string; people: Person[] }[];
+  coming: { thread: string; title: string; when: string | null; part: "morning" | null; places: string[]; icon: "repair" | "meal" }[];
+};
+export type MapWeek = {
+  places: MapPlace[];
+  days: MapDay[];
+  /** The rail line rides are drawn on, and its stations. */
+  rail: { line: LngLat[]; stations: { name: string; at: LngLat }[] };
+  guess: { place: string; about: string; why: string } | null;
+};
+
 export type Offer = {
   id: string;
   thread: string;
@@ -37,11 +64,15 @@ export type Offer = {
   room: string;
   open_until: string | null;
   mine: string | null;
-  options: { id: string; label: string; detail: string; picked_by: Person[] }[];
+  options: { id: string; label: string; detail: string; place: MapPlace | null; picked_by: Person[] }[];
 };
 
 /** What a thread needs beyond the thread read: where it is said, an open offer, and whether the viewer may stop it. */
-export type ThreadExtra = { thread: string; room: string | null; offer: string | null; stoppable: boolean; stopped: boolean };
+export type ThreadExtra = {
+  thread: string; room: string | null; offer: string | null; stoppable: boolean; stopped: boolean;
+  /** The words and times of the next steps, which the list read does not carry. */
+  ahead: { text: string; at: string }[];
+};
 
 /** Who is signed in, and whether Manage is theirs to see. */
 export type Me = { person: Person; may_manage: boolean; operator: boolean };

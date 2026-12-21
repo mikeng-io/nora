@@ -1,5 +1,5 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
-import { CirclePage } from "./circle/CirclePage";
+import { CirclePage, type CircleSearch } from "./circle/CirclePage";
 import { DocumentPage } from "./documents/DocumentPage";
 import { DocumentsPage } from "./documents/DocumentsPage";
 import { Approve } from "./gate/Approve";
@@ -45,9 +45,10 @@ const thread = createRoute({
 const circle = createRoute({
   getParentRoute: () => frame,
   path: "/circle",
-  validateSearch: (s: Record<string, unknown>): { who?: string } => (typeof s.who === "string" ? { who: s.who } : {}),
+  validateSearch: (s: Record<string, unknown>): CircleSearch =>
+    Object.fromEntries((["who", "place", "at"] as const).flatMap((k) => (typeof s[k] === "string" ? [[k, s[k]]] : []))),
   component: function Circle() {
-    return <CirclePage who={circle.useSearch().who} />;
+    return <CirclePage search={circle.useSearch()} />;
   },
 });
 const person = createRoute({

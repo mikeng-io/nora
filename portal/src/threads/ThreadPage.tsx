@@ -5,11 +5,13 @@ import { useState, type CSSProperties } from "react";
 import type { ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/pending";
 import { proposed, type Offer } from "../api/proposed";
 import { q } from "../api/queries";
+import { CityPicture } from "../circle/CityPicture";
 import { askAbout } from "../conversation/state";
 import { t, tn, type MessageKey } from "../i18n";
 import { Avatars, useNames } from "../shell/people";
 import { age, clock } from "../time";
 import { listedThread, threadQuery, titleName } from "./data";
+import { useThreadPlaces } from "./places";
 import { ReadNotice } from "./ReadNotice";
 
 const step = { "--k": "14px" } as CSSProperties;
@@ -28,6 +30,7 @@ export function ThreadPage({ id }: { id: string }) {
   const head = detail ?? listedThread(client, id);
   const missing = thread.data?.outcome === "nothing_found";
   const title = head?.text ?? t("threads.untitled");
+  const places = useThreadPlaces(id);
 
   return (
     <div className="in">
@@ -48,6 +51,12 @@ export function ThreadPage({ id }: { id: string }) {
               {head.state === "settled" && <span className="tag">{t("tag.settled")}</span>}
               {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
             </div>
+          )}
+          {places.length === 1 && !extra?.offer && (
+            <Link className="scene" to="/circle" search={{ place: places[0]!.id }} viewTransition>
+              <CityPicture points={[places[0]!.at]} marks={[{ key: places[0]!.id, at: places[0]!.at }]} tilt closest={16} />
+              <span>{places[0]!.name}</span>
+            </Link>
           )}
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
           {detail && <Sections thread={detail} offerId={extra?.offer ?? null} />}
@@ -138,14 +147,17 @@ function OfferBlock({ offerId }: { offerId: string }) {
   return (
     <>
       <h2 className="sec">{offer.question}</h2>
-      <div className="opts">
+      <div className={offer.options.every((o) => o.place) ? "opts seen" : "opts"}>
         {offer.options.map((o) => (
           <button key={o.id} className="opt" aria-pressed={offer.mine === o.id} onClick={() => void proposed.pick(offer.id, o.id)}>
-            <span>
-              <b>{o.label}</b>
-              <span className="small soft">{o.detail}</span>
+            {o.place && <CityPicture points={[o.place.at]} marks={[{ key: o.id, at: o.place.at }]} tilt closest={16.2} />}
+            <span className="ol">
+              <span>
+                <b>{o.label}</b>
+                <span className="small soft">{o.detail}</span>
+              </span>
+              <Avatars people={o.picked_by} />
             </span>
-            <Avatars people={o.picked_by} />
           </button>
         ))}
       </div>

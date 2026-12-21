@@ -1,6 +1,7 @@
 import type { ThreadDetail, ThreadRow } from "../pending";
 import { ago, at, HOUR, nextWeekday, people, UNIT } from "./common";
 import { sampleState } from "./state";
+import { now as clockNow } from "../../now";
 
 const { you, theo, mei, ravi } = people;
 
@@ -20,7 +21,7 @@ function owedNext(thread: ThreadDetail): ThreadDetail {
   return { ...thread, next_delivery_at: due };
 }
 
-export function sampleThreads(now = new Date()): ThreadDetail[] {
+export function sampleThreads(now = clockNow()): ThreadDetail[] {
   return threads(now).map(owedNext);
 }
 

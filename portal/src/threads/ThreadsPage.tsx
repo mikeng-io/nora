@@ -4,12 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ThreadItem } from "../api/pending";
 import { q } from "../api/queries";
+import { CityPicture } from "../circle/CityPicture";
 import { OfferChips } from "../conversation/Conversation";
 import { t } from "../i18n";
 import { Avatars, useNames } from "../shell/people";
 import { clock } from "../time";
+import { Ahead } from "./Ahead";
 import { threadsQuery, titleName, unitsOf, type Unit } from "./data";
 import { holdOrder } from "./heldOrder";
+import { useThreadPlaces } from "./places";
 import { ReadNotice } from "./ReadNotice";
 
 export function ThreadsPage({ unit: chosen }: { unit?: string }) {
@@ -17,7 +20,7 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
   const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
   const unit = units.find((u) => u.id === chosen) ?? units[0];
   return (
-    <div className="in">
+    <div className="in wide">
       <div className="top">
         <div>
           <h1>{t("threads.title")}</h1>
@@ -65,15 +68,11 @@ function UnitThreads({ unit }: { unit: Unit }) {
   };
 
   const items = shown.map((id) => byId.get(id)).filter((th): th is ThreadItem => !!th);
-  const soonest = items.map((th) => th.next_delivery_at).filter((d): d is string => !!d).sort()[0];
 
   return (
     <>
-      {threads.data && (
-        <p className="soft swap" key={soonest ?? "none"} style={{ marginTop: -20, marginBottom: 24 }}>
-          {soonest ? t("threads.actsNext", { time: clock(soonest) }) : t("threads.nothingPlanned")}
-        </p>
-      )}
+      {items.length > 0 && <Ahead threads={items} />}
+      {threads.data && !items.some((th) => th.next_delivery_at) && <p className="soft">{t("threads.nothingPlanned")}</p>}
       <ReadNotice error={threads.error} what={t("read.threads")} shownAt={threads.data ? threads.dataUpdatedAt : undefined} />
       {waiting && (
         <p className="note" role="status">
@@ -82,7 +81,8 @@ function UnitThreads({ unit }: { unit: Unit }) {
         </p>
       )}
       {threads.data && items.length === 0 && <p className="soft">{t("threads.none")}</p>}
-      <ol className="line">
+      {items.length > 0 && <h2 className="going">{t("threads.goingOn")}</h2>}
+      <ol className="line threads">
         {items.map((th) => <ThreadRow key={th.id} thread={th} />)}
       </ol>
       {threads.hasNextPage && (
@@ -96,31 +96,42 @@ function UnitThreads({ unit }: { unit: Unit }) {
 
 function ThreadRow({ thread: th }: { thread: ThreadItem }) {
   const extra = useQuery(q.threadExtra(th.id)).data?.payload;
+  const offer = useQuery({ ...q.offer(extra?.offer ?? ""), enabled: !!extra?.offer }).data?.payload;
   const names = useNames();
+  const places = useThreadPlaces(th.id);
+  const step = extra?.ahead.find((s) => s.at === th.next_delivery_at);
   return (
     <li className={`row${th.next_delivery_at ? " will" : ""}`} style={{ viewTransitionName: `row-${titleName(th.id)}` }}>
-      <Link className="open" to="/threads/$id" params={{ id: th.id }} viewTransition>
-        <h3 style={{ viewTransitionName: titleName(th.id) }}>{th.text ?? t("threads.untitled")}</h3>
-        <span className="next swap" key={th.next_delivery_at ?? "none"}>
-          {th.next_delivery_at ? (
-            <>
-              <span className="will-t">{clock(th.next_delivery_at)}</span> {t("threads.nextStep")}
-            </>
-          ) : (
-            t("threads.keptInMind")
-          )}
-        </span>
-        <span className="meta">
-          <Avatars people={th.people} />
-          <span>{extra?.room ?? names(th.people)}</span>
-          {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
-        </span>
-      </Link>
-      {extra?.offer && (
-        <div className="ans">
-          <OfferChips offerId={extra.offer} />
-        </div>
-      )}
+      <div className="threadr">
+        <Link className="open" to="/threads/$id" params={{ id: th.id }} viewTransition>
+          <h3 style={{ viewTransitionName: titleName(th.id) }}>{th.text ?? t("threads.untitled")}</h3>
+          <span className="next swap" key={th.next_delivery_at ?? "none"}>
+            {th.next_delivery_at ? (
+              <>
+                <span className="will-t">{clock(th.next_delivery_at)}</span> {step?.text ?? t("threads.nextStep")}
+              </>
+            ) : (
+              <span className="soft">{t("threads.keptInMind")}</span>
+            )}
+          </span>
+          <span className="meta">
+            <Avatars people={th.people} />
+            <span>{extra?.room ?? names(th.people)}</span>
+            {offer && !offer.mine && <span className="tag cu">{t("threads.waitsOnYou")}</span>}
+            {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
+          </span>
+        </Link>
+        {places.length > 0 && (
+          <Link className="thumb" to="/circle" search={{ place: places[0]!.id }} aria-label={t("threads.onMap", { place: places.map((p) => p.name).join(", ") })} viewTransition>
+            <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} margin={30} closest={15.6} />
+          </Link>
+        )}
+        {extra?.offer && (
+          <div className="ans">
+            <OfferChips offerId={extra.offer} />
+          </div>
+        )}
+      </div>
     </li>
   );
 }

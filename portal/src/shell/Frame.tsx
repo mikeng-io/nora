@@ -1,18 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
-import { FileText, MessageCircle, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { FileText, MessageCircle, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { demo } from "../api/demo";
 import { q } from "../api/queries";
-import { MAP_PERSON, mapName, MapView } from "../circle/Map";
-import type { MapHandle, MapPerson } from "../circle/mapEngine";
+import { NowMap } from "../circle/Now";
 import { Conversation } from "../conversation/Conversation";
 import { talk } from "../conversation/state";
 import { t, type MessageKey } from "../i18n";
 import { clock } from "../time";
 import { unitsOf } from "../threads/data";
 import { Spool } from "./icons";
+import { Jump, jump } from "./Jump";
 import { useLiveChanges } from "./live";
 import { Avatar } from "./people";
 import { setTheme, theme, type Theme } from "./theme";
@@ -30,18 +30,23 @@ const PLACES: Place[] = [
 
 const WIDE = "(min-width: 1100px)";
 
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const m = matchMedia(query);
+    const on = () => setMatches(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, [query]);
+  return matches;
+}
+
 export function Frame() {
   useLiveChanges();
   const signedIn = demo.signedIn.use();
   const offline = demo.offline.use();
   const open = talk.open.use();
-  const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
-  useEffect(() => {
-    const m = matchMedia(WIDE);
-    const on = () => setWide(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
+  const wide = useMedia(WIDE);
   useEffect(() => {
     if (!matchMedia(WIDE).matches) talk.open.set(false);
   }, []);
@@ -74,6 +79,7 @@ export function Frame() {
       <aside className="convo" aria-label={t("talk.label")}>
         <Conversation onClose={() => talk.open.set(false)} />
       </aside>
+      <Jump />
     </div>
   );
 }
@@ -83,6 +89,7 @@ function Rail() {
   const me = useQuery(q.me);
   const rooms = useQuery(q.rooms);
   const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
+  const wide = useMedia(WIDE);
   const mayManage = me.data?.payload?.may_manage ?? false;
   return (
     <nav className="rail" aria-label={t("nav.label")}>
@@ -97,6 +104,11 @@ function Rail() {
           </div>
         </div>
       )}
+      <button className="find" onClick={() => jump.set(true)}>
+        <Search className="i" aria-hidden="true" />
+        <span className="l">{t("jump.open")}</span>
+        <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
+      </button>
       {PLACES.filter((p) => p.to !== "/manage" || mayManage).map((p) => {
         const here = path === p.to || p.under.some((u) => path.startsWith(u));
         return (
@@ -111,7 +123,7 @@ function Rail() {
         <span className="l">Nora</span>
         <span className="sr">{t("talk.open")}</span>
       </button>
-      <Now />
+      {wide && <NowMap map={path !== "/circle"} />}
       <NoraStatus />
       <div className="grow" />
       <ThemeSwitch />
@@ -126,45 +138,6 @@ function Rail() {
         </Link>
       )}
     </nav>
-  );
-}
-
-/** The small map and who is where now; it opens Circle. */
-function Now() {
-  const [people, setPeople] = useState<MapPerson[]>([]);
-  const [handle, setHandle] = useState<MapHandle | null>(null);
-  const positions = useQuery(q.positions);
-  const onHandle = useCallback((h: MapHandle | null) => setHandle(h), []);
-  useEffect(() => {
-    if (!handle) return;
-    const read = () => setPeople(handle.people().filter((p) => p.id !== "I"));
-    read();
-    const timer = setInterval(read, 2000);
-    return () => clearInterval(timer);
-  }, [handle]);
-  const notSharing = positions.data?.payload?.items.filter((p) => p.sharing === "not_sharing") ?? [];
-  return (
-    <>
-      <div className="rl">{t("frame.now")}</div>
-      <Link to="/circle" className="mini" aria-label={t("frame.openMap")}>
-        <MapView mini onHandle={onHandle} />
-      </Link>
-      <div className="now">
-        {people.map((p) => (
-          <Link key={p.id} to="/people/$id" params={{ id: MAP_PERSON[p.id]! }}>
-            <Avatar person={{ id: MAP_PERSON[p.id]!, name: mapName(p.id) }} />
-            <span>{mapName(p.id)} · {p.line}</span>
-            <span className="soft mono" style={{ fontSize: 11 }}>{p.age}</span>
-          </Link>
-        ))}
-        {notSharing.map((p) => (
-          <Link key={p.person_id} to="/people/$id" params={{ id: p.person_id }}>
-            <Avatar person={{ id: p.person_id, name: p.name }} />
-            <span className="soft">{p.name} · {t("circle.notSharing")}</span>
-          </Link>
-        ))}
-      </div>
-    </>
   );
 }
 

@@ -6,6 +6,7 @@ import emblem from "../../../assets/nora-emblem.svg";
 import { demo } from "../api/demo";
 import { proposed, type AskedAbout, type Card, type PortalLine } from "../api/proposed";
 import { q } from "../api/queries";
+import { CityPicture } from "../circle/CityPicture";
 import { t, type MessageKey } from "../i18n";
 import { clock } from "../time";
 import { talk } from "./state";
@@ -142,8 +143,12 @@ function Line({ line }: { line: PortalLine }) {
 
 function CardView({ card }: { card: Card }) {
   if (card.kind === "draft") return <DraftCard card={card} />;
+  if (card.kind === "moment") return <MomentCard card={card} />;
   return (
     <div className="card">
+      {card.places.length > 0 && (
+        <CityPicture points={card.places.map((p) => p.at)} marks={card.places.map((p) => ({ key: p.id, at: p.at }))} margin={36} />
+      )}
       <div className="pad">
         <dl>
           <dt />
@@ -161,6 +166,19 @@ function CardView({ card }: { card: Card }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** A moment on the map, which opens there with everyone where they were. */
+function MomentCard({ card }: { card: Extract<Card, { kind: "moment" }> }) {
+  return (
+    <Link className="card moment" to="/circle" search={{ ...(card.who && { who: card.who }), at: card.at }} viewTransition>
+      <CityPicture points={card.marks.map((m) => m.at)} marks={card.marks.map((m, i) => ({ key: String(i), at: m.at, person: m.person }))} closest={14.8} />
+      <span className="pad">
+        <b>{card.label}</b>
+        <span className="small soft">{t("talk.openMap")}</span>
+      </span>
+    </Link>
   );
 }
 

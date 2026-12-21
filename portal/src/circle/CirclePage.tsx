@@ -1,56 +1,53 @@
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
-import { q } from "../api/queries";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { t } from "../i18n";
-import { platformName } from "../shell/people";
-import type { MapHandle } from "./mapEngine";
-import { MAP_PERSON, MapView } from "./Map";
+import { CityMap } from "./CityMap";
+import { change, instant, seek, view, type View } from "./moment";
+import { Panel } from "./Panel";
+import { TimeBar } from "./TimeBar";
 
-const KEY_OF = Object.fromEntries(Object.entries(MAP_PERSON).map(([k, id]) => [id, k]));
+export type CircleSearch = { who?: string; place?: string; at?: string };
 
-/** Circle opens on the map: where people are now, a past day and what is coming; rooms follow. */
-export function CirclePage({ who }: { who?: string }) {
-  const [handle, setHandle] = useState<MapHandle | null>(null);
-  const onHandle = useCallback((h: MapHandle | null) => setHandle(h), []);
+/** The view as the address holds it, so a moment can be linked to, shared and gone back to. */
+const written = (v: View): CircleSearch => ({
+  ...(v.who && { who: v.who }),
+  ...(v.place && { place: v.place }),
+  ...(!v.live && { at: new Date(instant()).toISOString().slice(0, 16) + "Z" }),
+});
+
+/** Circle opens on the city: where people are now, a day gone by, and what is coming. */
+export function CirclePage({ search }: { search: CircleSearch }) {
+  const navigate = useNavigate();
+  const mine = useRef("");
+  const key = JSON.stringify(search);
   useEffect(() => {
-    const key = who ? KEY_OF[who] : undefined;
-    if (handle && key) handle.pick(key);
-  }, [handle, who]);
+    if (key === mine.current) return;
+    const at = search.at ? Date.parse(search.at) : NaN;
+    if (Number.isNaN(at)) change({ day: 0, live: true, playing: false });
+    else seek(at);
+    change({ who: search.who ?? null, place: search.place ?? null, look: null });
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let timer = 0;
+    const write = () => {
+      clearTimeout(timer);
+      if (view.get().playing) return;
+      timer = window.setTimeout(() => {
+        const next = written(view.get());
+        mine.current = JSON.stringify(next);
+        void navigate({ to: "/circle", search: next, replace: true, resetScroll: false, viewTransition: false });
+      }, 400);
+    };
+    const off = view.subscribe(write);
+    return () => (clearTimeout(timer), off());
+  }, [navigate]);
   return (
-    <MapView onHandle={onHandle}>
-      <div className="in" style={{ paddingTop: 0 }}>
-        <Rooms />
+    <section className="world" aria-label={t("circle.title")}>
+      <div className="deck">
+        <CityMap />
+        <TimeBar />
+        <Panel />
       </div>
-    </MapView>
-  );
-}
-
-function Rooms() {
-  const rooms = useQuery(q.rooms);
-  return (
-    <div className="blk">
-      <h2>{t("circle.rooms")}</h2>
-      <ul className="list">
-        {rooms.data?.payload?.items.map((r) => (
-          <li key={r.id}>
-            <Link className="li" to="/rooms/$id" params={{ id: r.id }}>
-              <div>
-                <b>{r.name ?? t("room.unnamed")}</b>
-                <div className="small soft">{platformName(r.platform)}</div>
-              </div>
-            </Link>
-          </li>
-        ))}
-        <li>
-          <Link className="li" to="/nora">
-            <div>
-              <b>Nora</b>
-              <div className="small soft">{t("circle.noraLine")}</div>
-            </div>
-          </Link>
-        </li>
-      </ul>
-    </div>
+    </section>
   );
 }

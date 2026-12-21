@@ -2,6 +2,7 @@
 import type { components } from "../contract.gen";
 import { ago, ok, page, people, rooms, UNIT } from "./common";
 import { sampleState } from "./state";
+import { now as clockNow } from "../../now";
 
 type S = components["schemas"];
 const { you, theo, mei, ravi } = people;
@@ -17,7 +18,7 @@ export function accounts(): S["accounts.list"] {
   ]));
 }
 
-export function sessions(now = new Date()): S["sessions.list"] {
+export function sessions(now = clockNow()): S["sessions.list"] {
   const day = 86_400_000;
   return ok(page(([
     { id: "session-here", current: true, method: "code", opened_at: ago(3, now), expires_at: new Date(now.getTime() + 13 * day).toISOString() },
@@ -29,7 +30,7 @@ export function roomList(): S["rooms.list"] {
   return ok(page([rooms.hikers, rooms.flat], "name"));
 }
 
-export function claims(now = new Date()): S["claims.list"] {
+export function claims(now = clockNow()): S["claims.list"] {
   const base = { unit: UNIT, state: "current" as const, disputed_at: null, prediction: null, verdict: null, window_end: null };
   const shown = (c: S["ClaimItem"]): S["ClaimItem"] =>
     sampleState.disputed.has(c.id) ? { ...c, state: "disputed", disputed_at: now.toISOString() } : c;
@@ -59,7 +60,7 @@ const trip = {
   version: 1,
   root: {
     type: "Page",
-    props: { title: "Lantern Hill on Sunday", subtitle: "The walk, the way back and what to bring" },
+    props: { title: "The Peak on Sunday", subtitle: "The walk, the way back and what to bring" },
     children: [
       { type: "Section", props: { title: "The short version" }, children: [
         { type: "Markdown", props: { text: "Meet at **Flat 12 at 08:40**. The loop takes about **two and a half hours**, and the café at the top opens at ten." } },
@@ -89,21 +90,21 @@ const trip = {
 };
 
 const docItems = (now: Date) => [
-  { id: "doc-hill", title: "Lantern Hill on Sunday", revision: 3, state: "active" as const, created_at: ago(24 * 4, now), updated_at: ago(20, now), platform: "signal", room: rooms.hikers.name, created_by: { id: "nora", name: "Nora" } },
+  { id: "doc-hill", title: "The Peak on Sunday", revision: 3, state: "active" as const, created_at: ago(24 * 4, now), updated_at: ago(20, now), platform: "signal", room: rooms.hikers.name, created_by: { id: "nora", name: "Nora" } },
   { id: "doc-boiler", title: "Boiler repair: what the plumber said", revision: 1, state: "active" as const, created_at: ago(26, now), updated_at: ago(26, now), platform: "whatsapp", room: rooms.flat.name, created_by: { id: "nora", name: "Nora" } },
   { id: "doc-kyoto", title: "Kyoto in March", revision: 5, state: "active" as const, created_at: ago(24 * 20, now), updated_at: ago(24 * 2, now), platform: "portal", room: null, created_by: { id: "nora", name: "Nora" } },
 ];
 
-export function documents(now = new Date()): S["documents.list"] {
+export function documents(now = clockNow()): S["documents.list"] {
   return ok(page(docItems(now), "updated"));
 }
 
-export function documentSearch(query: string, now = new Date()): S["documents.list"] {
+export function documentSearch(query: string, now = clockNow()): S["documents.list"] {
   const q = query.toLowerCase();
   return ok(page(docItems(now).filter((d) => d.title.toLowerCase().includes(q)), "relevance"));
 }
 
-export function documentItem(id: string, now = new Date()): S["documents.item"] | null {
+export function documentItem(id: string, now = clockNow()): S["documents.item"] | null {
   const item = docItems(now).find((d) => d.id === id);
   if (!item) return null;
   const spec = id === "doc-hill" ? trip : { version: 1, root: { type: "Page", props: { title: item.title }, children: [
@@ -112,7 +113,7 @@ export function documentItem(id: string, now = new Date()): S["documents.item"] 
   return ok({ ...item, spec, media: [], blobs: [] });
 }
 
-export function revisions(id: string, now = new Date()): S["document_revisions.list"] {
+export function revisions(id: string, now = clockNow()): S["document_revisions.list"] {
   const item = docItems(now).find((d) => d.id === id);
   const n = item?.revision ?? 0;
   return ok(page(Array.from({ length: n }, (_, i) => ({
@@ -120,7 +121,7 @@ export function revisions(id: string, now = new Date()): S["document_revisions.l
   })), "newest"));
 }
 
-export function positions(now = new Date()): S["positions.list"] {
+export function positions(now = clockNow()): S["positions.list"] {
   const reading = (minutes: number, lat: number, lng: number, driving: boolean | null) => ({
     coordinate: { latitude: lat, longitude: lng, accuracy_m: 20 },
     taken_at: new Date(now.getTime() - minutes * 60_000).toISOString(),

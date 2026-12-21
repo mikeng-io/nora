@@ -2,11 +2,17 @@ import { useQuery } from "@tanstack/react-query";
 import { q } from "../api/queries";
 import { locale, t, type MessageKey } from "../i18n";
 
-/** A steady hue for a person, from their id, so they keep one colour everywhere. */
+/**
+ * A steady hue for a person, from their id: one of ten, a clear step apart from each other
+ * and from copper, petal and the state colours, so a person keeps one colour everywhere.
+ */
 export function hue(id: string): number {
   let h = 0x811c9dc5;
   for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0;
-  return h % 360;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  const step = ((h ^ (h >>> 16)) >>> 0) % 10;
+  return step < 3 ? 78 + step * 23.5 : 134 + step * 23.5;
 }
 
 type Person = { id: string; name: string };
@@ -31,13 +37,12 @@ export function Avatars({ people }: { people: Person[] }) {
 
 const list = new Intl.ListFormat(locale, { style: "long", type: "conjunction" });
 
-/** Names as a sentence, the signed-in person as "you": "You, Theo and Mei". */
-export function useNames(): (people: Person[]) => string {
+/** Names in a row, the signed-in person as "you": "You, Theo and Mei", or "you" inside a sentence. */
+export function useNames(): (people: Person[], inside?: boolean) => string {
   const me = useQuery(q.me).data?.payload?.person.id;
-  return (people) => {
-    const n = people.map((p) => (p.id === me ? t("people.you") : p.name));
-    const sentence = list.format(n);
-    return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+  return (people, inside = false) => {
+    const n = list.format(people.map((p) => (p.id === me ? t("people.you") : p.name)));
+    return inside ? n : n.charAt(0).toUpperCase() + n.slice(1);
   };
 }
 

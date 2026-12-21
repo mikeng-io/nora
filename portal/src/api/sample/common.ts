@@ -1,4 +1,5 @@
 // Invented people, rooms and places for the sample data. Nothing here is anyone real.
+import { now as clockNow } from "../../now";
 export const UNIT = "unit-sample";
 
 export const people = {
@@ -16,30 +17,30 @@ export const rooms = {
 export const HOUR = 3_600_000;
 
 /** A time some days from now, at an hour and minute of the local clock. */
-export function at(days: number, hour: number, minute = 0, now = new Date()): string {
+export function at(days: number, hour: number, minute = 0, now = clockNow()): string {
   const d = new Date(now);
   d.setDate(d.getDate() + days);
   d.setHours(hour, minute, 0, 0);
   return d.toISOString();
 }
 
-export function ago(hours: number, now = new Date()): string {
+export function ago(hours: number, now = clockNow()): string {
   return new Date(now.getTime() - hours * HOUR).toISOString();
 }
 
 /** Days until the next of a weekday (0 is Sunday), never today. */
-export function nextWeekday(day: number, now = new Date()): number {
+export function nextWeekday(day: number, now = clockNow()): number {
   return ((day - now.getDay() + 7) % 7) || 7;
 }
 
 export const source = { source: "sample", complete: true, failed: [] as string[] };
 
 /** A read's envelope as the door answers it. */
-export function ok<T>(payload: T, when = new Date().toISOString()) {
+export function ok<T>(payload: T, when = clockNow().toISOString()) {
   return { outcome: "ok" as const, when, from: source, scope: null, trace: null, payload };
 }
 
-export function nothing(when = new Date().toISOString()) {
+export function nothing(when = clockNow().toISOString()) {
   return { outcome: "nothing_found" as const, when, from: source, scope: null, trace: null, payload: null };
 }
 

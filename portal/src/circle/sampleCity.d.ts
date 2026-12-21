@@ -1,5 +1,7 @@
-export const PL: Record<string, [string, number, number]>;
-export const RD: Record<string, [string, string, [number, number][]]>;
-export function toUnits(lngLat: [number, number]): [number, number];
-export function toLngLat(units: [number, number]): [number, number];
-export const UNIT_METRES: number;
+import type { LngLat } from "../api/proposed";
+
+type Place = { name: string; kind: "saved" | "public"; circle: string | null; at: LngLat; radius_m: number | null };
+export const PLACES: Record<string, Place>;
+export const STATIONS: Record<string, { name: string; at: LngLat }>;
+export const TRACK: [string, string, LngLat[]][];
+export const WAYS: Record<string, LngLat[]>;
