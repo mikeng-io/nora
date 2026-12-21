@@ -1,6 +1,7 @@
 """A request's portal scope comes from current managed permits and Nora topology."""
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -27,21 +28,18 @@ class PortalAccess:
     person_units: MappingProxyType[str, frozenset[str]]
 
 
-async def viewable_scopes(
+async def filter_viewable_scopes(
     *,
-    topology: TopologySource,
+    scopes: Sequence[Scope],
     authority: AuthorityService,
     viewer: str,
-    kinds: frozenset[ScopeKind],
     exclude_anyone: bool = False,
-) -> tuple[tuple[Scope, ...], frozenset[Scope]]:
-    """Ask `authority` in one `check_many` which topology scopes of `kinds` `viewer` may view.
-    When `exclude_anyone` is set, also ask for an unresolved viewer in the same question and
-    exclude scopes anyone may view. Any unreachable verdict raises ValueError."""
-    scopes = await topology.scopes()
-    checkable = tuple(scope for scope in scopes if scope.kind in kinds)
+) -> frozenset[Scope]:
+    """Ask `authority` in one `check_many` which of `scopes` `viewer` may view.
+    When `exclude_anyone` is set, exclude scopes anyone may view; any unreachable verdict raises."""
+    checkable = tuple(scopes)
     if not checkable:
-        return scopes, frozenset()
+        return frozenset()
     if exclude_anyone:
         questions = tuple(
             AccessQuestion(scope, asker, Action.VIEW)
@@ -60,7 +58,7 @@ async def viewable_scopes(
                 raise ValueError("scope authority is unavailable")
             if own.allowed and not anyone.allowed:
                 visible.add(scope)
-        return scopes, frozenset(visible)
+        return frozenset(visible)
     results = await authority.check_many(
         tuple(AccessQuestion(scope, viewer, Action.VIEW) for scope in checkable)
     )
@@ -70,7 +68,29 @@ async def viewable_scopes(
             raise ValueError("scope authority is unavailable")
         if result.allowed:
             visible.add(scope)
-    return scopes, frozenset(visible)
+    return frozenset(visible)
+
+
+async def viewable_scopes(
+    *,
+    topology: TopologySource,
+    authority: AuthorityService,
+    viewer: str,
+    kinds: frozenset[ScopeKind],
+    exclude_anyone: bool = False,
+) -> tuple[tuple[Scope, ...], frozenset[Scope]]:
+    """Ask `authority` in one `check_many` which topology scopes of `kinds` `viewer` may view.
+    When `exclude_anyone` is set, also ask for an unresolved viewer in the same question and
+    exclude scopes anyone may view. Any unreachable verdict raises ValueError."""
+    scopes = await topology.scopes()
+    checkable = tuple(scope for scope in scopes if scope.kind in kinds)
+    visible = await filter_viewable_scopes(
+        scopes=checkable,
+        authority=authority,
+        viewer=viewer,
+        exclude_anyone=exclude_anyone,
+    )
+    return scopes, visible
 
 
 async def named_viewable_rooms(
