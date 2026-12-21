@@ -178,15 +178,18 @@ def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> st
 
 def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     """Every route the private door serves, gathered from its owners."""
-    return (
+    routes: list[CollectionRoute[Any]] = [
         health_route(
             adapters=deps.registry.adapters,
             registry=deps.registry,
             store=deps.audit,
             doctrine_store=deps.doctrine_store,
         ),
-        queues_route(runtime=deps.bridge_runtime),
-    )
+    ]
+    bridge_runtime = getattr(deps, "bridge_runtime", None)
+    if bridge_runtime is not None:
+        routes.append(queues_route(runtime=bridge_runtime))
+    return tuple(routes)
 
 
 def public_routes(

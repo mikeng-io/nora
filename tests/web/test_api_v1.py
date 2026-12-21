@@ -192,7 +192,7 @@ def _sample_door(
         routes=(*private_routes(SimpleNamespace(
             registry=registry,
             audit=FakeRecordStore(),
-            doctrine_store=_FixedDoctrineStore("c" * 64), bridge_runtime=None,
+            doctrine_store=_FixedDoctrineStore("c" * 64),
         )), *extra_routes),
         metrics=metrics,
         token=OP_TOKEN,
@@ -636,11 +636,8 @@ async def test_contract_document_matches_router_both_ways_and_every_path_answers
     for path in doc["paths"]:
         concrete = path.replace("{id}", "store")
         hit = await client.get(concrete, headers=OP_HEADERS)
-        body = await hit.json()
-        if path.startswith("/v1/system/queues"):  # no bridge runtime: never an empty queue
-            assert (hit.status, body["outcome"]) == (503, "unavailable")
-            continue
         assert hit.status == 200
+        body = await hit.json()
         if path == "/v1/system/health/{id}":
             assert body["outcome"] == "ok"
             assert body["payload"]["id"] == "store"
@@ -671,7 +668,8 @@ async def test_private_door_binds_loopback_closes_on_shutdown_and_sets_trace_id(
         metrics=Metrics(),
         model_clients=(),
         client=None,
-        computer_lifecycle=None, bridge_runtime=None,
+        computer_lifecycle=None,
+        bridge_runtime=None,
         background=None,
         subagent_backend=None,
     )
@@ -736,7 +734,7 @@ async def test_nora_starts_without_operator_token_and_opens_no_door(
     deps = SimpleNamespace(
         registry=AdapterRegistry(adapters={}, identities={}),
         audit=FakeRecordStore(),
-        doctrine_store=_FixedDoctrineStore(), bridge_runtime=None,
+        doctrine_store=_FixedDoctrineStore(),
         metrics=Metrics(),
     )
     with caplog.at_level(logging.INFO, logger="nora.app.api"):
@@ -753,7 +751,7 @@ async def test_a_taken_port_leaves_the_door_closed_and_nora_running(
     deps = SimpleNamespace(
         registry=AdapterRegistry(adapters={}, identities={}),
         audit=FakeRecordStore(),
-        doctrine_store=_FixedDoctrineStore(), bridge_runtime=None,
+        doctrine_store=_FixedDoctrineStore(),
         metrics=Metrics(),
     )
     holder = await open_private_door(deps, port=0, token=OP_TOKEN)

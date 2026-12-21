@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from nora.app.api import build_private_door
+from nora.app.api import build_private_door, private_routes
 from nora.app.bridge_queue import BridgeRuntime, StreamReader
 from nora.app.queues_api import queues_route
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.inspection import QueueInspection, QueueInspector, StreamSnapshot
+from nora.platform.registry import AdapterRegistry
 
 TOKEN = "synthetic-operator-token-queues"  # noqa: S105 — synthetic test fixture
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
@@ -62,7 +64,7 @@ def _runtime(inspector: Any, *platforms: str) -> BridgeRuntime:
     )
 
 
-async def _client(aiohttp_client: Any, runtime: BridgeRuntime | None) -> Any:
+async def _client(aiohttp_client: Any, runtime: BridgeRuntime) -> Any:
     app = build_private_door(
         routes=(queues_route(runtime=runtime),), metrics=Metrics(), token=TOKEN,
     )
@@ -143,10 +145,9 @@ async def test_a_measured_zero_is_ok_and_an_unknown_platform_is_nothing_found(
     assert (missing["outcome"], missing["payload"]) == ("nothing_found", None)
 
 
-@pytest.mark.parametrize("wiring", ["no-runtime", "no-inspector", "dead-redis"])
+@pytest.mark.parametrize("wiring", ["no-inspector", "dead-redis"])
 async def test_nothing_measured_at_all_is_unavailable(aiohttp_client: Any, wiring: str) -> None:
     runtime = {
-        "no-runtime": None,
         "no-inspector": _runtime(None, "signal"),
         "dead-redis": _runtime(QueueInspector(_DeadRedis()), "signal"),
     }[wiring]
@@ -155,3 +156,15 @@ async def test_nothing_measured_at_all_is_unavailable(aiohttp_client: Any, wirin
     for path in (LIST, f"{LIST}/signal"):
         status, body = await _read(client, path)
         assert (status, body["outcome"], body["payload"]) == (503, "unavailable", None), path
+
+
+def test_the_private_door_declares_queues_only_where_bridges_run() -> None:
+    def _names(**extra: Any) -> list[str]:
+        deps = SimpleNamespace(
+            registry=AdapterRegistry(adapters={}, identities={}),
+            audit=None, doctrine_store=None, **extra,
+        )
+        return [route.stable_name for route in private_routes(deps)]
+
+    assert _names() == _names(bridge_runtime=None) == ["health"]
+    assert _names(bridge_runtime=_runtime(None, "signal")) == ["health", "queues"]

@@ -305,7 +305,6 @@ async def test_each_door_refuses_the_others_credential_on_real_unknown_and_contr
         registry=AdapterRegistry(adapters={}, identities={}),
         audit=FakeRecordStore(),
         doctrine_store=_FixedDoctrineStore(),
-        bridge_runtime=None,
     )
     private_app = build_private_door(
         routes=private_routes(deps),

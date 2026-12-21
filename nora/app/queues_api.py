@@ -101,14 +101,14 @@ def _now_utc() -> datetime:
 
 
 def queues_route(
-    *, runtime: BridgeRuntime | None, clock: Callable[[], datetime] = _now_utc,
+    *, runtime: BridgeRuntime, clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[QueueItem]:
-    """Declare the `system` `queues` collection and one-item read route. No bridge runtime or no
+    """Declare the `system` `queues` collection and one-item read route. A runtime with no
     inspector is `unavailable`."""
 
     async def _measure() -> tuple[datetime, tuple[QueueItem, ...]]:
         observed_at = clock()
-        inspected = await runtime.inspect_queues() if runtime is not None else None
+        inspected = await runtime.inspect_queues()
         items = tuple(
             QueueItem(id=platform, inbound=_inbound(found), work=_work(found))
             for platform, _stream, found in sorted(inspected or (), key=lambda row: row[0])

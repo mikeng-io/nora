@@ -396,7 +396,6 @@ async def test_cookie_attributes_header_conflict_and_private_door_cookie_isolati
         registry=AdapterRegistry(adapters={}, identities={}),
         audit=FakeRecordStore(),
         doctrine_store=_FixedDoctrineStore(),
-        bridge_runtime=None,
     )
     priv_app = build_private_door(routes=private_routes(deps), metrics=Metrics(), token=OP_TOKEN)
     priv_client = await aiohttp_client(priv_app)
