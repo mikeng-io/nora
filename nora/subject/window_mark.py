@@ -17,6 +17,7 @@ from nora.config import AnalyticsConfig
 from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.models import NormalizedMessage, Quote, parse_mentions_json
+from nora.domain.social_stream import HIDING_STATES
 from nora.infra.sql.cognitive_graph_schema import (
     DISPUTE,
     FORGET_REQUEST,
@@ -428,8 +429,7 @@ async def _mark_recorded(
     media = [
         row for row in await _media_rows(conn, **window) if (row.graph_id, "") not in announced
     ]
-    await raise_media_stimuli(conn, media)
-    counts["media_item"] = len(media)
+    counts["media_item"] = await raise_media_stimuli(conn, media)
     counts["platform_observation"] = await _mark_plain_source(conn, PLATFORM_OBSERVATION, **plain)
     counts["social_item"] = await _mark_social_items(
         conn, engine, opted_out=opted_out, registration=registration, now=now, **marking,
@@ -456,10 +456,11 @@ def _still_there(table: sa.Table, opted_out: Set[str]) -> tuple[sa.ColumnElement
     opted = sa.exists().where(
         s.network == c.network, s.item_id == c.item_id, s.person.in_(sorted(opted_out)),
     )
-    # A state that removes its post is news of the removal, so only a count waits on it.
+    still = ~social_item_hidden(c.network, c.item_id)
+    # A state that removes its post is news of the removal; any other state waits on the post.
     if table is SOCIAL_ITEM_STATE:
-        return (~opted,)
-    return (~opted, ~social_item_hidden(c.network, c.item_id))
+        return (~opted, sa.or_(c.source_state.in_(HIDING_STATES), still))
+    return (~opted, still)
 
 
 async def mark_gap(

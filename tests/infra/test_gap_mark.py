@@ -13,6 +13,7 @@ from nora.domain.social_stream import HIDING_STATES, SocialItem
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, MEDIA_ITEM, REGISTRY
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.schema import SOCIAL_ITEM, SOCIAL_PERCEPTION
 from nora.infra.sql.social_item_writes import SocialItemWrites
 from nora.memory.adapters.act_store import SqlActStore
@@ -29,6 +30,9 @@ from tests.infra.test_item_registration import (
     _Writer,
     engine,  # noqa: F401
 )
+from tests.infra.test_media_items import blob, media_stimuli, visual_message
+from tests.infra.test_retrieval_scope import AT, UNIT
+from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_window_mark import _SELF, _clear_stimuli
 
 _SOURCES = sorted(_HANDLED_ITEM_SOURCES - {"presence_event"})
@@ -225,3 +229,37 @@ async def test_no_presence_event_is_made_or_raised(engine) -> None:
     await _clear_stimuli(engine)
     assert "presence_event" not in await _mark(engine)
     assert await _raised(engine) == []
+
+
+async def test_a_place_change_of_a_post_removed_since_wakes_nobody(engine) -> None:
+    await _Writer(engine, _registration()).write("social_item")
+    async with engine.connect() as conn:
+        [(network, item)] = (await conn.execute(
+            sa.select(SOCIAL_ITEM.c.network, SOCIAL_ITEM.c.item_id).distinct(),
+        )).tuples().all()
+    writes = SocialItemWrites(engine, registration=_registration())
+    await writes.record_place(network=network, item_id=item, place="Generated place")
+    await writes.record_state(network=network, item_id=item, state=HIDING_STATES[0])
+    await _clear_stimuli(engine)
+    marked = await _mark(engine)
+    assert (marked["social_item_state"], marked["social_item"]) == (1, 0), "only the removal"
+    assert not any((await _mark(engine)).values())
+
+
+async def test_noras_own_photo_is_counted_only_as_what_it_raised(scenario) -> None:
+    engine = scenario.engine
+    async with engine.begin() as conn:
+        own = await visual_message(conn, "own-photo", at=AT, stimulus=None, is_nora=1)
+        await write_media_items(conn, own, (blob("own-photo"),))
+
+    async def mark() -> dict[str, int]:
+        async with engine.begin() as conn:
+            return await mark_gap(
+                conn, engine, unit=UNIT, since=AT - timedelta(minutes=1),
+                registration=_registration(), self_ids=lambda _platform: _SELF,
+                opted_out=frozenset(),
+            )
+
+    first = await mark()
+    assert first["media_item"] == len(await media_stimuli(engine))
+    assert not any((await mark()).values())
