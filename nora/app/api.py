@@ -294,20 +294,10 @@ def public_routes(
         )
     if thread_graph is not None:
         if screen is None or topology is None or authority is None:
-            raise ValueError(
-                "thread_graph, screen, topology and authority must be provided together"
-            )
-        member_access = functools.partial(
-            viewer_scopes, topology=topology, authority=authority,
-        )
-        routes.append(
-            threads_route(
-                graph=thread_graph(member_access),
-                bindings=bindings,
-                viewer_access=member_access,
-                screen=screen,
-            )
-        )
+            raise ValueError("thread_graph, screen, topology and authority go together")
+        access = functools.partial(viewer_scopes, topology=topology, authority=authority)
+        routes.append(threads_route(graph=thread_graph(access), bindings=bindings,
+                                    viewer_access=access, screen=screen))
     if topology is not None and authority is not None and room_label is not None:
         routes.append(
             rooms_route(
