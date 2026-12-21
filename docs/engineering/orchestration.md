@@ -47,7 +47,8 @@ At the end, review the whole change once against the request and the evidence.
 Use a reviewer in its own session, separate from the builder, from a
 different vendor than every author, including any orchestrator who committed.
 When no lane of another vendor is available, the lanes' same-vendor last
-resort applies and the PR says so.
+resort applies to this review and the PR says so; it never applies to the
+circuit breaker's architecture review.
 The builder that implemented the change fixes its findings and the same
 reviewer re-checks the whole repair delta, each in its running conversation,
 within the [circuit breaker](#circuit-breaker); a
@@ -90,7 +91,6 @@ any of these holds:
 - a re-check finds a BLOCKER of a class no earlier round recorded;
 - three BLOCKERs across the effort share one root, such as a path left
   unfollowed or a row judged by its absence;
-- a finding is still open after its second repair;
 - after the first review, the reviewed approach is replaced or its design
   takes an [architecture change](../../AGENTS.md#design-documents-and-comments);
 - Mike pauses the effort or doubts its architecture.

@@ -5,7 +5,8 @@ for what it already grants. [docs/engineering/orchestration.md](../docs/engineer
 invariants: the reviewer is its own session, separate from the builder, kept
 across the brief's re-checks, whose vendor differs from every
 author's (an orchestrator that commits is an author), and a fallback meets the
-same bar as the lane it replaces.
+same bar as the lane it replaces. The one exception is the same-vendor last
+resort below, for routine review only.
 
 ## Lanes
 
@@ -18,7 +19,7 @@ same bar as the lane it replaces.
 | reviewer of any other change (heavy) | Gemini 4 Neon medium when only Claude models are authors; Claude Opus 5.5 high (Claude Code) when only Gemini is; Kimi K3.1 Pro when both are; a re-check stays in the same reviewer conversation at its setting | Kimi K3.1 Pro; Devin SWE-2.1 |
 | security reviewer of a change: a separate session from the code reviewer | Kimi K3.1 Pro (`kimi-code/k3.1-pro`), thinking max | Gemini 4 Neon medium; Claude Opus 5.5 high |
 | reviewer of a brief and plan | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) | Kimi K3.1 Pro |
-| architecture review on a tripped circuit breaker (independent, not advisory) | the heavy-review row's choice for the effort's authors, at its highest effort, in a fresh session that was none of the effort's reviewers | that row's fallbacks |
+| architecture review on a tripped circuit breaker (independent, not advisory) | the heavy-review row's choice for the effort's authors, at its highest effort, in a fresh session that was none of the effort's reviewers | that row's fallbacks; never the same-vendor last resort: with no other vendor available, the tally goes straight to Mike |
 | devil's advocate on a brief, design or architecture verdict (advisory; may share an author's vendor) | Claude Sonnet 5.5 high (fresh session) | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
 | adversarial review of a prompt or doctrine | DeepSeek V4.1 Flash (Nora's production model) | — |
 
@@ -29,7 +30,8 @@ same bar as the lane it replaces.
   verdict, without asking. Skip any fallback that shares a vendor with an
   author of the work. When the chain is exhausted, the last resort is a
   model of an author's vendor that authored nothing in the effort, in a
-  fresh session; its reviewer row and the tally say "same vendor".
+  fresh session; its reviewer row and the tally say "same vendor". It never
+  fills a circuit breaker's architecture review.
 - Devin runs SWE-2.1 only. Never MiniMax M3;
   M3.1-Flash only when Mike names it.
 - A Done-when item, a brief or a running delegate keeps the lane it launched
