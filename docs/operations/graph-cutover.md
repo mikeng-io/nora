@@ -41,7 +41,7 @@ Every line needs its evidence recorded on the tracking issue. One missing line s
 | The candidate settings validate | the two commands in [Settings](#settings) exit 0 with the release image |
 | The host can serve the graph | the `embedder` container runs and is healthy with its model files |
 | The scripts are the reviewed ones | `RELEASE_SRC` is a clean checkout of the release commit; the runtime root's copies can be older |
-| There is room on the disk | free space covers the backup, every dump, the work server's three databases and a second production database |
+| There is room on the disk | free space covers the backup, every dump, the work server's three databases, the catch-up's template and a second production database |
 
 Keep the backfill's own database untouched as the source. Only a dump of it is converted. Don't run the
 backfill's `--finalize-at` on it: the catch-up settles every intention against production instead.
@@ -88,7 +88,7 @@ acceptable only if the result:
   the identity tables that agree with the live `kratos` and `keto`, which the cutover never replaces;
 - **holds the whole graph**, with the release's own rules applied to what production has since withdrawn
   or let expire, as they would be on the day after the cutover;
-- **keeps each promise once**: one open intention for each open production promise, and nothing else
+- **keeps each promise once**: one open intention for each open production reminder, and nothing else
   that can speak first;
 - **gives each input one owner**: the backfill worked it, or it waits for the live reflection loop;
 - **names only files that exist** in production's storage.
