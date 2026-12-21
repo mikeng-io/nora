@@ -84,6 +84,7 @@ from nora.memory.adapters.watch_results import (
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
+from nora.memory.app.condition_matcher import DeliveryRooms
 from nora.memory.app.delivery_arbitration import DeliveryArbitration
 from nora.memory.app.graph_clock import GraphClock
 from nora.memory.app.lesson_review import LessonReview
@@ -159,8 +160,11 @@ def admission(
     )
 
 
-def condition_matcher(engine: AsyncEngine) -> SqlConditionMatcher:
-    return SqlConditionMatcher(engine, SqlCognitiveGraph(engine))
+def condition_matcher(
+    engine: AsyncEngine, rooms: DeliveryRooms | None = None,
+) -> SqlConditionMatcher:
+    """Without `rooms` an event match never fires: nothing can say what a room may show."""
+    return SqlConditionMatcher(engine, SqlCognitiveGraph(engine), rooms=rooms)
 
 
 def intention_verifier(

@@ -12,7 +12,7 @@ from nora.app.tick_grid import aligned_ticks
 from nora.config import AnalyticsConfig
 from nora.domain.ports import SearchProvider
 from nora.domain.ticks import TICK_SECONDS
-from nora.memory import RoomSlots
+from nora.memory import DeliveryRooms, RoomSlots
 
 log = logging.getLogger(__name__)
 
@@ -71,13 +71,14 @@ def graph_observe(
     provider: SearchProvider | None = None, *, room_slots: RoomSlots,
     analytics: AnalyticsConfig | None = None,
     operational_clock: Callable[[], datetime] | None = None,
+    delivery_rooms: DeliveryRooms | None = None,
 ) -> GraphObserve:
     import nora.memory as memory
 
     analytics = analytics if analytics is not None else AnalyticsConfig()
     return GraphObserve(
         clock=memory.wire.graph_clock(engine, clock),
-        matcher=memory.wire.condition_matcher(engine),
+        matcher=memory.wire.condition_matcher(engine, delivery_rooms),
         verifier=memory.wire.intention_verifier(
             engine, clock, max_poll_gap_seconds=analytics.health_max_poll_gap_seconds,
             room_slots=room_slots,

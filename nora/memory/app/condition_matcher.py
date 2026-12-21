@@ -31,6 +31,11 @@ class Evaluation:
     witness: Witness | None = None
 
 
+class DeliveryRooms(Protocol):
+    async def shows(self, unit: str, room: str, item: Mapping[str, object]) -> bool:
+        """Whether `room` may be shown this recorded item now; raises when it cannot tell."""
+
+
 class IntentionBatch(Protocol):
     async def open(self) -> Iterable[Mapping[str, object]]: ...
 

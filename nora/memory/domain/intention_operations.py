@@ -20,6 +20,7 @@ from nora.memory.domain.admission_proposals import (
     Scope,
 )
 from nora.memory.domain.conditions import (
+    Op,
     Scalar,
     condition_trigger_field,
     condition_value_field,
@@ -128,6 +129,26 @@ class PredicateTriggerInput(PredicateInput):
     kind: Literal["condition"]
 
 
+class FieldComparison(TypedDict, closed=True):
+    field: str
+    op: Op
+    value: NotRequired[Scalar | list[Scalar]]
+
+
+class EventMatchValue(TypedDict, closed=True):
+    #: Published from `EVENT_FAMILIES`, which a test holds this to.
+    family: Literal["presence", "social", "watch"]
+    about: str
+    kind: str
+    where: NotRequired[list[FieldComparison]]
+
+
+class EventMatchTriggerInput(TypedDict):
+    kind: Literal["condition"]
+    form: Literal["event_match"]
+    value: EventMatchValue
+
+
 class _IntentionFields(TypedDict):
     content: str
     deadline: NotRequired[str]
@@ -135,6 +156,7 @@ class _IntentionFields(TypedDict):
     delivery: DeliveryMode
     trigger: NotRequired[
         TimeTriggerInput | ActEventTriggerInput | IdentityEventTriggerInput | PredicateTriggerInput
+        | EventMatchTriggerInput
     ]
     owner: str
     owed_to: str
@@ -463,3 +485,4 @@ def _condition(raw: object, field: str, *, rooms: tuple[str, ...] = ()) -> Condi
     else:
         raise InvalidFieldError(f"{field}.form")
     return Condition(str(form), value)
+

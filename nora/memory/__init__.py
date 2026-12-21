@@ -28,6 +28,7 @@ from nora.memory.app.act_scope import settle_pass as settle_pass
 from nora.memory.app.acts import ActEnvelope as ActEnvelope
 from nora.memory.app.acts import ActInvocation as ActInvocation
 from nora.memory.app.acts import PassItem as PassItem
+from nora.memory.app.condition_matcher import DeliveryRooms as DeliveryRooms
 from nora.memory.app.delivery_arbitration import DeliveryArbitration as DeliveryArbitration
 from nora.memory.app.delivery_arbitration import DeliveryRecheck as DeliveryRecheck
 from nora.memory.app.effects import EffectRecorder as EffectRecorder
