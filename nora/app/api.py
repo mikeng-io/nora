@@ -29,14 +29,17 @@ from nora.people import (
     OPERATOR_TOKEN_ENV,
     AuthorityService,
     CodeSignIn,
+    Issuer,
     SessionAuthority,
     accounts_route,
+    identify_bearer,
     identify_operator,
-    identify_person,
     identify_person_token,
     identities_route,
     management_operations_route,
     named_viewable_rooms,
+    register_issuer_hand_offs,
+    resource_metadata,
     rooms_route,
     sessions_route,
     sign_in_steps,
@@ -108,9 +111,18 @@ def build_public_door(
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
+    issuer: Issuer | None = None,
+    issuer_url: str | None = None,
+    resource_url: str | None = None,
 ) -> web.Application:
     """Build the instrumented public door; accepts a person's session (cookie or bearer,
-    never both) and person routes only, plus optional sign-in steps bound to `portal_origin`."""
+    never both) and person routes only, plus optional sign-in steps bound to `portal_origin`.
+    With an `issuer`, it also accepts that issuer's tokens for `resource_url`, serves the
+    issuer's hand-offs and publishes the metadata naming `issuer_url`."""
+    if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
+        raise ValueError("issuer, issuer_url and resource_url must be set together")
+    if issuer is not None and portal_origin is None:
+        raise ValueError("the issuer's hand-offs need a configured portal_origin")
     for route in routes:
         if CallerKind.PERSON not in route.callers:
             raise ValueError(
@@ -128,10 +140,12 @@ def build_public_door(
             )
 
     async def _identify(authorization: str | None) -> Caller | None:
-        return await identify_person(
+        return await identify_bearer(
             authorization,
             bindings=bindings,
             sessions=sessions,
+            issuer=issuer,
+            audience=resource_url,
         )
 
     async def _identify_cookie(cookie_value: str | None) -> Caller | None:
@@ -163,6 +177,10 @@ def build_public_door(
         response.headers.setdefault("Cache-Control", "no-store")
 
     app.on_response_prepare.append(_no_store)
+    if issuer is not None and issuer_url and resource_url and portal_origin:
+        register_issuer_hand_offs(app, issuer=issuer, sessions=sessions,
+                                  portal_origin=portal_origin, audience=resource_url)
+        app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
     instrument_aiohttp_app(app)
     return app
 

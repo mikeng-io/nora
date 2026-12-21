@@ -88,6 +88,32 @@ class PersonSession:
 
 
 @dataclass(frozen=True)
+class IssuedToken:
+    """What the issuer says of one live access token of a client sign-in: whose, through
+    which client, and for which audiences. Never the token itself."""
+
+    subject: str
+    client_id: str
+    audience: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if not self.subject.strip() or not self.client_id.strip():
+            raise ValueError("IssuedToken needs a subject and a client")
+
+
+@dataclass(frozen=True)
+class ConsentRequest:
+    """A client sign-in waiting for a person's approval: the person the issuer was told is
+    signed in, the client asking and what it asks for."""
+
+    subject: str
+    client_id: str
+    client_name: str
+    scopes: tuple[str, ...]
+    audience: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class OpenedSession:
     """One newly opened session and its secret token (excluded from repr)."""
 

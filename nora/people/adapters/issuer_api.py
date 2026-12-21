@@ -1,0 +1,166 @@
+"""The issuer's hand-offs to Nora on the public door, and the resource metadata naming it.
+
+Hydra sends the browser to the portal's pages; each page posts here with the browser's own
+session. A hand-off is accepted only with that cookie and the portal's exact origin, so no
+other client, and no other site, can answer the issuer for a person.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Annotated, Any, TypeVar
+
+from aiohttp import web
+from aiohttp.typedefs import Middleware
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from nora.domain.api import SESSION_COOKIE_NAME, Caller
+from nora.domain.managed import OutcomeStatus
+from nora.people.app.client_sign_in import (
+    HandOff,
+    answer_login,
+    decide_consent,
+    describe_consent,
+    take_code,
+)
+from nora.people.domain.sessions import Issuer, SessionAuthority
+from nora.web.v1 import CALLER_KEY, COOKIE_AUTH_KEY, read_bounded_body
+
+log = logging.getLogger("nora.people.issuer")
+
+HAND_OFF_PREFIX = "/v1/sign-in/issuer"
+RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource"
+_NO_STORE = {"Cache-Control": "no-store"}
+
+Challenge = Annotated[str, Field(min_length=1, max_length=4096)]
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    challenge: Challenge
+
+
+_B = TypeVar("_B", bound=_Body)
+
+
+class CodeHandOff(_Body):
+    """The code the person typed from their own terminal."""
+
+    user_code: Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class LoginHandOff(_Body):
+    """The issuer asks who is signed in."""
+
+
+class ConsentHandOff(_Body):
+    """The page asks which client is waiting, to name it."""
+
+
+class ConsentDecision(_Body):
+    """The person's answer to the client they were shown."""
+
+    client_id: Annotated[str, Field(min_length=1, max_length=256)]
+    approve: bool
+
+
+def _answer(hand_off: HandOff) -> web.Response:
+    status = hand_off.outcome.status
+    if status is OutcomeStatus.COMPLETE and hand_off.asked is not None:
+        asked = hand_off.asked
+        return web.json_response({
+            "client": {"id": asked.client_id, "name": asked.client_name},
+            "scopes": list(asked.scopes),
+        }, headers=_NO_STORE)
+    if status is OutcomeStatus.COMPLETE and hand_off.redirect_to is not None:
+        return web.json_response({"redirect_to": hand_off.redirect_to}, headers=_NO_STORE)
+    if status is OutcomeStatus.DENIED and hand_off.outcome.detail == "fresh-proof-needed":
+        return web.json_response(
+            {"error": "fresh_proof_needed", "step": "sign_in_again"}, status=403,
+            headers=_NO_STORE)
+    if status is OutcomeStatus.DENIED:
+        return web.json_response({"error": "refused"}, status=403, headers=_NO_STORE)
+    return web.json_response({"error": "unavailable"}, status=503, headers=_NO_STORE)
+
+
+def _view(
+    model: type[_B], portal_origin: str,
+    act: Callable[[Caller, _B, str], Awaitable[HandOff]],
+) -> Callable[[web.Request], Awaitable[web.Response]]:
+    async def _handle(request: web.Request) -> web.Response:
+        if request.get(COOKIE_AUTH_KEY) is not True:
+            return web.json_response({"error": "unauthorized"}, status=401, headers=_NO_STORE)
+        origins = request.headers.getall("Origin", [])
+        if len(origins) != 1 or origins[0] != portal_origin:
+            return web.json_response({"error": "forbidden"}, status=403, headers=_NO_STORE)
+        raw = await read_bounded_body(request, limit=8192)
+        try:
+            parsed: Any = json.loads(raw.decode("utf-8")) if raw is not None else None
+            body = model.model_validate(parsed)
+        except (UnicodeDecodeError, json.JSONDecodeError, ValidationError):
+            return web.json_response({"error": "bad_request"}, status=400, headers=_NO_STORE)
+        try:
+            hand_off = await act(request[CALLER_KEY], body,
+                                 request.cookies.get(SESSION_COOKIE_NAME, ""))
+        except Exception as exc:  # noqa: BLE001 — fail closed without logging inputs
+            log.error("issuer hand-off failed: %s", type(exc).__name__)
+            return web.json_response({"error": "unavailable"}, status=503, headers=_NO_STORE)
+        return _answer(hand_off)
+
+    return _handle
+
+
+def register_issuer_hand_offs(
+    app: web.Application, *, issuer: Issuer, sessions: SessionAuthority, portal_origin: str,
+    audience: str, clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> None:
+    """Serve the issuer's hand-offs behind the door's own check of the browser's session."""
+
+    async def _code(caller: Caller, body: CodeHandOff, _token: str) -> HandOff:
+        return await take_code(caller, challenge=body.challenge, user_code=body.user_code,
+                               issuer=issuer)
+
+    async def _login(caller: Caller, body: LoginHandOff, _token: str) -> HandOff:
+        return await answer_login(caller, challenge=body.challenge, issuer=issuer)
+
+    async def _consent(caller: Caller, body: ConsentHandOff, _token: str) -> HandOff:
+        return await describe_consent(caller, challenge=body.challenge, issuer=issuer)
+
+    async def _decision(caller: Caller, body: ConsentDecision, token: str) -> HandOff:
+        return await decide_consent(
+            caller, challenge=body.challenge, client_id=body.client_id, approve=body.approve,
+            session_token=token, sessions=sessions, issuer=issuer, audience=audience,
+            now=clock(),
+        )
+
+    app.router.add_post(f"{HAND_OFF_PREFIX}/code", _view(CodeHandOff, portal_origin, _code))
+    app.router.add_post(f"{HAND_OFF_PREFIX}/login", _view(LoginHandOff, portal_origin, _login))
+    app.router.add_post(
+        f"{HAND_OFF_PREFIX}/consent", _view(ConsentHandOff, portal_origin, _consent))
+    app.router.add_post(
+        f"{HAND_OFF_PREFIX}/decision", _view(ConsentDecision, portal_origin, _decision))
+
+
+def resource_metadata(*, resource: str, issuer_url: str) -> Middleware:
+    """A middleware, placed before the door's, that answers OAuth's protected-resource
+    metadata to anyone: it names this Nora and her issuer, and nothing else."""
+    document = {
+        "resource": resource,
+        "authorization_servers": [issuer_url],
+        "bearer_methods_supported": ["header"],
+    }
+
+    @web.middleware
+    async def _metadata(
+        request: web.Request,
+        handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
+    ) -> web.StreamResponse:
+        if request.method == "GET" and request.path == RESOURCE_METADATA_PATH:
+            return web.json_response(document)
+        return await handler(request)
+
+    return _metadata
