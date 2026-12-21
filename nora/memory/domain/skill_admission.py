@@ -142,8 +142,7 @@ _TRAILING = ".,;:!?'\"*_~>"
 
 
 def _url(raw: str) -> str | None:
-    """`raw` with its scheme and host lowercased, its default port and one trailing slash
-    dropped, and nothing else changed; None when it does not parse as an address with a host."""
+    """`raw` with scheme, host case, default port and one trailing slash normalized, or None."""
     raw = raw.rstrip(_TRAILING)
     try:
         parts = urlsplit(raw)
