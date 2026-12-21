@@ -1,11 +1,12 @@
 ---
 class: design
-subject: a person's private conversation with Nora across their linked accounts
+subject: a person's two private conversations with Nora, one across their linked accounts and one on her own surface
 owns:
   - direct message scope
   - DM admission
   - direct room: "the sealed room of the primary unit for one identity's private conversation with Nora, owned by that identity and reached by no statement on the tree"
-  - portal room: "an identity's second direct room, for its conversation with Nora on her own surface, kept apart from the one on its chat accounts"
+  - account room: "an identity's direct room for its conversation with Nora on its chat accounts, keyed on the identity"
+  - portal room: "an identity's direct room for its conversation with Nora on her own surface, keyed on the identity and that surface, kept apart from its account room"
 area: identity
 links:
   - {to: docs/design/identity/rooms.md, rel: uses}
@@ -16,12 +17,13 @@ links:
 
 # Direct messages
 
-A direct message is a conversation between Nora and one identity. It happens in
-that identity's **direct room**: a registered [room](rooms.md) of the primary unit,
-keyed on the identity rather than a platform chat, so it spans every account the
-identity holds. What it reads, what it keeps and what may leave it are the rules in
-[boundaries](../cognition/boundaries.md). This file owns how a direct room is owned,
-admitted and kept continuous across a person's accounts.
+A direct message is a conversation between Nora and one identity. It happens in one
+of that identity's two **direct rooms**, registered [rooms](rooms.md) of the primary
+unit keyed on the identity rather than a platform chat. Its **account room** spans
+every account the identity holds; its [portal room](#the-portal-room) holds what it
+says on Nora's own surface. What a direct room reads, what it keeps and what may leave
+it are the rules in [boundaries](../cognition/boundaries.md). This file owns how a
+direct room is keyed, owned, admitted and kept continuous across a person's accounts.
 
 ## Ownership
 
@@ -57,8 +59,9 @@ the **direct** action on the primary unit ([access](access.md)).
 
 ## One scope across accounts
 
-A **DM scope** is the canonical person id paired with the primary unit. Every admitted
-account of that identity on every admitted platform shares it.
+A **DM scope** is a direct room's key in the primary unit: the canonical person id for
+the account room, and that id with Nora's own surface for the portal room. Every
+admitted account of that identity on every admitted platform shares the account room's.
 
 - One transcript interleaves platform-marked lines from all linked accounts in
   arrival order. Independent per-platform pages are never joined and presented as
@@ -87,8 +90,9 @@ identity alone, with no account.
   into the other, so nothing said on a chat account is replicated to the portal, and
   nothing said in the portal is sent to a chat account.
 - **What Nora understands is the holder's in both.** What either room contributes reaches
-  the other as it reaches its holder: a claim drawn from one carries no
-  not-to-be-shared mark in the other ([boundaries](../cognition/boundaries.md#scope)).
+  the other as it reaches its holder ([boundaries](../cognition/boundaries.md#scope)).
+- It has its own computer workspace. A document made in either of the holder's direct
+  rooms is read from both and changed only in the room it was made in.
 - Everything it owes, a reply or a delivery due later, is delivered in it, never to a
   chat account.
 

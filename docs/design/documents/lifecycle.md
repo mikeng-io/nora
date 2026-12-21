@@ -41,8 +41,8 @@ except in a room that names nobody.
   refused, and Nora may make another document without it.
 - **Reading is not changing.** From another room a shared document is found, read and
   linked. Work built on it there is a new document of that room.
-- A document made in a [direct room](../identity/direct-messages.md) stays sealed there and is
-  never shared. From a direct room Nora reads the unit's shared documents its person may
+- A document made in a [direct room](../identity/direct-messages.md) stays sealed with its
+  holder, read from both of their direct rooms, and is never shared. From a direct room Nora reads the unit's shared documents its person may
   read, and changes only that room's own.
 
 An unknown document, a document of another unit and a document the viewer may

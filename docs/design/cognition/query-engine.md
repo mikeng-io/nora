@@ -61,7 +61,7 @@ chooses or widens its authority.
   ([direct messages](../identity/direct-messages.md#ownership)), though the
   audience authority may show the model a claim citing it
   ([boundaries](boundaries.md#scope)). A row drawn from the viewer's direct rooms
-  and any other room is not shown.
+  and any room that is not one of them is not shown.
 - A row drawn from several rooms is shown to a member only through a room they may
   view where all its evidence may show ([boundaries](boundaries.md#scope)). That,
   and any other limit that needs a room's roster, is decided from a roster read

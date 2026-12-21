@@ -5,7 +5,7 @@ owns:
   - topology
   - resource: "anything Nora can be admitted to or an operator can manage: a workspace, a unit, a space or a room"
   - resource registry: "the one record of every resource's address, kind, parent and settings"
-  - resource address: "a resource's kind and its stable key: an operator-declared key for a workspace or unit, a platform-scoped key for a space or group room, the identity for a direct room"
+  - resource address: "a resource's kind and its stable key: an operator-declared key for a workspace or unit, a platform-scoped key for a space or group room, the key direct messages gives a direct room"
   - space: "one platform container of channels placed in one unit, such as a Discord server; a scope for grants, never a read boundary"
   - unit: "the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates"
   - workspace: "a group of units under one operator, an authority scope only and never a read boundary"
@@ -48,7 +48,7 @@ platform adapter   transport for a network: receives, sends, reports health.
 | workspace | an authority scope, never a read boundary | its declared key | declared |
 | unit | the read boundary; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its declared key | declared |
 | space | a platform's container of channels; a grant scope, never a read boundary | platform and container id | declared |
-| room | one conversation, of one of two kinds ([rooms](rooms.md)) | a group room: platform and primary conversation id; a direct room: its identity | a group room is declared or discovered in a space; a direct room is held for each identity allowed `direct` |
+| room | one conversation, of one of two kinds ([rooms](rooms.md)) | a group room: platform and primary conversation id; a direct room: as [direct messages](direct-messages.md#one-scope-across-accounts) keys it | a group room is declared or discovered in a space; a direct room is held for each identity allowed `direct` |
 
 - **An address is a kind and a stable key.** Workspaces and units carry the
   key the operator declared. Spaces carry a platform-scoped container id,
@@ -63,9 +63,9 @@ platform adapter   transport for a network: receives, sends, reports health.
   room of that space even when the operator also declares it, so one channel is
   never two resources.
 - **The primary unit** is a setting of exactly one unit. It holds the sealed
-  [direct rooms](direct-messages.md) of each identity allowed `direct`, one on its
-  accounts and its [portal room](direct-messages.md#the-portal-room), keyed on that
-  identity; no statement names a direct room and none on the tree reaches one.
+  [direct rooms](direct-messages.md) of each identity allowed `direct`, its account room
+  and its portal room, keyed as [direct messages](direct-messages.md#one-scope-across-accounts)
+  states; no statement names a direct room and none on the tree reaches one.
 
 ## Declared and discovered
 

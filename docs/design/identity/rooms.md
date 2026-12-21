@@ -2,7 +2,7 @@
 class: design
 subject: rooms and conversation ids, and how a room is resolved, addressed and listed
 owns:
-  - room: "one conversation within a unit, with its own transcript and culture: a group room keyed on platform and primary conversation id, or a direct room keyed on its identity"
+  - room: "one conversation within a unit, with its own transcript and culture: a group room keyed on platform and primary conversation id, or a direct room keyed as direct messages states"
   - conversation id: "one platform thread identifier, what arrived, which a platform may change; a group room may hold several and a conversation id belongs to at most one group room"
   - group room: "a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id"
   - room id: "the stable key for room lookup, admission and delivery"
@@ -29,7 +29,7 @@ two kinds:
 | kind | is | keyed on |
 |---|---|---|
 | **group room** | a platform chat or channel Nora takes part in | its platform and primary conversation id |
-| **direct room** | one identity's private conversation with Nora, on any of its accounts, or on her own surface in its [portal room](direct-messages.md#the-portal-room) ([direct messages](direct-messages.md)) | that identity, and for the portal room its surface |
+| **direct room** | one identity's private conversation with Nora: its account room across its accounts, or its [portal room](direct-messages.md#the-portal-room) on her own surface | that identity, as [direct messages](direct-messages.md#one-scope-across-accounts) keys each |
 
 A direct room is the same room whoever writes first and whichever platform carries
 the message; another identity's direct room is a different room. A conversation
