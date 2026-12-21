@@ -17,6 +17,7 @@ HALVES = {"ory": "gate", "ory-journey": "journey"}
     "deploy/ory/keto/namespaces.ts", "deploy/ory/kratos/identity.schema.json",
     "nora/infra/ory/kratos.py", "nora/people/app/identity_resolution.py",
     "nora/domain/management.py", "scripts/check_ory_clients.py", "uv.lock",
+    "scripts/ci_ory.py",
     "tests/integration/managed_ory.py", "tests/integration/test_a_new_api_ory.py",
     *ci_ory.modules("gate"), *ci_ory.modules("journey"),
 ])
@@ -73,6 +74,17 @@ def test_a_new_ory_test_joins_the_journey_job_by_its_name(tmp_path):
     shutil.copy(ROOT / "tests/integration/test_person_caller_ory.py", tmp_path / new)
     assert new in ci_ory.modules("journey", tmp_path)
     assert new not in ci_ory.modules("gate", tmp_path)
+
+
+def test_an_empty_or_unknown_half_never_starts_the_test_runner(monkeypatch):
+    started = []
+    monkeypatch.setattr(ci_ory.os, "execv", lambda *args: started.append(args))
+    monkeypatch.setattr(ci_ory, "GATE", ())
+    with pytest.raises(SystemExit, match="no Ory test modules for gate"):
+        ci_ory.main(["gate"])
+    with pytest.raises(ValueError, match="unknown Ory job"):
+        ci_ory.main(["both"])
+    assert started == []
 
 
 def test_the_journey_job_mirrors_the_ory_gate_wiring():

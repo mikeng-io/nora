@@ -2,7 +2,8 @@
 
 A new `tests/integration/test_*_ory.py` joins the `ory-journey` job by its name. An
 API change then edits no workflow, planner or list, so it neither conflicts with the
-next one nor selects the full suite.
+next one nor selects the full suite. These lists are the only copy; the complete suite
+runs every file here as well.
 """
 
 from __future__ import annotations
@@ -96,9 +97,13 @@ def needs_ory(path: str) -> bool:
 
 def main(args: list[str]) -> int:
     [half] = args
+    targets = modules(half)
+    if not targets:
+        # pytest_gate reads no target as the whole suite.
+        raise SystemExit(f"no Ory test modules for {half}")
     os.execv(sys.executable, [  # noqa: S606 -- this interpreter, listed test paths
         sys.executable, "-m", "scripts.pytest_gate", "--junit-dir", "backend-results",
-        *modules(half),
+        *targets,
     ])
 
 

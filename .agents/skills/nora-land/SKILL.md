@@ -81,7 +81,7 @@ gh run list --workflow ci.yml --branch "$BRANCH" --event workflow_dispatch --jso
 
 Inspect upstream changes for interactions. Resolve conflicts before final
 review, run affected checks and push the candidate. After that, master moving is
-no reason to push again: see [when master moved](reference.md#when-master-moved).
+not by itself a reason to push again: see [when master moved](reference.md#when-master-moved).
 Approved PRs that share files or need each other land as
 [one train](reference.md#one-train-for-several-prs). Use `nora-review` on the
 whole effort. Verify any repairs and state which revision and changes the
@@ -105,8 +105,9 @@ gh pr ready "$PR" && gh pr checks "$PR" --required; RC=$?; echo "RC=$RC"   # 0 p
 ```
 
 `RC=8`: resume when the checks complete and read them again. Any other nonzero
-`RC`: stop and fix. `acceptance`, the verdict on the affected tests, is not a required
-check, so neither `--required` nor auto-merge waits for it: read it green as well.
+`RC`: stop and fix. Then read every job with
+`gh pr checks "$PR"`: `acceptance`, the verdict on the affected tests, is not a required
+check, so neither `--required` nor auto-merge waits for it. None may be red or pending.
 On `RC=0`, confirm the head is still `FINAL_SHA` and the
 scanner dispositions still hold, then merge with an authored merge commit. The
 merge body ends in the [provenance trailers](../../../docs/engineering/documents.md#provenance)

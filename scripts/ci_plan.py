@@ -63,7 +63,7 @@ def classify(
         # Build and analyzer policy can affect every component.
         if (
             path.startswith(".github/") and not affected_tests._is_doc_or_data(path, repo)
-        ) or path in {"Makefile", "scripts/ci_plan.py"}:
+        ) or path in {"Makefile", "scripts/ci_plan.py", "scripts/ci_ory.py"}:
             plan = dict.fromkeys(JOBS, True)
             break
         dependency = name in {

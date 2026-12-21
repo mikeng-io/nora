@@ -53,23 +53,22 @@ findings reported only in comments or check annotations.
 ## When master moved
 
 Master does not require an up-to-date branch, and a push to a ready PR starts up to
-24 of the 40 jobs GitHub runs at once. So a green, reviewed head is refreshed only when:
+24 of the 40 jobs GitHub runs at once. A reviewed PR whose every job on its head is
+green merges while behind master, with no new push, when:
 
-- GitHub reports a conflict; or
-- both sides add a migration, or a decision number both sides took.
-
-Otherwise the head stays as reviewed. When master changed a file the PR also changes,
-or one its code imports, test the merged tree here instead of on GitHub:
+- GitHub reports no conflict; and
+- master's new commits touch none of the PR's files, no migration and no shared wiring:
+  `nora/app/api.py`, `.github/workflows/`, `scripts/ci_plan.py` or an allowlist under
+  `tests/architecture/`.
 
 ```bash
-git fetch origin && git worktree add --detach "$SCRATCH" origin/master
-git -C "$SCRATCH" merge --no-ff --no-edit "$FINAL_SHA"
-cd "$SCRATCH" && make lint typecheck imports && uv run python -m scripts.pytest_gate <tests>
+comm -12 <(git diff --name-only "$FINAL_SHA...origin/master" | sort) \
+         <(git diff --name-only "origin/master...$FINAL_SHA" | sort)   # shared files: expect none
+git diff --name-only "$FINAL_SHA...origin/master"                      # migrations, shared wiring
 ```
 
-`<tests>` are the tests either side changed and those of the shared files. Green: merge
-the PR at `FINAL_SHA`. Red: the refresh is real, so fix it on the branch and push once.
-Complete then tests the merged master, and no release leaves while it is red.
+Otherwise merge master in once, when the PR is next to land, and let CI run again.
+Never refresh a PR that is still waiting for a review or for another PR.
 
 ## One train for several PRs
 
@@ -78,10 +77,17 @@ another. They cost one CI run and one merge instead of one of each per PR.
 
 1. Keep every member a draft while it is built and reviewed: a draft skips the Affected
    shards. A member joins once its own review passed. A tripped breaker or an open
-   BLOCKER keeps it out. Five members at most.
-2. Branch `ci/train-<slug>` from `origin/master`. Merge each approved head with
-   `--no-ff`, in dependency order, and resolve conflicts there. Never squash or rebase:
-   GitHub marks a member merged because its own head reaches master.
+   BLOCKER keeps it out. Five members at most, and workflow rules never ride with
+   product code.
+2. Branch `ci/train-<slug>` from `origin/master` and merge each approved head in
+   dependency order, resolving conflicts there. Git's default merge subject fails the
+   commit check, so author each one, ending in the provenance trailers. Never squash or
+   rebase: GitHub marks a member merged because its own head reaches master.
+
+   ```bash
+   git merge --no-ff --no-commit "$MEMBER_SHA"   # then resolve any conflict
+   git commit -F "$LOG/member.md"                # merge: <summary> (#<member>)
+   ```
 3. Read each conflict resolution with `git show --remerge-diff`. One that changes
    behaviour goes to that member's reviewer; one that only keeps both sides does not.
 4. Open one PR. It names each member and its approved SHA, cites their `NOR-n`, carries
