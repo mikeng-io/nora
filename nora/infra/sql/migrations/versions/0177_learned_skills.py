@@ -6,8 +6,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0175_learned_skills"
-down_revision = "0174_document_operation"
+revision = "0177_learned_skills"
+down_revision = "0176_circle_record"
 branch_labels = None
 depends_on = None
 

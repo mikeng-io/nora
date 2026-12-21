@@ -10,8 +10,13 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from nora.domain.learned_skills import TOOL_RE, valid_name
-from nora.memory.domain.admission_proposals import RowFacts
-from nora.memory.domain.lesson_admission import is_member_correction
+from nora.memory.domain.admission_proposals import Link, RowFacts
+from nora.memory.domain.lesson_admission import (
+    LessonFormRefusal,
+    about_nora,
+    is_member_correction,
+    lesson_form,
+)
 
 SKILL_PART = "skill"
 #: The tool a pass loads a skill's body with; a load is how an answer comes to rest on a skill.
@@ -201,8 +206,14 @@ def _reached(url: str, called: Iterable[str]) -> bool:
     )
 
 
-def skill_form(content: object, about_nora: bool) -> tuple[SkillFormRefusal, str] | None:
-    if not about_nora:
+def learned_form(
+    part: str | None, content: object, evidence: tuple[RowFacts, ...], links: tuple[Link, ...],
+    rows: Mapping[str, RowFacts], id_: str,
+) -> tuple[SkillFormRefusal | LessonFormRefusal, str] | None:
+    """The form a lesson or a learned skill must have before its evidence is read."""
+    if part != SKILL_PART:
+        return lesson_form(content, evidence, links, rows, id_)
+    if not about_nora(links, rows, id_):
         return "skill_not_about_nora", "about"
     if skill_content(content) is None:
         return "invalid_skill", "content"
