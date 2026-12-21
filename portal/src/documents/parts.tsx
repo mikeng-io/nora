@@ -1,7 +1,7 @@
 import { Check, ChevronDown, CircleAlert, CircleDashed, Clock, Info, Phone, TriangleAlert, X } from "lucide-react";
 import { createContext, use, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
-import { checklistKey, deviceStorage, readTicks, writeTicks } from "../../../app/src/components/documents/checklist-state";
+import { checklistKey, readTicks, writeTicks } from "../../../app/src/components/documents/checklist-state";
 import { telHref } from "../../../app/src/components/documents/contact-phone";
 import { remaining } from "../../../app/src/components/documents/countdown-time";
 import { layoutSchedule } from "../../../app/src/components/documents/schedule-layout";
@@ -9,6 +9,7 @@ import { countSeating, tableFill } from "../../../app/src/components/documents/s
 import type { Schemas } from "../api/client";
 import type { LngLat } from "../api/proposed";
 import { CityPicture } from "../circle/CityPicture";
+import { ownStorage } from "../conversation/unsent";
 import { locale, t, tn } from "../i18n";
 import { nowMs } from "../now";
 import type { components, Props } from "./catalog";
@@ -86,17 +87,17 @@ function Picture({ props: { media, alt, caption } }: Part<"Image">) {
   );
 }
 
-/** Ticks are the reader's own, kept in this browser and nowhere else. */
+/** Ticks are the reader's own, kept in this browser under who they are and nowhere else. */
 function Checklist({ props: { title, items } }: Part<"Checklist">) {
   const { id } = use(Reading);
   const key = useMemo(() => checklistKey(id, title, items.map((i) => i.text)), [id, title, items]);
-  const [ticked, setTicked] = useState(() => new Set(readTicks(deviceStorage(), key, items.length)));
-  useEffect(() => setTicked(new Set(readTicks(deviceStorage(), key, items.length))), [key, items.length]);
+  const [ticked, setTicked] = useState(() => new Set(readTicks(ownStorage, key, items.length)));
+  useEffect(() => setTicked(new Set(readTicks(ownStorage, key, items.length))), [key, items.length]);
   const flip = (i: number) => {
     const next = new Set(ticked);
     if (!next.delete(i)) next.add(i);
     setTicked(next);
-    writeTicks(deviceStorage(), key, [...next]);
+    writeTicks(ownStorage, key, [...next]);
   };
   return (
     <div className="plate">

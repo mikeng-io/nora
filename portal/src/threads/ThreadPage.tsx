@@ -1,14 +1,16 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronLeft, MapPin, MessageCircle } from "lucide-react";
-import { useState, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import type { ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/pending";
 import { proposed, type Offer } from "../api/proposed";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { AnswerChips, EventPeople, eventTime, useInvite } from "../circle/Events";
+import { closed, Missing } from "../cards/OfferChips";
 import { askAbout } from "../conversation/state";
 import { t, tn, type MessageKey } from "../i18n";
+import { useAct } from "../shell/act";
 import { Avatars, useNames } from "../shell/people";
 import { age, clock } from "../time";
 import { listedThread, threadQuery, titleName } from "./data";
@@ -25,7 +27,8 @@ const OUTCOME: Record<string, MessageKey> = {
 export function ThreadPage({ id }: { id: string }) {
   const client = useQueryClient();
   const thread = useQuery(threadQuery(id));
-  const extra = useQuery(q.threadExtra(id)).data?.payload;
+  const beside = useQuery(q.threadExtra(id));
+  const extra = beside.data?.payload;
   const names = useNames();
   const detail = thread.data?.payload ?? undefined;
   const head = detail ?? listedThread(client, id);
@@ -55,6 +58,7 @@ export function ThreadPage({ id }: { id: string }) {
             </div>
           )}
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
+          <ReadNotice error={thread.error ? null : beside.error} what={t("read.extra")} />
           <div className={invite || places.length ? (extra?.offer ? "cols" : "cols first") : "cols one"}>
             {detail && (
               <div>
@@ -94,25 +98,14 @@ export function ThreadPage({ id }: { id: string }) {
 }
 
 function StopButton({ threadId, stopped }: { threadId: string; stopped: boolean }) {
-  const [sending, setSending] = useState(false);
-  const [refused, setRefused] = useState<string | null>(null);
+  const { act, busy, failure } = useAct();
   if (stopped) return <span className="st soft swap"><Check className="i" aria-hidden="true" />{t("thread.stopped")}</span>;
   return (
     <>
-      <button
-        className="b"
-        disabled={sending}
-        onClick={async () => {
-          setSending(true);
-          setRefused(null);
-          const act = await proposed.stop(threadId);
-          setSending(false);
-          if (act.outcome !== "complete") setRefused(t("act.refused"));
-        }}
-      >
-        {sending ? t("thread.stopping") : t("thread.stop")}
+      <button className="b" disabled={busy} onClick={() => void act(() => proposed.stop(threadId))}>
+        {busy ? t("thread.stopping") : t("thread.stop")}
       </button>
-      {refused && <span className="small soft">{refused}</span>}
+      {failure}
     </>
   );
 }
@@ -162,14 +155,16 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
 }
 
 function OfferBlock({ offerId }: { offerId: string }) {
-  const offer = useQuery(q.offer(offerId)).data?.payload;
-  if (!offer) return null;
+  const read = useQuery(q.offer(offerId));
+  const { act, busy, failure } = useAct();
+  const offer = read.data?.payload;
+  if (!offer) return <Missing error={read.error} answered={!!read.data} what={t("read.options")} />;
   return (
     <section className="blk">
       <h2>{offer.question}</h2>
       <div className={offer.options.every((o) => o.place) ? "opts seen" : "opts"}>
         {offer.options.map((o) => (
-          <button key={o.id} className="opt" aria-pressed={offer.mine === o.id} onClick={() => void proposed.pick(offer.id, o.id)}>
+          <button key={o.id} className="opt" aria-pressed={offer.mine === o.id} disabled={busy || closed(offer)} onClick={() => void act(() => proposed.pick(offer.id, o.id))}>
             {o.place && <CityPicture points={[o.place.at]} marks={[{ key: o.id, at: o.place.at }]} tilt closest={16.2} />}
             <span className="ol">
               <span>
@@ -182,14 +177,15 @@ function OfferBlock({ offerId }: { offerId: string }) {
         ))}
       </div>
       <p className="small soft swap" key={offer.mine ?? "none"} style={{ marginTop: 8 }}>{offerNote(offer)}</p>
+      {failure}
     </section>
   );
 }
 
 function offerNote(offer: Offer): string {
   const chosen = offer.options.find((o) => o.id === offer.mine);
-  if (!chosen) return t("offer.whoSees", { room: offer.room });
-  return offer.open_until
+  if (!chosen) return closed(offer) ? t("offer.closed") : t("offer.whoSees", { room: offer.room });
+  return offer.open_until && !closed(offer)
     ? t("offer.picked", { option: chosen.label, time: clock(offer.open_until) })
     : t("offer.pickedClosed", { option: chosen.label });
 }
@@ -207,11 +203,6 @@ function Rests({ row }: { row: ThreadRow }) {
           </div>
           <div className="small soft">{[row.by?.name, when, since].filter(Boolean).join(", ")}</div>
         </div>
-        {row.text && (
-          <button className="ib ask" onClick={() => askAbout({ kind: "row", id: row.text!, label: row.text! })} aria-label={t("thread.askAbout")}>
-            <MessageCircle className="i" aria-hidden="true" />
-          </button>
-        )}
       </div>
     </li>
   );

@@ -1,29 +1,29 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, FileText, MapPin, MessageCircle, Paperclip } from "lucide-react";
-import { demo } from "../api/demo";
+import { ChevronLeft, FileText, MapPin, Paperclip } from "lucide-react";
 import type { Person } from "../api/proposed";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
-import { lostSince, useWeek } from "../circle/data";
+import { useWeek } from "../circle/data";
 import { EventRow } from "../circle/Events";
 import { useInstant } from "../circle/moment";
 import { liveAt } from "../circle/movement";
-import { whereabouts } from "../circle/words";
-import { askAbout } from "../conversation/state";
+import { lostSince, placed, signal } from "../circle/signal";
+import { useWhereNow } from "../circle/words";
 import { t } from "../i18n";
 import { Avatar, platformName, useNames } from "../shell/people";
 import { useThreads } from "../threads/data";
-import { ReadNotice } from "../threads/ReadNotice";
+import { Held, ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
 import { clock } from "../time";
 
 /** A room as Nora works in it: what is going on, what is planned, what she wrote, and who is where. */
 export function RoomPage({ id }: { id: string }) {
   const room = useQuery(q.room(id));
-  const people = useQuery(q.roomPeople(id)).data?.payload ?? [];
-  const threadIds = useQuery(q.roomThreads(id)).data?.payload ?? [];
-  const threads = useThreads().filter((th) => threadIds.includes(th.id));
+  const people = useQuery(q.roomPeople(id));
+  const inRoom = useQuery(q.roomThreads(id));
+  const threadIds = inRoom.data?.payload ?? [];
+  const threads = useThreads();
   const week = useWeek();
   const events = week?.events.filter((c) => threadIds.includes(c.event.thread)) ?? [];
   const documents = useQuery(q.documents);
@@ -46,17 +46,14 @@ export function RoomPage({ id }: { id: string }) {
               <h1>{r.name ?? t("room.unnamed")}</h1>
               <p className="soft">{t("room.on", { platform: platformName(r.platform) })}</p>
             </div>
-            <button className="b" onClick={() => askAbout({ kind: "place", id, label: r.name ?? id })}>
-              <MessageCircle className="i" aria-hidden="true" />
-              {t("room.ask")}
-            </button>
           </div>
           <div className="cols">
             <div>
               <section className="blk">
                 <h2>{t("nav.threads")}</h2>
-                {threadIds.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
-                <ThreadLinks threads={threads} />
+                <ReadNotice error={inRoom.error ?? threads.error} what={t("read.threads")} />
+                {inRoom.data && threadIds.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
+                <ThreadLinks threads={threads.items.filter((th) => threadIds.includes(th.id))} />
               </section>
               {week && events.length > 0 && (
                 <section className="blk">
@@ -66,7 +63,9 @@ export function RoomPage({ id }: { id: string }) {
               )}
               <section className="blk">
                 <h2>{t("nav.documents")}</h2>
-                {documents.data && docs.length + roomFiles.length === 0 && <p className="soft">{t("room.noDocuments")}</p>}
+                <ReadNotice error={documents.error} what={t("read.documents")} />
+                <ReadNotice error={files.error} what={t("read.files")} />
+                {documents.data && files.data && docs.length + roomFiles.length === 0 && <p className="soft">{t("room.noDocuments")}</p>}
                 <ul className="list">
                   {docs.map((d) => (
                     <li key={d.id}>
@@ -94,7 +93,7 @@ export function RoomPage({ id }: { id: string }) {
               </section>
             </div>
             <div className="side">
-              <Where people={people} />
+              <Held read={people} what={t("read.people")}>{(all) => <Where people={all} />}</Held>
             </div>
           </div>
         </>
@@ -108,9 +107,10 @@ function Where({ people }: { people: Person[] }) {
   const week = useWeek();
   const now = useInstant();
   const names = useNames();
-  const down = demo.locationDown.use();
+  const where = useWhereNow();
+  signal.use();
   const tracks = week?.tracks(0).filter((tr) => people.some((p) => p.id === tr.person.id)) ?? [];
-  const marks = down ? [] : tracks.flatMap((tr) => {
+  const marks = tracks.filter((tr) => placed(tr.person.id)).flatMap((tr) => {
     const l = liveAt(tr, now, lostSince(tr.person.id));
     return l ? [{ key: tr.person.id, at: l.at, person: tr.person }] : [];
   });
@@ -125,20 +125,17 @@ function Where({ people }: { people: Person[] }) {
       <section className="blk">
         <h2>{t("room.people")}</h2>
         <ul className="list">
-          {people.map((p) => {
-            const track = tracks.find((tr) => tr.person.id === p.id);
-            return (
-              <li key={p.id}>
-                <Link className="li" to="/people/$id" params={{ id: p.id }} viewTransition>
-                  <Avatar person={p} />
-                  <div>
-                    <b>{names([p])}</b>
-                    <div className="small soft">{!track ? t("circle.notSharing") : down ? t("circle.cantCheck") : whereabouts(week!, track, now, true).line}</div>
-                  </div>
-                </Link>
-              </li>
-            );
-          })}
+          {people.map((p) => (
+            <li key={p.id}>
+              <Link className="li" to="/people/$id" params={{ id: p.id }} viewTransition>
+                <Avatar person={p} />
+                <div>
+                  <b>{names([p])}</b>
+                  <div className="small soft">{where(p.id, now)}</div>
+                </div>
+              </Link>
+            </li>
+          ))}
         </ul>
       </section>
     </>

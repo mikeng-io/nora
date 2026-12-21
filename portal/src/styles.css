@@ -309,6 +309,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .m.hers { max-width: 100%; width: 100%; justify-items: start; }
 .m .from { display: flex; align-items: center; min-height: 28px; font-size: 12px; color: var(--soft); }
 .m.mine .from { min-height: 0; }
+.m .from.bad { color: var(--bad); }
 .doing { display: flex; gap: 16px; margin-left: 12px; transition: opacity .1s var(--in); }
 .doing .ib { width: 28px; height: 28px; position: relative; }
 .doing .ib::after { content: ""; position: absolute; inset: -8px; }
@@ -398,7 +399,6 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 .fig > b { font-weight: 600; }
 .fig .picture { height: 260px; border-radius: 10px; overflow: hidden; }
 .fig img:not(.picture img) { max-width: 100%; border-radius: 16px; border: 1px solid var(--p6); }
-.fig .wide > svg { display: block; min-width: var(--least); margin: 0 auto; }
 .nopic { display: grid; place-items: center; min-height: 120px; border: 1px dashed var(--p7); border-radius: 16px; color: var(--soft); font-size: 13px; }
 .fig summary, .plate summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; justify-content: space-between; list-style: none; }
 .fig summary { font-size: 13px; color: var(--soft); }

@@ -1,8 +1,9 @@
 // Sample answers for routes already merged, typed by the generated contract.
 import type { components } from "../contract.gen";
-import { ago, ok, page, people, rooms, UNIT } from "./common";
+import { demo } from "../demo";
+import { ago, nothing, ok, page, people, rooms, UNIT } from "./common";
 import { samplePlace } from "./days";
-import { sampleState } from "./state";
+import { quiet, sampleState } from "./state";
 import { now as clockNow } from "../../now";
 
 type S = components["schemas"];
@@ -204,15 +205,19 @@ export function revisions(id: string, now = clockNow()): S["document_revisions.l
   })), "newest"));
 }
 
+/** A phone is heard every half minute; the lost one stopped when it was lost. */
 export function positions(now = clockNow()): S["positions.list"] {
-  const reading = (minutes: number, lat: number, lng: number, driving: boolean | null) => ({
-    coordinate: { latitude: lat, longitude: lng, accuracy_m: 20 },
-    taken_at: new Date(now.getTime() - minutes * 60_000).toISOString(),
-    age_seconds: minutes * 60, stale: false, driving,
-  });
+  if (demo.locationDown.get()) return { ...nothing(), outcome: "unavailable" };
+  const heard = Math.floor(now.getTime() / 30_000) * 30_000;
+  const reading = (id: string, driving: boolean | null, lost: number | null = null) => {
+    const [longitude, latitude] = samplePlace(id).at;
+    const taken = lost ?? heard;
+    return { coordinate: { latitude, longitude, accuracy_m: 20 }, taken_at: new Date(taken).toISOString(), age_seconds: Math.round((now.getTime() - taken) / 1000), stale: lost !== null, driving };
+  };
   return ok(page([
-    { person_id: theo.id, name: theo.name, sharing: "sharing", position: reading(2, 22.31, 114.17, true) },
-    { person_id: mei.id, name: mei.name, sharing: "sharing", position: reading(4, 22.3, 114.18, null) },
+    { person_id: you.id, name: you.name, sharing: "sharing", position: reading("flat", null) },
+    { person_id: theo.id, name: theo.name, sharing: "sharing", position: reading("kiln", true, quiet()) },
+    { person_id: mei.id, name: mei.name, sharing: "sharing", position: reading("studio", null) },
     { person_id: ravi.id, name: ravi.name, sharing: "not_sharing", position: null },
   ]));
 }

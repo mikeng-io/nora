@@ -12,11 +12,13 @@ describe("a drawing put on the page", () => {
     ["a handler", '<g onclick="x()"/>'],
     ["a style that loads", "<style>g{fill:url(https://evil.example/f)}</style>"],
     ["an imported style", '<style>@import "https://evil.example/f";</style>'],
+    ["an HTML picture", '<img xmlns="http://www.w3.org/1999/xhtml" src="https://evil.example/i.png"/>'],
+    ["an element that only looks like a drawing", '<form action="https://evil.example"/>'],
     ["a reference outside itself", '<use href="https://evil.example/f#a"/>'],
   ])("is refused with %s", (_, inside) => expect(passive(svg(inside))).toBeNull());
 
   it("may point at its own parts", () => {
     const own = svg('<marker id="a"/><path marker-end="url(#a)"/><use href="#a"/>');
-    expect(passive(own)).toBe(own);
+    expect(passive(own)?.outerHTML).toBe(own);
   });
 });

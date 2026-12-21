@@ -25,6 +25,18 @@ export class Unavailable extends Error {
   }
 }
 
+type Page<T> = { items: T[]; complete: boolean; next_cursor: string | null };
+/** Every page of a list, read one after another. */
+export async function every<T, R extends { payload: Page<T> | null }>(page: (cursor: string | null) => Promise<R>): Promise<R> {
+  let last = await page(null);
+  const items = [...(last.payload?.items ?? [])];
+  while (last.payload?.next_cursor) {
+    last = await page(last.payload.next_cursor);
+    items.push(...(last.payload?.items ?? []));
+  }
+  return last.payload ? { ...last, payload: { ...last.payload, items } } : last;
+}
+
 type Answer<T> = { data?: T; error?: unknown; response: Response };
 
 /** A read that answered ok or nothing found; unavailable and signed out are thrown. */

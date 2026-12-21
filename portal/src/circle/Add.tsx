@@ -3,10 +3,11 @@ import { useState } from "react";
 import { proposed, type MapPlace } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
-import { Avatar } from "../shell/people";
+import { useAct } from "../shell/act";
+import { Avatar, useNames } from "../shell/people";
 import { weekdayOf } from "../time";
 import type { Week } from "./data";
-import { change, pickEvent, pickPlace, showEveryone, spot, startOf } from "./moment";
+import { change, pickPlace, showEveryone, spot as pin, startOf } from "./moment";
 import { metres } from "./movement";
 
 /** How near the pin a known place must be for an event to be at that place. */
@@ -14,7 +15,8 @@ const NEAR = 70;
 
 /** Put an event or a place on the map: the pin stays in the middle and the city moves under it. */
 export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
-  const at = spot.use();
+  const at = pin.use();
+  const names = useNames();
   const me = useQuery(q.me).data?.payload?.person.id;
   const rooms = useQuery(q.rooms).data?.payload?.items ?? [];
   const [chosen, setChosen] = useState<string | null>(null);
@@ -25,24 +27,39 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   const [day, setDay] = useState(1);
   const [time, setTime] = useState("19:00");
   const [left, setLeft] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [told, setTold] = useState(false);
+  const { act, busy, failure } = useAct();
   const near = at && nearest(week, at);
   const known = near && near.away < NEAR ? near.place : null;
 
   const save = async () => {
     if (!at || !room || !name.trim()) return;
-    setBusy(true);
     if (kind === "place") {
-      const act = await proposed.addPlace({ name: name.trim(), note: note.trim(), at, room: room.id });
-      pickPlace(act.id);
+      await act(async () => {
+        const saved = await proposed.addPlace({ name: name.trim(), note: note.trim(), at, room: room.id });
+        if (saved.outcome === "complete") pickPlace(saved.id);
+        return saved;
+      });
     } else {
       const [h, m] = time.split(":").map(Number) as [number, number];
       const from = new Date(startOf(day) + (h * 60 + m) * 60_000).toISOString();
-      const act = await proposed.addEvent({ title: name.trim(), from, at, spot: near ? t("add.nearPlace", { place: near.place.name }) : name.trim(), room: room.id, place: known?.id ?? null, invited: people.map((p) => p.id).filter((id) => !left.includes(id)) });
-      pickEvent(act.id);
+      const asked = people.filter((p) => !left.includes(p.id));
+      const where = known ? t("add.whereAt", { place: known.name }) : near ? t("add.whereNear", { place: near.place.name }) : t("add.whereSpot");
+      const spot = near ? t("add.nearPlace", { place: near.place.name }) : name.trim();
+      const text = t(asked.length ? "add.message" : "add.messageAlone", { title: name.trim(), day: weekdayOf(startOf(day), true), time, where, room: room.name ?? t("room.unnamed"), names: names(asked, true) });
+      setTold(await act(() => proposed.addEvent({ text, title: name.trim(), from, at, spot, room: room.id, place: known?.id ?? null, invited: asked.map((p) => p.id) })));
     }
   };
 
+  if (told) {
+    return (
+      <div className="addf swap" role="status">
+        <h2>{t("add.told")}</h2>
+        <p className="soft">{t("add.toldNote")}</p>
+        <div className="quickopts"><button className="b" onClick={showEveryone}>{t("circle.backToNow")}</button></div>
+      </div>
+    );
+  }
   return (
     <form className="addf" onSubmit={(e) => (e.preventDefault(), void save())}>
       <h2>{t("add.title")}</h2>
@@ -97,6 +114,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
         </>
       )}
       <p className="small soft">{t(kind === "event" ? "add.eventNote" : "add.placeNote", { room: room?.name ?? t("room.unnamed") })}</p>
+      {failure}
       <div className="quickopts">
         <button className="b pri" disabled={busy || !at}>{t(kind === "event" ? "add.saveEvent" : "add.savePlace")}</button>
         <button type="button" className="b q" onClick={showEveryone}>{t("add.cancel")}</button>

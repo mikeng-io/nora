@@ -43,7 +43,7 @@ export function Composer() {
         </ThreadPrimitive.ScrollToBottom>
         <Pointing />
         <div className="sug">
-          {suggestions(path).map((key) => <ThreadPrimitive.Suggestion key={key} prompt={t(key)} send>{t(key)}</ThreadPrimitive.Suggestion>)}
+          {suggestions(path).map((key) => <ThreadPrimitive.Suggestion key={key} prompt={t(key)} send clearComposer={false}>{t(key)}</ThreadPrimitive.Suggestion>)}
         </div>
         <ComposerPrimitive.Quote className="ctx">
           <Reply className="i" aria-hidden="true" />

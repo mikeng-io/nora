@@ -5,6 +5,7 @@ import { useState, type CSSProperties } from "react";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
+import { useAct } from "../shell/act";
 import { Avatar, platformName } from "../shell/people";
 import { ReadNotice } from "../threads/ReadNotice";
 import { age } from "../time";
@@ -29,6 +30,7 @@ export function ManagePage() {
           <section className="blk">
             <h2>{t("manage.people")}</h2>
             <ReadNotice error={identities.error} what={t("read.people")} />
+            <ReadNotice error={grants.error} what={t("read.grants")} />
             <ul className="list">
               {identities.data?.payload?.items.map((p) => {
                 const theirs = grants.data?.payload?.filter((g) => g.person.id === p.id) ?? [];
@@ -49,6 +51,7 @@ export function ManagePage() {
           </section>
           <section className="blk">
             <h2>{t("circle.rooms")}</h2>
+            <ReadNotice error={rooms.error} what={t("read.rooms")} />
             <ul className="list">
               {rooms.data?.payload?.items.map((r) => (
                 <li key={r.id}>
@@ -91,7 +94,8 @@ export function ManagePage() {
 function Admit() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const { act, busy, failure } = useAct();
   if (!open) {
     return (
       <button className="b" style={{ marginTop: 8 }} onClick={() => setOpen(true)}>
@@ -106,8 +110,7 @@ function Admit() {
       style={{ marginTop: 8 }}
       onSubmit={async (e) => {
         e.preventDefault();
-        const act = await proposed.admit(name);
-        setDone(act.outcome === "complete" ? t("manage.admitted", { name }) : t("act.refused"));
+        setDone(await act(() => proposed.admit(name)));
       }}
     >
       <div className="field">
@@ -115,7 +118,8 @@ function Admit() {
         <input id="admit-name" className="input" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
       <p className="small soft">{t("manage.admitNote")}</p>
-      {done ? <p className="swap">{done}</p> : <button className="b pri">{t("manage.admitGo")}</button>}
+      {failure}
+      {done ? <p className="swap">{t("manage.admitted", { name })}</p> : <button className="b pri" disabled={busy}>{t("manage.admitGo")}</button>}
     </form>
   );
 }

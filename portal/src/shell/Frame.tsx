@@ -6,14 +6,15 @@ import emblem from "../../../assets/nora-emblem.svg";
 import { demo } from "../api/demo";
 import { q } from "../api/queries";
 import { NowMap } from "../circle/Now";
+import { useSignalRead } from "../circle/signal";
 import { talk } from "../conversation/state";
-import { writtenBy } from "../conversation/unsent";
 import { t, type MessageKey } from "../i18n";
 import { clock } from "../time";
 import { unitsOf } from "../threads/data";
 import { Spool } from "./icons";
 import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
+import { signedOut, turn } from "./session";
 import { useLiveChanges } from "./live";
 import { useOffline } from "./online";
 import { Avatar } from "./people";
@@ -47,11 +48,17 @@ function useMedia(query: string): boolean {
 const Conversation = lazy(() => import("../conversation/Conversation"));
 
 export function Frame() {
-  useLiveChanges();
   const signedIn = demo.signedIn.use();
-  const offline = useOffline();
   const client = useQueryClient();
-  const person = useQuery(q.me).data?.payload?.person.id ?? null;
+  const person = turn.use();
+  useEffect(() => { if (!signedIn) signedOut(client); }, [signedIn, client]);
+  return signedIn ? <Inside key={person} /> : <Navigate to="/sign-in" />;
+}
+
+function Inside() {
+  useLiveChanges();
+  useSignalRead();
+  const offline = useOffline();
   const open = talk.open.use();
   const wide = useMedia(WIDE);
   // Where the conversation covers the page, following a link out of it shows the page.
@@ -74,14 +81,6 @@ export function Frame() {
     convo.current?.focus();
     return () => was?.focus();
   }, [sheet]);
-
-  // Another person's page never shows what this one held, and never sends what this one wrote.
-  useEffect(() => {
-    writtenBy(signedIn ? person : null);
-    if (!signedIn) client.clear();
-  }, [signedIn, person, client]);
-
-  if (!signedIn) return <Navigate to="/sign-in" />;
 
   const cls = ["frame", open ? (wide ? "" : "sheet") : "solo", offline ? "offline" : ""].filter(Boolean).join(" ");
   return (
@@ -172,7 +171,7 @@ function NoraStatus() {
       <img src={emblem} alt="" />
       <div>
         <b>{s ? t(`nora.state.${s.state}`) : t("nora.state.unknown")}</b>
-        <span className="soft">{s?.next_step_at ? t("nora.nextAt", { time: clock(s.next_step_at) }) : t("nora.nothingNext")}</span>
+        <span className="soft">{s && (s.next_step_at ? t("nora.nextAt", { time: clock(s.next_step_at) }) : t("nora.nothingNext"))}</span>
       </div>
     </Link>
   );

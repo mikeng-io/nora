@@ -1,6 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
 import { Bookmark, Maximize, PartyPopper, Plus, TrainFront } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { demo } from "../api/demo";
+import { q } from "../api/queries";
 import { t } from "../i18n";
 import { isDark } from "../shell/dark";
 import { useOffline } from "../shell/online";
@@ -10,12 +11,14 @@ import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { drawing } from "./drawing";
 import { pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, useInstant, view } from "./moment";
 import { EventIcon, PlaceIcon } from "./parts";
+import { signal } from "./signal";
 
 /** The city with the group on it at one moment: its people, what is planned and the places it keeps. */
 export function CityMap() {
   const week = useWeek();
   const v = view.use();
-  const down = demo.locationDown.use();
+  const down = signal.use().down !== null;
+  const unread = useQuery(q.week).isError && !week;
   const root = useRef<HTMLDivElement>(null);
   const ground = useRef<HTMLDivElement>(null);
   const drawn = useRef<ReturnType<typeof drawing> | null>(null);
@@ -67,6 +70,7 @@ export function CityMap() {
   return (
     <div className="map" ref={root} data-live={v.live && !down} data-adding={!!v.adding || undefined}>
       <div className="ground" ref={ground} aria-hidden="true" />
+      {unread && <p className="nomap">{t("read.cantRead", { what: t("read.map") })}</p>}
       {failed && <p className="nomap">{t(offline ? "circle.mapOffline" : "circle.mapFailed")}</p>}
       {!failed && week && <Marks week={week} />}
       <div className="mtop">

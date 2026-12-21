@@ -4,7 +4,7 @@ import { Paperclip, Search } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { DocumentView } from "./render";
@@ -60,10 +60,8 @@ function Sheet({ item: d }: { item: Schemas["DocumentItem"] }) {
   );
 }
 
-function size(bytes: number): string {
-  const f = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-  return bytes < 1_000_000 ? `${f.format(bytes / 1000)} kB` : `${f.format(bytes / 1_000_000)} MB`;
-}
+const measured = (unit: "kilobyte" | "megabyte") => new Intl.NumberFormat(locale, { style: "unit", unit, maximumFractionDigits: 1 });
+const size = (bytes: number) => (bytes < 1_000_000 ? measured("kilobyte").format(bytes / 1000) : measured("megabyte").format(bytes / 1_000_000));
 
 function Files() {
   const files = useQuery(q.files);

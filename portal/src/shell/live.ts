@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { useOffline } from "./online";
 import { onAnnounce, type Topic } from "../api/sample/state";
 
 /** Which reads each change notice makes stale. A notice says that something changed, never what. */
@@ -10,6 +11,7 @@ const READS: Record<Topic, string[][]> = {
   you: [["claims"], ["sessions"], ["clients"], ["passkeys"], ["choices"]],
   manage: [["health"], ["grants"]],
   documents: [["documents"], ["files"]],
+  positions: [["positions"]],
   map: [["map-week"], ["threads"], ["thread"], ["thread-extra"]],
 };
 
@@ -22,4 +24,7 @@ export function useLiveChanges() {
     }),
     [client],
   );
+  // What could not be read while there was no way to Nora is read again when there is.
+  const offline = useOffline();
+  useEffect(() => { if (!offline) void client.invalidateQueries(); }, [offline, client]);
 }

@@ -28,18 +28,18 @@ export function SignIn() {
   const askCode = async () => {
     setBusy(true);
     setError(null);
-    const r = await api.POST("/v1/sign-in/code", { body: { platform, account } });
+    const r = await api.POST("/v1/sign-in/code", { body: { platform, account } }).catch(() => null);
     setBusy(false);
-    if (r.data) setStep({ at: "code", challenge: r.data.challenge_id, platform });
+    if (r?.data) setStep({ at: "code", challenge: r.data.challenge_id, platform });
     else setError(t("signin.unavailable"));
   };
   const checkCode = async (challenge: string) => {
     setBusy(true);
     setError(null);
-    const r = await api.POST("/v1/sign-in/session", { body: { challenge_id: challenge, code } });
+    const r = await api.POST("/v1/sign-in/session", { body: { challenge_id: challenge, code } }).catch(() => null);
     setBusy(false);
-    if (r.data) enter();
-    else setError(r.response.status === 503 ? t("signin.unavailable") : t("signin.wrongCode"));
+    if (r?.data) enter();
+    else setError(!r || r.response.status === 503 ? t("signin.unavailable") : t("signin.wrongCode"));
   };
 
   return (

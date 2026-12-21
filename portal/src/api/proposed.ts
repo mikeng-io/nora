@@ -1,6 +1,7 @@
 // What the screens need that Nora's API does not serve yet, typed as the screens use it.
 // It is a proposal for the API, answered from the sample until a route exists: when one
 // merges, the screen moves to the generated types and its entry here goes.
+import { demo } from "./demo";
 import { sampleProposed } from "./sample/proposed";
 
 export type Outcome = "ok" | "nothing_found" | "unavailable";
@@ -50,7 +51,8 @@ export type MapPlace = {
 export type Answer = "going" | "maybe" | "no";
 /** Something with a place and a time: a thread, seen on the map. Several places are a choice still open. */
 export type MapEvent = {
-  thread: string; title: string; use: "food" | "sport" | "repair" | "gathering";
+  /** `room` is where the matter is, and so who sees each answer. */
+  thread: string; title: string; room: string; use: "food" | "sport" | "repair" | "gathering";
   from: string | null; part: "morning" | null; places: string[];
   /** Who made it, and what each person invited has answered. */
   by: Person; people: { person: Person; answer: Answer | null }[];
@@ -121,5 +123,10 @@ export type Choices = { social_reading: boolean };
 export type Health = { part: string; detail: string; state: "working" | "down" | "unknown"; since: string | null };
 export type Grant = { person: Person; action: string; where: string };
 
-/** The proposed calls, answered from the sample. */
-export const proposed = sampleProposed;
+/** The proposed calls, answered from the sample; with no network none of them answers. */
+export const proposed = new Proxy(sampleProposed, {
+  get(calls, name: keyof typeof sampleProposed) {
+    const away = async () => ({ outcome: "unavailable", when: new Date().toISOString(), payload: null });
+    return demo.offline.get() ? away : calls[name];
+  },
+});

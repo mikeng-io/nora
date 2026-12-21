@@ -96,7 +96,8 @@ function UnitThreads({ unit }: { unit: Unit }) {
 }
 
 function ThreadRow({ thread: th }: { thread: ThreadItem }) {
-  const extra = useQuery(q.threadExtra(th.id)).data?.payload;
+  const beside = useQuery(q.threadExtra(th.id));
+  const extra = beside.data?.payload;
   const offer = useQuery({ ...q.offer(extra?.offer ?? ""), enabled: !!extra?.offer }).data?.payload;
   const names = useNames();
   const places = useThreadPlaces(th.id);
@@ -128,6 +129,7 @@ function ThreadRow({ thread: th }: { thread: ThreadItem }) {
             <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} margin={30} closest={15.6} />
           </Link>
         )}
+        {beside.error && <div className="ans"><ReadNotice error={beside.error} what={t("read.extra")} /></div>}
         {(extra?.offer || invite?.open) && (
           <div className="ans">
             {extra?.offer ? <OfferChips offerId={extra.offer} /> : <AnswerChips event={invite!.event} />}

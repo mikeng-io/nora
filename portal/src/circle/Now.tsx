@@ -1,21 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { demo } from "../api/demo";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { nowMs } from "../now";
 import { Avatar, useNames } from "../shell/people";
 import { CityPicture } from "./CityPicture";
-import { lostSince, useWeek } from "./data";
+import { useWeek } from "./data";
 import { liveAt } from "./movement";
-import { whereabouts } from "./words";
+import { lostSince, placed, signal } from "./signal";
+import { useWhereNow } from "./words";
 
 /** The small map in the frame and who is where now; both open Circle. */
 export function NowMap({ map }: { map: boolean }) {
   const week = useWeek();
   const names = useNames();
-  const down = demo.locationDown.use();
+  signal.use();
+  const where = useWhereNow();
   const positions = useQuery(q.positions).data?.payload?.items ?? [];
   const me = useQuery(q.me).data?.payload?.person.id;
   const [now, setNow] = useState(nowMs);
@@ -23,7 +24,7 @@ export function NowMap({ map }: { map: boolean }) {
     const timer = setInterval(() => setNow(nowMs()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const people = week && !down ? week.tracks(0).flatMap((tr) => {
+  const people = week ? week.tracks(0).filter((tr) => placed(tr.person.id)).flatMap((tr) => {
     const l = liveAt(tr, now, lostSince(tr.person.id));
     return l ? [{ person: tr.person, at: l.at, key: tr.person.id }] : [];
   }) : [];
@@ -40,13 +41,13 @@ export function NowMap({ map }: { map: boolean }) {
       )}
       <div className="now">
         {week.tracks(0).filter((tr) => tr.person.id !== me).map((tr) => {
-          const w = whereabouts(week, tr, now, true);
+          const line = where(tr.person.id, now);
           return (
             <Link key={tr.person.id} to="/circle" search={{ who: tr.person.id }}>
               <Avatar person={tr.person} />
               <span>
                 <b>{names([tr.person])}</b>
-                <span className="soft swap" key={down ? "down" : w.line}>{down ? t("circle.cantCheck") : w.line}</span>
+                <span className="soft swap" key={line}>{line}</span>
               </span>
             </Link>
           );

@@ -18,7 +18,9 @@ export type View = {
   look: LngLat[] | null;
 };
 
-export const view = store<View>({ day: 0, live: true, playing: false, who: null, place: null, event: null, adding: null, hidden: [], look: null });
+/** Now, with everyone in view. */
+export const startView: View = { day: 0, live: true, playing: false, who: null, place: null, event: null, adding: null, hidden: [], look: null };
+export const view = store(startView);
 export const change = (to: Partial<View>) => {
   const was = view.get();
   if (Object.entries(to).some(([k, v]) => was[k as keyof View] !== v)) view.set({ ...was, ...to });
@@ -75,8 +77,10 @@ export function showAt(ms: number, look: LngLat[]) {
 
 export function showDay(day: number) {
   if (day === 0) return change({ day, live: true, playing: false, look: null });
-  const time = instant() - startOf(view.get().day);
-  if (day < 0) at = Math.min(span(day)[1], startOf(day) + (view.get().day > 0 || view.get().live ? 12 * 60 * MINUTE : time));
+  // A day gone by keeps the time of day that was shown, or opens at noon; a day ahead has no time of its own.
+  const was = view.get();
+  const time = day > 0 || was.day > 0 || was.live ? 12 * 60 * MINUTE : at - startOf(was.day);
+  at = Math.min(span(day)[1], startOf(day) + time);
   change({ day, live: false, playing: false, look: null, event: null, adding: null, ...(day > 0 && { who: null, place: null }) });
 }
 

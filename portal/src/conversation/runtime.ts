@@ -1,17 +1,18 @@
 // The conversation's lines, given to assistant-ui: what is recorded, then what still waits on this
 // device. It draws, scrolls, points and quotes; what is said and kept stays with ./unsent.
 import { useExternalStoreRuntime, type AppendMessage, type ThreadMessageLike } from "@assistant-ui/react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { proposed, type AskedAbout, type PortalLine } from "../api/proposed";
+import { proposed, type Act, type AskedAbout, type PortalLine } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { dayLabel, hourMinute } from "../time";
+import { shown } from "./lines";
 import { talk } from "./state";
-import { say, unsent, type Waiting } from "./unsent";
+import { drop, refuse, say, took, type, unsent, writer, type Waiting } from "./unsent";
 
-/** What a line carries beside its words: its day when it is the first of one, and when it was said. */
-export type Beside = { day: string | null; when: string; about: AskedAbout | null };
+/** What a line carries beside its words: its day when it is the first of one, when it was said, and whether she refused it. */
+export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean };
 type Entry = { line: PortalLine | Waiting; beside: Beside };
 
 const asMessage = ({ line, beside }: Entry): ThreadMessageLike => {
@@ -34,67 +35,73 @@ const take = async (message: AppendMessage) => {
 };
 
 export function useConversation(offline: boolean) {
-  const read = useInfiniteQuery(q.portalLines);
+  const latest = useQuery(q.portalLines);
+  const first = latest.data?.payload?.lines[0]?.id;
+  // Lines already said never change, so they are read once, back from the first one here.
+  const before = useInfiniteQuery({ ...q.portalEarlier(first ?? ""), enabled: false });
   const written = unsent.use().waiting;
-  const refused = useSending(offline);
+  useSending(offline);
+
+  const recorded = useMemo(
+    () => [...(before.data?.pages ?? [])].reverse().concat(latest.data ?? []).flatMap((page) => page.payload?.lines ?? []),
+    [before.data, latest.data],
+  );
+  useEffect(() => {
+    const done = shown(written, recorded, latest.dataUpdatedAt);
+    if (done.length) drop(...done);
+  }, [written, recorded, latest.dataUpdatedAt]);
 
   const entries = useMemo(() => {
-    const recorded = [...(read.data?.pages ?? [])].reverse().flatMap((page) => page.payload?.lines ?? []);
     const ids = new Set(recorded.map((l) => l.id));
     let last: string | null = null;
     return [
       ...recorded.map((line): Entry => {
         const day = dayLabel(Date.parse(line.at));
-        const first = day !== last;
+        const opens = day !== last;
         last = day;
-        return { line, beside: { day: first ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about } };
+        return { line, beside: { day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false } };
       }),
-      ...written.filter((w) => !ids.has(w.id)).map((line): Entry => ({ line, beside: { day: null, when: t(offline ? "talk.waiting" : "talk.sending"), about: line.about } })),
+      ...written.filter((w) => !ids.has(w.id)).map((line): Entry => ({
+        line, beside: { day: null, when: t(line.refused ? "talk.refused" : offline ? "talk.waiting" : "talk.sending"), about: line.about, refused: !!line.refused },
+      })),
     ];
-  }, [read.data, written, offline]);
+  }, [recorded, written, offline]);
 
   const runtime = useExternalStoreRuntime<Entry>({
     messages: entries,
     convertMessage: asMessage,
     onNew: take,
-    hasEarlier: read.hasNextPage,
-    onLoadEarlier: async () => void (await read.fetchNextPage()),
+    hasEarlier: before.data ? before.hasNextPage : latest.data?.payload?.earlier ?? false,
+    onLoadEarlier: async () => void (await before.fetchNextPage()),
   });
 
   // What is typed is kept on the device as it is typed, and comes back when its writer does.
   useEffect(() => {
     const box = runtime.thread.composer;
     const show = () => { if (box.getState().text !== unsent.get().draft) box.setText(unsent.get().draft); };
-    const keep = () => {
-      const draft = box.getState().text;
-      if (draft !== unsent.get().draft) unsent.set({ ...unsent.get(), draft });
-    };
+    const keep = () => { if (box.getState().text !== unsent.get().draft) type(box.getState().text); };
     show();
     const off = [unsent.subscribe(show), box.subscribe(keep)];
     return () => off.forEach((stop) => stop());
   }, [runtime]);
 
-  return { runtime, refused, unavailable: read.isError };
+  return { runtime, unavailable: latest.isError || before.isError };
 }
 
-/** Sends what waits, oldest first, as soon as Nora can be reached. Says so when she would not take one. */
-function useSending(offline: boolean): boolean {
-  const next = unsent.use().waiting.find((w) => !w.sent);
+/** Sends what waits, oldest first, as soon as Nora can be reached. */
+function useSending(offline: boolean) {
+  const next = unsent.use().waiting.find((w) => !w.sent && !w.refused);
   const [attempt, setAttempt] = useState(0);
-  const [refused, setRefused] = useState(false);
   useEffect(() => {
     if (offline || !next) return;
+    const who = writer();
     let again: ReturnType<typeof setTimeout>;
-    void proposed.sendMessage(next).then((act) => {
-      if (act.outcome === "unavailable") return void (again = setTimeout(() => setAttempt((n) => n + 1), 5000));
-      const u = unsent.get();
-      const taken = act.outcome === "complete";
-      setRefused(!taken);
-      unsent.set(taken
-        ? { ...u, waiting: u.waiting.map((w) => (w.id === next.id ? { ...w, sent: true } : w)) }
-        : { draft: u.draft || next.text, waiting: u.waiting.filter((w) => w.id !== next.id) });
+    void proposed.sendMessage(next).catch((): Act => ({ outcome: "unavailable" })).then(({ outcome }) => {
+      if (writer() !== who) return;
+      if (outcome === "unavailable") again = setTimeout(() => setAttempt((n) => n + 1), 5000);
+      else if (outcome === "complete") took(next.id);
+      else refuse(next.id);
     });
     return () => clearTimeout(again);
   }, [offline, next?.id, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
-  return refused;
 }

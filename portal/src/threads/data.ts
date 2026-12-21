@@ -1,6 +1,6 @@
-import { infiniteQueryOptions, queryOptions, useInfiniteQuery, useQuery, type QueryClient } from "@tanstack/react-query";
-import { api, read } from "../api/client";
-import type { ThreadItem } from "../api/pending";
+import { infiniteQueryOptions, queryOptions, useQueries, useQuery, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { api, every, read } from "../api/client";
+import type { ThreadItem, ThreadsListEnvelope } from "../api/pending";
 import { q } from "../api/queries";
 
 export type Unit = { id: string; rooms: string[] };
@@ -29,11 +29,23 @@ export const threadsQuery = (unit: string) =>
     getNextPageParam: (last) => last.payload?.next_cursor ?? undefined,
   });
 
-/** The open threads of the viewer's first unit, as far as the list has read them. */
-export function useThreads(): ThreadItem[] {
-  const rooms = useQuery(q.rooms).data?.payload?.items;
-  const unit = unitsOf(rooms ?? [])[0]?.id;
-  return useInfiniteQuery({ ...threadsQuery(unit ?? ""), enabled: !!unit }).data?.pages.flatMap((p) => p.payload?.items ?? []) ?? [];
+const allThreads = (unit: string) =>
+  queryOptions({
+    queryKey: ["threads", unit, "all"],
+    queryFn: () => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, ...(cursor && { cursor }) } } }))),
+  });
+
+const together = (reads: UseQueryResult<ThreadsListEnvelope>[]) => ({
+  items: reads.flatMap((r) => r.data?.payload?.items ?? []),
+  error: reads.find((r) => r.error)?.error ?? null,
+  all: reads.every((r) => r.data),
+});
+
+/** Every open thread the viewer may see. `all` says whether each of their units has answered. */
+export function useThreads(): { items: ThreadItem[]; error: unknown; all: boolean } {
+  const rooms = useQuery(q.rooms);
+  const { items, error, all } = useQueries({ queries: unitsOf(rooms.data?.payload?.items ?? []).map((u) => allThreads(u.id)), combine: together });
+  return { items, error: rooms.error ?? error, all: !!rooms.data && all };
 }
 
 export const threadQuery = (id: string) =>
@@ -44,15 +56,10 @@ export const threadQuery = (id: string) =>
 
 /** A thread as the list last showed it, so its title is on screen before its own read answers. */
 export function listedThread(client: QueryClient, id: string): ThreadItem | undefined {
-  for (const [, data] of client.getQueriesData<{ pages: { payload: { items: ThreadItem[] } | null }[] }>({
-    queryKey: ["threads"],
-  })) {
-    for (const page of data?.pages ?? []) {
-      const found = page.payload?.items.find((t) => t.id === id);
-      if (found) return found;
-    }
-  }
-  return undefined;
+  type Page = { payload: { items: ThreadItem[] } | null };
+  return client.getQueriesData<Page | { pages: Page[] }>({ queryKey: ["threads"] })
+    .flatMap(([, data]) => (!data ? [] : "pages" in data ? data.pages : [data]))
+    .flatMap((page) => page.payload?.items ?? []).find((th) => th.id === id);
 }
 
 /** A view-transition name for one thread's title, shared by the list and the thread. */

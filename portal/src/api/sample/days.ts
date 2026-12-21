@@ -3,8 +3,9 @@
 import { PLACES, STATIONS, TRACK, WAYS } from "../../circle/sampleCity";
 import { nowMs } from "../../now";
 import type { Answer, LngLat, MapDay, MapEvent, MapPlace, MapWeek, Person, Stay, Trip } from "../proposed";
-import { people } from "./common";
+import { people, rooms } from "./common";
 import { sampleState } from "./state";
+import { threadRoom } from "./threads";
 
 const { you, theo, mei, ravi } = people;
 const LINE = ["sheungwan", "central", "admiralty", "wanchai", "causeway"];
@@ -86,7 +87,7 @@ const iso = (offset: number, minute: number) => new Date(dayStart(offset) + minu
 /** The sample's plans on a day, with whatever was added and answered while the page is open. */
 function events(offset: number): MapEvent[] {
   const asked = (thread: string, by: Person, answers: [Person, Answer | null][]) => ({
-    thread, by, people: answers.map(([person, answer]) => ({ person, answer: sampleState.answers.get(`${thread}/${person.id}`) ?? answer })),
+    thread, by, room: Object.values(rooms).find((r) => r.id === threadRoom[thread])!.name, people: answers.map(([person, answer]) => ({ person, answer: sampleState.answers.get(`${thread}/${person.id}`) ?? answer })),
   });
   const planned: Record<number, MapEvent[]> = {
     0: [{

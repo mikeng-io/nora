@@ -1,6 +1,8 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
-import { api, read, Unavailable } from "./client";
-import { proposed, type Read } from "./proposed";
+import { api, every, read, Unavailable } from "./client";
+import { join } from "../conversation/lines";
+import { present } from "../shell/session";
+import { proposed, type PortalLines, type Read } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
 async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
@@ -17,7 +19,7 @@ export const q = {
   positions: queryOptions({ queryKey: ["positions"], queryFn: () => read(api.GET("/v1/presence/positions")) }),
   claims: (unit: string) =>
     queryOptions({ queryKey: ["claims", unit], queryFn: () => read(api.GET("/v1/graph/claims", { params: { query: { unit } } })) }),
-  documents: queryOptions({ queryKey: ["documents"], queryFn: () => read(api.GET("/v1/documents/documents")) }),
+  documents: queryOptions({ queryKey: ["documents"], queryFn: () => every((cursor) => read(api.GET("/v1/documents/documents", { params: { query: cursor ? { cursor } : {} } }))) }),
   documentSearch: (query: string) =>
     queryOptions({
       queryKey: ["documents", "search", query],
@@ -32,12 +34,25 @@ export const q = {
     }),
 
   week: queryOptions({ queryKey: ["map-week"], queryFn: () => proposal(proposed.mapWeek()), staleTime: Infinity }),
-  me: queryOptions({ queryKey: ["me"], queryFn: () => proposal(proposed.me()) }),
-  portalLines: infiniteQueryOptions({
+  me: queryOptions({
+    queryKey: ["me"],
+    queryFn: async ({ client }) => {
+      const me = await proposal(proposed.me());
+      if (me.payload) present(me.payload.person.id, client);
+      return me;
+    },
+  }),
+  portalLines: queryOptions({
     queryKey: ["portal-lines"],
+    queryFn: () => proposal(proposed.portalLines(null)),
+    structuralSharing: (old, fresh) => join(old as Read<PortalLines> | undefined, fresh as Read<PortalLines>),
+  }),
+  portalEarlier: (first: string) => infiniteQueryOptions({
+    queryKey: ["portal-earlier", first],
     queryFn: ({ pageParam }) => proposal(proposed.portalLines(pageParam)),
-    initialPageParam: null as string | null,
+    initialPageParam: first,
     getNextPageParam: (page) => (page.payload?.earlier ? page.payload.lines[0]!.id : null),
+    staleTime: Infinity,
   }),
   progress: queryOptions({ queryKey: ["progress"], queryFn: () => proposal(proposed.progress()) }),
   threadExtra: (id: string) => queryOptions({ queryKey: ["thread-extra", id], queryFn: () => proposal(proposed.threadExtra(id)) }),

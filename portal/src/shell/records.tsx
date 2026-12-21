@@ -13,15 +13,27 @@ import { Avatar, platformName, useNames } from "./people";
 /** Something the person may see that has a name and a page. */
 export type Known = { kind: "thread" | "person" | "place" | "room" | "document"; id: string; name: string; note: string; mark: ReactNode; to: Pick<LinkProps, "to" | "params" | "search"> };
 
-/** Everything the person may see, by name: what the jump box goes to, `@` points at and a card opens. */
-export function useRecords(): Known[] {
+/** Everything the person may see, by name: what the jump box goes to and `@` points at. */
+export const useRecords = (): Known[] => useAll().known;
+
+/** One record by its kind and id, and whether Nora answered at all when it is not there. */
+export function useRecord(kind: Known["kind"], id: string): { record: Known | undefined; error: unknown; answered: boolean } {
+  const { known, reads } = useAll();
+  return { record: known.find((r) => r.kind === kind && r.id === id), ...reads[kind] };
+}
+
+function useAll() {
   const names = useNames();
-  const rooms = useQuery(q.rooms).data?.payload?.items;
-  const identities = useQuery(q.identities).data?.payload?.items;
-  const documents = useQuery(q.documents).data?.payload?.items;
-  const threads = useThreads();
+  const spoken = useQuery(q.rooms);
+  const rooms = spoken.data?.payload?.items;
+  const people = useQuery(q.identities);
+  const identities = people.data?.payload?.items;
+  const written = useQuery(q.documents);
+  const documents = written.data?.payload?.items;
+  const map = useQuery(q.week);
+  const { items: threads, error, all } = useThreads();
   const week = useWeek();
-  return useMemo((): Known[] => [
+  const known = useMemo((): Known[] => [
     ...threads.map((th): Known => ({ kind: "thread", id: th.id, name: th.text ?? t("threads.untitled"), note: t("jump.thread"), mark: <Spool />, to: { to: "/threads/$id", params: { id: th.id } } })),
     ...(identities ?? []).map((p): Known => ({
       kind: "person", id: p.id, name: names([{ id: p.id, name: p.display_name }]), note: t("jump.person"), mark: <Avatar person={{ id: p.id, name: p.display_name }} />,
@@ -31,6 +43,8 @@ export function useRecords(): Known[] {
     ...(rooms ?? []).map((r): Known => ({ kind: "room", id: r.id, name: r.name ?? t("room.unnamed"), note: platformName(r.platform), mark: <UsersRound className="i" aria-hidden="true" />, to: { to: "/rooms/$id", params: { id: r.id } } })),
     ...(documents ?? []).map((d): Known => ({ kind: "document", id: d.id, name: d.title, note: t("jump.document"), mark: <FileText className="i" aria-hidden="true" />, to: { to: "/documents/$id", params: { id: d.id } } })),
   ], [threads, identities, week, rooms, documents, names]);
+  const read = (r: { error: unknown; data?: unknown }) => ({ error: r.error, answered: !!r.data });
+  return { known, reads: { thread: { error, answered: all }, person: read(people), place: read(map), room: read(spoken), document: read(written) } };
 }
 
 /** Those whose name or kind holds every word typed. */

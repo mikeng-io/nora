@@ -5,6 +5,7 @@ import { proposed, type Answer, type MapEvent } from "../api/proposed";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
+import { useAct } from "../shell/act";
 import { Avatar, Avatars, useNames } from "../shell/people";
 import { hourMinute, weekdayOf } from "../time";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
@@ -43,12 +44,17 @@ export function useInvite(thread: string): (Coming & { invited: boolean; open: b
 
 export function AnswerChips({ event }: { event: MapEvent }) {
   const { answer } = useMine(event);
+  const { act, busy, failure } = useAct();
   return (
-    <div className="quickopts" role="group" aria-label={t("event.areYou")}>
-      {ANSWERS.map((a) => (
-        <button key={a} type="button" className="chip" aria-pressed={answer === a} onClick={() => void proposed.answerEvent(event.thread, a)}>{t(`event.${a}`)}</button>
-      ))}
-    </div>
+    <>
+      <div className="quickopts" role="group" aria-label={t("event.areYou")}>
+        {ANSWERS.map((a) => (
+          <button key={a} type="button" className="chip" disabled={busy} aria-pressed={answer === a} onClick={() => void act(() => proposed.answerEvent(event.thread, a))}>{t(`event.${a}`)}</button>
+        ))}
+      </div>
+      <p className="small soft">{t("event.whoSees", { room: event.room })}</p>
+      {failure}
+    </>
   );
 }
 

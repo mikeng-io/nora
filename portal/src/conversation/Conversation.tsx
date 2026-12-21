@@ -8,10 +8,11 @@ import { t } from "../i18n";
 import { useOffline } from "../shell/online";
 import { About, Composer } from "./Composer";
 import { useConversation, type Beside } from "./runtime";
+import { drop, say, unsent } from "./unsent";
 
 export default function Conversation({ onClose }: { onClose: () => void }) {
   const progress = useQuery(q.progress).data?.payload;
-  const { runtime, refused, unavailable } = useConversation(useOffline());
+  const { runtime, unavailable } = useConversation(useOffline());
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <div className="chead">
@@ -31,7 +32,6 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
             <ThreadPrimitive.LoadEarlier className="b q sm earlier">{t("talk.earlier")}</ThreadPrimitive.LoadEarlier>
           </AuiIf>
           <ThreadPrimitive.Messages>{() => <Line />}</ThreadPrimitive.Messages>
-          {refused && <p className="note bad">{t("talk.refused")}</p>}
           {progress && (
             <div className="prog" role="status">
               <i />
@@ -53,7 +53,7 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
 
 function Line() {
   const hers = useAuiState((s) => s.message.role === "assistant");
-  const { day, when, about } = useAuiState((s) => s.message.metadata.custom) as Beside;
+  const { day, when, about, refused } = useAuiState((s) => s.message.metadata.custom) as Beside;
   return (
     <>
       {day && <h3 className="dayline">{day}</h3>}
@@ -61,7 +61,8 @@ function Line() {
         {about && <About about={about} />}
         <MessagePrimitive.Quote>{({ text }) => <span className="about"><Reply className="i" aria-hidden="true" /><q>{text}</q></span>}</MessagePrimitive.Quote>
         <MessagePrimitive.Parts components={{ Text: hers ? Hers : Mine, data: { by_name: { card: Attached } } }} />
-        <span className="from">{when}{hers && <Doing />}</span>
+        <span className={refused ? "from bad" : "from"} role={refused ? "alert" : undefined}>{when}{hers && <Doing />}</span>
+        {refused && <Refused />}
       </MessagePrimitive.Root>
     </>
   );
@@ -71,6 +72,22 @@ const Mine = ({ text }: { text: string }) => <div className="bub" data-aui-quote
 /** Only her words are answered by quoting them: a card's records may read differently later. */
 const Hers = ({ text }: { text: string }) => <div className="bub" data-aui-quote-selectable="">{text}</div>;
 const Attached = ({ data }: { data: unknown }) => <CardView card={data} />;
+
+/** She would not take a line: its writer says it again, or lets it go. */
+function Refused() {
+  const id = useAuiState((s) => s.message.id);
+  const again = () => {
+    const said = unsent.get().waiting.find((w) => w.id === id);
+    drop(id);
+    if (said) say(said.text, said.about, said.quote);
+  };
+  return (
+    <div className="quickopts">
+      <button type="button" className="b sm" onClick={again}>{t("talk.again")}</button>
+      <button type="button" className="b q sm" onClick={() => drop(id)}>{t("talk.drop")}</button>
+    </div>
+  );
+}
 
 /** What can be done with a line of hers. */
 function Doing() {

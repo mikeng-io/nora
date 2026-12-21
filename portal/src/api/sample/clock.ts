@@ -10,6 +10,9 @@ const start = (() => {
   return d.setHours(14, 6, 0, 0);
 })();
 
+/** How many of its seconds pass in one of ours. */
+export const samplePace = () => (Date.now() - opened < FAST_FOR ? FAST : 1);
+
 export function sampleNow(): number {
   const since = Date.now() - opened;
   return start + Math.min(since, FAST_FOR) * FAST + Math.max(0, since - FAST_FOR);

@@ -6,7 +6,7 @@ import type { Skill } from "../api/proposed";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t, tn } from "../i18n";
-import { ReadNotice } from "../threads/ReadNotice";
+import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 
 /** Nora as a reader may know her: what she is doing, her doctrine, her tools, skills and lessons. */
@@ -18,8 +18,6 @@ export function NoraPage() {
   const lessons = useQuery(q.lessons);
   const me = useQuery(q.me).data?.payload;
   const s = state.data?.payload;
-  const authored = skills.data?.payload?.filter((k) => k.kind === "authored") ?? [];
-  const learned = skills.data?.payload?.filter((k) => k.kind === "learned") ?? [];
   return (
     <div className="in wide">
       <div className="top" style={{ alignItems: "center" }}>
@@ -43,48 +41,53 @@ export function NoraPage() {
           <section className="blk">
             <h2>{t("nora.doctrine")}</h2>
             <p className="small soft">{t("nora.doctrineNote")}</p>
-            <ul className="list">
-              {doctrine.data?.payload?.sections.map((d) => (
+            <Held read={doctrine} what={t("read.doctrine")}>{({ sections }) => <ul className="list">
+              {sections.map((d) => (
                 <li key={d.title} style={{ padding: "12px 0" }}>
                   <b style={{ fontWeight: 600 }}>{d.title}</b>
                   <p style={{ marginTop: 4 }}>{d.text}</p>
                 </li>
               ))}
-            </ul>
+            </ul>}</Held>
           </section>
           <section className="blk">
             <h2>{t("nora.skills")}</h2>
             <p className="small soft">{t("nora.skillsNote")}</p>
-            <h3 className="sec">{t("nora.skillsAuthored")}</h3>
-            <ul className="list">{authored.map((k) => <SkillRow key={k.name} skill={k} />)}</ul>
-            <h3 className="sec">{t("nora.skillsLearned")}</h3>
-            {skills.data && learned.length === 0 && <p className="soft">{t("nora.noLearned")}</p>}
-            <ul className="list">{learned.map((k) => <SkillRow key={k.name} skill={k} />)}</ul>
+            <Held read={skills} what={t("read.skills")}>{(all) => (["authored", "learned"] as const).map((kind) => {
+              const some = all.filter((k) => k.kind === kind);
+              return (
+                <div key={kind}>
+                  <h3 className="sec">{t(`nora.skills.${kind}`)}</h3>
+                  {kind === "learned" && some.length === 0 && <p className="soft">{t("nora.noLearned")}</p>}
+                  <ul className="list">{some.map((k) => <SkillRow key={k.name} skill={k} />)}</ul>
+                </div>
+              );
+            })}</Held>
           </section>
         </div>
         <div className="side">
           <section className="blk">
             <h2>{t("nora.tools")}</h2>
-            <ul className="list">
-              {tools.data?.payload?.map((tool) => (
+            <Held read={tools} what={t("read.tools")}>{(all) => <ul className="list">
+              {all.map((tool) => (
                 <li key={tool.name}>
                   <div className="li"><div><b>{tool.name}</b><div className="small soft">{tool.description}</div></div></div>
                 </li>
               ))}
-            </ul>
+            </ul>}</Held>
           </section>
           {me?.operator && (
             <section className="blk">
               <h2>{t("nora.lessons")} <span className="tag" style={{ verticalAlign: "middle" }}>{t("nora.operatorOnly")}</span></h2>
               <p className="small soft">{t("nora.lessonsNote")}</p>
-              <ul className="list">
-                {lessons.data?.payload?.map((l) => (
+              <Held read={lessons} what={t("read.lessons")}>{(all) => <ul className="list">
+                {all.map((l) => (
                   <li key={l.text} style={{ padding: "12px 0" }}>
                     <div>{l.text}</div>
                     <div className="small soft">{tn("nora.lessonFrom", l.times_borne_out, { from: l.from, age: age(l.learned_at) })}</div>
                   </li>
                 ))}
-              </ul>
+              </ul>}</Held>
             </section>
           )}
         </div>

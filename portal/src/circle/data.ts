@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { demo } from "../api/demo";
 import type { LngLat, MapDay, MapEvent, MapPlace, MapWeek } from "../api/proposed";
 import { q } from "../api/queries";
-import { nowMs } from "../now";
 import { dayOf, MINUTE, startOf } from "./moment";
 import { tracksOf, type Leg, type Track } from "./movement";
+import { knownUntil } from "./signal";
 
 export type Week = {
   read: MapWeek;
@@ -41,11 +40,5 @@ export function useWeek(): Week | null {
   }, [read]);
 }
 
-/** The legs known by now, so nothing on the page runs ahead of the day. */
-export const known = (track: Track): Leg[] => track.legs.filter((l) => l.from <= nowMs());
-
-/** Whose signal the sample has cut, and since when. */
-const LOSES_SIGNAL = "person-theo";
-let lostAt: number | null = null;
-demo.signalLost.subscribe(() => { lostAt = demo.signalLost.get() ? nowMs() : null; });
-export const lostSince = (person: string): number | null => (person === LOSES_SIGNAL ? lostAt : null);
+/** The legs known by now, so nothing on the page runs ahead of what was seen. */
+export const known = (track: Track): Leg[] => track.legs.filter((l) => l.from <= knownUntil(track.person.id));

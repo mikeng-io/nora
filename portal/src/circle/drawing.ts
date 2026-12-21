@@ -1,13 +1,13 @@
 // One frame of the page's moment on the map: the sun, the people, their routes, what is
 // planned, the places and the camera. It moves what React has drawn and draws no words itself.
-import { demo } from "../api/demo";
 import type { LngLat, MapPlace } from "../api/proposed";
 import type { City } from "../map/city";
 import { personRgb } from "../map/gl";
 import type { Route } from "../map/routes";
 import { isDark } from "../shell/dark";
 import { hue } from "../shell/people";
-import { lostSince, type Week } from "./data";
+import type { Week } from "./data";
+import { knownUntil, lostSince, placed, signal } from "./signal";
 import { advance, instant, spot, startOf, view, type View } from "./moment";
 import { FIX, legAt, liveAt, metres, placeAt, runAt, type Live, type Track } from "./movement";
 
@@ -91,7 +91,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     advance(dt, moving);
     const v = view.get();
     const at = instant();
-    const down = demo.locationDown.get() && v.live;
+    const down = signal.get().down !== null && v.live;
     const people = v.day <= 0 && !down;
     city.repaint(isDark());
     city.setSun(v.day > 0 ? startOf(v.day) + 10 * 3_600_000 : at);
@@ -99,8 +99,9 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     const tracks = week().tracks(v.day);
     const where = new Map<string, Live | null>();
     for (const tr of tracks) {
-      const l = v.live ? liveAt(tr, at, lostSince(tr.person.id)) : null;
-      const p = v.live ? l?.at : placeAt(tr, at);
+      const id = tr.person.id;
+      const l = v.live && placed(id) ? liveAt(tr, at, lostSince(id)) : null;
+      const p = v.live ? l?.at : placeAt(tr, Math.min(at, knownUntil(id)));
       where.set(tr.person.id, people && p ? { at: p, ahead: v.live ? l!.ahead : null, guess: legAt(tr, at)?.by === "train" } : null);
     }
 
@@ -110,7 +111,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     if (here && following && (v.live || v.playing) && !v.look) city.follow(here.at, riding ? 14.9 : v.live ? 15.7 : 15.2);
     city.setUnder(riding);
     city.tick(dt);
-    ink(chosen && people ? chosen : undefined, at, v);
+    ink(chosen && people ? chosen : undefined, v.live ? at : Math.min(at, knownUntil(chosen?.person.id ?? "")), v);
     place(where, v, dt);
   }
 
