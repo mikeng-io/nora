@@ -1,11 +1,12 @@
 import { SignedOut, Unavailable } from "../api/client";
+import { t } from "../i18n";
 import { clock } from "../time";
 
 /** Says why a read is missing, and how old what is still shown is. */
-export function ReadNotice({ error, what, shownAt }: { error: unknown; what: string; shownAt?: number }) {
+export function ReadNotice({ error, what, shownAt }: { error: unknown; what: string; shownAt?: number | undefined }) {
   if (!error) return null;
-  if (error instanceof SignedOut) return <p className="note bad" role="status">You are signed out.</p>;
-  const tail = shownAt ? ` What you see was read at ${clock(new Date(shownAt).toISOString())}.` : "";
-  const text = error instanceof Unavailable ? `${what} can't be read right now.${tail}` : `${what} could not be shown.${tail}`;
-  return <p className="note bad" role="status">{text}</p>;
+  if (error instanceof SignedOut) return <p className="note bad" role="status">{t("read.signedOut")}</p>;
+  const lead = t(error instanceof Unavailable ? "read.cantRead" : "read.couldNotShow", { what });
+  const tail = shownAt ? ` ${t("read.shownAt", { time: clock(new Date(shownAt).toISOString()) })}` : "";
+  return <p className="note bad" role="status">{lead + tail}</p>;
 }

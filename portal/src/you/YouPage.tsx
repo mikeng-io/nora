@@ -1,0 +1,232 @@
+import { useQuery } from "@tanstack/react-query";
+import { KeyRound, Laptop, MessageCircle, Smartphone } from "lucide-react";
+import { useMemo, useState } from "react";
+import { api } from "../api/client";
+import { proposed } from "../api/proposed";
+import { q } from "../api/queries";
+import type { Schemas } from "../api/client";
+import { askAbout } from "../conversation/state";
+import { t, type MessageKey } from "../i18n";
+import { platformName } from "../shell/people";
+import { unitsOf } from "../threads/data";
+import { ReadNotice } from "../threads/ReadNotice";
+import { age, clock } from "../time";
+
+const HOW: Record<string, MessageKey> = {
+  told: "you.how.told", deduced: "you.how.worked", induced: "you.how.worked", abduced: "you.how.guess",
+};
+
+/** What Nora believes about you, and what is yours to control. Only you see this page. */
+export function YouPage() {
+  const rooms = useQuery(q.rooms);
+  const unit = useMemo(() => unitsOf(rooms.data?.payload?.items ?? [])[0], [rooms.data]);
+  return (
+    <div className="in">
+      <div className="top">
+        <div>
+          <h1>{t("you.title")}</h1>
+          <p className="soft">{t("you.lede")}</p>
+        </div>
+      </div>
+      {unit && <Beliefs unit={unit.id} />}
+      <Choices />
+      <Accounts />
+      <Devices />
+      <Clients />
+      <Passkeys />
+    </div>
+  );
+}
+
+function Beliefs({ unit }: { unit: string }) {
+  const claims = useQuery(q.claims(unit));
+  const items = claims.data?.payload?.items ?? [];
+  return (
+    <>
+      <ReadNotice error={claims.error} what={t("read.beliefs")} shownAt={claims.data ? claims.dataUpdatedAt : undefined} />
+      {claims.data && items.length === 0 && <p className="soft">{t("you.noBeliefs")}</p>}
+      <ul className="list">
+        {items.map((c) => <Belief key={c.id} claim={c} />)}
+      </ul>
+    </>
+  );
+}
+
+function Belief({ claim }: { claim: Schemas["ClaimItem"] }) {
+  const [open, setOpen] = useState(false);
+  const [forgetting, setForgetting] = useState(false);
+  const disputed = claim.state === "disputed";
+  const how = claim.part === "guess" ? "you.how.guess" : claim.reasoning ? HOW[claim.reasoning] : null;
+  return (
+    <li className="bel">
+      <div className={disputed ? "gone" : undefined}>{claim.text}</div>
+      <div className="r">
+        {how && <span className="tag">{t(how)}</span>}
+        <span className="small soft swap" key={claim.state}>
+          {disputed ? t("you.disputed") : [claim.room ?? t("you.privately"), age(claim.asserted_at)].join(" · ")}
+        </span>
+        <span className="sp" />
+        <button className="b q sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("you.hideWhy") : t("you.why")}</button>
+        {!disputed && <button className="b q sm" onClick={() => void proposed.dispute(claim.id)}>{t("you.wrong")}</button>}
+        {forgetting ? (
+          <button className="b bad sm" onClick={() => void proposed.forget(claim.id)}>{t("you.forgetConfirm")}</button>
+        ) : (
+          <button className="b q sm" onClick={() => setForgetting(true)}>{t("you.forget")}</button>
+        )}
+      </div>
+      {forgetting && <p className="small soft" style={{ marginTop: 4 }}>{t("you.forgetNote")}</p>}
+      <div className="why" data-open={open}>
+        <div>
+          <ul>
+            {claim.sources.map((s, i) => (
+              <li key={i} className="small">
+                {s.said_by ? `“${s.text}” · ${s.said_by.name}, ${clock(s.said_at)}` : `${s.text} · ${clock(s.said_at)}`}
+              </li>
+            ))}
+          </ul>
+          <button className="b q sm" style={{ marginTop: 8 }} onClick={() => askAbout({ kind: "row", id: claim.id, label: claim.text ?? "" })}>
+            <MessageCircle className="i" aria-hidden="true" />
+            {t("you.askWhy")}
+          </button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function Toggle({ id, label, note, on, onChange }: { id: string; label: string; note: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="li">
+      <div>
+        <b id={id}>{label}</b>
+        <div className="small soft">{note}</div>
+      </div>
+      <button className="sw" role="switch" aria-checked={on} aria-labelledby={id} onClick={() => onChange(!on)} />
+    </div>
+  );
+}
+
+function Choices() {
+  const choices = useQuery(q.choices).data?.payload;
+  return (
+    <div className="blk">
+      <h2>{t("you.choices")}</h2>
+      <ul className="list">
+        <li>
+          <Toggle id="c-social" label={t("you.social")} note={t("you.socialNote")} on={choices?.social_reading ?? false} onChange={(on) => void proposed.setSocialReading(on)} />
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+function Accounts() {
+  const accounts = useQuery(q.accounts);
+  return (
+    <div className="blk">
+      <h2>{t("you.accounts")}</h2>
+      <p className="small soft">{t("you.accountsNote")}</p>
+      <ReadNotice error={accounts.error} what={t("read.accounts")} />
+      <ul className="list">
+        {accounts.data?.payload?.items.map((a) => (
+          <li key={a.id}>
+            <div className="li">
+              <MessageCircle className="i" aria-hidden="true" />
+              <div><b>{platformName(a.platform)}</b><div className="small soft">{a.label ?? ""}</div></div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Devices() {
+  const sessions = useQuery(q.sessions);
+  const [ending, setEnding] = useState<string | null>(null);
+  const end = async (id: string) => {
+    setEnding(id);
+    await api.POST("/v1/management/operations", { body: { id: crypto.randomUUID(), kind: "end_session", subject: id } });
+    setEnding(null);
+  };
+  return (
+    <div className="blk">
+      <h2>{t("you.devices")}</h2>
+      <ReadNotice error={sessions.error} what={t("read.devices")} />
+      <ul className="list">
+        {sessions.data?.payload?.items.map((s) => (
+          <li key={s.id}>
+            <div className="li">
+              {s.current ? <Smartphone className="i" aria-hidden="true" /> : <Laptop className="i" aria-hidden="true" />}
+              <div>
+                <b>{s.current ? t("you.thisDevice") : t("you.otherDevice")}</b>
+                <div className="small soft">
+                  {t(s.method === "code" ? "you.signedInCode" : "you.signedIn", { time: clock(s.opened_at) })}
+                </div>
+              </div>
+              <button className="b sm" disabled={ending === s.id} onClick={() => void end(s.id)}>
+                {s.current ? t("you.signOut") : t("you.endSession")}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Clients() {
+  const clients = useQuery(q.clients);
+  return (
+    <div className="blk">
+      <h2>{t("you.clients")}</h2>
+      <p className="small soft">{t("you.clientsNote")}</p>
+      {clients.data?.payload?.length === 0 && <p className="soft">{t("you.noClients")}</p>}
+      <ul className="list">
+        {clients.data?.payload?.map((c) => (
+          <li key={c.id}>
+            <div className="li">
+              <div>
+                <b>{c.client}</b>
+                <div className="small soft">
+                  {[t("you.clientKinds", { kinds: c.kinds.join(", ") }), c.last_used ? t("you.lastUsed", { age: age(c.last_used) }) : null].filter(Boolean).join(" · ")}
+                </div>
+              </div>
+              <button className="b sm" onClick={() => void proposed.endClient(c.id)}>{t("you.endClient")}</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Passkeys() {
+  const passkeys = useQuery(q.passkeys);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  return (
+    <div className="blk">
+      <h2>{t("you.passkeys")}</h2>
+      <p className="small soft">{t("you.passkeysNote")}</p>
+      <ul className="list">
+        {passkeys.data?.payload?.map((p) => (
+          <li key={p.id}>
+            <div className="li">
+              <KeyRound className="i" aria-hidden="true" />
+              <div><b>{p.label}</b><div className="small soft">{t("you.added", { time: clock(p.added_at) })}</div></div>
+              {confirm === p.id ? (
+                <button className="b bad sm" onClick={() => void proposed.removePasskey(p.id)}>{t("you.proveAndRemove")}</button>
+              ) : (
+                <button className="b sm" onClick={() => setConfirm(p.id)}>{t("you.remove")}</button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <button className="b" style={{ marginTop: 8 }} disabled title={t("you.addPasskeyLater")}>
+        <KeyRound className="i" aria-hidden="true" />
+        {t("you.addPasskey")}
+      </button>
+    </div>
+  );
+}

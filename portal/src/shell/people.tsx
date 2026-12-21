@@ -1,3 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
+import { q } from "../api/queries";
+import { locale, t, type MessageKey } from "../i18n";
+
 /** A steady hue for a person, from their id, so they keep one colour everywhere. */
 export function hue(id: string): number {
   let h = 0x811c9dc5;
@@ -7,9 +11,9 @@ export function hue(id: string): number {
 
 type Person = { id: string; name: string };
 
-export function Avatar({ person }: { person: Person }) {
+export function Avatar({ person, large = false }: { person: Person; large?: boolean }) {
   return (
-    <span className="av" style={{ "--h": hue(person.id) } as React.CSSProperties} title={person.name}>
+    <span className={large ? "av lg" : "av"} style={{ "--h": hue(person.id) } as React.CSSProperties} title={person.name}>
       {person.name.slice(0, 1).toUpperCase()}
     </span>
   );
@@ -25,8 +29,25 @@ export function Avatars({ people }: { people: Person[] }) {
   );
 }
 
-/** Names as a sentence: "Theo, Mei and Ravi". */
-export function names(people: Person[]): string {
-  const n = people.map((p) => p.name);
-  return n.length < 2 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`;
+const list = new Intl.ListFormat(locale, { style: "long", type: "conjunction" });
+
+/** Names as a sentence, the signed-in person as "you": "You, Theo and Mei". */
+export function useNames(): (people: Person[]) => string {
+  const me = useQuery(q.me).data?.payload?.person.id;
+  return (people) => {
+    const n = people.map((p) => (p.id === me ? t("people.you") : p.name));
+    const sentence = list.format(n);
+    return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+  };
+}
+
+const PLATFORMS: Record<string, MessageKey> = {
+  signal: "platform.signal", whatsapp: "platform.whatsapp", discord: "platform.discord",
+  telegram: "platform.telegram", instagram: "platform.instagram", portal: "platform.portal",
+};
+
+/** A chat platform's name; one this list does not know is shown as it came. */
+export function platformName(platform: string): string {
+  const key = PLATFORMS[platform];
+  return key ? t(key) : platform;
 }

@@ -1,82 +1,130 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, MessageCircle } from "lucide-react";
+import { useState, type CSSProperties } from "react";
 import type { ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/pending";
-import { Avatars, names } from "../shell/people";
+import { proposed, type Offer } from "../api/proposed";
+import { q } from "../api/queries";
+import { askAbout } from "../conversation/state";
+import { t, tn, type MessageKey } from "../i18n";
+import { Avatars, useNames } from "../shell/people";
 import { age, clock } from "../time";
 import { listedThread, threadQuery, titleName } from "./data";
 import { ReadNotice } from "./ReadNotice";
 
+const step = { "--k": "14px" } as CSSProperties;
+
+/** How a step ended, in words; an ending this list does not know is shown as it came. */
+const OUTCOME: Record<string, MessageKey> = {
+  done: "outcome.done", achieved: "outcome.achieved", dropped: "outcome.dropped", failed: "outcome.failed",
+};
+
 export function ThreadPage({ id }: { id: string }) {
   const client = useQueryClient();
-  const q = useQuery(threadQuery(id));
-  const detail = q.data?.payload ?? undefined;
+  const thread = useQuery(threadQuery(id));
+  const extra = useQuery(q.threadExtra(id)).data?.payload;
+  const names = useNames();
+  const detail = thread.data?.payload ?? undefined;
   const head = detail ?? listedThread(client, id);
-  const missing = q.data?.outcome === "nothing_found";
+  const missing = thread.data?.outcome === "nothing_found";
+  const title = head?.text ?? t("threads.untitled");
 
   return (
     <div className="in">
       <Link to="/" className="back" viewTransition>
         <ChevronLeft className="i" aria-hidden="true" />
-        Threads
+        {t("threads.title")}
       </Link>
       {missing ? (
-        <p className="soft">This thread is not there for you. It may have been revised from something you can't see.</p>
+        <p className="soft">{t("thread.notThere")}</p>
       ) : (
         <>
-          <h1 style={{ viewTransitionName: titleName(id) }}>{head?.text ?? "A matter Nora holds"}</h1>
+          <h1 style={{ viewTransitionName: titleName(id) }}>{title}</h1>
           {head && (
             <div className="meta" style={{ marginTop: 12 }}>
               <Avatars people={head.people} />
               <span>{names(head.people)}</span>
-              {head.state === "settled" && <span className="tag">Settled</span>}
-              {head.reasoning === "abduced" && <span className="tag">Guess</span>}
+              {extra?.room && <span className="tag">{extra.room}</span>}
+              {head.state === "settled" && <span className="tag">{t("tag.settled")}</span>}
+              {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
             </div>
           )}
-          <ReadNotice error={q.error} what="This thread" shownAt={q.data ? q.dataUpdatedAt : undefined} />
-          {detail && <Sections thread={detail} />}
+          <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
+          {detail && <Sections thread={detail} offerId={extra?.offer ?? null} />}
+          {detail && (
+            <div className="acts">
+              <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}>
+                <MessageCircle className="i" aria-hidden="true" />
+                {t("thread.askToChange")}
+              </button>
+              {extra?.stoppable && <StopButton threadId={id} stopped={extra.stopped || detail.state === "settled"} />}
+            </div>
+          )}
         </>
       )}
     </div>
   );
 }
 
-function Sections({ thread }: { thread: ThreadDetail }) {
+function StopButton({ threadId, stopped }: { threadId: string; stopped: boolean }) {
+  const [sending, setSending] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  if (stopped) return <span className="b swap" aria-disabled="true">{t("thread.stopped")}</span>;
   return (
-    <div className="swap">
+    <>
+      <button
+        className="b"
+        disabled={sending}
+        onClick={async () => {
+          setSending(true);
+          setRefused(null);
+          const act = await proposed.stop(threadId);
+          setSending(false);
+          if (act.outcome !== "complete") setRefused(t("act.refused"));
+        }}
+      >
+        {sending ? t("thread.stopping") : t("thread.stop")}
+      </button>
+      {refused && <span className="small soft">{refused}</span>}
+    </>
+  );
+}
+
+function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string | null }) {
+  return (
+    <div>
       {thread.rests_on.length > 0 && (
         <>
-          <h2 className="sec">What it rests on</h2>
+          <h2 className="sec">{t("thread.restsOn")}</h2>
           <ol className="line">
-            {thread.rests_on.map((r, i) => (
-              <Rests key={i} row={r} />
-            ))}
+            {thread.rests_on.map((r, i) => <Rests key={i} row={r} />)}
           </ol>
         </>
       )}
-      <h2 className="sec">What Nora does next</h2>
+      {offerId && <OfferBlock offerId={offerId} />}
+      <h2 className="sec">{t("thread.next")}</h2>
       <ol className="line">
         {thread.next.length === 0 && (
-          <li style={{ "--k": "14px" } as React.CSSProperties}>
-            <div className="ev soft">Nothing planned.</div>
+          <li style={step}>
+            <div className="ev soft swap">{thread.state === "settled" ? t("thread.nothingNow") : t("thread.nothingPlanned")}</div>
           </li>
         )}
-        {thread.next.map((n, i) => (
-          <li key={i} className={n.next_delivery_at ? "will" : ""} style={{ "--k": "14px" } as React.CSSProperties}>
+        {thread.next.map((n) => (
+          <li key={n.text ?? n.next_delivery_at} className={`swap${n.next_delivery_at ? " will" : ""}`} style={step}>
             <div className="ev">
-              {n.next_delivery_at && <span className="will-t">{clock(n.next_delivery_at)}</span>}
-              <div>{n.text ?? "A step Nora holds"}</div>
+              <div>
+                {n.next_delivery_at && <span className="will-t">{clock(n.next_delivery_at)}</span>}
+                <div>{n.text ?? t("thread.aStep")}</div>
+              </div>
             </div>
           </li>
         ))}
       </ol>
       {thread.happened.length > 0 && (
         <>
-          <h2 className="sec">What happened</h2>
+          <h2 className="sec">{t("thread.happened")}</h2>
           <ol className="line">
-            {thread.happened.map((h, i) => (
-              <Happened key={i} event={h} />
-            ))}
+            {thread.happened.map((h, i) => <Happened key={i} event={h} />)}
           </ol>
         </>
       )}
@@ -84,19 +132,54 @@ function Sections({ thread }: { thread: ThreadDetail }) {
   );
 }
 
+function OfferBlock({ offerId }: { offerId: string }) {
+  const offer = useQuery(q.offer(offerId)).data?.payload;
+  if (!offer) return null;
+  return (
+    <>
+      <h2 className="sec">{offer.question}</h2>
+      <div className="opts">
+        {offer.options.map((o) => (
+          <button key={o.id} className="opt" aria-pressed={offer.mine === o.id} onClick={() => void proposed.pick(offer.id, o.id)}>
+            <span>
+              <b>{o.label}</b>
+              <span className="small soft">{o.detail}</span>
+            </span>
+            <Avatars people={o.picked_by} />
+          </button>
+        ))}
+      </div>
+      <p className="small soft swap" key={offer.mine ?? "none"} style={{ marginTop: 8 }}>{offerNote(offer)}</p>
+    </>
+  );
+}
+
+function offerNote(offer: Offer): string {
+  const chosen = offer.options.find((o) => o.id === offer.mine);
+  if (!chosen) return t("offer.whoSees", { room: offer.room });
+  return offer.open_until
+    ? t("offer.picked", { option: chosen.label, time: clock(offer.open_until) })
+    : t("offer.pickedClosed", { option: chosen.label });
+}
+
 function Rests({ row }: { row: ThreadRow }) {
   const guess = row.part === "guess" || row.reasoning === "abduced";
-  const since = row.items_since ? `, ${row.items_since} new since` : "";
+  const when = row.at ? (guess ? age(row.at) : clock(row.at)) : null;
+  const since = row.items_since ? tn("thread.newSince", row.items_since) : null;
   return (
-    <li style={{ "--k": "14px" } as React.CSSProperties}>
+    <li style={step}>
       <div className="ev">
-        <div className={row.state === "retired" ? "gone" : undefined}>
-          {guess && <span className="tag">Guess</span>} {row.state === "disputed" && <span className="tag">Disputed</span>} {row.text}
+        <div>
+          <div className={row.state === "retired" ? "gone" : undefined}>
+            {guess && <span className="tag">{t("tag.guess")}</span>} {row.state === "disputed" && <span className="tag">{t("tag.disputed")}</span>} {row.text}
+          </div>
+          <div className="small soft">{[row.by?.name, when, since].filter(Boolean).join(", ")}</div>
         </div>
-        <div className="small soft">
-          {[row.by?.name, row.at && (guess ? age(row.at) : clock(row.at))].filter(Boolean).join(", ")}
-          {since}
-        </div>
+        {row.text && (
+          <button className="ib ask" onClick={() => askAbout({ kind: "row", id: row.text!, label: row.text! })} aria-label={t("thread.askAbout")}>
+            <MessageCircle className="i" aria-hidden="true" />
+          </button>
+        )}
       </div>
     </li>
   );
@@ -105,14 +188,17 @@ function Rests({ row }: { row: ThreadRow }) {
 function Happened({ event }: { event: ThreadClosed | ThreadDeed }) {
   const when = event.kind === "deed" ? event.at : event.ended_at;
   const how = event.kind === "deed" ? event.outcome : event.ending;
+  const by = event.kind === "closed" ? event.closed_by?.text : null;
   return (
-    <li style={{ "--k": "14px" } as React.CSSProperties}>
+    <li style={step} className="swap">
       <div className="ev">
-        <div>{event.text ?? "A step Nora took"}</div>
-        <div className="small soft">
-          {[how, when && clock(when), event.kind === "deed" && event.incomplete ? "account incomplete" : null]
-            .filter(Boolean)
-            .join(", ")}
+        <div>
+          <div>{event.text ?? t("thread.aStepTaken")}</div>
+          <div className="small soft">
+            {[by, how && (OUTCOME[how] ? t(OUTCOME[how]) : how), when && clock(when), event.kind === "deed" && event.incomplete ? t("thread.incomplete") : null]
+              .filter(Boolean)
+              .join(", ")}
+          </div>
         </div>
       </div>
     </li>

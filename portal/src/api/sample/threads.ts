@@ -1,23 +1,8 @@
-// Invented people and places, answered in the exact shape of the contract, so every
-// screen runs through the same client before the door it will call is open.
-import type { components } from "./contract.gen";
-import type {
-  ThreadDetail,
-  ThreadEnvelope,
-  ThreadPerson,
-  ThreadRow,
-  ThreadsListEnvelope,
-} from "./pending";
+import type { ThreadDetail, ThreadRow } from "../pending";
+import { ago, at, HOUR, nextWeekday, people, UNIT } from "./common";
+import { sampleState } from "./state";
 
-type Schemas = components["schemas"];
-
-const UNIT = "unit-sample";
-const you: ThreadPerson = { id: "person-you", name: "You" };
-const theo: ThreadPerson = { id: "person-theo", name: "Theo" };
-const mei: ThreadPerson = { id: "person-mei", name: "Mei" };
-const ravi: ThreadPerson = { id: "person-ravi", name: "Ravi" };
-
-const HOUR = 3_600_000;
+const { you, theo, mei, ravi } = people;
 
 const row = (r: Partial<ThreadRow> & { text: string }): ThreadRow => ({
   text: r.text,
@@ -29,27 +14,22 @@ const row = (r: Partial<ThreadRow> & { text: string }): ThreadRow => ({
   items_since: r.items_since ?? null,
 });
 
-/** A time on a day from now, at an hour and minute of the local clock. */
-function at(days: number, hour: number, minute = 0, now = new Date()): string {
-  const d = new Date(now);
-  d.setDate(d.getDate() + days);
-  d.setHours(hour, minute, 0, 0);
-  return d.toISOString();
-}
-
-function ago(hours: number, now = new Date()): string {
-  return new Date(now.getTime() - hours * HOUR).toISOString();
-}
-
-function nextWeekday(day: number, now = new Date()): number {
-  return ((day - now.getDay() + 7) % 7) || 7;
+/** A thread is owed next when its soonest open step is. */
+function owedNext(thread: ThreadDetail): ThreadDetail {
+  const due = thread.next.map((n) => n.next_delivery_at).filter((d): d is string => !!d).sort()[0] ?? null;
+  return { ...thread, next_delivery_at: due };
 }
 
 export function sampleThreads(now = new Date()): ThreadDetail[] {
+  return threads(now).map(owedNext);
+}
+
+function threads(now: Date): ThreadDetail[] {
   const evening = now.getHours() < 17 ? at(0, 18, 0, now) : new Date(now.getTime() + 2 * HOUR).toISOString();
   const monday = nextWeekday(1, now);
   const tuesday = nextWeekday(2, now);
   const wednesday = nextWeekday(3, now);
+  const passportStopped = sampleState.stopped.has("thread-passport");
   return [
     {
       id: "thread-dinner",
@@ -69,7 +49,7 @@ export function sampleThreads(now = new Date()): ThreadDetail[] {
         row({ text: "An early table suits most of you.", by: null, at: ago(48, now), part: "guess", reasoning: "abduced", items_since: 3 }),
       ],
       next: [
-        { text: "Ask Theo, if there is still no answer", people: [theo], next_delivery_at: evening },
+        ...(sampleState.picks.has(theo.id) ? [] : [{ text: "Ask Theo, if there is still no answer", people: [theo], next_delivery_at: evening }]),
         { text: "Tell the room which place it is", people: [you, theo, mei, ravi], next_delivery_at: at(0, 20, 0, now) },
         { text: "Send everyone the way there", people: [you, theo, mei, ravi], next_delivery_at: at(wednesday, 17, 0, now) },
       ],
@@ -81,23 +61,25 @@ export function sampleThreads(now = new Date()): ThreadDetail[] {
       id: "thread-passport",
       unit: UNIT,
       kind: "intention",
-      state: "open",
+      state: passportStopped ? "settled" : "open",
       text: "Remind you to renew your passport before Kyoto",
       people: [you],
       changed_at: ago(16, now),
       asserted_at: ago(16, now),
-      next_delivery_at: at(monday, 9, 0, now),
+      next_delivery_at: passportStopped ? null : at(monday, 9, 0, now),
       items_since: 0,
       reasoning: null,
       rests_on: [
         row({ text: "“remind me about the passport monday, not before”", by: you, at: ago(16, now) }),
         row({ text: "Your passport ends in March.", by: null, at: ago(24 * 40, now), part: "fact", reasoning: "told" }),
       ],
-      next: [
+      next: passportStopped ? [] : [
         { text: "Remind you, with the form", people: [you], next_delivery_at: at(monday, 9, 0, now) },
         { text: "Ask whether it has arrived", people: [you], next_delivery_at: at(monday + 14, 9, 0, now) },
       ],
-      happened: [],
+      happened: passportStopped
+        ? [{ kind: "closed", text: "Remind you to renew your passport before Kyoto", ending: "dropped", ended_at: now.toISOString(), closed_by: row({ text: "You stopped this.", by: you, at: now.toISOString() }) }]
+        : [],
     },
     {
       id: "thread-boiler",
@@ -136,56 +118,10 @@ export function sampleThreads(now = new Date()): ThreadDetail[] {
   ];
 }
 
-const source = { source: "sample", complete: true, failed: [] };
-const bare = { scope: null, trace: null };
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-}
-
-function rooms(when: string): Schemas["rooms.list"] {
-  return {
-    ...bare,
-    outcome: "ok",
-    when,
-    from: source,
-    payload: {
-      items: [
-        { id: "room-hikers", platform: "signal", unit: UNIT, name: "Sunday hikers" },
-        { id: "room-flat", platform: "whatsapp", unit: UNIT, name: "Flat 12" },
-      ],
-      order: "name",
-      complete: true,
-      next_cursor: null,
-    },
-  };
-}
-
-function threadList(when: string, now: Date): ThreadsListEnvelope {
-  const items = sampleThreads(now).map(
-    ({ rests_on: _r, next: _n, happened: _h, ...item }) => item,
-  );
-  return { ...bare, outcome: "ok", when, from: source, payload: { items, order: "owed_soonest", complete: true, next_cursor: null } };
-}
-
-function thread(id: string, when: string, now: Date): ThreadEnvelope {
-  const found = sampleThreads(now).find((t) => t.id === id);
-  return found
-    ? { ...bare, outcome: "ok", when, from: source, payload: found }
-    : { ...bare, outcome: "nothing_found", when, from: source, payload: null };
-}
-
-/** Answers the client's requests from the sample, as the door would. */
-export async function sampleFetch(input: Request): Promise<Response> {
-  const now = new Date();
-  const when = now.toISOString();
-  const path = new URL(input.url, location.origin).pathname;
-  if (path === "/v1/management/rooms") return json(rooms(when));
-  if (path === "/v1/graph/threads") return json(threadList(when, now));
-  const match = /^\/v1\/graph\/threads\/([^/]+)$/.exec(path);
-  if (match?.[1]) return json(thread(decodeURIComponent(match[1]), when, now));
-  return json({ error: "not in the sample" }, 404);
-}
+/** Where each sample thread's matter is talked about. */
+export const threadRoom: Record<string, string | null> = {
+  "thread-dinner": "room-hikers",
+  "thread-passport": null,
+  "thread-boiler": "room-flat",
+  "thread-taipei": "room-hikers",
+};

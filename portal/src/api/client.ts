@@ -1,7 +1,7 @@
 import createClient from "openapi-fetch";
 import type { components, paths } from "./contract.gen";
 import type { pendingPaths } from "./pending";
-import { sampleFetch } from "./sample";
+import { sampleFetch } from "./sample/fetch";
 
 export type Schemas = components["schemas"];
 export type ReadOutcome = Schemas["ReadOutcome"];

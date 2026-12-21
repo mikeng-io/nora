@@ -4,11 +4,6 @@ import type { ThreadItem } from "../api/pending";
 
 export type Unit = { id: string; rooms: string[] };
 
-export const roomsQuery = queryOptions({
-  queryKey: ["rooms"],
-  queryFn: () => read(api.GET("/v1/management/rooms")),
-});
-
 /** The units the person may view, each named by its rooms, since a unit has no name of its own. */
 export function unitsOf(rooms: { unit: string; name: string | null }[]): Unit[] {
   const byUnit = new Map<string, string[]>();

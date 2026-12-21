@@ -1,0 +1,65 @@
+// Answers the client's requests from the sample, as the door would, for routes that exist
+// or are in review. What no route serves yet is answered in ./proposed.ts instead.
+import { demo } from "../demo";
+import { nothing, ok, page } from "./common";
+import * as merged from "./merged";
+import { announce, sampleState } from "./state";
+import { sampleThreads } from "./threads";
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<Response> | Response;
+
+const routes: [string, RegExp, Handler][] = [
+  ["GET", /^\/v1\/management\/rooms$/, () => json(merged.roomList())],
+  ["GET", /^\/v1\/management\/identities$/, () => json(merged.identities())],
+  ["GET", /^\/v1\/management\/accounts$/, () => json(merged.accounts())],
+  ["GET", /^\/v1\/management\/sessions$/, () => json(merged.sessions())],
+  ["GET", /^\/v1\/graph\/claims$/, () => json(merged.claims())],
+  ["GET", /^\/v1\/presence\/positions$/, () => json(merged.positions())],
+  ["GET", /^\/v1\/documents\/documents$/, () => json(merged.documents())],
+  ["GET", /^\/v1\/documents\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
+  ["GET", /^\/v1\/documents\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
+  ["POST", /^\/v1\/documents\/queries$/, async (_m, r) => {
+    const body = (await r.json()) as { query: string };
+    return json(merged.documentSearch(body.query));
+  }],
+  ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
+    const op = (await r.json()) as { id: string; kind: "end_session"; subject: string };
+    sampleState.endedSessions.add(op.subject);
+    if (op.subject === "session-here") demo.signedIn.set(false);
+    announce("you");
+    return json({ ...ok({ id: op.id, kind: op.kind, subject: op.subject, outcome: "complete", reason: null }), outcome: "complete" });
+  }],
+  ["GET", /^\/v1\/graph\/threads$/, () => {
+    const items = sampleThreads()
+      .filter((t) => t.state === "open")
+      .map(({ rests_on: _r, next: _n, happened: _h, ...item }) => item);
+    return json(ok(page(items, "owed_soonest")));
+  }],
+  ["GET", /^\/v1\/graph\/threads\/([^/]+)$/, (m) => {
+    const found = sampleThreads().find((t) => t.id === decodeURIComponent(m[1]!));
+    return json(found ? ok(found) : nothing());
+  }],
+  ["POST", /^\/v1\/sign-in\/code$/, () => json({ challenge_id: "challenge-sample" })],
+  ["POST", /^\/v1\/sign-in\/session$/, async (_m, r) => {
+    const body = (await r.json()) as { code: string };
+    if (body.code.trim() !== "246810") return json({ error: "That code is not right, or it has expired." }, 401);
+    demo.signedIn.set(true);
+    return json({ expires_at: new Date(Date.now() + 14 * 86_400_000).toISOString() });
+  }],
+];
+
+export async function sampleFetch(input: Request): Promise<Response> {
+  const url = new URL(input.url, location.origin);
+  if (demo.offline.get()) throw new TypeError("offline");
+  const signInStep = url.pathname.startsWith("/v1/sign-in/");
+  if (!demo.signedIn.get() && !signInStep) return json({ error: "not signed in" }, 401);
+  for (const [method, pattern, handle] of routes) {
+    const match = pattern.exec(url.pathname);
+    if (match && method === input.method) return handle(match, input, url);
+  }
+  return json({ error: "not in the sample" }, 404);
+}

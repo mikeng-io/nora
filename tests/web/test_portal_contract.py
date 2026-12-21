@@ -1,8 +1,7 @@
 """The portal's copy of the public door's contract document, which its types are generated from.
 
 The door builds its document from declared routes alone, so stand-ins for the stores suffice:
-no route is called. Rewrite the copy with
-`NORA_WRITE_PORTAL_CONTRACT=1 uv run pytest tests/web/test_portal_contract.py`.
+no route is called. With NORA_WRITE_PORTAL_CONTRACT=1 the test rewrites the copy first.
 """
 
 from __future__ import annotations

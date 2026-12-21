@@ -11,6 +11,7 @@ export default defineConfig({
     host: "127.0.0.1",
     proxy: api ? { "/v1": { target: api, changeOrigin: false } } : undefined,
   },
-  build: { target: "es2023", sourcemap: true },
+  // MapLibre is one chunk of about 1 MB, loaded only when a map is shown.
+  build: { target: "es2023", sourcemap: true, chunkSizeWarningLimit: 1100 },
   test: { environment: "jsdom" },
 });

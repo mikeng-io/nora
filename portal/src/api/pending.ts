@@ -13,7 +13,7 @@ type Envelope<T> = {
 
 type Page<T> = { items: T[]; order: string; complete: boolean; next_cursor: string | null };
 
-// Graph threads, pull request #1446.
+// Graph threads: GET /v1/graph/threads and one thread by its address.
 export type ThreadPerson = { id: string; name: string };
 
 export type ThreadItem = {

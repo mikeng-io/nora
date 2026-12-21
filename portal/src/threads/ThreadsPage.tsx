@@ -3,35 +3,40 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ThreadItem } from "../api/pending";
-import { Avatars, names } from "../shell/people";
+import { q } from "../api/queries";
+import { OfferChips } from "../conversation/Conversation";
+import { t } from "../i18n";
+import { Avatars, useNames } from "../shell/people";
 import { clock } from "../time";
-import { roomsQuery, threadsQuery, titleName, unitsOf, type Unit } from "./data";
+import { threadsQuery, titleName, unitsOf, type Unit } from "./data";
 import { holdOrder } from "./heldOrder";
 import { ReadNotice } from "./ReadNotice";
 
 export function ThreadsPage({ unit: chosen }: { unit?: string }) {
-  const rooms = useQuery(roomsQuery);
+  const rooms = useQuery(q.rooms);
   const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
   const unit = units.find((u) => u.id === chosen) ?? units[0];
   return (
     <div className="in">
       <div className="top">
-        <h1>Threads</h1>
+        <div>
+          <h1>{t("threads.title")}</h1>
+        </div>
         {units.length > 1 && <UnitChoice units={units} current={unit} />}
       </div>
-      <ReadNotice error={rooms.error} what="Your rooms" />
+      <ReadNotice error={rooms.error} what={t("read.rooms")} />
       {unit && <UnitThreads key={unit.id} unit={unit} />}
-      {rooms.data && units.length === 0 && <p className="soft">You share no rooms with Nora yet.</p>}
+      {rooms.data && units.length === 0 && <p className="soft">{t("threads.noRooms")}</p>}
     </div>
   );
 }
 
 function UnitChoice({ units, current }: { units: Unit[]; current: Unit | undefined }) {
   return (
-    <nav className="meta" aria-label="Groups">
+    <nav className="meta" aria-label={t("nav.group")}>
       {units.map((u) => (
         <Link key={u.id} to="/" search={{ unit: u.id }} className="tag" aria-current={u.id === current?.id ? "page" : undefined}>
-          {u.rooms.join(", ") || "Your own"}
+          {u.rooms.join(", ") || t("threads.ownUnit")}
         </Link>
       ))}
     </nav>
@@ -39,79 +44,83 @@ function UnitChoice({ units, current }: { units: Unit[]; current: Unit | undefin
 }
 
 function UnitThreads({ unit }: { unit: Unit }) {
-  const q = useInfiniteQuery(threadsQuery(unit.id));
+  const threads = useInfiniteQuery(threadsQuery(unit.id));
   const byId = useMemo(() => {
     const m = new Map<string, ThreadItem>();
-    for (const page of q.data?.pages ?? []) for (const t of page.payload?.items ?? []) if (!m.has(t.id)) m.set(t.id, t);
+    for (const page of threads.data?.pages ?? []) for (const th of page.payload?.items ?? []) if (!m.has(th.id)) m.set(th.id, th);
     return m;
-  }, [q.data]);
+  }, [threads.data]);
   const incoming = useMemo(() => [...byId.keys()], [byId]);
   const [held, setHeld] = useState<string[] | null>(null);
   const { shown, waiting } = holdOrder(held, incoming);
   const shownKey = shown.join("\n");
   useEffect(() => {
-    if (q.data && (held === null || held.join("\n") !== shownKey)) setHeld(shownKey ? shownKey.split("\n") : []);
-  }, [q.data, held, shownKey]);
+    if (threads.data && (held === null || held.join("\n") !== shownKey)) setHeld(shownKey ? shownKey.split("\n") : []);
+  }, [threads.data, held, shownKey]);
 
   const takeNewOrder = () => {
     const apply = () => flushSync(() => setHeld(incoming));
-    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      document.startViewTransition(apply);
-    } else apply();
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(apply);
+    else apply();
   };
 
-  const items = shown.map((id) => byId.get(id)).filter((t): t is ThreadItem => !!t);
-  const soonest = items.map((t) => t.next_delivery_at).filter((d): d is string => !!d).sort()[0];
+  const items = shown.map((id) => byId.get(id)).filter((th): th is ThreadItem => !!th);
+  const soonest = items.map((th) => th.next_delivery_at).filter((d): d is string => !!d).sort()[0];
 
   return (
     <>
-      {q.data && (
+      {threads.data && (
         <p className="soft swap" key={soonest ?? "none"} style={{ marginTop: -20, marginBottom: 24 }}>
-          {soonest ? `Nora acts next: ${clock(soonest)}.` : "Nothing is planned."}
+          {soonest ? t("threads.actsNext", { time: clock(soonest) }) : t("threads.nothingPlanned")}
         </p>
       )}
-      <ReadNotice error={q.error} what="Threads" shownAt={q.data ? q.dataUpdatedAt : undefined} />
+      <ReadNotice error={threads.error} what={t("read.threads")} shownAt={threads.data ? threads.dataUpdatedAt : undefined} />
       {waiting && (
         <p className="note" role="status">
-          Threads have changed.
-          <button className="b" onClick={takeNewOrder}>Show</button>
+          {t("threads.changed")}
+          <button className="b sm" onClick={takeNewOrder}>{t("threads.show")}</button>
         </p>
       )}
-      {q.data && items.length === 0 && <p className="soft">Nothing is going on that Nora holds open.</p>}
+      {threads.data && items.length === 0 && <p className="soft">{t("threads.none")}</p>}
       <ol className="line">
-        {items.map((t) => (
-          <ThreadRow key={t.id} thread={t} />
-        ))}
+        {items.map((th) => <ThreadRow key={th.id} thread={th} />)}
       </ol>
-      {q.hasNextPage && (
-        <button className="b" style={{ marginTop: 16 }} onClick={() => q.fetchNextPage()} disabled={q.isFetchingNextPage}>
-          More threads
+      {threads.hasNextPage && (
+        <button className="b" style={{ marginTop: 16 }} onClick={() => threads.fetchNextPage()} disabled={threads.isFetchingNextPage}>
+          {t("threads.more")}
         </button>
       )}
     </>
   );
 }
 
-function ThreadRow({ thread: t }: { thread: ThreadItem }) {
+function ThreadRow({ thread: th }: { thread: ThreadItem }) {
+  const extra = useQuery(q.threadExtra(th.id)).data?.payload;
+  const names = useNames();
   return (
-    <li className={`row${t.next_delivery_at ? " will" : ""}`} style={{ viewTransitionName: `row-${titleName(t.id)}` }}>
-      <Link className="open" to="/threads/$id" params={{ id: t.id }} viewTransition>
-        <h3 style={{ viewTransitionName: titleName(t.id) }}>{t.text ?? "A matter Nora holds"}</h3>
-        <span className="next swap" key={t.next_delivery_at ?? "none"}>
-          {t.next_delivery_at ? (
+    <li className={`row${th.next_delivery_at ? " will" : ""}`} style={{ viewTransitionName: `row-${titleName(th.id)}` }}>
+      <Link className="open" to="/threads/$id" params={{ id: th.id }} viewTransition>
+        <h3 style={{ viewTransitionName: titleName(th.id) }}>{th.text ?? t("threads.untitled")}</h3>
+        <span className="next swap" key={th.next_delivery_at ?? "none"}>
+          {th.next_delivery_at ? (
             <>
-              <span className="will-t">{clock(t.next_delivery_at)}</span> Nora's next step
+              <span className="will-t">{clock(th.next_delivery_at)}</span> {t("threads.nextStep")}
             </>
           ) : (
-            "Nothing planned. Nora keeps it in mind."
+            t("threads.keptInMind")
           )}
         </span>
         <span className="meta">
-          <Avatars people={t.people} />
-          <span>{names(t.people)}</span>
-          {t.reasoning === "abduced" && <span className="tag">Guess</span>}
+          <Avatars people={th.people} />
+          <span>{extra?.room ?? names(th.people)}</span>
+          {th.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
         </span>
       </Link>
+      {extra?.offer && (
+        <div className="ans">
+          <OfferChips offerId={extra.offer} />
+        </div>
+      )}
     </li>
   );
 }

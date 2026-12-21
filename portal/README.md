@@ -26,8 +26,36 @@ under its pull request, and move to the generated types when it merges.
 
 ## Data
 
-Until sign-in is wired, every screen reads sample data in the contract's exact
-shape (`src/api/sample.ts`) through the same client. `VITE_NORA_DATA=api`
-sends the reads to the door instead; with `NORA_API` naming a door on this
-machine, the dev server forwards `/v1` to it, so the browser still talks only
-to its own origin.
+Until sign-in is wired, every screen reads sample data: invented people and places
+(`src/api/sample/`), answered through the same client in the contract's exact shape.
+`VITE_NORA_DATA=api` sends the reads to the door instead; with `NORA_API` naming a door
+on this machine, the dev server forwards `/v1` to it, so the browser still talks only to
+its own origin.
+
+What a screen needs that no route serves yet is typed in `src/api/proposed.ts`: a
+proposal for the API, answered from the sample. When a route merges, the screen moves
+to the generated types and its entry there goes.
+
+Settings has switches for the sample: another person answering an offer, a phone losing
+signal, location stopping, and going offline, so each state a screen must show can be
+seen. In the sample, the sign-in code is 246810.
+
+## Language
+
+Every word the portal shows is in `src/i18n/en.ts`, read through `t()`. Another
+language is a second catalogue with the same keys.
+
+## The map
+
+`src/circle/mapEngine.js` is the approved draft's map: the sample's people moving on one
+clock, drawn with one camera. It stands in until the map read exists.
+
+Under it are real streets: OpenStreetMap data of Hong Kong from a Protomaps extract, drawn
+by MapLibre. The tiles, fonts and icons are served from the portal's own origin, so no map
+provider learns who looks where. They are not in git; fetch them once with
+
+```
+scripts/basemap.sh
+```
+
+(it needs the go-pmtiles command or Docker). Without them the map shows only its pins.

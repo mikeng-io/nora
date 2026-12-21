@@ -1,0 +1,53 @@
+import { queryOptions } from "@tanstack/react-query";
+import { api, read, Unavailable } from "./client";
+import { proposed, type Read } from "./proposed";
+
+/** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
+async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
+  const answer = await call;
+  if (answer.outcome === "unavailable") throw new Unavailable(answer.when);
+  return answer;
+}
+
+export const q = {
+  rooms: queryOptions({ queryKey: ["rooms"], queryFn: () => read(api.GET("/v1/management/rooms")) }),
+  identities: queryOptions({ queryKey: ["identities"], queryFn: () => read(api.GET("/v1/management/identities")) }),
+  accounts: queryOptions({ queryKey: ["accounts"], queryFn: () => read(api.GET("/v1/management/accounts")) }),
+  sessions: queryOptions({ queryKey: ["sessions"], queryFn: () => read(api.GET("/v1/management/sessions")) }),
+  positions: queryOptions({ queryKey: ["positions"], queryFn: () => read(api.GET("/v1/presence/positions")) }),
+  claims: (unit: string) =>
+    queryOptions({ queryKey: ["claims", unit], queryFn: () => read(api.GET("/v1/graph/claims", { params: { query: { unit } } })) }),
+  documents: queryOptions({ queryKey: ["documents"], queryFn: () => read(api.GET("/v1/documents/documents")) }),
+  documentSearch: (query: string) =>
+    queryOptions({
+      queryKey: ["documents", "search", query],
+      queryFn: () => read(api.POST("/v1/documents/queries", { body: { collection: "documents", query, cursor: null, limit: 25, state: "active" } })),
+    }),
+  document: (id: string) =>
+    queryOptions({ queryKey: ["documents", id], queryFn: () => read(api.GET("/v1/documents/documents/{id}", { params: { path: { id } } })) }),
+  revisions: (id: string) =>
+    queryOptions({
+      queryKey: ["documents", id, "revisions"],
+      queryFn: () => read(api.GET("/v1/documents/documents/{id}/revisions", { params: { path: { id } } })),
+    }),
+
+  me: queryOptions({ queryKey: ["me"], queryFn: () => proposal(proposed.me()) }),
+  portalLines: queryOptions({ queryKey: ["portal-lines"], queryFn: () => proposal(proposed.portalLines()) }),
+  progress: queryOptions({ queryKey: ["progress"], queryFn: () => proposal(proposed.progress()) }),
+  threadExtra: (id: string) => queryOptions({ queryKey: ["thread-extra", id], queryFn: () => proposal(proposed.threadExtra(id)) }),
+  offer: (id: string) => queryOptions({ queryKey: ["offer", id], queryFn: () => proposal(proposed.offer(id)) }),
+  roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => proposal(proposed.roomPeople(room)) }),
+  roomThreads: (room: string) => queryOptions({ queryKey: ["room-threads", room], queryFn: () => proposal(proposed.roomThreads(room)) }),
+  room: (id: string) => queryOptions({ queryKey: ["rooms", id], queryFn: () => read(api.GET("/v1/management/rooms/{id}", { params: { path: { id } } })) }),
+  nora: queryOptions({ queryKey: ["nora"], queryFn: () => proposal(proposed.nora()) }),
+  doctrine: queryOptions({ queryKey: ["doctrine"], queryFn: () => proposal(proposed.doctrine()) }),
+  tools: queryOptions({ queryKey: ["tools"], queryFn: () => proposal(proposed.tools()) }),
+  skills: queryOptions({ queryKey: ["skills"], queryFn: () => proposal(proposed.skills()) }),
+  lessons: queryOptions({ queryKey: ["lessons"], queryFn: () => proposal(proposed.lessons()) }),
+  files: queryOptions({ queryKey: ["files"], queryFn: () => proposal(proposed.files()) }),
+  clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
+  passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
+  choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
+  health: queryOptions({ queryKey: ["health"], queryFn: () => proposal(proposed.health()) }),
+  grants: queryOptions({ queryKey: ["grants"], queryFn: () => proposal(proposed.grants()) }),
+};

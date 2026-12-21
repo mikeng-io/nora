@@ -1,40 +1,95 @@
-import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
-import { Frame, NotBuilt } from "./shell/Frame";
+import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
+import { CirclePage } from "./circle/CirclePage";
+import { DocumentPage } from "./documents/DocumentPage";
+import { DocumentsPage } from "./documents/DocumentsPage";
+import { Approve } from "./gate/Approve";
+import { Legal } from "./gate/Legal";
+import { SignIn } from "./gate/SignIn";
+import { ManagePage } from "./manage/ManagePage";
+import { NoraPage } from "./nora/NoraPage";
+import { PersonPage } from "./people/PersonPage";
+import { RoomPage } from "./rooms/RoomPage";
+import { SettingsPage } from "./settings/SettingsPage";
+import { Frame } from "./shell/Frame";
 import { ThreadPage } from "./threads/ThreadPage";
 import { ThreadsPage } from "./threads/ThreadsPage";
+import { YouPage } from "./you/YouPage";
 
-const root = createRootRoute({ component: Frame });
+const root = createRootRoute({ component: Outlet });
+
+/* Without signing in: sign-in, approving a client, and the fixed legal text. */
+const signIn = createRoute({ getParentRoute: () => root, path: "/sign-in", component: SignIn });
+const approve = createRoute({ getParentRoute: () => root, path: "/approve", component: Approve });
+const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", component: () => <Legal page="privacy" /> });
+const terms = createRoute({ getParentRoute: () => root, path: "/terms", component: () => <Legal page="terms" /> });
+
+/* Signed in: every place inside the frame. */
+const frame = createRoute({ getParentRoute: () => root, id: "frame", component: Frame });
 
 const threads = createRoute({
-  getParentRoute: () => root,
+  getParentRoute: () => frame,
   path: "/",
-  validateSearch: (search: Record<string, unknown>): { unit?: string } =>
-    typeof search.unit === "string" ? { unit: search.unit } : {},
+  validateSearch: (s: Record<string, unknown>): { unit?: string } => (typeof s.unit === "string" ? { unit: s.unit } : {}),
   component: function Threads() {
-    const { unit } = threads.useSearch();
-    return <ThreadsPage unit={unit} />;
+    return <ThreadsPage unit={threads.useSearch().unit} />;
   },
 });
-
 const thread = createRoute({
-  getParentRoute: () => root,
+  getParentRoute: () => frame,
   path: "/threads/$id",
   component: function Thread() {
     const { id } = thread.useParams();
     return <ThreadPage key={id} id={id} />;
   },
 });
-
-const circle = createRoute({ getParentRoute: () => root, path: "/circle", component: () => <NotBuilt title="Circle" /> });
-const you = createRoute({ getParentRoute: () => root, path: "/you", component: () => <NotBuilt title="You" /> });
-const manage = createRoute({ getParentRoute: () => root, path: "/manage", component: () => <NotBuilt title="Manage" /> });
+const circle = createRoute({
+  getParentRoute: () => frame,
+  path: "/circle",
+  validateSearch: (s: Record<string, unknown>): { who?: string } => (typeof s.who === "string" ? { who: s.who } : {}),
+  component: function Circle() {
+    return <CirclePage who={circle.useSearch().who} />;
+  },
+});
+const person = createRoute({
+  getParentRoute: () => frame,
+  path: "/people/$id",
+  component: function Person() {
+    const { id } = person.useParams();
+    return <PersonPage key={id} id={id} />;
+  },
+});
+const room = createRoute({
+  getParentRoute: () => frame,
+  path: "/rooms/$id",
+  component: function Room() {
+    const { id } = room.useParams();
+    return <RoomPage key={id} id={id} />;
+  },
+});
+const nora = createRoute({ getParentRoute: () => frame, path: "/nora", component: NoraPage });
+const documents = createRoute({
+  getParentRoute: () => frame,
+  path: "/documents",
+  validateSearch: (s: Record<string, unknown>): { tab?: "files" } => (s.tab === "files" ? { tab: "files" } : {}),
+  component: function Documents() {
+    return <DocumentsPage tab={documents.useSearch().tab ?? "documents"} />;
+  },
+});
+const document_ = createRoute({
+  getParentRoute: () => frame,
+  path: "/documents/$id",
+  component: function Document() {
+    const { id } = document_.useParams();
+    return <DocumentPage key={id} id={id} />;
+  },
+});
+const you = createRoute({ getParentRoute: () => frame, path: "/you", component: YouPage });
+const settings = createRoute({ getParentRoute: () => frame, path: "/settings", component: SettingsPage });
+const manage = createRoute({ getParentRoute: () => frame, path: "/manage", component: ManagePage });
 
 const routeTree = root.addChildren([
-  threads,
-  thread,
-  circle,
-  you,
-  manage,
+  signIn, approve, privacy, terms,
+  frame.addChildren([threads, thread, circle, person, room, nora, documents, document_, you, settings, manage]),
 ]);
 
 export const router = createRouter({
