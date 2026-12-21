@@ -18,6 +18,8 @@ links:
 Ory Kratos, which already holds the [identity record](../identity/identity.md#where-each-fact-is-held),
 holds the credentials and the session too. The portal has no login of its own. The one proof
 Nora checks herself is a [sign-in code](#a-sign-in-code); Kratos still opens the session.
+Ory Hydra, the [issuer](../api/callers.md#client-sign-in), holds the client sign-ins, and
+asks Nora, who answers from the session.
 
 ## Only people Nora already knows
 
@@ -63,8 +65,8 @@ A visitor who is not signed in reaches the **sign-in steps** on the
 someone is, opens a session or a [client sign-in](../api/callers.md#client-sign-in), and reads
 nothing out.
 
-The portal exposes only the steps it uses: signing in and the OAuth requests a client signs
-in with. Adding and removing a passkey is done while signed in, with
+The portal exposes only the steps it uses: signing in, the OAuth requests a client signs
+in with, and the issuer's hand-offs to Nora. Adding and removing a passkey is done while signed in, with
 [fresh proof](#fresh-proof). Signing out, and ending a session or a client
 sign-in from You, is not a step: it is the `management` operation
 [end a session](../api/contracts.md#who-owns-what) (see [fresh proof](#fresh-proof)).
