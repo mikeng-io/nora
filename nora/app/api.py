@@ -9,6 +9,7 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.app.queues_api import queues_route
 from nora.documents import (
     documents_blob_route,
     documents_operations_route,
@@ -184,6 +185,7 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
             store=deps.audit,
             doctrine_store=deps.doctrine_store,
         ),
+        queues_route(runtime=deps.bridge_runtime),
     )
 
 
