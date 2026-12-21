@@ -1,6 +1,5 @@
 """Client sign-ins: the pure rules (fresh proof, which client is approvable) and a logout
-that cannot reach Nora. What needs the issuer is proved against the real Hydra in
-`tests/integration/test_client_sign_in_ory.py`."""
+that cannot reach Nora. What needs the issuer is proved against the real Hydra."""
 
 from __future__ import annotations
 

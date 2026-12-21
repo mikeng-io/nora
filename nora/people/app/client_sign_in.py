@@ -65,8 +65,8 @@ async def identify_bearer(
 
 
 def has_fresh_proof(session: PersonSession, *, now: datetime, window: timedelta) -> bool:
-    """Whether the session was proven within `window`. A stand-in: #1441's fresh-proof check
-    must replace it before anything is live."""
+    """Whether the session was proven within `window`. A stand-in: the shared fresh-proof
+    check must replace it before anything goes live."""
     return timedelta(0) <= now - session.authenticated_at <= window
 
 
