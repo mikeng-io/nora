@@ -18,7 +18,14 @@ from nora.doctrine.loader import Doctrine
 from nora.domain import graph_registration
 from nora.domain.models import PersonRef
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    ENTITY,
+    INTENTION,
+    MEDIA_ITEM,
+    REGISTRY,
+)
 from nora.infra.sql.schema import (
     FETCHED_PAGES,
     MESSAGE_DELETE,
@@ -287,6 +294,34 @@ async def test_a_delete_can_resolve_its_parent_written_without_a_unit(engine) ->
         PASS.unit, frozenset({"delete-source"}),
     )
     assert rows["delete-source"].origin_room == "signal:room-1"
+
+
+@pytest.mark.parametrize("is_nora", [1, 0])
+async def test_a_picture_or_delete_of_noras_own_message_loads_as_hers(engine, is_nora) -> None:
+    async with engine.begin() as conn:
+        parent = await conn.scalar(sa.insert(MESSAGES).values(
+            platform="signal", conversation_id="room-1", conversation_type="group",
+            sender_id=ACCOUNT, ts=3000, is_nora=is_nora,
+        ).returning(MESSAGES.c.id))
+        for graph_id, table in (("picture", "media_item"), ("removal", "message_delete")):
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=graph_id, unit=PASS.unit, kind="item", table_name=table,
+            ))
+        await conn.execute(sa.insert(MEDIA_ITEM).values(
+            message_id=parent, sha256="0" * 64, media_type="image/png", graph_id="picture",
+            unit=PASS.unit, origin_room="room-1",
+        ))
+        await conn.execute(sa.insert(MESSAGE_DELETE).values(
+            message_id=parent, sender_id=ACCOUNT, ts=4000, graph_id="removal",
+            unit=PASS.unit, origin_room="room-1",
+        ))
+    persons, policy, _ = _authority()
+    rows = await SqlAdmissionRows(engine, AdmissionIdentity(persons, policy)).read(
+        PASS.unit, frozenset({"picture", "removal"}),
+    )
+    assert (rows["picture"].on_nora_message, rows["removal"].on_nora_message) == (
+        bool(is_nora), bool(is_nora),
+    )
 
 
 async def test_interest_edge_type_is_refused(engine) -> None:
