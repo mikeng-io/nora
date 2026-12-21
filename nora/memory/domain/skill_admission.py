@@ -131,9 +131,9 @@ _URL_CHAR = r"[^\s<>\"'`()\[\]{}|\\^]"
 _URL = re.compile(
     r"https?://(?:\[[^\]\s]*\]?" + _URL_CHAR + "*|" + _URL_CHAR + "+)", re.IGNORECASE,
 )
-#: A dotted name followed by a path or a port is a host under any top-level label. Without one,
-#: it is a host only under a country code or a listed generic label, so code names such as
-#: `math.sqrt` or `response.status` and file names such as `report.csv` are not hosts.
+#: A dotted name followed by a path is a host under any top-level label, punycode included.
+#: Without one, it is a host only under a country code or a listed generic label, so code names
+#: such as `math.sqrt` or `response.status` and file names such as `report.csv` are not hosts.
 _GENERIC_TLDS = frozenset({
     "com", "net", "org", "gov", "edu", "mil", "int", "info", "biz", "io", "ai", "app", "dev",
     "co", "me", "tv", "xyz", "site", "online", "tech", "cloud", "news", "page", "link", "top",
@@ -141,11 +141,16 @@ _GENERIC_TLDS = frozenset({
     "sbs", "icu", "cyou", "buzz", "lol", "bond", "digital",
 })
 _HOST = re.compile(
-    r"(?<![\w@.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63})"
-    r"|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f]*:[0-9a-f:.]*\])(?![\w.-]*\w)(/|:\d)?",
+    r"(?<![\w@.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]+)"
+    r"|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f]*:[0-9a-f:.]*\])(?![\w.-]*\w)(/)?",
     re.IGNORECASE,
 )
 _TRAILING = ".,;:!?'\"*_~>"
+#: Where a skill's text splits into words: whitespace, quotes, backticks, brackets and commas.
+_WORD_SPLIT = re.compile(r"[\s\"'`(){}<>\[\],]+")
+_SENTENCE_END = ".,;:!?)"
+#: A bracketed IPv6 literal with a port, which splitting on brackets would break apart.
+_IPV6_PORT = re.compile(r"\[[0-9a-f]*:[0-9a-f:.]*\]:", re.IGNORECASE)
 
 
 def _url(raw: str) -> str | None:
@@ -181,11 +186,18 @@ def addresses(text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 
 def unparsed_address(text: str) -> bool:
-    """`text` names a URL that does not parse, or a host with a port outside any URL, whose port
-    no host match checks; a skill naming either is refused, never let by."""
+    """`text` names a destination in a form other than a URL that parses: another scheme, an IPv6
+    literal with a port, or a word with a dot and an `@` or `:`. A skill naming one is refused."""
+    if any(_url(raw) is None for raw in _URL.findall(text)):
+        return True
     rest = _URL.sub(" ", text)
-    return any(_url(raw) is None for raw in _URL.findall(text)) or any(
-        (m.group(3) or "").startswith(":") for m in _HOST.finditer(rest))
+    if _IPV6_PORT.search(rest):
+        return True
+    for word in _WORD_SPLIT.split(rest):
+        word = word.rstrip(_SENTENCE_END)
+        if "://" in word or ("." in word and ("@" in word or ":" in word)):
+            return True
+    return False
 
 
 def call_addresses(tool: str, arguments: object) -> tuple[tuple[str, ...], tuple[str, ...]]:
