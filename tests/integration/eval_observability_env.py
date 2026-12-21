@@ -53,9 +53,8 @@ def tool_agent(*, model, system_prompt, tools, trace_attributes, retry,
 def evidence_root(tmp_path, monkeypatch):
     root = tmp_path / "evidence"
     monkeypatch.setenv("NORA_EVAL_EXCHANGES", str(root))
-    from nora.subject import sandbox
 
-    monkeypatch.setattr(sandbox, "EVAL_HOST_LOCK", tmp_path / "eval.lock")
+    monkeypatch.setattr("nora.subject.sandbox_lock.EVAL_LOCK_DIR", tmp_path)
     return root
 
 
@@ -596,7 +595,7 @@ async def consume_split_body_under_tool():
     from opentelemetry import trace
 
     from nora.agent.telemetry import end_raw_model_span, start_raw_model_span
-    from nora.subject.sandbox import eval_host_lock
+    from nora.subject.sandbox import eval_live_slot
 
     wire = SplitModelBody(model_sse("first "), model_sse("second", finish="stop"),
                           b"data: [DONE]\n\n")
@@ -607,7 +606,7 @@ async def consume_split_body_under_tool():
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=wire)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as transport:
-        with eval_host_lock() as fd:
+        with eval_live_slot() as fd:
             evidence = capture(fd)
             with evidence.capture(trace.get_tracer_provider()):
                 client = factory.create_client(base_url="https://generated.invalid/v1",

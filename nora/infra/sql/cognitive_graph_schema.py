@@ -263,7 +263,9 @@ INTENTION = sa.Table(
     sa.Column("trigger", pg.JSONB(none_as_null=True)),
     sa.Column("ending", sa.Text),
     sa.Column("ended_at", sa.DateTime(timezone=True)),
+    sa.Column("date_moves", sa.Integer, nullable=False, server_default="0"),
     sa.PrimaryKeyConstraint("id", "unit", name="pk_intention"),
+    sa.CheckConstraint("date_moves >= 0", name="ck_intention_date_moves"),
     sa.CheckConstraint("form IN ('achieve', 'maintain')", name="ck_intention_form"),
     sa.CheckConstraint(
         "done_when_form IS NULL OR done_when_form IN "

@@ -23,7 +23,7 @@ from nora.domain.run_budget import RunBudget
 from nora.infra.sql.cognitive_graph_schema import EDGE
 from nora.subject.eval_evidence import RunEvidence
 from nora.subject.obtain import SubjectSpec, default_policy
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 from nora.subject.sandbox_registration import RegisteredTemplates
 from nora.testing.causal_protocol import completion
 
@@ -184,7 +184,7 @@ def evidence_run(tmp_path: Path) -> Iterator[RunEvidence]:
     from evals.backbone import _prefill_capture
 
     _prefill_capture()
-    with eval_host_lock() as lock_fd:
+    with eval_live_slot() as lock_fd:
         evidence = RunEvidence(run_id="generated-runner", metadata={
             "mode": "protocol-rehearsal", "behavior": "UNMEASURED"},
             lock_fd=lock_fd, private_root=tmp_path / "capture")

@@ -40,7 +40,7 @@ from nora.subject import Knowledge, Message, SubjectSpec, know, obtain
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events
 from nora.subject.obtain import _DEFAULT_IDENTITY, default_policy
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 from nora.testing.signal_daemon import FakeSignalDaemon, signal_bridge_reads
 from tests.fixtures.receipt import received_when_sent
 
@@ -136,7 +136,7 @@ async def offline_drive(case, spec):
 
     backbone._prefill_capture()
     services = {case.name or "unnamed": OfflineSubjectServices()}
-    with eval_host_lock() as lock_fd:
+    with eval_live_slot() as lock_fd:
         evidence = RunEvidence(run_id=f"offline-{uuid4().hex}", lock_fd=lock_fd, metadata={})
         result = None
         try:

@@ -119,8 +119,8 @@ async def _proactive_state(
             r.state == "parked" and (r.kind, r.graph_id, r.occurrence) not in ignore_parked
             for r in active
         )
-        next_due = await conn.scalar(
-            sa.select(sa.func.min(s.eligible_at))
+        due = await conn.execute(
+            sa.select(s.graph_id, s.eligible_at)
             .select_from(
                 GRAPH_STIMULUS.join(INTENTION, (i.unit == s.unit) & (i.id == s.graph_id))
                 .outerjoin(GRAPH_STIMULUS_CLAIM, match),
@@ -131,6 +131,9 @@ async def _proactive_state(
                 sa.or_(c.state.is_(None), c.state == "released"),
             ),
         )
+        # A held child waits for its wake, so the poller would never take it up.
+        held = await memory.wire.held_intentions(conn, unit)
+        next_due = min((at for graph_id, at in due if (unit, graph_id) not in held), default=None)
     return in_flight, parked, next_due
 
 

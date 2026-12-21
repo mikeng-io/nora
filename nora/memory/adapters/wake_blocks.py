@@ -37,6 +37,8 @@ _CUE_LABELS = (
 
 
 def _change_kind(stimulus: GraphStimulus) -> str:
+    if stimulus.asks_children:
+        return "parent_ended_revise_or_drop_children"
     if stimulus.kind == "strong_cue":
         return " ".join(label for cue, label in _CUE_LABELS if cue in stimulus.cues) or "new_record"
     return _ITEM_LABELS[stimulus.kind]

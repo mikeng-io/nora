@@ -38,7 +38,7 @@ EXTRAS = {
         "owner", "owed_to", "form", "content", "done_when_form", "done_when",
         "holds_while_form", "holds_while", "drop_when_form", "drop_when",
         "deadline", "review_time", "delivery_mode", "trigger", "ending",
-        "ended_at",
+        "ended_at", "date_moves",
     },
     "edge": {"type", "src_id", "dst_id"},
 }

@@ -49,9 +49,9 @@
   "internal_docstrings": 7
  },
  "evals/__main__.py": {
-  "comment_blocks": 7,
+  "comment_blocks": 5,
   "functions": {
-   "_execute": 147
+   "_execute_on_source": 125
   },
   "internal_docstrings": 2
  },
@@ -1134,9 +1134,6 @@
  },
  "tests/unit/test_eval_full_restore.py": {
   "file_lines": 980
- },
- "tests/unit/test_eval_host_lock.py": {
-  "internal_docstrings": 2
  },
  "tests/unit/test_eval_main_shared_db_guard.py": {
   "internal_docstrings": 1

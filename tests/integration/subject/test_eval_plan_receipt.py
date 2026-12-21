@@ -120,11 +120,11 @@ from pathlib import Path
 
 from evals import runner_cli
 from evals.__main__ import main
-from nora.subject import sandbox
+from nora.subject import sandbox_lock
 
 lock, template, *paths = sys.argv[1:9]
 root, corpora, rubrics, lock_path, calibration, approvals = map(Path, paths)
-sandbox.EVAL_HOST_LOCK = Path(lock)
+sandbox_lock.EVAL_LOCK_DIR = Path(lock)
 offline = runner_cli.OfflineRun(
     root=root, corpora=corpora, rubrics=rubrics, lock_path=lock_path,
     calibration_path=calibration, approvals_path=approvals, template=template,
@@ -165,7 +165,7 @@ async def test_interrupted_restore_releases_its_databases(
     await _approve_plan(inputs, clean_pg_url)
     before = await _eval_databases(clean_pg_url)
     child = await asyncio.create_subprocess_exec(
-        sys.executable, "-c", _PAUSE_IN_TRIAL, str(tmp_path / "nora-eval-run.lock"), pg_template,
+        sys.executable, "-c", _PAUSE_IN_TRIAL, str(tmp_path), pg_template,
         *(str(path) for path in (inputs.root, inputs.corpora, inputs.rubrics, inputs.lock_path,
                                  inputs.calibration, inputs.approvals)),
         *_run_args(inputs, clean_pg_url),

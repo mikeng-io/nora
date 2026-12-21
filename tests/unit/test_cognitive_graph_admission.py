@@ -712,6 +712,16 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
             ),
             {},
         ),
+        (
+            Revise(
+                base=INTENTION.id,
+                replacement=replace(
+                    NEW_INTENTION, delivery_mode="choose_moment", trigger={"at": 2},
+                    citations=(ITEM.id,),
+                ),
+            ),
+            {"extra": (replace(INTENTION, date_moves=3),)},
+        ),
         (NEW_CLAIM, {"context": replace(PASS, occasion="called")}),
         (replace(NEW_CLAIM, id=""), {}),
         (replace(NEW_ENTITY, source_ref=SourceReference("page", "https://example.invalid")), {}),

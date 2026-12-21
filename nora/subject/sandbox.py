@@ -7,15 +7,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import fcntl
 import logging
-import os
 import re
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import sqlalchemy as sa
@@ -47,6 +44,14 @@ from nora.persons import Persons
 from .knowledge import AccountSeed, Knowledge, Message, NoteSeed, ReminderSeed, know
 from .obtain import Subject
 from .run_id import new_run_id
+from .sandbox_lock import (
+    EvalLockHeldError,
+    eval_live_slot,
+    live_slots_held,
+    source_db_lock,
+    template_clone_lock,
+    template_clone_lock_async,
+)
 from .sandbox_restore import (
     bind_renumbered_cut,
     require_renumberable_cut,
@@ -56,45 +61,27 @@ from .sandbox_restore import (
 from .sandbox_restore import sandbox_as_of as sandbox_as_of
 
 __all__ = [
-    "EVAL_HOST_LOCK", "EvalLockHeldError", "Sandboxed", "SharedDatabaseMutatedError",
-    "SharedDatabaseVersions", "SourceRevisionMismatchError", "as_knowledge",
-    "assert_shared_databases_unchanged", "close_private_blank_templates", "eval_host_lock",
-    "judge_source", "refuse_if_source_diverges_from_head",
-    "restored_room", "sandbox_as_of", "sandbox_database", "sandbox_from_snapshot",
+    "EvalLockHeldError",
+    "Sandboxed",
+    "SharedDatabaseMutatedError",
+    "SharedDatabaseVersions",
+    "SourceRevisionMismatchError",
+    "as_knowledge",
+    "assert_shared_databases_unchanged",
+    "close_private_blank_templates",
+    "eval_live_slot",
+    "judge_source",
+    "refuse_if_source_diverges_from_head",
+    "restored_room",
+    "sandbox_as_of",
+    "sandbox_database",
+    "sandbox_from_snapshot",
     "shared_database_versions",
+    "source_db_lock",
     "sweep_stale_private_blank_templates",
 ]
 
 _HOUR_MS = 3_600_000
-
-# Resolve the shared host lock at call time for isolation. Reusing the outer wrapper's flock in its
-# child would reject every wrapped run.
-EVAL_HOST_LOCK = Path("/tmp/nora-eval-run.lock")  # noqa: S108 — one host-wide lock by design
-
-
-class EvalLockHeldError(RuntimeError):
-    """Another eval run on this host holds `EVAL_HOST_LOCK`."""
-
-
-@contextlib.contextmanager
-def eval_host_lock(*, inherited: int | None = None) -> Iterator[int]:
-    """Acquire exclusively without waiting and always release on exit. Concurrent setup and source
-    reads against shared databases would invalidate measurements."""
-    # ponytail: an advisory flock on one host; a second host has its own lock.
-    fd = (os.dup(inherited) if inherited is not None else
-          os.open(EVAL_HOST_LOCK, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600))
-    try:
-        try:
-            if inherited is not None and not os.path.samefile(fd, EVAL_HOST_LOCK):
-                raise EvalLockHeldError("restore diagnostic inherited the wrong lock")
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise EvalLockHeldError(
-                f"another eval run holds {EVAL_HOST_LOCK}; wait for it to finish"
-            ) from exc
-        yield fd
-    finally:
-        os.close(fd)  # closing the descriptor drops the flock
 
 # Cache migrated URLs because even a no-op migration opens sessions that prevent Postgres template
 # cloning.
@@ -127,48 +114,52 @@ async def _blank_template(
     if url in _migrated:
         return _private_blanks.get(source_url, name)
 
-    admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
-    quote = admin.dialect.identifier_preparer.quote_identifier
-    try:
-        async with admin.connect() as conn:
-            exists = (await conn.execute(
-                sa.text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name},
-            )).scalar()
-            if not exists:
-                await conn.execute(sa.text(f"CREATE DATABASE {quote(name)}"))
-    finally:
-        await admin.dispose()
+    # Concurrent runs share the blank: one creates it while the others wait, and nobody
+    # terminates its connections or clones it while another run does.
+    async with template_clone_lock_async(url):
+        admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+        quote = admin.dialect.identifier_preparer.quote_identifier
+        try:
+            async with admin.connect() as conn:
+                exists = (await conn.execute(
+                    sa.text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name},
+                )).scalar()
+                if not exists:
+                    await conn.execute(sa.text(f"CREATE DATABASE {quote(name)}"))
+        finally:
+            await admin.dispose()
 
-    if not exists:
-        # First-ever establishment. Nothing else depends on this database
-        # yet, so migrating it in place is the baseline, not a divergence.
-        await _migrate_new_blank(url, migrate_blank)
-        _migrated.add(url)
-        return name
+        if not exists:
+            # First-ever establishment. Nothing else depends on this database
+            # yet, so migrating it in place is the baseline, not a divergence.
+            await _migrate_new_blank(url, migrate_blank)
+            _migrated.add(url)
+            return name
 
-    current = (current_revision(url) if migrate_blank is None
-               else await asyncio.to_thread(current_revision, url))
-    local_head = head_revision()
-    if current == local_head:
-        _migrated.add(url)
-        return name
+        current = (current_revision(url) if migrate_blank is None
+                   else await asyncio.to_thread(current_revision, url))
+        local_head = head_revision()
+        if current == local_head:
+            _migrated.add(url)
+            return name
 
-    # On divergence migrate only a private clone. Include creation time in its name so cleanup can
-    # distinguish abandoned copies because pg_database has no creation timestamp.
-    private_name = f"{name}_run_{new_run_id()}"
-    private_url = _sibling(source_url, private_name)
-    admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
-    try:
-        async with admin.connect() as conn:
-            await conn.execute(sa.text(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                "WHERE datname = :t AND pid <> pg_backend_pid()"
-            ), {"t": name})
-            await conn.execute(sa.text(
-                f"CREATE DATABASE {quote(private_name)} TEMPLATE {quote(name)} STRATEGY = FILE_COPY"
-            ))
-    finally:
-        await admin.dispose()
+        # On divergence migrate only a private clone. Include creation time in its name so
+        # cleanup can distinguish abandoned copies because pg_database has no creation timestamp.
+        private_name = f"{name}_run_{new_run_id()}"
+        private_url = _sibling(source_url, private_name)
+        admin = create_async_engine(_maintenance(source_url), isolation_level="AUTOCOMMIT")
+        try:
+            async with admin.connect() as conn:
+                await conn.execute(sa.text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE datname = :t AND pid <> pg_backend_pid()"
+                ), {"t": name})
+                await conn.execute(sa.text(
+                    f"CREATE DATABASE {quote(private_name)} TEMPLATE {quote(name)} "
+                    "STRATEGY = FILE_COPY"
+                ))
+        finally:
+            await admin.dispose()
     await _migrate_new_blank(private_url, migrate_blank)
     _migrated.add(url)
     _private_blanks[source_url] = private_name
@@ -236,9 +227,11 @@ async def sweep_stale_private_blank_templates(
     source_url: str, *, older_than: timedelta = STALE_PRIVATE_BLANK_AFTER,
     now: datetime | None = None,
 ) -> tuple[str, ...]:
-    """Sweep abandoned templates at startup because hard kills bypass teardown. Require proven age
-    and no connections, checking activity last to minimize races; a live run's private template
-    has zero connections between clones. Continue after individual failures."""
+    """Sweep templates hard kills left: proven age, no connections, and no other live slot,
+    since another run's idle private template looks abandoned. The caller holds a slot; a
+    failed drop does not stop the rest."""
+    if live_slots_held() > 1:
+        return ()
     cutoff = (now or datetime.now(UTC)) - older_than
     blank = f"{make_url(source_url).database}_blank"
     pattern = f"{blank}_run_%"
@@ -297,13 +290,13 @@ class SharedDatabaseVersions:
 
 
 def shared_database_versions(source_url: str) -> SharedDatabaseVersions:
-    """Read both shared Alembic versions at run boundaries without locking or upgrading so the probe
-    cannot cause a change."""
+    """Read both shared Alembic versions at run boundaries without upgrading so the probe cannot
+    cause a change. The blank is read under its template lock: a concurrent clone terminates
+    the blank's connections."""
     blank_url = _sibling(source_url, f"{make_url(source_url).database}_blank")
-    return SharedDatabaseVersions(
-        source_rev=current_revision(source_url),
-        blank_rev=current_revision(blank_url) if _exists(blank_url) else None,
-    )
+    with template_clone_lock(blank_url):
+        blank_rev = current_revision(blank_url) if _exists(blank_url) else None
+    return SharedDatabaseVersions(source_rev=current_revision(source_url), blank_rev=blank_rev)
 
 
 class SharedDatabaseMutatedError(RuntimeError):
@@ -374,8 +367,11 @@ async def sandbox_database(
             await conn.execute(sa.text(f"DROP DATABASE IF EXISTS {quoted} WITH (FORCE)"))
 
     try:
-        # A pooled connection prevents Postgres from cloning a template.
-        async with admin.connect() as conn:
+        # Concurrent runs clone one template in turn; the clone's own name is unique to this call,
+        # so the only connections terminated are the template's, never another run's trial.
+        async with (template_clone_lock_async(_sibling(source_url, template)),
+                    admin.connect() as conn):
+            # A pooled connection prevents Postgres from cloning a template.
             if disconnect_template:
                 await conn.execute(sa.text(
                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "

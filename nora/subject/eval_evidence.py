@@ -26,6 +26,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from nora.obs.logging import SEVERITY_NUMBERS, CredentialRedactor
 from nora.obs.tracing import EVAL_EVIDENCE_KEY, TraceIdentityProcessor
+from nora.subject.sandbox_lock import live_slot_provenance
 
 _CURRENT: contextvars.ContextVar[RunEvidence | None] = contextvars.ContextVar(
     "eval_evidence", default=None)
@@ -99,7 +100,8 @@ class RunEvidence(SpanProcessor, logging.Handler):
         self._redactor = CredentialRedactor(secrets)
         self.lock_fd = lock_fd
         self.metadata = dict(metadata)
-        self.metadata.update(lock_inode=os.fstat(lock_fd).st_ino, pid=os.getpid())
+        self.metadata.update(lock_inode=os.fstat(lock_fd).st_ino, pid=os.getpid(),
+                             **live_slot_provenance(lock_fd))
         root = private_root or Path(os.environ.get("NORA_EVAL_EXCHANGES") or (
             Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "nora/evals"))
         root = root.expanduser()

@@ -30,10 +30,9 @@ from evals.calibrate import (
 from evals.cli import calibrate_main
 from evals.judge_lock import JudgeLock, LockError, lock_hash, require_calibrated_lock, write_lock
 from evals.receipt_integrity import receipt_content_id
-from nora.subject import sandbox
 from nora.subject.eval_evidence import current, read_events
 from nora.subject.run_budget_transport import injected_transport_client
-from nora.subject.sandbox import eval_host_lock
+from nora.subject.sandbox import eval_live_slot
 
 SET_PATH = Path(__file__).resolve().parents[2] / "evals" / "calibration" / "execution-traps.yaml"
 
@@ -251,7 +250,7 @@ def cli_args(tmp_path, monkeypatch, example_config_path, credential, approval_ro
     monkeypatch.setenv("XDG_STATE_HOME", str(state))
     monkeypatch.delenv("NORA_EVAL_EVIDENCE", raising=False)
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-default-key")
-    monkeypatch.setattr(sandbox, "EVAL_HOST_LOCK", tmp_path / "eval.lock")
+    monkeypatch.setattr("nora.subject.sandbox_lock.EVAL_LOCK_DIR", tmp_path)
     config = _config(tmp_path, example_config_path)
     return ["--config", str(config), "--calibration-set", str(SET_PATH),
             "--judge", "generated-judge", "--run-budget", "40"]
@@ -291,11 +290,12 @@ def test_real_cli_missing_approval_dispatches_nothing(cli_args, capsys):
     assert requests == []
 
 
-def test_real_cli_held_host_lock_dispatches_nothing(cli_args, approved_set, capsys):
+def test_real_cli_held_host_lock_dispatches_nothing(cli_args, approved_set, capsys, monkeypatch):
+    monkeypatch.setenv("NORA_EVAL_MAX_CONCURRENT", "1")
     transport, requests = scripted_transport()
-    with eval_host_lock():
+    with eval_live_slot():
         assert _run_cli(cli_args, transport) == 2
-    assert "another eval run holds" in capsys.readouterr().out
+    assert "eval slots" in capsys.readouterr().out
     assert requests == []
 
 
