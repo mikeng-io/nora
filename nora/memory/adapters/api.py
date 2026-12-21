@@ -1,0 +1,177 @@
+"""Route declaration for `graph` `claims` on Nora's v1 API."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import Annotated, Any, TypeVar, cast
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from nora.domain.api import (
+    CallerKind,
+    ContractName,
+    Page,
+    Read,
+    ReadRequest,
+)
+from nora.domain.managed_ports import BindingStore
+from nora.memory.app.subject_claims import (
+    DEFAULT_READ_TIMEOUT_SECONDS,
+    ClaimPart,
+    ClaimReasoning,
+    ClaimState,
+    ClaimVerdict,
+    RoomLabel,
+    ShownClaim,
+    SubjectClaimReads,
+    SubjectClaimsRead,
+    TextScreen,
+    ViewerAccess,
+)
+from nora.web.v1 import CollectionRoute
+
+T = TypeVar("T")
+ItemT = TypeVar("ItemT")
+
+UNIT_MAX_LENGTH = 128
+
+
+def _now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+class ClaimListParams(BaseModel):
+    """Typed query parameters for `GET /v1/graph/claims`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    unit: Annotated[str, Field(min_length=1, max_length=UNIT_MAX_LENGTH)]
+
+    @field_validator("unit")
+    @classmethod
+    def _valid_unit(cls, value: str) -> str:
+        if not value.strip() or value != value.strip() or "\x00" in value:
+            raise ValueError("unit must be a trimmed non-blank identifier")
+        return value
+
+
+class ClaimSourceAuthor(BaseModel):
+    """An active person who spoke a message cited as a claim's source."""
+
+    id: str
+    name: str
+
+
+class ClaimSource(BaseModel):
+    """One visible message supporting a claim; never carries a room key or graph id."""
+
+    text: str
+    said_at: datetime
+    said_by: ClaimSourceAuthor | None = None
+
+
+class ClaimItem(BaseModel):
+    """One external claim Nora holds about the signed-in viewer in a unit."""
+
+    id: str
+    unit: str
+    part: ClaimPart
+    text: str | None = None
+    state: ClaimState
+    reasoning: ClaimReasoning | None = None
+    asserted_at: datetime
+    prediction: str | None = None
+    window_end: datetime | None = None
+    verdict: ClaimVerdict | None = None
+    disputed_at: datetime | None = None
+    room: str | None = None
+    from_direct_room: bool
+    sources: list[ClaimSource]
+
+
+def _to_item(shown: ShownClaim) -> ClaimItem:
+    return ClaimItem(
+        id=shown.id,
+        unit=shown.unit,
+        part=shown.part,
+        text=shown.text,
+        state=shown.state,
+        reasoning=shown.reasoning,
+        asserted_at=shown.asserted_at,
+        prediction=shown.prediction,
+        window_end=shown.window_end,
+        verdict=shown.verdict,
+        disputed_at=shown.disputed_at,
+        room=shown.room,
+        from_direct_room=shown.from_direct_room,
+        sources=[
+            ClaimSource(
+                text=src.text,
+                said_at=src.said_at,
+                said_by=(
+                    ClaimSourceAuthor(id=src.said_by.id, name=src.said_by.name)
+                    if src.said_by is not None
+                    else None
+                ),
+            )
+            for src in shown.sources
+        ],
+    )
+
+
+def _map_page_read(read: Read[Page[T]], project: Callable[[T], ItemT]) -> Read[Page[ItemT]]:
+    if read.payload is None:
+        mapped_none: Read[Page[ItemT]] = replace(cast("Any", read), payload=None)
+        return mapped_none
+    items = tuple(project(entry) for entry in read.payload.items)
+    mapped_page: Page[ItemT] = replace(cast("Any", read.payload), items=items)
+    mapped: Read[Page[ItemT]] = replace(cast("Any", read), payload=mapped_page)
+    return mapped
+
+
+def _viewer_id(request: ReadRequest) -> str:
+    person_id = request.caller.person_id
+    if person_id is None:
+        raise ValueError("graph claims route requires a person caller")
+    return person_id
+
+
+def claims_route(
+    *,
+    read: SubjectClaimsRead,
+    bindings: BindingStore,
+    viewer_access: ViewerAccess,
+    screen: TextScreen,
+    room_label: RoomLabel | None = None,
+    clock: Callable[[], datetime] = _now_utc,
+    read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
+) -> CollectionRoute[ClaimItem]:
+    """Declare the `graph` `claims` collection route for a signed-in person."""
+    reads = SubjectClaimReads(
+        read=read,
+        bindings=bindings,
+        viewer_access=viewer_access,
+        screen=screen,
+        room_label=room_label,
+        clock=clock,
+        read_timeout=read_timeout,
+    )
+
+    async def _list_claims(request: ReadRequest) -> Read[Page[ClaimItem]]:
+        if not isinstance(request.params, ClaimListParams):
+            raise TypeError("list_claims requires ClaimListParams")
+        result = await reads.list_claims(_viewer_id(request), unit=request.params.unit)
+        return _map_page_read(result, _to_item)
+
+    return CollectionRoute(
+        contract=ContractName.GRAPH,
+        collection="claims",
+        stable_name="claims",
+        item_type=ClaimItem,
+        callers=frozenset({CallerKind.PERSON}),
+        list_handler=_list_claims,
+        query_type=ClaimListParams,
+        paged=False,
+    )
