@@ -30,7 +30,7 @@ memory scope or an autonomous listener. Music plays on the same connection
 A guild designates one text room for voice. Every voice utterance resolves through
 that room, so the voice channel shares its conversation, members, culture and
 understanding. A voice channel is not a second room, and a guild has one authoritative
-voice room. A guild that designates none admitted no hearing: an utterance from it is
+voice room. A guild that designates none has not admitted hearing: an utterance from it is
 refused at the door and its words are recorded nowhere, not even as unplaced.
 
 The speaker is the protocol's speaking-user account, resolved to an identity as a

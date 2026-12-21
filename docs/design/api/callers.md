@@ -74,7 +74,7 @@ grant, and [access](../identity/access.md) is never asked about it.
   with `nora auth`, a [host command](#the-command-line), when the service is set up. It is
   kept among the installation's [secrets](../../operations/configuration.md). The
   deployment gives each service its own and no other, and never the operator's.
-- **Only the service holds its credential.** A process that serves a contract is given
+- **No process holds another's credential.** A process that serves a contract is given
   what recognises the callers that contract names, and no more. What recognises a
   credential can never be presented as it, so a process that is compromised can call as
   itself and as nobody else.
