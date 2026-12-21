@@ -201,10 +201,9 @@ async def loaded_answers(
     conn: AsyncConnection, unit: str, skill: sa.RowMapping, resting: sa.Subquery,
     now: datetime,
 ) -> tuple[int, int]:
-    """Support and contradiction from passes that loaded this skill since it was written: an
-    answer that stood a day is support, a pass that found one of its tools unavailable is
-    contradiction, and a replied-to answer is neither. A pass whose decision rests on the skill
-    is graded by its verdict instead, so it is left out here."""
+    """Support (an answer that stood a day) and contradiction (one of its tools unavailable) from
+    passes that loaded the skill since it was written; a reply counts for neither, and a pass whose
+    decision rests on the skill is graded by its verdict instead."""
     content = skill_content(skill["content"])
     if content is None:
         return 0, 0

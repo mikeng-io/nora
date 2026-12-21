@@ -181,8 +181,11 @@ def addresses(text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 
 def unparsed_address(text: str) -> bool:
-    """`text` names a URL that does not parse; a skill naming one is refused, never let by."""
-    return any(_url(raw) is None for raw in _URL.findall(text))
+    """`text` names a URL that does not parse, or a host with a port outside any URL, whose port
+    no host match checks; a skill naming either is refused, never let by."""
+    rest = _URL.sub(" ", text)
+    return any(_url(raw) is None for raw in _URL.findall(text)) or any(
+        (m.group(3) or "").startswith(":") for m in _HOST.finditer(rest))
 
 
 def call_addresses(tool: str, arguments: object) -> tuple[tuple[str, ...], tuple[str, ...]]:

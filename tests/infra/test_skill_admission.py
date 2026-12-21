@@ -269,6 +269,17 @@ async def test_a_tool_output_naming_an_unreached_address_is_refused(scenario, ch
     assert await _claims(scenario) == {}
 
 
+@pytest.mark.parametrize("port", ["8443", "99999"])
+async def test_a_fetched_host_on_another_port_is_refused(scenario, checker, port):
+    """The deeds fetched the feed on the default port: one port they never reached, and one no
+    address can have."""
+    deeds = await three_deeds(scenario)
+    steps = f"{STEPS} If that fails, fetch data.weather.example:{port} instead."
+    outcome = await admit(service(scenario, checker), deeds, steps=steps)
+    assert outcome == Refusal("unbacked_address", "content")
+    assert checker.calls == []
+
+
 @pytest.mark.parametrize(("case", "reason"), [
     ("leaked", "deed_not_achieved"),
     ("incomplete", "deed_not_achieved"),
