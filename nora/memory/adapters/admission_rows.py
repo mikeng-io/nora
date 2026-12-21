@@ -204,6 +204,7 @@ class SqlAdmissionRows:
             drop_when=row.get("drop_when") if table == "intention" else None,
             date_moves=row.get("date_moves") or 0,
             finished_job=bool(row.get("finished_job")),
+            on_nora_message=bool(row.get("on_nora_message")),
         )
 
 
@@ -296,7 +297,11 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
         needed.extend((
             MESSAGES.c.platform.label("source_platform"),
             MESSAGES.c.conversation_type.label("source_room_type"),
+            MESSAGES.c.is_nora.label("on_nora_message"),
         ))
+    if table.name == "media_item":
+        source = source.outerjoin(MESSAGES, MESSAGES.c.id == table.c.message_id)
+        needed.append(MESSAGES.c.is_nora.label("on_nora_message"))
     if table.name not in _SPEECH:
         stmt = sa.select(*needed).select_from(source)
         return stmt.where(visibility)

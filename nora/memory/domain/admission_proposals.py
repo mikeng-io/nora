@@ -108,6 +108,7 @@ class RowFacts:
     drop_when: object = None
     date_moves: int = 0
     finished_job: bool = False
+    on_nora_message: bool = False
 
 
 @dataclass(frozen=True, slots=True)

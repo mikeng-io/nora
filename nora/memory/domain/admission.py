@@ -317,7 +317,7 @@ class _Admission:
             raise _RefusalError("trigger_without_evidence", "citations")
         date_moves = 0
         if isinstance(data, CreateIntention) and base is not None:
-            date_moves = moves_after(base, data, evidence)
+            date_moves = moves_after(base, data, evidence, self.context.ceiling)
             if date_moves > DATE_MOVE_BOUND:
                 raise _RefusalError("date_move_bound", "citations")
         if isinstance(data, CreateEntity) and not (

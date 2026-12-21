@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from nora.memory.domain.admission_proposals import CreateIntention, RowFacts
-from nora.memory.domain.time_trigger import aware_instant
+from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
 
 #: Moves without news an intention may make; the next one is refused.
 DATE_MOVE_BOUND = 3
@@ -22,12 +22,16 @@ _OWN_RECORDS = frozenset({
 })
 
 
-def is_news(row: RowFacts, since: datetime | None) -> bool:
-    if row.kind != "item" or row.author == "nora" or since is None or row.asserted_at is None:
+def is_news(row: RowFacts, since: datetime | None, ceiling: datetime | None = None) -> bool:
+    if row.kind != "item" or row.author == "nora" or row.on_nora_message or since is None:
         return False
     if row.table in _OWN_RECORDS and not row.finished_job:
         return False
-    return row.asserted_at > since
+    recorded = row.asserted_at
+    # A replay reads an item recorded after its clock at the time it happened.
+    if ceiling is not None and recorded is not None and recorded > ceiling:
+        recorded = row.evidence_at
+    return recorded is not None and recorded > since
 
 
 def _drop_deadline(form: str | None, value: object) -> datetime | None:
@@ -36,15 +40,19 @@ def _drop_deadline(form: str | None, value: object) -> datetime | None:
     return aware_instant(value.get("at") if isinstance(value, dict) else value)
 
 
-def moves_after(base: RowFacts, data: CreateIntention, evidence: Iterable[RowFacts]) -> int:
+def moves_after(
+    base: RowFacts, data: CreateIntention, evidence: Iterable[RowFacts],
+    ceiling: datetime | None = None,
+) -> int:
     """The revision's count of date moves without news since the last news."""
     drop = data.drop_when
-    # Aware datetimes compare as instants, whatever their offset.
-    before = (base.trigger, base.deadline, _drop_deadline(base.drop_when_form, base.drop_when))
-    after = (data.trigger, data.deadline,
+    # Times compare as instants, whatever offset a restatement writes them in.
+    before = (decode_time_trigger(base.trigger) or base.trigger, base.deadline,
+              _drop_deadline(base.drop_when_form, base.drop_when))
+    after = (decode_time_trigger(data.trigger) or data.trigger, data.deadline,
              _drop_deadline(drop.form, drop.value) if drop else None)
     if before == after:
         return base.date_moves
-    if any(is_news(row, base.asserted_at) for row in evidence):
+    if any(is_news(row, base.asserted_at, ceiling) for row in evidence):
         return 0
     return base.date_moves + 1
