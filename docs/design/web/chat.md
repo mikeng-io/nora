@@ -39,12 +39,13 @@ continues in the portal.
   is *denied* and no message is recorded. When that cannot be asked the answer is
   *unavailable*, nothing is recorded, and the message stays with its sender to send
   again.
-- **An owed turn outlives the process that took it.** After a restart Nora finds each
-  recorded message whose turn has no recorded
-  [reply outcome](../cognition/execution.md#settlement-and-failure) and runs it. It is
-  owned as a queued platform event is, [until its work is durable](../platform/README.md#inbound):
-  admission is asked again, and the scope's slot is taken. The operation is never sent
-  again for it, and a reply already recorded is never written twice.
+- **An owed turn outlives the process that took it.** A recorded message whose turn has
+  no recorded reply outcome, and whose owner has died, is found and run, as
+  [execution](../cognition/execution.md#settlement-and-failure) recovers any other work.
+  It is owned as a queued platform event is,
+  [until its work is durable](../platform/README.md#inbound): admission is asked again,
+  and the scope's slot is taken. The operation is never sent again for it, and a reply
+  already recorded is never written twice.
 - A reply goes to the surface the message came from. A reply to the portal is
   delivered once it is recorded where the person can read it, so its outcome is
   never uncertain. It is not also sent to their chat account.

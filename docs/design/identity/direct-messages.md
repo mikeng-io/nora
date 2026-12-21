@@ -52,7 +52,7 @@ the **direct** action on the primary unit ([access](access.md)).
   later sends alike.
 - A message said on [Nora's own surface](../web/chat.md#one-conversation) is admitted
   on the identity alone, with no platform or account: it must be eligible and allowed
-  **direct** when the message is said.
+  **direct** when the message is said, and again when its turn runs.
 
 ## One scope across accounts
 

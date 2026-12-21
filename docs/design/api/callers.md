@@ -71,10 +71,13 @@ grant, and [access](../identity/access.md) is never asked about it.
   the contracts, kinds, sources and platform account it may use. Nothing a service sends
   widens that, and a process the settings do not name is an unknown caller.
 - **One credential each, issued at the host.** The operator issues a service's credential
-  with a [host command](#the-command-line) when the service is set up. It is kept among
-  the installation's [secrets](../../operations/configuration.md). The deployment gives
-  each service its own and no other, and never the operator's. A process that serves a
-  contract is given what recognises the callers that contract names, and no more.
+  with `nora auth`, a [host command](#the-command-line), when the service is set up. It is
+  kept among the installation's [secrets](../../operations/configuration.md). The
+  deployment gives each service its own and no other, and never the operator's.
+- **Only the service holds its credential.** A process that serves a contract is given
+  what recognises the callers that contract names, and no more. What recognises a
+  credential can never be presented as it, so a process that is compromised can call as
+  itself and as nobody else.
 - **No operation issues, shows or replaces one.** Nothing a person, an MCP client or
   another service can do through the API yields a service credential.
 - **Replacing one is the deployment's.** The operator replaces the secret, and the service
@@ -125,7 +128,7 @@ addition to a contract is a command without a change to the command line.
 | `nora get {collection} [id]` | a read; `--watch` follows [live changes](conventions.md#live-changes) |
 | `nora do {contract}.{kind}` | an operation; it waits for the outcome and exits by it |
 | `nora login {server}`, `nora logout` | the person's [client sign-in](#client-sign-in) at one Nora, for this device |
-| `nora init`, `up`, `down`, `pair`, `doctor`, `config`, `auth`, `db` | for when Nora is not running or must not be needed: setting her up, her configuration, her own logins at providers, her database. Written by hand, at the host |
+| `nora init`, `up`, `down`, `pair`, `doctor`, `config`, `auth`, `db` | for when Nora is not running or must not be needed: setting her up, her configuration, her own logins at providers and her [services' credentials](#her-services), her database. Written by hand, at the host |
 
 - **Names are part of the contract.** Each collection and each operation kind has one
   stable name in the contract document. Renaming one is a breaking change.

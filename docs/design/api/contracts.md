@@ -107,7 +107,9 @@ where it lands, never from the operation.
   resolves who that is. A correction is the operator's alone: it retires a
   [lesson](../cognition/learning.md), and is recorded as theirs.
 - An event that cannot be placed is recorded as unplaced, never dropped and never
-  guessed into a room.
+  guessed into a room. That holds for a source that was admitted. What comes from one that
+  was not is refused and recorded nowhere, as an utterance from a
+  [guild with no voice room](../voice/README.md#the-room-it-is-bound-to) is.
 
 ## Between Nora's own parts
 
