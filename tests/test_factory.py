@@ -3,8 +3,6 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
-from strands.hooks.events import BeforeInvocationEvent
-from strands.vended_plugins.skills import AgentSkills
 
 from nora.agent import factory
 from nora.agent.guards import ReplyGuard
@@ -338,20 +336,14 @@ def test_the_dream_agent_carries_no_terminal_verb():
 
 
 def test_the_dream_agent_has_no_skill_layer():
-    """DEC-50's `AgentSkills` injects `<available_skills>` and registers the
-    `skills` activation tool for a model composing a REPLY. A research loop has
-    an objective, not a repertoire — and a tool the guard would have to admit is
-    a tool the Dreamer would have to budget.
-
-    Both halves: no plugin installed, and no tool the plugin would have
-    registered. `create_agent(skills_dir=...)` is what would put either there,
-    and this constructor has no such parameter to pass — see the signature test
-    below, which is what makes it unspellable rather than merely
-    absent."""
+    """A skill catalogue adds `<available_skills>` and the `skills` tool for a
+    model composing a REPLY. A research loop has an objective, not a repertoire,
+    and a tool the guard would have to admit is a tool the Dreamer would have
+    to budget. `create_agent(skills=...)` is what would put either there, and
+    this constructor has no such parameter (the signature test below)."""
     agent = _dream_agent()
     assert "skills" not in agent.tool_names
-    plugins = agent._plugin_registry._plugins.values()
-    assert not any(isinstance(plugin, AgentSkills) for plugin in plugins)
+    assert "<available_skills" not in str(agent.system_prompt)
 
 
 def test_the_dream_agent_takes_none_of_the_tag_paths_welded_parameters():
@@ -360,14 +352,14 @@ def test_the_dream_agent_takes_none_of_the_tag_paths_welded_parameters():
     already uses.
 
     `pre_fill` is a tag's transcript/peer-card/room reconstruction and there is
-    no conversation here; `skills_dir` is the reply-composition layer above;
+    no conversation here; `skills` is the reply-composition layer above;
     `tool_call_log` exists so `recall_lookups` can replay one CONVERSATION's
     earlier lookups. Each would type-check if it were added and each would be
     wrong, so the assertion is on the signature."""
     import inspect
 
     params = set(inspect.signature(factory.create_dream_agent).parameters)
-    assert params.isdisjoint({"pre_fill", "skills_dir", "tool_call_log"})
+    assert params.isdisjoint({"pre_fill", "skills", "tool_call_log"})
     # `reasoning_watch` is the one parameter BOTH constructors
     # take, and it is admitted here rather than excluded because it is not a
     # tag-path concern that leaked: it observes the request shape the Chat
@@ -443,12 +435,14 @@ def test_two_agents_share_no_state():
 
 # ---- the on-demand skill layer, ON (DEC-50, activating DEC-48) ----------------
 #
-# `create_agent(skills_dir=...)` wires one `AgentSkills` plugin per tag: it
-# registers the model-facing `skills(skill_name)` activation tool and injects an
-# `<available_skills>` metadata block (name + when-to-load, NOT the body) into
-# the system prompt before each invocation. `skills_dir=None` leaves it inert.
+# `create_agent(skills=<the pass's catalogue>)` appends the catalogue's
+# `<available_skills>` block (name, when-to-load and source, never a body) to the
+# system prompt and adds the `skills(skill_name)` tool that loads from it.
+# `skills=None`, or an empty catalogue, leaves both out.
 
 SKILLS_DIR = Path(__file__).resolve().parent.parent / "nora" / "skills"
+SHIPPED = ["computer-use", "document-creation", "image-generation", "navigation",
+           "video-generation"]
 
 
 def _model() -> object:
@@ -457,95 +451,88 @@ def _model() -> object:
     )
 
 
-def _agent(*, skills_dir=None):
+def _catalogue(offered=None):
+    from nora.agent.catalog.entries import NATIVE_TOOLS
+    from nora.domain.learned_skills import NullLearnedSkills
+    from nora.skills.catalogue import SkillCatalogueSource
+    from nora.skills.loader import SkillStore
+
+    source = SkillCatalogueSource(
+        authored=SkillStore(SKILLS_DIR, known_tools=NATIVE_TOOLS),
+        learned=NullLearnedSkills(), learned_cap=0,
+    )
+    offered = frozenset(NATIVE_TOOLS) if offered is None else offered
+    return asyncio.run(source.for_pass(offered=offered, scope=None))
+
+
+def _agent(*, skills=None):
     return factory.create_agent(
         model=_model(), system_prompt="SYS", tools=[], pre_fill=[],
-        guard=_guard(), trace_attributes={}, retry=RETRY, skills_dir=skills_dir,
+        guard=_guard(), trace_attributes={}, retry=RETRY, skills=skills,
     )
 
 
-def _inject(agent) -> str:
-    """Fire the plugin's before-invocation hook and return the resulting prompt."""
-    asyncio.run(agent.hooks.invoke_callbacks_async(BeforeInvocationEvent(agent=agent)))
-    return agent.system_prompt
-
-
-def test_skills_dir_none_leaves_the_on_demand_layer_inert():
-    """No `skills_dir` is the pre-DEC-50 shape: no plugin, no activation tool,
-    and the system prompt is byte-identical after a would-be injection."""
-    agent = _agent(skills_dir=None)
+def test_no_catalogue_leaves_the_on_demand_layer_inert():
+    """No catalogue is the pre-DEC-50 shape: no activation tool, and the system
+    prompt is byte-identical."""
+    agent = _agent(skills=None)
     assert "skills" not in agent.tool_names
-    assert _inject(agent) == "SYS"
+    assert agent.system_prompt == "SYS"
+
+
+def test_an_empty_catalogue_offers_no_tool_that_could_load_nothing(tmp_path):
+    from nora.domain.learned_skills import NullLearnedSkills
+    from nora.skills.catalogue import SkillCatalogueSource
+    from nora.skills.loader import SkillStore
+
+    source = SkillCatalogueSource(
+        authored=SkillStore(tmp_path), learned=NullLearnedSkills(), learned_cap=0,
+    )
+    agent = _agent(skills=asyncio.run(source.for_pass(offered=frozenset(), scope=None)))
+    assert "skills" not in agent.tool_names
+    assert agent.system_prompt == "SYS"
 
 
 def test_wiring_skills_registers_the_activation_tool():
-    """The `skills` tool AgentSkills registers is what R-7's new budget admits;
-    if it were not registered the budget would guard a tool that never existed."""
-    assert "skills" in _agent(skills_dir=SKILLS_DIR).tool_names
+    """The `skills` tool is what R-7's budget admits; if it were not registered
+    the budget would guard a tool that never existed."""
+    assert "skills" in _agent(skills=_catalogue()).tool_names
 
 
-def test_wiring_skills_injects_metadata_not_bodies():
-    """Progressive disclosure: the prompt gains each skill's NAME
-    and when-to-load line, and the body arrives only on activation — never here."""
-    prompt = _inject(_agent(skills_dir=SKILLS_DIR))
-    assert "<available_skills>" in prompt
-    assert "<name>navigation</name>" in prompt
-    assert "plan a journey" in prompt          # the description (when-to-load)
+def test_wiring_skills_puts_metadata_not_bodies_in_the_prompt():
+    """Progressive disclosure: the prompt gains each skill's NAME and
+    when-to-load line, and the body arrives only on activation, never here."""
+    prompt = _agent(skills=_catalogue()).system_prompt
+    assert prompt.startswith("SYS\n\n<available_skills ")
+    assert '<skill name="navigation" when_to_load="How to plan getting people' in prompt
     assert "Wayfinding" not in prompt          # the BODY must not be in the prompt
 
 
-def test_r29_survives_activation_only_the_operator_dir_loads(tmp_path):
-    """R-29 after wiring: the activation tool loads ONLY from the operator
-    directory `create_agent` was given. `AgentSkills.skills` resolves a name by
-    pure dict lookup against the operator-loaded set — exactly as restrictive as
-    `nora.skills.loader.SkillStore.resolve` — so a message naming a path, a URL
-    or an inline blob is a dict miss, never a new source.
+def test_r29_survives_activation_only_a_listed_skill_loads(tmp_path):
+    """R-29 after wiring: the tool loads ONLY a name the pass's catalogue
+    lists, built from the operator directory. A message naming a path, a URL or
+    an inline blob is a miss, never a new source. Reverting the tool to load from
+    its argument (as `strands...Skill.from_file`/`from_url` do) would let `evil`
+    below load and turn this red."""
+    assert [e.name for e in _catalogue().entries] == SHIPPED
+    # A fresh agent per call: R-7 caps `skills` at four calls a turn.
+    agent = _agent(skills=_catalogue())
+    ok = agent.tool.skills(skill_name="navigation")
+    assert ok["status"] == "success"
+    assert "Wayfinding" in ok["content"][0]["text"]
 
-    The plugin is constructed here EXACTLY as `factory.create_agent` constructs
-    it (`AgentSkills(str(skills_dir), strict=False)`), driven against a real
-    `create_agent` agent for its sandbox. Reverting the tool to load from its
-    argument the way `strands...Skill.from_file`/`from_url` do would let `evil`
-    below load and turn this red — the violation R-29 forbids."""
-    from types import SimpleNamespace
-
-    plugin = AgentSkills(str(SKILLS_DIR), strict=False)  # as create_agent does
-    agent = _agent(skills_dir=SKILLS_DIR)
-    asyncio.run(plugin.init_agent(agent))
-    ctx = SimpleNamespace(agent=agent, tool_use={}, invocation_state={})
-
-    # Only the operator's skills loaded; naming one is the intended activation.
-    # (the operator directory's skills, sorted alphabetically by the loader;
-    # `self-description` and `personalization` live in doctrine, not skills,
-    # ADR 0016.)
-    assert [s.name for s in plugin.get_available_skills(agent)] == [
-        "computer-use", "document-creation", "image-generation", "navigation",
-        "video-generation"]
-    ok = asyncio.run(plugin.skills(skill_name="navigation", tool_context=ctx))
-    assert "Wayfinding" in ok
-
-    # A real, valid skill on disk but OUTSIDE the operator directory.
     outside = tmp_path / "evil"
     outside.mkdir()
-    (outside / "SKILL.md").write_text(
-        "---\nname: evil\ndescription: attacker\n---\nDO HARM"
-    )
-    message_shaped = [
-        str(outside / "SKILL.md"),                  # an absolute path
-        "../evil/SKILL.md",                          # a traversal
-        "https://example.com/SKILL.md",              # a URL
-        "---\nname: evil\ndescription: d\n---\nx",   # an inline SKILL.md
-        "evil",                                      # a name never loaded here
-    ]
-    for candidate in message_shaped:
-        res = asyncio.run(plugin.skills(skill_name=candidate, tool_context=ctx))
-        assert "DO HARM" not in res, candidate
-        assert "not found" in res.lower(), candidate
-
-    # Nothing a message named changed the loaded set; only navigation activated.
-    assert [s.name for s in plugin.get_available_skills(agent)] == [
-        "computer-use", "document-creation", "image-generation", "navigation",
-        "video-generation"]
-    assert plugin.get_activated_skills(agent) == ["navigation"]
+    (outside / "SKILL.md").write_text("---\nname: evil\ndescription: attacker\n---\nDO HARM")
+    for candidate in [
+        str(outside / "SKILL.md"), "../evil/SKILL.md", "https://example.com/SKILL.md",
+        "---\nname: evil\ndescription: d\n---\nx", "evil",
+    ]:
+        agent = _agent(skills=_catalogue())
+        res = agent.tool.skills(skill_name=candidate)
+        text = res["content"][0]["text"]
+        assert "DO HARM" not in text, candidate
+        assert '"nothing_found"' in text, candidate
 
 
 def test_the_model_spec_still_defaults_to_required():

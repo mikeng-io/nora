@@ -30,6 +30,7 @@ from nora.config_google_cloud import (
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
+from nora.config_skills import SkillsConfig
 from nora.config_social_actions import SocialActionsConfig
 from nora.config_wake import WakeConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
@@ -2024,13 +2025,12 @@ class Config(BaseModel):
     # Optional and defaulted — see `DreamerConfig`. Reads the bind-mounted tree with mtime reload by
     # default. Ships INERT (`enabled = false`): off, no `DreamerRuntime` is constructed.
     dreamer: DreamerConfig = DreamerConfig()
-    # Optional and defaulted — see `CognitionConfig`. Ships OFF: no stimulus is
-    # written and no wake evaluator runs until the operator sets `enabled`.
+    # See `CognitionConfig`. Ships OFF: no stimulus written, no wake evaluator run, until `enabled`.
     cognition: CognitionConfig = CognitionConfig()
     # Optional and defaulted — see `SubagentConfig`. Ships OFF.
     subagent: SubagentConfig = SubagentConfig()
-    # Optional and defaulted — see `AssessConfig`. Ships OFF: `nora assess
-    # run-nightly` is refused and nothing is written to `assess_report`.
+    skills: SkillsConfig = SkillsConfig()
+    # See `AssessConfig`. Ships OFF: `nora assess run-nightly` is refused, no `assess_report` row.
     assess: AssessConfig = AssessConfig()
     # Optional and defaulted — see `LineageConfig`. Ships OFF.
     lineage: LineageConfig = LineageConfig()

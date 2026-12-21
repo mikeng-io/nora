@@ -1,5 +1,5 @@
-"""The private portal reads complete skills from the same directory Strands uses without changing
-on-demand prompt activation. Skip malformed files silently, including authority keys, so one
+"""The private portal reads complete skills from the authored skill directory without changing
+on-demand prompt activation. Skip malformed files with a warning, including authority keys, so one
 refusal cannot sink the endpoint. Only strict checks block such files before shipping."""
 
 from __future__ import annotations

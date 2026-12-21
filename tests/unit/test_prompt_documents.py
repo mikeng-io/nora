@@ -14,6 +14,7 @@ import yaml
 from nora.agent.prefill import engagement_floor, engagement_prefill
 from nora.domain.block_types import BLOCK_TYPES
 from nora.domain.framing import TAG_HEADER
+from nora.domain.learned_skills import NullLearnedSkills
 from nora.domain.models import (
     DeliveryStatus,
     NormalizedMessage,
@@ -26,6 +27,7 @@ from nora.domain.prompt import one_line
 from nora.domain.standing import Standing
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.transit.arrivals import Answer, Departure, Direction, describe
+from nora.skills.catalogue import SkillCatalogue
 from nora.skills.loader import SkillStore
 
 HKT = ZoneInfo("Asia/Hong_Kong")
@@ -151,7 +153,7 @@ def skills(body: str = "when someone asks the way", *, name: str = "navigation")
     **The frontmatter is DUMPED, not interpolated.** A naive
     `f"description: {body}"` makes the fixture a test of PyYAML: `&` opens an
     anchor, a line break ends the mapping, and the payload never reaches
-    `render_available` at all. `safe_dump` quotes whatever it is handed, so what
+    the renderer at all. `safe_dump` quotes whatever it is handed, so what
     is measured below is the renderer rather than the file format in front of
     it.
 
@@ -170,7 +172,10 @@ def skills(body: str = "when someone asks the way", *, name: str = "navigation")
         (skill / "SKILL.md").write_text(
             f"---\n{front}---\n\n{name}\n", encoding="utf-8",
         )
-        return SkillStore(Path(directory)).render_available()
+        return SkillCatalogue(
+            authored=SkillStore(Path(directory)).available(), learned=(), withheld=(),
+            authored_names=(), offered=(), scope=None, source=NullLearnedSkills(),
+        ).render()
 
 
 def arrivals(body: str = "Diverted via Castle Peak Road", *, name: str = "KMB") -> str:
@@ -270,7 +275,7 @@ SHAPES = {
 <clock>""",
     "skills": """
 <available_skills description fields>
-  <skill name when_to_load>""",
+  <skill name source when_to_load>""",
 }
 
 

@@ -29,7 +29,7 @@ async def turn(subject: Subject, context: SummonsContext) -> tuple[tuple[str, ..
     runner = LiveAgentRunner(
         models=factory.ModelSource(client=client,
             spec=replace(models._spec, model=model, tool_choice=tool_choice.AFTER_SPEAKING)),
-        retry=room_runner._retry, skills_dir=None,
+        retry=room_runner._retry, skills=None,
         agent_name=subject.cfg.agent.name, metrics=subject.deps.metrics,
     )
     occasion = SummonsOccasion(

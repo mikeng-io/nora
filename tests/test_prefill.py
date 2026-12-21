@@ -601,13 +601,14 @@ def test_the_replying_to_body_is_escaped_and_cannot_forge_an_attribute():
 def test_the_header_names_no_tool_at_all():
     """The catalogue is generated, which stops a hand-written tool list growing back.
 
-    A plugin's name can occur in prose, so check it only in catalogue syntax or backticks."""
+    A per-pass tool's name can occur in prose, so check it only in catalogue syntax or
+    backticks."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
     from nora.agent.prefill import _context_header
 
     header = _context_header()
     for tool, spec in NATIVE_TOOLS.items():
-        if spec.plugin:
+        if spec.per_pass:
             assert f"- {tool}:" not in header and f"`{tool}`" not in header, (
                 f"{tool} is catalogued in _context_header. "
                 "This block is situation, not catalogue."

@@ -395,7 +395,7 @@ class ToolRegistry:
 
     def tool_names(self) -> tuple[str, ...]:
         """Supply names to the doctrine gate without reversing the import boundary."""
-        return tuple(name for name, spec in NATIVE_TOOLS.items() if not spec.plugin)
+        return tuple(name for name, spec in NATIVE_TOOLS.items() if not spec.per_pass)
 
     def _digest_lines(
         self, names: Iterable[str], *, hot: Container[str] = frozenset()

@@ -604,6 +604,9 @@ timeout_seconds = 20.0
 enabled = false
 reasoning_effort = "low"
 
+[skills]
+learned_per_unit = 8                  # learned skills one unit's catalogue lists; 0 lists none
+
 [presence]
 # Managed backend polls only these provider circles; bindings stay in managed identity.
 managed_circle_ids = []
