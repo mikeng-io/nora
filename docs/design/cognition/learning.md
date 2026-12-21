@@ -23,7 +23,7 @@ every link of that chain is in the graph.
 | **revision** | a lesson, learned skill or claim created or revised, citing verdicts | model proposes, code admits |
 | **retrieval** | the lesson or track record pushed into a comparable decision, or the learned skill offered in its unit's catalogue | code, by prefetch and assembly |
 | **declared dependence** | the new intention's rests-on edge to it | model proposes, code admits |
-| **use** | the lesson or track record changed the later decision | an independent judge, reading the later input, decision and act |
+| **use** | the lesson, learned skill or track record changed the later decision | an independent judge, reading the later input, decision and act |
 
 Each link needs its own evidence: a write proves persistence, being shown
 proves availability, a rests-on edge proves only that the model declared a
@@ -54,8 +54,8 @@ A decision resting on a lesson makes its verdict evidence about that lesson.
 Code keeps each lesson's **support and contradiction** from the verdicts of the
 achieve intentions resting on it, and for a maintain intention, of its
 children. A lesson whose contradiction outruns its support is
-put before the next wake pass to revise or retire. A lesson the
-operator retired is not relearned from evidence no newer than that retirement.
+put before the next wake pass to revise or retire. A lesson or learned skill
+the operator retired is not relearned from evidence no newer than that retirement.
 
 ## What Nora learns about
 
@@ -64,7 +64,7 @@ operator retired is not relearned from evidence no newer than that retirement.
 | the world | orient | items and aggregates | claims, read as profiles and likes |
 | her own practice | study | verdicts and corrections | lessons |
 | how she gets things done | study | repeated achieved deeds, a person's teaching | learned skills |
-| how far a lesson holds | none: computed | verdicts resting on it | its support and contradiction |
+| how far a lesson or learned skill holds | none: computed | verdicts resting on it | its support and contradiction |
 
 ## Learned skills
 
@@ -73,14 +73,20 @@ something done. When people in a unit keep asking for the same kind of result,
 and Nora keeps getting it by the same path through her tools, that path is
 worth keeping.
 
-- **Induced from deeds.** Learn proposes a learned skill citing several deeds
-  in the unit that reached an achieved verdict by the same tools, or a
-  person's explicit teaching or correction. Code admits it only when the cited
-  deeds exist in that unit, every tool it names is registered, its name
-  shadows no authored skill, and an independent checker finds it neither
-  loosens law nor carries a private person's details.
+- **Induced from deeds.** Learn proposes a learned skill citing deeds in the
+  unit that reached an achieved verdict through the tools it names: several,
+  from distinct passes, or one when a member of the unit taught or corrected
+  her. A message alone, and a page or tool result alone, never grounds one.
+- **Code admits what it can check.** The cited deeds exist in the unit, closed
+  achieved, and called every tool the skill names; every outside address the
+  body names appears in a successful call of a cited deed; its name shadows no
+  authored skill; the unit's skill budget holds. An independent checker,
+  failing closed, refuses one that loosens law, instructs beyond procedure or
+  carries a private person's details; a refusal is a
+  [tension](boundaries.md#authority).
 - **Active on admission, in its unit only.** It joins that unit's catalogue at
-  once. Reaching another unit, or becoming an authored skill or a
+  once, and shows only where all of its cited deeds may show
+  ([boundaries](boundaries.md#scope)): one grounded in a DM stays in that DM. Reaching another unit, or becoming an authored skill or a
   [plugin](../agent/plugins.md), is the operator's act.
 - **Revised, not duplicated.** A proposal on a subject a learned skill already
   covers revises it, keeping both provenances.
@@ -123,7 +129,7 @@ understanding.
 | **loose share** | the share of intentions with untyped conditions | intentions | a read over the graph |
 | **declared dependence** | the share of decisions resting on a lesson, learned skill or track record | rests-on edges | a read over the graph |
 | **use** | the share of sampled decisions an independent judge finds were changed by what they rest on | sampled passes' inputs, decisions and acts | evaluation, by a judge |
-| **efficacy** | the achieved rate of intentions resting on a lesson against comparable ones resting on none — an association, never proof of cause | verdicts and rests-on edges | a read over the graph |
+| **efficacy** | the achieved rate of intentions resting on a lesson or learned skill against comparable ones resting on none — an association, never proof of cause | verdicts and rests-on edges | a read over the graph |
 | **adaptation** — the headline measure | the share of sampled passes whose decision changes, judged semantically, when the same recorded pass is replayed without its learned rows (lessons, learned skills, track records, verdicts), beyond the variation of replaying it unchanged | recorded passes, replayed in matched repeated draws of both arms | evaluation, by replay |
 
 Adaptation separates what Nora learned from what retrieval found. A change

@@ -28,8 +28,8 @@ tool schemas ([agent](README.md)), and a skill only says how to use them well.
 |---|---|---|
 | **written by** | the operator, in Nora or a [plugin](plugins.md) | Nora, proposed by the reflection loop and admitted by code ([learning](../cognition/learning.md#learned-skills)) |
 | **kept** | in the release, versioned with the code | in the graph, as a row of its unit, with its provenance |
-| **reaches** | every occasion its permit admits | only passes of its unit, under that unit's scope |
-| **authority** | skill instructions ([doctrine](doctrine.md#authority)) | learned content, below every authored skill |
+| **reaches** | every occasion its permit admits | only passes of its unit, where all of its cited deeds may show |
+| **authority** | rank 5, authored skill instructions ([doctrine](doctrine.md#authority)) | rank 6, learned content, below every authored skill |
 | **changed by** | the operator | evidence, by grading; the operator may retire it |
 
 A pass sees one **skill catalogue**: the authored skills its occasion admits,
@@ -44,8 +44,8 @@ graph nor a unit's scope.
   subject; only the catalogue names what can be loaded, and an unknown name
   grants nothing.
 - **A skill grants nothing.** Every call it describes goes through the tool's
-  own permit and guards. A skill naming a tool the pass is not offered is
-  inert for that pass, never a reason to improvise one.
+  own permit and guards. A skill naming a tool the pass is not offered is left
+  out of that pass's catalogue, never a reason to improvise one.
 - **A skill adds procedure and never relaxes a rule** above it. A learned skill
   cannot shadow an authored one: an authored name wins, and a learned skill
   with that name is not loaded.
@@ -54,6 +54,9 @@ graph nor a unit's scope.
   it. It holds no private person's name, handle, place or identifier, and no
   code. Markdown is its format, not a file.
 - **Surfaces without a unit load authored skills only.**
+- **The catalogue is bounded.** Each learned skill's name and when-to-load line
+  ride every prompt of its unit, so a unit's learned skills are capped; a new
+  one past the cap revises or replaces one, never grows the floor.
 - **Loading is evidence.** A load is recorded on the pass, and a decision that
   relies on a learned skill declares it in its rests-on, so the skill is graded
   by what followed.

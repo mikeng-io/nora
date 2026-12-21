@@ -46,6 +46,8 @@ plugin's readings is the same generic loop that uses every other tool.
   plugin cannot widen a permit, read another unit or skip a guard.
 - **Configuration fails closed.** A plugin section that does not validate
   stops the process; a plugin cannot start half-configured.
+- **Names are unique.** A tool or authored skill name a plugin shares with core
+  or another plugin stops the process; nothing is shadowed by load order.
 - **Core names no plugin.** Core code, doctrine and core skills never mention
   a plugin's tools; a plugin's skills may name core tools.
 - **Learned, not installed, is Nora's route.** Nora never writes or installs a
@@ -62,5 +64,5 @@ plugin's readings is the same generic loop that uses every other tool.
   answers exactly, with its own timestamp, where a page fetch answers
   approximately; a plugin keeps that exactness for the installations that
   want it.
-- **Tools as the only contribution** because every other extension point is a
-  second path past the registry, the permit and the guards.
+- **No cognitive extension point** because a plugin stage, store or prompt
+  section would be a second path past the registry, the permit and the guards.

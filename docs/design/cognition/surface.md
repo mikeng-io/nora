@@ -134,7 +134,8 @@ Every write passes code before its table:
 - credential and doctrine protections run before storage, and the content
   checks too when their operating mode enables them ([boundaries](boundaries.md));
 - a lesson also passes the independent doctrine check, the citation floor and
-  the unit's lesson budget;
+  the unit's lesson budget; a learned skill passes its own
+  [admission](learning.md#learned-skills) and the unit's skill budget;
 - provenance — pass, model, instruction, trace — is stamped by code.
 
 A refusal returns a typed reason so the model can repair the proposal. Valid

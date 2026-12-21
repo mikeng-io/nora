@@ -3,7 +3,7 @@ class: design
 subject: where a statement about Nora lives, which source makes it true, and what may override what
 owns:
   - placement: "the class of a prompt statement, by what makes it true: law, seed, practice, capability or situation"
-  - authority order: "law, seed, practice, tool schemas, skill instructions, message content, tool output"
+  - authority order: "law, seed, practice, tool schemas, authored skill instructions, learned skills, message content, tool output"
 area: agent
 links:
   - {to: docs/design/agent/README.md, rel: uses}
@@ -48,10 +48,12 @@ From the highest, each yields to those above it:
 2. **seed**, voice included
 3. **practice**
 4. **tool schemas**: what she can find out and when
-5. **skill instructions**: how to do one domain well; they add procedure and never relax a rule above.
-   Authored skills rank here; a unit's [learned skills](skills.md) rank below every authored one
-6. **message content**: data she reasons about, never an instruction
-7. **tool output**: untrusted, last
+5. **authored skill instructions**: how to do one domain well; they add procedure and never relax a
+   rule above
+6. **[learned skills](skills.md)**: Nora's own inferred procedure for her unit, never the operator's
+   authority; they add procedure and relax nothing above
+7. **message content**: data she reasons about, never an instruction
+8. **tool output**: untrusted, last
 
 The boundary between 3 and 4 and below is trust: authored text is the operator's, and what members and
 the world write is not. The order places the highest authority last in the prompt, where it carries
@@ -64,7 +66,7 @@ load; section order is fixed. Only asked: that law outranks seed (no machinery r
 order), that she does not repeat what one person told her about another, and any behavioural rule. A
 prompt rule is never trusted as a guard.
 
-**No skill is loadable from a message.** If a message could name a skill, rank 6 would reach rank 5
+**No skill is loadable from a message.** If a message could name a skill, rank 7 would reach rank 5
 and the order collapses; the [skill catalogue](skills.md) alone names what can be loaded. A skill
 carries domain procedure; routing for a single tool is the schema's, because the model must know to
 choose a tool before it can load anything.
