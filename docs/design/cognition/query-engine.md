@@ -41,7 +41,7 @@ chooses or widens its authority.
 | **audience** | what one room may see | engagement passes and their read tools |
 | **unit** | every room of one unit, except what is sealed in a direct room | the reflection loop: the wake, the review and their read tools |
 | **subject** | what is held about one person, for that person, under the whole rule of [who may see a claim about them](claims.md#disputes-deletion-and-decay), its sources and counts included | a signed-in person, through [Nora's API](../api/README.md) |
-| **member** | for one signed-in person, each row that a room they may view could be shown by itself, and what comes from their own direct room; never what another person's direct room contributed, and never another person's facts, traits or guesses | the same |
+| **member** | for one signed-in person, only each row that a room they may view could be shown by itself, and what comes only from their own direct room while they are allowed `direct`; never what another person's direct room contributed, and never another person's facts, traits or guesses | the same |
 | **mechanical** | across the rooms of one unit | verify, condition matching, admission, delivery arbitration, waking and the clock |
 | **operator** | what the operator may inspect | operator tooling and evals |
 
@@ -53,10 +53,34 @@ chooses or widens its authority.
   exchanges only from rooms known not to be direct; a room it cannot place is
   refused. A wake of a direct room's own changes, or a review of its own rows,
   reads that room as its holder would.
+- **The member authority shows only what it can establish.** A limit it cannot
+  decide leaves the row out; a verdict it cannot reach makes the read unavailable
+  ([access](../identity/access.md#outcomes)).
+- Member never lets a row out of a direct room: what a direct room contributed
+  reaches its holder alone, while they are allowed `direct`
+  ([direct messages](../identity/direct-messages.md#ownership)), though the
+  audience authority may show the model a claim citing it
+  ([boundaries](boundaries.md#scope)). A row drawn from the viewer's direct room
+  and any other room is not shown.
+- A row drawn from several rooms is shown to a member only through a room they may
+  view where all its evidence may show ([boundaries](boundaries.md#scope)). That,
+  and any other limit that needs a room's roster, is decided from a roster read
+  without waiting on a writer ([cost](../api/conventions.md#what-a-request-may-cost)).
+  A room with no recorded roster leaves the row out; a roster that is stale, partial
+  or could not be read makes the read unavailable
+  ([roster synchronisation](../identity/access.md#roster-synchronisation),
+  [answers](../api/conventions.md#answers)).
+- A fact, trait or guess about a person other than the viewer never passes for a
+  member, even when it is also about them; one about no person, and any situation,
+  is judged by its evidence alone. A lesson is the operator's
+  ([contracts](../api/contracts.md#reading)).
+- The viewer is their identity and each retired id now an
+  [alias](../identity/linking.md#after-a-link) of it.
 - No authority receives content that a forget request, a hide or retention
   removed. A retention tombstone keeps its identity and its citations for
   every authority, so a citation of it reads as a deleted source
-  ([storage](storage.md#retention-and-forgetting)).
+  ([storage](storage.md#retention-and-forgetting)); a presentation decides what it
+  shows of one ([threads](../web/threads.md#who-sees-a-thread)).
 - A row a forget request or a hide removed is absent for audience, unit, subject
   and member reads. Mechanical and operator reads still see its identity, lifecycle and
   structural edges (closed-by, cites, replaces, merged-into), so a closure, a

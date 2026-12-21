@@ -33,10 +33,11 @@ headers may name another.
 **The door asks, not the route.** Every route behind a door has a caller established before
 it runs, and none has a wider view to fall back on when that is missing. So a new route
 cannot forget the check. The [sign-in steps](../web/sign-in.md#what-people-can-reach-of-it) are the
-one closed set with no caller, since they are how a person becomes one. They are declared apart
-from the contracts, and no collection or operation can be added among them. The
-[issuer's hand-offs](#client-sign-in) are among them: they read the browser's session when
-there is one, and act on nothing but the waiting sign-in.
+one closed set the door lets through before it knows a caller, since they are how a person
+or a client becomes one. They are declared apart from the contracts, and no collection or
+operation can be added among them. The [issuer's hand-offs](#client-sign-in) are the steps
+that need the browser's session: the door establishes that person first, and a hand-off acts
+on nothing but the waiting sign-in.
 
 An unknown caller is told only that it is not signed in. A check that cannot be made is
 unavailable, never a refusal and never a pass.
@@ -84,6 +85,10 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
   consent. Nora answers with the person the session proves, or not signed in, and consents
   only on that person's approval. These hand-offs are accepted only from the browser, with
   the portal's own origin.
+- **The approval decides who is asking.** A client sign-in speaks for the person who
+  approved it and for nobody else: the command line is that person. What a client says of
+  itself when it registers, its name included, is its own claim: the approval shows it as
+  such, and it decides nothing.
 - **The person approves it in the browser**, signed in by any [way in](../web/sign-in.md)
   they have. The client never sees the person's password, sign-in code or passkey.
   Approving it needs [fresh proof](../web/sign-in.md#fresh-proof) and names the client

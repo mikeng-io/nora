@@ -3,7 +3,7 @@ class: design
 subject: "sign-in to the portal: the ways in, the session, fresh proof and what an outage does"
 owns:
   - sign-in: "proving to the portal which registered person this is"
-  - sign-in step: "a request on the public door that a visitor or a client may make before anyone knows who they are, to open a session or a client sign-in and for nothing else"
+  - sign-in step: "a request on the public door that opens a session or a client sign-in and does nothing else: made before anyone knows who is asking, except the issuer's hand-offs, which need the browser's session"
   - sign-in code: "a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else"
   - fresh proof: "a proof of control made moments ago, required before an act that a borrowed device must not perform"
 area: web
