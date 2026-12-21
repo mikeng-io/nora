@@ -53,15 +53,32 @@ def commits(base: str) -> list[dict]:
     return found
 
 
+def changed_files(base: str) -> list[dict]:
+    """The PR's files in GitHub's response shape, with line counts (binary counts as zero)."""
+    fields = git("diff", "-z", "--no-renames", "--name-status", f"{base}...HEAD").split("\0")
+    counts = {}
+    for line in git("diff", "--no-renames", "--numstat", f"{base}...HEAD").splitlines():
+        added, deleted, path = line.split("\t", 2)
+        counts[path] = (
+            int(added) if added.isdigit() else 0,
+            int(deleted) if deleted.isdigit() else 0,
+        )
+    return [
+        {
+            "filename": path,
+            "status": "removed" if status == "D" else "modified",
+            "additions": counts.get(path, (0, 0))[0],
+            "deletions": counts.get(path, (0, 0))[1],
+        }
+        for status, path in zip(fields[::2], fields[1::2], strict=False)
+    ]
+
+
 def local_github(base: str):
     """Answer the two reads of `requires_cross_vendor_review` from the checkout."""
     # Without rename detection a renamed case is a removal and an addition, so its new
     # path is still judged.
-    fields = git("diff", "-z", "--no-renames", "--name-status", f"{base}...HEAD").split("\0")
-    files = [
-        {"filename": path, "status": "removed" if status == "D" else "modified"}
-        for status, path in zip(fields[::2], fields[1::2], strict=False)
-    ]
+    files = changed_files(base)
 
     def read(_method: str, path: str):
         if match := CONTENTS.fullmatch(path):
@@ -78,9 +95,9 @@ def local_github(base: str):
     return read
 
 
-def problems(title: str, body: str, base: str) -> list[str]:
+def problems(title: str, body: str, base: str, ready: bool = False) -> list[str]:
     # Resolved from the unpacked rules: see `main`.
-    from scripts.check_contribution_content import pr_problems, requires_cross_vendor_review
+    from scripts import check_contribution_content as rules
 
     head = git("rev-parse", "HEAD").strip()
     item = {
@@ -89,14 +106,22 @@ def problems(title: str, body: str, base: str) -> list[str]:
         "head": {"sha": head, "ref": git("branch", "--show-current").strip()},
         "user": {"login": "", "type": "User"},
         "labels": [],
+        "draft": not ready,
     }
-    return pr_problems(
+    # Rules that predate diff requirements take no `requirements` argument.
+    extra = (
+        {"requirements": rules.diff_requirements(changed_files(base))}
+        if hasattr(rules, "diff_requirements")
+        else {}
+    )
+    return rules.pr_problems(
         item,
         REPOSITORY,
         commits=commits(base),
-        requires_cross_vendor_review=requires_cross_vendor_review(
+        requires_cross_vendor_review=rules.requires_cross_vendor_review(
             local_github(base), REPOSITORY, 0, head
         ),
+        **extra,
     )
 
 
@@ -123,11 +148,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("body", type=Path, help="file holding the pull request body")
     parser.add_argument("--title", required=True)
     parser.add_argument("--base", default="origin/master", help="the branch it merges into")
+    parser.add_argument(
+        "--ready", action="store_true", help="judge it as ready for review, not a draft"
+    )
     argv = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(argv)
     if UNDER_RULES not in os.environ:
         return run_under_master_rules(argv)
-    found = problems(args.title, args.body.read_text(encoding="utf-8"), args.base)
+    found = problems(args.title, args.body.read_text(encoding="utf-8"), args.base, args.ready)
     print("\n".join(f"- {problem}" for problem in found) or "PR text follows the rules.")
     return int(bool(found))
 

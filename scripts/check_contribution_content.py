@@ -146,6 +146,7 @@ def pr_problems(
     release_login: str = "",
     commits: list[dict] | None = None,
     requires_cross_vendor_review: bool = False,
+    requirements: frozenset[str] = frozenset(),
 ) -> list[str]:
     title, body = item["title"].strip(), item.get("body") or ""
     errors = []
@@ -214,6 +215,7 @@ def pr_problems(
             errors.append(f"Fill in `## {name}` with actual information/results.")
     if "Produced by" in mapping:
         errors.extend(producer_problems(mapping["Produced by"], requires_cross_vendor_review))
+    errors.extend(requirement_problems(body, bool(item.get("draft")), requirements))
     if has_placeholders(title + "\n" + body) or PLACEHOLDER.fullmatch(
         title.partition(":")[2].strip()
     ):
@@ -222,7 +224,7 @@ def pr_problems(
 
 
 PRODUCER_COLUMNS = ["role", "Environment", "Agent", "Model"]
-PRODUCER_ROLES = {"builder", "reviewer"}
+PRODUCER_ROLES = {"builder", "reviewer", "security reviewer"}
 # ponytail: the vendor is read from the Agent harness, not the Model, so a same-vendor model
 # behind another harness passes (docs/engineering/orchestration.md, Reviewer independence).
 AGENT_VENDORS = {
@@ -246,22 +248,100 @@ CORPUS_PATH = re.compile(r"evals/corpora/[a-z0-9_]+\.yaml")
 V1_CORPUS = re.compile(r"^schema_version\s*:\s*1\s*(?:#.*)?$", re.M)
 
 
-def producer_problems(text: str, requires_cross_vendor_review: bool = False) -> list[str]:
-    """`## Produced by` is a table: one complete row per builder and reviewer."""
+# What a PR must carry scales with what its diff touches (docs/engineering/orchestration.md,
+# What a change carries). The thresholds are first guesses, revised on evidence.
+GOVERNANCE_PATH = re.compile(
+    r"^(?:\.agents/|docs/engineering/|AGENTS\.md$|CLAUDE\.md$|\.github/pull_request_template\.md$)"
+)
+NOT_CODE_PATH = re.compile(r"^(?:tests/|docs/|\.agents/)|\.md$")
+NOT_PRODUCT_PATH = re.compile(r"^(?:tests/|scripts/|\.github/|docs/)|\.md$")
+MIGRATION_PATH = re.compile(r"^nora/infra/sql/migrations/")
+SECURITY_PATH = re.compile(
+    r"^(?:app/|nora/web/|nora/app/api|deploy/ory/|nora/(?:access|policy|persons)\w*\.py$)"
+    r"|egress|auth|secret|credential|disclos"
+)
+REAL_CHANGE_LINES = 50
+EFFORT_RE = re.compile(r"\bNOR-\d+\b")
+
+
+def diff_requirements(files: list[dict]) -> frozenset[str]:
+    """What the changed files ask of the PR: `effort` (a Linear issue), `security` (a security
+    reviewer) and `mixed-governance` (refused: workflow rules land apart from product code)."""
+    paths = [changed["filename"] for changed in files]
+    code_lines = sum(
+        changed.get("additions", 0) + changed.get("deletions", 0)
+        for changed in files
+        if not NOT_CODE_PATH.search(changed["filename"])
+    )
+    found = set()
+    if code_lines > REAL_CHANGE_LINES or any(MIGRATION_PATH.match(path) for path in paths):
+        found.add("effort")
+    if any(SECURITY_PATH.search(path) and not NOT_CODE_PATH.search(path) for path in paths):
+        found.add("security")
+    governance = any(GOVERNANCE_PATH.match(path) for path in paths)
+    if governance and any(
+        not GOVERNANCE_PATH.match(path) and not NOT_PRODUCT_PATH.search(path) for path in paths
+    ):
+        found.add("mixed-governance")
+    return frozenset(found)
+
+
+def requirement_problems(body: str, draft: bool, requirements: frozenset[str]) -> list[str]:
+    """The diff's requirements, and on a ready PR the review record the merge relies on."""
+    errors = []
+    if "effort" in requirements and not EFFORT_RE.search(body):
+        errors.append(
+            "This is a real code change (over 50 changed lines outside tests and docs, or a "
+            "migration): cite its Linear issue `NOR-n` (docs/engineering/conventions.md, "
+            "Linear execution)."
+        )
+    if "mixed-governance" in requirements:
+        errors.append(
+            "Workflow rules (`.agents/`, `docs/engineering/`, `AGENTS.md`) land in their own PR, "
+            "apart from product code."
+        )
+    if draft:
+        return errors
+    roles = {row[0] for row in producer_rows(dict(sections(body)).get("Produced by", ""))}
+    if "reviewer" not in roles:
+        errors.append("A ready PR names its reviewer: add a `reviewer` row to `## Produced by`.")
+    if "security" in requirements and "security reviewer" not in roles:
+        errors.append(
+            "This change touches auth, access, disclosure or egress: add a `security reviewer` "
+            "row (docs/engineering/orchestration.md, Review once before merging)."
+        )
+    if not re.search(r"^### Review\b.*?^Breaker:", body, re.M | re.S):
+        errors.append(
+            "A ready PR leads `### Review` with the circuit breaker's tally, including its "
+            "`Breaker:` line (docs/engineering/orchestration.md, Circuit breaker)."
+        )
+    return errors
+
+
+def producer_rows(text: str) -> list[list[str]]:
     rows = [
         [cell.strip() for cell in line.strip().strip("|").split("|")]
         for line in prose(text)
         if line.strip().startswith("|")
     ]
-    if not rows or rows[0] != PRODUCER_COLUMNS:
+    return [row for row in rows[1:] if not all(set(cell) <= set("-: ") for cell in row)]
+
+
+def producer_problems(text: str, requires_cross_vendor_review: bool = False) -> list[str]:
+    """`## Produced by` is a table: one complete row per builder and reviewer."""
+    header = next((line for line in prose(text) if line.strip().startswith("|")), "")
+    if [cell.strip() for cell in header.strip().strip("|").split("|")] != PRODUCER_COLUMNS:
         return ["`## Produced by` must be the table `| role | Environment | Agent | Model |`."]
     errors = []
-    body = [row for row in rows[1:] if not all(set(cell) <= set("-: ") for cell in row)]
+    body = producer_rows(text)
     if not any(row and row[0] == "builder" for row in body):
         errors.append("`## Produced by` must name at least one builder.")
     for row in body:
         if len(row) != len(PRODUCER_COLUMNS) or row[0] not in PRODUCER_ROLES:
-            errors.append(f"`## Produced by` row {row!r} needs a role of builder or reviewer and four cells.")
+            errors.append(
+                f"`## Produced by` row {row!r} needs a role of builder, reviewer or security "
+                "reviewer and four cells."
+            )
             continue
         for column, cell in zip(PRODUCER_COLUMNS[1:], row[1:]):
             if not cell.strip(" -—"):
@@ -377,33 +457,41 @@ def contents_path(repository: str, path: str, ref: str) -> str:
     return f"/repos/{repository}/contents/{quote(path, safe='/')}?ref={quote(ref, safe='')}"
 
 
-def requires_cross_vendor_review(github, repository: str, number: int, head_sha: str) -> bool:
+def changed_files(github, repository: str, number: int) -> list[dict]:
+    """Every file the PR changes; a PR past the pages read fails rather than pass unread."""
+    found, page = [], 1
+    while page <= 30:
+        files = github("GET", f"/repos/{repository}/pulls/{number}/files?per_page=100&page={page}")
+        found.extend(files)
+        if len(files) < 100:
+            return found
+        page += 1
+    raise ValueError("pull request changes more files than the check reads")
+
+
+def requires_cross_vendor_review(
+    github, repository: str, number: int, head_sha: str, files: list[dict] | None = None
+) -> bool:
     """True when the PR changes `evals/rubrics.yaml`, a version-one eval corpus or any other path
     under `evals/corpora/` than a `[a-z0-9_]+.yaml` file; a removed file is a retirement.
 
     The head is not on disk, so a corpus's version is read at the head SHA; a failed read fails."""
-    page = 1
-    while page <= 30:
-        files = github("GET", f"/repos/{repository}/pulls/{number}/files?per_page=100&page={page}")
-        for changed in files:
-            path = changed["filename"]
-            if changed["status"] == "removed":
-                continue
-            if path == RUBRICS_PATH:
+    for changed in changed_files(github, repository, number) if files is None else files:
+        path = changed["filename"]
+        if changed["status"] == "removed":
+            continue
+        if path == RUBRICS_PATH:
+            return True
+        if path.startswith(CORPORA_DIR) and not CORPUS_PATH.fullmatch(path):
+            return True
+        if CORPUS_PATH.fullmatch(path):
+            blob = github("GET", contents_path(repository, path, head_sha))
+            if blob.get("encoding") != "base64":
+                raise ValueError(f"cannot read {path} at the head commit")
+            text = base64.b64decode(blob["content"]).decode("utf-8")
+            if V1_CORPUS.search(text):
                 return True
-            if path.startswith(CORPORA_DIR) and not CORPUS_PATH.fullmatch(path):
-                return True
-            if CORPUS_PATH.fullmatch(path):
-                blob = github("GET", contents_path(repository, path, head_sha))
-                if blob.get("encoding") != "base64":
-                    raise ValueError(f"cannot read {path} at the head commit")
-                text = base64.b64decode(blob["content"]).decode("utf-8")
-                if V1_CORPUS.search(text):
-                    return True
-        if len(files) < 100:
-            return False
-        page += 1
-    raise ValueError("pull request changes more files than the check reads")
+    return False
 
 
 def check_pr(github, repository: str, number: int, event_head: str = "") -> int:
@@ -460,14 +548,16 @@ def check_pr(github, repository: str, number: int, event_head: str = "") -> int:
             if len(batch) < 100:
                 break
             page += 1
+        files = changed_files(github, repository, number)
         errors = pr_problems(
             item,
             repository,
             release_login=login,
             commits=commits,
             requires_cross_vendor_review=requires_cross_vendor_review(
-                github, repository, number, item["head"]["sha"]
+                github, repository, number, item["head"]["sha"], files
             ),
+            requirements=diff_requirements(files),
         )
         summary = (
             "\n".join(f"- {error}" for error in errors)
