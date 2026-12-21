@@ -15,15 +15,14 @@ from typing import Any
 
 import yaml
 
+from nora.domain.learned_skills import NAME_MAX as _MAX_NAME
+from nora.domain.learned_skills import NAME_RE as NAME_RE
+from nora.domain.learned_skills import TOOL_RE as _TOOL_RE
+
 log = logging.getLogger("nora.skills")
 
-# Lowercase words and single hyphens: excludes paths, URLs and inline sources.
-NAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
-_MAX_NAME = 64
 _FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?(.*)\Z", re.DOTALL)
 _REQUIRED = ("name", "description")
-# A declared tool name has the registry's charset; the store checks it is a registered tool.
-_TOOL_RE = re.compile(r"^[a-z0-9_]{1,64}$")
 
 # Refuse authority and change-policy metadata because doctrine and Dreamer never read skill files
 # and the portal is read-only. Accepting these fields would imply unenforced authority.

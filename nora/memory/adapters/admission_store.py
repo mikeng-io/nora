@@ -46,8 +46,9 @@ from nora.memory.adapters.delivery_arbitration import (
 )
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
 from nora.memory.adapters.review_grades import check_grade
+from nora.memory.adapters.skill_reads import skill_deeds, skill_inventory
 from nora.memory.app.condition_matcher import ConditionMatcher
-from nora.memory.domain.admission import Admitted, Refusal, fields
+from nora.memory.domain.admission import Admitted, Refusal, RefusalReason, fields
 from nora.memory.domain.admission_ports import (
     AdmissionUnavailableError,
     AdmissionWriteRefusedError,
@@ -66,6 +67,15 @@ from nora.memory.domain.admission_proposals import (
     RowFacts,
 )
 from nora.memory.domain.lesson_admission import LessonInventory, lesson_inventory_refusal
+from nora.memory.domain.skill_admission import (
+    LEARNED_PARTS,
+    SKILL_PART,
+    DeedRecord,
+    SkillInventory,
+    SkillRules,
+    skill_content,
+    skill_inventory_refusal,
+)
 
 
 class SqlAdmissionStore:
@@ -88,6 +98,21 @@ class SqlAdmissionStore:
         try:
             async with self._engine.connect() as conn:
                 return await _lesson_inventory(conn, unit, clock() if clock is not None else None)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def skill_inventory(self, unit: str) -> SkillInventory:
+        clock = self._engine.get_execution_options().get("semantic_clock")
+        try:
+            async with self._engine.connect() as conn:
+                return await skill_inventory(conn, unit, clock() if clock is not None else None)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def skill_deeds(self, unit: str, ids: tuple[str, ...]) -> Mapping[str, DeedRecord]:
+        try:
+            async with self._engine.connect() as conn:
+                return await skill_deeds(conn, unit, ids)
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
@@ -196,9 +221,37 @@ class SqlAdmissionStore:
             raise AdmissionWriteRefusedError(refusal)
         return checked_law
 
+    async def _learned_budget(
+        self, conn: AsyncConnection, data: CreateClaim, decision: Admitted, context: PassContext,
+        semantic_at: datetime | None, checked_law: tuple[LawRule, ...] | None,
+        rules: SkillRules | None,
+    ) -> None:
+        """Re-check a lesson's or skill's unit budget under the unit lock a racing write takes."""
+        reason: str | None
+        if data.part == SKILL_PART:
+            self._current_lesson_law(checked_law)
+            skill = skill_content(data.content)
+            if skill is None or rules is None:
+                raise AdmissionWriteRefusedError(Refusal("check_unavailable", "content"))
+            inventory = await skill_inventory(conn, context.unit, semantic_at)
+            reason = skill_inventory_refusal(
+                skill, inventory, rules, decision.held_lesson, decision.lesson_evidence_at,
+            )
+        elif isinstance(data.content, str):
+            law = self._current_lesson_law(checked_law) if data.part == "lesson" else ()
+            reason = lesson_inventory_refusal(
+                data.content, await _lesson_inventory(conn, context.unit, semantic_at), law,
+                decision.held_lesson, decision.lesson_evidence_at,
+            )
+        else:
+            return
+        if reason is not None:
+            raise AdmissionWriteRefusedError(Refusal(cast(RefusalReason, reason), "content"))
+
     async def persist_admitted_proposal(
         self, decision: Admitted, context: PassContext, stored: Stored,
         *, checked_law: tuple[LawRule, ...] | None = None,
+        skill_rules: SkillRules | None = None,
     ) -> None:
         semantic_at = _write_clock(self._engine, context)
         write_context = replace(context, clock=semantic_at) if semantic_at is not None else context
@@ -225,7 +278,7 @@ class SqlAdmissionStore:
             and decision.row.delivery_mode == "choose_moment"
         )
 
-        is_lesson = isinstance(data, CreateClaim) and data.part == "lesson"
+        is_lesson = isinstance(data, CreateClaim) and data.part in LEARNED_PARTS
         confirmed_by = data.confirmed_by if isinstance(data, Retire) else None
         cited_by = data.source if isinstance(data, AddEdge) and data.type == "cites" else None
         support_claim = cited_by or (stored.id if decision.row.kind == "claim" else None)
@@ -251,15 +304,10 @@ class SqlAdmissionStore:
             await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
                 sa.func.hashtextextended(f"lesson:unit:{context.unit}", 0),
             )))
-            if isinstance(data, CreateClaim) and isinstance(data.content, str):
-                inventory = await _lesson_inventory(conn, context.unit, semantic_at)
-                law = self._current_lesson_law(checked_law) if is_lesson else ()
-                reason = lesson_inventory_refusal(
-                    data.content, inventory, law, decision.held_lesson,
-                    decision.lesson_evidence_at,
+            if isinstance(data, CreateClaim):
+                await self._learned_budget(
+                    conn, data, decision, context, semantic_at, checked_law, skill_rules,
                 )
-                if reason is not None:
-                    raise AdmissionWriteRefusedError(Refusal(reason, "content"))
 
         async def after_write(conn: AsyncConnection) -> None:
             if decision.deliveries:

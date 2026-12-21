@@ -1,4 +1,4 @@
-"""Rebuild a lesson head's tally from the verdicts on its dependencies."""
+"""Rebuild a lesson or learned skill head's tally from the verdicts on its dependencies."""
 
 from collections.abc import Sequence
 from datetime import datetime, timedelta
@@ -11,12 +11,16 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
+    GRAPH_DEED,
     INTENTION,
     INTENTION_VERDICT,
     LESSON_TALLY,
+    NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.memory.domain.deeds import parse_tool_call
+from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, skill_content
 
 
 def resting_verdict_paths(unit: str, claim_id: str | None = None) -> sa.Subquery:
@@ -30,7 +34,7 @@ def resting_verdict_paths(unit: str, claim_id: str | None = None) -> sa.Subquery
         lesson.unit == rest.c.unit, lesson.id == rest.c.dst_id,
     ))).where(
         rest.c.unit == unit, rest.c.type == "rests_on", rest.c.state == "live",
-        lesson.part == "lesson", visible_to_reads(rest), *by_claim,
+        lesson.part.in_(LEARNED_PARTS), visible_to_reads(rest), *by_claim,
     )
     rested = direct.cte("resting_on_lesson")
     indirect = sa.select(
@@ -62,7 +66,7 @@ async def rebuild_lesson_tally(
 ) -> None:
     c, v = CLAIM.c, INTENTION_VERDICT.c
     lesson = (await conn.execute(sa.select(CLAIM).where(
-        c.unit == unit, c.id == claim_id, c.part == "lesson", visible_to_reads(CLAIM),
+        c.unit == unit, c.id == claim_id, c.part.in_(LEARNED_PARTS), visible_to_reads(CLAIM),
     ).with_for_update())).mappings().one_or_none()
     if lesson is None:
         return
@@ -79,16 +83,42 @@ async def rebuild_lesson_tally(
     edges = (await conn.execute(sa.select(EDGE).where(
         EDGE.c.unit == unit, EDGE.c.id.in_(edge_ids), visible_to_reads(EDGE),
     ).order_by(EDGE.c.id))).mappings().all() if edge_ids else ()
-    await _write(conn, graph, lesson, verdicts, edges, at)
+    down = (await _source_down(conn, unit, lesson, resting)
+            if lesson["part"] == SKILL_PART else set())
+    await _write(conn, graph, lesson, verdicts, edges, at, down)
+
+
+async def _source_down(
+    conn: AsyncConnection, unit: str, skill: RowData, resting: sa.Subquery,
+) -> set[str]:
+    """Intentions resting on the skill whose deeds found one of its tools unavailable."""
+    content = skill_content(skill["content"])
+    if content is None:
+        return set()
+    d, o = GRAPH_DEED.c, NORA_PASS_OUTPUT.c
+    rows = await conn.execute(sa.select(d.intention_id, o.content).select_from(GRAPH_DEED.join(
+        NORA_PASS_OUTPUT, sa.and_(o.unit == d.unit, o.graph_id == sa.any_(d["items"])),
+    )).where(
+        d.unit == unit, d.state == "live", o.output_kind == "tool_call",
+        d.intention_id.in_(sa.select(resting.c.intention_id)), visible_to_reads(GRAPH_DEED),
+    ))
+    down: set[str] = set()
+    for intention, raw in rows:
+        call = parse_tool_call(raw)
+        if call and call.get("tool") in content.tools and call.get("status") == "unavailable":
+            down.add(intention)
+    return down
 
 
 async def _write(
     conn: AsyncConnection, graph: SqlCognitiveGraph, lesson: RowData,
     verdicts: Sequence[sa.RowMapping], edges: Sequence[sa.RowMapping], at: datetime,
+    down: set[str],
 ) -> None:
     unit, claim_id = lesson["unit"], lesson["id"]
-    support = sum(row["ending"] == "achieved" for row in verdicts)
-    contradiction = len(verdicts) - support
+    support = sum(row["ending"] == "achieved" and row["intention_id"] not in down
+                  for row in verdicts)
+    contradiction = len(verdicts) - support + len(down - {row["intention_id"] for row in verdicts})
     row = LESSON_TALLY.c
     prior = (await conn.execute(sa.select(row.support, row.contradiction, row.asserted_at).where(
         row.unit == unit, row.claim_id == claim_id, visible_to_reads(LESSON_TALLY),
