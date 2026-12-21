@@ -7266,6 +7266,28 @@
     "proof": "Lists other units with a wake claim in flight or an unruled partial, so a unit switch waits for settled state; returns unit names only."
   },
   {
+    "module": "nora.memory.adapters.cutover",
+    "symbol": "_inputs",
+    "fingerprint": "31bc7944f2596a1fa091",
+    "count": 1,
+    "owner": "2bbe6635ec86ef5418b3",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists the person ids named by the offline cutover result's social rows, to read each one's opt-out; returns ids only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover",
+    "symbol": "_refuse_unimported",
+    "fingerprint": "e353136affe75433f1a1",
+    "count": 1,
+    "owner": "f18f80482d985e037cf4",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts the registered claims of the finished copy and of the offline result, to refuse a step before the import; returns one count each."
+  },
+  {
     "module": "nora.memory.adapters.cutover_check",
     "symbol": "_broken_constraints",
     "fingerprint": "8df7ff5c21ed75014fd7",

@@ -8,7 +8,7 @@ Every step calls the release's own writer or rebuilder; the catch-up adds only t
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
 from uuid import NAMESPACE_URL, uuid5
@@ -110,7 +110,11 @@ async def plan_settle(
         stop=inputs.stop, rulings=rulings,
     )
     asked = [*plan.questions, *(SettleQuestion("dispute", row["id"]) for row in disputes)]
-    return SettlePlan(plan.owed, tuple(sorted(asked)), plan.proactive)
+    # A reminder made under a retired id is owed to the person it became.
+    owed = tuple(replace(item, reminder=replace(
+        item.reminder, requester_person_id=inputs.person(item.reminder.requester_person_id),
+    )) for item in plan.owed)
+    return SettlePlan(owed, tuple(sorted(asked)), plan.proactive)
 
 
 async def settle(
