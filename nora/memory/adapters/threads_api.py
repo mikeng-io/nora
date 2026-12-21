@@ -105,6 +105,8 @@ class ThreadItem(BaseModel):
     people: list[ThreadPerson]
     next_delivery_at: datetime | None = None
     changed_at: datetime
+    ending: str | None = None
+    ended_at: datetime | None = None
 
 
 class ThreadDetail(ThreadItem):
@@ -132,6 +134,7 @@ def _header(shown: ShownThread) -> dict[str, Any]:
         "state": shown.state, "reasoning": shown.reasoning, "asserted_at": shown.asserted_at,
         "items_since": shown.items_since, "people": [_person(p) for p in shown.people],
         "next_delivery_at": shown.next_delivery_at, "changed_at": shown.changed_at,
+        "ending": shown.ending, "ended_at": shown.ended_at,
     }
 
 

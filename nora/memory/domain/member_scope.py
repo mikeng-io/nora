@@ -66,16 +66,22 @@ def member_permits(
     places: Mapping[str, Place],
     removed: bool,
     social_blocked: bool,
+    open_exposure: str | None = None,
 ) -> bool:
     """Whether the member may be shown this row; anything not established refuses it.
-    `places` holds each evidence reference the caller placed; an unplaced one refuses."""
+    `places` holds each evidence reference the caller placed; an unplaced one refuses.
+    `open_exposure` is an ended intention's exposure while open, from its history."""
     if removed or social_blocked:
         return False
     exposure = image.get("exposure")
     origin = image.get("origin_room")
-    if source == _DEED or (source == "intention" and image.get("state") == "ended"):
-        # A deed's or an ended intention's account crosses the internal floor; a roomless
-        # one reaches nobody.
+    if source == "intention" and image.get("state") == "ended" and exposure == "internal":
+        # A witness's close stamps it internal: it shows as it stood while open, from a room.
+        if origin is None:
+            return False
+        exposure = open_exposure
+    if source == _DEED:
+        # A deed's account crosses the internal floor; a roomless deed reaches nobody.
         if origin is None or exposure == "operator":
             return False
     elif exposure not in ("external", "location"):

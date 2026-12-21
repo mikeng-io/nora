@@ -31,6 +31,7 @@ from nora.infra.sql.schema import (
     PRESENCE_TRIPS,
     ROLLUP_COLOCATION,
     ROLLUP_OUTING,
+    ROW_HISTORY,
 )
 from nora.memory.adapters.condition_sources import ConditionSources
 from nora.memory.domain.conditions import OwnDelivery
@@ -214,6 +215,44 @@ async def open_anchor_ids(
     ).order_by(c.id)
     return (tuple(await conn.scalars(intentions.limit(cap))),
             tuple(await conn.scalars(situations.limit(cap))))
+
+
+async def open_exposures(
+    conn: AsyncConnection, unit: str, intentions: tuple[str, ...],
+) -> dict[str, str]:
+    """The exposure each ended intention last had while open, from its recorded history."""
+    if not intentions:
+        return {}
+    h = ROW_HISTORY.c
+    # These literals match the expression keys in idx_q_history_graph_at.
+    unit_key = h.image.op("->>")(sa.literal_column("'unit'"))
+    id_key = sa.func.coalesce(h.image.op("->>")(sa.literal_column("'graph_id'")),
+                              h.image.op("->>")(sa.literal_column("'id'")))
+    statement = sa.select(id_key, h.image.op("->>")(sa.literal_column("'exposure'"))).where(
+        h.table_name == "intention", unit_key == unit, id_key.in_(intentions),
+        h.image.op("->>")(sa.literal_column("'state'")) == "open",
+    ).order_by(id_key, h.recorded_at.desc(), h.id.desc()).distinct(id_key)
+    return {str(row[0]): str(row[1]) for row in await conn.execute(statement)}
+
+
+async def newest_room_items(
+    conn: AsyncConnection, unit: str, refs: tuple[str, ...], since: datetime,
+    until: datetime, cap: int,
+) -> tuple[tuple[str, datetime], ...]:
+    """A room's items after `since`, newest first, at most `cap` of them, with their times."""
+    queries = []
+    for name in ITEM_SOURCES:
+        item = METADATA.tables[name].c
+        at = sa.func.coalesce(item.occurred_at, item.asserted_at)
+        marker = (item.output_kind != "started",) if name == "nora_pass_output" else ()
+        queries.append(sa.select(item.graph_id, at.label("at")).where(
+            item.unit == unit, item.origin_room.in_(refs), item.graph_id.is_not(None),
+            at > since, at <= until, *marker,
+        ).order_by(at.desc()).limit(cap))
+    union = sa.union_all(*queries).subquery()
+    statement = sa.select(union.c.graph_id, union.c.at).order_by(
+        union.c.at.desc(), union.c.graph_id).limit(cap)
+    return tuple((key, at) for key, at in await conn.execute(statement))
 
 
 async def deed_ids_serving(

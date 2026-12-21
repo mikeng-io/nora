@@ -22,8 +22,9 @@ from nora.domain.managed import CheckResult
 from nora.memory.adapters.query_engine_edges import advance_revisions
 from nora.memory.adapters.query_engine_ranges import (
     deed_ids_serving,
+    newest_room_items,
     open_anchor_ids,
-    room_item_ids,
+    open_exposures,
 )
 from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -114,6 +115,7 @@ class _MemberSession(SqlGraphRead):
         self._identity = access
         self._places: dict[str, Place] = {}
         self._unplaced: set[str] = set()
+        self._open_exposure: dict[str, str] = {}
 
     def from_direct_room(self, row: GraphRow) -> bool:
         """Whether an admitted row was said in a direct room (its holder's own)."""
@@ -148,6 +150,14 @@ class _MemberSession(SqlGraphRead):
                     await self._place(ref)
         except Exception as exc:
             raise GraphReadError("access_view_unavailable") from exc
+        # A close by a witness stamps an intention internal; judge it as it stood while open.
+        ended = tuple(
+            key for key, (image, _) in versions.items()
+            if key not in self._open_exposure and image.get("kind") == "intention"
+            and image.get("state") == "ended" and image.get("exposure") == "internal"
+        )
+        if ended:
+            self._open_exposure.update(await open_exposures(self._conn, self._unit, ended))
         return blocked
 
     def _permits(
@@ -160,6 +170,7 @@ class _MemberSession(SqlGraphRead):
         return member_permits(
             self.scope, source=route.source, image=image, places=self._places,
             removed=removed, social_blocked=social_blocked,
+            open_exposure=self._open_exposure.get(route.graph_id),
         )
 
     async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
@@ -215,9 +226,9 @@ class _MemberSession(SqlGraphRead):
 
     async def items_since(
         self, ref: str, since: tuple[datetime, ...],
-    ) -> GraphReadResult[int]:
-        """How many items the member may see arrived after each of `since`, in one count over
-        a shared room they may view; any other room is `reading_room_unavailable`."""
+    ) -> GraphReadResult[int | None]:
+        """Items the member may see after each of `since`, in a shared room they may view, from
+        one read of the newest; one older than all that read counts as None."""
         place = self._places.get(ref)
         shared = place is not None and place[1] is None and place[0] in self.scope.rooms
         if self._closed or place is None or not shared or not since:
@@ -226,18 +237,23 @@ class _MemberSession(SqlGraphRead):
         cap = self._budget.candidates
         try:
             async with asyncio.timeout_at(self._deadline):
-                ids = await room_item_ids(
-                    self._conn, self._unit, room, min(since), self._time.clock, cap,
+                items = await newest_room_items(
+                    self._conn, self._unit, room, min(since), self._time.clock, cap + 1,
                 )
-                admitted = await self._open(ids[:cap], "structure")
+                admitted = await self._open(tuple(key for key, _ in items[:cap]), "structure")
         except GraphReadError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        times = [row.event_time or row.asserted_at for row, _ in admitted
-                 if not row.deleted_source]
-        totals = tuple(sum(at is not None and at > start for at in times) for start in since)
-        if len(ids) > cap:
+        shown = {row.graph_id for row, _ in admitted if not row.deleted_source}
+        times = [at for key, at in items[:cap] if key in shown]
+        # Past the cap only what arrived after the oldest item read is counted whole.
+        floor = items[cap - 1][1] if len(items) > cap else None
+        totals = tuple(
+            None if floor is not None and start < floor
+            else sum(at > start for at in times) for start in since
+        )
+        if None in totals:
             return GraphReadResult("partial", totals, GraphStop("range", "candidates"))
         return GraphReadResult("ok", totals)
 
@@ -278,7 +294,9 @@ class SqlMemberRead:
     async def current(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, GraphRow]]:
         return await self._session.current(graph_ids)
 
-    async def items_since(self, ref: str, since: tuple[datetime, ...]) -> GraphReadResult[int]:
+    async def items_since(
+        self, ref: str, since: tuple[datetime, ...],
+    ) -> GraphReadResult[int | None]:
         return await self._session.items_since(ref, since)
 
     def from_direct_room(self, row: GraphRow) -> bool:

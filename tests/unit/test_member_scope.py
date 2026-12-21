@@ -115,12 +115,19 @@ def test_a_roomless_location_row_is_refused_even_where_a_room_has_location_on():
     assert _permits(_row(origin_room=None), scope=located)
 
 
-def test_an_ended_intention_crosses_the_internal_floor_only_from_a_room():
+def test_an_ended_intention_is_judged_as_it_stood_while_open():
     ended = _row(exposure="internal", state="ended")
-    assert _permits(ended, source="intention")
-    assert not _permits({**ended, "state": "open"}, source="intention")
-    assert not _permits({**ended, "origin_room": None}, source="intention")
-    assert not _permits({**ended, "origin_room": BOB_DM}, source="intention")
+    assert member_permits(SCOPE, source="intention", image=ended, places=PLACES,
+                          removed=False, social_blocked=False, open_exposure="external")
+    for case, image, was in (
+        ("born internal", ended, "internal"),
+        ("no history", ended, None),
+        ("roomless", {**ended, "origin_room": None}, "external"),
+        ("another's direct room", {**ended, "origin_room": BOB_DM}, "external"),
+        ("still open", {**ended, "state": "open"}, "external"),
+    ):
+        assert not member_permits(SCOPE, source="intention", image=image, places=PLACES,
+                                  removed=False, social_blocked=False, open_exposure=was), case
 
 
 def test_a_learned_skill_is_judged_on_its_evidence_and_a_lesson_never_passes():

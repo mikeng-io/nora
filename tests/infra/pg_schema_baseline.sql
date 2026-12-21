@@ -2387,6 +2387,7 @@ CREATE INDEX idx_fact_standing ON public.fact USING btree (unit, subject_id) WHE
 CREATE INDEX idx_forget_request_targets ON public.forget_request USING gin (targets);
 CREATE INDEX idx_graph_aggregate_revocation_build ON public.graph_aggregate_revocation USING btree (build_id);
 CREATE INDEX idx_graph_arrival_pending ON public.legacy_graph_arrival USING btree (unit, room, queued_at) WHERE (batched IS FALSE);
+CREATE INDEX idx_graph_deed_intention ON public.graph_deed USING btree (unit, intention_id, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE (intention_id IS NOT NULL);
 CREATE INDEX idx_graph_deed_room_time ON public.graph_deed USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id);
 CREATE INDEX idx_graph_deed_unit_time ON public.graph_deed USING btree (unit, COALESCE(occurred_at, asserted_at) DESC, graph_id);
 CREATE INDEX idx_graph_exchange_room_start ON public.graph_exchange USING btree (unit, platform, conversation_id, first_ts, first_id);
@@ -2477,6 +2478,7 @@ CREATE INDEX idx_q_intention_review ON public.intention USING btree (unit, state
 CREATE INDEX idx_q_intention_room_time ON public.intention USING btree (unit, origin_room, occurred_at, id);
 CREATE INDEX idx_q_intention_verdict_graph ON public.intention_verdict USING btree (unit, graph_id);
 CREATE INDEX idx_q_lesson_tally_graph ON public.lesson_tally USING btree (unit, graph_id);
+CREATE INDEX idx_q_live_situation ON public.claim USING btree (unit, id) WHERE ((part = 'situation'::text) AND (state = 'live'::text));
 CREATE INDEX idx_q_live_skill ON public.claim USING btree (unit, asserted_at DESC, id) WHERE ((part = 'skill'::text) AND (state = 'live'::text));
 CREATE INDEX idx_q_media_item_graph ON public.media_item USING btree (unit, graph_id);
 CREATE INDEX idx_q_message_delete_graph ON public.message_delete USING btree (unit, graph_id);

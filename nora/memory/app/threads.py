@@ -97,7 +97,7 @@ class MemberRead(Protocol):
 
     async def items_since(
         self, room: str, since: tuple[datetime, ...],
-    ) -> GraphReadResult[int]: ...
+    ) -> GraphReadResult[int | None]: ...
 
     def from_direct_room(self, row: GraphRow) -> bool: ...
 
@@ -162,6 +162,8 @@ class ShownThread:
     people: tuple[ActivePerson, ...]
     next_delivery_at: datetime | None
     changed_at: datetime
+    ending: str | None
+    ended_at: datetime | None
     rests_on: tuple[ShownRow, ...]
     next: tuple[ShownNext, ...]
     happened: tuple[ShownClosed | ShownDeed, ...]
@@ -310,11 +312,15 @@ class ThreadReads:
             changed = max((at for row in rows if (at := row.asserted_at) is not None),
                           default=now)
             address = thread_address(read.scope.unit, key)
+            # An ended intention's header is its account alone: sentence, people, ending, time.
+            account = anchor.kind == "intention" and not is_open(anchor)
             threads.append(ShownThread(
                 id=address, unit=read.scope.unit,
                 kind="intention" if anchor.kind == "intention" else "situation",
                 text=self._text(anchor), state="open" if is_open(anchor) else "settled",
-                reasoning=_reasoning(anchor), asserted_at=anchor.asserted_at,
+                reasoning=None if account else _reasoning(anchor),
+                asserted_at=None if account else anchor.asserted_at,
+                ending=_ending(anchor), ended_at=None if is_open(anchor) else ended_at(anchor),
                 items_since=counts.get(key),
                 people=_people(anchor, people),
                 next_delivery_at=due_at(anchor, now) if is_open_intention(anchor) else None,
@@ -454,7 +460,7 @@ async def _counts(
         if result.status == "partial":
             walk.complete = False
         for claim, total in zip(claims, result.values, strict=False):
-            counts[claim.graph_id] = total if result.status == "ok" else None
+            counts[claim.graph_id] = total
     return counts
 
 

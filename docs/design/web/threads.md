@@ -34,7 +34,7 @@ of its own: a person can stop only what they can find.
 | **what it rests on** | the rows it rests on, draws on or cites: what was said, seen or counted, each with who and when |
 | **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for. A wait on the viewer that is not an offer orders the thread but is not shown here, because only an offer is answered by a pick; the rest is answered by telling Nora |
 | **what comes next** | the child intentions that serve it, and when the next delivery is due |
-| **what happened** | closed children, with how they ended and what closed them, and the [deeds](../cognition/observation.md#deeds) of the passes that worked on it: each deed's sentence, outcome and time, never its handoff note or anything a model wrote |
+| **what happened** | closed children, with how they ended, and what closed them where that link may be read; and the [deeds](../cognition/observation.md#deeds) of the passes that worked on it: each deed's sentence, outcome and time, never its handoff note or anything a model wrote |
 
 - **Its address** is an opaque id holding its unit and its anchor. A thread is
   listed under the id of its anchor's current revision; the id of an earlier
@@ -90,12 +90,13 @@ engine owns that rule. A thread adds these:
   none, even to its holder ([boundaries](../cognition/boundaries.md#scope)).
 - Someone else's facts, traits and guesses, which the member authority refuses,
   are read under You by the people they are about.
-- **An ended intention shows its account.** Closing an intention makes it internal,
-  because it may merge what closed it. Its account, its own sentence, how it ended
-  and when, is shown like a [deed's](../cognition/observation.md#deeds): to people
+- **An ended intention shows its account.** A close by a witness makes an intention
+  internal, because it merges what closed it. Its account, its own sentence, who it
+  concerned, how it ended and when, and never anything a model wrote, is shown where
+  the intention itself showed while open, read from its recorded history: to people
   who may view its room, a direct room's to its holder alone, a roomless one to
-  nobody, and none to an [MCP client](../api/callers.md#mcp). Every other limit
-  holds, so one ended by words said in another room stays hidden.
+  nobody, and none to an [MCP client](../api/callers.md#mcp). One that was internal
+  while open stays hidden, and so does one ended by words said in another room.
 - **The thread decides what a tombstone shows.** The engine answers a source deleted
   by [retention](../cognition/storage.md#retention-and-forgetting) to every
   authority; a thread leaves it out and counts nothing from it, like a row the

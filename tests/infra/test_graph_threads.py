@@ -390,11 +390,11 @@ async def test_a_settled_anchor_leaves_the_list_and_reads_settled(world, scenari
 
 
 async def test_an_ended_intention_shows_its_account_to_who_may_view_its_room(world, scenario):
-    async def ended(room: str, answer_room: str, text: str) -> str:
+    async def ended(room: str, answer_room: str, text: str, **op: Any) -> str:
         key = await world.intention(room, content=text, deadline=(
             datetime.now(UTC) + timedelta(days=30)).isoformat(), condition={
                 "form": "identity_event",
-                "value": {"identity_id": B, "platform": "signal", "room": answer_room}})
+                "value": {"identity_id": B, "platform": "signal", "room": answer_room}}, **op)
         said = await world.message(f"msg-{uuid4().hex}", "Done", room=answer_room, person=B)
         await world.close(answer_room, key, said)
         return key
@@ -403,6 +403,9 @@ async def test_an_ended_intention_shows_its_account_to_who_may_view_its_room(wor
     hidden = await ended(OTHER_ROOM, OTHER_ROOM, "Hidden room errand")
     private = await ended(DM_B, DM_B, "B's private errand")
     elsewhere = await ended(ROOM, OTHER_ROOM, "Answered in another room")
+    await world.scenario.claim("claim-internal", origin_room=GROUP_KEY, part="situation",
+                               content={"text": "internal"})
+    born_internal = await ended(ROOM, ROOM, "Born internal", rests_on=["claim-internal"])
     reads = _reads(_Graph(scenario))
     assert (await reads.list_threads(A, unit=UNIT)).payload.items == ()
 
@@ -411,6 +414,11 @@ async def test_an_ended_intention_shows_its_account_to_who_may_view_its_room(wor
         return result.payload.state if result.payload is not None else None
 
     assert await settled(A, shared) == "settled"
+    assert await settled(A, born_internal) is None
+    header = _to_item((await reads.get_thread(A, thread_id=thread_address(UNIT, shared))).payload)
+    assert header.model_dump(include={"text", "ending", "reasoning", "asserted_at"}) == {
+        "text": "Return the book", "ending": "achieved", "reasoning": None, "asserted_at": None}
+    assert header.ended_at is not None
     assert await settled(A, hidden) is None
     assert (await settled(A, private), await settled(B, private)) == (None, "settled")
     assert (await settled(A, elsewhere), await settled(B, elsewhere)) == (None, None)
@@ -473,7 +481,7 @@ async def test_a_failed_count_fails_the_read(world, scenario, monkeypatch):
     async def refuse(*_args: Any, **_kwargs: Any) -> tuple[str, ...]:
         raise TimeoutError
 
-    monkeypatch.setattr(query_engine_member, "room_item_ids", refuse)
+    monkeypatch.setattr(query_engine_member, "newest_room_items", refuse)
     result = await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)
     assert result.outcome is ReadOutcome.UNAVAILABLE
 
@@ -547,3 +555,16 @@ async def test_a_roomless_location_situation_is_no_members_thread(world, scenari
     assert (await reads.list_threads(A, unit=UNIT)).payload.items == ()
     result = await reads.get_thread(A, thread_id=thread_address(UNIT, "claim:clinic"))
     assert result.outcome is ReadOutcome.NOTHING_FOUND
+
+
+async def test_an_old_crowded_situation_never_nulls_a_newer_ones_count(world, scenario):
+    first = await world.message("msg-old", "Long running chat")
+    await world.situation("Old situation", ROOM, (first,))
+    for index in range(THREAD_BUDGET.candidates + 5):
+        await world.message(f"msg-busy-{index:03d}", "Busy")
+    latest = await world.message("msg-new", "New topic")
+    await world.situation("New situation", ROOM, (latest,))
+    await world.message("msg-after", "One more")
+    page = (await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)).payload
+    counts = {t.text: t.items_since for t in page.items}
+    assert counts == {"Old situation": None, "New situation": 1} and not page.complete
