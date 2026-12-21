@@ -219,6 +219,19 @@ def _opened_span(name: str, *, links: Sequence[Link],
             log.debug("span %s did not close cleanly", name, exc_info=True)
 
 
+def _keep_only_the_route(request: Any) -> None:
+    """Name the server span's path by its route template and drop the query."""
+    resource = getattr(request.match_info.route, "resource", None)
+    route = resource.canonical if resource is not None else "/{unmatched}"
+    server_span = trace.get_current_span()
+    recorded = getattr(server_span, "attributes", None) or {}
+    url = f"{request.scheme}://{request.host}{route}"
+    for key, value in (("http.target", route), ("http.url", url),
+                       ("url.path", route), ("url.query", "")):
+        if key in recorded:
+            server_span.set_attribute(key, value)
+
+
 def instrument_aiohttp_app(app: object) -> None:
     """Initialize contrib before attaching middleware because bare middleware lacks required state.
     Filter health and metrics per app because contrib exclusions are global. Missing tracing must
@@ -249,7 +262,13 @@ def instrument_aiohttp_app(app: object) -> None:
         ):
             if request.path in excluded_paths:
                 return await handler(request)
-            return await otel_middleware(request, handler)
+
+            async def _traced(traced: web.Request) -> web.StreamResponse:
+                # A caller may put anything in a path or a query, and spans leave the process.
+                _keep_only_the_route(traced)
+                return await handler(traced)
+
+            return await otel_middleware(request, _traced)
 
         app.middlewares.append(_nora_middleware)  # type: ignore[attr-defined]
     except Exception:
