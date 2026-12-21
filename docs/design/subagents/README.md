@@ -1,6 +1,6 @@
 ---
 class: design
-subject: a sub-agent takes a long job in the background and reports its result once
+subject: a sub-agent takes a model-driven job in the background and reports its result once
 owns:
   - sub-agent job: "delegated work run by a background agent of Nora's own, with a closed tool surface and no voice"
   - brief: "the typed hand-over of a job, interpreted once by Nora, from which the sub-agent never re-reads the room"
