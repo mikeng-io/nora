@@ -1,0 +1,169 @@
+"""A thread: one matter going on, assembled on read from rows the viewer may see.
+
+Pure rules over admitted rows (docs/design/web/threads.md): which row anchors a thread,
+whether a settled one was a thread, its address, and code's order. Nothing stores a thread.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
+from nora.memory.domain.conditions import IdentityEvent, decode_condition
+from nora.memory.domain.query_engine import GraphRow
+from nora.memory.domain.time_trigger import aware_instant, decode_time_trigger
+
+_SETTLED_CLAIM = frozenset({"ended", "retired"})
+
+
+def is_open_intention(row: GraphRow) -> bool:
+    return row.kind == "intention" and row.state == "open" and not row.deleted_source
+
+
+def is_situation(row: GraphRow) -> bool:
+    return row.kind == "claim" and row.part == "situation" and not row.deleted_source
+
+
+def is_open(row: GraphRow) -> bool:
+    """An open intention, or a situation not yet closed."""
+    return is_open_intention(row) or (is_situation(row) and row.state == "live")
+
+
+def is_settled(row: GraphRow) -> bool:
+    """An intention ended by its outcome, or a situation closed."""
+    if row.kind == "intention":
+        return row.state == "ended" and not row.deleted_source
+    return is_situation(row) and row.state in _SETTLED_CLAIM
+
+
+def ended_at(row: GraphRow) -> datetime | None:
+    """When a settled row ended: an intention's `ended_at`, a situation's valid time end."""
+    if row.kind == "intention":
+        return aware_instant(_text(row.image, "ended_at"))
+    return row.valid_to
+
+
+def is_anchor(
+    row: GraphRow, parents: Iterable[GraphRow], resting: Iterable[GraphRow],
+) -> bool:
+    """An open intention serving no open intention, or an open situation no open intention
+    rests on; `parents` and `resting` are what the viewer may see, at their current revision."""
+    if is_open_intention(row):
+        return not any(is_open_intention(parent) for parent in parents)
+    if is_situation(row) and row.state == "live":
+        return not any(is_open_intention(source) for source in resting)
+    return False
+
+
+def was_anchor(
+    row: GraphRow, parents: Iterable[GraphRow], resting: Iterable[GraphRow],
+) -> bool:
+    """A settled row is a thread only when it was an anchor when it ended: nothing open it
+    served or that rested on it outlived it. An unknown end time is no thread."""
+    end = ended_at(row) if is_settled(row) else None
+    if end is None:
+        return False
+    others = parents if row.kind == "intention" else resting
+    for other in others:
+        if other.kind != "intention" or other.deleted_source:
+            continue
+        if other.state == "open":
+            return False
+        other_end = ended_at(other)
+        if other.state == "ended" and (other_end is None or other_end > end):
+            return False
+    return True
+
+
+def due_at(row: GraphRow, now: datetime) -> datetime | None:
+    """An open intention's scheduled delivery: the next one, or the last if none follows,
+    because a due intention is never left unresolved."""
+    trigger = decode_time_trigger((row.image or {}).get("trigger"))
+    if trigger is None:
+        return None
+    before, after = trigger.occurrences_around(now)
+    return after or before
+
+
+def owed_at(intentions: Iterable[GraphRow], now: datetime) -> datetime | None:
+    """The earliest due delivery or window-ending deadline among open intentions."""
+    times = [
+        at
+        for row in intentions if is_open_intention(row)
+        for at in (due_at(row, now), aware_instant(_text(row.image, "deadline")))
+        if at is not None
+    ]
+    return min(times, default=None)
+
+
+def waits_on(intentions: Iterable[GraphRow], viewer_ids: frozenset[str]) -> bool:
+    """Whether an open intention is done when the viewer says something not yet said."""
+    for row in intentions:
+        form = _text(row.image, "done_when_form")
+        condition = decode_condition(form, (row.image or {}).get("done_when"))
+        if (
+            is_open_intention(row) and isinstance(condition, IdentityEvent)
+            and condition.identity_id in viewer_ids
+        ):
+            return True
+    return False
+
+
+@dataclass(frozen=True, slots=True)
+class ThreadKey:
+    """Code's order of threads: each key only breaks ties of the one before."""
+
+    owed_at: datetime | None
+    waits: bool
+    changed_at: datetime
+    address: str
+
+    def sort(self) -> tuple[Any, ...]:
+        owed = self.owed_at or datetime.max.replace(tzinfo=UTC)
+        return (self.owed_at is None, owed, not self.waits, -self.changed_at.timestamp(),
+                self.address)
+
+    def cursor(self) -> str:
+        return encode_cursor({
+            "o": self.owed_at.isoformat() if self.owed_at else None, "w": self.waits,
+            "c": self.changed_at.isoformat(), "a": self.address,
+        })
+
+    @classmethod
+    def from_cursor(cls, token: str) -> ThreadKey:
+        data = decode_cursor(token)
+        owed, changed = data.get("o"), aware_instant(data.get("c"))
+        address, waits = data.get("a"), data.get("w")
+        if (
+            set(data) != {"o", "w", "c", "a"} or changed is None or not isinstance(address, str)
+            or not isinstance(waits, bool) or (owed is not None and aware_instant(owed) is None)
+        ):
+            raise InvalidCursorError("invalid cursor")
+        return cls(aware_instant(owed), waits, changed, address)
+
+
+def thread_address(unit: str, anchor: str) -> str:
+    """The opaque address of the thread anchored at `anchor` in `unit`."""
+    return encode_cursor({"u": unit, "a": anchor})
+
+
+def parse_address(token: str) -> tuple[str, str] | None:
+    """The unit and anchor an address holds, or None for one that does not parse."""
+    try:
+        data = decode_cursor(token)
+    except InvalidCursorError:
+        return None
+    unit, anchor = data.get("u"), data.get("a")
+    if set(data) != {"u", "a"} or not isinstance(unit, str) or not isinstance(anchor, str):
+        return None
+    if not unit or not anchor:
+        return None
+    return unit, anchor
+
+
+def _text(image: Mapping[str, Any] | None, key: str) -> str | None:
+    value = (image or {}).get(key)
+    return value if isinstance(value, str) else None

@@ -624,6 +624,7 @@ jobs:
           tests/integration/test_presence_positions_ory.py
           tests/integration/test_documents_operations_ory.py
           tests/integration/test_graph_claims_api_ory.py
+          tests/integration/test_graph_threads_api_ory.py
           tests/integration/test_management_reads_ory.py
           tests/contract/test_session_authority_contract.py
           tests/contract/test_session_opener_contract.py

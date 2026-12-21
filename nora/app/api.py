@@ -20,7 +20,7 @@ from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
 from nora.location import positions_route
-from nora.memory import SubjectClaimsRead, claims_route
+from nora.memory import SubjectClaimsRead, claims_route, threads_route
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
@@ -200,6 +200,7 @@ def public_routes(
     location_unit: Callable[[str, str], str | None] | None = None,
     subject_claims: SubjectClaimsRead | None = None,
     screen: Callable[[str], str | None] | None = None,
+    thread_graph: Callable[[Any], Any] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -259,6 +260,22 @@ def public_routes(
                 ),
                 screen=screen,
                 room_label=room_label,
+            )
+        )
+    if thread_graph is not None:
+        if screen is None or topology is None or authority is None:
+            raise ValueError(
+                "thread_graph, screen, topology and authority must be provided together"
+            )
+        member_access = functools.partial(
+            viewer_scopes, topology=topology, authority=authority,
+        )
+        routes.append(
+            threads_route(
+                graph=thread_graph(member_access),
+                bindings=bindings,
+                viewer_access=member_access,
+                screen=screen,
             )
         )
     if topology is not None and authority is not None and room_label is not None:

@@ -156,6 +156,8 @@ def __getattr__(name: str) -> Any:
         return import_module(".wire", __name__)
     if name in _API_EXPORTS:
         return getattr(import_module(".adapters.api", __name__), name)
+    if name == "threads_route":
+        return getattr(import_module(".adapters.threads_api", __name__), name)
     if name == "SubjectClaimsRead":
         return getattr(import_module(".app.subject_claims", __name__), name)
     raise AttributeError(name)

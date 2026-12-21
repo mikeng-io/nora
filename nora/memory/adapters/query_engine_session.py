@@ -700,7 +700,7 @@ class SqlGraphRead:
     def _permits(
         self, route: RowRoute, image: Mapping[str, Any], removed: bool, *, social_blocked: bool,
     ) -> bool:
-        if removed and self._authority in ("audience", "subject"):
+        if removed and self._authority in ("audience", "subject", "member"):
             return False
         if route.tombstoned:
             return True

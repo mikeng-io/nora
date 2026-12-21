@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
+from nora.memory.adapters.query_engine_member import MemberAccess, SqlMemberRead, member_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead, _Audience
 from nora.memory.adapters.retrieval_scope import RetrievalAccess, _rooms
 from nora.memory.domain.query_engine import (
@@ -35,9 +36,13 @@ class SqlGraphQueryEngine:
         engine: AsyncEngine,
         access: IdentityAccess,
         lineage: LineagePolicy,
+        *,
+        viewer_access: MemberAccess | None = None,
     ) -> None:
         self._engine = engine
         self._access = RetrievalAccess(access, lineage)
+        self._lineage = lineage
+        self._viewer_access = viewer_access
 
     @asynccontextmanager
     async def request_snapshot(self) -> AsyncIterator[None]:
@@ -90,6 +95,30 @@ class SqlGraphQueryEngine:
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
             cause = statement_failure("audience_snapshot", exc, started)
             raise RetrievalUnavailableError(cause) from exc
+
+    @asynccontextmanager
+    async def open_member(
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+    ) -> AsyncIterator[SqlMemberRead]:
+        """A read for one signed-in person; its authority is asked here, never passed in."""
+        if self._viewer_access is None or not unit or not viewer:
+            raise RetrievalUnavailableError("member_authority_unavailable")
+        deadline = asyncio.get_running_loop().time() + budget.seconds
+        try:
+            async with asyncio.timeout_at(deadline):
+                scope, snapshot = await member_scope(
+                    self._viewer_access, self._access.access, self._lineage, unit, viewer,
+                )
+            async with _read_snapshot(self._engine) as conn:
+                session = SqlMemberRead(
+                    conn, scope, snapshot, self._access.access, time, budget, deadline,
+                )
+                try:
+                    yield session
+                finally:
+                    session.close()
+        except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+            raise RetrievalUnavailableError("snapshot_unavailable") from exc
 
     @asynccontextmanager
     async def open_mechanical(
@@ -172,7 +201,7 @@ async def _unit_session(
     time: GraphReadTime, budget: GraphReadBudget, transaction: AsyncConnection | None,
     *, subject: str | None = None,
 ) -> AsyncIterator[SqlGraphRead]:
-    if not unit or authority == "audience" or (authority == "subject" and not subject):
+    if not unit or authority in ("audience", "member") or (authority == "subject" and not subject):
         raise RetrievalUnavailableError("reading_authority_unavailable")
     deadline = asyncio.get_running_loop().time() + budget.seconds
     try:

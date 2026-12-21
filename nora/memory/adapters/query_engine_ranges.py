@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
     CLAIM_SUPPORT,
     EDGE,
     GRAPH_DEED,
@@ -198,6 +199,33 @@ def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Selec
         c.unit == unit, c.state == "open",
         (c.origin_room.is_(None) | c.origin_room.in_(rooms)),
     ).order_by(c.id).limit(cap)
+
+
+async def open_anchor_ids(conn: AsyncConnection, unit: str, cap: int) -> tuple[str, ...]:
+    """A unit's open intentions and live situations, by id, at most `cap` of them."""
+    i, c = INTENTION.c, CLAIM.c
+    intentions = sa.select(i.id).where(i.unit == unit, i.state == "open").order_by(i.id).limit(cap)
+    situations = sa.select(c.id).where(
+        c.unit == unit, c.part == "situation", c.state == "live",
+    ).order_by(c.id).limit(cap)
+    union = sa.union_all(intentions, situations).subquery()
+    return tuple(await conn.scalars(sa.select(union.c.id).order_by(union.c.id).limit(cap)))
+
+
+async def deed_ids_serving(
+    conn: AsyncConnection, unit: str, intentions: tuple[str, ...], cap: int,
+) -> tuple[str, ...]:
+    """Deeds of passes that served any of `intentions`, newest first."""
+    if not intentions:
+        return ()
+    d = GRAPH_DEED.c
+    at = sa.func.coalesce(d.occurred_at, d.asserted_at)
+    return tuple(await conn.scalars(
+        sa.select(d.graph_id).where(
+            d.unit == unit, d.intention_id.in_(intentions), d.state == "live",
+            d.graph_id.is_not(None),
+        ).order_by(at.desc(), d.graph_id).limit(cap),
+    ))
 
 
 async def settled_candidates(

@@ -12,7 +12,7 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.memory.domain.graph import EdgeType, Kind, PointerKind
 from nora.memory.domain.retrieval import ReadingRoom
 
-ReadAuthority = Literal["audience", "subject", "mechanical", "operator"]
+ReadAuthority = Literal["audience", "subject", "member", "mechanical", "operator"]
 ReadStatus = Literal["ok", "partial", "unavailable"]
 ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "range", "page"]
 ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time",

@@ -52,6 +52,7 @@ from nora.memory.adapters.profile_snapshot import PROFILE_PARTS as PROFILE_PARTS
 from nora.memory.adapters.profile_snapshot import profile_snapshot as profile_snapshot
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_held import read_apply_time as read_apply_time
+from nora.memory.adapters.query_engine_member import MemberAccess
 from nora.memory.adapters.query_engine_rows import _held_media as held_media  # noqa: F401
 from nora.memory.adapters.query_engine_rows import read_media_inputs as read_media_inputs
 from nora.memory.adapters.recorded_social_items import SqlRecordedSocialItems
@@ -116,8 +117,9 @@ def learned_skills(
 
 def graph_query_engine(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
+    *, viewer_access: MemberAccess | None = None,
 ) -> SqlGraphQueryEngine:
-    return SqlGraphQueryEngine(engine, access, lineage)
+    return SqlGraphQueryEngine(engine, access, lineage, viewer_access=viewer_access)
 
 
 def tool_specs(deps):

@@ -1,0 +1,496 @@
+"""Read use case for `GET /v1/graph/threads`: the matters going on in a unit, for one member.
+
+Everything is computed from the rows and edges the member authority admits, and from
+nothing else (docs/design/web/threads.md «Who sees a thread»). Access is asked when the
+read opens and again before release; a change in between makes the read unavailable.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Literal, Protocol, TypeVar
+
+from nora.domain.api import MAX_PAGE_LIMIT, Page, Read
+from nora.domain.managed import CheckResult
+from nora.domain.managed_ports import BindingStore
+from nora.memory.app.api_reads import (
+    DEFAULT_READ_TIMEOUT_SECONDS,
+    ActivePerson,
+    NotVisible,
+    ReleaseGuard,
+    TextScreen,
+    Unsettled,
+    now_utc,
+)
+from nora.memory.domain.graph import EdgeType
+from nora.memory.domain.member_scope import MemberScope
+from nora.memory.domain.query_engine import (
+    GraphReadBudget,
+    GraphReadResult,
+    GraphReadTime,
+    GraphRow,
+)
+from nora.memory.domain.threads import (
+    ThreadKey,
+    due_at,
+    ended_at,
+    is_anchor,
+    is_open,
+    is_open_intention,
+    is_situation,
+    owed_at,
+    parse_address,
+    thread_address,
+    waits_on,
+    was_anchor,
+)
+
+_SOURCE = "graph.threads"
+_ORDER = "owed_at,waits_on_viewer desc,changed_at desc,id"
+#: One read's work: the candidates it examines, revision hops, edges and rows it admits.
+THREAD_BUDGET = GraphReadBudget(
+    anchors=200, candidates=200, revision_hops=8, edges=400, rows=400, seconds=5.0,
+)
+_SHAPE: tuple[EdgeType, ...] = ("serves", "rests_on")
+_REACH: tuple[EdgeType, ...] = ("serves", "rests_on", "draws_on", "cites")
+_RESTS: frozenset[str] = frozenset({"rests_on", "draws_on", "cites"})
+#: What a thread may show of a row it reaches: never a pass's output, act or deed item.
+_SHOWN_SOURCES = frozenset({"claim", "messages", "graph_exchange", "intention"})
+_RAW_WORDS = frozenset({"messages", "graph_exchange"})
+_REASONING = frozenset({"told", "deduced", "induced", "abduced"})
+_CLAIM_STATES = {"live": "current", "awaiting_weighing": "disputed", "retired": "retired",
+                 "ended": "retired"}
+_ENDINGS = frozenset({"achieved", "dropped", "leaked", "unknown", "ceased"})
+_OUTCOMES = frozenset({"answered", "silent", "failed", "cut_off"})
+
+T = TypeVar("T")
+ThreadKind = Literal["intention", "situation"]
+ThreadState = Literal["open", "settled"]
+ClaimState = Literal["current", "disputed", "retired"]
+
+
+class MemberRead(Protocol):
+    """A member-authority read: rows are admitted one by one, or are absent."""
+
+    scope: MemberScope
+    snapshot: Any
+
+    async def open_rows(
+        self, graph_ids: tuple[str, ...], *, projection: Literal["structure", "content"] = ...,
+    ) -> GraphReadResult[GraphRow]: ...
+
+    async def edge_batch(
+        self, endpoints: tuple[str, ...], types: tuple[EdgeType, ...] = ...,
+    ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]: ...
+
+    async def anchor_candidates(self) -> GraphReadResult[GraphRow]: ...
+
+    async def deeds_serving(self, intentions: tuple[str, ...]) -> GraphReadResult[GraphRow]: ...
+
+    async def current(
+        self, graph_ids: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, GraphRow]]: ...
+
+    async def items_since(self, room: str, since: datetime) -> GraphReadResult[int]: ...
+
+    def from_direct_room(self, row: GraphRow) -> bool: ...
+
+
+class MemberGraph(Protocol):
+    def open_member(
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+    ) -> AbstractAsyncContextManager[MemberRead]: ...
+
+
+MemberAccess = Callable[[str], Awaitable[Any]]
+
+
+@dataclass(frozen=True)
+class ShownRow:
+    """A row a thread rests on: what was said, seen or counted, with who and when."""
+
+    text: str | None
+    at: datetime | None
+    by: ActivePerson | None
+    part: str | None
+    reasoning: str | None
+    state: ClaimState | None
+    items_since: int | None
+
+
+@dataclass(frozen=True)
+class ShownNext:
+    text: str | None
+    people: tuple[ActivePerson, ...]
+    next_delivery_at: datetime | None
+
+
+@dataclass(frozen=True)
+class ShownClosed:
+    text: str | None
+    ending: str | None
+    ended_at: datetime | None
+    closed_by: ShownRow | None
+
+
+@dataclass(frozen=True)
+class ShownDeed:
+    """A deed's account: its code-written sentence, outcome and time."""
+
+    text: str | None
+    outcome: str | None
+    incomplete: bool
+    at: datetime | None
+
+
+@dataclass(frozen=True)
+class ShownThread:
+    id: str
+    unit: str
+    kind: ThreadKind
+    text: str | None
+    state: ThreadState
+    reasoning: str | None
+    asserted_at: datetime | None
+    items_since: int | None
+    people: tuple[ActivePerson, ...]
+    next_delivery_at: datetime | None
+    changed_at: datetime
+    rests_on: tuple[ShownRow, ...]
+    next: tuple[ShownNext, ...]
+    happened: tuple[ShownClosed | ShownDeed, ...]
+    key: ThreadKey
+
+
+@dataclass
+class _Walk:
+    """What one read reached, and whether any bound stopped it."""
+
+    complete: bool = True
+
+    def take(self, result: GraphReadResult[T]) -> tuple[T, ...]:
+        if result.status == "unavailable":
+            raise Unsettled
+        if result.status == "partial":
+            self.complete = False
+        return result.values
+
+
+class ThreadReads:
+    def __init__(
+        self,
+        *,
+        graph: MemberGraph,
+        bindings: BindingStore,
+        viewer_access: MemberAccess,
+        screen: TextScreen,
+        clock: Callable[[], datetime] = now_utc,
+        read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
+    ) -> None:
+        if read_timeout <= 0:
+            raise ValueError("read_timeout must be positive")
+        self._graph = graph
+        self._viewer_access = viewer_access
+        self._timeout = read_timeout
+        self._guard = ReleaseGuard(source=_SOURCE, bindings=bindings, screen=screen, clock=clock)
+
+    async def list_threads(
+        self, viewer: str, *, unit: str, cursor: str | None = None, limit: int = MAX_PAGE_LIMIT,
+    ) -> Read[Page[ShownThread]]:
+        after = ThreadKey.from_cursor(cursor) if cursor is not None else None
+
+        async def _work(read: MemberRead, walk: _Walk) -> Page[ShownThread]:
+            candidates = tuple(row for row in walk.take(await read.anchor_candidates())
+                               if is_open(row))
+            parents, resting = await _shape(read, walk, candidates)
+            anchors = tuple(
+                row for row in candidates
+                if is_anchor(row, parents.get(row.graph_id, ()), resting.get(row.graph_id, ()))
+            )
+            threads = sorted(await self._assemble(read, walk, anchors),
+                             key=lambda thread: thread.key.sort())
+            if after is not None:
+                threads = [t for t in threads if t.key.sort() > after.sort()]
+            page = tuple(threads[:limit])
+            more = len(threads) > limit
+            return Page(items=page, order=_ORDER, complete=walk.complete,
+                        next_cursor=page[-1].key.cursor() if more else None)
+
+        return await self._guard.answer(lambda: self._read(viewer, unit, _work))
+
+    async def get_thread(self, viewer: str, *, thread_id: str) -> Read[ShownThread]:
+        address = parse_address(thread_id)
+        if address is None:
+            return await self._guard.answer(_nothing)
+        unit, anchor = address
+
+        async def _work(read: MemberRead, walk: _Walk) -> ShownThread:
+            reached = dict(walk.take(await read.current((anchor,))))
+            if anchor not in reached:
+                raise NotVisible
+            opened = walk.take(await read.open_rows((reached[anchor].graph_id,)))
+            if len(opened) != 1:
+                raise NotVisible
+            row = opened[0]
+            parents, resting = await _shape(read, walk, (row,), content=True)
+            mine = parents.get(row.graph_id, ()), resting.get(row.graph_id, ())
+            if not (is_anchor(row, *mine) or was_anchor(row, *mine)):
+                raise NotVisible
+            (thread,) = await self._assemble(read, walk, (row,))
+            return thread
+
+        return await self._guard.answer(lambda: self._read(viewer, unit, _work))
+
+    async def _read(
+        self, viewer: str, unit: str, work: Callable[[MemberRead, _Walk], Awaitable[T]],
+    ) -> T:
+        time = GraphReadTime(self._guard.read_clock())
+        async with asyncio.timeout(self._timeout):
+            async with self._graph.open_member(unit, viewer, time, THREAD_BUDGET) as read:
+                if unit not in read.snapshot.units:
+                    raise NotVisible
+                result = await work(read, _Walk())
+            after = await self._viewer_access(viewer)
+        if isinstance(after, CheckResult) or _access_key(after) != _access_key(read.snapshot):
+            raise Unsettled
+        return result
+
+    async def _assemble(
+        self, read: MemberRead, walk: _Walk, anchors: tuple[GraphRow, ...],
+    ) -> list[ShownThread]:
+        if not anchors:
+            return []
+        chains = await _chains(read, walk, anchors)
+        every = tuple(dict.fromkeys(key for chain in chains.values() for key in chain))
+        edges, _ = await read.edge_batch(every, _REACH)
+        owner = {key: anchor for anchor, chain in chains.items() for key in chain}
+        children: dict[str, list[str]] = {a.graph_id: [] for a in anchors}
+        rests: dict[str, list[str]] = {a.graph_id: [] for a in anchors}
+        for edge in (row.edge for row in walk.take(edges) if row.edge is not None):
+            if edge.type == "serves" and edge.target in owner:
+                children[owner[edge.target]].append(edge.source)
+            elif edge.type in _RESTS and edge.source in children:
+                rests[edge.source].append(edge.target)
+        reached = {row.graph_id: row for row in walk.take(await read.open_rows(tuple(dict.fromkeys(
+            key for keys in (*children.values(), *rests.values()) for key in keys))))}
+        kids = {a: [reached[k] for k in dict.fromkeys(keys) if k in reached
+                    and reached[k].kind == "intention" and reached[k].state in ("open", "ended")]
+                for a, keys in children.items()}
+        closers = await _closers(read, walk, [k for ks in kids.values() for k in ks
+                                              if k.state == "ended"])
+        served = tuple(dict.fromkeys((*every, *(k.graph_id for ks in kids.values() for k in ks))))
+        deeds = walk.take(await read.deeds_serving(served))
+        kid_owner = {k.graph_id: a for a, ks in kids.items() for k in ks}
+        people = await self._guard.active_people(
+            person for row in (*anchors, *reached.values()) for person in _identities(row)
+        )
+        now = self._guard.read_clock()
+        threads = []
+        for anchor in anchors:
+            key = anchor.graph_id
+            shown_rests = [reached[k] for k in dict.fromkeys(rests[key]) if k in reached
+                           and _shows(read, reached[k])]
+            own_deeds = [d for d in deeds
+                         if (owner.get(_intention(d)) or kid_owner.get(_intention(d))) == key]
+
+            rows = (anchor, *kids[key], *shown_rests, *own_deeds,
+                    *(closers[k.graph_id] for k in kids[key] if k.graph_id in closers))
+            changed = max((at for row in rows if (at := row.asserted_at) is not None),
+                          default=now)
+            address = thread_address(read.scope.unit, key)
+            threads.append(ShownThread(
+                id=address, unit=read.scope.unit,
+                kind="intention" if anchor.kind == "intention" else "situation",
+                text=self._text(anchor), state="open" if is_open(anchor) else "settled",
+                reasoning=_reasoning(anchor), asserted_at=anchor.asserted_at,
+                items_since=(await _items_since(read, walk, anchor)
+                             if is_situation(anchor) else None),
+                people=_people(anchor, people),
+                next_delivery_at=due_at(anchor, now) if is_open_intention(anchor) else None,
+                changed_at=changed,
+                rests_on=tuple([await self._row(read, walk, row, people) for row in shown_rests]),
+                next=tuple(ShownNext(self._text(k), _people(k, people), due_at(k, now))
+                           for k in kids[key] if is_open_intention(k)),
+                happened=(
+                    *[ShownClosed(self._text(k), _ending(k), ended_at(k),
+                                  await self._closer(read, walk, closers.get(k.graph_id), people))
+                      for k in kids[key] if k.state == "ended"],
+                    *[self._deed(d) for d in own_deeds],
+                ),
+                key=ThreadKey(owed_at((anchor, *kids[key]), now),
+                              waits_on((anchor, *kids[key]), read.scope.viewer_ids),
+                              changed, address),
+            ))
+        return threads
+
+    def _text(self, row: GraphRow) -> str | None:
+        raw = _raw_text(row)
+        return self._guard.safe_text(raw) if raw else None
+
+    async def _row(
+        self, read: MemberRead, walk: _Walk, row: GraphRow, people: Mapping[str, ActivePerson],
+    ) -> ShownRow:
+        image = row.image or {}
+        author = image.get("person_id") if row.source == "messages" else None
+        claim = row.kind == "claim"
+        return ShownRow(
+            text=self._text(row), at=row.event_time or row.asserted_at,
+            by=people.get(author) if isinstance(author, str) else None,
+            part=row.part if claim else None, reasoning=_reasoning(row) if claim else None,
+            state=_CLAIM_STATES.get(row.state) if claim else None,  # type: ignore[arg-type]
+            items_since=await _items_since(read, walk, row) if claim else None,
+        )
+
+    async def _closer(
+        self, read: MemberRead, walk: _Walk, row: GraphRow | None,
+        people: Mapping[str, ActivePerson],
+    ) -> ShownRow | None:
+        if row is None or not _shows(read, row):
+            return None
+        return await self._row(read, walk, row, people)
+
+    def _deed(self, row: GraphRow) -> ShownDeed:
+        return ShownDeed(
+            text=self._text(row), outcome=_known(row, "outcome", _OUTCOMES),
+            incomplete=(row.image or {}).get("incomplete") is True,
+            at=row.event_time or row.asserted_at,
+        )
+
+
+async def _nothing() -> ShownThread:
+    raise NotVisible
+
+
+async def _shape(
+    read: MemberRead, walk: _Walk, rows: tuple[GraphRow, ...], *, content: bool = False,
+) -> tuple[dict[str, tuple[GraphRow, ...]], dict[str, tuple[GraphRow, ...]]]:
+    """What each row serves, at its current revision, and the intentions resting on it."""
+    if not rows:
+        return {}, {}
+    ids = {row.graph_id for row in rows}
+    edges, endpoints = await read.edge_batch(tuple(ids), _SHAPE)
+    targets: dict[str, list[str]] = {}
+    sources: dict[str, list[str]] = {}
+    for edge in (row.edge for row in walk.take(edges) if row.edge is not None):
+        if edge.type == "serves" and edge.source in ids:
+            targets.setdefault(edge.source, []).append(edge.target)
+        elif edge.type == "rests_on" and edge.target in ids:
+            sources.setdefault(edge.target, []).append(edge.source)
+    wanted = tuple(dict.fromkeys(t for ts in targets.values() for t in ts))
+    current = dict(walk.take(await read.current(wanted)))
+    if content:
+        keys = tuple(dict.fromkeys((*(row.graph_id for row in current.values()),
+                                    *(s for ss in sources.values() for s in ss))))
+        opened = {row.graph_id: row for row in walk.take(await read.open_rows(keys))}
+        current = {root: opened.get(row.graph_id, row) for root, row in current.items()}
+        endpoints = {**endpoints, **opened}
+    parents = {key: tuple(current[t] for t in ts if t in current) for key, ts in targets.items()}
+    resting = {key: tuple(endpoints[s] for s in ss if s in endpoints)
+               for key, ss in sources.items()}
+    return parents, resting
+
+
+async def _chains(
+    read: MemberRead, walk: _Walk, anchors: tuple[GraphRow, ...],
+) -> dict[str, tuple[str, ...]]:
+    # A child serving an earlier revision still serves the matter: a revision declares its
+    # own edges, so the walk reaches back over every revision the viewer may see.
+    chains = {anchor.graph_id: [anchor.graph_id] for anchor in anchors}
+    frontier = {anchor.replaces: anchor.graph_id for anchor in anchors if anchor.replaces}
+    for _ in range(THREAD_BUDGET.revision_hops):
+        if not frontier:
+            break
+        opened = walk.take(await read.open_rows(tuple(frontier), projection="structure"))
+        following = {}
+        for row in opened:
+            anchor = frontier[row.graph_id]
+            chains[anchor].append(row.graph_id)
+            if row.replaces:
+                following[row.replaces] = anchor
+        frontier = following
+    else:
+        walk.complete = walk.complete and not frontier
+    return {key: tuple(chain) for key, chain in chains.items()}
+
+
+async def _closers(
+    read: MemberRead, walk: _Walk, ended: list[GraphRow],
+) -> dict[str, GraphRow]:
+    if not ended:
+        return {}
+    edges, _ = await read.edge_batch(tuple(row.graph_id for row in ended), ("closed_by",))
+    by = {edge.source: edge.target for edge in (row.edge for row in walk.take(edges))
+          if edge is not None and edge.type == "closed_by"}
+    rows = {row.graph_id: row for row in walk.take(await read.open_rows(tuple(by.values())))}
+    return {source: rows[target] for source, target in by.items() if target in rows}
+
+
+async def _items_since(read: MemberRead, walk: _Walk, row: GraphRow) -> int | None:
+    """Items arrived since a claim, counted only in a room the viewer may view."""
+    if row.kind != "claim" or row.origin_room is None or row.asserted_at is None:
+        return None
+    result = await read.items_since(row.origin_room, row.asserted_at)
+    if result.status == "partial":
+        walk.complete = False
+    return result.values[0] if result.status == "ok" else None
+
+
+def _shows(read: MemberRead, row: GraphRow) -> bool:
+    """A reached row a thread may show: no pass output, and a direct room's words stay in it."""
+    if row.source not in _SHOWN_SOURCES or row.deleted_source:
+        return False
+    return not (row.source in _RAW_WORDS and read.from_direct_room(row))
+
+
+def _raw_text(row: GraphRow) -> str | None:
+    image = row.image or {}
+    if row.source == "messages":
+        value = image.get("current_body") or image.get("body")
+    elif row.source == "claim":
+        content = image.get("content")
+        value = content.get("text") if isinstance(content, Mapping) else content
+    else:
+        value = image.get("text") if row.source in ("graph_deed", "graph_exchange") else (
+            image.get("content"))
+    return value if isinstance(value, str) else None
+
+
+def _reasoning(row: GraphRow) -> str | None:
+    return _known(row, "reasoning", _REASONING)
+
+
+def _ending(row: GraphRow) -> str | None:
+    return _known(row, "ending", _ENDINGS)
+
+
+def _known(row: GraphRow, key: str, values: frozenset[str]) -> str | None:
+    value = (row.image or {}).get(key)
+    return value if isinstance(value, str) and value in values else None
+
+
+def _intention(deed: GraphRow) -> str:
+    value = (deed.image or {}).get("intention_id")
+    return value if isinstance(value, str) else ""
+
+
+def _identities(row: GraphRow) -> Iterable[str]:
+    image = row.image or {}
+    author = image.get("person_id")
+    if row.source == "messages" and isinstance(author, str):
+        yield author
+    listed = image.get("identities")
+    if row.kind in ("intention", "claim") and isinstance(listed, list | tuple):
+        yield from (p for p in listed if isinstance(p, str))
+
+
+def _people(row: GraphRow, people: Mapping[str, ActivePerson]) -> tuple[ActivePerson, ...]:
+    found = (people[p] for p in _identities(row) if p in people)
+    return tuple({person.id: person for person in found}.values())
+
+
+def _access_key(snapshot: Any) -> tuple[Any, ...]:
+    return (snapshot.units, snapshot.rooms, snapshot.direct_units, dict(snapshot.room_units))
