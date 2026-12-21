@@ -19,7 +19,9 @@ from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.models import NormalizedMessage, Quote, parse_mentions_json
 from nora.infra.sql.cognitive_graph_schema import (
     DISPUTE,
+    EDGE,
     FORGET_REQUEST,
+    INTENTION,
     MEDIA_ITEM,
     NORA_ACT_OUTCOME,
     REGISTRY,
@@ -336,10 +338,14 @@ async def _mark_disputes(
 async def _mark_watch_results(
     conn: AsyncConnection, *, unit: str, since: datetime, until: datetime,
 ) -> int:
-    w = WATCH_RESULT.c
+    w, e, i = WATCH_RESULT.c, EDGE.c, INTENTION.c
+    triggered = sa.func.coalesce(i.trigger["kind"].astext == "condition", False)
     rows = (await conn.execute(sa.select(
         w.graph_id, w.origin_room, _event_time(WATCH_RESULT).label("at"),
-    ).where(
+        triggered.label("triggered"),
+    ).select_from(WATCH_RESULT.outerjoin(
+        EDGE, (e.id == w.watch_edge) & (e.unit == w.unit),
+    ).outerjoin(INTENTION, (i.id == e.src_id) & (i.unit == e.unit))).where(
         w.unit == unit, w.state == "live", graph_visible(WATCH_RESULT),
         _in_window(WATCH_RESULT, since, until),
     ).order_by(_event_time(WATCH_RESULT), w.id))).all()
@@ -348,6 +354,7 @@ async def _mark_watch_results(
             raise EvidenceError("watch_result: live window row is missing graph_id")
         await memory.wire.raise_watch_changed(
             conn, unit=unit, graph_id=row.graph_id, at=row.at, room=row.origin_room,
+            triggered=row.triggered,
         )
     return len(rows)
 

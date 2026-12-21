@@ -41,6 +41,7 @@ from nora.infra.sql.schema import (
     METADATA,
     ROW_HISTORY,
 )
+from nora.infra.sql.watch_schema import watch_read_table, watch_result_table
 
 INTENTION_VERDICT = intention_verdict_table(METADATA)
 LESSON_TALLY = lesson_tally_table(METADATA)
@@ -437,12 +438,8 @@ sa.Index(
 )
 
 
-WATCH_RESULT = sa.Table(
-    "watch_result", METADATA,
-    sa.Column("id", sa.BigInteger, sa.Identity(), primary_key=True),
-    sa.Column("watch_edge", sa.Text, nullable=False),
-    sa.Column("content_hash", sa.Text, nullable=False),
-)
+WATCH_RESULT = watch_result_table(METADATA)
+WATCH_READ = watch_read_table(METADATA)
 
 PRESENCE_EVENT = presence_event_table(METADATA)
 

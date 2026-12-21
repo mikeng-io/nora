@@ -38,6 +38,7 @@ CAPTURE_SETTING = "nora.row_history"
 #: `message_edit` (deleted by cascade when a message is pruned).
 HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "pending_pass_stimulus": ("unit", "pass_id"),
+    "watch_read": ("unit", "watch_edge", "record_key"),
     "graph_stimulus_claim": ("unit", "kind", "graph_id", "occurrence", "claimant"),
     "resource_channel_observation": ("guild_id", "channel_id"),
     "managed_person": ("person_id",),
