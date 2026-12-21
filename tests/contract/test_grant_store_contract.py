@@ -374,6 +374,7 @@ async def test_an_answer_waits_for_no_write_in_flight(keto_module: tuple[str, st
         answered.set()
         assert (await store.rebuild(TREE, open_room)).status is OutcomeStatus.COMPLETE
         answered.clear()
+        patching.clear()
         writing = asyncio.create_task(store.rebuild(TREE, ()))
         await patching.wait()
         answer = await asyncio.wait_for(store.ask([ask(ID_A, Action.SPEAK, R)], TREE), 5)
