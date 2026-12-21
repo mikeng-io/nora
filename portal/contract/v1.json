@@ -730,6 +730,91 @@
     "title": "ManagementOperationItem",
     "type": "object"
    },
+   "MessageAttachment": {
+    "description": "A file held for a line, by content key; the bytes are the `media` contract's.",
+    "properties": {
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "media_type"
+    ],
+    "title": "MessageAttachment",
+    "type": "object"
+   },
+   "MessageItem": {
+    "description": "One line of the viewer's direct room with Nora, on whichever account it was said.",
+    "properties": {
+     "attachments": {
+      "items": {
+       "$ref": "#/components/schemas/MessageAttachment"
+      },
+      "title": "Attachments",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "person_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Person Id"
+     },
+     "platform": {
+      "title": "Platform",
+      "type": "string"
+     },
+     "said_at": {
+      "format": "date-time",
+      "title": "Said At",
+      "type": "string"
+     },
+     "said_by": {
+      "enum": [
+       "nora",
+       "person"
+      ],
+      "title": "Said By",
+      "type": "string"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Text"
+     }
+    },
+    "required": [
+     "id",
+     "said_at",
+     "said_by",
+     "platform",
+     "attachments"
+    ],
+    "title": "MessageItem",
+    "type": "object"
+   },
    "OperationOutcome": {
     "description": "Closed set of outcomes for every API operation.",
     "enum": [
@@ -933,6 +1018,44 @@
      "complete"
     ],
     "title": "PagePayload[IdentityItem]",
+    "type": "object"
+   },
+   "PagePayload_MessageItem_": {
+    "properties": {
+     "complete": {
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/MessageItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[MessageItem]",
     "type": "object"
    },
    "PagePayload_PositionItem_": {
@@ -2312,6 +2435,62 @@
      "from"
     ],
     "title": "OperationEnvelope[ManagementOperationItem]",
+    "type": "object"
+   },
+   "messages.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_MessageItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[MessageItem]]",
     "type": "object"
    },
    "positions.list": {
@@ -3846,6 +4025,117 @@
     "x-nora-contract": "graph",
     "x-nora-kind": "list",
     "x-nora-name": "claims",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/graph/messages": {
+   "get": {
+    "operationId": "list_messages",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/messages.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/messages.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "messages",
+    "x-nora-contract": "graph",
+    "x-nora-kind": "list",
+    "x-nora-name": "messages",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

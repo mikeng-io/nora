@@ -7,6 +7,7 @@ no route is called. Rewrite the copy with
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 from pathlib import Path
@@ -29,17 +30,18 @@ class _StandIn:
         return self
 
 
+def _every_route(build: Any) -> Any:
+    """Every route a builder offers: a stand-in for each of its dependencies turns all on."""
+    s = _StandIn()
+    return build(**dict.fromkeys(inspect.signature(build).parameters, s))
+
+
 def _public_contract() -> str:
-    s: Any = _StandIn()
-    routes = public_routes(
-        bindings=s, sessions=s, documents=s, topology=s, authority=s,
-        room_label=s, presence=s, presence_circles=s, location_unit=s,
-        subject_claims=s, screen=s,
-    )
-    operations = public_operations(documents=s, topology=s, authority=s, bindings=s, sessions=s)
-    blobs = public_blobs(bindings=s, documents=s, topology=s, authority=s, blobs=s)
+    routes = _every_route(public_routes)
+    operations = _every_route(public_operations)
+    blobs = _every_route(public_blobs)
     document = build_contract_document(
-        routes, sign_in_steps=sign_in_steps(s), operations=operations, blobs=blobs,
+        routes, sign_in_steps=sign_in_steps(_StandIn()), operations=operations, blobs=blobs,
     )
     return json.dumps(document, indent=1, sort_keys=True) + "\n"
 
