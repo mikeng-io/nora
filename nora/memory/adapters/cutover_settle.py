@@ -133,6 +133,7 @@ async def settle(
     async with engine.begin() as conn:
         await _claim_the_run(conn)
     async with engine.begin() as conn:
+        await _hold_visibility(conn)
         await rebuild_claim_revocations(conn)
     await backfill_media_revocations(engine)
     await backfill_aggregate_revocations(engine)
@@ -140,6 +141,7 @@ async def settle(
     disputes, forgets, refused = await _apply_disputes(intake, targets)
     recounted, changed = await _recount(engine)
     async with engine.begin() as conn:
+        await _hold_visibility(conn)
         silenced = await _silence(conn, inputs.stop)
         for owed in plan.owed:
             await _owe(conn, owed)
@@ -151,6 +153,7 @@ async def settle(
                 self_ids=inputs.self_ids, opted_out=inputs.opted_out,
             )
     async with engine.begin() as conn:
+        await _hold_visibility(conn)
         for unit in await _units(conn):
             await rebuild_graph_search(conn, unit)
     await backfill_receipt_inputs(engine)
@@ -178,6 +181,11 @@ class _RecountAfter(SqlClaimSupport):
         self, conn: AsyncConnection, unit: str, targets: Sequence[str], at: datetime,
     ) -> None:
         del conn, unit, targets, at
+
+
+async def _hold_visibility(conn: AsyncConnection) -> None:
+    """One lock for the transaction instead of one per row, which runs Postgres out of locks."""
+    await conn.execute(sa.text("SELECT nora_graph_visibility_hold()"))
 
 
 def _intake(engine: AsyncEngine, inputs: SettleInputs) -> SqlMemoryIntake:
