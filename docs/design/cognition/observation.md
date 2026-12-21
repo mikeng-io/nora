@@ -29,7 +29,7 @@ a change. No model decides what is recorded.
 | sources that cannot push | a collector polls | items |
 | presence events: a stay or a trip began or ended | episode emission over the collector's fixes ([presence](../presence/README.md#episodes-what-the-graph-records)) | items |
 | outside sources an open intention [watches](../agenda/README.md#watches) | the watch poller reads each on its kind's cadence while the intention is open | items citing the watch, carrying the records that changed |
-| an outside system's event, such as a webhook | the system pushes it to [Nora's API](../api/contracts.md#telling-nora-something), translated into Nora's own typed event where it was received | items |
+| an outside system's event, such as a webhook | a [service](../api/callers.md) registered for that source receives the push, translates it into Nora's own typed event and submits it to [Nora's API](../api/contracts.md#telling-nora-something) | items |
 | Nora's own acts and tool outcomes, silence included | the executor that performed them | items |
 | source health | collector polls and adapter transitions | [coverage evidence](#source-coverage) held by the source |
 

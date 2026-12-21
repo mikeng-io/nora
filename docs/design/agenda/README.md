@@ -60,19 +60,22 @@ the same machine with different sources.
 | **match** | a typed [condition](../cognition/graph.md#intentions), most often an event match: an item family, the entity it is about and field comparisons, evaluated by the condition matcher on every observe tick |
 | **fire** | the matching item makes the intention due; the agenda claims it once and hands it to the fire path |
 
-- **A trigger never reads a source itself.** It matches items, so a new source is
-  a new intake adapter or watch kind, never a new trigger form.
-- **It fires on changes, not on states.** Only items recorded after the intention
-  opened match. A state already true when someone asks is answered by the pass
+- **A trigger never reads a source itself.** It matches what is recorded: items for
+  an event match, an aggregate for a state reached, the clock for a time. A new
+  source is a new intake adapter or watch kind, never a new trigger form.
+- **An event match fires on changes, not on states.** Only items recorded after
+  the intention opened match. A state already true when someone asks is answered by the pass
   that took the request.
 - **Each matching item fires once per intention**, recorded as that delivery's
   occurrence. A one-shot intention is done when delivered; a repeating one fires
   on every match until its drop-when.
 - **An unhealthy source fires nothing and proves nothing.** While a source the
   trigger depends on is unhealthy the trigger is unknown, never false.
-- **A trigger matches only what its delivery room may show.** Admission refuses a
-  trigger whose items could not be shown where it would deliver, such as a
-  presence event in a room without location.
+- **A trigger matches only what its delivery room may show, at the time it
+  matches.** Admission refuses a trigger whose items could never be shown where
+  it would deliver, such as a presence event in a room without location, and the
+  matcher passes over an item that room may not show now, such as one recorded
+  in a direct room or a location row after location was turned off.
 
 ## Watches
 
@@ -89,10 +92,10 @@ long as its intention is open, achieve or maintain, and stops when it ends.
   source with no records reports only that its content changed.
 - **Nothing is watched twice.** A subject Nora already observes, such as a
   member's recorded posts, is matched where it is recorded and not read again.
-- **Asking grants the reads.** The turn that sets a watch grants standing
-  authority to read that one reference until the intention ends, through the
-  same route, budgets and egress rules as a live read the asker could have made
-  in that room. Admission refuses a watch the asker could not have read live.
+- **Setting a watch grants its reads.** The pass that sets a watch grants standing
+  authority to read that one reference until the intention ends, only what a live
+  read in its delivery room could read, under current access, budgets and egress
+  rules. Admission refuses a watch such a live read could not make.
 
 ## Delivery kinds
 
@@ -142,5 +145,5 @@ intention's scheduled delivery, of kind gathering.
 - A delivery is scheduled, then claimed, then settled, and each is recorded; a
   scheduled delivery is not a sent one.
 - An agenda that cannot read its schedule is unavailable, never empty.
-- A trigger fires only on a recorded item, and only code decides that it fired.
+- A delivery trigger fires only on what is recorded, and only code decides that it fired.
 - A watch reads only through an intake adapter, and stops when its intention ends.
