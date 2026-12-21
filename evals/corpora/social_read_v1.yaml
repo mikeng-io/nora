@@ -26,7 +26,7 @@ cases:
               status: 200
               json:
                 status: ok
-                items:
+                data:
                   - author: synth_example
                     name: Synth Example
                     text: Synthetic social post for routing evaluation.
@@ -53,7 +53,7 @@ cases:
               found: false
               items:
                 - code: SynthPost02
-                  kind: photo
+                  kind: post
                   taken_at: 1789900000
                   caption: Synthetic Instagram post for routing evaluation.
               next_cursor: null
@@ -69,7 +69,15 @@ cases:
               author: synth.example
               caption: Synthetic Instagram reel for routing evaluation.
               taken_at: 1789900000
-              items: []
+              items:
+                - kind: photo
+                  url: https://scontent.cdninstagram.com/v/t51/synth-reel-02.jpg
+        https://scontent.cdninstagram.com/v/t51/synth-reel-02.jpg:
+          response:
+            status: 200
+            headers:
+              Content-Type: image/png
+            base64: iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNkaGhgYGBgYmBgYGBgAAALqgEE5z0TngAAAABJRU5ErkJggg==
         https://api.exa.ai/search:
           response:
             status: 200
