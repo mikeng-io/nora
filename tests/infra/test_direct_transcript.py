@@ -1,11 +1,7 @@
-"""`graph` `messages`: a person's direct room with Nora, against Postgres.
+"""`graph` `messages` against Postgres: one direct room across a person's accounts.
 
-One transcript across all of a person's accounts, read through the same reader Nora's own
-direct-room read uses; never another person's direct room or a shared room; a hidden or
-unsent line never appears; a walk is stable while a new message arrives; an account map
-that cannot be read is `unavailable`, never a shorter transcript.
-
-People, numbers and lines are placeholders.
+Never another person's room or a shared one, never a hidden or unsent line; a walk stays
+stable while a message arrives; an unreadable account map is `unavailable`. Placeholders.
 """
 
 from __future__ import annotations

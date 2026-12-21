@@ -1,7 +1,6 @@
 """Web tests for `graph` `messages` (`GET /v1/graph/messages`) on Nora's public v1 API door.
 
-The read itself is proved against Postgres in `tests/infra/test_direct_transcript.py`; this
-module proves the door serves it to the signed-in person only, pages it, and masks location.
+The door serves the read to the signed-in person only, pages it, and masks location.
 """
 
 from __future__ import annotations
