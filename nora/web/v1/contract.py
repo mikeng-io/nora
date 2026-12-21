@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from nora.domain.api import READ_OUTCOMES
 
 from .envelope import PagePayload, ReadEnvelope
-from .routes import CONTRACT_PATH, CollectionRoute
+from .routes import CONTRACT_PATH, CollectionRoute, SignInStep
 
 _REF_TEMPLATE = "#/components/schemas/{model}"
 
@@ -60,7 +60,51 @@ def _read_responses(schema_ref: dict[str, str]) -> dict[str, Any]:
     }
 
 
-def build_contract_document(routes: Sequence[CollectionRoute[Any]]) -> dict[str, Any]:
+def _sign_in_responses(
+    step: SignInStep[Any, Any],
+    schema_ref: dict[str, str],
+) -> dict[str, Any]:
+    """Build the OpenAPI responses for one sign-in step."""
+    success_entry: dict[str, Any] = {
+        "description": "Sign-in step completed.",
+        "content": {"application/json": {"schema": schema_ref}},
+    }
+    if step.sets_session_cookie:
+        success_entry["headers"] = {
+            "Set-Cookie": {
+                "description": "HttpOnly Secure session cookie.",
+                "schema": {"type": "string"},
+            },
+        }
+    responses: dict[str, Any] = {
+        str(step.success_status): success_entry,
+        "400": {
+            "description": "Malformed request body.",
+            "content": {"application/json": {"schema": _UNIDENTIFIED}},
+        },
+        "403": {
+            "description": "Request origin refused.",
+            "content": {"application/json": {"schema": _UNIDENTIFIED}},
+        },
+        "413": {
+            "description": "Request body too large.",
+            "content": {"application/json": {"schema": _UNIDENTIFIED}},
+        },
+        "503": {
+            "description": "Sign-in step unavailable.",
+            "content": {"application/json": {"schema": _UNIDENTIFIED}},
+        },
+    }
+    if step.success_status == 200:
+        responses["401"] = _UNAUTHORIZED
+    return responses
+
+
+def build_contract_document(
+    routes: Sequence[CollectionRoute[Any]],
+    *,
+    sign_in_steps: Sequence[SignInStep[Any, Any]] = (),
+) -> dict[str, Any]:
     """Generate the OpenAPI 3.1 contract document from declared routes and item types."""
     schemas: dict[str, Any] = {}
     paths: dict[str, Any] = {
@@ -125,6 +169,26 @@ def build_contract_document(routes: Sequence[CollectionRoute[Any]]) -> dict[str,
                     "responses": _read_responses(item_ref),
                 },
             }
+
+    for step in sign_in_steps:
+        req_ref = _register_envelope_schema(
+            schemas, f"sign_in.{step.step.value}.request", step.request_type,
+        )
+        resp_ref = _register_envelope_schema(
+            schemas, f"sign_in.{step.step.value}.response", step.response_type,
+        )
+        paths[step.path] = {
+            "post": {
+                "operationId": f"sign_in_{step.step.value}",
+                "x-nora-kind": "sign_in_step",
+                "x-nora-step": step.step.value,
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": req_ref}},
+                },
+                "responses": _sign_in_responses(step, resp_ref),
+            },
+        }
 
     return {
         "openapi": "3.1.0",

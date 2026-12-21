@@ -3,6 +3,7 @@ class: design
 subject: "sign-in to the portal: the ways in, the session, fresh proof and what an outage does"
 owns:
   - sign-in: "proving to the portal which registered person this is"
+  - sign-in step: "a request on the public door that a visitor may make before anyone knows who they are, to open a session and for nothing else"
   - sign-in code: "a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else"
   - fresh proof: "a proof of control made moments ago, required before an act that a borrowed device must not perform"
 area: web
@@ -15,7 +16,8 @@ links:
 # Sign-in
 
 Ory Kratos, which already holds the [identity record](../identity/identity.md#where-each-fact-is-held),
-holds the credentials and the session too. The portal has no login of its own.
+holds the credentials and the session too. The portal has no login of its own. The one proof
+Nora checks herself is a [sign-in code](#a-sign-in-code); Kratos still opens the session.
 
 ## Only people Nora already knows
 
@@ -32,16 +34,33 @@ the same answer whoever it belongs to.
 - Nora provides Kratos with the accounts her [binding store](../identity/identity.md#where-each-fact-is-held)
   holds. A binding that ends takes its way in with it, and ends the sessions it
   opened.
-- A request for a code answers the same, at the same pace, whether or not the
-  account is known, so the roster cannot be probed. A code is short-lived, used
-  once, limited in attempts and sent only to an account already bound. Sending one
-  is a deterministic notification, and it never appears in a transcript a pass
-  reads.
 - Nora records which account each session was opened with. Where an act needs proof
   of one exact account, as [linking](../identity/linking.md) does, a session opened
   another way is not that proof.
 
+## A sign-in code
+
+Nora takes the request, sends the code to the account and checks it. Only then does she
+have Kratos open a session for that person.
+
+- A request answers the same, at the same pace, whether or not the account is known, so
+  the roster cannot be probed. The answer never waits for the sending.
+- A code is short-lived, used once, limited in attempts and sent only to an account
+  already bound. Sending one is a deterministic notification, and it never appears in a
+  transcript a pass reads.
+- The account is checked again when the code comes back. A binding or a person that changed
+  meanwhile opens nothing.
+- Every wrong, old, used or invented code is refused in the same words. A check that could
+  not be made is unavailable.
+
+Nora does this and not Kratos because Kratos tells an account it knows from one it does not,
+and writes only to a phone number, which not every chat account has.
+
 ## What people can reach of it
+
+A visitor who is not signed in reaches the **sign-in steps** on the
+[public door](../api/callers.md#two-doors-one-api), and nothing else there. A step proves who
+someone is, opens or ends a session, and reads nothing out.
 
 The portal exposes only the steps it uses: signing in, signing out, adding and
 removing a passkey, ending a session. Everything else Kratos offers a person,

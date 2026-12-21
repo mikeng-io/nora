@@ -619,7 +619,9 @@ jobs:
           tests/integration/test_managed_analytics.py
           tests/integration/test_managed_circle_cost.py
           tests/integration/test_person_caller_ory.py
+          tests/integration/test_sign_in_code_ory.py
           tests/contract/test_session_authority_contract.py
+          tests/contract/test_session_opener_contract.py
           tests/integration/test_managed_ingest_authority.py
           tests/integration/test_platform_observation_ingest.py
           tests/web/test_management_bootstrap.py

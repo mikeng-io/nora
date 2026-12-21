@@ -79,13 +79,26 @@ class OtpService:
         if platform not in DIRECT_PLATFORMS or purpose not in PURPOSES:
             raise ValueError(f"unknown platform {platform!r} or purpose {purpose!r}")
         challenge_id = uuid.uuid4()
+        await self.deliver_request(
+            challenge_id=challenge_id,
+            identifier=identifier,
+            platform=platform,
+            purpose=purpose,
+        )
+        return str(challenge_id)
+
+    async def deliver_request(
+        self, *, challenge_id: uuid.UUID, identifier: str, platform: str, purpose: str,
+    ) -> None:
+        """Resolve, rate-limit, record and send one code for a pre-minted `challenge_id`."""
+        if platform not in DIRECT_PLATFORMS or purpose not in PURPOSES:
+            raise ValueError(f"unknown platform {platform!r} or purpose {purpose!r}")
         try:
             outcome = await self._request(challenge_id, identifier, platform, purpose)
         except Exception as error:  # noqa: BLE001 — public requests never disclose the roster
             log.error("OTP request unavailable: %s", type(error).__name__)
             outcome = "unavailable"
         self._metrics.inc("nora_otp_requests_total", platform=platform, outcome=outcome)
-        return str(challenge_id)
 
     async def _request(
         self, challenge_id: uuid.UUID, identifier: str, platform: str, purpose: str,
@@ -141,8 +154,8 @@ class OtpService:
                 text, source=ONE_TIME_CODE,
                 record_text=_MESSAGES[purpose].format(code="······", lifetime=self._lifetime()),
             )
-        except Exception:
-            log.exception("one-time code send raised (challenge=%s)", challenge_id)
+        except Exception as error:  # noqa: BLE001 — never log challenge, account or code on failure
+            log.error("one-time code send failed: %s", type(error).__name__)
             sent = False
         return "sent" if sent else "send_failed"
 

@@ -3,6 +3,9 @@ from nora.people.adapters.keto_grant_store import KetoGrantStore as KetoGrantSto
 from nora.people.adapters.kratos_sessions import (
     KratosSessionAuthority as KratosSessionAuthority,
 )
+from nora.people.adapters.kratos_sessions import (
+    KratosSessionOpener as KratosSessionOpener,
+)
 from nora.people.adapters.operator_auth import (
     OPERATOR_TOKEN_ENV as OPERATOR_TOKEN_ENV,
 )
@@ -14,11 +17,17 @@ from nora.people.adapters.operator_auth import (
 )
 from nora.people.adapters.sessions_api import SessionItem as SessionItem
 from nora.people.adapters.sessions_api import sessions_route as sessions_route
+from nora.people.adapters.sign_in_api import SignInCodeRequest as SignInCodeRequest
+from nora.people.adapters.sign_in_api import SignInCodeResponse as SignInCodeResponse
+from nora.people.adapters.sign_in_api import SignInSessionRequest as SignInSessionRequest
+from nora.people.adapters.sign_in_api import SignInSessionResponse as SignInSessionResponse
+from nora.people.adapters.sign_in_api import sign_in_steps as sign_in_steps
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.authentication import (
     PersonAuthenticationError as PersonAuthenticationError,
 )
 from nora.people.app.authentication import identify_person as identify_person
+from nora.people.app.authentication import identify_person_token as identify_person_token
 from nora.people.app.holder_link import (
     HolderLinkService as HolderLinkService,
 )
@@ -51,7 +60,10 @@ from nora.people.app.room_invocation import (
     parse_room_command as parse_room_command,
 )
 from nora.people.app.roster_provisioning import RosterProvisioning as RosterProvisioning
+from nora.people.app.sign_in import CodeSignIn as CodeSignIn
 from nora.people.domain.grant_store import GrantStore as GrantStore
 from nora.people.domain.sessions import SessionAuthority as SessionAuthority
+from nora.people.domain.sessions import SessionOpener as SessionOpener
+from nora.people.domain.sessions import SignInCodes as SignInCodes
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
 from nora.people.wire import managed_services as managed_services

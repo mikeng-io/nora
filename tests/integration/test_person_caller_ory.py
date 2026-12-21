@@ -221,7 +221,7 @@ async def test_person_reads_own_sessions_suspension_refuses_and_stopped_kratos_i
                         assert set(item) == {
                             "id", "opened_at", "expires_at", "method", "current",
                         }
-                        assert item["method"] == "password"
+                        assert item["method"] == "other"
                     assert by_id[sess_a1]["current"] is True
                     assert by_id[sess_a2]["current"] is False
 

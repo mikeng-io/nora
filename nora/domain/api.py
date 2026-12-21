@@ -27,6 +27,15 @@ class ContractName(StrEnum):
 
 CONTRACT_NAMES: tuple[str, ...] = tuple(contract.value for contract in ContractName)
 
+SESSION_COOKIE_NAME = "__Host-nora_session"
+
+
+class SignInStepName(StrEnum):
+    """Closed set of unauthenticated sign-in steps on the public door."""
+
+    CODE = "code"
+    SESSION = "session"
+
 
 class ReadOutcome(StrEnum):
     """Closed three-state outcome for every API read."""
