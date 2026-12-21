@@ -63,7 +63,7 @@ pass the way a quoted message does. So *why?* and *move it an hour* have a subje
 and Nora is never asked to guess what the screen showed.
 
 A reference that no longer resolves is shown to her as unavailable. Asking is
-offered only where the direct room can read: what belongs to an affiliate unit is
+offered only where the portal room can read: what belongs to an affiliate unit is
 shown there but cannot be asked about, because a direct room
 [reads no affiliate unit](../cognition/boundaries.md#scope).
 

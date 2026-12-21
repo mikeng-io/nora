@@ -52,8 +52,8 @@ lifecycle](lifecycle.md).
   a valid document into a different valid document or into an invalid one.
 - A document belongs to the room it was made in, which alone changes it. The people that
   room names may read it, and so may the rest of the unit once one of them
-  shares it; one made in a direct room stays there. The index, search, links and media follow the same
-  audience. Every other viewer gets the same not-found answer as an unknown id, never an existence
+  shares it; one made in a direct room stays with its holder
+  ([lifecycle](lifecycle.md)). The index, search, links and media follow the same audience. Every other viewer gets the same not-found answer as an unknown id, never an existence
   oracle.
 - Revisions are append-only and edits name their base. Restoration creates a
   new revision; it never rewrites what an earlier reader saw.

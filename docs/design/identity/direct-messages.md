@@ -57,7 +57,7 @@ the **direct** action on the primary unit ([access](access.md)).
   on the identity alone, with no platform or account: it must be eligible and allowed
   **direct** when the message is said, and again when its turn runs.
 
-## One scope across accounts
+## Keys and scope
 
 A **DM scope** is a direct room's key in the primary unit: the canonical person id for
 the account room, and that id with Nora's own surface for the portal room. Every
@@ -91,8 +91,8 @@ identity alone, with no account.
   nothing said in the portal is sent to a chat account.
 - **What Nora understands is the holder's in both.** What either room contributes reaches
   the other as it reaches its holder ([boundaries](../cognition/boundaries.md#scope)).
-- It has its own computer workspace. A document made in either of the holder's direct
-  rooms is read from both and changed only in the room it was made in.
+- It has its own computer workspace. Its documents follow
+  [document lifecycle](../documents/lifecycle.md).
 - Everything it owes, a reply or a delivery due later, is delivered in it, never to a
   chat account.
 

@@ -29,7 +29,7 @@ two kinds:
 | kind | is | keyed on |
 |---|---|---|
 | **group room** | a platform chat or channel Nora takes part in | its platform and primary conversation id |
-| **direct room** | one identity's private conversation with Nora: its account room across its accounts, or its [portal room](direct-messages.md#the-portal-room) on her own surface | that identity, as [direct messages](direct-messages.md#one-scope-across-accounts) keys each |
+| **direct room** | one identity's private conversation with Nora: its account room across its accounts, or its [portal room](direct-messages.md#the-portal-room) on her own surface | that identity, as [direct messages](direct-messages.md#keys-and-scope) keys each |
 
 A direct room is the same room whoever writes first and whichever platform carries
 the message; another identity's direct room is a different room. A conversation

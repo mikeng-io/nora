@@ -48,7 +48,7 @@ platform adapter   transport for a network: receives, sends, reports health.
 | workspace | an authority scope, never a read boundary | its declared key | declared |
 | unit | the read boundary; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its declared key | declared |
 | space | a platform's container of channels; a grant scope, never a read boundary | platform and container id | declared |
-| room | one conversation, of one of two kinds ([rooms](rooms.md)) | a group room: platform and primary conversation id; a direct room: as [direct messages](direct-messages.md#one-scope-across-accounts) keys it | a group room is declared or discovered in a space; a direct room is held for each identity allowed `direct` |
+| room | one conversation, of one of two kinds ([rooms](rooms.md)) | a group room: platform and primary conversation id; a direct room: as [direct messages](direct-messages.md#keys-and-scope) keys it | a group room is declared or discovered in a space; a direct room is held for each identity allowed `direct` |
 
 - **An address is a kind and a stable key.** Workspaces and units carry the
   key the operator declared. Spaces carry a platform-scoped container id,
@@ -64,7 +64,7 @@ platform adapter   transport for a network: receives, sends, reports health.
   never two resources.
 - **The primary unit** is a setting of exactly one unit. It holds the sealed
   [direct rooms](direct-messages.md) of each identity allowed `direct`, its account room
-  and its portal room, keyed as [direct messages](direct-messages.md#one-scope-across-accounts)
+  and its portal room, keyed as [direct messages](direct-messages.md#keys-and-scope)
   states; no statement names a direct room and none on the tree reaches one.
 
 ## Declared and discovered
