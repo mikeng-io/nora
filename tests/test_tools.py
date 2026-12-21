@@ -116,7 +116,7 @@ async def test_wiring_reuses_the_module_database(wiring, pg_module_url):
 
 _DOCTRINE = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 
-# name -> scope folder, same table as tests/test_doctrine_content.py::_SCOPE_FOLDER.
+# Map doctrine names to scope folders.
 _DOCTRINE_SCOPE_FOLDER = {
     "identity": "core", "constraints": "core",
     "voice": "rooms", "conduct": "rooms",
@@ -217,11 +217,7 @@ class _NoAttachmentsSink(SinkSender):
 
 
 class _ImageGenerator:
-    """A fake `ImageGenerator` the tool tests inject — no provider, no
-    network. The behavioural contract over the REAL adapter lives in
-    `tests/contract/test_image_generator_contract.py`; these tests pin the
-    tool's own layer: the docstring gate, the wiring-gap state, the
-    reference privacy gate, the direct-send path."""
+    """Fake ImageGenerator for tool-layer tests."""
 
     def __init__(self, result: ImageResult | None = None):
         self.result = result or ImageResult(
@@ -250,7 +246,7 @@ def _with_image_tools(wiring, *, generator=None, refs_allowed=False,
     )}
 
 
-# ---- media_search / media_send (DEC-138 — unified media library) ---------
+# ---- media_search / media_send -------------------------------------------
 
 
 def _make_image(

@@ -426,11 +426,7 @@ async def test_every_non_ok_image_create_status_carries_a_note(wiring):
         _assert_noted(case, out, case.split("/")[0])
 
 async def test_a_sent_image_note_names_the_photos_only_when_they_were_used(wiring):
-    """The `ok` rules that left the description (no handle, no earlier link)
-    arrive with the sent image, and a hosted-url `ok` says the link is the
-    picture. The «made from photos sent here» clause is pinned by
-    tests/unit/test_canonical_self_reference.py, which resolves a real room
-    photo."""
+    """Sent-image ok notes only name room photos when references were used."""
     plain = await _call(_with_image_tools(wiring, generator=_ImageGenerator())
                         ["image_create"], prompt="a cat")
     assert plain["status"] == "ok" and plain["sent"] is True
@@ -572,14 +568,7 @@ def test_the_handle_still_ignores_case_and_surrounding_space():
     assert note_handle("  Dinner & Drinks  ") == note_handle("dinner & drinks")
 
 def test_a_quote_finds_the_platform_id_under_EITHER_spelling():
-    """Discord and WhatsApp key the platform's own message id `id`; Instagram's
-    bridge event keys it `message_id`. Reading only `id` would send every threaded
-    reply the model makes on Instagram out UNTHREADED — delivered, marked
-    `sent`, no visual thread, and nothing logged, because a missing quote id is
-    a documented degradation rather than an error.
-
-    PROBE: drop `message_id` from the tuple and the Instagram case reds.
-    """
+    """Quote lookup reads either platform id spelling, preferring id."""
     from nora.conversation.adapters.tools.shared import platform_message_id_of
 
     assert platform_message_id_of({"id": "1234567890"}) == "1234567890"
@@ -589,10 +578,7 @@ def test_a_quote_finds_the_platform_id_under_EITHER_spelling():
     assert platform_message_id_of({"id": "a", "message_id": "b"}) == "a"
 
 def test_a_quote_id_is_never_guessed_from_an_unusable_row():
-    """A quote is an enhancement. Threading a reply onto the WRONG message is
-    worse than not threading it, so anything unusable is None rather than
-    coerced — including `True`, which `str()` would happily turn into the
-    message id "True"."""
+    """Unusable quote values yield None rather than being coerced."""
     from nora.conversation.adapters.tools.shared import platform_message_id_of
 
     assert platform_message_id_of({}) is None
@@ -602,8 +588,7 @@ def test_a_quote_id_is_never_guessed_from_an_unusable_row():
     assert platform_message_id_of(None) is None
 
 async def test_room_send_with_no_relay_wired_carries_a_note(wiring):
-    """`room_send`'s own unwired path; every relay outcome is pinned in
-    `tests/test_relay.py`."""
+    """Unwired room_send returns an unavailable note."""
     out = await _call(_tools_over(wiring, wiring["deliverer"])["message_send"],
                       room="signal", text="we're starting")
     _assert_noted("message_send/unwired", out, "unavailable")

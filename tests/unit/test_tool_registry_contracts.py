@@ -108,8 +108,7 @@ def test_the_registry_exposes_every_declared_tool():
         "document_publish",
         "document_read",
         "document_set_status",
-        # (the four `subagent_*` tools are tag-turn only: this Dreamer-path build omits them,
-        # and tests/unit/test_subagent_tools.py pins where they ARE built.)
+        # Subagent tools are tag-turn only.
         # : what she is running, and what was in an earlier version.
         "version_list",
         "version_read",
