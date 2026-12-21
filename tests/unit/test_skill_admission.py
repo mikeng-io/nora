@@ -166,6 +166,7 @@ def test_an_address_no_successful_call_reached_is_refused(body):
     f"Fetch {FEED}, then {FEED}. Use math.sqrt and save report.csv, e.g. at 12:30.",
     f"Fetch ({FEED}) and quote `{FEED}`; round with math.sqrt.",
     f"Steps: fetch {FEED} at 12:30 or 09:00:15, and crop to 16:9.",
+    f"**Steps:** fetch {FEED}. __Then:__ round it.",
 ])
 def test_exact_fetched_urls_code_and_file_names_are_admitted(body):
     assert refusal(skill=replace(SKILL, body=body)) is None

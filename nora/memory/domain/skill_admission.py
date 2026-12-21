@@ -148,7 +148,7 @@ _HOST = re.compile(
 _TRAILING = ".,;:!?'\"*_~>"
 #: Where a skill's text splits into words: whitespace, quotes, backticks, brackets and commas.
 _WORD_SPLIT = re.compile(r"[\s\"'`(){}<>\[\],]+")
-_SENTENCE_END = ".,;:!?)"
+_SENTENCE_END = ".,;:!?)*_"  # and markdown emphasis closing a word
 #: The only word with a colon a skill may hold outside a URL: a clock time or a small ratio.
 _CLOCK = re.compile(r"\d{1,2}(?::\d{1,2}){1,2}")
 #: A bracketed IPv6 literal with a port, which splitting on brackets would break apart.
