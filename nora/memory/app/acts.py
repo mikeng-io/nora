@@ -38,7 +38,7 @@ class ActStore(Protocol):
         recheck_reason: str | None = None,
     ) -> None: ...
 
-    async def settle_pass(self, authority: ActAuthority) -> None: ...
+    async def settle_pass(self, authority: ActAuthority, lost: int = 0) -> None: ...
 
     async def read_pass(self, unit: str, pass_id: str) -> dict[str, list[str] | None]: ...
 
@@ -137,8 +137,8 @@ class ActEnvelope:
             return text
         return json.dumps(without_reasoning(value), ensure_ascii=False)
 
-    async def settle_pass(self, authority: ActAuthority) -> None:
-        await self._store.settle_pass(authority)
+    async def settle_pass(self, authority: ActAuthority, lost: int = 0) -> None:
+        await self._store.settle_pass(authority, lost)
 
     async def record_failure(self, authority: ActAuthority, reason: str) -> None:
         await self._store.append_pass(authority, "failure", [reason])

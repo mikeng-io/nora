@@ -206,7 +206,7 @@ class InMemoryActStore:
             raise ValueError("pass output requires pass provenance")
         self.pass_rows.setdefault((context.unit, context.pass_id, kind, ordinal), content)
 
-    async def settle_pass(self, authority: ActAuthority) -> None:
+    async def settle_pass(self, authority: ActAuthority, lost: int = 0) -> None:
         return None
 
     async def read_pass(self, unit: str, pass_id: str) -> dict[str, list[str] | None]:

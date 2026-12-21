@@ -39,7 +39,7 @@ class _Claims:
     def __init__(self) -> None:
         self.settlements = 0
 
-    async def settle(self, _claim: ProactiveClaim, _now: datetime, *, publish: bool = True) -> str:
+    async def settle(self, _claim: ProactiveClaim, _now: datetime, *, lost: int = 0) -> str:
         self.settlements += 1
         return "closed"
 

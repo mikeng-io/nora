@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import timedelta
 
+import pytest
+
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.memory import (
     ActAuthority,
@@ -20,12 +22,19 @@ from nora.memory import (
 )
 from nora.memory.adapters.act_store import recover_pass_stimuli
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.memory.adapters.query_engine_load import _answered_revision
 from nora.memory.adapters.tools.intentions import submit_operations
 from nora.memory.adapters.tools.wake import _parse_wake_commit
 from nora.memory.app.act_scope import graph_handles
 from nora.memory.domain.acts import Act, ActIdentity
 from nora.obs.metrics import Metrics
-from tests.infra.test_deeds import _all_deeds, _claims_store, _deed_stimuli, _pass_authority
+from tests.infra.test_deeds import (
+    _all_deeds,
+    _assemble_called,
+    _claims_store,
+    _deed_stimuli,
+    _pass_authority,
+)
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_leftovers import CONTEXT, tool_use, wiring
 from tests.infra.test_proactive_claims import claim_rows
@@ -151,9 +160,30 @@ async def test_an_answer_closes_only_what_its_own_wake_was_shown(scenario):
     assert await answer(wake_context(first.pass_id), 2, shown=2) == "ok"
     await claims.settle(first, WakeClosed(), AT + timedelta(minutes=6))
 
+    # The next read shows the job's outcome still owed, and the answered note no longer.
+    assembled = await _assemble_called(
+        scenario, "after-split", "Checking status", AT + timedelta(minutes=7),
+    )
+    standing = next(b for b in assembled.blocks if b.name == "intentions_and_situations")
+    assert "Needs answer" in standing.render() and "Answered" not in standing.render()
+    assert "Check the job" not in standing.render()
+
     # The job's outcome is still owed to the wake that is shown it.
     second = await claims.claim(GROUP, AT + timedelta(minutes=7), POLICY)
     assert second is not None and {s.kind for s in second.stimuli} == {"job_outcome"}
     await claims.settle(second, WakeClosed(), AT + timedelta(minutes=8))
     states = {row["kind"]: row["state"] for row in await claim_rows(scenario)}
     assert states == {"leftovers": "closed", "job_outcome": "released"}
+
+
+@pytest.mark.parametrize(("needs_answer", "covered", "answered"), [
+    (True, {1}, 1),  # the note is answered, the job's outcome still owed
+    (True, {2}, 0),  # the job's outcome is answered, the note still owed and shown
+    (True, {1, 2}, 2),
+    (False, {2}, 2),  # nothing was owed at revision 1
+])
+def test_a_deed_reads_answered_only_through_revisions_every_answer_covered(
+    needs_answer, covered, answered,
+):
+    image = {"revision": 2, "needs_answer": needs_answer}
+    assert _answered_revision(image, covered) == answered

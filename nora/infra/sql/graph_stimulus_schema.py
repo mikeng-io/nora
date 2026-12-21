@@ -76,4 +76,6 @@ def pending_pass_stimulus_table(metadata: sa.MetaData) -> sa.Table:
         sa.Column("pass_id", sa.Text, primary_key=True),
         sa.Column("proactive", sa.Boolean, nullable=False),
         sa.Column("eligible_at", sa.DateTime(timezone=True), nullable=False),
+        # Tool records the pass lost but could not mark; recovery marks them before folding.
+        sa.Column("lost_tools", sa.Integer, nullable=False, server_default="0"),
     )

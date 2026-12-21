@@ -15,7 +15,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.memory.adapters.act_store import publish_pass
+from nora.memory.adapters.act_store import publish_pass, queue_recovery
 from nora.memory.domain.proactive import RECHECK_UNAVAILABLE, DueIntention, ProactiveClaim
 
 S = GRAPH_STIMULUS.c
@@ -102,11 +102,11 @@ class SqlProactiveClaims:
             return claim if await conn.scalar(stmt) is not None else None
 
     async def settle(
-        self, claim: ProactiveClaim, now: datetime, *, publish: bool = True,
+        self, claim: ProactiveClaim, now: datetime, *, lost: int = 0,
     ) -> str | None:
         async with self._engine.begin() as conn:
             results = await _settle_claims(
-                conn, now, *_claim_key(claim), count_recheck=True, publish=publish,
+                conn, now, *_claim_key(claim), count_recheck=True, lost=lost,
             )
             return results[0][2] if results else None
 
@@ -121,7 +121,7 @@ def _claim_key(claim: ProactiveClaim) -> tuple[sa.ColumnElement[bool], ...]:
 
 async def _settle_claims(
     conn: AsyncConnection, now: datetime, *where: sa.ColumnElement[bool],
-    count_recheck: bool = False, publish: bool = True,
+    count_recheck: bool = False, lost: int = 0,
 ) -> list[tuple[str, str, str]]:
     recorded = _reply_recorded(C.unit, C.pass_id)
     attempts: sa.ColumnElement[int] = C.attempts
@@ -135,7 +135,10 @@ async def _settle_claims(
         settled=now,
     ).returning(C.unit, C.pass_id, C.state))
     results = [(unit, pass_id, state) for unit, pass_id, state in updated]
-    # A pass whose lost records went unmarked publishes nothing rather than a whole-looking deed.
-    for unit, pass_id, _ in results if publish else ():
-        await publish_pass(conn, unit, pass_id, True, now)
+    for unit, pass_id, _ in results:
+        if lost:
+            # Folding now would publish a whole-looking deed; recovery marks it first.
+            await queue_recovery(conn, unit, pass_id, True, now, lost)
+        else:
+            await publish_pass(conn, unit, pass_id, True, now)
     return results

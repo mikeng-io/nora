@@ -4557,7 +4557,7 @@ edits integer,
 effect text NOT NULL,
 effect text NOT NULL,
 effect_id text NOT NULL,
-eligible_at timestamp with time zone NOT NULL
+eligible_at timestamp with time zone NOT NULL,
 eligible_at timestamp with time zone NOT NULL,
 eligible_count integer NOT NULL,
 embed_attempts = CASE WHEN graph_search.embed_input = 'bytes'
@@ -5246,6 +5246,7 @@ local_date text NOT NULL,
 location boolean DEFAULT false NOT NULL,
 location text,
 logical_now_ms bigint NOT NULL,
+lost_tools integer DEFAULT 0 NOT NULL
 m.hidden_at IS NOT NULL OR EXISTS (
 made_at bigint NOT NULL,
 made_at bigint NOT NULL,

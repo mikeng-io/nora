@@ -256,19 +256,20 @@ def test_a_workspace_tool_is_a_real_tool(name):
     assert name in NATIVE_TOOLS and NATIVE_TOOLS[name].tool_class == "workspace"
 
 
-@pytest.mark.parametrize(("call", "lost", "deeds"), [
-    (("member_list", {"room": FIRST}), False, [(False,)]),
-    (("graph_search", {"exact_terms": ["venue"]}), False, []),
-    (("member_list", {"room": FIRST}), True, [(True,)]),
+@pytest.mark.parametrize(("call", "unwritable", "deeds"), [
+    (("member_list", {"room": FIRST}), (), [(False,)]),
+    (("graph_search", {"exact_terms": ["venue"]}), (), []),
+    (("member_list", {"room": FIRST}), ("record_tool",), [(True,)]),
+    (("member_list", {"room": FIRST}), ("record_tool", "record_lost_tool"), [(True,)]),
 ])
 async def test_a_wake_leaves_a_deed_only_when_it_worked_outside_the_graph(
-    scenario, monkeypatch, call, lost, deeds,
+    scenario, monkeypatch, call, unwritable, deeds,
 ):
-    async def unwritable(*_args, **_kwargs):
-        raise RuntimeError("receipt write failed")
+    async def refuse(*_args, **_kwargs):
+        raise RuntimeError("write failed")
 
-    if lost:
-        monkeypatch.setattr(ActEnvelope, "record_tool", unwritable)
+    for name in unwritable:
+        monkeypatch.setattr(ActEnvelope, name, refuse)
     await scenario.item("claimed-row")
     rig = Rig(scenario)
     model = WakeModel([ScriptedTurn(tool_calls=[call])])

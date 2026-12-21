@@ -381,9 +381,9 @@ async def settle_pass() -> None:
     except (Exception, asyncio.CancelledError):
         logging.getLogger(__name__).exception("Pass left unsettled; its start was not stored")
         return
-    await record_pass_lost_tools()
+    unmarked = await record_pass_lost_tools()
     try:
-        await active.envelope.settle_pass(active.authority)
+        await active.envelope.settle_pass(active.authority, unmarked)
     except (Exception, asyncio.CancelledError):
         logging.getLogger(__name__).exception("Pass stimulus settlement unavailable")
 

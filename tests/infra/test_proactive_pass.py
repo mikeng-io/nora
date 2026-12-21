@@ -5,7 +5,7 @@ import contextlib
 import json
 import re
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -40,6 +40,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.item_registration import RegistrationScope
 from nora.infra.sql.schema import FETCHED_PAGES
 from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_tool, wire
+from nora.memory.adapters.act_store import recover_pass_stimuli
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.tools.intentions import _make_graph_commit
@@ -731,14 +732,11 @@ async def test_a_proactive_timeout_leaves_one_urgent_stimulus(scenario):
     assert [row.cues for row in await stimuli(scenario)] == [["unresolved"]]
 
 
-@pytest.mark.parametrize(("marker_failures", "deeds"), [
-    ([], [True]),
-    ([RuntimeError], [True]),
-    ([asyncio.CancelledError], [True]),
-    ([RuntimeError] * 3, []),
+@pytest.mark.parametrize("marker_failures", [
+    [], [RuntimeError], [asyncio.CancelledError], [RuntimeError] * 3,
 ])
 async def test_a_proactive_pass_that_lost_a_tool_record_never_leaves_a_whole_deed(
-    scenario, monkeypatch, marker_failures, deeds,
+    scenario, monkeypatch, marker_failures,
 ):
     record_tool, record_lost_tool = ActEnvelope.record_tool, ActEnvelope.record_lost_tool
 
@@ -767,6 +765,13 @@ async def test_a_proactive_pass_that_lost_a_tool_record_never_leaves_a_whole_dee
     await seed_due(scenario)
     worker, _, _ = setup(scenario, LostReceipt([]))
     await worker.poll()
-    async with scenario.engine.connect() as conn:
-        found = (await conn.execute(sa.select(GRAPH_DEED.c.incomplete))).scalars().all()
-    assert found == deeds
+
+    async def deeds():
+        async with scenario.engine.connect() as conn:
+            return (await conn.execute(sa.select(GRAPH_DEED.c.incomplete))).scalars().all()
+
+    assert False not in await deeds()
+    # Every marker write failed: recovery stores the marker before it folds the deed.
+    async with scenario.engine.begin() as conn:
+        await recover_pass_stimuli(conn, datetime.now(UTC) + timedelta(days=3650), None, set())
+    assert await deeds() == [True]

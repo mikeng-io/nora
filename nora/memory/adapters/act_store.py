@@ -165,7 +165,7 @@ class SqlActStore:
                     planes["occurred_at"], parent["id"], planes["graph_id"], parent["origin_room"],
                 )
             elif parent["occasion"] == "called":
-                await _queue_recovery(conn, parent["unit"], parent["pass"], False,
+                await queue_recovery(conn, parent["unit"], parent["pass"], False,
                                       planes["occurred_at"])
 
     async def append_pass(
@@ -176,30 +176,43 @@ class SqlActStore:
         context = authority.pass_context
         if context is None:
             raise ValueError("pass output requires pass provenance")
+        async with self._engine.begin() as conn:
+            if kind in ("failure", "silence") and not await _current_claim(conn, authority):
+                return
+            at = await self._append_in(
+                conn, authority, kind, content, ordinal=ordinal,
+                silence_reason=silence_reason, recheck_reason=recheck_reason,
+            )
+            if context.occasion == "called":
+                await queue_recovery(conn, context.unit, context.pass_id, False, at)
+
+    async def _append_in(
+        self, conn: AsyncConnection, authority: ActAuthority, kind: str,
+        content: list[str] | dict[str, Any] | None, *, ordinal: int | None = None,
+        silence_reason: str | None = None, recheck_reason: str | None = None,
+    ) -> datetime:
+        context = authority.pass_context
+        if context is None:
+            raise ValueError("pass output requires pass provenance")
         table = NORA_PASS_OUTPUT
         key = (context.unit, context.pass_id, kind)
         row_id = item_graph_id(table.name, key if ordinal is None else (*key, ordinal),
                                context.unit)
-        async with self._engine.begin() as conn:
-            if kind in ("failure", "silence") and not await _current_claim(conn, authority):
-                return
-            at = self._registration.semantic_now()
-            planes = await self._registration.planes(
-                conn, table, unit=context.unit, occurred_at=at or datetime.now(UTC), asserted_at=at,
-                identities=(authority.identity,), room=context.room, key=(row_id,),
+        at = self._registration.semantic_now()
+        planes = await self._registration.planes(
+            conn, table, unit=context.unit, occurred_at=at or datetime.now(UTC), asserted_at=at,
+            identities=(authority.identity,), room=context.room, key=(row_id,),
+        )
+        planes.update(_stamp(context))
+        await conn.execute(
+            insert(table).values(
+                **planes, id=row_id, output_kind=kind, content=content,
+                authority_intention=authority.intention, silence_reason=silence_reason,
+                recheck_reason=recheck_reason,
             )
-            planes.update(_stamp(context))
-            await conn.execute(
-                insert(table).values(
-                    **planes, id=row_id, output_kind=kind, content=content,
-                    authority_intention=authority.intention, silence_reason=silence_reason,
-                    recheck_reason=recheck_reason,
-                )
-                .on_conflict_do_nothing(index_elements=[table.c.id]),
-            )
-            if context.occasion == "called":
-                await _queue_recovery(conn, context.unit, context.pass_id, False,
-                                      planes["occurred_at"])
+            .on_conflict_do_nothing(index_elements=[table.c.id]),
+        )
+        return cast(datetime, planes["occurred_at"])
 
     async def read_pass(self, unit: str, pass_id: str) -> dict[str, list[str] | None]:
         table = NORA_PASS_OUTPUT
@@ -211,12 +224,15 @@ class SqlActStore:
             )
             return {row.output_kind: row.content for row in rows}
 
-    async def settle_pass(self, authority: ActAuthority) -> None:
+    async def settle_pass(self, authority: ActAuthority, lost: int = 0) -> None:
         context = authority.pass_context
         if context is None:
             return
         now = self._registration.semantic_now() or datetime.now(UTC)
         async with self._engine.begin() as conn:
+            if lost:
+                # The marker the pass could not store commits with its deed, or neither does.
+                await self._append_in(conn, authority, "lost_tool", {"count": lost})
             if context.occasion == "called":
                 pending = PENDING_PASS_STIMULUS.c
                 await conn.execute(sa.delete(PENDING_PASS_STIMULUS).where(
@@ -463,13 +479,47 @@ async def _refold_job_deed(
     ))
 
 
-async def _queue_recovery(
+async def queue_recovery(
     conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, now: datetime,
+    lost: int = 0,
 ) -> None:
     """Keep a recovery key with the evidence until settlement commits."""
-    await conn.execute(insert(PENDING_PASS_STIMULUS).values(
-        unit=unit, pass_id=pass_id, proactive=proactive, eligible_at=now,
-    ).on_conflict_do_nothing())
+    statement = insert(PENDING_PASS_STIMULUS).values(
+        unit=unit, pass_id=pass_id, proactive=proactive, eligible_at=now, lost_tools=lost,
+    )
+    lost_tools = PENDING_PASS_STIMULUS.c.lost_tools
+    await conn.execute(statement.on_conflict_do_update(
+        index_elements=[PENDING_PASS_STIMULUS.c.unit, PENDING_PASS_STIMULUS.c.pass_id],
+        set_={"lost_tools": sa.func.greatest(lost_tools, statement.excluded.lost_tools)},
+    ) if lost else statement.on_conflict_do_nothing())
+
+
+async def _restore_lost_marker(
+    conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, count: int, at: datetime,
+) -> None:
+    """Write the marker the pass could not, stamped like the pass's own records."""
+    columns = (*_PROVENANCE, "origin_room", "identities")
+    sibling = None
+    for table in (NORA_PASS_OUTPUT, ACT):
+        sibling = (await conn.execute(sa.select(*(table.c[name] for name in columns)).where(
+            table.c.unit == unit, table.c["pass"] == pass_id,
+        ).limit(1))).first()
+        if sibling is not None:
+            break
+    # A pass that stored nothing else is still recorded, stamped with what is known of it.
+    stamp = dict(zip(columns, sibling, strict=True)) if sibling is not None else {
+        "writer": "SqlActStore", "occasion": "proactive" if proactive else None,
+        "pass": pass_id, "identities": [],
+    }
+    row_id = item_graph_id(NORA_PASS_OUTPUT.name, (unit, pass_id, "lost_tool"), unit)
+    await conn.execute(insert(REGISTRY).values(
+        id=row_id, unit=unit, kind="item", table_name=NORA_PASS_OUTPUT.name, occurred_at=at,
+    ).on_conflict_do_nothing(index_elements=[REGISTRY.c.id, REGISTRY.c.unit]))
+    await conn.execute(insert(NORA_PASS_OUTPUT).values(
+        **stamp, id=row_id, graph_id=row_id, unit=unit, kind="item", basis="observed", state="live",
+        exposure="internal", lineage={}, occurred_at=at, asserted_at=at,
+        output_kind="lost_tool", content={"count": count},
+    ).on_conflict_do_nothing(index_elements=[NORA_PASS_OUTPUT.c.id]))
 
 
 async def publish_pass(
@@ -492,7 +542,7 @@ async def publish_pass(
                     await SqlGraphStimuli.append_in(conn, stimulus)
     except Exception:
         logging.getLogger(__name__).exception("Pass stimulus pending")
-        await _queue_recovery(conn, unit, pass_id, proactive, now)
+        await queue_recovery(conn, unit, pass_id, proactive, now)
 
 
 async def recover_pass_stimuli(
@@ -511,6 +561,10 @@ async def recover_pass_stimuli(
         ):
             logging.getLogger(__name__).error("Pass deed withheld; what started it was lost")
             continue
+        if row.lost_tools:
+            await _restore_lost_marker(
+                conn, row.unit, row.pass_id, row.proactive, row.lost_tools, row.eligible_at,
+            )
         await publish_pass(conn, row.unit, row.pass_id, row.proactive, row.eligible_at)
 
 

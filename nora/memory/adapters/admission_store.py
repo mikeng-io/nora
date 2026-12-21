@@ -149,8 +149,8 @@ class SqlAdmissionStore:
             async with self._engine.begin() as conn:
                 covers = sorted({
                     required for key, required
-                    in await owed_deed_revisions(conn, context.unit, context.pass_id)
-                    if key[1] == deed_id and required <= revision
+                    in await owed_deed_revisions(conn, context.unit, context.pass_id, deed_id)
+                    if required <= revision
                 })
                 if not covers:
                     # Only a wake that claimed the deed was shown what it owes.

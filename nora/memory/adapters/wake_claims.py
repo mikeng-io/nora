@@ -477,9 +477,10 @@ async def _insert_claim(conn: AsyncConnection, claim: WakeClaim) -> None:
 
 
 async def owed_deed_revisions(
-    conn: AsyncConnection, unit: str, pass_id: str,
+    conn: AsyncConnection, unit: str, pass_id: str, deed_id: str | None = None,
 ) -> list[tuple[tuple[str, str, str], int]]:
     """Each deed stimulus `pass_id` claimed, with the revision whose obligation it presents."""
+    one_deed = C.graph_id == deed_id if deed_id is not None else sa.true()
     d = GRAPH_DEED.c
     claims = (await conn.execute(
         sa.select(
@@ -496,7 +497,7 @@ async def owed_deed_revisions(
         )
         .where(
             C.unit == unit, C.claimant == "wake", C.pass_id == pass_id,
-            C.state == "claimed", C.kind.in_(("leftovers", "job_outcome")),
+            C.state == "claimed", C.kind.in_(("leftovers", "job_outcome")), one_deed,
         ),
     )).all()
     owed: list[tuple[tuple[str, str, str], int]] = []

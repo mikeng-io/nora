@@ -197,9 +197,9 @@ class ProactiveFire:
                     await self._acts.record_failure(authority, "timeout")
                     raise
                 finally:
-                    publish = await self._mark_lost(authority, lost[0])
+                    unmarked = await self._mark_lost(authority, lost[0])
                     settled = await agent.wait_for(
-                        self._claims.settle(claim, self._clock(), publish=publish),
+                        self._claims.settle(claim, self._clock(), lost=unmarked),
                         timeout=agent.timeout_seconds,
                     )
                     annotate(**{"nora.outcome": settled or "unavailable"})
@@ -208,19 +208,19 @@ class ProactiveFire:
         finally:
             clear_tag_id()
 
-    async def _mark_lost(self, authority: ActAuthority, count: int) -> bool:
-        """Store a lost-record marker the pass could not; without it, publish no deed."""
+    async def _mark_lost(self, authority: ActAuthority, count: int) -> int:
+        """Store a lost-record marker the pass could not; return the count still unmarked."""
         if not count:
-            return True
+            return 0
         try:
             await self._agent.wait_for(
                 self._acts.record_lost_tool(authority, count),
                 timeout=self._agent.timeout_seconds,
             )
         except Exception:
-            log.exception("Proactive lost-tool marker unavailable; deed withheld")
-            return False
-        return True
+            log.exception("Proactive lost-tool marker unavailable; settlement keeps the count")
+            return count
+        return 0
 
     def _authority(
         self, claim: ProactiveClaim, target: ConversationTarget | None, doctrine: str,

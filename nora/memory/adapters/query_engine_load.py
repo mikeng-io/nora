@@ -249,6 +249,14 @@ async def _document_entries(read: SqlGraphRead, base: Mapping[str, GraphRow]) ->
     ))).all())
 
 
+def _answered_revision(image: Mapping[str, Any], covered: set[int]) -> int:
+    """Highest revision through which every owed revision has an answer covering it."""
+    revision = int(image.get("revision") or 1)
+    # Revision 1 is owed when the pass asked for an answer; each later one is a job's outcome.
+    owed = [rev for rev in range(1, revision + 1) if rev > 1 or image.get("needs_answer")]
+    return next((rev - 1 for rev in owed if rev not in covered), revision)
+
+
 async def _deed_details(
     read: SqlGraphRead, base: Mapping[str, GraphRow],
 ) -> dict[str, dict[str, Any]]:
@@ -261,14 +269,19 @@ async def _deed_details(
     out = NORA_PASS_OUTPUT.c
     ceiling = read._time.event_ceiling or read._time.system_at
     deed_ref = out.content["deed_id"].astext
-    rev_col = sa.cast(out.content["revision"].astext, sa.Integer)
-    answer_stmt = sa.select(deed_ref, sa.func.max(rev_col)).where(
+    answer_stmt = sa.select(deed_ref, out.content["covers"]).where(
         out.unit == read.unit, out.output_kind == "deed_answer", out.state == "live",
         deed_ref.in_(sorted(deeds)), ~sa.func.nora_graph_revoked(out.unit, out.graph_id),
-    ).group_by(deed_ref)
+    )
     if ceiling is not None:
         answer_stmt = answer_stmt.where(out.asserted_at <= ceiling)
-    answered = {key: int(rev or 0) for key, rev in (await read._conn.execute(answer_stmt)).all()}
+    covered: dict[str, set[int]] = {}
+    for key, covers in (await read._conn.execute(answer_stmt)).all():
+        covered.setdefault(key, set()).update(int(rev) for rev in covers or ())
+    answered = {
+        key: _answered_revision(row.image or {}, covered[key])
+        for key, row in deeds.items() if key in covered
+    }
     note_ids = [
         str(note_id)
         for key, row in deeds.items()
