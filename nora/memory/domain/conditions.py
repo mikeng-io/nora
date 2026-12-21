@@ -52,7 +52,7 @@ Op = Literal["equals", "one_of", "at_least", "at_most", "present"]
 
 
 @dataclass(frozen=True, slots=True)
-class EventFamily:
+class MatchFamily:
     """What one item family offers a trigger: its fields and kinds, None for any."""
 
     #: None: any dotted path into the item's record, checked in shape only.
@@ -62,22 +62,22 @@ class EventFamily:
     location: bool = False
 
 
-#: The closed registry of item families an event match reads. A new source is one entry here.
-EVENT_FAMILIES: Mapping[str, EventFamily] = {
-    "presence": EventFamily(
+#: The closed registry of item families an item match reads. A new source is one entry here.
+MATCH_FAMILIES: Mapping[str, MatchFamily] = {
+    "presence": MatchFamily(
         frozenset({"place"}),
         frozenset({"stay_began", "stay_ended", "trip_began", "trip_ended"}), location=True,
     ),
-    "social": EventFamily(
+    "social": MatchFamily(
         frozenset({"network", "account", "caption"}),
         frozenset({"story_frame", "post", "reel", "thread_post"}),
     ),
-    "watch": EventFamily(None),
+    "watch": MatchFamily(None),
 }
 _PATH = re.compile(r"[^.\s]+(?:\.[^.\s]+)*")
 
 
-def declares(family: EventFamily, field: str) -> bool:
+def declares(family: MatchFamily, field: str) -> bool:
     if family.fields is None:
         return _PATH.fullmatch(field) is not None
     return field in family.fields
@@ -111,7 +111,7 @@ class Comparison:
 
 
 @dataclass(frozen=True, slots=True)
-class EventMatch:
+class ItemMatch:
     family: str
     about: str
     kind: str
@@ -121,7 +121,7 @@ class EventMatch:
         return all(comparison.holds(fields) for comparison in self.where)
 
 
-ConditionValue = ActEvent | OwnDelivery | IdentityEvent | Predicate | EventMatch
+ConditionValue = ActEvent | OwnDelivery | IdentityEvent | Predicate | ItemMatch
 
 
 def _scalar(value: object) -> bool:
@@ -149,12 +149,12 @@ def _comparison(raw: object) -> tuple[Comparison | None, str]:
     return Comparison(str(raw.get("field")), cast(Op, op), cast(Scalar, value)), ""
 
 
-def _event_match(value: Mapping[str, object]) -> tuple[EventMatch | None, str]:
-    """Decode an event match, or name the leaf under `value` that keeps it from decoding."""
+def _item_match(value: Mapping[str, object]) -> tuple[ItemMatch | None, str]:
+    """Decode an item match, or name the leaf under `value` that keeps it from decoding."""
     if set(value) - {"family", "about", "kind", "where"}:
         return None, "value"
     name = value.get("family")
-    family = EVENT_FAMILIES.get(name) if isinstance(name, str) else None
+    family = MATCH_FAMILIES.get(name) if isinstance(name, str) else None
     if family is None:
         return None, "value.family"
     if not _strings(value, "about"):
@@ -173,7 +173,7 @@ def _event_match(value: Mapping[str, object]) -> tuple[EventMatch | None, str]:
         if not declares(family, comparison.field):
             return None, f"value.where.{index}.field"
         where.append(comparison)
-    return EventMatch(str(value["family"]), str(value["about"]), kind[0], tuple(where)), ""
+    return ItemMatch(str(value["family"]), str(value["about"]), kind[0], tuple(where)), ""
 
 
 def _strings(value: Mapping[str, object], *keys: str) -> tuple[str, ...] | None:
@@ -200,8 +200,8 @@ def decode_condition(form: str | None, value: object) -> ConditionValue | None:
         if text := _strings(value, "text"):
             return IdentityEvent(identity, platform, room, text[0])
         return None
-    if form == "event_match":
-        return _event_match(value)[0]
+    if form == "item_match":
+        return _item_match(value)[0]
     if form == "predicate" and (parts := _strings(value, "graph_id")):
         path = value.get("path")
         target = value.get("equals")
@@ -238,8 +238,8 @@ def condition_value_field(form: str, value: object, *, said: bool = False) -> st
         return None
     if not isinstance(value, Mapping):
         return "value"
-    if form == "event_match":
-        return _event_match(value)[1]
+    if form == "item_match":
+        return _item_match(value)[1]
     if form == "act_event":
         return "value.own_delivery" if "own_delivery" in value else "value.act_id"
     texts = (*_TEXT_FIELDS.get(form, ()), *(("text",) if said else ()))
@@ -254,14 +254,14 @@ def condition_value_field(form: str, value: object, *, said: bool = False) -> st
     return "value"
 
 
-#: The condition forms a delivery trigger takes; event_match is a trigger form only.
-TRIGGER_FORMS = ("act_event", "identity_event", "predicate", "event_match")
+#: The condition forms a delivery trigger takes; item_match is a trigger form only.
+TRIGGER_FORMS = ("act_event", "identity_event", "predicate", "item_match")
 
 
 def location_trigger(trigger: object) -> bool:
     """True when a delivery trigger matches location rows, which only a location room may show."""
     condition = decode_condition_trigger(trigger)
-    return isinstance(condition, EventMatch) and EVENT_FAMILIES[condition.family].location
+    return isinstance(condition, ItemMatch) and MATCH_FAMILIES[condition.family].location
 
 
 def condition_trigger_field(trigger: Mapping[str, object]) -> str | None:

@@ -135,18 +135,18 @@ class FieldComparison(TypedDict, closed=True):
     value: NotRequired[Scalar | list[Scalar]]
 
 
-class EventMatchValue(TypedDict, closed=True):
-    #: Published from `EVENT_FAMILIES`, which a test holds this to.
+class ItemMatchValue(TypedDict, closed=True):
+    #: Published from `MATCH_FAMILIES`, which a test holds this to.
     family: Literal["presence", "social", "watch"]
     about: str
     kind: str
     where: NotRequired[list[FieldComparison]]
 
 
-class EventMatchTriggerInput(TypedDict):
+class ItemMatchTriggerInput(TypedDict):
     kind: Literal["condition"]
-    form: Literal["event_match"]
-    value: EventMatchValue
+    form: Literal["item_match"]
+    value: ItemMatchValue
 
 
 class _IntentionFields(TypedDict):
@@ -156,7 +156,7 @@ class _IntentionFields(TypedDict):
     delivery: DeliveryMode
     trigger: NotRequired[
         TimeTriggerInput | ActEventTriggerInput | IdentityEventTriggerInput | PredicateTriggerInput
-        | EventMatchTriggerInput
+        | ItemMatchTriggerInput
     ]
     owner: str
     owed_to: str

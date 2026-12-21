@@ -163,7 +163,7 @@ def admission(
 def condition_matcher(
     engine: AsyncEngine, rooms: DeliveryRooms | None = None,
 ) -> SqlConditionMatcher:
-    """Without `rooms` an event match never fires: nothing can say what a room may show."""
+    """Without `rooms` an item match never fires: nothing can say what a room may show."""
     return SqlConditionMatcher(engine, SqlCognitiveGraph(engine), rooms=rooms)
 
 

@@ -50,8 +50,8 @@ from nora.memory.domain.conditions import (
     ActEvent,
     ConditionValue,
     Ending,
-    EventMatch,
     IdentityEvent,
+    ItemMatch,
     OwnDelivery,
     Predicate,
 )
@@ -84,7 +84,7 @@ class SqlIntentionBatch:
     ) -> None:
         self._conn = conn
         self._graph = graph
-        # What a delivery room may be shown now; without it no event match can fire.
+        # What a delivery room may be shown now; without it no item match can fire.
         self._rooms = rooms
         # Observe one unit only: its open intentions are the only ones this batch matches.
         self._unit = unit
@@ -120,8 +120,8 @@ class SqlIntentionBatch:
     ) -> Evaluation:
         if isinstance(condition, (ActEvent, OwnDelivery)):
             return await self._act(intention, condition, trigger=trigger)
-        if isinstance(condition, EventMatch):
-            return await self._event_match(intention, condition)
+        if isinstance(condition, ItemMatch):
+            return await self._item_match(intention, condition)
         if isinstance(condition, IdentityEvent):
             if condition.text is None:
                 return Evaluation("unknown")
@@ -237,8 +237,8 @@ class SqlIntentionBatch:
             return Evaluation("unknown" if expired else "false")
         return Evaluation("true", _witness(row, row["asserted_at"]))
 
-    async def _event_match(
-        self, intention: Mapping[str, Any], condition: EventMatch,
+    async def _item_match(
+        self, intention: Mapping[str, Any], condition: ItemMatch,
     ) -> Evaluation:
         """The first new matching item that is proved and its delivery room may show now."""
         sources = await self._sources.events(intention, condition)
@@ -253,6 +253,9 @@ class SqlIntentionBatch:
         unproved = False
         for row in rows:
             if not condition.matches(row["fields"] or {}):
+                continue
+            # A record fires when it starts to match, not when another of its fields changes.
+            if (prior := row.get("prior")) is not None and condition.matches(prior):
                 continue
             if not row["proved"]:
                 unproved = True  # An unproved event proves nothing either way.

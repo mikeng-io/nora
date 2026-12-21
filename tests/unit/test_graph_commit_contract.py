@@ -16,8 +16,8 @@ from nora.memory.adapters.condition_sources import ITEM_FAMILIES
 from nora.memory.adapters.tools.intentions import _make_graph_commit, _parse_commit
 from nora.memory.adapters.tools.wake import _parse_wake_commit
 from nora.memory.domain.admission import Admitted, Refusal
-from nora.memory.domain.conditions import EVENT_FAMILIES, Comparison, Op
-from nora.memory.domain.intention_operations import EventMatchValue, RepeatUnit
+from nora.memory.domain.conditions import MATCH_FAMILIES, Comparison, Op
+from nora.memory.domain.intention_operations import ItemMatchValue, RepeatUnit
 from nora.memory.domain.time_trigger import decode_time_trigger
 from nora.obs.metrics import Metrics
 from tests.tool_view import _wake_specs
@@ -81,18 +81,18 @@ def _admit(surface: str, raw: dict) -> Admitted | Refusal:
                 extra=(_MAINTAIN,), context=context)
 
 
-#: The tool text: an event match uses its family's own item kind and a field it declares.
+#: The tool text: an item match uses its family's own item kind and a field it declares.
 _EVENT = {"presence": ("stay_began", "place"), "social": ("post", "account"),
           "watch": ("post", "text")}
 _COMPARED = {"equals": "home", "one_of": ["home"], "at_least": 1, "at_most": 1}
 
 
-def _event_match(value: dict) -> dict:
+def _item_match(value: dict) -> dict:
     kind, field = _EVENT[value["family"]]
     where = [{"field": field, "op": entry["op"],
               **({"value": _COMPARED[entry["op"]]} if entry["op"] != "present" else {})}
              for entry in value.get("where", [])]
-    return {"kind": "condition", "form": "event_match",
+    return {"kind": "condition", "form": "item_match",
             "value": {**value, "kind": kind, "where": where}}
 
 
@@ -110,8 +110,8 @@ def _published(surface: str) -> list[dict]:
                 raw = {key: value for key, value in raw.items() if key not in ("trigger", "rooms")}
             if raw["form"] == "achieve" and raw.get("trigger", {}).get("recurrence"):
                 raw = {**raw, "condition": _OWN}  # the tool text: a recurring achieve uses it
-            if raw.get("trigger", {}).get("form") == "event_match":
-                raw = {**raw, "trigger": _event_match(raw["trigger"]["value"])}
+            if raw.get("trigger", {}).get("form") == "item_match":
+                raw = {**raw, "trigger": _item_match(raw["trigger"]["value"])}
             if raw["op"] == "revise" and raw["form"] == "maintain":
                 raw = {**raw, "base": _MAINTAIN.id}
             operations.append(raw)
@@ -150,7 +150,7 @@ _ARRIVAL = {"family": "presence", "about": "person-a", "kind": "stay_began",
 
 
 def _arrives(**changes: object) -> dict:
-    return {"kind": "condition", "form": "event_match", "value": {**_ARRIVAL, **changes}}
+    return {"kind": "condition", "form": "item_match", "value": {**_ARRIVAL, **changes}}
 
 
 def _every(unit: object = "daily", **changes: object) -> dict:
@@ -229,7 +229,7 @@ def test_an_admitted_series_uses_its_end_bound(
         ("event-equals-null", {"where": [{"field": "place", "op": "equals", "value": None}]},
          "trigger.value.where.0.value"),
     )),
-    pytest.param(_operation(condition={"form": "event_match", "value": _ARRIVAL}),
+    pytest.param(_operation(condition={"form": "item_match", "value": _ARRIVAL}),
                  "condition.form", id="event-match-is-a-trigger-only"),
     pytest.param(_operation(trigger={**_AT, "at": "soon"}), "trigger.at",
                  id="time-trigger-without-an-instant"),
@@ -291,9 +291,9 @@ def test_a_malformed_operation_still_gets_a_refusal_note(raw):
         assert note == "Cite a graph row grounded in observation or computation."
 
 
-def test_the_published_event_families_are_the_registry() -> None:
-    assert set(get_args(EventMatchValue.__annotations__["family"])) == set(EVENT_FAMILIES)
-    assert set(ITEM_FAMILIES) == set(EVENT_FAMILIES)
+def test_the_published_match_families_are_the_registry() -> None:
+    assert set(get_args(ItemMatchValue.__annotations__["family"])) == set(MATCH_FAMILIES)
+    assert set(ITEM_FAMILIES) == set(MATCH_FAMILIES)
     assert set(get_args(Op)) == {"equals", "one_of", "at_least", "at_most", "present"}
 
 

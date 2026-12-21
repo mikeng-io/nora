@@ -15,6 +15,7 @@ depends_on = None
 def upgrade() -> None:
     op.add_column("watch_result", sa.Column("record_key", sa.Text))
     op.add_column("watch_result", sa.Column("record", pg.JSONB))
+    op.add_column("watch_result", sa.Column("prior", pg.JSONB))
     op.create_check_constraint(
         "ck_watch_result_record", "watch_result",
         "(record_key IS NULL) = (record IS NULL)"
@@ -26,6 +27,7 @@ def upgrade() -> None:
         sa.Column("watch_edge", sa.Text, nullable=False),
         sa.Column("record_key", sa.Text, nullable=False),
         sa.Column("content_hash", sa.Text, nullable=False),
+        sa.Column("record", pg.JSONB),
         sa.PrimaryKeyConstraint("unit", "watch_edge", "record_key", name="pk_watch_read"),
         sa.ForeignKeyConstraint(
             ["watch_edge", "unit"], ["edge.id", "edge.unit"], name="fk_watch_read_edge",
@@ -52,5 +54,6 @@ def downgrade() -> None:
     op.drop_table("watch_read")
     # Drops each record's fields; its item and content hash stay.
     op.drop_constraint("ck_watch_result_record", "watch_result", type_="check")
+    op.drop_column("watch_result", "prior")
     op.drop_column("watch_result", "record")
     op.drop_column("watch_result", "record_key")

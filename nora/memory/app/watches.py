@@ -96,7 +96,10 @@ class WatchAttempt(Protocol):
 
     async def record(
         self, state: Mapping[str, str], changes: Sequence[WatchChange], at: datetime,
-    ) -> None: ...
+        records: Mapping[str, Mapping[str, Scalar]],
+    ) -> None:
+        """Keep `state` and each key's `records` as the baseline; write `changes` as items, each
+        with its key's record from the read before."""
 
 
 class WatchStore(Protocol):
@@ -138,5 +141,7 @@ class WatchPoller:
                     await attempt.failed(self._clock())
                 else:
                     state, changes = diff(content, await attempt.seen())
-                    await attempt.record(state, changes, self._clock())
+                    records = {} if isinstance(content, str) else {
+                        r.key: dict(r.fields) for r in content}
+                    await attempt.record(state, changes, self._clock(), records)
             self._after[name] = attempt.key

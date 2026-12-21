@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
@@ -20,7 +21,7 @@ from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.source_health import SqlSourceHealthLog
-from nora.memory.app.watches import WatchAttempt, WatchChange, WatchKey
+from nora.memory.app.watches import Scalar, WatchAttempt, WatchChange, WatchKey
 from nora.memory.domain.admission_proposals import SourceReference
 
 
@@ -141,17 +142,26 @@ class _Attempt:
 
     async def record(
         self, state: Mapping[str, str], changes: Sequence[WatchChange], at: datetime,
+        records: Mapping[str, Mapping[str, Scalar]],
     ) -> None:
         unit, edge = self.key
         row = self._row
+        read = WATCH_READ.c
+        keys = [change.key for change in changes if change.key is not None]
+        prior: dict[str, Any] = dict((await self._conn.execute(
+            sa.select(read.record_key, read.record).where(
+                read.unit == unit, read.watch_edge == edge, read.record_key.in_(keys),
+            )
+        )).tuples().all()) if keys else {}
         # A key that drops out of the latest read keeps its digest, so its return is no news.
         upsert = insert(WATCH_READ).values([
-            {"unit": unit, "watch_edge": edge, "record_key": key, "content_hash": digest}
+            {"unit": unit, "watch_edge": edge, "record_key": key, "content_hash": digest,
+             "record": records.get(key)}
             for key, digest in state.items()
         ])
         await self._conn.execute(upsert.on_conflict_do_update(
             index_elements=("unit", "watch_edge", "record_key"),
-            set_={"content_hash": upsert.excluded.content_hash},
+            set_={"content_hash": upsert.excluded.content_hash, "record": upsert.excluded.record},
         ))
         await self._poll(at, "ok")
         for change in changes:
@@ -171,6 +181,7 @@ class _Attempt:
                     content_hash=change.digest,
                     record_key=change.key,
                     record=change.record,
+                    prior=prior.get(change.key) if change.key is not None else None,
                 )
             )
             await raise_watch_changed(

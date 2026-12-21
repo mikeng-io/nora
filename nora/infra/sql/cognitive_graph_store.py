@@ -168,7 +168,7 @@ _SOURCE_CONTENT = {
                    "needs_answer"),
     "computer_events": ("phase", "tool", "path", "status", "request", "result", "output_ref"),
     "tool_call_log": ("tool_name", "tool_input", "tool_result"),
-    "watch_result": ("content_hash", "record_key", "record"),
+    "watch_result": ("content_hash", "record_key", "record", "prior"),
     "presence_event": ("event", "episode_ts", "at_ts", "source_healthy"),
     "forget_request": ("targets", "delete_now"),
     "dispute": ("claim_id",),

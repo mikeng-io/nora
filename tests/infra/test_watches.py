@@ -537,7 +537,7 @@ async def test_each_watch_kind_reads_on_its_own_cadence(world):
 
 
 async def test_a_watch_result_rides_along_only_when_its_intention_has_a_condition_trigger(world):
-    trigger = {"kind": "condition", "form": "event_match", "value": {
+    trigger = {"kind": "condition", "form": "item_match", "value": {
         "family": "watch", "about": "triggered-page", "kind": "changed",
     }}
     await _intention(world, "triggered", "achieve", trigger)

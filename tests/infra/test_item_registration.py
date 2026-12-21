@@ -40,9 +40,9 @@ from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.infra.sql.tool_call_log import SqlToolCallLogStore
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.watch_results import SqlWatchResults
-from nora.memory.app.watches import WatchChange
 from nora.memory.app.act_scope import act_pass
 from nora.memory.app.acts import ActEnvelope
+from nora.memory.app.watches import WatchChange
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
 from nora.memory.domain.admission_proposals import PassContext
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, BACKFILL_ITEM_SOURCES, ITEM_SOURCES
@@ -239,7 +239,7 @@ class _Writer:
         async with store.next("page", None) as attempt:
             assert attempt is not None
             await attempt.record(
-                {"": "fixture-hash"}, (WatchChange(None, None, "fixture-hash"),), _AT,
+                {"": "fixture-hash"}, (WatchChange(None, None, "fixture-hash"),), _AT, {},
             )
 
     async def write(self, table: str) -> None:

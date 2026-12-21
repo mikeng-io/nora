@@ -287,7 +287,7 @@ async def test_a_presence_trigger_delivers_only_to_a_room_with_location(engine, 
         content="Say hello when they get home.", id="arrival", basis="committed", owner="nora",
         owed_to=PERSON.person_id, form="achieve", delivery_mode="choose_moment",
         condition=Condition("act_event", {"own_delivery": True}),
-        trigger={"kind": "condition", "form": "event_match", "value": {
+        trigger={"kind": "condition", "form": "item_match", "value": {
             "family": "presence", "about": PERSON.person_id, "kind": "stay_began"}},
         scope=Scope(PASS.unit), citations=("item-1",),
     )

@@ -6,7 +6,6 @@ from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.lineage import ROW, Lineage, split_room
@@ -35,8 +34,8 @@ from nora.memory.domain.act_executors import executor_health_platform
 from nora.memory.domain.conditions import (
     ActEvent,
     ConditionValue,
-    EventMatch,
     IdentityEvent,
+    ItemMatch,
     OwnDelivery,
 )
 from nora.memory.domain.registration import AGGREGATE_FAMILIES
@@ -55,7 +54,7 @@ class ConditionSources:
     async def resolve(self, intention: RowData, condition: ConditionValue) -> set[Source]:
         if isinstance(condition, IdentityEvent):
             return {(condition.platform, "")}
-        if isinstance(condition, EventMatch):
+        if isinstance(condition, ItemMatch):
             return await self.events(intention, condition)
         if isinstance(condition, (ActEvent, OwnDelivery)):
             stmt = sa.select(_ACT.executor, _ACT.destination).where(
@@ -145,8 +144,8 @@ class ConditionSources:
                 return set()
         return sources
 
-    async def events(self, intention: RowData, condition: EventMatch) -> set[Source]:
-        """The health sources an event family's items come from; none known is never healthy."""
+    async def events(self, intention: RowData, condition: ItemMatch) -> set[Source]:
+        """The health sources an match family's items come from; none known is never healthy."""
         unit = intention["unit"]
         if condition.family == "presence":
             e = PRESENCE_EVENT.c
@@ -185,7 +184,7 @@ class ItemFamily:
 
     table: sa.Table
     #: The select of candidate items: each row carries `event_kind`, `fields` and `proved`.
-    select: Callable[[str, EventMatch, str], sa.Select[Any]]
+    select: Callable[[str, ItemMatch, str], sa.Select[Any]]
     #: Whose identities the family's retention is kept by: the subject, or any for a watch.
     by_subject: bool = True
 
@@ -196,7 +195,7 @@ def _planes(table: sa.Table) -> tuple[sa.ColumnElement[Any], ...]:
             c.asserted_at, c.occurred_at, c.state)
 
 
-def _presence(unit: str, condition: EventMatch, intention: str) -> sa.Select[Any]:
+def _presence(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
     """A presence event, with the derived place of the stay it bounds as `place`."""
     e, s, p = PRESENCE_EVENT.c, PRESENCE_STAYS.c, PRESENCE_DERIVED_PLACES.c
     stay = sa.and_(
@@ -217,7 +216,7 @@ def _presence(unit: str, condition: EventMatch, intention: str) -> sa.Select[Any
     ).where(e.unit == unit, e.subject_id == condition.about, e.event == condition.kind)
 
 
-def _social(unit: str, condition: EventMatch, intention: str) -> sa.Select[Any]:
+def _social(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
     c = SOCIAL_ITEM.c
     return sa.select(
         *_planes(SOCIAL_ITEM), c.id, c.source_kind.label("event_kind"),
@@ -230,27 +229,25 @@ def _social(unit: str, condition: EventMatch, intention: str) -> sa.Select[Any]:
 
 def watch_record(result: sa.Table) -> tuple[sa.ColumnElement[Any], sa.ColumnElement[Any]]:
     """A watch result's kind and fields: its record, or `changed` and none for a record-less
-    source. Before records exist on `watch_result`, every result is record-less."""
-    record = result.c.get("record")
-    if record is None:
-        return sa.literal("changed"), sa.cast(sa.null(), JSONB)
+    source."""
+    record = result.c.record
     return sa.func.coalesce(record["kind"].astext, "changed"), record
 
 
-def _watch(unit: str, condition: EventMatch, intention: str) -> sa.Select[Any]:
+def _watch(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
     """The results of this intention's own watches on the watched entity."""
     c, e = WATCH_RESULT.c, EDGE.c
     kind, fields = watch_record(WATCH_RESULT)
     return sa.select(
         *_planes(WATCH_RESULT), c.id, kind.label("event_kind"), fields.label("fields"),
-        sa.true().label("proved"),
+        sa.true().label("proved"), c.prior.label("prior"),
     ).join(EDGE, sa.and_(e.id == c.watch_edge, e.unit == c.unit)).where(
         c.unit == unit, e.type == "watches", e.src_id == intention, e.dst_id == condition.about,
         kind == condition.kind,
     )
 
 
-#: One reader per family of `EVENT_FAMILIES`: a new family is one entry here and one there.
+#: One reader per family of `MATCH_FAMILIES`: a new family is one entry here and one there.
 ITEM_FAMILIES: Mapping[str, ItemFamily] = {
     "presence": ItemFamily(PRESENCE_EVENT, _presence),
     "social": ItemFamily(SOCIAL_ITEM, _social),
@@ -259,7 +256,7 @@ ITEM_FAMILIES: Mapping[str, ItemFamily] = {
 
 
 def event_candidates(
-    intention: RowData, condition: EventMatch, now: datetime | None,
+    intention: RowData, condition: ItemMatch, now: datetime | None,
 ) -> sa.Select[Any]:
     """The family's visible items recorded after the intention opened and by the clock, that are
     not already one of its due occurrences, oldest first."""

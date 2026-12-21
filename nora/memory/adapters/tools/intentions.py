@@ -29,7 +29,7 @@ from nora.memory.domain.admission_proposals import (
     Retire,
     Revise,
 )
-from nora.memory.domain.conditions import EVENT_FAMILIES
+from nora.memory.domain.conditions import MATCH_FAMILIES
 from nora.memory.domain.intention_operations import (
     IntentionOperation,
     IntentionProposal,
@@ -153,7 +153,7 @@ def _make_graph_commit(deps):
         For choose_moment, give a trigger; with rooms, a condition's room is
         that room. Trigger, at a time: {kind: time, at, zone}. Trigger, when a
         person says something: that identity_event plus text, their exact message.
-        Trigger, on a recorded event: event_match, as arriving home (presence,
+        Trigger, on a recorded event: item_match, as arriving home (presence,
         stay_began, place equals home id) or an account posting (watch, post).
         For recurrence, give every, optional interval, and inclusive until or count.
         A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
@@ -165,7 +165,7 @@ def _make_graph_commit(deps):
         Args:
             operations: Intention operations in order. For owner and owed_to use nora,
                 an identity ID or a shown person's entity handle or full ID.
-                Use exact shown handles or full graph IDs for references. An event_match
+                Use exact shown handles or full graph IDs for references. An item_match
                 is about a person's identity ID, or the watched entity's ID for a watch.
             handoff_note: Private note to your next pass, never sent: what you decided
                 or left open. Only when a proactive pass moves, closes or drops the
@@ -396,11 +396,11 @@ def _invalid_field(field: str, raw: dict) -> str:
     ):
         return "Write the time as an ISO 8601 timestamp with an offset."
     if field in ("trigger", "trigger.kind", "trigger.form"):
-        return "Use a time or an act_event, identity_event, predicate or event_match condition."
+        return "Use a time or an act_event, identity_event, predicate or item_match condition."
     if field.startswith("trigger.value.where"):
         return "Compare a field the family declares: " + "; ".join(
             f"{name}: {', '.join(sorted(family.fields))}" if family.fields is not None
-            else f"{name}: any dotted path of its record" for name, family in EVENT_FAMILIES.items()
+            else f"{name}: any dotted path of its record" for name, family in MATCH_FAMILIES.items()
         ) + "."
     if field == "trigger.value.kind":
         return "Use the family's item kind, such as stay_began for presence or post for social."

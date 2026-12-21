@@ -13,6 +13,9 @@ def watch_result_table(metadata: sa.MetaData) -> sa.Table:
         # A record-less source (a page) leaves both NULL; a record always names its `kind`.
         sa.Column("record_key", sa.Text),
         sa.Column("record", pg.JSONB(none_as_null=True)),
+        # The same key's record at the read before, so a trigger fires only when a record starts
+        # to match; NULL for a key not read before.
+        sa.Column("prior", pg.JSONB(none_as_null=True)),
         sa.CheckConstraint(
             "(record_key IS NULL) = (record IS NULL)"
             " AND (record IS NULL OR (jsonb_typeof(record) = 'object' AND record ? 'kind'))",
@@ -30,6 +33,8 @@ def watch_read_table(metadata: sa.MetaData) -> sa.Table:
         sa.Column("watch_edge", sa.Text, nullable=False),
         sa.Column("record_key", sa.Text, nullable=False),
         sa.Column("content_hash", sa.Text, nullable=False),
+        # The record as last read, kept as the next change's prior; NULL for a whole read.
+        sa.Column("record", pg.JSONB(none_as_null=True)),
         sa.PrimaryKeyConstraint("unit", "watch_edge", "record_key", name="pk_watch_read"),
         sa.ForeignKeyConstraint(
             ["watch_edge", "unit"], ["edge.id", "edge.unit"], name="fk_watch_read_edge",

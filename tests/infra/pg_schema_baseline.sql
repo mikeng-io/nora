@@ -4381,7 +4381,7 @@ content jsonb,
 content text DEFAULT ''::text NOT NULL
 content text NOT NULL,
 content text,
-content_hash text NOT NULL
+content_hash text NOT NULL,
 content_hash text NOT NULL,
 content_hash text NOT NULL,
 content_hash text,
@@ -5872,6 +5872,7 @@ prediction_window_end bigint,
 premise_fact_id uuid NOT NULL,
 previous := OLD.targets;
 previous text[];
+prior jsonb,
 proactive boolean NOT NULL,
 probe text,
 profile_key text NOT NULL,
@@ -5982,6 +5983,7 @@ received_ms bigint NOT NULL,
 recheck_reason text,
 recognition_score double precision DEFAULT 0 NOT NULL,
 recognition_score double precision DEFAULT 0 NOT NULL,
+record jsonb
 record jsonb,
 record_key text NOT NULL,
 record_key text,

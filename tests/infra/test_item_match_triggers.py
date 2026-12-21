@@ -1,4 +1,4 @@
-"""An event match makes its intention due once per new matching item its room may show."""
+"""An item match makes its intention due once per new matching item its room may show."""
 
 # ruff: noqa: F811 - pytest resolves imported fixture names.
 
@@ -7,7 +7,6 @@ from datetime import timedelta
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import JSONB
 
 from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, unresolved
 from nora.infra.sql.cognitive_graph_schema import (
@@ -159,7 +158,7 @@ async def world(engine):
 
 def _trigger(family="presence", kind="stay_began", where=None, about=_PERSON):
     value = {"family": family, "about": about, "kind": kind}
-    return {"kind": "condition", "form": "event_match",
+    return {"kind": "condition", "form": "item_match",
             "value": {**value, **({"where": where} if where is not None else {})}}
 
 
@@ -293,7 +292,7 @@ async def test_an_item_from_a_direct_room_never_fires_a_group_room_trigger(world
     assert await world.due() == ["item:public"]
 
 
-async def test_without_a_room_check_an_event_match_never_fires(world):
+async def test_without_a_room_check_an_item_match_never_fires(world):
     await _repeating(world.engine, _trigger("social", "post"))
     await world.post("item:public", _AT + timedelta(minutes=1))
     await condition_matcher(world.engine).run_once()
@@ -330,23 +329,6 @@ async def _result(world, index: int, **values) -> None:
                        origin_room=_ROOM, **values)
 
 
-@pytest.fixture
-async def records(engine):
-    """The record columns the typed-watch change adds to `watch_result`: declared here only
-    while that change is absent from this branch, and taken away after the test."""
-    added = []
-    if "record" not in WATCH_RESULT.c:
-        async with engine.begin() as conn:
-            await conn.execute(sa.text(
-                "ALTER TABLE watch_result ADD COLUMN record_key text, ADD COLUMN record jsonb"))
-        added = [sa.Column("record_key", sa.Text), sa.Column("record", JSONB)]
-        for column in added:
-            WATCH_RESULT.append_column(column)
-    yield
-    for column in added:
-        WATCH_RESULT._columns.remove(column)
-
-
 async def test_a_record_less_watch_fires_on_each_change_of_its_own_watched_entity(world):
     await _repeating(world.engine, _trigger("watch", "changed", about=_ENTITY))
     await _watch(world)
@@ -357,16 +339,33 @@ async def test_a_record_less_watch_fires_on_each_change_of_its_own_watched_entit
     assert await world.due() == ["item:result-1", "item:result-2"]
 
 
-@pytest.mark.fresh_database  # The record columns are added to this database alone.
-async def test_a_watch_record_fires_once_when_its_field_first_crosses_the_bound(world, records):
+async def test_a_watch_record_fires_once_when_its_field_first_crosses_the_bound(world):
     path = "data.price_overview.discount_percent"
     await _repeating(world.engine, _trigger("watch", "answer", about=_ENTITY, where=[
         {"field": path, "op": "at_least", "value": 1}]))
     await _watch(world)
-    await _result(world, 1, record_key="answer", record={"kind": "answer", path: 0})
+    await _result(world, 1, record_key="answer", record={"kind": "answer", path: 0},
+                  prior={"kind": "answer", path: 0, "price": 300})
     await world.matcher().run_once()
     assert await world.due() == []
-    await _result(world, 2, record_key="answer", record={"kind": "answer", path: 50})
+    await _result(world, 2, record_key="answer", record={"kind": "answer", path: 50},
+                  prior={"kind": "answer", path: 0})
     await world.matcher().run_once()
     await world.matcher().run_once()
     assert await world.due() == ["item:result-2"]
+
+
+async def test_a_record_that_already_matched_does_not_fire_again_on_another_field(world):
+    path = "data.price_overview.discount_percent"
+    await _repeating(world.engine, _trigger("watch", "answer", about=_ENTITY, where=[
+        {"field": path, "op": "at_least", "value": 1}]))
+    await _watch(world)
+    await _result(world, 1, record_key="answer", record={"kind": "answer", path: 50, "price": 150},
+                  prior={"kind": "answer", path: 50, "price": 160})
+    await _result(world, 2, record_key="answer", record={"kind": "answer", path: 0, "price": 300},
+                  prior={"kind": "answer", path: 50, "price": 150})
+    await _result(world, 3, record_key="answer", record={"kind": "answer", path: 30, "price": 210},
+                  prior={"kind": "answer", path: 0, "price": 300})
+    for _ in range(3):
+        await world.matcher().run_once()
+    assert await world.due() == ["item:result-3"]
