@@ -181,6 +181,18 @@ def test_audio_controller_reads_the_existing_config_read_only():
     assert "./config.toml:/app/config.toml:ro" in compose["services"]["voice-sidecar"]["volumes"]
 
 
+def test_a_profiled_service_is_not_reported_missing_by_the_release_monitor():
+    """Discovery includes inactive profiles, so an install that starts none would look unhealthy."""
+    import tomllib
+
+    import yaml
+
+    services = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]
+    resources = tomllib.loads((DEPLOY / "komodo/resources.example.toml").read_text())
+    profiled = {name for name, service in services.items() if service.get("profiles")}
+    assert profiled <= set(resources["stack"][0]["config"]["ignore_services"])
+
+
 def test_the_scraper_reaches_the_web_only_through_the_egress_gateway():
     """A model-chosen URL is loaded by these containers, so no network of theirs may
     reach anything but each other and the gateway."""
@@ -209,6 +221,7 @@ def test_the_scraper_reaches_the_web_only_through_the_egress_gateway():
         assert set(service["networks"]) == expected, name
         assert "ports" not in service and "network_mode" not in service, name
         assert "@sha256:" in service["image"], name
+        assert service["profiles"] == ["firecrawl"], name
         assert "no-new-privileges:true" in service["security_opt"], name
         assert service["mem_limit"] and service["pids_limit"], name
     for name in ("firecrawl-api", "firecrawl-playwright"):
