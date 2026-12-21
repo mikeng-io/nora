@@ -13,12 +13,12 @@ same bar as the lane it replaces.
 |---|---|---|
 | orchestrator | Claude Opus 5.5 (Claude Code), effort high | Claude Sonnet 5.5 high |
 | builder of mechanical work: renames, moves, wording, config, a few dozen lines or fewer, no migration, no new mechanism | Claude Sonnet 5.5 (Claude Code, `claude-sonnet-5-5`); a few-line edit stays with the orchestrator | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
-| builder of any other change (general implementation) | Claude Opus 5.5 high (Claude Code); Claude Sonnet 5.5 high for a bounded change with no migration and no new mechanism | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`); high for a migration, a new mechanism, or a build that failed review twice on the same point |
+| builder of any other change (general implementation) | Claude Opus 5.5 high (Claude Code); Claude Sonnet 5.5 high for a bounded change with no migration and no new mechanism | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
 | reviewer of a small change (light) | Kimi K3.1 Pro (`kimi-code/k3.1-pro`) or Devin SWE-2.1 (`acpRegistry_devin`, `swe-2-1-medium`) | Gemini 4 Neon medium; GPT-6.3 Astra medium (`codex`, `gpt-6.3-astra`) |
-| reviewer of any other change (heavy) | Gemini 4 Neon high when a Claude model is an author; Claude Opus 5.5 high (Claude Code) when only Gemini is; a re-check stays in the same reviewer conversation at its setting | Kimi K3.1 Pro; GPT-6.3 Astra high |
-| security reviewer of a change: a separate session from the code reviewer | Kimi K3.1 Pro (`kimi-code/k3.1-pro`), thinking max | Gemini 4 Neon high; Claude Opus 5.5 high; GPT-6.3 Astra high |
-| reviewer of a brief and plan | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) | Kimi K3.1 Pro; GPT-6.3 Astra high |
-| devil's advocate on a brief, design or architecture verdict (advisory; may share an author's vendor) | Claude Sonnet 5.5 high (fresh session) | Gemini 4 Neon high (`antigravity`, `gemini-4-neon`) |
+| reviewer of any other change (heavy) | Gemini 4 Neon medium when only Claude models are authors; Claude Opus 5.5 high (Claude Code) when only Gemini is; Kimi K3.1 Pro when both are; a re-check stays in the same reviewer conversation at its setting | Kimi K3.1 Pro; GPT-6.3 Astra high |
+| security reviewer of a change: a separate session from the code reviewer | Kimi K3.1 Pro (`kimi-code/k3.1-pro`), thinking max | Gemini 4 Neon medium; Claude Opus 5.5 high; GPT-6.3 Astra high |
+| reviewer of a brief and plan | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) | Kimi K3.1 Pro; GPT-6.3 Astra high |
+| devil's advocate on a brief, design or architecture verdict (advisory; may share an author's vendor) | Claude Sonnet 5.5 high (fresh session) | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
 | adversarial review of a prompt or doctrine | DeepSeek V4.1 Flash (Nora's production model) | — |
 
 - **Spend by plan.** Claude carries the most work, Antigravity less than
