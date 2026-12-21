@@ -3,13 +3,14 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { ArrowUp, Check, CornerDownRight, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
-import { demo } from "../api/demo";
 import { proposed, type AskedAbout, type Card, type PortalLine } from "../api/proposed";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { t, type MessageKey } from "../i18n";
+import { useOffline } from "../shell/online";
 import { clock } from "../time";
 import { talk } from "./state";
+import { say, unsent } from "./unsent";
 
 /** Suggestions follow the place the conversation was opened over. */
 function suggestions(path: string): MessageKey[] {
@@ -18,16 +19,16 @@ function suggestions(path: string): MessageKey[] {
   return ["talk.suggest.whyHarbour", "talk.suggest.late"];
 }
 
-type Waiting = { key: number; text: string; about: AskedAbout | null };
-
 export function Conversation({ onClose }: { onClose: () => void }) {
   const lines = useQuery(q.portalLines);
   const progress = useQuery(q.progress);
   const about = talk.about.use();
-  const offline = demo.offline.use();
+  const offline = useOffline();
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const [text, setText] = useState("");
-  const [waiting, setWaiting] = useState<Waiting[]>([]);
+  const written = unsent.use();
+  const refused = useSending(offline);
+  const recorded = new Set(lines.data?.payload?.map((l) => l.id));
+  const waiting = written.waiting.filter((w) => !recorded.has(w.id));
   const log = useRef<HTMLDivElement>(null);
 
   const count = (lines.data?.payload?.length ?? 0) + waiting.length + (progress.data?.payload ? 1 : 0);
@@ -36,22 +37,13 @@ export function Conversation({ onClose }: { onClose: () => void }) {
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [count]);
 
-  // What was written offline waits on this device and is sent once, when Nora can be reached.
-  useEffect(() => {
-    if (offline || waiting.length === 0) return;
-    const queue = waiting;
-    setWaiting([]);
-    for (const w of queue) void proposed.sendMessage(w.text, w.about);
-  }, [offline, waiting]);
-
-  const send = (said: string) => {
+  const type = (draft: string) => unsent.set({ ...unsent.get(), draft });
+  const send = (said: string, typed = true) => {
     const body = said.trim();
     if (!body) return;
-    const asked = talk.about.get();
+    say(body, talk.about.get());
     talk.about.set(null);
-    setText("");
-    if (demo.offline.get()) setWaiting((w) => [...w, { key: Date.now(), text: body, about: asked }]);
-    else void proposed.sendMessage(body, asked);
+    if (typed) type("");
   };
 
   return (
@@ -70,12 +62,13 @@ export function Conversation({ onClose }: { onClose: () => void }) {
         {lines.isError && <p className="note bad">{t("talk.unavailable")}</p>}
         {lines.data?.payload?.map((line) => <Line key={line.id} line={line} />)}
         {waiting.map((w) => (
-          <div key={w.key} className="m me swap">
+          <div key={w.id} className="m me swap">
             {w.about && <About about={w.about} />}
             <div className="bub">{w.text}</div>
-            <span className="from">{t("talk.waiting")}</span>
+            <span className="from">{t(offline ? "talk.waiting" : "talk.sending")}</span>
           </div>
         ))}
+        {refused && <p className="note bad">{t("talk.refused")}</p>}
         {progress.data?.payload && (
           <div className="prog" role="status">
             <i />
@@ -83,10 +76,10 @@ export function Conversation({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </div>
-      <form className="comp" onSubmit={(e) => (e.preventDefault(), send(text))}>
+      <form className="comp" onSubmit={(e) => (e.preventDefault(), send(written.draft))}>
         <div className="sug">
           {suggestions(path).map((k) => (
-            <button type="button" key={k} onClick={() => send(t(k))}>{t(k)}</button>
+            <button type="button" key={k} onClick={() => send(t(k), false)}>{t(k)}</button>
           ))}
         </div>
         {about && (
@@ -103,12 +96,12 @@ export function Conversation({ onClose }: { onClose: () => void }) {
             id="say"
             rows={1}
             placeholder={t("talk.placeholder")}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
+            value={written.draft}
+            onChange={(e) => type(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                send(text);
+                send(written.draft);
               }
             }}
           />
@@ -121,11 +114,33 @@ export function Conversation({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Sends what waits, oldest first, as soon as Nora can be reached. Says so when she would not take one. */
+function useSending(offline: boolean): boolean {
+  const next = unsent.use().waiting.find((w) => !w.sent);
+  const [attempt, setAttempt] = useState(0);
+  const [refused, setRefused] = useState(false);
+  useEffect(() => {
+    if (offline || !next) return;
+    let again: ReturnType<typeof setTimeout>;
+    void proposed.sendMessage(next).then((act) => {
+      if (act.outcome === "unavailable") return void (again = setTimeout(() => setAttempt((n) => n + 1), 5000));
+      const u = unsent.get();
+      const taken = act.outcome === "complete";
+      setRefused(!taken);
+      unsent.set(taken
+        ? { ...u, waiting: u.waiting.map((w) => (w.id === next.id ? { ...w, sent: true } : w)) }
+        : { draft: u.draft || next.text, waiting: u.waiting.filter((w) => w.id !== next.id) });
+    });
+    return () => clearTimeout(again);
+  }, [offline, next?.id, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  return refused;
+}
+
 function About({ about }: { about: AskedAbout }) {
   return (
     <span className="about">
       <CornerDownRight className="i" aria-hidden="true" />
-      <span>{about.label}</span>
+      <span>{about.label || t("talk.aboutKept")}</span>
     </span>
   );
 }

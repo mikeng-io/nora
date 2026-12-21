@@ -3,6 +3,7 @@ import type { LngLat, Person } from "../api/proposed";
 import { cameraFor, lngLat, merc } from "../map/frame";
 import { nowMs } from "../now";
 import { useDark } from "../shell/dark";
+import { useOffline } from "../shell/online";
 import { Avatar } from "../shell/people";
 
 export type Mark = { at: LngLat; person?: Person | null; key: string };
@@ -18,6 +19,7 @@ export function CityPicture({ points: now, marks = [], closest = 15.4, tilt = fa
   const [size, setSize] = useState<[number, number] | null>(null);
   const [picture, setPicture] = useState<string | null>(null);
   const dark = useDark();
+  const offline = useOffline();
   const [at] = useState(() => quarterHour(nowMs()));
   useEffect(() => {
     const el = box.current;
@@ -35,13 +37,13 @@ export function CityPicture({ points: now, marks = [], closest = 15.4, tilt = fa
     return { ...c, zoom, y: c.y + (foot - margin) / 2 / (512 * 2 ** zoom) };
   }, [key, size, closest, tilt, margin, foot]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!camera || !size) return;
+    if (!camera || !size || offline) return;
     let gone = false;
     void import("../map/still")
       .then(({ still }) => still({ centre: lngLat(camera.x, camera.y), zoom: camera.zoom, pitch: camera.pitch, bearing: camera.bearing, width: size[0], height: size[1], dark, at }))
       .then((url) => gone || setPicture(url), () => {});
     return () => { gone = true; };
-  }, [camera, size, dark, at]);
+  }, [camera, size, dark, at, offline]);
   const scale = camera ? 512 * 2 ** camera.zoom : 0;
   return (
     <span className="picture" ref={box}>

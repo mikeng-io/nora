@@ -21,6 +21,8 @@ const queryClient = new QueryClient({
   },
 });
 
+if (import.meta.env.PROD) void navigator.serviceWorker?.register("/worker.js");
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

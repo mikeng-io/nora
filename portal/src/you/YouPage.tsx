@@ -8,6 +8,7 @@ import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
 import type { Schemas } from "../api/client";
 import { askAbout } from "../conversation/state";
+import { discard, holdsText, unsent } from "../conversation/unsent";
 import { t, type MessageKey } from "../i18n";
 import { platformName } from "../shell/people";
 import { unitsOf } from "../threads/data";
@@ -164,15 +165,24 @@ function Accounts() {
 function Devices() {
   const sessions = useQuery(q.sessions);
   const [ending, setEnding] = useState<string | null>(null);
-  const end = async (id: string) => {
+  const [warned, setWarned] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const written = holdsText(unsent.use());
+  const me = useQuery(q.me).data?.payload?.person.id;
+  const end = async (id: string, here: boolean) => {
+    if (here && written && !warned) return setWarned(true);
     setEnding(id);
-    await api.POST("/v1/management/operations", { body: { id: crypto.randomUUID(), kind: "end_session", subject: id } });
+    const act = await api.POST("/v1/management/operations", { body: { id: crypto.randomUUID(), kind: "end_session", subject: id } });
     setEnding(null);
+    const done = act.data?.payload?.outcome === "complete";
+    setRefused(!done);
+    if (done && here && me) discard(me);
   };
   return (
     <div className="blk">
       <h2>{t("you.devices")}</h2>
       <ReadNotice error={sessions.error} what={t("read.devices")} />
+      {refused && <p className="note bad" role="status">{t("act.refused")}</p>}
       <ul className="list">
         {sessions.data?.payload?.items.map((s) => (
           <li key={s.id}>
@@ -184,10 +194,21 @@ function Devices() {
                   {t(s.method === "code" ? "you.signedInCode" : "you.signedIn", { time: clock(s.opened_at) })}
                 </div>
               </div>
-              <button className="b sm" disabled={ending === s.id} onClick={() => void end(s.id)}>
-                {s.current ? t("you.signOut") : t("you.endSession")}
-              </button>
+              {!(s.current && warned) && (
+                <button className="b sm" disabled={ending === s.id} onClick={() => void end(s.id, s.current)}>
+                  {s.current ? t("you.signOut") : t("you.endSession")}
+                </button>
+              )}
             </div>
+            {s.current && warned && (
+              <div className="swap" role="alert" style={{ paddingBottom: 12 }}>
+                <p className="small">{t("you.unsent")}</p>
+                <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                  <button className="b bad sm" disabled={ending === s.id} onClick={() => void end(s.id, true)}>{t("you.signOutDiscard")}</button>
+                  <button className="b q sm" onClick={() => setWarned(false)}>{t("you.stay")}</button>
+                </div>
+              </div>
+            )}
           </li>
         ))}
       </ul>

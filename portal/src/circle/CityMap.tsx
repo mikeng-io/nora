@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { demo } from "../api/demo";
 import { t } from "../i18n";
 import { isDark } from "../shell/dark";
+import { useOffline } from "../shell/online";
 import { Avatar, hue } from "../shell/people";
 import { hourMinute, weekdayOf } from "../time";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
@@ -22,10 +23,13 @@ export function CityMap() {
   latest.current = week;
   const [failed, setFailed] = useState(false);
   const ready = !!week;
+  const offline = useOffline();
+  const waits = failed && offline;
 
   useEffect(() => {
     const el = ground.current;
-    if (!el || !ready) return;
+    if (!el || !ready || waits) return;
+    setFailed(false);
     let gone = false;
     let frame = 0;
     let off = () => {};
@@ -57,13 +61,13 @@ export function CityMap() {
       off();
       drawn.current = null;
     };
-  }, [ready]);
+  }, [ready, waits]);
   useLayoutEffect(() => drawn.current?.reread());
 
   return (
     <div className="map" ref={root} data-live={v.live && !down} data-adding={!!v.adding || undefined}>
       <div className="ground" ref={ground} aria-hidden="true" />
-      {failed && <p className="nomap">{t("circle.mapFailed")}</p>}
+      {failed && <p className="nomap">{t(offline ? "circle.mapOffline" : "circle.mapFailed")}</p>}
       {!failed && week && <Marks week={week} />}
       <div className="mtop">
         <When down={down} />

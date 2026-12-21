@@ -112,9 +112,10 @@ export const sampleProposed = {
     return { outcome: "ok", when: clockNow().toISOString(), payload: progress };
   },
   /** Records the message, then the sample answers it the way a pass would: step by step, then whole. */
-  async sendMessage(text: string, about: AskedAbout | null): Promise<Act> {
+  async sendMessage({ id, text, about }: { id: string; text: string; about: AskedAbout | null }): Promise<Act> {
     if (demo.offline.get()) return { outcome: "unavailable" };
-    lines = [...lines, { id: `l${seq++}`, from: "person", text, at: clockNow().toISOString(), about, card: null }];
+    if (lines.some((l) => l.id === id)) return complete;
+    lines = [...lines, { id, from: "person", text, at: clockNow().toISOString(), about, card: null }];
     announce("conversation");
     void answer(text, about);
     return complete;

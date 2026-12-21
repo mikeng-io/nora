@@ -271,9 +271,9 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .note .b { margin-left: auto; }
 .swap { animation: swap .24s var(--in); }
 @keyframes swap { from { opacity: 0; transform: translateY(6px); } }
-.off { position: fixed; z-index: 30; left: 50%; top: 12px; translate: -50% 0; display: flex; gap: 8px; align-items: center; background: var(--ink); color: var(--p1); border-radius: 99px; padding: 8px 16px; font-size: 13px; width: max-content; max-width: calc(100% - 24px); transform: translateY(-64px); opacity: 0; transition: transform .24s var(--in), opacity .24s var(--in); pointer-events: none; }
-.offline .off { transform: none; opacity: 1; }
-.offline .main > * { opacity: .62; transition: opacity .24s var(--in); }
+.off { position: sticky; z-index: 30; top: 12px; height: 0; display: flex; justify-content: center; align-items: flex-start; padding: 0 12px; pointer-events: none; }
+.off > span { display: flex; gap: 8px; align-items: center; background: var(--ink); color: var(--p1); border-radius: 20px; padding: 8px 16px; font-size: 13px; transform: translateY(-64px); opacity: 0; transition: transform .24s var(--in), opacity .24s var(--in); }
+.offline .off > span { transform: none; opacity: 1; }
 
 /* the conversation */
 .convo { position: sticky; top: 0; height: 100dvh; background: var(--surface); border-left: 1px solid var(--p6); display: flex; flex-direction: column; min-width: 0; overflow: hidden; view-transition-name: convo; }
@@ -339,7 +339,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .map { position: absolute; inset: 0; overflow: hidden; background: var(--sea); user-select: none; -webkit-user-select: none; }
 .map .ground { position: absolute; inset: 0; }
 .map .maplibregl-ctrl-top-right { top: 64px; right: 6px; }
-.nomap { position: absolute; inset: 0; display: grid; place-items: center; padding: 32px; text-align: center; color: var(--soft); }
+.nomap { position: absolute; inset: 0 0 0 340px; display: grid; place-items: center; padding: 32px; text-align: center; color: var(--soft); }
 .map .maplibregl-ctrl-attrib.maplibregl-compact { font: 400 11px/1.4 var(--body); background: var(--raised); color: var(--soft); border-radius: 99px; margin: 0; }
 .map .maplibregl-ctrl-attrib a { color: inherit; }
 .map .maplibregl-ctrl-attrib-button { background-color: transparent; color-scheme: light; }
@@ -493,6 +493,7 @@ a.li:hover, button.li:hover { background: var(--p4); }
   .map { position: sticky; top: 0; inset: auto; height: 58cqh; }
   .mtop { left: 12px; right: 12px; top: 12px; }
   .time { position: sticky; top: 0; z-index: 5; inset: auto; border-width: 1px 0; border-radius: 16px 16px 0 0; margin-top: -16px; padding: 8px 12px; box-shadow: none; }
+  .nomap { left: 0; }
   .panel { position: relative; inset: auto; width: auto; max-height: none; min-height: 60cqh; border: 0; border-radius: 0; box-shadow: none; overflow: visible; z-index: 4; }
 }
 

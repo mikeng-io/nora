@@ -40,6 +40,14 @@ Settings has switches for the sample: another person answering an offer, a phone
 signal, location stopping, and going offline, so each state a screen must show can be
 seen. In the sample, the sign-in code is 246810.
 
+## On the device
+
+The build is an app a person can install: `installable.ts` writes its manifest, its icons and
+the list of files that `worker.js` keeps, so it opens with no network. The worker never keeps
+an answer from `/v1`. What someone wrote and has not sent stays in the browser's storage under
+who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.
+`npm run build && npm run preview` shows all of it; the dev server has no worker.
+
 ## Language
 
 Every word the portal shows is in `src/i18n/en.ts`, read through `t()`. Another

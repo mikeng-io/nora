@@ -7,7 +7,7 @@ import { useWeek } from "../circle/data";
 import { startAdding } from "../circle/moment";
 import { PlaceIcon } from "../circle/parts";
 import { askAbout, talk } from "../conversation/state";
-import { proposed } from "../api/proposed";
+import { say } from "../conversation/unsent";
 import { t } from "../i18n";
 import { useThreads } from "../threads/data";
 import { isDark } from "./dark";
@@ -54,7 +54,7 @@ function Box() {
   const said = text.trim();
   const words = said.toLowerCase().split(/\s+/).filter(Boolean);
   const found = words.length ? items.filter((i) => words.every((w) => `${i.name} ${i.note ?? ""}`.toLowerCase().includes(w))).slice(0, 8) : items.slice(0, 9);
-  const shown: Item[] = said ? [...found, { id: "ask", name: t("jump.ask", { text: said }), mark: icon(MessageCircle), go: () => { talk.open.set(true); void proposed.sendMessage(said, null); } }] : found;
+  const shown: Item[] = said ? [...found, { id: "ask", name: t("jump.ask", { text: said }), mark: icon(MessageCircle), go: () => { talk.open.set(true); say(said, null); } }] : found;
   const chosen = Math.min(at, shown.length - 1);
   useEffect(() => { list.current?.children[chosen]?.scrollIntoView({ block: "nearest" }); }, [chosen]);
   const take = (i: Item | undefined) => {

@@ -50,14 +50,18 @@ async function take(s: Shot): Promise<string> {
   Object.assign(map.getContainer().style, { width: `${s.width}px`, height: `${s.height}px` });
   map.resize();
   map.jumpTo({ center: s.centre, zoom: s.zoom, pitch: s.pitch, bearing: s.bearing });
+  let broken = false;
+  const breaks = () => { broken = true; };
+  map.on("error", breaks);
   const c = paperOf(s.dark);
   shade.setSun(sunAt(s.at, s.centre), hex(c.shade), hex(c.land));
   await settled(map);
   while (!shade.ready) await new Promise((r) => setTimeout(r, 30));
   map.triggerRepaint();
   await settled(map);
+  map.off("error", breaks);
   const blob = await new Promise<Blob | null>((done) => map.getCanvas().toBlob(done, "image/webp", 0.9));
   rest = window.setTimeout(() => { studio?.map.remove(); studio = null; }, 15_000);
-  if (!blob) throw new Error("no picture");
+  if (!blob || broken) throw new Error("no picture");
   return URL.createObjectURL(blob);
 }

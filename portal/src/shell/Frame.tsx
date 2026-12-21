@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import { FileText, MessageCircle, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -8,12 +8,14 @@ import { q } from "../api/queries";
 import { NowMap } from "../circle/Now";
 import { Conversation } from "../conversation/Conversation";
 import { talk } from "../conversation/state";
+import { writtenBy } from "../conversation/unsent";
 import { t, type MessageKey } from "../i18n";
 import { clock } from "../time";
 import { unitsOf } from "../threads/data";
 import { Spool } from "./icons";
 import { Jump, jump } from "./Jump";
 import { useLiveChanges } from "./live";
+import { useOffline } from "./online";
 import { Avatar } from "./people";
 import { setTheme, theme, type Theme } from "./theme";
 
@@ -44,7 +46,9 @@ function useMedia(query: string): boolean {
 export function Frame() {
   useLiveChanges();
   const signedIn = demo.signedIn.use();
-  const offline = demo.offline.use();
+  const offline = useOffline();
+  const client = useQueryClient();
+  const person = useQuery(q.me).data?.payload?.person.id ?? null;
   const open = talk.open.use();
   const wide = useMedia(WIDE);
   useEffect(() => {
@@ -56,6 +60,12 @@ export function Frame() {
     return () => document.removeEventListener("keydown", esc);
   }, []);
 
+  // Another person's page never shows what this one held, and never sends what this one wrote.
+  useEffect(() => {
+    writtenBy(signedIn ? person : null);
+    if (!signedIn) client.clear();
+  }, [signedIn, person, client]);
+
   if (!signedIn) return <Navigate to="/sign-in" />;
 
   const cls = ["frame", open ? (wide ? "" : "sheet") : "solo", offline ? "offline" : ""].filter(Boolean).join(" ");
@@ -64,8 +74,10 @@ export function Frame() {
       <Rail />
       <main className="main">
         <div className="off" role="status">
-          <WifiOff className="i" aria-hidden="true" />
-          <span>{t("frame.offline")}</span>
+          <span>
+            <WifiOff className="i" aria-hidden="true" />
+            {offline && t("frame.offline")}
+          </span>
         </div>
         {wide && !open && (
           <button className="b" style={{ position: "fixed", right: 24, top: 20, zIndex: 5, background: "var(--raised)" }} onClick={() => talk.open.set(true)}>
