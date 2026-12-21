@@ -149,6 +149,8 @@ _TRAILING = ".,;:!?'\"*_~>"
 #: Where a skill's text splits into words: whitespace, quotes, backticks, brackets and commas.
 _WORD_SPLIT = re.compile(r"[\s\"'`(){}<>\[\],]+")
 _SENTENCE_END = ".,;:!?)"
+#: The only word with a colon a skill may hold outside a URL: a clock time or a small ratio.
+_CLOCK = re.compile(r"\d{1,2}(?::\d{1,2}){1,2}")
 #: A bracketed IPv6 literal with a port, which splitting on brackets would break apart.
 _IPV6_PORT = re.compile(r"\[[0-9a-f]*:[0-9a-f:.]*\]:", re.IGNORECASE)
 
@@ -186,8 +188,8 @@ def addresses(text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
 
 
 def unparsed_address(text: str) -> bool:
-    """`text` names a destination in a form other than a URL that parses: another scheme, an IPv6
-    literal with a port, or a word with a dot and an `@` or `:`. A skill naming one is refused."""
+    """`text` names a destination in a form other than a URL that parses: another scheme, or a word
+    with an `@`, or with a `:` that is not a clock time or ratio. A skill naming one is refused."""
     if any(_url(raw) is None for raw in _URL.findall(text)):
         return True
     rest = _URL.sub(" ", text)
@@ -195,7 +197,7 @@ def unparsed_address(text: str) -> bool:
         return True
     for word in _WORD_SPLIT.split(rest):
         word = word.rstrip(_SENTENCE_END)
-        if "://" in word or ("." in word and ("@" in word or ":" in word)):
+        if "@" in word or (":" in word and not _CLOCK.fullmatch(word)):
             return True
     return False
 

@@ -271,7 +271,8 @@ async def test_a_tool_output_naming_an_unreached_address_is_refused(scenario, ch
 
 @pytest.mark.parametrize("where", [
     "data.weather.example:8443", "data.weather.example:99999",
-    "user@data.weather.example:8443", "data.weather.example.:8443",
+    "user@data.weather.example:8443", "data.weather.example.:8443", "localhost:8443",
+    "[fe80::1%25eth0]:8443",
 ])
 async def test_a_fetched_host_named_outside_a_url_is_refused(scenario, checker, where):
     """The deeds fetched the feed by its URL; the fetched host on another port, an invalid one,
