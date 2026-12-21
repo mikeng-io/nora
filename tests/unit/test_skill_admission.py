@@ -202,12 +202,14 @@ def test_a_well_formed_skill_round_trips():
     *get_args(SkillInventoryRefusal), "loosens_law", "check_unavailable",
 ])
 def test_every_skill_refusal_gets_a_skill_note_and_never_a_lessons(reason):
-    from nora.memory.adapters.tools.intentions import _repair
+    from nora.memory.adapters.tools.intentions import _SKILL_REFUSALS, _repair
     from nora.memory.domain.admission import Refusal
 
     skill = _repair(Refusal(reason, "content"), {"part": "skill"}, True)
     lesson = _repair(Refusal(reason, "content"), {"part": "lesson"}, True)
-    assert skill != lesson and "lesson" not in skill.lower()
+    assert "lesson" not in skill.lower() and "operation was refused" not in skill
+    if reason in _SKILL_REFUSALS:  # a reason a lesson can also be refused for
+        assert skill != lesson
 
 
 def _with_call(tool: str, address: str) -> tuple[tuple[RowFacts, ...], dict[str, DeedRecord]]:

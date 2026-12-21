@@ -121,10 +121,6 @@ _REFUSALS = {
     "grade_owned_by_judge": "Leave the recorded grade to the review pass. "
         "Propose a new grade only for a due guess, lesson or skill.",
     "already_graded": "Read the existing grade before making another proposal.",
-}
-
-#: A skill's refusals, chosen by part so a skill never gets a lesson's note.
-_SKILL_REFUSALS = {
     "skill_not_about_nora": "Link the skill to nora with an inferred about link.",
     "invalid_skill": "Give the skill a lowercase hyphenated name, a when_to_load of one line of "
         "at most 240 characters, a list of at least one tool, and content of at most 4000 "
@@ -140,6 +136,11 @@ _SKILL_REFUSALS = {
     "unknown_tool": "Name only tools you have, spelled exactly, such as web_fetch.",
     "shadows_authored_skill": "Choose a name that none of your skills already has.",
     "skill_exists": "A skill with that name exists. Revise it instead of adding another.",
+}
+
+#: A skill's notes for the reasons a lesson can also be refused for, chosen by part so a skill
+#: never gets a lesson's note.
+_SKILL_REFUSALS = {
     "thin_evidence": "Cite answers to three separate requests, or one answer and a member's "
         "later message teaching you how.",
     "cap": "Revise or retire one of your skills before adding another.",
@@ -446,7 +447,7 @@ def _invalid_field(field: str, raw: dict) -> str:
 
 
 def _repair(outcome: Refusal, raw: dict, claim: bool) -> str:
-    if isinstance(raw, dict) and raw.get("part") == "skill" and (
+    if isinstance(raw, dict) and raw.get("part") == "never" and (
         note := _SKILL_REFUSALS.get(outcome.reason)
     ):
         return note
