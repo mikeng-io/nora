@@ -5,6 +5,7 @@ owns:
   - direct message scope
   - DM admission
   - direct room: "the sealed room of the primary unit for one identity's private conversation with Nora, owned by that identity and reached by no statement on the tree"
+  - portal room: "an identity's second direct room, for its conversation with Nora on her own surface, kept apart from the one on its chat accounts"
 area: identity
 links:
   - {to: docs/design/identity/rooms.md, rel: uses}
@@ -66,17 +67,30 @@ account of that identity on every admitted platform shares it.
   delivery and the state it updates. A message arriving on another platform is
   recorded and waits; it cannot run a simultaneous turn over the same transcript.
   Another person's scope is independent.
-- The [portal](../web/chat.md) is a surface of the room beside the accounts. Its
-  sender is the signed-in identity, and it holds no account.
-- A reply goes only to the inbound platform and the original direct target. A due
-  delivery begun in the portal, which has no such target, goes to the account its
-  identity last wrote from. Otherwise scope
+- A reply goes only to the inbound platform and the original direct target. Scope
   is a key for reading and serialising, never a destination or a fallback account;
   retries never choose another linked account.
 - Quotes, edits, reactions and de-duplication keep platform-local keys, so a
   colliding id or time on another platform cannot cross.
 - Operational identifiers in logs and traces are opaque; the native target stays
   inside the transport.
+
+## The portal room
+
+An identity holds a second direct room for what it says on Nora's own surface: the
+[portal](../web/chat.md) and the [command line](../api/callers.md#the-command-line). It
+is a direct room in every rule above, held, sealed and admitted the same way, on the
+identity alone, with no account.
+
+- **It is a conversation of its own.** Its transcript, its turn slot and its DM scope
+  are apart from the room on the accounts. Neither transcript is shown, fed or delivered
+  into the other, so nothing said on a chat account is replicated to the portal, and
+  nothing said in the portal is sent to a chat account.
+- **What Nora understands is the holder's in both.** What either room contributes reaches
+  the other as it reaches its holder: a claim drawn from one carries no
+  not-to-be-shared mark in the other ([boundaries](../cognition/boundaries.md#scope)).
+- Everything it owes, a reply or a delivery due later, is delivered in it, never to a
+  chat account.
 
 ## Change and revocation
 

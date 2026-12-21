@@ -62,8 +62,9 @@ platform adapter   transport for a network: receives, sends, reports health.
   never from a name a caller or a model passes. A channel of a declared space is a
   room of that space even when the operator also declares it, so one channel is
   never two resources.
-- **The primary unit** is a setting of exactly one unit. It holds one sealed
-  [direct room](direct-messages.md) per identity allowed `direct`, keyed on that
+- **The primary unit** is a setting of exactly one unit. It holds the sealed
+  [direct rooms](direct-messages.md) of each identity allowed `direct`, one on its
+  accounts and its [portal room](direct-messages.md#the-portal-room), keyed on that
   identity; no statement names a direct room and none on the tree reaches one.
 
 ## Declared and discovered

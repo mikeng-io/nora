@@ -41,7 +41,7 @@ chooses or widens its authority.
 | **audience** | what one room may see | engagement passes and their read tools |
 | **unit** | every room of one unit, except what is sealed in a direct room | the reflection loop: the wake, the review and their read tools |
 | **subject** | what is held about one person, for that person, under the whole rule of [who may see a claim about them](claims.md#disputes-deletion-and-decay), its sources and counts included | a signed-in person, through [Nora's API](../api/README.md) |
-| **member** | for one signed-in person, only each row that a room they may view could be shown by itself, and what comes only from their own direct room while they are allowed `direct`; never what another person's direct room contributed, and never another person's facts, traits or guesses | the same |
+| **member** | for one signed-in person, only each row that a room they may view could be shown by itself, and what comes only from their own direct rooms while they are allowed `direct`; never what another person's direct room contributed, and never another person's facts, traits or guesses | the same |
 | **mechanical** | across the rooms of one unit | verify, condition matching, admission, delivery arbitration, waking and the clock |
 | **operator** | what the operator may inspect | operator tooling and evals |
 
@@ -60,7 +60,7 @@ chooses or widens its authority.
   reaches its holder alone, while they are allowed `direct`
   ([direct messages](../identity/direct-messages.md#ownership)), though the
   audience authority may show the model a claim citing it
-  ([boundaries](boundaries.md#scope)). A row drawn from the viewer's direct room
+  ([boundaries](boundaries.md#scope)). A row drawn from the viewer's direct rooms
   and any other room is not shown.
 - A row drawn from several rooms is shown to a member only through a room they may
   view where all its evidence may show ([boundaries](boundaries.md#scope)). That,
