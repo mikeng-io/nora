@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0174_learned_skills"
-down_revision = "0173_deeds"
+revision = "0175_learned_skills"
+down_revision = "0174_document_operation"
 branch_labels = None
 depends_on = None
 
