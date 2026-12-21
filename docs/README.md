@@ -78,7 +78,7 @@
 | design | [design/social/public-web.md](design/social/public-web.md) | how Nora searches the public web and fetches a known page as untrusted evidence |
 | design | [design/social/threads.md](design/social/threads.md) | how Nora is summoned and answers on Threads |
 | design | [design/social/x.md](design/social/x.md) | how Nora reads and searches X |
-| design | [design/subagents/README.md](design/subagents/README.md) | a sub-agent takes a long job in the background and reports its result once |
+| design | [design/subagents/README.md](design/subagents/README.md) | a sub-agent takes a model-driven job in the background and reports its result once |
 | design | [design/subagents/worker.md](design/subagents/worker.md) | the worker, a coding harness that is not Nora, driven through a session port inside the computer |
 | design | [design/voice/README.md](design/voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room |
 | design | [design/voice/music.md](design/voice/music.md) | music as a deterministic per-guild player, a control surface of voice |
