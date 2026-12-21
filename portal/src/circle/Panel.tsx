@@ -123,18 +123,21 @@ function usePlaceLine(): (p: MapPlace) => string {
   };
 }
 
-function PlaceRow({ place, here }: { place: MapPlace; here: Person[] }) {
+export function PlaceRow({ place, here, linked = false }: { place: MapPlace; here: Person[]; linked?: boolean }) {
   const line = usePlaceLine();
+  const row = (
+    <>
+      <PlaceMark place={place} />
+      <div>
+        <b>{place.name}</b>
+        <div className="small soft">{line(place)}</div>
+      </div>
+      <Avatars people={here} />
+    </>
+  );
   return (
     <li>
-      <button className="li" onClick={() => pickPlace(place.id)}>
-        <PlaceMark place={place} />
-        <div>
-          <b>{place.name}</b>
-          <div className="small soft">{line(place)}</div>
-        </div>
-        <Avatars people={here} />
-      </button>
+      {linked ? <Link className="li" to="/circle" search={{ place: place.id }} viewTransition>{row}</Link> : <button className="li" onClick={() => pickPlace(place.id)}>{row}</button>}
     </li>
   );
 }

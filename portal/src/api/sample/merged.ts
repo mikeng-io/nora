@@ -30,6 +30,11 @@ export function roomList(): S["rooms.list"] {
   return ok(page([rooms.hikers, rooms.flat], "name"));
 }
 
+export function roomItem(id: string): S["rooms.item"] | null {
+  const room = Object.values(rooms).find((r) => r.id === id);
+  return room ? ok(room) : null;
+}
+
 export function claims(now = clockNow()): S["claims.list"] {
   const base = { unit: UNIT, state: "current" as const, disputed_at: null, prediction: null, verdict: null, window_end: null };
   const shown = (c: S["ClaimItem"]): S["ClaimItem"] =>
@@ -39,6 +44,24 @@ export function claims(now = clockNow()): S["claims.list"] {
       ...base, id: "claim-vegetarian", part: "fact", reasoning: "told", text: "You are vegetarian.",
       asserted_at: ago(24 * 49, now), from_direct_room: true, room: null,
       sources: [{ text: "still vegetarian btw", said_at: ago(24 * 49, now), said_by: { id: you.id, name: you.name } }],
+    },
+    {
+      ...base, id: "claim-knee", part: "situation", reasoning: "told", text: "Your left knee is sore, so no steep descents this month.",
+      asserted_at: ago(24 * 5, now), from_direct_room: true, room: null,
+      sources: [{ text: "knee is playing up again, no more stairs for me till january", said_at: ago(24 * 5, now), said_by: { id: you.id, name: you.name } }],
+    },
+    {
+      ...base, id: "claim-kyoto", part: "fact", reasoning: "told", text: "You are going to Kyoto in March.",
+      asserted_at: ago(24 * 16, now), from_direct_room: false, room: rooms.flat.name,
+      sources: [{ text: "booked the days off for kyoto, first week of march", said_at: ago(24 * 16, now), said_by: { id: you.id, name: you.name } }],
+    },
+    {
+      ...base, id: "claim-bills", part: "trait", reasoning: "induced", text: "You are the one who pays the flat's bills and splits them after.",
+      asserted_at: ago(24 * 12, now), from_direct_room: false, room: rooms.flat.name,
+      sources: [
+        { text: "paid the electric, ill send the split", said_at: ago(24 * 12, now), said_by: { id: you.id, name: you.name } },
+        { text: "internet is done too", said_at: ago(24 * 41, now), said_by: { id: you.id, name: you.name } },
+      ],
     },
     {
       ...base, id: "claim-plan-ahead", part: "trait", reasoning: "induced", text: "You like a plan settled a day ahead.",
@@ -52,6 +75,11 @@ export function claims(now = clockNow()): S["claims.list"] {
       ...base, id: "claim-mornings", part: "guess", reasoning: "abduced", text: "You prefer mornings.",
       asserted_at: ago(48, now), from_direct_room: false, room: rooms.hikers.name,
       sources: [{ text: "You answered before eight on nine of the last ten days.", said_at: ago(48, now), said_by: null }],
+    },
+    {
+      ...base, id: "claim-window", part: "guess", reasoning: "abduced", text: "You would rather take the ferry than the train when there is time.",
+      asserted_at: ago(24 * 3, now), from_direct_room: false, room: rooms.hikers.name,
+      sources: [{ text: "You took the longer way over the water three times this month.", said_at: ago(24 * 3, now), said_by: null }],
     },
   ] satisfies S["ClaimItem"][]).filter((c) => !sampleState.forgotten.has(c.id)).map(shown)));
 }
@@ -89,6 +117,43 @@ const trip = {
   },
 };
 
+const SPECS: Record<string, { props: object; children: object[] }> = {
+  "doc-hill": trip.root,
+  "doc-boiler": {
+    props: { title: "Boiler repair: what the plumber said", subtitle: "Tuesday morning, Theo is in" },
+    children: [
+      { type: "Section", props: { title: "What is wrong" }, children: [
+        { type: "Markdown", props: { text: "The **pressure valve** leaks, so the boiler shuts itself off. The burner is fine and does not need replacing." } },
+        { type: "Grid", props: { columns: 2 }, children: [
+          { type: "Stat", props: { label: "Quoted", value: "$1,450", detail: "part and labour" } },
+          { type: "Stat", props: { label: "Time", value: "1 h 30", detail: "hot water off meanwhile" } },
+        ] },
+        { type: "Callout", props: { tone: "note", title: "Before Tuesday", text: "Clear the cupboard under the boiler." } },
+      ] },
+      { type: "Section", props: { title: "Who does what" }, children: [
+        { type: "Table", props: { columns: ["Who", "What"], rows: [["Theo", "Lets the plumber in"], ["Ines", "Pays half"]] } },
+      ] },
+    ],
+  },
+  "doc-kyoto": {
+    props: { title: "Kyoto in March", subtitle: "Five days, mostly on foot" },
+    children: [
+      { type: "Section", props: { title: "The days" }, children: [
+        { type: "Timeline", props: { items: [
+          { label: "Day 1", title: "Arrive, walk the river", text: "Nothing booked. Early night." },
+          { label: "Day 2", title: "Higashiyama before eight", text: "The lanes fill up by ten." },
+          { label: "Day 3", title: "Arashiyama and back by tram" },
+          { label: "Day 4", title: "Paper workshop", text: "Booked for two." },
+          { label: "Day 5", title: "Market, then the airport train" },
+        ] } },
+      ] },
+      { type: "Section", props: { title: "Still open" }, children: [
+        { type: "Callout", props: { tone: "warning", title: "Your passport ends in March", text: "Renew it before the flights are booked." } },
+      ] },
+    ],
+  },
+};
+
 const docItems = (now: Date) => [
   { id: "doc-hill", title: "The Peak on Sunday", revision: 3, state: "active" as const, created_at: ago(24 * 4, now), updated_at: ago(20, now), platform: "signal", room: rooms.hikers.name, created_by: { id: "nora", name: "Nora" } },
   { id: "doc-boiler", title: "Boiler repair: what the plumber said", revision: 1, state: "active" as const, created_at: ago(26, now), updated_at: ago(26, now), platform: "whatsapp", room: rooms.flat.name, created_by: { id: "nora", name: "Nora" } },
@@ -107,9 +172,7 @@ export function documentSearch(query: string, now = clockNow()): S["documents.li
 export function documentItem(id: string, now = clockNow()): S["documents.item"] | null {
   const item = docItems(now).find((d) => d.id === id);
   if (!item) return null;
-  const spec = id === "doc-hill" ? trip : { version: 1, root: { type: "Page", props: { title: item.title }, children: [
-    { type: "Markdown", props: { text: "This sample document has only a title and a line of text." } },
-  ] } };
+  const spec = { version: 1, root: { type: "Page", ...SPECS[id]! } };
   return ok({ ...item, spec, media: [], blobs: [] });
 }
 

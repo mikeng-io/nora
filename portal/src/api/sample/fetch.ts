@@ -14,6 +14,7 @@ type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<R
 
 const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/rooms$/, () => json(merged.roomList())],
+  ["GET", /^\/v1\/management\/rooms\/([^/]+)$/, (m) => json(merged.roomItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/management\/identities$/, () => json(merged.identities())],
   ["GET", /^\/v1\/management\/accounts$/, () => json(merged.accounts())],
   ["GET", /^\/v1\/management\/sessions$/, () => json(merged.sessions())],

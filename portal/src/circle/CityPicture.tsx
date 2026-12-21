@@ -6,12 +6,14 @@ import { useDark } from "../shell/dark";
 import { Avatar } from "../shell/people";
 
 export type Mark = { at: LngLat; person?: Person | null; key: string };
-type Props = { points: LngLat[]; marks?: Mark[]; closest?: number; tilt?: boolean; margin?: number; children?: ReactNode };
+type Props = { points: LngLat[]; marks?: Mark[]; closest?: number; tilt?: boolean; margin?: number; foot?: number; still?: boolean; children?: ReactNode };
 
 const quarterHour = (ms: number) => Math.round(ms / 900_000) * 900_000;
 
-/** A still of the city with people or a pin on it. Tilted, it shows one place at its centre. */
-export function CityPicture({ points, marks = [], closest = 15.4, tilt = false, margin = 26, children }: Props) {
+/** A still of the city with people or a pin on it. Tilted, it looks across one place. `foot` is kept clear for words. */
+export function CityPicture({ points: now, marks = [], closest = 15.4, tilt = false, margin = 26, foot = margin, still = false, children }: Props) {
+  const held = useSteady(now);
+  const points = still ? held : now;
   const box = useRef<HTMLSpanElement>(null);
   const [size, setSize] = useState<[number, number] | null>(null);
   const [picture, setPicture] = useState<string | null>(null);
@@ -27,10 +29,11 @@ export function CityPicture({ points, marks = [], closest = 15.4, tilt = false, 
   const key = JSON.stringify(points);
   const camera = useMemo(() => {
     if (!size) return null;
-    const room = { top: margin, right: margin, bottom: margin, left: margin };
+    const room = { top: margin, right: margin, bottom: foot, left: margin };
     const c = cameraFor(points, size[0], size[1], room, closest, tilt ? 52 : 0, tilt ? -18 : 0);
-    return { ...c, zoom: Math.floor(c.zoom * 20) / 20 };
-  }, [key, size, closest, tilt, margin]); // eslint-disable-line react-hooks/exhaustive-deps
+    const zoom = Math.floor(c.zoom * 20) / 20;
+    return { ...c, zoom, y: c.y + (foot - margin) / 2 / (512 * 2 ** zoom) };
+  }, [key, size, closest, tilt, margin, foot]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!camera || !size) return;
     let gone = false;
@@ -57,4 +60,16 @@ export function CityPicture({ points, marks = [], closest = 15.4, tilt = false, 
       {children}
     </span>
   );
+}
+
+/** Points that move, kept until one leaves the picture, so it is not taken again at every step. */
+function useSteady(points: LngLat[]): LngLat[] {
+  const [held, setHeld] = useState(points);
+  const inside = (p: LngLat) => [0, 1].every((i) => {
+    const line = held.map((h) => h[i]!);
+    return p[i]! > Math.min(...line) - 0.001 && p[i]! < Math.max(...line) + 0.001;
+  });
+  const left = points.length !== held.length || !points.every(inside);
+  useEffect(() => { if (left) setHeld(points); });
+  return held;
 }

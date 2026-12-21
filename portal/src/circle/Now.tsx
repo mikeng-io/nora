@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { demo } from "../api/demo";
-import type { LngLat } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { nowMs } from "../now";
@@ -28,7 +27,7 @@ export function NowMap({ map }: { map: boolean }) {
     const l = liveAt(tr, now, lostSince(tr.person.id));
     return l ? [{ person: tr.person, at: l.at, key: tr.person.id }] : [];
   }) : [];
-  const near = useSteady(people.map((p) => p.at));
+  const near = people.map((p) => p.at);
   const hidden = positions.filter((p) => p.sharing === "not_sharing");
   if (!week) return null;
   return (
@@ -36,7 +35,7 @@ export function NowMap({ map }: { map: boolean }) {
       <h2 className="rl">{t("frame.now")}</h2>
       {map && (
         <Link to="/circle" className="mini" aria-label={t("frame.openMap")}>
-          <CityPicture points={near.length ? near : week.read.places.map((p) => p.at)} marks={people} closest={14.6} margin={34} />
+          <CityPicture points={near.length ? near : week.read.places.map((p) => p.at)} marks={people} closest={14.6} margin={34} still />
         </Link>
       )}
       <div className="now">
@@ -61,16 +60,4 @@ export function NowMap({ map }: { map: boolean }) {
       </div>
     </>
   );
-}
-
-/** The points to frame, kept until someone leaves the picture, so it is not taken again at every step. */
-function useSteady(points: LngLat[]): LngLat[] {
-  const [held, setHeld] = useState(points);
-  const inside = (p: LngLat) => [0, 1].every((i) => {
-    const line = held.map((h) => h[i]!);
-    return p[i]! > Math.min(...line) - 0.002 && p[i]! < Math.max(...line) + 0.002;
-  });
-  const left = points.length !== held.length || !points.every(inside);
-  useEffect(() => { if (left) setHeld(points); });
-  return held;
 }

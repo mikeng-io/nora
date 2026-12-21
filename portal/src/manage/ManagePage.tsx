@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, CircleAlert, Plus } from "lucide-react";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
@@ -16,7 +16,7 @@ export function ManagePage() {
   const rooms = useQuery(q.rooms);
   const health = useQuery(q.health);
   return (
-    <div className="in">
+    <div className="in wide">
       <div className="top">
         <div>
           <h1>{t("manage.title")}</h1>
@@ -24,61 +24,65 @@ export function ManagePage() {
         </div>
       </div>
 
-      <div className="blk" style={{ marginTop: 0 }}>
-        <h2>{t("manage.health")}</h2>
-        <ReadNotice error={health.error} what={t("read.health")} />
-        <ul className="list">
-          {health.data?.payload?.map((h) => (
-            <li key={h.part}>
-              <div className="li">
-                <div>
-                  <b>{h.part}</b>
-                  <div className="small soft">{h.since ? `${h.detail} · ${age(h.since)}` : h.detail}</div>
-                </div>
-                {h.state === "working" ? (
-                  <span className="st swap" style={{ color: "var(--ok)" }}><Check className="i" aria-hidden="true" />{t("manage.working")}</span>
-                ) : (
-                  <span className="st swap soft"><CircleAlert className="i" aria-hidden="true" />{t(h.state === "down" ? "manage.down" : "manage.unknown")}</span>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div className="blk">
-        <h2>{t("manage.people")}</h2>
-        <ReadNotice error={identities.error} what={t("read.people")} />
-        <ul className="list">
-          {identities.data?.payload?.items.map((p) => {
-            const theirs = grants.data?.payload?.filter((g) => g.person.id === p.id) ?? [];
-            return (
-              <li key={p.id}>
-                <Link className="li" to="/people/$id" params={{ id: p.id }}>
-                  <Avatar person={{ id: p.id, name: p.display_name }} />
-                  <div>
-                    <b>{p.display_name}</b>
-                    <div className="small soft">{theirs.map((g) => `${g.action}: ${g.where}`).join(" · ")}</div>
+      <div className="cols first" style={{ "--side": "304px" } as CSSProperties}>
+        <div>
+          <section className="blk">
+            <h2>{t("manage.people")}</h2>
+            <ReadNotice error={identities.error} what={t("read.people")} />
+            <ul className="list">
+              {identities.data?.payload?.items.map((p) => {
+                const theirs = grants.data?.payload?.filter((g) => g.person.id === p.id) ?? [];
+                return (
+                  <li key={p.id}>
+                    <Link className="li" to="/people/$id" params={{ id: p.id }}>
+                      <Avatar person={{ id: p.id, name: p.display_name }} />
+                      <div>
+                        <b>{p.display_name}</b>
+                        <div className="small soft">{theirs.map((g) => `${g.action}: ${g.where}`).join(" · ")}</div>
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+            <Admit />
+          </section>
+          <section className="blk">
+            <h2>{t("circle.rooms")}</h2>
+            <ul className="list">
+              {rooms.data?.payload?.items.map((r) => (
+                <li key={r.id}>
+                  <Link className="li" to="/rooms/$id" params={{ id: r.id }}>
+                    <div><b>{r.name ?? t("room.unnamed")}</b><div className="small soft">{platformName(r.platform)}</div></div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+        <div className="side">
+          <section className="blk">
+            <h2>{t("manage.health")}</h2>
+            <ReadNotice error={health.error} what={t("read.health")} />
+            <ul className="list">
+              {health.data?.payload?.map((h) => (
+                <li key={h.part}>
+                  <div className="li">
+                    <div>
+                      <b>{h.part}</b>
+                      <div className="small soft">{h.since ? `${h.detail} · ${age(h.since)}` : h.detail}</div>
+                    </div>
+                    {h.state === "working" ? (
+                      <span className="st swap" style={{ color: "var(--ok)" }}><Check className="i" aria-hidden="true" />{t("manage.working")}</span>
+                    ) : (
+                      <span className="st swap soft"><CircleAlert className="i" aria-hidden="true" />{t(h.state === "down" ? "manage.down" : "manage.unknown")}</span>
+                    )}
                   </div>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-        <Admit />
-      </div>
-
-      <div className="blk">
-        <h2>{t("circle.rooms")}</h2>
-        <ul className="list">
-          {rooms.data?.payload?.items.map((r) => (
-            <li key={r.id}>
-              <Link className="li" to="/rooms/$id" params={{ id: r.id }}>
-                <div><b>{r.name ?? t("room.unnamed")}</b><div className="small soft">{platformName(r.platform)}</div></div>
-              </Link>
-            </li>
-          ))}
-        </ul>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
       </div>
     </div>
   );

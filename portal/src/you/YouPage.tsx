@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { KeyRound, Laptop, MessageCircle, Smartphone } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { KeyRound, Laptop, MessageCircle, Settings, Smartphone } from "lucide-react";
+import { useMemo, useState, type CSSProperties } from "react";
+import emblem from "../../../assets/nora-emblem.svg";
 import { api } from "../api/client";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
@@ -12,28 +14,41 @@ import { unitsOf } from "../threads/data";
 import { ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 
-const HOW: Record<string, MessageKey> = {
-  told: "you.how.told", deduced: "you.how.worked", induced: "you.how.worked", abduced: "you.how.guess",
-};
+type Claim = Schemas["ClaimItem"];
+
+/** What you said comes first, then what Nora made of it, then what she only guesses. */
+const GROUPS: { title: MessageKey; note: MessageKey; holds: (c: Claim) => boolean }[] = [
+  { title: "you.told", note: "you.toldNote", holds: (c) => c.part !== "guess" && c.reasoning === "told" },
+  { title: "you.worked", note: "you.workedNote", holds: (c) => c.part !== "guess" && c.reasoning !== "told" },
+  { title: "you.guesses", note: "you.guessesNote", holds: (c) => c.part === "guess" },
+];
 
 /** What Nora believes about you, and what is yours to control. Only you see this page. */
 export function YouPage() {
   const rooms = useQuery(q.rooms);
   const unit = useMemo(() => unitsOf(rooms.data?.payload?.items ?? [])[0], [rooms.data]);
   return (
-    <div className="in">
+    <div className="in wide">
       <div className="top">
         <div>
           <h1>{t("you.title")}</h1>
           <p className="soft">{t("you.lede")}</p>
         </div>
       </div>
-      {unit && <Beliefs unit={unit.id} />}
-      <Choices />
-      <Accounts />
-      <Devices />
-      <Clients />
-      <Passkeys />
+      <div className="cols" style={{ "--side": "304px" } as CSSProperties}>
+        <div>{unit && <Beliefs unit={unit.id} />}</div>
+        <div className="side">
+          <Choices />
+          <Accounts />
+          <Devices />
+          <Passkeys />
+          <Clients />
+          <div className="more">
+            <Link className="b" to="/settings"><Settings className="i" aria-hidden="true" />{t("nav.settings")}</Link>
+            <Link className="b" to="/nora"><img src={emblem} alt="" />{t("nora.about")}</Link>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -45,23 +60,28 @@ function Beliefs({ unit }: { unit: string }) {
     <>
       <ReadNotice error={claims.error} what={t("read.beliefs")} shownAt={claims.data ? claims.dataUpdatedAt : undefined} />
       {claims.data && items.length === 0 && <p className="soft">{t("you.noBeliefs")}</p>}
-      <ul className="list">
-        {items.map((c) => <Belief key={c.id} claim={c} />)}
-      </ul>
+      {GROUPS.map((g) => {
+        const held = items.filter(g.holds);
+        return held.length > 0 && (
+          <section className="blk" key={g.title}>
+            <h2>{t(g.title)}</h2>
+            <p className="small soft">{t(g.note)}</p>
+            <ul className="list">{held.map((c) => <Belief key={c.id} claim={c} />)}</ul>
+          </section>
+        );
+      })}
     </>
   );
 }
 
-function Belief({ claim }: { claim: Schemas["ClaimItem"] }) {
+function Belief({ claim }: { claim: Claim }) {
   const [open, setOpen] = useState(false);
   const [forgetting, setForgetting] = useState(false);
   const disputed = claim.state === "disputed";
-  const how = claim.part === "guess" ? "you.how.guess" : claim.reasoning ? HOW[claim.reasoning] : null;
   return (
     <li className="bel">
       <div className={disputed ? "gone" : undefined}>{claim.text}</div>
       <div className="r">
-        {how && <span className="tag">{t(how)}</span>}
         <span className="small soft swap" key={claim.state}>
           {disputed ? t("you.disputed") : [claim.room ?? t("you.privately"), age(claim.asserted_at)].join(" · ")}
         </span>

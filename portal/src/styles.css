@@ -106,8 +106,8 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .me:hover { background: var(--p4); }
 .main { min-width: 0; view-transition-name: main; }
 .in { max-width: 720px; margin: 0 auto; padding: 32px 32px 64px; }
-.top { margin-bottom: 24px; display: flex; gap: 16px; align-items: flex-start; }
-.top > div { flex: 1; min-width: 0; }
+.top { margin-bottom: 24px; display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.top > div { flex: 1 1 200px; min-width: 0; }
 .top p { margin-top: 4px; }
 
 /* buttons and controls */
@@ -155,7 +155,26 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .line > li:first-child:last-child::before { display: none; }
 
 /* what Nora does next: the thread itself, with a knot for every step she holds */
-.in.wide { max-width: 960px; }
+.in.wide { max-width: 960px; container-type: inline-size; }
+/* a page about one thing: what matters beside what surrounds it, or under it on a narrow page */
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) var(--side, 272px); gap: 32px 40px; align-items: start; }
+.cols > .blk, .cols > * > .blk:first-child { margin-top: 0; }
+.cols .scene { margin-top: 0; height: 180px; }
+.cols .scene + .blk { margin-top: 24px; }
+@container (max-width: 639px) {
+  .cols { grid-template-columns: minmax(0, 1fr); }
+  .cols.first > .side { order: -1; }
+}
+/* documents: each is its own first page, drawn small */
+.leaves { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 28px 24px; margin-top: 20px; }
+.leaf { position: relative; display: grid; gap: 2px; align-content: start; }
+.leaf .paper { height: 264px; margin-bottom: 10px; overflow: hidden; border: 1px solid var(--p6); border-radius: 12px; background: var(--raised); transition: border-color .16s var(--in), transform .16s var(--in); mask-image: linear-gradient(var(--ink) 78%, transparent); }
+.leaf .paper > div { width: 200%; padding: 40px; transform: scale(.5); transform-origin: 0 0; }
+.leaf > a { font-weight: 500; }
+.leaf > a::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.leaf:hover .paper { border-color: var(--p8); transform: translateY(-2px); }
+/* the rail carries these two; on a phone there is no rail */
+.more { display: none; }
 .next-up { margin-bottom: 32px; }
 .next-up h2, .going { font-size: 18px; }
 .going { margin-bottom: 4px; }
@@ -186,7 +205,8 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .thumb:hover { border-color: var(--p8); }
 .scene { position: relative; display: block; height: 200px; margin-top: 20px; border-radius: 16px; overflow: hidden; border: 1px solid var(--p6); }
 .scene:hover { border-color: var(--p8); }
-.scene > span:last-child { position: absolute; left: 12px; bottom: 12px; padding: 4px 10px; border-radius: 99px; background: var(--raised); font-size: 13px; font-weight: 500; }
+.scene > span:last-child svg { width: 16px; height: 16px; }
+.scene > span:last-child { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; background: var(--raised); font-size: 13px; font-weight: 500; }
 .will-t { color: var(--copper-t); font-weight: 500; }
 .meta { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--soft); font-size: 13px; flex-wrap: wrap; }
 .meta .av { width: 24px; height: 24px; font-size: 10px; }
@@ -223,6 +243,8 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .chip[aria-pressed=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 
 /* a thread */
+.secs > .sec:first-child { padding-top: 0; }
+.side .will-t { margin: -4px 0 8px; }
 .back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px; margin: -8px 0 8px -12px; border-radius: 99px; color: var(--soft); font-weight: 500; }
 .back:hover { background: var(--p4); }
 .sec { font: 500 13px/1.3 var(--body); color: var(--soft); padding: 24px 0 8px; }
@@ -236,7 +258,8 @@ a.li:hover, button.li:hover { background: var(--p4); }
 /* beliefs */
 .bel { padding: 12px 0; }
 .bel .r { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
-.bel .sp { flex: 1; }
+.bel .sp { flex-basis: 100%; height: 0; }
+.bel .sp + .b { margin-left: -12px; }
 .why { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .24s var(--in); }
 .why > div { overflow: hidden; min-height: 0; }
 .why[data-open=true] { grid-template-rows: 1fr; }
@@ -405,8 +428,8 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .pm.venue { color: var(--soft); }
 .pm.home { background: var(--indigo); color: var(--raised); }
 .pm.ev { background: var(--copper-w); color: var(--copper-t); }
-.panel .ans { padding: 0 0 12px 40px; }
-.panel .ans .chip { min-height: 36px; padding: 0 12px; font-size: 14px; }
+.list .ans { padding: 0 0 12px 40px; }
+.list .ans .chip { min-height: 36px; padding: 0 12px; font-size: 14px; }
 .kinds { display: flex; gap: 4px; margin: 0 -8px; }
 .kinds button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 36px; border-radius: 10px; font-size: 13px; font-weight: 500; color: var(--soft); transition: background-color .1s var(--in), color .1s var(--in); }
 .kinds button svg { width: 16px; height: 16px; }
@@ -428,8 +451,8 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .hereline { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
 .dayl { margin-top: 16px; }
 .dayl .ev { padding: 0; }
-.dayl .go { flex: 1; min-width: 0; padding: 8px; margin-left: -8px; border-radius: 10px; transition: background-color .1s var(--in); }
-.dayl button.go:hover { background: var(--p4); }
+.dayl .go { display: block; flex: 1; min-width: 0; padding: 8px; margin-left: -8px; border-radius: 10px; transition: background-color .1s var(--in); }
+.dayl button.go:hover, .dayl a.go:hover { background: var(--p4); }
 .dayl > li[aria-current]::after { background: oklch(var(--hue-dot) var(--h)); border-color: oklch(var(--hue-dot) var(--h)); }
 .dayl > li.tr::after { width: 6px; height: 6px; left: 7px; top: 21px; border: 0; background: var(--p8); }
 .dayl > li.tr[aria-current]::after { background: oklch(var(--hue-dot) var(--h)); }
@@ -507,6 +530,8 @@ a.li:hover, button.li:hover { background: var(--p4); }
   .frame, .frame.solo { grid-template-columns: minmax(0, 1fr); }
   .rail { position: fixed; inset: auto 0 0; z-index: 15; height: auto; flex-direction: row; border: 0; border-top: 1px solid var(--p6); padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); justify-content: space-around; overflow: visible; }
   .rail .mark, .find, .grow, .nstat, .me, .rail .settings { display: none; }
+  .more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
+  .more img { width: 18px; height: 18px; }
   .nav { flex: 1; flex-direction: column; gap: 2px; height: 52px; font-size: 11px; }
   .nav .l { display: block; }
   .nav[aria-current=page] { background: none; }
@@ -518,7 +543,6 @@ a.li:hover, button.li:hover { background: var(--p4); }
   .world { height: calc(100dvh - 60px - env(safe-area-inset-bottom)); }
   .thumb { grid-row: 1; width: 88px; height: 88px; }
   .steps { margin-inline: -16px; padding-inline: 14px; scroll-padding-inline: 14px; border-radius: 0; }
-  .bel .sp { flex-basis: 100%; height: 0; }
 }
 
 ::view-transition-group(*) { animation-duration: .32s; animation-timing-function: var(--in); }

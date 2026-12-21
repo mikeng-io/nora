@@ -1,27 +1,38 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, FileText, MessageCircle } from "lucide-react";
+import { ChevronLeft, FileText, MapPin, MessageCircle, Paperclip } from "lucide-react";
+import { demo } from "../api/demo";
+import type { Person } from "../api/proposed";
 import { q } from "../api/queries";
+import { CityPicture } from "../circle/CityPicture";
+import { lostSince, useWeek } from "../circle/data";
+import { EventRow } from "../circle/Events";
+import { useInstant } from "../circle/moment";
+import { liveAt } from "../circle/movement";
+import { whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
-import { Avatar, Avatars, platformName, useNames } from "../shell/people";
-import { threadQuery } from "../threads/data";
+import { Avatar, platformName, useNames } from "../shell/people";
+import { useThreads } from "../threads/data";
 import { ReadNotice } from "../threads/ReadNotice";
+import { ThreadLinks } from "../threads/ThreadLinks";
 import { clock } from "../time";
 
+/** A room as Nora works in it: what is going on, what is planned, what she wrote, and who is where. */
 export function RoomPage({ id }: { id: string }) {
   const room = useQuery(q.room(id));
-  const people = useQuery(q.roomPeople(id));
+  const people = useQuery(q.roomPeople(id)).data?.payload ?? [];
   const threadIds = useQuery(q.roomThreads(id)).data?.payload ?? [];
-  const threads = useQueries({ queries: threadIds.map((tid) => threadQuery(tid)) });
+  const threads = useThreads().filter((th) => threadIds.includes(th.id));
+  const week = useWeek();
+  const events = week?.events.filter((c) => threadIds.includes(c.event.thread)) ?? [];
   const documents = useQuery(q.documents);
   const files = useQuery(q.files);
-  const names = useNames();
   const r = room.data?.payload;
   const docs = documents.data?.payload?.items.filter((d) => d.room === r?.name) ?? [];
   const roomFiles = files.data?.payload?.filter((f) => f.room === r?.name) ?? [];
   return (
-    <div className="in">
+    <div className="in wide">
       <Link to="/circle" className="back" viewTransition>
         <ChevronLeft className="i" aria-hidden="true" />
         {t("nav.circle")}
@@ -40,71 +51,96 @@ export function RoomPage({ id }: { id: string }) {
               {t("room.ask")}
             </button>
           </div>
-          <div className="blk" style={{ marginTop: 0 }}>
-            <h2>{t("room.people")}</h2>
-            <ul className="list">
-              {people.data?.payload?.map((p) => (
-                <li key={p.id}>
-                  <Link className="li" to="/people/$id" params={{ id: p.id }}>
-                    <Avatar person={p} />
-                    <div><b>{names([p])}</b></div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="blk">
-            <h2>{t("nav.threads")}</h2>
-            {threadIds.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
-            <ul className="list">
-              {threads.map((th, i) => {
-                const d = th.data?.payload;
-                return d ? (
-                  <li key={threadIds[i]}>
-                    <Link className="li" to="/threads/$id" params={{ id: d.id }} viewTransition>
-                      <div>
-                        <b>{d.text}</b>
-                        <div className="small soft">
-                          {d.next_delivery_at ? t("room.nextAt", { time: clock(d.next_delivery_at) }) : t("threads.keptInMind")}
+          <div className="cols">
+            <div>
+              <section className="blk">
+                <h2>{t("nav.threads")}</h2>
+                {threadIds.length === 0 && <p className="soft">{t("room.noThreads")}</p>}
+                <ThreadLinks threads={threads} />
+              </section>
+              {week && events.length > 0 && (
+                <section className="blk">
+                  <h2>{t("circle.coming")}</h2>
+                  <ul className="list">{events.map((c) => <EventRow key={c.event.thread} week={week} coming={c} linked />)}</ul>
+                </section>
+              )}
+              <section className="blk">
+                <h2>{t("nav.documents")}</h2>
+                {documents.data && docs.length + roomFiles.length === 0 && <p className="soft">{t("room.noDocuments")}</p>}
+                <ul className="list">
+                  {docs.map((d) => (
+                    <li key={d.id}>
+                      <Link className="li" to="/documents/$id" params={{ id: d.id }} viewTransition>
+                        <FileText className="i" aria-hidden="true" />
+                        <div>
+                          <b>{d.title}</b>
+                          <div className="small soft">{t("documents.updated", { time: clock(d.updated_at) })}</div>
                         </div>
-                      </div>
-                      <Avatars people={d.people} />
-                    </Link>
-                  </li>
-                ) : null;
-              })}
-            </ul>
-          </div>
-          <div className="blk">
-            <h2>{t("nav.documents")}</h2>
-            {documents.data && docs.length === 0 && <p className="soft">{t("room.noDocuments")}</p>}
-            <ul className="list">
-              {docs.map((d) => (
-                <li key={d.id}>
-                  <Link className="li" to="/documents/$id" params={{ id: d.id }}>
-                    <FileText className="i" aria-hidden="true" />
-                    <div>
-                      <b>{d.title}</b>
-                      <div className="small soft">{t("documents.updated", { time: clock(d.updated_at) })}</div>
-                    </div>
-                  </Link>
-                </li>
-              ))}
-              {roomFiles.map((f) => (
-                <li key={f.id}>
-                  <Link className="li" to="/documents" search={{ tab: "files" }}>
-                    <FileText className="i" aria-hidden="true" />
-                    <div>
-                      <b>{f.name}</b>
-                      <div className="small soft">{clock(f.at)}</div>
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+                      </Link>
+                    </li>
+                  ))}
+                  {roomFiles.map((f) => (
+                    <li key={f.id}>
+                      <Link className="li" to="/documents" search={{ tab: "files" }}>
+                        <Paperclip className="i" aria-hidden="true" />
+                        <div>
+                          <b>{f.name}</b>
+                          <div className="small soft">{clock(f.at)}</div>
+                        </div>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            </div>
+            <div className="side">
+              <Where people={people} />
+            </div>
           </div>
         </>
       )}
     </div>
+  );
+}
+
+/** The room's people, and the map of those who share where they are. */
+function Where({ people }: { people: Person[] }) {
+  const week = useWeek();
+  const now = useInstant();
+  const names = useNames();
+  const down = demo.locationDown.use();
+  const tracks = week?.tracks(0).filter((tr) => people.some((p) => p.id === tr.person.id)) ?? [];
+  const marks = down ? [] : tracks.flatMap((tr) => {
+    const l = liveAt(tr, now, lostSince(tr.person.id));
+    return l ? [{ key: tr.person.id, at: l.at, person: tr.person }] : [];
+  });
+  return (
+    <>
+      {marks.length > 0 && (
+        <Link className="scene" to="/circle" viewTransition>
+          <CityPicture points={marks.map((m) => m.at)} marks={marks} closest={14.8} margin={32} foot={56} still />
+          <span><MapPin className="i" aria-hidden="true" />{t("frame.openMap")}</span>
+        </Link>
+      )}
+      <section className="blk">
+        <h2>{t("room.people")}</h2>
+        <ul className="list">
+          {people.map((p) => {
+            const track = tracks.find((tr) => tr.person.id === p.id);
+            return (
+              <li key={p.id}>
+                <Link className="li" to="/people/$id" params={{ id: p.id }} viewTransition>
+                  <Avatar person={p} />
+                  <div>
+                    <b>{names([p])}</b>
+                    <div className="small soft">{!track ? t("circle.notSharing") : down ? t("circle.cantCheck") : whereabouts(week!, track, now, true).line}</div>
+                  </div>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </>
   );
 }

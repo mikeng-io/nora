@@ -1,15 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { FileText, Paperclip, Search } from "lucide-react";
+import { Paperclip, Search } from "lucide-react";
 import { useDeferredValue, useState } from "react";
+import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
+import { DocumentView } from "./render";
 
 export function DocumentsPage({ tab }: { tab: "documents" | "files" }) {
   return (
-    <div className="in">
+    <div className="in wide">
       <div className="top">
         <div>
           <h1>{t("documents.title")}</h1>
@@ -17,8 +19,8 @@ export function DocumentsPage({ tab }: { tab: "documents" | "files" }) {
         </div>
       </div>
       <nav className="tabs" aria-label={t("documents.title")}>
-        <Link to="/documents" search={{}} aria-current={tab === "documents" ? "page" : undefined}>{t("documents.tab")}</Link>
-        <Link to="/documents" search={{ tab: "files" }} aria-current={tab === "files" ? "page" : undefined}>{t("files.tab")}</Link>
+        <Link to="/documents" search={{}} activeOptions={{ exact: true }}>{t("documents.tab")}</Link>
+        <Link to="/documents" search={{ tab: "files" }} activeOptions={{ exact: true }}>{t("files.tab")}</Link>
       </nav>
       {tab === "files" ? <Files /> : <Documents />}
     </div>
@@ -41,22 +43,20 @@ function Documents() {
       </div>
       <ReadNotice error={list.error} what={t("read.documents")} shownAt={list.data ? list.dataUpdatedAt : undefined} />
       {list.data && items.length === 0 && <p className="soft">{query ? t("documents.noneFound") : t("documents.none")}</p>}
-      <ul className="list">
-        {items.map((d) => (
-          <li key={d.id}>
-            <Link className="li" to="/documents/$id" params={{ id: d.id }} viewTransition>
-              <FileText className="i" aria-hidden="true" />
-              <div>
-                <b>{d.title}</b>
-                <div className="small soft">
-                  {[d.room ?? t("documents.yours"), t("documents.updated", { time: clock(d.updated_at) })].join(" · ")}
-                </div>
-              </div>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <ul className="leaves">{items.map((d) => <Sheet key={d.id} item={d} />)}</ul>
     </>
+  );
+}
+
+/** A document as the page it is, small. Reading it here also has it ready when it is opened. */
+function Sheet({ item: d }: { item: Schemas["DocumentItem"] }) {
+  const spec = useQuery(q.document(d.id)).data?.payload?.spec;
+  return (
+    <li className="leaf">
+      <div className="paper" aria-hidden="true" inert>{spec && <div className="swap"><DocumentView spec={spec} /></div>}</div>
+      <Link to="/documents/$id" params={{ id: d.id }} viewTransition>{d.title}</Link>
+      <span className="small soft">{[d.room ?? t("documents.yours"), clock(d.updated_at)].join(" · ")}</span>
+    </li>
   );
 }
 

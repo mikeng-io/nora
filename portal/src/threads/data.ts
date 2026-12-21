@@ -1,6 +1,7 @@
-import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, useInfiniteQuery, useQuery, type QueryClient } from "@tanstack/react-query";
 import { api, read } from "../api/client";
 import type { ThreadItem } from "../api/pending";
+import { q } from "../api/queries";
 
 export type Unit = { id: string; rooms: string[] };
 
@@ -27,6 +28,13 @@ export const threadsQuery = (unit: string) =>
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.payload?.next_cursor ?? undefined,
   });
+
+/** The open threads of the viewer's first unit, as far as the list has read them. */
+export function useThreads(): ThreadItem[] {
+  const rooms = useQuery(q.rooms).data?.payload?.items;
+  const unit = unitsOf(rooms ?? [])[0]?.id;
+  return useInfiniteQuery({ ...threadsQuery(unit ?? ""), enabled: !!unit }).data?.pages.flatMap((p) => p.payload?.items ?? []) ?? [];
+}
 
 export const threadQuery = (id: string) =>
   queryOptions({

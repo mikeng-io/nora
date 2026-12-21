@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, MessageCircle } from "lucide-react";
+import { ChevronLeft, MessageCircle, Paperclip } from "lucide-react";
+import type { CSSProperties } from "react";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
@@ -15,7 +16,7 @@ export function DocumentPage({ id }: { id: string }) {
   const d = doc.data?.payload;
   const own = files.data?.payload?.filter((f) => f.document === id) ?? [];
   return (
-    <div className="in">
+    <div className="in wide">
       <Link to="/documents" className="back" viewTransition>
         <ChevronLeft className="i" aria-hidden="true" />
         {t("documents.title")}
@@ -32,31 +33,41 @@ export function DocumentPage({ id }: { id: string }) {
               {t("document.ask")}
             </button>
           </div>
-          <DocumentView spec={d.spec} />
-          {own.length > 0 && (
-            <div className="blk">
-              <h2>{t("files.tab")}</h2>
-              <ul className="list">
-                {own.map((f) => <li key={f.id}><div className="li"><div><b>{f.name}</b><div className="small soft">{clock(f.at)}</div></div></div></li>)}
-              </ul>
+          <div className="cols">
+            <DocumentView spec={d.spec} />
+            <div className="side">
+              {own.length > 0 && (
+                <section className="blk">
+                  <h2>{t("files.tab")}</h2>
+                  <ul className="list">
+                    {own.map((f) => (
+                      <li key={f.id}>
+                        <div className="li">
+                          <Paperclip className="i" aria-hidden="true" />
+                          <div><b>{f.name}</b><div className="small soft">{clock(f.at)}</div></div>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              <section className="blk">
+                <h2>{t("document.versions")}</h2>
+                <ol className="line">
+                  {revisions.data?.payload?.items.map((r) => (
+                    <li key={r.revision} style={{ "--k": "14px" } as CSSProperties}>
+                      <div className="ev">
+                        <div>
+                          <div>{t(r.written_by === "nora" ? "document.byNora" : "document.byPerson")}</div>
+                          <div className="small soft">{clock(r.recorded_at)}</div>
+                        </div>
+                        {r.revision === d.revision && <span className="tag">{t("document.current")}</span>}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
             </div>
-          )}
-          <div className="blk">
-            <h2>{t("document.versions")}</h2>
-            <ul className="list">
-              {revisions.data?.payload?.items.map((r) => (
-                <li key={r.revision}>
-                  <div className="li">
-                    <span className="mono soft">{r.revision}</span>
-                    <div>
-                      <b>{r.title}</b>
-                      <div className="small soft">{t(r.written_by === "nora" ? "document.byNora" : "document.byPerson", { time: clock(r.recorded_at) })}</div>
-                    </div>
-                    {r.revision === d.revision && <span className="tag">{t("document.current")}</span>}
-                  </div>
-                </li>
-              ))}
-            </ul>
           </div>
         </>
       )}

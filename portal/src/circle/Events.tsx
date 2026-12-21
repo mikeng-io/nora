@@ -26,19 +26,19 @@ function where(week: Week, event: MapEvent): string {
   return b ? t("circle.unsettled", { places: t("circle.or", { a: a!, b }) }) : a ?? "";
 }
 
-/** The signed-in person's own place in an event: the one who made it, or an answer still owed. */
-export function useMine(event: MapEvent) {
-  const me = useQuery(q.me).data?.payload?.person.id;
+/** Someone's own place in an event: they made it, they were invited, and whether an answer is still owed. */
+function mineIn(event: MapEvent, me: string | undefined) {
   const mine = event.people.find((p) => p.person.id === me);
-  return { made: event.by.id === me, invited: !!mine && event.by.id !== me, answer: mine?.answer ?? null };
+  const made = event.by.id === me;
+  return { made, invited: !!mine && !made, open: !!mine && !made && !mine.answer, answer: mine?.answer ?? null };
 }
+const useMine = (event: MapEvent) => mineIn(event, useQuery(q.me).data?.payload?.person.id);
 
-/** The event a thread is about, and whether the viewer was invited and has not answered. */
-export function useInvite(thread: string): { event: MapEvent; open: boolean } | null {
-  const event = useWeek()?.events.find((c) => c.event.thread === thread)?.event;
+/** The event a thread is about, and where the viewer stands in it. */
+export function useInvite(thread: string): (Coming & { invited: boolean; open: boolean }) | null {
+  const coming = useWeek()?.events.find((c) => c.event.thread === thread);
   const me = useQuery(q.me).data?.payload?.person.id;
-  if (!event) return null;
-  return { event, open: event.by.id !== me && event.people.some((p) => p.person.id === me && !p.answer) };
+  return coming ? { ...coming, ...mineIn(coming.event, me) } : null;
 }
 
 export function AnswerChips({ event }: { event: MapEvent }) {
@@ -52,29 +52,49 @@ export function AnswerChips({ event }: { event: MapEvent }) {
   );
 }
 
-export function EventRow({ week, coming }: { week: Week; coming: Coming }) {
+/** An event in a list: beside the map it turns the map there, and `linked` from another page it opens the map. */
+export function EventRow({ week, coming, linked = false }: { week: Week; coming: Coming; linked?: boolean }) {
   const { event } = coming;
-  const { invited, answer } = useMine(event);
+  const { open } = useMine(event);
+  const row = (
+    <>
+      <EventMark event={event} />
+      <div>
+        <b>{event.title}</b>
+        <div className="small"><span className="will-t">{eventTime(coming)}</span></div>
+        <div className="small soft">{where(week, event)}</div>
+      </div>
+      <Avatars people={event.people.filter((p) => p.answer === "going").map((p) => p.person)} />
+    </>
+  );
   return (
     <li>
-      <button className="li" onClick={() => pickEvent(event.thread)}>
-        <EventMark event={event} />
-        <div>
-          <b>{event.title}</b>
-          <div className="small"><span className="will-t">{eventTime(coming)}</span></div>
-          <div className="small soft">{where(week, event)}</div>
-        </div>
-        <Avatars people={event.people.filter((p) => p.answer === "going").map((p) => p.person)} />
-      </button>
-      {invited && !answer && <div className="ans"><AnswerChips event={event} /></div>}
+      {linked ? <Link className="li" to="/circle" search={{ event: event.thread }} viewTransition>{row}</Link> : <button className="li" onClick={() => pickEvent(event.thread)}>{row}</button>}
+      {open && <div className="ans"><AnswerChips event={event} /></div>}
     </li>
+  );
+}
+
+export function EventPeople({ event }: { event: MapEvent }) {
+  const names = useNames();
+  return (
+    <ul className="list">
+      {event.people.map(({ person, answer }) => (
+        <li key={person.id}>
+          <div className="li">
+            <Avatar person={person} />
+            <div><b>{names([person])}</b></div>
+            <span className={`small swap${answer === "going" ? "" : " soft"}`} key={answer ?? "none"}>{t(answer ? `event.${answer}` : "event.noAnswer")}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 /** One event: when, where, who is coming, and the viewer's own answer. */
 export function EventView({ week, coming }: { week: Week; coming: Coming }) {
   const { event } = coming;
-  const names = useNames();
   const { made, invited } = useMine(event);
   return (
     <>
@@ -103,17 +123,7 @@ export function EventView({ week, coming }: { week: Week; coming: Coming }) {
         </ul>
       </Block>
       <Block title={t("event.who")}>
-        <ul className="list">
-          {event.people.map(({ person, answer }) => (
-            <li key={person.id}>
-              <div className="li">
-                <Avatar person={person} />
-                <div><b>{names([person])}</b></div>
-                <span className={`small swap${answer === "going" ? "" : " soft"}`} key={answer ?? "none"}>{t(answer ? `event.${answer}` : "event.noAnswer")}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <EventPeople event={event} />
       </Block>
       <div className="acts">
         <Link className="b" to="/threads/$id" params={{ id: event.thread }} viewTransition>{t("circle.openThread")}</Link>

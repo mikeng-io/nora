@@ -232,8 +232,8 @@ export const sampleProposed = {
   },
   async lessons(): Promise<Read<Lesson[]>> {
     return read([
-      { text: "In Sunday hikers, ask the evening before, not the morning of: plans settle the night before.", learned_at: ago(24 * 8), from: "Three plans that settled after nine at night", times_borne_out: 3 },
-      { text: "Theo answers faster on WhatsApp than in the Signal group.", learned_at: ago(24 * 15), from: "Answers to five reminders", times_borne_out: 5 },
+      { text: "In Sunday hikers, ask the evening before, not the morning of: plans settle the night before.", learned_at: ago(24 * 8), from: "three plans that settled after nine at night", times_borne_out: 3 },
+      { text: "Theo answers faster on WhatsApp than in the Signal group.", learned_at: ago(24 * 15), from: "answers to five reminders", times_borne_out: 5 },
     ]);
   },
 
@@ -288,7 +288,7 @@ export const sampleProposed = {
     return read([
       { part: "Hearing messages", detail: "Signal, WhatsApp, Discord", state: "working", since: null },
       { part: "Remembering", detail: "The last reflection finished at 04:10", state: "working", since: null },
-      { part: "Location", detail: "The service has not answered", state: demo.locationDown.get() ? "down" : "working", since: demo.locationDown.get() ? ago(0.2) : null },
+      { part: "Location", detail: demo.locationDown.get() ? "The service has not answered" : "Read a moment ago", state: demo.locationDown.get() ? "down" : "working", since: demo.locationDown.get() ? ago(0.2) : null },
       { part: "Sign-in", detail: "Ory", state: "working", since: null },
     ]);
   },

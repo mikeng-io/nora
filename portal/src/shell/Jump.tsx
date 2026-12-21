@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CalendarPlus, CornerDownRight, FileText, MessageCircle, Moon, Search, Settings, SlidersHorizontal, Sun, UserRound, UsersRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -9,7 +9,7 @@ import { PlaceIcon } from "../circle/parts";
 import { askAbout, talk } from "../conversation/state";
 import { proposed } from "../api/proposed";
 import { t } from "../i18n";
-import { threadsQuery, unitsOf } from "../threads/data";
+import { useThreads } from "../threads/data";
 import { isDark } from "./dark";
 import { Spool } from "./icons";
 import { Avatar, platformName, useNames } from "./people";
@@ -98,13 +98,12 @@ function useItems(): Item[] {
   const rooms = useQuery(q.rooms).data?.payload?.items;
   const identities = useQuery(q.identities).data?.payload?.items;
   const documents = useQuery(q.documents).data?.payload?.items;
-  const unit = unitsOf(rooms ?? [])[0]?.id;
-  const threads = useInfiniteQuery({ ...threadsQuery(unit ?? ""), enabled: !!unit }).data?.pages.flatMap((p) => p.payload?.items ?? []);
+  const threads = useThreads();
   const week = useWeek();
   return useMemo(() => {
     const viewTransition = true;
     return [
-      ...(threads ?? []).map((th) => ({ id: th.id, name: th.text ?? t("threads.untitled"), note: t("jump.thread"), mark: <Spool />, go: () => void navigate({ to: "/threads/$id", params: { id: th.id }, viewTransition }) })),
+      ...threads.map((th) => ({ id: th.id, name: th.text ?? t("threads.untitled"), note: t("jump.thread"), mark: <Spool />, go: () => void navigate({ to: "/threads/$id", params: { id: th.id }, viewTransition }) })),
       ...(identities ?? []).map((p) => ({
         id: p.id, name: names([{ id: p.id, name: p.display_name }]), note: t("jump.person"), mark: <Avatar person={{ id: p.id, name: p.display_name }} />,
         go: week?.tracks(0).some((tr) => tr.person.id === p.id) ? () => void navigate({ to: "/circle", search: { who: p.id }, viewTransition }) : () => void navigate({ to: "/people/$id", params: { id: p.id }, viewTransition }),

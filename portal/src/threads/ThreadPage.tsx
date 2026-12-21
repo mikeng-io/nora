@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, MessageCircle } from "lucide-react";
+import { ChevronLeft, MapPin, MessageCircle } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 import type { ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/pending";
 import { proposed, type Offer } from "../api/proposed";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
+import { AnswerChips, EventPeople, eventTime, useInvite } from "../circle/Events";
 import { askAbout } from "../conversation/state";
 import { t, tn, type MessageKey } from "../i18n";
 import { Avatars, useNames } from "../shell/people";
@@ -31,9 +32,10 @@ export function ThreadPage({ id }: { id: string }) {
   const missing = thread.data?.outcome === "nothing_found";
   const title = head?.text ?? t("threads.untitled");
   const places = useThreadPlaces(id);
+  const invite = useInvite(id);
 
   return (
-    <div className="in">
+    <div className="in wide">
       <Link to="/" className="back" viewTransition>
         <ChevronLeft className="i" aria-hidden="true" />
         {t("threads.title")}
@@ -44,7 +46,7 @@ export function ThreadPage({ id }: { id: string }) {
         <>
           <h1 style={{ viewTransitionName: titleName(id) }}>{title}</h1>
           {head && (
-            <div className="meta" style={{ marginTop: 12 }}>
+            <div className="meta" style={{ margin: "12px 0 28px" }}>
               <Avatars people={head.people} />
               <span>{names(head.people)}</span>
               {extra?.room && <span className="tag">{extra.room}</span>}
@@ -52,23 +54,39 @@ export function ThreadPage({ id }: { id: string }) {
               {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
             </div>
           )}
-          {places.length === 1 && !extra?.offer && (
-            <Link className="scene" to="/circle" search={{ place: places[0]!.id }} viewTransition>
-              <CityPicture points={[places[0]!.at]} marks={[{ key: places[0]!.id, at: places[0]!.at }]} tilt closest={16} />
-              <span>{places[0]!.name}</span>
-            </Link>
-          )}
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
-          {detail && <Sections thread={detail} offerId={extra?.offer ?? null} />}
-          {detail && (
-            <div className="acts">
-              <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}>
-                <MessageCircle className="i" aria-hidden="true" />
-                {t("thread.askToChange")}
-              </button>
-              {extra?.stoppable && <StopButton threadId={id} stopped={extra.stopped || detail.state === "settled"} />}
-            </div>
-          )}
+          <div className={invite || places.length ? (extra?.offer ? "cols" : "cols first") : undefined}>
+            {detail && (
+              <div>
+                <Sections thread={detail} offerId={extra?.offer ?? null} />
+                <div className="acts">
+                  <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}>
+                    <MessageCircle className="i" aria-hidden="true" />
+                    {t("thread.askToChange")}
+                  </button>
+                  {extra?.stoppable && <StopButton threadId={id} stopped={extra.stopped || detail.state === "settled"} />}
+                </div>
+              </div>
+            )}
+            {(invite || places.length > 0) && (
+              <div className="side">
+                {places.length > 0 && (
+                  <Link className="scene" to="/circle" search={invite ? { event: id } : { place: places[0]!.id }} viewTransition>
+                    <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} closest={16} margin={32} foot={places.length === 1 ? 32 : 60} />
+                    <span><MapPin className="i" aria-hidden="true" />{places.length === 1 ? places[0]!.name : t("frame.openMap")}</span>
+                  </Link>
+                )}
+                {invite && (
+                  <section className="blk">
+                    <h2>{invite.event.title}</h2>
+                    <p className="will-t">{eventTime(invite)}</p>
+                    {invite.invited && <AnswerChips event={invite.event} />}
+                    <EventPeople event={invite.event} />
+                  </section>
+                )}
+              </div>
+            )}
+          </div>
         </>
       )}
     </div>
@@ -101,7 +119,7 @@ function StopButton({ threadId, stopped }: { threadId: string; stopped: boolean 
 
 function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string | null }) {
   return (
-    <div>
+    <div className="secs">
       {thread.rests_on.length > 0 && (
         <>
           <h2 className="sec">{t("thread.restsOn")}</h2>
