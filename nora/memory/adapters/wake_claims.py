@@ -310,9 +310,13 @@ class SqlWakeClaims:
                 (row.unit, row.room, row.source, row.platform, row.event_kind)
                 for row in await _deed_forgotten(conn, None, now)
             )
-        rows = [row for row in rows if row.crossing or row.total > forgotten[
-            (row.unit, row.room, row.source, row.platform, row.event_kind)
-        ]]
+        remaining = {
+            row: row.total - (0 if row.crossing else forgotten[
+                (row.unit, row.room, row.source, row.platform, row.event_kind)
+            ])
+            for row in rows
+        }
+        rows = [row for row in rows if remaining[row] > 0]
         units = {row.unit for row in rows}
         topology = {unit: await self._access.unit_room_index(unit) for unit in units}
         groups: dict[WakeGroup, None] = {}
@@ -324,7 +328,7 @@ class SqlWakeClaims:
             if policy.emission.suppresses(source, row.platform, row.event_kind):
                 continue
             if row.room is not None and row.room not in keys:
-                unplaced += row.total
+                unplaced += remaining[row]
                 continue
             _, rule = policy.rule_for(source, row.platform, row.event_kind)
             if rule.disposition != "ride_along":
@@ -472,10 +476,10 @@ async def _insert_claim(conn: AsyncConnection, claim: WakeClaim) -> None:
         raise RuntimeError("wake claim changed while its stimuli were locked")
 
 
-async def _unanswered_deed_claims(
+async def owed_deed_revisions(
     conn: AsyncConnection, unit: str, pass_id: str,
-) -> set[tuple[str, str, str]]:
-    """Claimed deed stimuli of `pass_id` whose required revision has no standing answer."""
+) -> list[tuple[tuple[str, str, str], int]]:
+    """Each deed stimulus `pass_id` claimed, with the revision whose obligation it presents."""
     d = GRAPH_DEED.c
     claims = (await conn.execute(
         sa.select(
@@ -495,8 +499,6 @@ async def _unanswered_deed_claims(
             C.state == "claimed", C.kind.in_(("leftovers", "job_outcome")),
         ),
     )).all()
-    if not claims:
-        return set()
     owed: list[tuple[tuple[str, str, str], int]] = []
     for row in claims:
         if row.deed_pass is None or row.forgotten:
@@ -510,27 +512,28 @@ async def _unanswered_deed_claims(
                 conn, unit, row.deed_pass, row.revision_id, int(row.revision or 1),
             )
         owed.append(((row.kind, row.graph_id, row.occurrence), required_rev))
+    return owed
+
+
+async def _unanswered_deed_claims(
+    conn: AsyncConnection, unit: str, pass_id: str,
+) -> set[tuple[str, str, str]]:
+    """Claimed deed stimuli of `pass_id` whose obligation no standing answer was given."""
+    owed = await owed_deed_revisions(conn, unit, pass_id)
     if not owed:
         return set()
-    deed_ids = sorted({key[1] for key, _ in owed})
     out = NORA_PASS_OUTPUT.c
     deed_ref = out.content["deed_id"].astext
-    rev_col = sa.cast(out.content["revision"].astext, sa.Integer)
-    answered: dict[str, int] = {
-        key: int(rev or 0)
-        for key, rev in (await conn.execute(
-            sa.select(deed_ref, sa.func.max(rev_col))
-            .where(
-                out.unit == unit, out.output_kind == "deed_answer", out.state == "live",
-                deed_ref.in_(deed_ids),
-            )
-            .group_by(deed_ref),
-        )).all()
-    }
-    return {
-        key for key, required in owed
-        if int(answered.get(key[1]) or 0) < required
-    }
+    # An answer closes only the obligations its own wake was presented with.
+    covered: dict[str, set[int]] = defaultdict(set)
+    for deed_id, covers in await conn.execute(
+        sa.select(deed_ref, out.content["covers"]).where(
+            out.unit == unit, out.output_kind == "deed_answer", out.state == "live",
+            deed_ref.in_(sorted({key[1] for key, _ in owed})),
+        ),
+    ):
+        covered[deed_id].update(int(rev) for rev in covers or ())
+    return {key for key, required in owed if required not in covered[key[1]]}
 
 
 async def _job_outcome_revision(

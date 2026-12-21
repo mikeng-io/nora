@@ -1,5 +1,6 @@
 """The proactive occasion through the real graph, tool surface and settlement."""
 
+import asyncio
 import contextlib
 import json
 import re
@@ -730,19 +731,27 @@ async def test_a_proactive_timeout_leaves_one_urgent_stimulus(scenario):
     assert [row.cues for row in await stimuli(scenario)] == [["unresolved"]]
 
 
-@pytest.mark.parametrize("marker_failures", [0, 1])
-async def test_a_proactive_pass_that_lost_a_tool_record_leaves_an_incomplete_deed(
-    scenario, monkeypatch, marker_failures,
+@pytest.mark.parametrize(("marker_failures", "deeds"), [
+    ([], [True]),
+    ([RuntimeError], [True]),
+    ([asyncio.CancelledError], [True]),
+    ([RuntimeError] * 3, []),
+])
+async def test_a_proactive_pass_that_lost_a_tool_record_never_leaves_a_whole_deed(
+    scenario, monkeypatch, marker_failures, deeds,
 ):
-    async def unwritable(*_args, **_kwargs):
-        raise RuntimeError("receipt write failed")
+    record_tool, record_lost_tool = ActEnvelope.record_tool, ActEnvelope.record_lost_tool
 
-    record_lost_tool = ActEnvelope.record_lost_tool
-    failures = iter(range(marker_failures))
+    async def unwritable(self, authority, ordinal, tool_use, *args, **kwargs):
+        if tool_use["toolUseId"] == "lost-1":
+            raise RuntimeError("receipt write failed")
+        return await record_tool(self, authority, ordinal, tool_use, *args, **kwargs)
+
+    failures = iter(marker_failures)
 
     async def flaky_marker(self, *args, **kwargs):
-        if next(failures, None) is not None:
-            raise RuntimeError("marker write failed")
+        if (failure := next(failures, None)) is not None:
+            raise failure("marker write failed")
         return await record_lost_tool(self, *args, **kwargs)
 
     class LostReceipt(ScriptedRunner):
@@ -750,6 +759,7 @@ async def test_a_proactive_pass_that_lost_a_tool_record_leaves_an_incomplete_dee
             use = {"name": "web_search", "toolUseId": "lost-1", "input": {}}
             with contextlib.suppress(RuntimeError):
                 await record_pass_tool(use, "ok", {})
+            await record_pass_tool({**use, "toolUseId": "kept-1"}, "ok", {})
             return await super().invoke(**call)
 
     monkeypatch.setattr(ActEnvelope, "record_tool", unwritable)
@@ -758,5 +768,5 @@ async def test_a_proactive_pass_that_lost_a_tool_record_leaves_an_incomplete_dee
     worker, _, _ = setup(scenario, LostReceipt([]))
     await worker.poll()
     async with scenario.engine.connect() as conn:
-        deeds = (await conn.execute(sa.select(GRAPH_DEED.c.incomplete))).scalars().all()
-    assert deeds == [True]
+        found = (await conn.execute(sa.select(GRAPH_DEED.c.incomplete))).scalars().all()
+    assert found == deeds

@@ -158,8 +158,10 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.act_store", "_write_deed_edges"),
     # A refold keeps a forgotten deed withheld; one boolean leaves SQL.
     ("nora.memory.adapters.act_store", "_deed_forgotten"),
-    # Wake settlement checks whether claimed deeds have a standing answer.
+    # Wake settlement checks whether claimed deeds have a standing answer, and an answer
+    # covers only the obligations its own wake claimed.
     ("nora.memory.adapters.wake_claims", "_unanswered_deed_claims"),
+    ("nora.memory.adapters.wake_claims", "owed_deed_revisions"),
     ("nora.memory.adapters.wake_claims", "_job_outcome_revision"),
     # A wake never claims a forgotten deed's stimulus.
     ("nora.memory.adapters.wake_claims", "_deed_forgotten"),

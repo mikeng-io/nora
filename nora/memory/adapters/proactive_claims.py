@@ -101,9 +101,13 @@ class SqlProactiveClaims:
             ).returning(C.pass_id)
             return claim if await conn.scalar(stmt) is not None else None
 
-    async def settle(self, claim: ProactiveClaim, now: datetime) -> str | None:
+    async def settle(
+        self, claim: ProactiveClaim, now: datetime, *, publish: bool = True,
+    ) -> str | None:
         async with self._engine.begin() as conn:
-            results = await _settle_claims(conn, now, *_claim_key(claim), count_recheck=True)
+            results = await _settle_claims(
+                conn, now, *_claim_key(claim), count_recheck=True, publish=publish,
+            )
             return results[0][2] if results else None
 
 
@@ -117,7 +121,7 @@ def _claim_key(claim: ProactiveClaim) -> tuple[sa.ColumnElement[bool], ...]:
 
 async def _settle_claims(
     conn: AsyncConnection, now: datetime, *where: sa.ColumnElement[bool],
-    count_recheck: bool = False,
+    count_recheck: bool = False, publish: bool = True,
 ) -> list[tuple[str, str, str]]:
     recorded = _reply_recorded(C.unit, C.pass_id)
     attempts: sa.ColumnElement[int] = C.attempts
@@ -131,6 +135,7 @@ async def _settle_claims(
         settled=now,
     ).returning(C.unit, C.pass_id, C.state))
     results = [(unit, pass_id, state) for unit, pass_id, state in updated]
-    for unit, pass_id, _ in results:
+    # A pass whose lost records went unmarked publishes nothing rather than a whole-looking deed.
+    for unit, pass_id, _ in results if publish else ():
         await publish_pass(conn, unit, pass_id, True, now)
     return results

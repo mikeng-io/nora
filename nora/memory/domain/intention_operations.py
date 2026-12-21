@@ -302,7 +302,10 @@ def parse_answer_deed(
         revision = raw_rev
     else:
         return Refusal("invalid_field", "revision")
-    if revision is None or revision < 1:
+    if revision is None or revision < 1 or (
+        default_revision is not None and revision > default_revision
+    ):
+        # Never a revision newer than the one this pass was shown.
         return Refusal("invalid_field", "revision")
     raw_reason = raw.get("dismissal_reason")
     reason: str | None = None

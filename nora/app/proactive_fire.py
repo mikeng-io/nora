@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -59,6 +60,8 @@ _ACTIONS = frozenset({
 PROACTIVE_TOOLS = _ACTIONS | frozenset(
     name for name, tool in NATIVE_TOOLS.items() if tool.read_only
 )
+
+log = logging.getLogger(__name__)
 
 
 class RecheckResult(Protocol):
@@ -191,6 +194,7 @@ class ProactiveFire:
                 "nora.platform": target.platform, "nora.conversation_id": target.conversation_id,
             }):
                 authority = self._authority(claim, target, "")
+                lost = [0]  # tool records lost whose marker the pass could not store
                 try:
                     async with agent.timeout(agent.timeout_seconds):
                         doctrine = agent.doctrine.get(applies_to=PROACTIVE)
@@ -198,19 +202,35 @@ class ProactiveFire:
                         adapter = self._room.adapters[target.platform]
                         identity = await adapter.resolve_identity()
                         ctx = await self._context(claim, target, identity.aliases)
-                        await self._turn(claim, ctx, authority, doctrine, adapter, identity)
+                        await self._turn(claim, ctx, authority, doctrine, adapter, identity, lost)
                 except TimeoutError:
                     await self._acts.record_failure(authority, "timeout")
                     raise
                 finally:
+                    publish = await self._mark_lost(authority, lost[0])
                     settled = await agent.wait_for(
-                        self._claims.settle(claim, self._clock()), timeout=agent.timeout_seconds,
+                        self._claims.settle(claim, self._clock(), publish=publish),
+                        timeout=agent.timeout_seconds,
                     )
                     annotate(**{"nora.outcome": settled or "unavailable"})
                     if settled == "parked":
                         agent.metrics.inc("nora_proactive_stimulus_parked_total")
         finally:
             clear_tag_id()
+
+    async def _mark_lost(self, authority: ActAuthority, count: int) -> bool:
+        """Store a lost-record marker the pass could not; without it, publish no deed."""
+        if not count:
+            return True
+        try:
+            await self._agent.wait_for(
+                self._acts.record_lost_tool(authority, count),
+                timeout=self._agent.timeout_seconds,
+            )
+        except Exception:
+            log.exception("Proactive lost-tool marker unavailable; deed withheld")
+            return False
+        return True
 
     def _authority(
         self, claim: ProactiveClaim, target: ConversationTarget | None, doctrine: str,
@@ -260,6 +280,7 @@ class ProactiveFire:
     async def _turn(
         self, claim: ProactiveClaim, ctx: TagContext, authority: ActAuthority,
         doctrine: Doctrine, adapter: PlatformAdapter, identity: PlatformIdentity,
+        lost: list[int],
     ) -> None:
         agent, room = self._agent, self._room
         registry, message = agent.registry, ctx.message
@@ -356,7 +377,7 @@ class ProactiveFire:
                     if not handle.deliverer.called:
                         agent.metrics.inc("nora_proactive_silence_total", platform=platform)
             finally:
-                await record_pass_lost_tools()
+                lost[0] = await record_pass_lost_tools()
 
     async def _live_room(self, target: ConversationTarget, room: Room) -> LiveRoom:
         if target.conversation_type != "dm":

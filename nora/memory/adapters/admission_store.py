@@ -141,16 +141,27 @@ class SqlAdmissionStore:
             (context.unit, context.pass_id, "deed_answer", deed_id, revision),
             context.unit,
         )
+        from nora.memory.adapters.wake_claims import owed_deed_revisions  # wake_claims imports this
+
         at = _write_clock(self._engine, context) or datetime.now(UTC)
-        payload = {
-            "deed_id": deed_id,
-            "revision": revision,
-            "written": list(written),
-            "dismissal_reason": dismissal_reason,
-        }
         committing = False
         try:
             async with self._engine.begin() as conn:
+                covers = sorted({
+                    required for key, required
+                    in await owed_deed_revisions(conn, context.unit, context.pass_id)
+                    if key[1] == deed_id and required <= revision
+                })
+                if not covers:
+                    # Only a wake that claimed the deed was shown what it owes.
+                    return Refusal("invalid_field", "deed")
+                payload = {
+                    "deed_id": deed_id,
+                    "revision": revision,
+                    "covers": covers,
+                    "written": list(written),
+                    "dismissal_reason": dismissal_reason,
+                }
                 await conn.execute(
                     pg_insert(REGISTRY).values(
                         id=row_id, unit=context.unit, kind="item",

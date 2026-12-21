@@ -350,23 +350,24 @@ async def record_pass_failure(
     await active.envelope.record_failure(active.authority, chosen)
 
 
-async def record_pass_lost_tools() -> None:
-    """Store how many tool records were lost; a pass that settles elsewhere calls it first."""
+async def record_pass_lost_tools() -> int:
+    """Store how many tool records were lost; return how many are still unstored."""
     active = _active_pass.get()
     if active is None or active.envelope is None or not active.lost_tool_records:
-        return
+        return 0
     # The count stays until stored: without the marker the deed would look whole.
     for _ in range(2):
         try:
             await active.envelope.record_lost_tool(active.authority, active.lost_tool_records)
         except asyncio.CancelledError:
             logging.getLogger(__name__).exception("Pass lost-tool marker write cancelled")
-            return
+            break
         except Exception:
             logging.getLogger(__name__).exception("Pass lost-tool marker write unavailable")
             continue
         active.lost_tool_records = 0
-        return
+        break
+    return active.lost_tool_records
 
 
 async def settle_pass() -> None:

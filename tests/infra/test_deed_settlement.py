@@ -10,9 +10,11 @@ from nora.memory import (
     ActAuthority,
     ActEnvelope,
     Outcome,
+    WakeClosed,
     act_pass,
     record_pass_handoff_note,
     record_pass_started_by,
+    remember_deed_revision,
     seed_pass_shown,
     settle_pass,
 )
@@ -23,11 +25,13 @@ from nora.memory.adapters.tools.wake import _parse_wake_commit
 from nora.memory.app.act_scope import graph_handles
 from nora.memory.domain.acts import Act, ActIdentity
 from nora.obs.metrics import Metrics
-from tests.infra.test_deeds import _all_deeds, _deed_stimuli, _pass_authority
+from tests.infra.test_deeds import _all_deeds, _claims_store, _deed_stimuli, _pass_authority
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_leftovers import CONTEXT, tool_use, wiring
+from tests.infra.test_proactive_claims import claim_rows
 from tests.infra.test_retrieval_scope import AT, PERSON, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_wake_claims import GROUP, POLICY
 
 
 async def test_a_late_result_never_brings_back_a_deed_whose_folded_row_was_forgotten(scenario):
@@ -76,16 +80,18 @@ async def test_an_answer_names_only_rows_its_own_wake_wrote(scenario):
         await settle_pass()
     [deed] = await _all_deeds(scenario)
     deed_id = deed["graph_id"]
+    wake = await _claims_store(scenario).claim(GROUP, AT + timedelta(minutes=5), POLICY)
+    assert wake is not None
     wake_ctx = replace(
-        CONTEXT, room=None, occasion="wake", writer="reflection",
-        pass_id="wake:answer", trace="trace-answer",  # noqa: S106
+        CONTEXT, room=None, occasion="wake", writer="reflection", pass_id=wake.pass_id,
+        trace="trace-answer",
     )
     await scenario.graph.create(INTENTION, {
         "id": "wake-wrote", "unit": UNIT, "kind": "intention", "basis": "committed",
         "state": "open", "exposure": "internal", "writer": "reflection", "asserted_at": AT,
         "form": "achieve", "owner": "nora", "owed_to": "nora", "content": "Follow up",
         "delivery_mode": "when_it_comes_up", "done_when_form": "predicate",
-        "done_when": {"kind": "x"}, "pass": "wake:answer", "occasion": "wake",
+        "done_when": {"kind": "x"}, "pass": wake.pass_id, "occasion": "wake",
     })
 
     async def answer(written: str) -> str:
@@ -102,3 +108,52 @@ async def test_an_answer_names_only_rows_its_own_wake_wrote(scenario):
         assert await answer(deed_id) == "refused"
         assert await answer("answer-shown") == "refused"
         assert await answer("wake-wrote") == "ok"
+
+
+async def test_an_answer_closes_only_what_its_own_wake_was_shown(scenario):
+    services, store = wiring(scenario, clock=lambda: AT)
+    envelope = ActEnvelope(store)
+    auth = _pass_authority("pass-split")
+    job_act = Act(ActIdentity("subagent.launch", "pass-split", 0), "delegation", "job", auth,
+                  "unknown")
+    with act_pass(auth, envelope):
+        assert await store.reserve(job_act)
+        await store.observe(job_act, Outcome("uncertain", {"status": "started"}))
+        await record_pass_handoff_note("Check the job")
+        await settle_pass()
+    [deed] = await _all_deeds(scenario)
+    deed_id = deed["graph_id"]
+    claims = _claims_store(scenario)
+
+    async def answer(context, revision: int, shown: int = 1) -> str:
+        with act_pass(ActAuthority(UNIT, pass_context=context), envelope):
+            seed_pass_shown({deed_id})
+            remember_deed_revision(deed_id, shown)
+            return (await submit_operations(
+                [{"op": "answer_deed", "deed": graph_handles({deed_id})[deed_id],
+                  "revision": revision, "dismissal_reason": "Handled."}],
+                services.admission, Metrics(), "graph_commit", _parse_wake_commit,
+            ))["status"]
+
+    def wake_context(pass_id: str):
+        return replace(CONTEXT, room=None, occasion="wake", writer="reflection",
+                       pass_id=pass_id, trace="trace-split")
+
+    # A wake that never claimed the deed was never shown what it owes.
+    assert await answer(wake_context("wake:unclaimed"), 1) == "refused"
+    first = await claims.claim(GROUP, AT + timedelta(minutes=5), POLICY)
+    assert first is not None
+    # The job finishes while the first wake works: it cannot answer what it was not shown.
+    await store.observe(job_act, Outcome("done", {"summary": "Job done"}))
+    assert await answer(wake_context(first.pass_id), 2) == "refused"
+    # Read again it shows revision 2, but not the job's report: answering it closes only
+    # the note this wake claimed.
+    assert await answer(wake_context(first.pass_id), 2, shown=2) == "ok"
+    await claims.settle(first, WakeClosed(), AT + timedelta(minutes=6))
+
+    # The job's outcome is still owed to the wake that is shown it.
+    second = await claims.claim(GROUP, AT + timedelta(minutes=7), POLICY)
+    assert second is not None and {s.kind for s in second.stimuli} == {"job_outcome"}
+    await claims.settle(second, WakeClosed(), AT + timedelta(minutes=8))
+    states = {row["kind"]: row["state"] for row in await claim_rows(scenario)}
+    assert states == {"leftovers": "closed", "job_outcome": "released"}
