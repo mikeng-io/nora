@@ -1,12 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import { FileText, MessageCircle, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { demo } from "../api/demo";
 import { q } from "../api/queries";
 import { NowMap } from "../circle/Now";
-import { Conversation } from "../conversation/Conversation";
 import { talk } from "../conversation/state";
 import { writtenBy } from "../conversation/unsent";
 import { t, type MessageKey } from "../i18n";
@@ -43,6 +42,9 @@ function useMedia(query: string): boolean {
   return matches;
 }
 
+/** The page comes first; the conversation and what draws its cards follow. */
+const Conversation = lazy(() => import("../conversation/Conversation"));
+
 export function Frame() {
   useLiveChanges();
   const signedIn = demo.signedIn.use();
@@ -57,7 +59,7 @@ export function Frame() {
     if (!matchMedia(WIDE).matches) talk.open.set(false);
   }, [href]);
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && !matchMedia(WIDE).matches && talk.open.set(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !matchMedia(WIDE).matches && talk.open.set(false);
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, []);
@@ -97,11 +99,11 @@ export function Frame() {
             Nora
           </button>
         )}
-        <Outlet />
+        <Suspense><Outlet /></Suspense>
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />
       <aside className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : undefined} aria-modal={sheet || undefined} aria-label={t("talk.label")}>
-        <Conversation onClose={() => talk.open.set(false)} />
+        <Suspense><Conversation onClose={() => talk.open.set(false)} /></Suspense>
       </aside>
       <Jump />
     </div>

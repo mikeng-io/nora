@@ -1,8 +1,8 @@
-import type { AskedAbout } from "../api/proposed";
+import type { AskedAbout, Quoted } from "../api/proposed";
 import { store } from "../shell/store";
 
 /** Something the person said that Nora has not recorded yet. Its id makes sending it twice the same as once. */
-export type Waiting = { id: string; text: string; about: AskedAbout | null; sent?: boolean };
+export type Waiting = { id: string; text: string; about: AskedAbout | null; quote: Quoted | null; sent?: boolean };
 type Unsent = { draft: string; waiting: Waiting[] };
 
 const NONE: Unsent = { draft: "", waiting: [] };
@@ -15,9 +15,9 @@ unsent.subscribe(() => author && keep(author));
 
 export const holdsText = (u: Unsent) => u.draft.trim() !== "" || u.waiting.some((w) => !w.sent);
 
-export function say(text: string, about: AskedAbout | null) {
+export function say(text: string, about: AskedAbout | null, quote: Quoted | null = null) {
   const u = unsent.get();
-  unsent.set({ ...u, waiting: [...u.waiting, { id: crypto.randomUUID(), text, about }] });
+  unsent.set({ ...u, waiting: [...u.waiting, { id: crypto.randomUUID(), text, about, quote }] });
 }
 
 /** Who is signed in. Nobody is shown, or sends, what another person wrote on this device. */
@@ -44,10 +44,10 @@ function stored(person: string): Unsent {
   }
 }
 
-/** A label is a title or a belief that Nora holds, so only the name of the record stays on the device. */
+/** A label is a title or a belief that Nora holds, and a quote is her words, so only which record or line it was stays on the device. */
 function keep(person: string) {
   const u = unsent.get();
-  const waiting = u.waiting.filter((w) => !w.sent).map((w) => ({ ...w, about: w.about && { ...w.about, label: "" } }));
+  const waiting = u.waiting.filter((w) => !w.sent).map((w) => ({ ...w, about: w.about && { ...w.about, label: "" }, quote: w.quote && { ...w.quote, text: "" } }));
   try {
     if (u.draft || waiting.length) localStorage.setItem(key(person), JSON.stringify({ draft: u.draft, waiting }));
     else localStorage.removeItem(key(person));

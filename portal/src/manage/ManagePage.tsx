@@ -110,14 +110,12 @@ function Admit() {
         setDone(act.outcome === "complete" ? t("manage.admitted", { name }) : t("act.refused"));
       }}
     >
-      <div className="pad">
-        <div className="field">
-          <label htmlFor="admit-name">{t("manage.admitName")}</label>
-          <input id="admit-name" className="input" value={name} onChange={(e) => setName(e.target.value)} />
-        </div>
-        <p className="small soft">{t("manage.admitNote")}</p>
-        {done ? <p className="swap">{done}</p> : <button className="b pri" style={{ justifySelf: "start" }}>{t("manage.admitGo")}</button>}
+      <div className="field">
+        <label htmlFor="admit-name">{t("manage.admitName")}</label>
+        <input id="admit-name" className="input" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
+      <p className="small soft">{t("manage.admitNote")}</p>
+      {done ? <p className="swap">{done}</p> : <button className="b pri">{t("manage.admitGo")}</button>}
     </form>
   );
 }

@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, read, Unavailable } from "./client";
 import { proposed, type Read } from "./proposed";
 
@@ -33,9 +33,15 @@ export const q = {
 
   week: queryOptions({ queryKey: ["map-week"], queryFn: () => proposal(proposed.mapWeek()), staleTime: Infinity }),
   me: queryOptions({ queryKey: ["me"], queryFn: () => proposal(proposed.me()) }),
-  portalLines: queryOptions({ queryKey: ["portal-lines"], queryFn: () => proposal(proposed.portalLines()) }),
+  portalLines: infiniteQueryOptions({
+    queryKey: ["portal-lines"],
+    queryFn: ({ pageParam }) => proposal(proposed.portalLines(pageParam)),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => (page.payload?.earlier ? page.payload.lines[0]!.id : null),
+  }),
   progress: queryOptions({ queryKey: ["progress"], queryFn: () => proposal(proposed.progress()) }),
   threadExtra: (id: string) => queryOptions({ queryKey: ["thread-extra", id], queryFn: () => proposal(proposed.threadExtra(id)) }),
+  draft: (id: string) => queryOptions({ queryKey: ["draft", id], queryFn: () => proposal(proposed.draft(id)) }),
   offer: (id: string) => queryOptions({ queryKey: ["offer", id], queryFn: () => proposal(proposed.offer(id)) }),
   roomPeople: (room: string) => queryOptions({ queryKey: ["room-people", room], queryFn: () => proposal(proposed.roomPeople(room)) }),
   roomThreads: (room: string) => queryOptions({ queryKey: ["room-threads", room], queryFn: () => proposal(proposed.roomThreads(room)) }),

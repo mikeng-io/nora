@@ -5,6 +5,7 @@ import emblem from "../../../assets/nora-emblem.svg";
 import { api } from "../api/client";
 import { demo } from "../api/demo";
 import { t } from "../i18n";
+import { Brand } from "./Brand";
 
 type Step = { at: "choose" } | { at: "account" } | { at: "code"; challenge: string; platform: "signal" | "whatsapp" };
 
@@ -56,8 +57,8 @@ export function SignIn() {
             <p className="soft" style={{ marginBottom: 8 }}>{t("signin.lede")}</p>
             <button className="b pri" onClick={enter}><KeyRound className="i" aria-hidden="true" />{t("signin.passkey")}</button>
             <button className="b" onClick={() => setStep({ at: "account" })}><MessageCircle className="i" aria-hidden="true" />{t("signin.code")}</button>
-            <button className="b" onClick={enter}>{t("signin.discord")}</button>
-            <button className="b" onClick={enter}>{t("signin.telegram")}</button>
+            <button className="b" onClick={enter}><Brand of="discord" />{t("signin.discord")}</button>
+            <button className="b" onClick={enter}><Brand of="telegram" />{t("signin.telegram")}</button>
           </>
         )}
         {step.at === "account" && (

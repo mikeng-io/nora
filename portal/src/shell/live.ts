@@ -5,7 +5,7 @@ import { onAnnounce, type Topic } from "../api/sample/state";
 /** Which reads each change notice makes stale. A notice says that something changed, never what. */
 const READS: Record<Topic, string[][]> = {
   threads: [["threads"], ["thread"], ["thread-extra"]],
-  conversation: [["portal-lines"], ["progress"]],
+  conversation: [["portal-lines"], ["progress"], ["draft"]],
   offers: [["offer"], ["thread"], ["threads"]],
   you: [["claims"], ["sessions"], ["clients"], ["passkeys"], ["choices"]],
   manage: [["health"], ["grants"]],

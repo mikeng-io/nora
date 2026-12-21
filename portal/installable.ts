@@ -35,8 +35,17 @@ export function installable(): Plugin {
       for (const { src } of manifest.icons) emit(src.slice(1), readFileSync(`${ICONS}/${src.split("/").at(-1)}`));
       emit("icons/apple-touch-icon.png", readFileSync(`${ICONS}/apple-touch-icon.png`));
       emit("manifest.webmanifest", JSON.stringify(manifest));
-      // The code and the Latin letters are kept at once; other scripts' letters when they are first used.
-      const files = Object.keys(bundle).filter((f) => /\.(m?js|css|svg)$|-latin-wght-/.test(f)).sort().map((f) => `/${f}`);
+      // The code and the Latin letters are kept at once; diagrams and other scripts' letters when they are first used.
+      const ours = new Set<string>();
+      const reach = (name: string) => {
+        const file = bundle[name];
+        if (ours.has(name) || file?.type !== "chunk" || file.moduleIds.some((m) => m.includes("/node_modules/mermaid/"))) return;
+        ours.add(name);
+        [...file.imports, ...file.dynamicImports].forEach(reach);
+      };
+      for (const file of Object.values(bundle)) if (file.type === "chunk" && file.isEntry) reach(file.fileName);
+      const files = Object.values(bundle).filter((f) => (f.type === "chunk" ? ours.has(f.fileName) : /\.(m?js|css|svg)$|-latin-wght-/.test(f.fileName)))
+        .map((f) => `/${f.fileName}`).sort();
       const version = createHash("sha256").update(files.join()).digest("hex").slice(0, 12);
       emit("worker.js", `const APP = ${JSON.stringify({ version, files })};\n${readFileSync("worker.js", "utf8")}`);
     },

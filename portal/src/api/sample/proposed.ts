@@ -1,8 +1,9 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Me, Person, AskedAbout, Choices, ClientGrant, Doctrine, FileItem, Grant, Health, Lesson, MapWeek, NoraState,
-  Offer, Passkey, PortalLine, Progress, Read, Skill, ThreadExtra, Tool,
+  Act, Answer, LngLat, Me, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Grant, Health, Lesson, MapWeek, NoraState,
+  Offer, Passkey, PortalLine, PortalLines, Progress, Quoted, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
+import type { Card } from "../../cards/card";
 import { demo } from "../demo";
 import { ago, at, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
@@ -21,66 +22,85 @@ const complete: Act = { outcome: "complete" };
 
 /* the portal room */
 
-const compare = {
-  kind: "compare" as const,
-  columns: ["Harbour Lane", "Kiln Street"],
-  rows: [
-    { label: "Noise", values: ["Quiet", "Lively"] },
-    { label: "Seats", values: ["Eight, inside", "Eight, outside"] },
-    { label: "From you", values: ["25 min", "12 min"] },
-  ],
-  places: [samplePlace("pier"), samplePlace("kiln")],
-  offer: "offer-dinner",
-  thread: "thread-dinner",
-};
+type Said = { text: string; about: AskedAbout | null; quote: Quoted | null };
+
+/** A card as Nora composes one: the parts under each other, records by their ids. */
+const card = (...children: Card["root"]["children"]): Card => ({ version: 1, root: { type: "Card", props: {}, children } });
+
+const line = (id: string, from: PortalLine["from"], at: string, text: string, more: Partial<PortalLine> = {}): PortalLine =>
+  ({ id, from, at, text, about: null, quote: null, card: null, ...more });
 
 let lines: PortalLine[] = [
-  { id: "l1", from: "person", text: "can you find somewhere for wednesday, 8 people, not loud", at: ago(29.2), about: null, card: null },
-  { id: "l2", from: "nora", text: "Two that fit. Harbour Lane is the quiet one. Kiln Street is closer, but you would be shouting by nine.", at: ago(29), about: null, card: compare },
+  line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
+  line("h2", "nora", ago(24 * 10 + 1.98), "He signed the lease this morning. February it is. I can find an evening for all of you before he leaves, when you want one."),
+  line("h3", "person", ago(24 * 10 + 1.9), "not yet, let him pack first"),
+  line("h4", "nora", ago(24 * 10 + 1.88), "Then I'll leave it until you say."),
+  line("h5", "person", ago(24 * 4 + 1), "can you put sunday's walk in one page, last time everyone asked me the same thing"),
+  line("h6", "nora", ago(24 * 4 + 0.9), "Done. The way up, who brings what, and when you should be back down.", { card: card({ type: "Open", props: { kind: "document", id: "doc-hill" } }) }),
+  line("h7", "person", ago(24 * 2 + 3), "how many days in kyoto are still empty"),
+  line("h8", "nora", ago(24 * 2 + 2.9), "Two of the five. Day three has only the tram, and day one is the river and an early night.", {
+    card: card(
+      { type: "Chart", props: { kind: "bar", caption: "Hours already planned, day by day", unit: "h", data: [["Day 1", 2], ["Day 2", 6], ["Day 3", 3], ["Day 4", 5], ["Day 5", 4]].map(([label, value]) => ({ label, value })) } },
+      { type: "Open", props: { kind: "document", id: "doc-kyoto" } },
+    ),
+  }),
+  line("l1", "person", ago(29.2), "can you find somewhere for wednesday, 8 people, not loud"),
+  line("l2", "nora", ago(29), "Two that fit. Harbour Lane is the quiet one. Kiln Street is closer, but you would be shouting by nine.", {
+    card: card(
+      { type: "Places", props: { ids: ["place-pier", "place-kiln"] } },
+      { type: "Table", props: { columns: ["", "Harbour Lane", "Kiln Street"], rows: [["Noise", "Quiet", "Lively"], ["Seats", "Eight, inside", "Eight, outside"], ["From you", "25 min", "12 min"]] } },
+      { type: "Offer", props: { id: "offer-dinner" } },
+      { type: "Open", props: { kind: "thread", id: "thread-dinner" } },
+    ),
+  }),
+  line("l3", "person", ago(16), "remind me about the passport monday, not before"),
+  line("l4", "nora", ago(15.99), "Monday at nine, with the form. Not a word before that."),
 ];
+/** How many lines are read at once. */
+const PAGE = 6;
 let progress: Progress = null;
-let seq = 3;
+let seq = 5;
+const drafts = new Map<string, Draft>();
 
-function reply(text: string, about: AskedAbout | null): { text: string; card: PortalLine["card"] } {
-  const t = text.toLowerCase();
-  if (/late/.test(t)) {
-    return {
-      text: "This is what I would send. Say yes and it goes exactly like this.",
-      card: { kind: "draft", id: `draft-${seq}`, room: rooms.hikers.name, text: `${you.name} will be about 20 minutes late on Wednesday. Start without waiting.`, sent: false },
-    };
+function reply({ text, about, quote }: Said): { text: string; card?: Card } {
+  const asked = text.toLowerCase();
+  if (/late/.test(asked)) {
+    const id = `draft-${seq}`;
+    drafts.set(id, { id, room: rooms.hikers.name, text: `${you.name} will be about 20 minutes late on Wednesday. Start without waiting.`, state: "waiting" });
+    return { text: "This is what I would send. Say yes and it goes exactly like this.", card: card({ type: "Draft", props: { id } }) };
   }
-  if (/why/.test(t) && /harbour/.test(t + (about?.label ?? "").toLowerCase())) {
-    return { text: "Mei asked for somewhere you can hear each other, and Harbour Lane is the only one of the two with a separate room.", card: null };
+  if (/why/.test(asked) && /harbour/.test(asked + `${about?.label ?? ""} ${quote?.text ?? ""}`.toLowerCase())) {
+    return { text: "Mei asked for somewhere you can hear each other, and Harbour Lane is the only one of the two with a separate room." };
   }
-  if (/morning/.test(t)) return { text: "You answered me before eight on nine of the last ten days. It is a guess. Tell me if it is wrong.", card: null };
-  if (/leave|peak/.test(t)) {
-    const { at: when, marks } = peakMoment();
+  if (/morning/.test(asked)) return { text: "You answered me before eight on nine of the last ten days. It is a guess. Tell me if it is wrong." };
+  if (/leave|peak/.test(asked)) {
     return {
       text: "At five past twelve, the three of you together. Mei went on to Harbour Lane; you and Theo walked home.",
-      card: { kind: "moment", at: when, who: null, label: "The Peak, 12:05", marks },
+      card: card({ type: "Moment", props: { at: peakMoment(), people: [theo.id, mei.id, you.id] } }),
     };
   }
-  if (/pier|nearest|harbour/.test(t)) {
+  if (/pier|nearest|harbour/.test(asked)) {
     const last = sampleWeek().days[3]!.people.find((p) => p.person.id === theo.id)!.segments.at(-1)!;
     return {
       text: "Theo. He is walking there now, or has just arrived. Mei left it at two and is probably on the train to Causeway Bay.",
-      card: { kind: "moment", at: last.from, who: theo.id, label: "Theo, on the way to Harbour Lane", marks: [{ person: theo, at: samplePlace("pier").at }] },
+      card: card({ type: "Moment", props: { at: last.from, people: [theo.id] } }),
     };
   }
-  if (about) return { text: "What would you like changed? I will tell you when it is.", card: null };
-  return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box.", card: null };
+  if (quote) return { text: "I said that from what the room told me. Open the thread and you can see each line it rests on." };
+  if (about) return { text: "What would you like changed? I will tell you when it is." };
+  return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
 }
 
-async function answer(text: string, about: AskedAbout | null) {
-  const steps: NonNullable<Progress>["step"][] = /late/i.test(text) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
+async function answer(said: Said) {
+  const steps: NonNullable<Progress>["step"][] = /late/i.test(said.text) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
   for (const step of steps) {
     progress = { step };
     announce("conversation");
     await pause(900);
   }
   progress = null;
-  const r = reply(text, about);
-  lines = [...lines, { id: `l${seq++}`, from: "nora", text: r.text, at: clockNow().toISOString(), about: null, card: r.card }];
+  const { text, ...more } = reply(said);
+  lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), text, more)];
   announce("conversation");
 }
 
@@ -105,23 +125,32 @@ function offer(): Offer {
 }
 
 export const sampleProposed = {
-  async portalLines(): Promise<Read<PortalLine[]>> {
-    return read(lines);
+  async portalLines(before: string | null): Promise<Read<PortalLines>> {
+    const end = before ? lines.findIndex((l) => l.id === before) : lines.length;
+    const from = Math.max(0, end - PAGE);
+    return read({ lines: lines.slice(from, end), earlier: from > 0 });
   },
   async progress(): Promise<Read<Progress>> {
     return { outcome: "ok", when: clockNow().toISOString(), payload: progress };
   },
   /** Records the message, then the sample answers it the way a pass would: step by step, then whole. */
-  async sendMessage({ id, text, about }: { id: string; text: string; about: AskedAbout | null }): Promise<Act> {
+  async sendMessage({ id, ...said }: Said & { id: string }): Promise<Act> {
     if (demo.offline.get()) return { outcome: "unavailable" };
     if (lines.some((l) => l.id === id)) return complete;
-    lines = [...lines, { id, from: "person", text, at: clockNow().toISOString(), about, card: null }];
+    lines = [...lines, line(id, "person", clockNow().toISOString(), said.text, { about: said.about, quote: said.quote })];
     announce("conversation");
-    void answer(text, about);
+    void answer(said);
     return complete;
   },
+  async draft(id: string): Promise<Read<Draft>> {
+    return read(drafts.get(id) ?? null);
+  },
+  /** Sends exactly the words that were read, once. */
   async approveDraft(id: string): Promise<Act> {
-    lines = lines.map((l) => (l.card?.kind === "draft" && l.card.id === id ? { ...l, card: { ...l.card, sent: true } } : l));
+    if (demo.offline.get()) return { outcome: "unavailable" };
+    const draft = drafts.get(id);
+    if (draft?.state !== "waiting") return { outcome: "rejected", reason: "not_waiting" };
+    drafts.set(id, { ...draft, state: "sent" });
     announce("conversation");
     return complete;
   },

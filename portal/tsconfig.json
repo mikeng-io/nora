@@ -1,7 +1,11 @@
 {
   "compilerOptions": {
     "target": "ES2023",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
@@ -13,7 +17,31 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
-    "types": ["vite/client", "node"]
+    "types": [
+      "vite/client",
+      "node"
+    ],
+    "paths": {
+      "@/*": [
+        "../app/src/*"
+      ],
+      "zod": [
+        "./node_modules/zod"
+      ],
+      "@json-render/core": [
+        "./node_modules/@json-render/core"
+      ],
+      "@json-render/react/schema": [
+        "./node_modules/@json-render/react/dist/schema.d.ts"
+      ],
+      "react": [
+        "./node_modules/@types/react"
+      ]
+    }
   },
-  "include": ["src", "vite.config.ts", "installable.ts"]
+  "include": [
+    "src",
+    "vite.config.ts",
+    "installable.ts"
+  ]
 }

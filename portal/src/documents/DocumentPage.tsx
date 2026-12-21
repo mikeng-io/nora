@@ -9,7 +9,7 @@ import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { DocumentView } from "./render";
 
-export function DocumentPage({ id }: { id: string }) {
+export default function DocumentPage({ id }: { id: string }) {
   const doc = useQuery(q.document(id));
   const revisions = useQuery(q.revisions(id));
   const files = useQuery(q.files);
@@ -34,7 +34,7 @@ export function DocumentPage({ id }: { id: string }) {
             </button>
           </div>
           <div className="cols">
-            <DocumentView spec={d.spec} />
+            <DocumentView of={d} />
             <div className="side">
               {own.length > 0 && (
                 <section className="blk">

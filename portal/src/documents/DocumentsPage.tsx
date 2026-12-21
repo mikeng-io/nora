@@ -9,7 +9,7 @@ import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { DocumentView } from "./render";
 
-export function DocumentsPage({ tab }: { tab: "documents" | "files" }) {
+export default function DocumentsPage({ tab }: { tab: "documents" | "files" }) {
   return (
     <div className="in wide">
       <div className="top">
@@ -50,10 +50,10 @@ function Documents() {
 
 /** A document as the page it is, small. Reading it here also has it ready when it is opened. */
 function Sheet({ item: d }: { item: Schemas["DocumentItem"] }) {
-  const spec = useQuery(q.document(d.id)).data?.payload?.spec;
+  const whole = useQuery(q.document(d.id)).data?.payload;
   return (
     <li className="leaf">
-      <div className="paper" aria-hidden="true" inert>{spec && <div className="swap"><DocumentView spec={spec} /></div>}</div>
+      <div className="paper" aria-hidden="true" inert>{whole && <div className="swap"><DocumentView of={whole} /></div>}</div>
       <Link to="/documents/$id" params={{ id: d.id }} viewTransition>{d.title}</Link>
       <span className="small soft">{[d.room ?? t("documents.yours"), clock(d.updated_at)].join(" · ")}</span>
     </li>

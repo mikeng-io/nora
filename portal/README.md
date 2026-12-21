@@ -40,11 +40,24 @@ Settings has switches for the sample: another person answering an offer, a phone
 signal, location stopping, and going offline, so each state a screen must show can be
 seen. In the sample, the sign-in code is 246810.
 
+## Documents, cards and the conversation
+
+A document and the card on a message are specifications Nora writes, drawn by json-render. What a
+document may hold is defined once, in `../app/src/lib/documents/catalog.ts`, which Nora's checker
+reads too; `src/documents/parts.tsx` draws each component in the portal's look, and
+`src/cards/card.ts` adds the few that name a record. Whatever a checker refuses is not drawn. The
+catalogue moves here when the old portal goes; `tsconfig.json` and `vite.config.ts` point its
+imports at this folder's packages until then.
+
+The conversation is `src/conversation/`: assistant-ui's unstyled parts for behaviour
+([ADR 0047](../docs/adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md)),
+given its lines by `runtime.ts`. Diagrams, the conversation and documents load when first needed.
+
 ## On the device
 
 The build is an app a person can install: `installable.ts` writes its manifest, its icons and
-the list of files that `worker.js` keeps, so it opens with no network. The worker never keeps
-an answer from `/v1`. What someone wrote and has not sent stays in the browser's storage under
+the list of files that `worker.js` keeps, so it opens with no network; what draws diagrams is
+kept once one has been seen. The worker never keeps an answer from `/v1`. What someone wrote and has not sent stays in the browser's storage under
 who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.
 `npm run build && npm run preview` shows all of it; the dev server has no worker.
 

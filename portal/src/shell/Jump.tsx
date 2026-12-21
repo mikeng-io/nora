@@ -3,16 +3,13 @@ import { useNavigate } from "@tanstack/react-router";
 import { CalendarPlus, CornerDownRight, FileText, MessageCircle, Moon, Search, Settings, SlidersHorizontal, Sun, UserRound, UsersRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { q } from "../api/queries";
-import { useWeek } from "../circle/data";
 import { startAdding } from "../circle/moment";
-import { PlaceIcon } from "../circle/parts";
 import { askAbout, talk } from "../conversation/state";
 import { say } from "../conversation/unsent";
 import { t } from "../i18n";
-import { useThreads } from "../threads/data";
 import { isDark } from "./dark";
 import { Spool } from "./icons";
-import { Avatar, platformName, useNames } from "./people";
+import { matching, useRecords } from "./records";
 import { store } from "./store";
 import { setTheme } from "./theme";
 
@@ -52,8 +49,7 @@ function Box() {
   const items = useItems();
   const list = useRef<HTMLUListElement>(null);
   const said = text.trim();
-  const words = said.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = words.length ? items.filter((i) => words.every((w) => `${i.name} ${i.note ?? ""}`.toLowerCase().includes(w))).slice(0, 8) : items.slice(0, 9);
+  const found = matching(items, said).slice(0, said ? 8 : 9);
   const shown: Item[] = said ? [...found, { id: "ask", name: t("jump.ask", { text: said }), mark: icon(MessageCircle), go: () => { talk.open.set(true); say(said, null); } }] : found;
   const chosen = Math.min(at, shown.length - 1);
   useEffect(() => { list.current?.children[chosen]?.scrollIntoView({ block: "nearest" }); }, [chosen]);
@@ -93,24 +89,12 @@ function Box() {
 
 function useItems(): Item[] {
   const navigate = useNavigate();
-  const names = useNames();
   const me = useQuery(q.me).data?.payload;
-  const rooms = useQuery(q.rooms).data?.payload?.items;
-  const identities = useQuery(q.identities).data?.payload?.items;
-  const documents = useQuery(q.documents).data?.payload?.items;
-  const threads = useThreads();
-  const week = useWeek();
+  const records = useRecords();
   return useMemo(() => {
     const viewTransition = true;
     return [
-      ...threads.map((th) => ({ id: th.id, name: th.text ?? t("threads.untitled"), note: t("jump.thread"), mark: <Spool />, go: () => void navigate({ to: "/threads/$id", params: { id: th.id }, viewTransition }) })),
-      ...(identities ?? []).map((p) => ({
-        id: p.id, name: names([{ id: p.id, name: p.display_name }]), note: t("jump.person"), mark: <Avatar person={{ id: p.id, name: p.display_name }} />,
-        go: week?.tracks(0).some((tr) => tr.person.id === p.id) ? () => void navigate({ to: "/circle", search: { who: p.id }, viewTransition }) : () => void navigate({ to: "/people/$id", params: { id: p.id }, viewTransition }),
-      })),
-      ...(week?.read.places ?? []).map((p) => ({ id: p.id, name: p.name, note: t("jump.place"), mark: <PlaceIcon place={p} />, go: () => void navigate({ to: "/circle", search: { place: p.id }, viewTransition }) })),
-      ...(rooms ?? []).map((r) => ({ id: r.id, name: r.name ?? t("room.unnamed"), note: platformName(r.platform), mark: icon(UsersRound), go: () => void navigate({ to: "/rooms/$id", params: { id: r.id }, viewTransition }) })),
-      ...(documents ?? []).map((d) => ({ id: d.id, name: d.title, note: t("jump.document"), mark: icon(FileText), go: () => void navigate({ to: "/documents/$id", params: { id: d.id }, viewTransition }) })),
+      ...records.map(({ to, ...r }) => ({ ...r, go: () => void navigate({ ...to, viewTransition }) })),
       { id: "threads", name: t("nav.threads"), mark: <Spool />, go: () => void navigate({ to: "/", viewTransition }) },
       { id: "circle", name: t("nav.circle"), mark: icon(UsersRound), go: () => void navigate({ to: "/circle", viewTransition }) },
       { id: "documents", name: t("nav.documents"), mark: icon(FileText), go: () => void navigate({ to: "/documents", viewTransition }) },
@@ -122,5 +106,5 @@ function useItems(): Item[] {
       { id: "talk", name: t("talk.open"), mark: icon(MessageCircle), go: () => askAbout(null) },
       { id: "theme", name: t(isDark() ? "jump.light" : "jump.dark"), mark: icon(isDark() ? Sun : Moon), go: () => setTheme(isDark() ? "light" : "dark") },
     ];
-  }, [threads, identities, week, rooms, documents, me, names, navigate]);
+  }, [records, me, navigate]);
 }

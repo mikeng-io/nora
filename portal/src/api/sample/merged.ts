@@ -1,6 +1,7 @@
 // Sample answers for routes already merged, typed by the generated contract.
 import type { components } from "../contract.gen";
 import { ago, ok, page, people, rooms, UNIT } from "./common";
+import { samplePlace } from "./days";
 import { sampleState } from "./state";
 import { now as clockNow } from "../../now";
 
@@ -84,6 +85,11 @@ export function claims(now = clockNow()): S["claims.list"] {
   ] satisfies S["ClaimItem"][]).filter((c) => !sampleState.forgotten.has(c.id)).map(shown)));
 }
 
+const spot = (id: string, name: string) => {
+  const [lng, lat] = samplePlace(id).at;
+  return { name, lat, lng };
+};
+
 const trip = {
   version: 1,
   root: {
@@ -105,10 +111,12 @@ const trip = {
           { label: "10:30", title: "Café at the top" },
           { label: "12:00", title: "Down by the east path" },
         ] } },
+        { type: "Map", props: { caption: "Where the path comes out", places: [spot("peak", "The Peak")] } },
+        { type: "Chart", props: { kind: "line", unit: "m", caption: "Height on the way: most of the climb is in the first half hour", data: [["08:40", 60], ["09:10", 90], ["09:40", 290], ["10:30", 400], ["11:10", 370], ["12:00", 350], ["12:40", 60]].map(([label, value]) => ({ label, value })) } },
         { type: "Callout", props: { tone: "warning", title: "Bring water", text: "Nothing is sold on the way up." } },
       ] },
       { type: "Section", props: { title: "Who brings what" }, children: [
-        { type: "Table", props: { columns: ["Who", "Brings"], rows: [["Theo", "First aid kit"], ["Mei", "Snacks"], ["Ines", "Map and water"]] } },
+        { type: "Checklist", props: { title: "Before you leave", items: [{ text: "First aid kit", owner: "Theo" }, { text: "Snacks", note: "Something salty this time", owner: "Mei" }, { text: "Map and water", owner: "Ines" }, { text: "A layer for the top" }] } },
       ] },
       { type: "Section", props: { title: "Sources" }, children: [
         { type: "Sources", props: { items: [{ title: "Country park trail notes", url: "https://example.com/trail", asOf: "2026-12-12" }] } },
@@ -128,16 +136,27 @@ const SPECS: Record<string, { props: object; children: object[] }> = {
           { type: "Stat", props: { label: "Quoted", value: "$1,450", detail: "part and labour" } },
           { type: "Stat", props: { label: "Time", value: "1 h 30", detail: "hot water off meanwhile" } },
         ] },
-        { type: "Callout", props: { tone: "note", title: "Before Tuesday", text: "Clear the cupboard under the boiler." } },
+        { type: "Callout", props: { tone: "info", title: "Before Tuesday", text: "Clear the cupboard under the boiler." } },
       ] },
       { type: "Section", props: { title: "Who does what" }, children: [
         { type: "Table", props: { columns: ["Who", "What"], rows: [["Theo", "Lets the plumber in"], ["Ines", "Pays half"]] } },
+        { type: "Contact", props: { items: [{ name: "The plumber", role: "Coming on Tuesday", note: "Rings the bell twice" }] } },
+      ] },
+      { type: "Section", props: { title: "If it goes off again" }, children: [
+        { type: "Mermaid", props: { caption: "What to try before calling", source: "flowchart TD\n  A[It goes off] -->|wait ten minutes| B[Press reset]\n  B -->|it stays on| C[Carry on]\n  B -->|it goes off again| D[Call the plumber]" } },
       ] },
     ],
   },
   "doc-kyoto": {
     props: { title: "Kyoto in March", subtitle: "Five days, mostly on foot" },
     children: [
+      { type: "Section", props: { title: "Where it stands" }, children: [
+        { type: "Grid", props: { columns: 2 }, children: [
+          { type: "Countdown", props: { label: "Until you land", date: "2027-03-14", detail: "a Sunday" } },
+          { type: "Progress", props: { label: "Put aside", value: 6200, max: 9500, detail: "for flights and the four nights" } },
+        ] },
+        { type: "Chart", props: { kind: "donut", unit: "HK$", caption: "Where it goes, for one person", data: [{ label: "Flights", value: 4200 }, { label: "The room", value: 3100 }, { label: "Food", value: 1500 }, { label: "Trams and tickets", value: 700 }] } },
+      ] },
       { type: "Section", props: { title: "The days" }, children: [
         { type: "Timeline", props: { items: [
           { label: "Day 1", title: "Arrive, walk the river", text: "Nothing booked. Early night." },
@@ -149,6 +168,7 @@ const SPECS: Record<string, { props: object; children: object[] }> = {
       ] },
       { type: "Section", props: { title: "Still open" }, children: [
         { type: "Callout", props: { tone: "warning", title: "Your passport ends in March", text: "Renew it before the flights are booked." } },
+        { type: "Accordion", props: { items: [{ title: "Rooms you looked at", text: "The one by the river is **quiet** and ten minutes from the tram.\n\nThe one by the station is cheaper, and louder." }, { title: "If it rains", text: "Swap day three with the paper workshop. They said yes to either day." }] } },
       ] },
     ],
   },
@@ -180,7 +200,7 @@ export function revisions(id: string, now = clockNow()): S["document_revisions.l
   const item = docItems(now).find((d) => d.id === id);
   const n = item?.revision ?? 0;
   return ok(page(Array.from({ length: n }, (_, i) => ({
-    revision: n - i, title: item!.title, recorded_at: ago(20 + i * 30, now), written_by: i === 1 ? ("person" as const) : ("nora" as const),
+    revision: n - i, title: item!.title, recorded_at: new Date(Date.parse(item!.updated_at) - i * 30 * 3_600_000).toISOString(), written_by: i === 1 ? ("person" as const) : ("nora" as const),
   })), "newest"));
 }
 

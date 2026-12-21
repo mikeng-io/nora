@@ -6,7 +6,7 @@ import type { ThreadItem } from "../api/pending";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { AnswerChips, useInvite } from "../circle/Events";
-import { OfferChips } from "../conversation/Conversation";
+import { OfferChips } from "../cards/OfferChips";
 import { t } from "../i18n";
 import { Avatars, useNames } from "../shell/people";
 import { clock } from "../time";

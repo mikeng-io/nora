@@ -1,7 +1,6 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
+import { lazy } from "react";
 import { CirclePage, type CircleSearch } from "./circle/CirclePage";
-import { DocumentPage } from "./documents/DocumentPage";
-import { DocumentsPage } from "./documents/DocumentsPage";
 import { Approve } from "./gate/Approve";
 import { Legal } from "./gate/Legal";
 import { SignIn } from "./gate/SignIn";
@@ -14,6 +13,10 @@ import { Frame } from "./shell/Frame";
 import { ThreadPage } from "./threads/ThreadPage";
 import { ThreadsPage } from "./threads/ThreadsPage";
 import { YouPage } from "./you/YouPage";
+
+/** Drawing documents takes a good part of the code, so it comes when one is opened. */
+const DocumentsPage = lazy(() => import("./documents/DocumentsPage"));
+const DocumentPage = lazy(() => import("./documents/DocumentPage"));
 
 const root = createRootRoute({ component: Outlet });
 

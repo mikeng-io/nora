@@ -142,7 +142,4 @@ export function sampleWeek(): MapWeek {
 }
 
 /** Where the three were together on the Peak, for an answer that points at that moment. */
-export const peakMoment = () => ({
-  at: new Date(dayStart(0) + 724 * MINUTE).toISOString(),
-  marks: [theo, mei, you].map((person) => ({ person, at: samplePlace("peak").at })),
-});
+export const peakMoment = () => new Date(dayStart(0) + 724 * MINUTE).toISOString();
