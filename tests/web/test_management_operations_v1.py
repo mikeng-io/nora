@@ -18,8 +18,11 @@ from nora.domain.managed import (
     AccountState,
     ManagedAccount,
     ManagedPerson,
+    OperationRecord,
     Outcome,
     PersonLifecycle,
+    complete,
+    denied,
     unavailable,
 )
 from nora.obs.metrics import Metrics
@@ -41,26 +44,60 @@ def _bearer(token: str) -> dict[str, str]:
 
 
 class _Counting(FakeSessionAuthority):
-    """Counts the ends sent; can lose the list before the end, or right after it."""
+    """Counts the ends sent. Can lose the list before the end or right after it, fail the
+    end, claim an end it never made, or raise with a message."""
 
     def __init__(self) -> None:
         super().__init__()
         self.ends = 0
         self.list_down = False
         self.lost_after_end = False
+        self.end_fails = False
+        self.end_claims_only = False
+        self.list_raises: str | None = None
+        self.end_raises: str | None = None
 
     async def list_sessions(
         self, *, external_id: str,
     ) -> tuple[Outcome, tuple[PersonSession, ...] | None]:
+        if self.list_raises is not None:
+            raise RuntimeError(self.list_raises)
         if self.list_down:
             return unavailable("down"), None
         return await super().list_sessions(external_id=external_id)
 
     async def end_session(self, *, external_id: str, session_id: str) -> Outcome:
         self.ends += 1
+        if self.end_raises is not None:
+            raise RuntimeError(self.end_raises)
+        if self.end_fails:
+            return unavailable("down")
+        if self.end_claims_only:
+            return complete()
         ended = await super().end_session(external_id=external_id, session_id=session_id)
         self.list_down = self.lost_after_end
         return ended
+
+
+class _Journal(FakeBindingStore):
+    """Can refuse journal writes without raising, as the file backend does, or miss the
+    record once, as a duplicate that read before another wrote."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.refuse_writes = False
+        self.miss_once = False
+
+    async def record_operation(self, record: OperationRecord) -> Outcome:
+        if self.refuse_writes:
+            return denied("operator-maintained")
+        return await super().record_operation(record)
+
+    async def operation(self, operation_id: str) -> OperationRecord | None:
+        if self.miss_once:
+            self.miss_once = False
+            return None
+        return await super().operation(operation_id)
 
 
 async def _person(
@@ -82,8 +119,8 @@ async def _person(
 
 async def _door(
     aiohttp_client: Any, metrics: Metrics | None = None,
-) -> tuple[Any, FakeBindingStore, _Counting]:
-    bindings, sessions = FakeBindingStore(), _Counting()
+) -> tuple[Any, _Journal, _Counting]:
+    bindings, sessions = _Journal(), _Counting()
     await _person(bindings, sessions, "alice", {
         TOKEN_A1: "sess-a1", TOKEN_A2: "sess-a2", TOKEN_A3: "sess-a3"})
     await _person(bindings, sessions, "bob", {TOKEN_B: "sess-b1"})
@@ -248,3 +285,80 @@ async def test_a_planted_session_id_and_token_appear_in_no_log_or_metric(
         assert canary not in caplog.text
         assert canary not in metrics.render()
     assert all(token not in answer for answer in answers)
+
+
+async def test_a_journal_that_refuses_the_write_ends_nothing(aiohttp_client: Any) -> None:
+    client, bindings, sessions = await _door(aiohttp_client)
+    bindings.refuse_writes = True
+    for target in ("sess-a2", "sess-invented"):
+        resp = await client.post(
+            OPERATIONS, json=_end(str(uuid4()), target), headers=_bearer(TOKEN_A1))
+        assert resp.status == 503 and (await resp.json())["outcome"] == "unavailable"
+    assert sessions.ends == 0
+    assert (await client.get(SESSIONS, headers=_bearer(TOKEN_A2))).status == 200
+
+
+async def test_an_end_that_fails_while_the_list_answers_is_uncertain_and_the_session_lives(
+    aiohttp_client: Any,
+) -> None:
+    client, bindings, sessions = await _door(aiohttp_client)
+    sessions.end_fails = True
+    resp = await client.post(
+        OPERATIONS, json=_end(str(uuid4()), "sess-a2"), headers=_bearer(TOKEN_A1))
+    assert resp.status == 503 and (await resp.json())["outcome"] == "uncertain"
+    assert [r.outcome for r in _journal(bindings)] == [""]
+    assert (await client.get(SESSIONS, headers=_bearer(TOKEN_A2))).status == 200
+
+
+async def test_kratos_saying_ended_while_the_session_reads_back_live_is_uncertain(
+    aiohttp_client: Any,
+) -> None:
+    client, bindings, sessions = await _door(aiohttp_client)
+    sessions.end_claims_only = True
+    resp = await client.post(
+        OPERATIONS, json=_end(str(uuid4()), "sess-a2"), headers=_bearer(TOKEN_A1))
+    assert resp.status == 503 and (await resp.json())["outcome"] == "uncertain"
+    assert [r.outcome for r in _journal(bindings)] == [""]
+
+
+async def test_two_people_minting_one_operation_id_are_independent(aiohttp_client: Any) -> None:
+    client, _, sessions = await _door(aiohttp_client)
+    op_id = str(uuid4())
+    alice = await client.post(OPERATIONS, json=_end(op_id, "sess-a2"), headers=_bearer(TOKEN_A1))
+    bob = await client.post(OPERATIONS, json=_end(op_id, "sess-b1"), headers=_bearer(TOKEN_B))
+    assert (await alice.json())["outcome"] == "complete"
+    assert (await bob.json())["outcome"] == "complete"
+    assert sessions.ends == 2
+    read = await client.get(f"{OPERATIONS}/{op_id}", headers=_bearer(TOKEN_A1))
+    assert (await read.json())["payload"]["subject"] == "sess-a2"
+
+
+async def test_an_exception_message_reaches_no_log_line(
+    aiohttp_client: Any, caplog: pytest.LogCaptureFixture,
+) -> None:
+    client, _, sessions = await _door(aiohttp_client)
+    canary = "exception-message-canary-3a7b"
+    outcomes = []
+    with caplog.at_level(logging.DEBUG):
+        for attribute in ("list_raises", "end_raises"):
+            sessions.list_raises = sessions.end_raises = None
+            setattr(sessions, attribute, canary)
+            resp = await client.post(
+                OPERATIONS, json=_end(str(uuid4()), "sess-a2"), headers=_bearer(TOKEN_A1))
+            outcomes.append((await resp.json())["outcome"])
+    assert outcomes == ["unavailable", "uncertain"]
+    assert "RuntimeError" in caplog.text
+    assert canary not in caplog.text
+
+
+async def test_a_duplicate_that_read_before_the_record_answers_from_the_stored_one(
+    aiohttp_client: Any,
+) -> None:
+    client, bindings, sessions = await _door(aiohttp_client)
+    op_id = str(uuid4())
+    first = await client.post(OPERATIONS, json=_end(op_id, "sess-a2"), headers=_bearer(TOKEN_A1))
+    bindings.miss_once = True  # the duplicate finds no record, then finds sess-a2 gone
+    late = await client.post(OPERATIONS, json=_end(op_id, "sess-a2"), headers=_bearer(TOKEN_A1))
+    assert _stable(await late.json()) == _stable(await first.json())
+    assert (await late.json())["outcome"] == "complete"
+    assert sessions.ends == 1

@@ -131,12 +131,11 @@ class SessionOperations:
         )
         return self._answer(OperationOutcome.REJECTED, refused, observed_at)
 
-    async def _finish(
-        self, record: OperationRecord, outcome: OperationOutcome,
-        detail: str, observed_at: datetime,
+    async def _record_done(
+        self, record: OperationRecord, observed_at: datetime,
     ) -> OperationAnswer[ManagementOperation]:
-        """Write the final outcome; a record that cannot say so leaves the answer uncertain."""
-        final = _final(record, outcome, detail)
+        """Record the end as done; a record that cannot say so leaves the answer uncertain."""
+        final = _final(record, OperationOutcome.COMPLETE, "")
         try:
             written = await self._bindings.update_operation(final)
         except Exception as exc:  # noqa: BLE001 — the effect stands; the record cannot say so
@@ -144,7 +143,17 @@ class SessionOperations:
             written = None
         if written is None or written.status is not OutcomeStatus.COMPLETE:
             return self._answer(OperationOutcome.UNCERTAIN, None, observed_at)
-        return self._answer(outcome, _from_record(final), observed_at)
+        return self._answer(OperationOutcome.COMPLETE, _from_record(final), observed_at)
+
+    def _replay(
+        self, recorded: OperationRecord, pending: OperationRecord, operation_id: UUID,
+        session_id: str, observed_at: datetime,
+    ) -> OperationAnswer[ManagementOperation]:
+        """Answer from what the journal holds for this id: its record, or a conflict."""
+        if recorded.kind != END_SESSION or dict(recorded.snapshot) != dict(pending.snapshot):
+            return self._conflict(operation_id, session_id, observed_at)
+        found = _from_record(recorded)
+        return self._answer(found.outcome, found, observed_at)
 
     async def end(
         self, caller: Caller, *, operation_id: UUID, session_id: str,
@@ -155,55 +164,55 @@ class SessionOperations:
         if caller.kind is not CallerKind.PERSON or caller.person_id is None:
             return self._answer(OperationOutcome.UNAVAILABLE, None, observed_at)
         actor = caller.person_id
-        snapshot = MappingProxyType(_snapshot(actor, operation_id, session_id))
         pending = OperationRecord(
             journal_id(actor, operation_id), END_SESSION, OperationJournalState.PENDING,
-            MappingProxyType({_STEP: "pending"}), snapshot=snapshot,
+            MappingProxyType({_STEP: "pending"}),
+            snapshot=MappingProxyType(_snapshot(actor, operation_id, session_id)),
         )
         try:
             recorded = await self._bindings.operation(pending.operation_id)
             if recorded is not None:
-                if recorded.kind != END_SESSION or dict(recorded.snapshot) != dict(snapshot):
-                    return self._conflict(operation_id, session_id, observed_at)
-                found = _from_record(recorded)
-                return self._answer(found.outcome, found, observed_at)
+                return self._replay(recorded, pending, operation_id, session_id, observed_at)
             # Ownership is asked here, just before the end, not only when the request arrived.
             listed, live = await list_own_sessions(
                 caller, bindings=self._bindings, sessions=self._sessions,
             )
             if listed.status is not OutcomeStatus.COMPLETE or live is None:
                 return self._answer(OperationOutcome.UNAVAILABLE, None, observed_at)
-            if all(item.session_id != session_id for item in live):
-                refused = _final(pending, OperationOutcome.REJECTED, "no_such_session")
-                await self._bindings.record_operation(refused)
-                return self._answer(OperationOutcome.REJECTED, _from_record(refused), observed_at)
-            await self._bindings.record_operation(pending)
+            owned = any(item.session_id == session_id for item in live)
+            intended = pending if owned else _final(
+                pending, OperationOutcome.REJECTED, "no_such_session")
+            written = await self._bindings.record_operation(intended)
+            if written.status is not OutcomeStatus.COMPLETE:
+                return self._answer(OperationOutcome.UNAVAILABLE, None, observed_at)
+            # A duplicate of this id may have written first: what is stored is the answer.
+            stored = await self._bindings.operation(pending.operation_id)
         except OperationConflictError:
             return self._conflict(operation_id, session_id, observed_at)
         except Exception as exc:  # noqa: BLE001 — nothing was ended
             log.error("end session not attempted: error=%s", type(exc).__name__)
             return self._answer(OperationOutcome.UNAVAILABLE, None, observed_at)
+        if stored is None:
+            return self._answer(OperationOutcome.UNAVAILABLE, None, observed_at)
+        if intended is not pending or stored.state is not OperationJournalState.PENDING:
+            return self._replay(stored, pending, operation_id, session_id, observed_at)
         return await self._end_and_read_back(pending, actor, session_id, observed_at)
 
     async def _end_and_read_back(
         self, pending: OperationRecord, actor: str, session_id: str, observed_at: datetime,
     ) -> OperationAnswer[ManagementOperation]:
+        """The read-back decides: still live after an attempt is uncertain, it may yet land."""
         try:
-            ended = await self._sessions.end_session(external_id=actor, session_id=session_id)
+            await self._sessions.end_session(external_id=actor, session_id=session_id)
             read, held = await self._sessions.list_sessions(external_id=actor)
         except Exception as exc:  # noqa: BLE001 — the end may have been sent
             log.error("end session not read back: error=%s", type(exc).__name__)
             return self._answer(OperationOutcome.UNCERTAIN, None, observed_at)
         if (read.status is not OutcomeStatus.COMPLETE or held is None
-                or any(item.external_id != actor for item in held)):
+                or any(item.external_id != actor for item in held)
+                or any(item.session_id == session_id and item.active for item in held)):
             return self._answer(OperationOutcome.UNCERTAIN, None, observed_at)
-        if all(item.session_id != session_id or not item.active for item in held):
-            return await self._finish(pending, OperationOutcome.COMPLETE, "", observed_at)
-        if ended.status is OutcomeStatus.COMPLETE:  # said ended, reads back live
-            return self._answer(OperationOutcome.UNCERTAIN, None, observed_at)
-        return await self._finish(
-            pending, OperationOutcome.UNAVAILABLE, "not-ended", observed_at,
-        )
+        return await self._record_done(pending, observed_at)
 
     async def get(self, caller: Caller, *, operation_id: str) -> Read[ManagementOperation]:
         """Read back one of the caller's own `management` operations."""
