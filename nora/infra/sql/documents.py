@@ -11,22 +11,28 @@ from typing import Any
 from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.documents import (
     DocumentAuthority,
+    DocumentCommitUncertainError,
     DocumentCursor,
     DocumentExistsError,
+    DocumentOperationIn,
+    DocumentOperationRecord,
     DocumentState,
     DocumentSummary,
     ListedState,
+    OperationWriteOutcome,
     RevisionIn,
     RevisionOutcome,
     RevisionRecord,
     RevisionSlice,
     RoomKey,
+    StateChangeOutcome,
     StoredDocument,
     StoredRevision,
     VisiblePage,
@@ -35,11 +41,17 @@ from nora.domain.documents import (
     is_handle,
     normalize_query,
 )
-from nora.infra.sql.schema import DOCUMENT_REVISION, DOCUMENT_STATE, DOCUMENTS
+from nora.infra.sql.schema import (
+    DOCUMENT_OPERATION,
+    DOCUMENT_REVISION,
+    DOCUMENT_STATE,
+    DOCUMENTS,
+)
 
 _D = DOCUMENTS.c
 _MAX_LIMIT = 1_000
 _MAX_OFFSET = 2**31 - 1
+_O = DOCUMENT_OPERATION.c
 _R = DOCUMENT_REVISION.c
 _S = DOCUMENT_STATE.c
 
@@ -182,6 +194,61 @@ def _revision_values(document_id: UUID, number: int, revision: RevisionIn) -> di
     }
 
 
+def _operation_record(r: Any) -> DocumentOperationRecord:
+    return DocumentOperationRecord(
+        actor=r.actor,
+        id=r.id,
+        kind=r.kind,
+        subject=r.subject,
+        digest=r.digest,
+        outcome=r.outcome,
+        reason=r.reason,
+        revision=r.revision,
+        state=r.state,
+        recorded_at=ensure_utc_document(r.recorded_at, field="recorded_at"),
+    )
+
+
+async def _find_operation(
+    conn: AsyncConnection, actor: str, operation_id: UUID,
+) -> DocumentOperationRecord | None:
+    row = (
+        await conn.execute(
+            sa.select(DOCUMENT_OPERATION).where(_O.actor == actor, _O.id == operation_id)
+        )
+    ).first()
+    return None if row is None else _operation_record(row)
+
+
+async def _insert_operation(
+    conn: AsyncConnection,
+    op: DocumentOperationIn,
+    *,
+    revision: int | None,
+    state: DocumentState | None,
+) -> tuple[bool, DocumentOperationRecord | None]:
+    stmt = (
+        pg_insert(DOCUMENT_OPERATION)
+        .values(
+            actor=op.actor,
+            id=op.id,
+            kind=op.kind,
+            subject=op.subject,
+            digest=op.digest,
+            outcome=op.outcome,
+            reason=op.reason,
+            revision=revision,
+            state=state,
+        )
+        .on_conflict_do_nothing(index_elements=["actor", "id"])
+        .returning(DOCUMENT_OPERATION)
+    )
+    row = (await conn.execute(stmt)).first()
+    if row is not None:
+        return True, _operation_record(row)
+    return False, await _find_operation(conn, op.actor, op.id)
+
+
 # Revision writers still open in this database, other than this connection.
 _OPEN_WRITERS = sa.text(
     "SELECT count(*) FROM pg_locks WHERE locktype = 'relation'"
@@ -200,6 +267,23 @@ async def _walk_start(conn: AsyncConnection) -> datetime:
     if not isinstance(clock, datetime):
         raise RuntimeError("the database gave no clock reading")
     return ensure_utc_document(clock, field="as_of")
+
+
+async def _safe_rollback(trans: Any) -> None:
+    try:
+        if trans.is_active:
+            await trans.rollback()
+    except Exception:  # noqa: BLE001 — never mask the pre-commit failure
+        return
+
+
+async def _commit_transaction(trans: Any, *, operation: DocumentOperationIn | None) -> None:
+    try:
+        await trans.commit()
+    except Exception as exc:
+        if operation is not None:
+            raise DocumentCommitUncertainError("document commit outcome unknown") from exc
+        raise
 
 
 class SqlDocumentStore:
@@ -238,11 +322,25 @@ class SqlDocumentStore:
         return stored
 
     async def add_revision(
-        self, *, document_id: UUID, base_revision: int, revision: RevisionIn
+        self,
+        *,
+        document_id: UUID,
+        base_revision: int,
+        revision: RevisionIn,
+        operation: DocumentOperationIn | None = None,
     ) -> RevisionOutcome:
-        try:
-            async with self._engine.begin() as conn:
-                if (await conn.execute(_lock(document_id))).first() is None:
+        async with self._engine.connect() as conn:
+            trans = await conn.begin()
+            committed = False
+            try:
+                locked = (await conn.execute(_lock(document_id))).first()
+                if operation is not None:
+                    existing = await _find_operation(conn, operation.actor, operation.id)
+                    if existing is not None:
+                        if existing.digest == operation.digest:
+                            return RevisionOutcome("duplicate", operation=existing)
+                        return RevisionOutcome("operation_conflict")
+                if locked is None:
                     return RevisionOutcome("not_found")
                 head = await conn.execute(
                     sa.select(sa.func.max(_R.revision)).where(_R.document_id == document_id)
@@ -258,17 +356,92 @@ class SqlDocumentStore:
                     # stale base on an archived document still says why it cannot move.
                     return RevisionOutcome("not_active")
                 if top != base_revision:
-                    return RevisionOutcome("conflict")
+                    return RevisionOutcome("conflict", current_revision=int(top))
+                op_record: DocumentOperationRecord | None = None
+                if operation is not None:
+                    inserted, op_record = await _insert_operation(
+                        conn, operation, revision=base_revision + 1, state="active",
+                    )
+                    if not inserted:
+                        if op_record is not None and op_record.digest == operation.digest:
+                            return RevisionOutcome("duplicate", operation=op_record)
+                        return RevisionOutcome("operation_conflict")
                 await conn.execute(
                     sa.insert(DOCUMENT_REVISION).values(
                         _revision_values(document_id, base_revision + 1, revision)
                     )
                 )
                 stored = await self._one(conn, document_id)
-        except IntegrityError:
-            # Another writer took `base_revision + 1` between the read and the insert.
-            return RevisionOutcome("conflict")
-        return RevisionOutcome("ok", stored)
+                await _commit_transaction(trans, operation=operation)
+                committed = True
+            except IntegrityError:
+                # Another writer took `base_revision + 1` between the read and the insert.
+                return RevisionOutcome("conflict")
+            finally:
+                if not committed:
+                    await _safe_rollback(trans)
+        return RevisionOutcome("ok", stored, operation=op_record)
+
+    async def change_state(
+        self,
+        *,
+        document_id: UUID,
+        state: DocumentState,
+        set_by: str,
+        observed_revision: int | None = None,
+        allow_from_deleted: bool = False,
+        skip_if_unchanged: bool = False,
+        operation: DocumentOperationIn | None = None,
+    ) -> StateChangeOutcome:
+        async with self._engine.connect() as conn:
+            trans = await conn.begin()
+            committed = False
+            try:
+                locked = (await conn.execute(_lock(document_id))).first()
+                if operation is not None:
+                    existing = await _find_operation(conn, operation.actor, operation.id)
+                    if existing is not None:
+                        if existing.digest == operation.digest:
+                            return StateChangeOutcome("duplicate", operation=existing)
+                        return StateChangeOutcome("operation_conflict")
+                if locked is None:
+                    return StateChangeOutcome("not_found")
+                top = (
+                    await conn.execute(
+                        sa.select(sa.func.max(_R.revision)).where(_R.document_id == document_id)
+                    )
+                ).scalar_one()
+                if top is None:
+                    return StateChangeOutcome("not_found")
+                current_state = (
+                    await conn.execute(_latest_state(document_id))
+                ).scalar_one_or_none() or "active"
+                if not allow_from_deleted and current_state == "deleted":
+                    return StateChangeOutcome("not_found")
+                if observed_revision is not None and int(top) != observed_revision:
+                    return StateChangeOutcome("stale_revision", current_revision=int(top))
+                op_record: DocumentOperationRecord | None = None
+                if operation is not None:
+                    inserted, op_record = await _insert_operation(
+                        conn, operation, revision=int(top), state=state,
+                    )
+                    if not inserted:
+                        if op_record is not None and op_record.digest == operation.digest:
+                            return StateChangeOutcome("duplicate", operation=op_record)
+                        return StateChangeOutcome("operation_conflict")
+                if not (skip_if_unchanged and current_state == state):
+                    await conn.execute(
+                        sa.insert(DOCUMENT_STATE).values(
+                            document_id=document_id, state=state, set_by=set_by
+                        )
+                    )
+                stored = await self._one(conn, document_id)
+                await _commit_transaction(trans, operation=operation)
+                committed = True
+            finally:
+                if not committed:
+                    await _safe_rollback(trans)
+        return StateChangeOutcome("ok", document=stored, operation=op_record)
 
     async def set_state(
         self,
@@ -277,15 +450,30 @@ class SqlDocumentStore:
         state: DocumentState,
         set_by: str,
     ) -> bool:
+        outcome = await self.change_state(
+            document_id=document_id,
+            state=state,
+            set_by=set_by,
+            allow_from_deleted=True,
+        )
+        return outcome.status == "ok"
+
+    async def operation(
+        self, *, actor: str, operation_id: UUID,
+    ) -> DocumentOperationRecord | None:
+        async with self._engine.connect() as conn:
+            return await _find_operation(conn, actor, operation_id)
+
+    async def record_operation(
+        self, record: DocumentOperationIn,
+    ) -> OperationWriteOutcome:
         async with self._engine.begin() as conn:
-            if (await conn.execute(_lock(document_id))).first() is None:
-                return False
-            await conn.execute(
-                sa.insert(DOCUMENT_STATE).values(
-                    document_id=document_id, state=state, set_by=set_by
-                )
+            inserted, stored = await _insert_operation(
+                conn, record, revision=record.revision, state=record.state,
             )
-        return True
+            if inserted or (stored is not None and stored.digest == record.digest):
+                return OperationWriteOutcome("ok", record=stored)
+            return OperationWriteOutcome("conflict")
 
     async def get(self, *, document_id: UUID) -> StoredDocument | None:
         async with self._engine.connect() as conn:

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from nora.domain.api import CONTRACT_NAMES, READ_OUTCOMES
+from nora.domain.api import CONTRACT_NAMES, OPERATION_OUTCOMES, READ_OUTCOMES
 from nora.domain.assess import DQ_CHECKS
 from nora.domain.config_reload import RELOAD_OUTCOMES
 from nora.domain.cues import CUES
@@ -1151,6 +1151,15 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         + "/".join(READ_OUTCOMES)
         + ").",
         ("contract", "collection", "outcome"),
+    ),
+    _CounterSpec(
+        "nora_api_operations_total",
+        "API operations by declared contract ("
+        + "/".join(CONTRACT_NAMES)
+        + "), declared kind and outcome ("
+        + "/".join(OPERATION_OUTCOMES)
+        + ").",
+        ("contract", "kind", "outcome"),
     ),
 )
 
