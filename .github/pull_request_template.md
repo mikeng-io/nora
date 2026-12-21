@@ -26,7 +26,7 @@
 
 ## Produced by
 
-<!-- One row per builder and per reviewer: role (builder or reviewer), the ADE or
+<!-- One row per builder and per reviewer: role (builder, reviewer or security reviewer), the ADE or
      IDE, the coding agent and the exact model id with its effort when set. A
      human writes `human` as the agent and `none` as the model. Fields:
      docs/engineering/documents.md «Provenance»; the reviewer's vendor differs
