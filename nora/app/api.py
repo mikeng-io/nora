@@ -15,6 +15,7 @@ from nora.computer import (
     computer_exports_route,
     is_export_blob_key,
 )
+from nora.conversation import DirectScopeSource, TranscriptRows, messages_route
 from nora.documents import (
     documents_blob_route,
     documents_operations_route,
@@ -208,6 +209,8 @@ def public_routes(
     subject_claims: SubjectClaimsRead | None = None,
     screen: Callable[[str], str | None] | None = None,
     exports: ComputerExportStore | None = None,
+    direct_scope: DirectScopeSource | None = None,
+    transcript: TranscriptRows | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -265,8 +268,8 @@ def public_routes(
                 location_unit=location_unit,
             )
         )
-    if any(dep is not None for dep in (subject_claims, screen)):
-        if subject_claims is None or screen is None or topology is None or authority is None:
+    if subject_claims is not None:
+        if screen is None or topology is None or authority is None:
             raise ValueError(
                 "subject_claims, screen, topology and authority must be provided together"
             )
@@ -280,6 +283,12 @@ def public_routes(
                 screen=screen,
                 room_label=room_label,
             )
+        )
+    if direct_scope is not None or transcript is not None:
+        if direct_scope is None or transcript is None or screen is None:
+            raise ValueError("direct_scope, transcript and screen must be provided together")
+        routes.append(
+            messages_route(scope=direct_scope, rows=transcript, bindings=bindings, screen=screen)
         )
     if topology is not None and authority is not None and room_label is not None:
         routes.append(
