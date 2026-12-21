@@ -83,10 +83,9 @@ class OperationEnvelope(BaseModel, Generic[PayloadT]):
 
 @dataclass(frozen=True)
 class OperationKindSpec:
-    """One closed operation kind and its strict Pydantic request model. A kind marked
-    `fresh_proof` is refused with 403 `fresh_proof_required` and the `step` to take unless the
-    caller proved themselves moments ago: `second_factor` is a Kratos login flow with
-    `refresh=true&aal=aal2`, `sign_in` is signing in again."""
+    """One closed operation kind and its strict Pydantic request model. Without a recent proof,
+    a `fresh_proof` kind is refused with 403 `fresh_proof_required` and the `step` to take:
+    `second_factor` (Kratos login, `refresh=true&aal=aal2`) or `sign_in`."""
 
     kind: str
     request_type: type[BaseModel]

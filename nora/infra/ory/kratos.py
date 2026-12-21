@@ -38,10 +38,9 @@ SECOND_FACTOR_METHODS = frozenset({"totp", "lookup_secret", "webauthn", "passkey
 
 @dataclass(frozen=True)
 class KratosIdentity:
-    """The parts of a Kratos identity Nora reads — id, correlation key,
-    state, the descriptive traits and the admin-only metadata. `second_factor` says whether
-    a second factor or passkey is set up; it is `None` when the answer listed no credentials,
-    as the identity inside a session never does."""
+    """The parts of a Kratos identity Nora reads: id, correlation key, state, traits, admin
+    metadata, and whether a second factor or passkey is set up (`None` when the answer listed
+    no credentials, as a session's identity never does)."""
 
     kratos_identity_id: str
     external_id: str | None
