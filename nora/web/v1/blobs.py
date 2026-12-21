@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -35,19 +36,25 @@ _NO_STORE = {"Cache-Control": "no-store"}
 _BLOB_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "sandbox; default-src 'none'",
-    "Content-Disposition": "inline",
     "Cross-Origin-Resource-Policy": "same-origin",
     "Cache-Control": "private, no-store",
 }
 
 
+#: A download name that cannot break out of the header it is quoted in.
+_SAFE_FILENAME = re.compile(r"[A-Za-z0-9._-]{1,160}")
+
+
 @dataclass(frozen=True)
 class BlobPayload:
-    """Verified blob bytes, sniffed media type and content hash."""
+    """Verified blob bytes, sniffed media type and content hash. `attachment` is for a type a
+    browser must download and never render; it needs the `filename` it is saved under."""
 
     media_type: str
     data: bytes
     sha256: str
+    filename: str | None = None
+    attachment: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.media_type, str) or not self.media_type.strip():
@@ -56,6 +63,16 @@ class BlobPayload:
             raise TypeError("BlobPayload.data must be bytes")
         if not isinstance(self.sha256, str) or not self.sha256.strip():
             raise ValueError("BlobPayload.sha256 must be non-empty")
+        if self.filename is not None and not _SAFE_FILENAME.fullmatch(self.filename):
+            raise ValueError("BlobPayload.filename must be plain ASCII without quotes or paths")
+        if self.attachment and self.filename is None:
+            raise ValueError("BlobPayload.attachment needs a filename")
+
+    @property
+    def disposition(self) -> str:
+        """The `Content-Disposition` these bytes are served with."""
+        kind = "attachment" if self.attachment else "inline"
+        return kind if self.filename is None else f'{kind}; filename="{self.filename}"'
 
 
 BlobHandler = Callable[[Caller, str], Awaitable[Read[BlobPayload]]]
@@ -226,7 +243,9 @@ def _make_blob_view(
                 ):
                     raise TypeError("blob handler returned an undeclared payload or media type")
                 etag = f'"{payload.sha256}"'
-                headers = {**_BLOB_HEADERS, "ETag": etag}
+                headers = {
+                    **_BLOB_HEADERS, "Content-Disposition": payload.disposition, "ETag": etag,
+                }
                 record(route.contract.value, "blobs", ReadOutcome.OK.value)
                 if _etag_matches(request.headers.getall("If-None-Match", []), etag):
                     return web.Response(status=304, headers=headers)
