@@ -136,7 +136,10 @@ class ClaimOperations:
     ) -> tuple[Literal["no_such_claim", "stale_claim"], str | None]:
         """Why a claim is refused: one answer, unless the actor sees its successor."""
         if unit in access.units:
-            current = await self._store.current_claim(unit=unit, claim_id=subject)
+            current = await asyncio.wait_for(
+                self._store.current_claim(unit=unit, claim_id=subject),
+                timeout=self._read_timeout,
+            )
             if current is not None and await self._sees(actor, unit, current, access):
                 return "stale_claim", current
         return "no_such_claim", None

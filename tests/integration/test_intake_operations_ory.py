@@ -51,7 +51,7 @@ from tests.integration.managed_ory import _docker, ory_stack
 
 pytestmark = pytest.mark.integration
 
-NOW = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
+NOW = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
 WS = Scope(ScopeKind.WORKSPACE, "home")
 UNIT = Scope(ScopeKind.UNIT, _UNIT)
 ROOM_A = ("signal", "room-a")

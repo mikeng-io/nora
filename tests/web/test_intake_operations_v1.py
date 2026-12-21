@@ -41,6 +41,7 @@ from nora.infra.sql.schema import MEMORY_OPERATION
 from nora.memory.wire import memory_intake, subject_claims
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
+from nora.testing import FakeClaim, FakeMemoryOperations
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
@@ -51,7 +52,7 @@ from tests.infra.test_item_registration import (
     engine,  # noqa: F401
 )
 
-NOW = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
+NOW = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
 PORTAL_ORIGIN = "https://portal.example"
 WS = Scope(ScopeKind.WORKSPACE, "home")
 UNIT = Scope(ScopeKind.UNIT, _UNIT)
@@ -128,7 +129,7 @@ async def _claim(
         await graph.revise(CLAIM, {**row, "replaces": replaces})
 
 
-async def _world(engine: Any) -> dict[str, Any]:
+async def _world(engine: Any, store: Any = None) -> dict[str, Any]:
     bindings, sessions = FakeBindingStore(), FakeSessionAuthority()
     statements = FakeStatementRecord()
     grants = _RevokeOnSecondAsk(statements)
@@ -151,6 +152,7 @@ async def _world(engine: Any) -> dict[str, Any]:
     await _claim(engine, "claim-internal", exposure="internal")
     await _claim(engine, "claim-other-dm", room="signal:dm-bob")
     await _claim(engine, "claim-other-unit", unit=OTHER_UNIT.id, room="signal:room-other")
+    await _claim(engine, "claim-location", exposure="location")
     reader = subject_claims(engine).read
     common = {"bindings": bindings, "sessions": sessions, "topology": topology,
               "authority": authority}
@@ -158,7 +160,8 @@ async def _world(engine: Any) -> dict[str, Any]:
         routes=public_routes(**common, subject_claims=reader, screen=lambda _text: None),
         operations=public_operations(
             topology=topology, authority=authority,
-            memory_operations=memory_intake(engine, _registration()), claim_sight=reader,
+            memory_operations=store or memory_intake(engine, _registration()),
+            claim_sight=reader,
         ),
         metrics=Metrics(), bindings=bindings, sessions=sessions, portal_origin=PORTAL_ORIGIN,
     )
@@ -255,7 +258,8 @@ async def test_a_claim_the_actor_cannot_see_is_one_no_such_claim(
 ) -> None:
     cases = (
         ("claim-bob", _UNIT), ("claim-internal", _UNIT), ("claim-other-dm", _UNIT),
-        ("claim-other-unit", OTHER_UNIT.id), ("claim-unknown", _UNIT),
+        ("claim-other-unit", OTHER_UNIT.id), ("claim-location", _UNIT),
+        ("claim-unknown", _UNIT),
     )
     answers = set()
     for subject, unit in cases:
@@ -338,3 +342,16 @@ async def test_undeclared_kinds_and_malformed_bodies_are_400_and_the_contract_ma
     }
     assert doc_pairs == router_pairs
     assert {("post", "/v1/intake/operations"), ("get", "/v1/intake/operations/{id}")} <= doc_pairs
+
+
+async def test_a_commit_whose_answer_is_lost_is_uncertain_and_reads_back(
+    engine: Any, aiohttp_client: Any,
+) -> None:
+    store = FakeMemoryOperations(lose_commit=True)
+    store.claims[(_UNIT, "claim-1")] = FakeClaim(("alice",))
+    client = await aiohttp_client((await _world(engine, store))["app"])
+    op_id = str(uuid4())
+    status, body = await _send(client, "claim-1", op_id=op_id)
+    assert status == 503 and body["outcome"] == "uncertain" and body["payload"] is None
+    back = await (await client.get(f"/v1/intake/operations/{op_id}", headers=HEADERS_A)).json()
+    assert back["outcome"] == "ok" and back["payload"]["outcome"] == "complete"

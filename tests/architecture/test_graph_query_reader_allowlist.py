@@ -68,6 +68,7 @@ from tests.architecture.test_graph_reader_structural_proofs import (
     computed_registration_writes,
     keyed_write_bases,
     reader_classification,
+    relocated_readers,
     require_bound_structural_statement,
     require_held_build_key,
     require_write_base_statement,
@@ -376,6 +377,7 @@ def test_graph_query_engine_is_only_new_reader(reader_sites):
         )
         history_split = _history_identity_split(raw, base)
         moved = _relocated_transcript_readers(pinned, prior, raw, base)
+        moved += relocated_readers(pinned, prior, _by_site(base), _by_site(raw))
         _require_shrink(pinned - replacements - history_split - moved,
                         prior | _scanner_discoveries(raw, base, ref))
         _require_same_classifications(raw, base, _metadata_corrections(base))

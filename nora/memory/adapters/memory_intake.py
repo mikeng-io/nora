@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -21,6 +21,7 @@ from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.schema import MEMORY_OPERATION, MESSAGES, METADATA
 from nora.memory.adapters.admission_rows import GRAPH_TABLES
 from nora.memory.adapters.claim_support import SqlClaimSupport
+from nora.memory.adapters.query_engine import open_mechanical_graph
 from nora.memory.domain.operations import (
     ACTIONABLE_CLAIM_STATES,
     MemoryCommitUncertainError,
@@ -28,11 +29,17 @@ from nora.memory.domain.operations import (
     MemoryOperationRecord,
     MemoryOperationWrite,
 )
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.registration import (
     AGGREGATE_FAMILIES,
     ITEM_SOURCES,
     PROTECTED_ITEM_SOURCES,
 )
+from nora.memory.domain.retrieval import RetrievalUnavailableError
+
+#: How far `current_claim` follows a claim's revisions, and for how long.
+_REVISION_HOPS = 32
+_WALK_SECONDS = 5.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +110,16 @@ async def _write_operation(
     return _held(existing, op.digest)
 
 
+async def _lock_claim(
+    conn: AsyncConnection, unit: str, claim_id: str,
+) -> sa.RowMapping | None:
+    """Lock one claim of the unit and read who it is about, its state and its room."""
+    return (await conn.execute(sa.select(
+        CLAIM.c.identities, CLAIM.c.state, CLAIM.c.origin_room,
+    ).where(CLAIM.c.unit == unit, CLAIM.c.id == claim_id).with_for_update()
+    )).mappings().one_or_none()
+
+
 async def _rollback(trans: Any) -> None:
     try:
         if trans.is_active:
@@ -140,17 +157,15 @@ class SqlMemoryIntake:
             return await _write_operation(conn, record)
 
     async def current_claim(self, *, unit: str, claim_id: str) -> str | None:
-        c = CLAIM.c
-        chain = sa.select(c.id, c.state).where(
-            c.unit == unit, c.id == claim_id,
-        ).cte("revisions", recursive=True)
-        chain = chain.union_all(sa.select(c.id, c.state).where(
-            c.unit == unit, c.replaces == chain.c.id, chain.c.state == "superseded",
-        ))
-        async with self._engine.connect() as conn:
-            # One successor per claim, so the chain has at most one head that is not superseded.
-            head = await conn.scalar(sa.select(chain.c.id).where(chain.c.state != "superseded"))
-        return None if head is None or head == claim_id else str(head)
+        budget = GraphReadBudget(1, 1, _REVISION_HOPS, _REVISION_HOPS, 1, _WALK_SECONDS)
+        async with open_mechanical_graph(
+            self._engine, unit, GraphReadTime(datetime.now(UTC)), budget,
+        ) as graph:
+            walked = await graph.resolve_rows((claim_id,))
+        if walked.status != "ok":
+            raise RetrievalUnavailableError(walked.cause or "revision_walk_partial")
+        heads = [row.graph_id for row in walked.values if row.kind == "claim"]
+        return heads[0] if heads and heads[0] != claim_id else None
 
     async def apply(self, record: MemoryOperationIn, *, at: datetime) -> MemoryOperationWrite:
         async with self._engine.connect() as conn:
@@ -161,10 +176,8 @@ class SqlMemoryIntake:
                 existing = await _find_operation(conn, record.actor, record.id)
                 if existing is not None:
                     return _held(existing, record.digest)
-                state = await conn.scalar(sa.select(CLAIM.c.state).where(
-                    CLAIM.c.unit == record.unit, CLAIM.c.id == record.subject,
-                ).with_for_update())
-                if state not in ACTIONABLE_CLAIM_STATES:
+                claim = await _lock_claim(conn, record.unit, record.subject)
+                if claim is None or claim["state"] not in ACTIONABLE_CLAIM_STATES:
                     return MemoryOperationWrite("gone")
                 if record.kind == "forget":
                     await self._forget_in(
@@ -174,7 +187,7 @@ class SqlMemoryIntake:
                 else:
                     await self._dispute_in(
                         conn, unit=record.unit, author=record.actor,
-                        claim_id=record.subject, at=at,
+                        claim_id=record.subject, at=at, claim=claim,
                     )
                 written = await _write_operation(conn, record)
                 if written.status != "written":
@@ -264,11 +277,12 @@ class SqlMemoryIntake:
 
     async def _dispute_in(
         self, conn: AsyncConnection, *, unit: str, author: str, claim_id: str, at: datetime,
+        claim: sa.RowMapping | None = None,
     ) -> str:
-        claim = (await conn.execute(sa.select(
-            CLAIM.c.identities, CLAIM.c.state, CLAIM.c.origin_room,
-        ).where(CLAIM.c.unit == unit, CLAIM.c.id == claim_id).with_for_update()
-        )).mappings().one()
+        if claim is None:
+            claim = await _lock_claim(conn, unit, claim_id)
+        if claim is None:
+            raise sa.exc.NoResultFound("no claim of this unit has this id")
         planes = await self._registration.planes(
             conn, DISPUTE, unit=unit, occurred_at=at, identities=(author,),
             room=claim["origin_room"],
