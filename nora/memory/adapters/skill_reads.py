@@ -40,10 +40,9 @@ async def answer_standing(
     conn: AsyncConnection, unit: str, pass_id: str, request_item: str | None,
     deed_at: datetime, now: datetime,
 ) -> Standing:
-    """How the answer a pass gave to a member's request stands. `none`: the pass started from no
-    member's message, or its turn recorded no message of Nora's. `corrected`: a member replied to
-    that answer within a day, which code cannot tell from a correction, so it counts as one.
-    `young`: not yet a day old and not replied to. `stood`: a day passed with no reply."""
+    """How a pass's answer to a member's request stands: `none` (no member's message or no reply of
+    Nora's), `corrected` (a member replied within a day; code cannot tell a reply from a
+    correction), `young` (under a day, no reply) or `stood` (a day passed with no reply)."""
     if request_item is None:
         return "none"
     m = MESSAGES.c

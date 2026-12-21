@@ -215,11 +215,9 @@ def build_eval_tool_registry(
     observations: Any | None = None,
     plugins: Sequence[str] | None = None,
 ) -> ToolRegistry:
-    """A `ToolRegistry` with the canned eval backends (`BACKED_TOOLS`), so no fallback noise.
-
-    Presence tools clear the subset gate (the roster is the eval person). Observations are wired;
-    route is cast, the registry wanting concrete clients. `plugins` are the config's enabled
-    plugins, whose own canned sources join; None (no config) takes every installed plugin."""
+    """A `ToolRegistry` with the canned eval backends (`BACKED_TOOLS`); presence tools clear the
+    subset gate. `plugins` are the config's enabled plugins, whose canned sources join; None (no
+    config) takes every installed plugin. Route is cast: the registry wants concrete clients."""
     extra: dict[str, Any] = {}
     if clock is not None:
         extra["clock"] = clock
