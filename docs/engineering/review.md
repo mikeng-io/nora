@@ -18,8 +18,10 @@ any missing context that affects the verdict.
 
 ## Findings and return
 
-Lead with APPROVE or REQUEST CHANGES, the base and head, and the reviewer's
-vendor. Mark each agreed condition met, unmet or unavailable with evidence.
+Lead with APPROVE or REQUEST CHANGES, the base and head, the reviewer's
+vendor and the [circuit breaker](orchestration.md#circuit-breaker)'s state
+after this round. Each BLOCKER names its root and whether an earlier round
+named its class. Mark each agreed condition met, unmet or unavailable with evidence.
 Name anything that could not be checked. Request changes for a blocker or
 missing evidence needed to decide a required condition.
 

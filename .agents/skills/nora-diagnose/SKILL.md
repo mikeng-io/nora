@@ -47,7 +47,14 @@ bare list of unknowns.
 
 ## Architecture verdict
 
-When the evidence points to a design fault, check the code, measurement,
-runtime, model input and prompt. Identify which assumption failed and why.
-Use the [workflow](../../../docs/engineering/orchestration.md#escalation)
-if a correction requires a decision from Mike.
+When the evidence points to a design fault, or the
+[circuit breaker](../../../docs/engineering/orchestration.md#circuit-breaker)
+trips, check the code, measurement, runtime, model input and prompt. Identify
+which assumption failed and why. Judge the whole effort against the request,
+not the last finding: first ask whether it needs to exist, whether this
+codebase already does it and whether a dependency or the database does it
+([the least that works](../../../AGENTS.md#build-the-least-that-works)).
+Conclude keep, simplify or replace with the evidence. A tripped breaker always
+goes to Mike, and no code changes until he rules; otherwise use the
+[workflow](../../../docs/engineering/orchestration.md#escalation) if a
+correction requires a decision from him.
