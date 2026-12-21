@@ -20,6 +20,8 @@ from nora.domain.media import sniff_media_type
 __all__ = [
     "ARTIFACT_ID_CHARS",
     "DESTINATIONS",
+    "EXPORT_MEDIA_TYPES",
+    "INLINE_TYPES",
     "NEVER_EXPORTED",
     "NOT_AS_LINK",
     "OPAQUE",
@@ -27,7 +29,10 @@ __all__ = [
     "ComputerExport",
     "ComputerExportStore",
     "SharedPage",
+    "download_name",
+    "export_ref",
     "is_artifact_id",
+    "is_inline",
     "mint_artifact_id",
     "normalise_export",
     "sniff_export_type",
@@ -69,6 +74,23 @@ _BINARY_SIGNATURES: tuple[tuple[bytes, str], ...] = (
 #: ponytail: made when Drop served links inline; the portal attaches every SVG, so this could
 #: lift, and it stays until someone asks for an SVG link.
 NOT_AS_LINK: frozenset[str] = frozenset({"image/svg+xml"})
+
+
+#: The types a browser may display in place. Everything else is a download.
+INLINE_TYPES: frozenset[str] = frozenset(
+    {"image/png", "image/jpeg", "image/gif", "image/webp"}
+)
+_INLINE_PREFIXES = ("audio/", "video/")
+
+#: What a download file name may hold: anything else becomes `_`.
+_UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+_NAME_CHARS = 120
+_SUFFIX_CHARS = 16
+
+
+def is_inline(media_type: str) -> bool:
+    """Whether a file of `media_type` may display in the browser rather than download."""
+    return media_type in INLINE_TYPES or media_type.startswith(_INLINE_PREFIXES)
 
 
 def mint_artifact_id() -> str:
@@ -139,6 +161,17 @@ def _is_mpeg_frame(data: bytes) -> bool:
     """Check MPEG sync, layer and bitrate after text because a UTF-16 BOM resembles frame sync."""
     return (len(data) > 2 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0
             and data[1] & 0x06 != 0 and (data[2] >> 4) not in (0x0, 0xF))
+
+
+#: Every type `sniff_export_type` can answer with, so a route that serves exports can
+#: declare them. A page (`text/html`) is not one.
+EXPORT_MEDIA_TYPES: tuple[str, ...] = tuple(sorted({
+    "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml",
+    "audio/mp4", "audio/mpeg", "audio/wav", "video/mp4",
+    "application/json", "text/plain", OPAQUE,
+    *(media_type for _magic, media_type in _BINARY_SIGNATURES),
+    *_TEXT_BY_SUFFIX.values(),
+}))
 
 
 def sniff_export_type(data: bytes, path: str) -> str | None:
@@ -222,6 +255,30 @@ class ComputerExport:
             raise ValueError("every export carries its blob key")
 
 
+def export_ref(export: ComputerExport) -> str:
+    """How a reader addresses `export`: a link's `artifact_id`, an attachment's id."""
+    if export.destination == "link" and export.artifact_id:
+        return export.artifact_id
+    return str(export.id)
+
+
+def download_name(export: ComputerExport) -> str:
+    """A plain ASCII file name for `export`: its title with anything but letters, digits,
+    `.`, `_` and `-` replaced, plus the workspace file's suffix when the title lacks it.
+    Never empty, never a path, never a quote."""
+    suffix = ""
+    base = export.path.rsplit("/", 1)[-1]
+    if "." in base.lstrip("."):
+        suffix = "." + base.rsplit(".", 1)[-1]
+    name = _UNSAFE_NAME.sub("_", export.title).strip("._-")[:_NAME_CHARS] or "file"
+    # Capped too: the portal repeats a name of at most 160 characters, and falls
+    # back to "file" (losing the suffix) past that.
+    safe_suffix = _UNSAFE_NAME.sub("_", suffix)[:_SUFFIX_CHARS]
+    if safe_suffix and not name.lower().endswith(safe_suffix.lower()):
+        name += safe_suffix
+    return name
+
+
 def normalise_export(export: ComputerExport) -> ComputerExport:
     return replace(export, created_at=ensure_utc_event(export.created_at, field="created_at"))
 
@@ -254,6 +311,19 @@ class ComputerExportStore(Protocol):
         """List visible chat exports and the latest revision per link, newest first. Match
         normalized titles literally and case-insensitively. Private files never appear.
         """
+        ...
+
+    async def page_shared(
+        self,
+        *,
+        rooms: frozenset[RoomKey],
+        limit: int,
+        as_of: datetime,
+        after: tuple[datetime, UUID] | None = None,
+    ) -> tuple[ComputerExport, ...]:
+        """At most `limit` entries of the same list as `list_shared`, ordered `created_at desc,
+        id asc`, as it stood at `as_of`, strictly past `after`. A file made since never moves
+        an entry within a walk. MAY raise."""
         ...
 
     async def shared_link(
