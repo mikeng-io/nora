@@ -538,17 +538,41 @@ def test_the_document_skill_passes_the_egress_scan() -> None:
     assert scan_reply(body) is None, "the skill itself carries something egress would block"
 
 
-def test_every_skill_declares_each_tool_it_names_and_each_is_registered() -> None:
-    """A skill naming a tool the pass is not offered is left out of that pass's catalogue
-    (docs/design/agent/skills.md), which only works if its `tools` key lists every tool its
-    description and body name. The strict store refuses a declared name the registry lacks."""
+
+def test_every_declared_tool_is_registered() -> None:
+    """`tools` lists what a skill's procedure requires; a name the registry lacks is a typo that
+    would hide the skill everywhere, so the strict store refuses it."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
 
-    store = SkillStore(SKILLS_DIR, known_tools=NATIVE_TOOLS)
-    for skill in store.available():
-        text = skill.description + "\n" + skill.instructions
-        named = {
-            tool for tool in NATIVE_TOOLS
-            if re.search(rf"(?<![a-z0-9_]){re.escape(tool)}(?![a-z0-9_])", text)
-        }
-        assert named <= set(skill.tools), (skill.name, sorted(named - set(skill.tools)))
+    assert SkillStore(SKILLS_DIR, known_tools=NATIVE_TOOLS).available()
+
+
+def _listed(offered: frozenset[str]) -> list[str]:
+    import asyncio
+
+    from nora.domain.learned_skills import NullLearnedSkills
+    from nora.skills.catalogue import SkillCatalogueSource
+
+    source = SkillCatalogueSource(
+        authored=SkillStore(SKILLS_DIR), learned=NullLearnedSkills(), learned_cap=0,
+    )
+    catalogue = asyncio.run(source.for_pass(offered=offered, scope=None))
+    return [e.name for e in catalogue.entries]
+
+
+def test_a_worker_lists_the_computer_and_document_skills() -> None:
+    """A skill lists where its required tools are offered, not every tool its text mentions:
+    the worker holds the computer and document tools, though never `image_create`."""
+    from nora.agent.registry import ToolRegistry
+    from nora.agent.subagent_tools import NEVER, granted_names
+
+    listed = _listed(frozenset(granted_names(ToolRegistry()) - NEVER))
+    assert {"computer-use", "document-creation"} <= set(listed)
+
+
+def test_a_deployment_without_image_create_loses_only_the_image_skill() -> None:
+    from nora.agent.catalog.entries import NATIVE_TOOLS
+
+    every = _listed(frozenset(NATIVE_TOOLS))
+    without = _listed(frozenset(NATIVE_TOOLS) - {"image_create"})
+    assert sorted(set(every) - set(without)) == ["image-generation"]

@@ -86,7 +86,7 @@ def test_the_rendered_block_marks_learned_skills_and_carries_no_body(tmp_path):
     assert "learned body" not in block
 
 
-# --- skills naming a tool the pass is not offered ------------------------------
+# --- skills requiring a tool the pass is not offered ----------------------------
 
 def test_an_authored_skill_naming_an_unoffered_tool_is_left_out(tmp_path):
     store = _authored(tmp_path, ("navigation", ""), ("computer-use", "computer_run, web_fetch"))

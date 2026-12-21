@@ -29,7 +29,7 @@ class LearnedSkill:
     description: str
     #: The markdown body, sent only when the skill is loaded.
     instructions: str
-    #: The tools its body names; a pass not offered all of them does not list it.
+    #: The tools it requires; a pass not offered all of them does not list it.
     tools: tuple[str, ...] = ()
 
 

@@ -5,7 +5,7 @@ description: >-
   yourself in a scene, a photo or sticker turned into something else, a GIF. Not for finding
   or resending an image you already made, or for reading a photo someone
   sent: those are lookups, and loading this costs a turn.
-tools: [media_fetch, media_search, observation_query, transcript_read]
+tools: [image_create]
 ---
 
 # Making an image

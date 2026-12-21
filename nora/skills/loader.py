@@ -42,7 +42,8 @@ class Skill:
     path: Path
     sha256: str
     metadata: dict[str, Any]
-    #: The tools the body names, from the `tools` frontmatter key; empty means none.
+    #: The tools its procedure requires, from the `tools` frontmatter key; empty means none.
+    #: A mention of what to use instead is not a requirement.
     tools: tuple[str, ...] = ()
 
 

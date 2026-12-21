@@ -1,6 +1,6 @@
 """One pass's skill catalogue: the authored skills its tools admit, then its unit's learned ones.
 
-Built per pass because both halves depend on the pass: a skill naming a tool the pass is not
+Built per pass because both halves depend on the pass: a skill requiring a tool the pass is not
 offered is left out, and learned skills belong to one unit and the rooms its deeds may show in.
 An authored name always wins; a learned skill sharing it is never listed or loaded. Only a name
 the catalogue lists loads, and a learned one is asked for again at load, so scope is re-checked
@@ -131,7 +131,7 @@ class SkillCatalogue:
 
 
 def _admissible(skill: LearnedSkill, authored: frozenset[str], offered: frozenset[str]) -> bool:
-    """A valid name no authored skill holds, every named tool offered."""
+    """A valid name no authored skill holds, every required tool offered."""
     return (
         isinstance(skill.name, str) and bool(NAME_RE.match(skill.name))
         and skill.name not in authored
