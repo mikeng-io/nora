@@ -23,17 +23,19 @@ registered the ordinary way, and then receives the graph:
    Only its search rebuild is left out.
 3. Import the graph from the finished copy, which is converted to head beforehand.
 4. Rebuild the revocation overlays, so that the next step can see what is withdrawn.
-5. Settle what production changed under the graph, with the release's own rules: withdrawals, then
-   open reminders, then gap arrivals.
+5. Settle what production changed under the graph, with the release's own rules: withdrawals and a
+   recount of every claim's support, then pre-graph disputes and forget requests, then open reminders,
+   then gap arrivals.
 6. Rebuild search and replay readiness, then prove the result.
 
 The finished copy is only read. The result is the database that the cutover installs.
 
 Every step after the import does what the running Nora does when the same change reaches it a minute
 after the cutover, so a change in the gap and the same change on the next day end the same way. The
-catch-up's own rules are only those the release can't have, because it has no pre-graph tables: turning
+catch-up's own rules are few and named. Three exist because the release has no pre-graph tables: turning
 open reminders into intentions, silencing the finished copy's timed intentions, and listing pre-graph
-disputes.
+disputes and forget requests. The fourth is when support is counted: once for every claim, with the
+release's own tally, as the [support section](#support) explains.
 
 ## Why production is the side that is kept
 
@@ -113,12 +115,12 @@ copy, which already applied them.
 
 | since the finished copy was made, production | effect, as in the running Nora |
 |---|---|
-| hid a message | the message leaves every read and search, its edits and reactions follow it on the reads that guard them by their parent, and exchanges are built without it. Support is counted again for the claims that cite it, as a hide does |
-| recorded a deletion without hiding | the record is an item and wakes a reflection; nothing is hidden by it, as in the running Nora |
-| recorded that a post was taken down | the state is an observation: reads hold back the post's media and place and keep its caption, as in the running Nora; support isn't counted again |
-| let an item expire, or lost a row it holds no history of | its registry entry is a tombstone and the lost coverage is recorded; support isn't counted again, as retention doesn't |
-| replaced an aggregate, because a stay grew or a rollup was built again | the old id is a tombstone; support isn't counted again, as retirement doesn't |
-| recorded a dispute in pre-graph memory (`profile_dispute`) | listed for the operator, who names the claims it reaches. Each is then recorded through the release's own dispute writer as a dispute by that person, which hides the claim or marks it awaiting weighing as it would on any day |
+| hid a message | the message leaves every read and search, its edits and reactions follow it on the reads that guard them by their parent, and exchanges are built without it |
+| recorded a deletion without hiding | the record is an item and wakes a reflection. The message itself stays readable, but exchanges are built without a message that has a visible deletion record, so an exchange that held it is rebuilt without it, as `append_delete` does |
+| recorded that a post was taken down | the state is an observation: reads hold back the post's media and place and keep its caption, as in the running Nora |
+| let an item expire, or lost a row it holds no history of | its registry entry is a tombstone and the lost coverage is recorded |
+| replaced an aggregate, because a stay grew or a rollup was built again | the old id is a tombstone |
+| recorded a dispute or a forget request in pre-graph memory (`profile_dispute`, by its `kind`) | listed for the operator, who names the claims it reaches. Each keeps its kind and goes through the release's own writer for it, as the `graph_dispute` tool calls them: a dispute through `dispute`, a forget request through `forget` without deleting at once, and only when its author is a person the claim is about. A forget by anyone else is listed as refused, as the tool refuses it |
 | changed someone's membership, opt-out or account, or a room's unit | registration reads the current policy and identity, and reads check access at the time of the read; the imported rows whose person or room left their unit are counted |
 
 A claim learned from a hidden message therefore stays readable until reflection revises it, unless the
@@ -126,11 +128,27 @@ person it is about disputes it. That is the running Nora's rule ([claims](../des
 there is no automatic withdrawal cascade. A stricter rule belongs in the release, where it holds every
 day, not only for the days of the gap.
 
-Counting support again is the release's own tally for the claims a hide reaches. A hide in the running
-Nora finds them through the exchanges and media it refreshes. Registration builds those from
-production, so an exchange or media item of a hidden message that the finished copy cited may now be
-only a tombstone. Its id is therefore given to the tally with the hidden message's own, which the
-tally's direct-target rule already reads. Nothing is traced through the finished copy.
+### Support
+
+After the withdrawals, every live or awaiting claim in every unit has its support counted again by the
+release's own tally (`SqlClaimSupport.rebuild`). The tally counts what the claim cites that is still
+live and visible, so a hidden message, a tombstoned exchange or media item, and an expired item all
+stop counting.
+
+The running Nora counts a claim again only when a hide or a forget reaches it, and finds those claims
+through the exchanges and media it refreshes. The catch-up can't find the same set. Registration builds
+exchanges from production, and a hide's refold can retire an exchange that never held the hidden
+message: of 25 messages grouped as `[1…24]` and `[25]`, hiding the first gives `[2…25]`, and the claims
+citing `[25]` are reached too. Tracing that through the finished copy is the comparison of two
+databases this design leaves out.
+
+So the catch-up counts every claim once. The rule of evidence is the release's, and only its timing
+differs: the release gives the same answer the next time it counts that claim, for any reason. A claim
+whose evidence expired loses that support at the cutover, where the running Nora would keep the older
+count until then. The report gives the number of claims whose count changed, per unit and per cause.
+
+The pre-graph disputes and forget requests run after the recount, so their writers count again as they
+do on any day.
 
 ## Open promises
 
@@ -144,7 +162,7 @@ it, because a model's reading of a conversation shares no key with a stored remi
 | production holds | result |
 |---|---|
 | an open reminder for a person, in a room that the policy gives to exactly one unit | one intention from the series or the reminder, its id derived from it: production's words, owed to the requester, scoped to that room and person alone, starting at the first occurrence after the stop with the number that remain |
-| an open reminder whose room no unit holds, or more than one | listed for the operator and carried nowhere until the policy is fixed |
+| an open reminder whose room no unit holds, or more than one | listed for the operator and carried nowhere until the policy is fixed. Fixing it changes registration's input, so registration runs again ([before the window](#before-the-window)) |
 | a reminder due at or before the stop and still open, or interrupted while being sent | listed for the operator, who rules that it was sent or that it is still to be sent. One still to be sent becomes its own one-time intention. Its series goes on from production's next row, which claiming an interrupted one already wrote, or else from its first occurrence after the stop. Nothing cancelled comes back and no missed occurrence is replayed |
 | an idea Nora booked for herself, of the proactive kind | not carried over, and counted: nobody was promised it |
 
@@ -197,7 +215,8 @@ writes. The settle steps run on a fresh copy of it, one transaction per unit wit
 each ends. A copy they have started is never used again, whether it ended or failed: the next attempt
 takes a new copy. A ruling on settlement given inside the window then costs a copy and the settle
 steps, not a new registration. A ruling the import needs, such as an ambiguous pair of posts, still
-means registering again. The template is one more database at the peak, which the disk check and the
+means registering again, and so does any ruling that changes what registration read: the policy, a
+room's unit, identity or the channel directory. Such a ruling discards the template. The template is one more database at the peak, which the disk check and the
 rehearsal count.
 
 The backfill can then resume, to work the days since the snapshot. It resumes on a copy taken after the
@@ -222,17 +241,20 @@ listing of production's storage. It reads nothing that the import wrote about it
 3. **References.** No live registry entry lacks its row, every tombstone has its reason, and every
    column in the reference catalogue resolves.
 4. **Withdrawals.** Nothing production hid is readable or searchable through the release's own read and
-   search paths. The support of every claim a hide reaches, by the hidden message or by a tombstoned
-   exchange or media item of it, equals the release's tally. Every listed pre-graph dispute is ruled
-   and recorded.
-5. **Speech.** Read again from production, every open reminder has exactly one intention, and it has
-   that reminder's words, unit, room, requester and schedule: anchor, offset and the number that
-   remain. No other intention can be claimed to speak first: none chooses its moment, and no published
-   due stimulus belongs to an open head that isn't one of them. Nothing is due at or before the stop
-   except what the operator ruled is still to be sent. No pending job, schedule or bridge work comes
-   from the finished copy.
-6. **Gap.** Every item that should wake a reflection has a stimulus from the finished copy or a new,
-   unclaimed one, and none has both.
+   search paths. Every live or awaiting claim's support equals what the release's tally gives on a
+   fresh copy of the result. Every listed pre-graph dispute and forget request is ruled, and each is
+   recorded with its own kind and author, or listed as refused.
+5. **Speech.** The expected obligations are worked out again from production's reminders and the
+   operator's rulings, not from the result. A reminder not yet due owes its next occurrence. A due or
+   interrupted one owes that occurrence at once if the operator ruled it still to be sent, and nothing
+   for it if ruled sent; a series owes its next occurrence after the stop in both cases.
+   Obligations and open intentions that can speak first pair one to one, and each pair has the same
+   words, unit, room, requester and schedule: first due time, cadence, interval, zone, end and the
+   number that remain. No other intention can be claimed to speak first: none chooses its moment, and
+   no published due stimulus belongs to an open head outside the pairs. No pending job, schedule or
+   bridge work comes from the finished copy.
+6. **Gap.** Every arrival that should wake a reflection, by unit, item and occurrence, has exactly one
+   stimulus: one from the finished copy or a new, unclaimed one.
 7. **Derived.** Search, exchanges, media items, revocation overlays and replay readiness equal a clean
    rebuild, and every embedding belongs to its input.
 8. **Database.** Every history chain is whole with one open version, every foreign key and every
