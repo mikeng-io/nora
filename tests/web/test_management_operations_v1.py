@@ -80,13 +80,21 @@ class _Counting(FakeSessionAuthority):
 
 
 class _Journal(FakeBindingStore):
-    """Can refuse journal writes without raising, as the file backend does, or miss the
-    record once, as a duplicate that read before another wrote."""
+    """Can refuse journal writes without raising, as the file backend does, miss the
+    record once, as a duplicate that read before another wrote, or raise with a message on
+    the final write or on a read."""
 
     def __init__(self) -> None:
         super().__init__()
         self.refuse_writes = False
         self.miss_once = False
+        self.update_raises: str | None = None
+        self.read_raises: str | None = None
+
+    async def update_operation(self, record: OperationRecord) -> Outcome:
+        if self.update_raises is not None:
+            raise RuntimeError(self.update_raises)
+        return await super().update_operation(record)
 
     async def record_operation(self, record: OperationRecord) -> Outcome:
         if self.refuse_writes:
@@ -94,6 +102,8 @@ class _Journal(FakeBindingStore):
         return await super().record_operation(record)
 
     async def operation(self, operation_id: str) -> OperationRecord | None:
+        if self.read_raises is not None:
+            raise RuntimeError(self.read_raises)
         if self.miss_once:
             self.miss_once = False
             return None
@@ -347,8 +357,8 @@ async def test_an_exception_message_reaches_no_log_line(
                 OPERATIONS, json=_end(str(uuid4()), "sess-a2"), headers=_bearer(TOKEN_A1))
             outcomes.append((await resp.json())["outcome"])
     assert outcomes == ["unavailable", "uncertain"]
-    assert "RuntimeError" in caplog.text
     assert canary not in caplog.text
+    assert "RuntimeError" in caplog.text
 
 
 async def test_a_duplicate_that_read_before_the_record_answers_from_the_stored_one(
@@ -362,3 +372,43 @@ async def test_a_duplicate_that_read_before_the_record_answers_from_the_stored_o
     assert _stable(await late.json()) == _stable(await first.json())
     assert (await late.json())["outcome"] == "complete"
     assert sessions.ends == 1
+
+
+async def test_a_final_write_that_fails_is_uncertain_and_its_message_is_not_logged(
+    aiohttp_client: Any, caplog: pytest.LogCaptureFixture,
+) -> None:
+    client, bindings, _ = await _door(aiohttp_client)
+    canary = "final-write-canary-6e0d"
+    bindings.update_raises = canary
+    with caplog.at_level(logging.DEBUG):
+        resp = await client.post(
+            OPERATIONS, json=_end(str(uuid4()), "sess-a2"), headers=_bearer(TOKEN_A1))
+    assert resp.status == 503 and (await resp.json())["outcome"] == "uncertain"
+    assert canary not in caplog.text
+    assert "RuntimeError" in caplog.text
+
+
+async def test_an_uncertain_record_read_late_is_never_ended_again(aiohttp_client: Any) -> None:
+    client, bindings, sessions = await _door(aiohttp_client)
+    op_id = str(uuid4())
+    sessions.lost_after_end = True
+    first = await client.post(OPERATIONS, json=_end(op_id, "sess-a2"), headers=_bearer(TOKEN_A1))
+    assert (await first.json())["outcome"] == "uncertain"
+    sessions.list_down = sessions.lost_after_end = False
+    bindings.miss_once = True  # the late duplicate finds no record, then finds sess-a2 gone
+    late = await client.post(OPERATIONS, json=_end(op_id, "sess-a2"), headers=_bearer(TOKEN_A1))
+    assert (await late.json())["outcome"] == "uncertain"
+    assert sessions.ends == 1
+
+
+async def test_a_failed_record_read_is_unavailable_and_its_message_is_not_logged(
+    aiohttp_client: Any, caplog: pytest.LogCaptureFixture,
+) -> None:
+    client, bindings, _ = await _door(aiohttp_client)
+    canary = "record-read-canary-2b9c"
+    bindings.read_raises = canary
+    with caplog.at_level(logging.DEBUG):
+        resp = await client.get(f"{OPERATIONS}/{uuid4()}", headers=_bearer(TOKEN_A1))
+    assert resp.status == 503 and (await resp.json())["outcome"] == "unavailable"
+    assert canary not in caplog.text
+    assert "RuntimeError" in caplog.text
