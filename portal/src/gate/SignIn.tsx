@@ -8,6 +8,8 @@ import { t } from "../i18n";
 
 type Step = { at: "choose" } | { at: "account" } | { at: "code"; challenge: string; platform: "signal" | "whatsapp" };
 
+const STORY = ["signin.story.1", "signin.story.2", "signin.story.3", "signin.story.4"] as const;
+
 /** Only people Nora already knows sign in; nobody registers here. */
 export function SignIn() {
   const [step, setStep] = useState<Step>({ at: "choose" });
@@ -40,7 +42,13 @@ export function SignIn() {
   };
 
   return (
-    <div className="gate">
+    <div className="gate split">
+      <section className="story">
+        <h1>{t("signin.story")}</h1>
+        <ol>
+          {STORY.map((k, i) => <li key={k} className={i > 1 ? "will" : undefined}>{t(k)}</li>)}
+        </ol>
+      </section>
       <div className="box">
         <div className="mark"><img src={emblem} alt="" /><span>NORA</span></div>
         {step.at === "choose" && (

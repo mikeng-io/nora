@@ -33,7 +33,7 @@ export function nextWeekday(day: number, now = clockNow()): number {
   return ((day - now.getDay() + 7) % 7) || 7;
 }
 
-export const source = { source: "sample", complete: true, failed: [] as string[] };
+const source = { source: "sample", complete: true, failed: [] as string[] };
 
 /** A read's envelope as the door answers it. */
 export function ok<T>(payload: T, when = clockNow().toISOString()) {

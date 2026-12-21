@@ -26,7 +26,7 @@ export const change = (to: Partial<View>) => {
 
 export const MINUTE = 60_000;
 /** A day on the map begins at six. */
-export const DAWN = 6 * 60 * MINUTE;
+const DAWN = 6 * 60 * MINUTE;
 
 export function startOf(day: number): number {
   const d = new Date(nowMs());

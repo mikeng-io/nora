@@ -56,7 +56,7 @@ export function legAt(track: Track, t: number): Leg | undefined {
 }
 
 /** The point some metres along a line. */
-export function along(l: Leg, m: number): LngLat {
+function along(l: Leg, m: number): LngLat {
   const { line, run } = l;
   let lo = 0, hi = run.length - 1;
   while (hi - lo > 1) {

@@ -386,6 +386,11 @@ export const en = {
   "manage.admitGo": "Admit",
   "manage.admitted": "{name} is admitted.",
 
+  "signin.story": "She keeps the thread, so nobody has to.",
+  "signin.story.1": "Someone in the group makes a plan.",
+  "signin.story.2": "Nora writes down who said yes.",
+  "signin.story.3": "She asks whoever has not answered.",
+  "signin.story.4": "On the day, she tells everyone where to be.",
   "signin.lede": "For people Nora already knows.",
   "signin.passkey": "Use a passkey",
   "signin.code": "Nora sends me a code",

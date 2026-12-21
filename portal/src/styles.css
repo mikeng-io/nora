@@ -149,7 +149,6 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
 .line > li::after { content: ""; position: absolute; left: 4px; top: var(--k, 25px); width: 12px; height: 12px; border-radius: 99px; background: var(--canvas); border: 2px solid var(--p8); transition: background-color .24s var(--in), border-color .24s var(--in); }
 .line > li.will::before { background: var(--copper); }
 .line > li.will::after { border-color: var(--copper); background: var(--copper); }
-.line > li.wait::after { background: var(--canvas); border-color: var(--copper); border-width: 3px; }
 .line > li:first-child::before { top: var(--k, 25px); }
 .line > li:last-child::before { bottom: auto; height: var(--k, 25px); }
 .line > li:first-child:last-child::before { display: none; }
@@ -329,6 +328,22 @@ a.li:hover, button.li:hover { background: var(--p4); }
 .gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--canvas); }
 .gate form, .gate .box { width: 100%; max-width: 360px; display: grid; gap: 12px; }
 .gate .mark { padding: 0; font-size: 32px; }
+/* beside the way in, what is behind it: a plan as one thread, from the top of the page off its foot */
+.story { display: none; }
+@media (min-width: 960px) {
+  .gate.split { grid-template-columns: minmax(0, 1.1fr) minmax(440px, 1fr); padding: 0; place-items: stretch; }
+  .gate.split > .box { place-self: center; }
+  .story { position: relative; display: grid; align-content: center; gap: 56px; padding: 64px clamp(48px, 8vw, 128px); overflow: hidden; background: var(--surface); border-right: 1px solid var(--p6); }
+  .story h1 { font-size: clamp(40px, 4.4vw, 64px); line-height: 1.04; letter-spacing: -.03em; max-width: 11ch; text-wrap: balance; }
+  .story ol { display: grid; }
+  .story li { position: relative; min-height: 72px; padding-left: 48px; font-size: 19px; line-height: 24px; color: var(--soft); }
+  .story li::before { content: ""; position: absolute; left: 7px; top: 12px; bottom: -12px; width: 2px; background: var(--p7); }
+  .story li::after { content: ""; position: absolute; left: 0; top: 4px; width: 16px; height: 16px; border-radius: 99px; border: 2px solid var(--p8); background: var(--surface); }
+  .story li.will { color: var(--ink); }
+  .story li.will::before, .story li.will::after { background: var(--copper); border-color: var(--copper); }
+  .story li:nth-child(2)::before { background: linear-gradient(var(--p7), var(--copper)); }
+  .story li:last-child::before { bottom: -100vh; }
+}
 .gate .mark img { width: 48px; height: 48px; }
 .prose { max-width: 640px; margin: 0 auto; padding: 48px 24px; display: grid; gap: 12px; }
 .prose h2 { margin-top: 16px; }

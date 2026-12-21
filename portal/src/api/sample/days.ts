@@ -9,7 +9,7 @@ import { sampleState } from "./state";
 const { you, theo, mei, ravi } = people;
 const LINE = ["sheungwan", "central", "admiralty", "wanchai", "causeway"];
 
-export const samplePlaces: MapPlace[] = Object.entries(PLACES).map(([id, p]) => ({ id: `place-${id}`, ...p, by: p.by.map((k) => people[k as keyof typeof people]) }));
+const samplePlaces: MapPlace[] = Object.entries(PLACES).map(([id, p]) => ({ id: `place-${id}`, ...p, by: p.by.map((k) => people[k as keyof typeof people]) }));
 export const samplePlace = (id: string): MapPlace => samplePlaces.find((p) => p.id === `place-${id}`)!;
 
 type Way = { by: Trip["by"]; line: LngLat[]; stations: Trip["stations"] };
@@ -55,7 +55,7 @@ const DAYS: Record<number, Record<"T" | "M" | "I", Step[]>> = {
 const DAWN = 360;
 const MINUTE = 60_000;
 
-export function dayStart(offset: number, now = nowMs()): number {
+function dayStart(offset: number, now = nowMs()): number {
   const d = new Date(now);
   d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() + offset);
