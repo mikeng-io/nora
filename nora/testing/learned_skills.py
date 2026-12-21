@@ -21,7 +21,7 @@ class FakeLearnedSkills:
     async def available(self, scope: SkillScope, *, limit: int) -> Sequence[LearnedSkill]:
         if self.failing:
             raise ConnectionError("learned skill source unreachable")
-        return list(self.rows.get(scope.unit, ()))
+        return list(self.rows.get(scope.unit, ()))[:limit]
 
     async def load(self, scope: SkillScope, name: str) -> LearnedSkill | None:
         self.loads.append((scope, name))

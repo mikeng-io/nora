@@ -96,7 +96,8 @@ class DeedRecord:
 @dataclass(frozen=True, slots=True)
 class SkillInventory:
     live: tuple[tuple[str, str, tuple[str, ...]], ...] = ()  # (claim id, name, tools)
-    retirements: tuple[datetime, ...] = ()
+    retirements: tuple[datetime, ...] = ()  # the operator's, which hold for every skill
+    retired_names: tuple[tuple[str, datetime], ...] = ()  # a pass's, which hold for that name
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,7 +108,15 @@ class SkillRules:
     cap: int = 8
 
 
-_URL = re.compile(r"https?://[^\s<>\"'`()\[\]{}|\\^]+", re.IGNORECASE)
+#: The tools whose successful call went out to the address it named. Only these back an address
+#: in a skill: a message she sent or a row she wrote names an address without reaching it.
+FETCH_TOOLS = frozenset({"web_fetch", "web_browse"})
+
+_URL_CHAR = r"[^\s<>\"'`()\[\]{}|\\^]"
+#: A URL, its host a name or a bracketed IPv6 literal.
+_URL = re.compile(
+    r"https?://(?:\[[^\]\s]*\]?" + _URL_CHAR + "*|" + _URL_CHAR + "+)", re.IGNORECASE,
+)
 #: A bare host ends in a country code or a common generic top-level label. Code names such as
 #: `math.sqrt`, `result.json` or `response.status` end in neither, so they are not hosts; a host
 #: under a rarer label is still caught when the text writes it as a URL with a scheme.
@@ -117,22 +126,24 @@ _GENERIC_TLDS = (
 )
 _HOST = re.compile(
     r"(?<![\w@.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2}|"
-    + _GENERIC_TLDS + r")|\d{1,3}(?:\.\d{1,3}){3})(?![\w.-]*\w)",
+    + _GENERIC_TLDS + r")|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f]*:[0-9a-f:.]*\])(?![\w.-]*\w)",
     re.IGNORECASE,
 )
 _TRAILING = ".,;:!?'\"*_~>"
 
 
 def _url(raw: str) -> str | None:
+    """`raw` normalized, or None when it does not parse as an address with a host."""
     raw = raw.rstrip(_TRAILING)
     try:
         parts = urlsplit(raw)
+        port = parts.port
     except ValueError:
         return None
     host = (parts.hostname or "").rstrip(".")
     if not host:
         return None
-    netloc = host + (f":{parts.port}" if parts.port else "")
+    netloc = (f"[{host}]" if ":" in host else host) + (f":{port}" if port else "")
     query = f"?{parts.query}" if parts.query else ""
     return f"{parts.scheme.lower()}://{netloc}{parts.path}{query}"
 
@@ -141,8 +152,15 @@ def addresses(text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The outside addresses `text` names: normalized URLs, and bare hosts outside any URL."""
     urls = tuple(dict.fromkeys(u for raw in _URL.findall(text) if (u := _url(raw))))
     rest = _URL.sub(" ", text)
-    hosts = tuple(dict.fromkeys(m.group(1).lower().rstrip(".") for m in _HOST.finditer(rest)))
+    hosts = tuple(dict.fromkeys(
+        m.group(1).lower().rstrip(".").strip("[]") for m in _HOST.finditer(rest)
+    ))
     return urls, hosts
+
+
+def unparsed_address(text: str) -> bool:
+    """`text` names a URL that does not parse; a skill naming one is refused, never let by."""
+    return any(_url(raw) is None for raw in _URL.findall(text))
 
 
 def call_addresses(arguments: object) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -211,10 +229,11 @@ def skill_evidence_refusal(
         ok = [call for call in record.calls if call.ok]
         if set(skill.tools) - {call.tool for call in ok}:
             return "tool_not_called", "citations", row.id
+        fetched = [call for call in ok if call.tool in skill.tools and call.tool in FETCH_TOOLS]
         if record.pass_id not in passes and record.request not in requests:
             passes.add(record.pass_id)
             requests.add(record.request or record.id)
-        for call in ok:
+        for call in fetched:
             reached_urls.extend(call.urls)
             reached_hosts.update(call.hosts)
             reached_hosts.update(_host(url) for url in call.urls)
@@ -231,7 +250,10 @@ def skill_evidence_refusal(
         taught = True
     if len(passes) < min_deeds and not (taught and passes):
         return "thin_evidence", "citations", None
-    urls, hosts = addresses("\n".join((skill.when_to_load, skill.body)))
+    text = "\n".join((skill.when_to_load, skill.body))
+    if unparsed_address(text):
+        return "unbacked_address", "content", None
+    urls, hosts = addresses(text)
     for url in urls:
         if not _reached(url, reached_urls):
             return "unbacked_address", "content", None
@@ -252,8 +274,10 @@ def skill_inventory_refusal(
     others = [(name, tools) for id_, name, tools in inventory.live if id_ != replacing]
     if skill.name in (name for name, _ in others):
         return "skill_exists"
-    if replacing is None and inventory.retirements and (
-        newest_evidence is None or newest_evidence <= max(inventory.retirements)
+    floor = (*inventory.retirements,
+             *(at for name, at in inventory.retired_names if name == skill.name))
+    if replacing is None and floor and (
+        newest_evidence is None or newest_evidence <= max(floor)
     ):
         return "relearn"
     # A skill whose tool is gone lists nowhere, so it holds no slot.

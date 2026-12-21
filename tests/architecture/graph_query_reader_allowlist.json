@@ -5086,7 +5086,7 @@
   {
     "module": "nora.memory.adapters.learning_reads",
     "symbol": "_rests_on_lesson",
-    "fingerprint": "35cb0bcbccc907b5aeb7",
+    "fingerprint": "656144e495cfa37c3251",
     "count": 1,
     "tables": "claim, E",
     "purpose": "Correlated join to active rests-on source",
@@ -5095,7 +5095,7 @@
   {
     "module": "nora.memory.adapters.learning_reads",
     "symbol": "_rests_on_lesson",
-    "fingerprint": "5317c82a8b26fa4ce774",
+    "fingerprint": "75bc68f454a863bc1178",
     "count": 1,
     "tables": "claim, E",
     "purpose": "Correlated join to active rests-on source",
@@ -7672,15 +7672,6 @@
   {
     "module": "nora.memory.adapters.learned_skills",
     "symbol": "SqlLearnedSkills._live",
-    "fingerprint": "39aa4a38c277a546b948",
-    "count": 1,
-    "tables": "claim, edge",
-    "purpose": "Live learned-skill heads of one unit and the rows cited along their revisions, before the audience read scopes them",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.learned_skills",
-    "symbol": "SqlLearnedSkills._live",
     "fingerprint": "7375ef9d273412dc79df",
     "count": 1,
     "tables": "claim, edge",
@@ -7706,12 +7697,30 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.memory.adapters.lesson_tally",
-    "symbol": "_source_down",
-    "fingerprint": "35dc3b97a2a7ed370f14",
+    "module": "nora.memory.adapters.learned_skills",
+    "symbol": "SqlLearnedSkills._any_live",
+    "fingerprint": "265e691fd546fca82d94",
     "count": 1,
-    "tables": "graph_deed, nora_pass_output",
-    "purpose": "Tool calls of deeds serving intentions that rest on a learned skill, for its tally",
+    "tables": "claim",
+    "purpose": "Whether a unit holds any live learned skill, before opening an audience read for it",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.memory.adapters.learned_skills",
+    "symbol": "SqlLearnedSkills._any_live",
+    "fingerprint": "2f9d8f450018e1abdfcf",
+    "count": 1,
+    "tables": "claim",
+    "purpose": "Whether a unit holds any live learned skill, before opening an audience read for it",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.memory.adapters.learned_skills",
+    "symbol": "SqlLearnedSkills._live",
+    "fingerprint": "6178b300ac4082c331cd",
+    "count": 1,
+    "tables": "claim, edge",
+    "purpose": "Live learned-skill heads of one unit and the rows cited along their revisions, before the audience read scopes them",
     "guard": "guarded"
   },
   {
@@ -7724,21 +7733,12 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "skill_deeds",
-    "fingerprint": "dd8453bbe0c704638d5e",
+    "module": "nora.memory.adapters.lesson_tally",
+    "symbol": "_source_down",
+    "fingerprint": "35d78629c0009a66f770",
     "count": 1,
-    "tables": "graph_deed, intention_verdict, nora_pass_output",
-    "purpose": "Cited deeds already admitted by the admission read: pass, achieved verdict and folded tool calls",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "skill_inventory",
-    "fingerprint": "f038559e097e13d1ea8d",
-    "count": 1,
-    "tables": "claim",
-    "purpose": "A unit's live learned-skill names and retirement times for the skill budget at admission",
+    "tables": "graph_deed, nora_pass_output",
+    "purpose": "Tool calls of deeds serving intentions that rest on a learned skill, for its tally",
     "guard": "guarded"
   },
   {
@@ -7797,8 +7797,17 @@
   },
   {
     "module": "nora.memory.adapters.skill_reads",
+    "symbol": "skill_deeds",
+    "fingerprint": "03d3205215b47657e45b",
+    "count": 1,
+    "tables": "graph_deed, intention_verdict, nora_pass_output",
+    "purpose": "Cited deeds already admitted by the admission read, answered and with nothing forgotten: pass, achieved verdict and folded live tool calls",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.memory.adapters.skill_reads",
     "symbol": "loaded_answers",
-    "fingerprint": "3488af1b4e0e84ea6676",
+    "fingerprint": "5773ab5af6326320d12c",
     "count": 1,
     "tables": "graph_deed, nora_pass_output, intention",
     "purpose": "Answers given after loading a learned skill, leaving out passes whose decisions rest on it, for its tally",
@@ -7807,19 +7816,28 @@
   {
     "module": "nora.memory.adapters.skill_reads",
     "symbol": "skill_deeds",
-    "fingerprint": "03d3205215b47657e45b",
+    "fingerprint": "45172e3b8376611f8140",
     "count": 1,
     "tables": "graph_deed, intention_verdict, nora_pass_output",
-    "purpose": "Cited deeds already admitted by the admission read: pass, achieved verdict and folded tool calls",
+    "purpose": "Cited deeds already admitted by the admission read, answered and with nothing forgotten: pass, achieved verdict and folded live tool calls",
     "guard": "guarded"
   },
   {
     "module": "nora.memory.adapters.skill_reads",
     "symbol": "skill_deeds",
-    "fingerprint": "a725dcef1fb0a397fd10",
+    "fingerprint": "e0f61b60d56a177b0ac3",
     "count": 1,
     "tables": "graph_deed, intention_verdict, nora_pass_output",
-    "purpose": "Cited deeds already admitted by the admission read: pass, achieved verdict and folded tool calls",
+    "purpose": "Cited deeds already admitted by the admission read, answered and with nothing forgotten: pass, achieved verdict and folded live tool calls",
+    "guard": "guarded"
+  },
+  {
+    "module": "nora.memory.adapters.skill_reads",
+    "symbol": "skill_inventory",
+    "fingerprint": "6b5d13b07f94c9a390af",
+    "count": 1,
+    "tables": "claim",
+    "purpose": "A unit's live learned-skill names and tools, the operator's retirement times and the names a pass retired, for admission",
     "guard": "guarded"
   }
 ]

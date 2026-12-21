@@ -74,24 +74,40 @@ async def answer_standing(
 async def skill_inventory(
     conn: AsyncConnection, unit: str, semantic_at: datetime | None,
 ) -> SkillInventory:
-    """The unit's live learned skills by name and tools, and when any of its skills was retired."""
+    """The unit's live learned skills by name and tools; when the operator retired one, which no
+    skill is relearned from older evidence; and when a pass retired one, by its name."""
     c = CLAIM.c
     at = semantic_at or sa.func.now()
-    rows = (await conn.execute(sa.select(c.id, c.state, c.content, c.asserted_at).where(
+    operator = sa.and_(c.writer == "operator", c.occasion == "operator").label("operator")
+    rows = (await conn.execute(sa.select(
+        c.id, c.state, c.content, c.asserted_at, operator,
+    ).where(
         c.unit == unit, c.part == SKILL_PART, sa.or_(
             sa.and_(c.state == "live", sa.or_(c.valid_to.is_(None), c.valid_to > at),
                     ~sa.func.nora_graph_revoked(c.unit, c.id)),
             c.state == "retired",
         ),
     ))).all()
-    live = []
+    live, named = [], []
     for row in rows:
-        if row.state == "live" and isinstance(row.content, dict):
+        name = row.content.get("name") if isinstance(row.content, dict) else None
+        if row.state == "live" and name is not None:
             tools = row.content.get("tools")
-            live.append((row.id, str(row.content.get("name")),
+            live.append((row.id, str(name),
                          tuple(str(t) for t in tools) if isinstance(tools, list) else ()))
+        elif row.state == "retired" and not row.operator and name is not None:
+            named.append((str(name), row.asserted_at))
     return SkillInventory(
-        tuple(live), tuple(row.asserted_at for row in rows if row.state == "retired"),
+        tuple(live), tuple(row.asserted_at for row in rows
+                           if row.state == "retired" and row.operator), tuple(named),
+    )
+
+
+def deed_revoked() -> sa.ColumnElement[bool]:
+    """A forgotten request, intention or item withdraws the whole deed."""
+    d = GRAPH_DEED.c
+    return sa.func.nora_deed_revoked(
+        d.unit, d.started_by, d.intention_id, sa.func.to_jsonb(d["items"]),
     )
 
 
@@ -111,7 +127,8 @@ async def skill_deeds(
         d.graph_id, d.pass_id, d["items"], d.incomplete, d.outcome, d.started_by,
         sa.func.coalesce(d.occurred_at, d.asserted_at).label("at"), achieved.label("achieved"),
     ).where(
-        d.unit == unit, d.graph_id.in_(ids), d.state == "live", visible_to_reads(GRAPH_DEED),
+        d.unit == unit, d.graph_id.in_(ids), d.state == "live", d.outcome == "answered",
+        visible_to_reads(GRAPH_DEED), ~deed_revoked(),
     ))).all()
     items = {item for row in deeds for item in row.items}
     calls: dict[str, DeedCall] = {}
@@ -119,6 +136,7 @@ async def skill_deeds(
         o = NORA_PASS_OUTPUT.c
         for key, content in await conn.execute(sa.select(o.graph_id, o.content).where(
             o.unit == unit, o.graph_id.in_(items), o.output_kind == "tool_call",
+            o.state == "live", visible_to_reads(NORA_PASS_OUTPUT),
         )):
             call = parse_tool_call(content)
             if call is None:
@@ -128,7 +146,7 @@ async def skill_deeds(
                                   urls, hosts)
     records: dict[str, DeedRecord] = {}
     for row in deeds:
-        answered = row.outcome == "answered" and not row.incomplete and await answer_standing(
+        answered = not row.incomplete and await answer_standing(
             conn, unit, row.pass_id, row.started_by, row.at, now) == "stood"
         achieved_for = row.achieved if not row.incomplete else None
         records[row.graph_id] = DeedRecord(
@@ -161,7 +179,8 @@ async def loaded_answers(
         NORA_PASS_OUTPUT, sa.and_(o.unit == d.unit, o.graph_id == sa.any_(d["items"])),
     )).where(
         d.unit == unit, d.state == "live", d.outcome == "answered", ~d.incomplete,
-        o.output_kind == "tool_call", visible_to_reads(GRAPH_DEED),
+        o.output_kind == "tool_call", o.state == "live", visible_to_reads(GRAPH_DEED),
+        visible_to_reads(NORA_PASS_OUTPUT), ~deed_revoked(),
         sa.or_(d.intention_id.is_(None), d.intention_id.not_in(rested)),
         d.pass_id.not_in(rested_passes),
     ).order_by(d.graph_id))

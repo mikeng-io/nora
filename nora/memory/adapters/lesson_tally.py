@@ -19,7 +19,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, visible_to_reads
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.memory.adapters.skill_reads import loaded_answers
+from nora.memory.adapters.skill_reads import deed_revoked, loaded_answers
 from nora.memory.domain.deeds import parse_tool_call
 from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, skill_content
 
@@ -117,8 +117,9 @@ async def _source_down(
     rows = await conn.execute(sa.select(d.intention_id, o.content).select_from(GRAPH_DEED.join(
         NORA_PASS_OUTPUT, sa.and_(o.unit == d.unit, o.graph_id == sa.any_(d["items"])),
     )).where(
-        d.unit == unit, d.state == "live", o.output_kind == "tool_call",
+        d.unit == unit, d.state == "live", o.output_kind == "tool_call", o.state == "live",
         d.intention_id.in_(sa.select(resting.c.intention_id)), visible_to_reads(GRAPH_DEED),
+        visible_to_reads(NORA_PASS_OUTPUT), ~deed_revoked(),
     ))
     down: set[str] = set()
     for intention, raw in rows:

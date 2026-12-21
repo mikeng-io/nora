@@ -2476,6 +2476,7 @@ CREATE INDEX idx_q_intention_review ON public.intention USING btree (unit, state
 CREATE INDEX idx_q_intention_room_time ON public.intention USING btree (unit, origin_room, occurred_at, id);
 CREATE INDEX idx_q_intention_verdict_graph ON public.intention_verdict USING btree (unit, graph_id);
 CREATE INDEX idx_q_lesson_tally_graph ON public.lesson_tally USING btree (unit, graph_id);
+CREATE INDEX idx_q_live_skill ON public.claim USING btree (unit, asserted_at DESC, id) WHERE ((part = 'skill'::text) AND (state = 'live'::text));
 CREATE INDEX idx_q_media_item_graph ON public.media_item USING btree (unit, graph_id);
 CREATE INDEX idx_q_message_delete_graph ON public.message_delete USING btree (unit, graph_id);
 CREATE INDEX idx_q_message_edit_graph ON public.message_edit USING btree (unit, graph_id);

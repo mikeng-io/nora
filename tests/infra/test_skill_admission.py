@@ -14,19 +14,31 @@ from nora.doctrine.loader import Doctrine
 from nora.domain.doctrine_check import SKILL_RULES, CheckVerdict, LawRule
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.learned_skills import SkillScope
-from nora.infra.sql.cognitive_graph_schema import CLAIM, LESSON_TALLY
+from nora.domain.models import PersonRef
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    FORGET_REQUEST,
+    GRAPH_DEED,
+    LESSON_TALLY,
+    NORA_PASS_OUTPUT,
+    REGISTRY,
+)
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import MESSAGES, TAG_TRACE
 from nora.infra.sql.tension import SqlTensionStore
 from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_started_by, wire
+from nora.memory.adapters import learned_skills
 from nora.memory.adapters.learned_skills import SqlLearnedSkills
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
+from nora.memory.adapters.skill_reads import skill_deeds
 from nora.memory.app.admission import Stored
 from nora.memory.domain.acts import Act, ActIdentity, Outcome
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import Retire, Scope
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
+from nora.memory.domain.query_engine import GraphReadBudget
 from nora.memory.domain.skill_admission import SkillRules
+from nora.policy import Conversation, Policy
 from nora.skills.catalogue import SkillCatalogueSource
 from nora.skills.loader import SkillStore
 from tests.infra.test_graph_propose import WAKE, about, claim_payload
@@ -89,7 +101,7 @@ def service(scenario, checker, rules=RULES):
 
 async def achieved_deed(
     scenario, key, *, room=ROOM, tool="web_fetch", url=FEED, status="ok", ending="achieved",
-    complete=True, rest_on=None, want=None, request=None, calls=(),
+    complete=True, rest_on=None, want=None, request=None, calls=(), delivered=True,
 ):
     """One pass that called `tool` and served an intention that closed with `ending`; with
     `want=False` it served none, and `request` names the member's message that started it."""
@@ -114,7 +126,8 @@ async def achieved_deed(
         act = Act(ActIdentity("platform.reply", context.pass_id, 0), "delivery",
                   f"signal:{room}", auth, "unknown", fulfils=True)
         assert await store.reserve(act)
-        await store.observe(act, Outcome("done", {"text": "Delivered reply"}))
+        await store.observe(act, Outcome("done" if delivered else "failed",
+                                         {"text": "Delivered reply"}))
         await store.settle_pass(auth, lost=0 if complete else 1)
     await _tick(scenario.engine, NOW)
     return await deed_of(scenario, context.pass_id)
@@ -279,6 +292,30 @@ async def test_two_deeds_are_thin_without_a_members_teaching(scenario, checker):
     assert isinstance(await admit(service(scenario, checker), (deeds[0], "teaching")), Stored)
 
 
+@pytest.mark.parametrize("author", ["member", "outsider", "suspended"])
+async def test_only_an_active_member_of_the_unit_teaches(scenario, checker, author):
+    """Identity resolves across units, so a person from another unit, or one suspended, is no
+    member here and cannot teach."""
+    outsider = "fixture-outsider"
+    scenario.persons = replace(
+        scenario.persons, by_person={
+            **scenario.persons.by_person, outsider: PersonRef(outsider, "Fixture outsider"),
+        },
+        _suspended=frozenset({PERSON}) if author == "suspended" else frozenset(),
+    )
+    scenario.policy = Policy((*scenario.policy.rooms(), Conversation(
+        "signal", frozenset({"elsewhere"}), frozenset({outsider}), primary_id="elsewhere",
+        unit="fixture-other-unit",
+    )))
+    deed = await achieved_deed(scenario, "d0")
+    await teaching(scenario, person=outsider if author == "outsider" else PERSON)
+    outcome = await admit(service(scenario, checker), (deed, "teaching"))
+    if author == "member":
+        assert isinstance(outcome, Stored), outcome
+    else:
+        assert outcome == Refusal("not_deed_evidence", "citations", "teaching")
+
+
 async def test_a_message_alone_grounds_no_skill(scenario, checker):
     deeds = [await achieved_deed(scenario, f"d{n}") for n in range(3)]
     await scenario.item("chatter")
@@ -300,7 +337,9 @@ async def test_tools_and_names_are_checked_against_the_registry_and_authored_ski
 
 async def test_an_unregistered_tool_is_refused_even_when_the_deeds_called_it(scenario, checker):
     deeds = [await achieved_deed(scenario, f"d{n}", tool="web_scrape") for n in range(3)]
-    outcome = await admit(service(scenario, checker), deeds, tools=("web_scrape",))
+    # Without an address: a tool that is no fetcher backs none.
+    outcome = await admit(service(scenario, checker), deeds, tools=("web_scrape",),
+                          steps="Scrape today's rainfall and answer with the figure.")
     assert outcome == Refusal("unknown_tool", "content")
 
 
@@ -334,7 +373,8 @@ async def test_a_revision_keeps_both_provenances(scenario, checker):
     claims = await _claims(scenario)
     assert claims[first.id]["state"] == "superseded"
     assert claims[revised.id]["replaces"] == first.id
-    [(_, _, cited)] = await catalogue_source(scenario)._live(UNIT, None)
+    async with scenario.engine.connect() as conn:
+        [(_, _, cited)] = await catalogue_source(scenario)._live(conn, UNIT, 8, None)
     assert set(cited) == {*deeds, *more}
     assert await skills_in(scenario, ROOM) == ["rain-report"]
 
@@ -358,6 +398,17 @@ async def test_a_retired_skill_is_not_relearned_from_evidence_no_newer(scenario,
     first = await admit(svc, deeds)
     await retire(svc, first.id)
     assert await admit(svc, deeds, name="rain-again") == Refusal("relearn", "content")
+
+
+async def test_a_skill_a_pass_retired_holds_back_only_its_own_name(scenario, checker):
+    """Lessons take their relearn floor only from the operator; a skill a pass retired because
+    results contradicted it may not come back under its name from evidence no newer."""
+    deeds = await three_deeds(scenario)
+    svc = service(scenario, checker)
+    first = await admit(svc, deeds)
+    assert isinstance(await retire(svc, first.id, by_operator=False), Stored)
+    assert await admit(svc, deeds) == Refusal("relearn", "content")
+    assert isinstance(await admit(svc, deeds, name="rain-again"), Stored)
 
 
 @pytest.mark.parametrize(("verdict", "reason"), [
@@ -411,19 +462,20 @@ async def test_the_operator_retires_a_skill_as_a_lesson(scenario, checker):
     assert await skills_in(scenario, ROOM) == []
 
 
-async def retire(svc, base):
+async def retire(svc, base, *, by_operator=True):
     context = replace(UNIT_WAKE, occasion="operator", writer="operator",
-                      pass_id="operator:fixture")  # noqa: S106
+                      pass_id="operator:fixture") if by_operator else UNIT_WAKE  # noqa: S106
     proposal = Retire(id="claim:retire", base=base, basis="inferred",
                       scope=Scope(UNIT, exposure=None), reasoning="deduced",
                       confidence="high", expected_kind="claim")
     return (await svc.admit((proposal,), context, (base,))).outcomes[0]
 
 
-async def teaching(scenario, key="teaching", *, room=ROOM, at=AT + timedelta(hours=1)):
+async def teaching(scenario, key="teaching", *, room=ROOM, at=AT + timedelta(hours=1),
+                   person=None):
     """A member's message to Nora, after the deed, showing her how to get the result."""
     dm = room == DM
-    person = OTHER if dm else PERSON
+    person = person or (OTHER if dm else PERSON)
     await scenario.item(key, "Use the rain feed for that, it is quicker.", room=room, dm=dm,
                         person=person, at=at)
     await SqlGraphStimuli(scenario.engine).append(GraphStimulus(
@@ -522,3 +574,108 @@ async def test_an_answer_given_after_loading_the_skill_grades_it(scenario, check
             LESSON_TALLY.c.claim_id == skill.id))).mappings().one()
     support, contradiction = tally
     assert (row["support"], row["contradiction"]) == (support + 1, contradiction)
+
+
+@pytest.mark.parametrize("case", ["failed", "forgotten_intention", "forgotten_call"])
+async def test_only_an_answered_deed_with_nothing_forgotten_counts(scenario, checker, case):
+    """A failed retry of an achieved intention grounds nothing; nor does a deed one of whose
+    inputs was forgotten, though the intention behind it was achieved."""
+    deeds = [await achieved_deed(scenario, f"d{n}") for n in range(2)]
+    odd = await achieved_deed(scenario, "odd", delivered=case != "failed")
+    async with scenario.engine.begin() as conn:
+        items = await conn.scalar(sa.select(GRAPH_DEED.c["items"]).where(
+            GRAPH_DEED.c.graph_id == odd))
+        call = await conn.scalar(sa.select(NORA_PASS_OUTPUT.c.graph_id).where(
+            NORA_PASS_OUTPUT.c.graph_id.in_(items),
+            NORA_PASS_OUTPUT.c.output_kind == "tool_call"))
+        if case != "failed":
+            await conn.execute(sa.insert(REGISTRY).values(
+                id="fixture-forget", unit=UNIT, kind="item", table_name="forget_request",
+            ))
+            await conn.execute(sa.insert(FORGET_REQUEST).values(
+                graph_id="fixture-forget", unit=UNIT, author=PERSON, delete_now=False,
+                targets=["want:odd" if case == "forgotten_intention" else call], asserted_at=AT,
+            ))
+    async with scenario.engine.connect() as conn:
+        assert odd not in await skill_deeds(conn, UNIT, (odd,), NOW)
+    outcome = await admit(service(scenario, checker), (*deeds, odd))
+    # Admission's own read already leaves out a deed whose input was forgotten.
+    assert outcome.reason == ("deed_not_achieved" if case == "failed" else "citation_not_shown")
+
+
+@pytest.mark.parametrize("forgotten", [False, True])
+async def test_a_down_tool_met_after_the_verdict_still_contradicts_the_skill(
+    scenario, checker, forgotten,
+):
+    """The verdict was recorded before a later pass for the same decision found the skill's tool
+    unavailable; the next tick re-tallies the skill. A forgotten call counts for nothing."""
+    deeds = await three_deeds(scenario)
+    skill = await admit(service(scenario, checker), deeds)
+    await achieved_deed(scenario, "first", rest_on=skill.id)
+    retry = await achieved_deed(scenario, "retry", want="want:first", status="unavailable")
+    if forgotten:
+        async with scenario.engine.begin() as conn:
+            items = await conn.scalar(sa.select(GRAPH_DEED.c["items"]).where(
+                GRAPH_DEED.c.graph_id == retry))
+            call = await conn.scalar(sa.select(NORA_PASS_OUTPUT.c.graph_id).where(
+                NORA_PASS_OUTPUT.c.graph_id.in_(items),
+                NORA_PASS_OUTPUT.c.output_kind == "tool_call"))
+            await conn.execute(sa.insert(REGISTRY).values(
+                id="fixture-forget", unit=UNIT, kind="item", table_name="forget_request",
+            ))
+            await conn.execute(sa.insert(FORGET_REQUEST).values(
+                graph_id="fixture-forget", unit=UNIT, author=PERSON, delete_now=False,
+                targets=[call], asserted_at=AT,
+            ))
+    await _tick(scenario.engine, NOW + timedelta(minutes=5))
+    async with scenario.engine.connect() as conn:
+        tally = (await conn.execute(sa.select(LESSON_TALLY).where(
+            LESSON_TALLY.c.claim_id == skill.id))).mappings().one()
+    assert (tally["support"], tally["contradiction"]) == ((1, 0) if forgotten else (0, 1))
+
+
+@pytest.mark.parametrize("removal", ["forgotten", "tombstoned"])
+async def test_a_removed_citation_proves_no_room_may_read_the_skill(scenario, checker, removal):
+    deeds = await three_deeds(scenario)
+    assert isinstance(await admit(service(scenario, checker), deeds), Stored)
+    async with scenario.engine.begin() as conn:
+        if removal == "forgotten":
+            await conn.execute(sa.insert(REGISTRY).values(
+                id="fixture-forget", unit=UNIT, kind="item", table_name="forget_request",
+            ))
+            await conn.execute(sa.insert(FORGET_REQUEST).values(
+                graph_id="fixture-forget", unit=UNIT, author=PERSON, delete_now=False,
+                targets=[deeds[0]], asserted_at=AT,
+            ))
+        else:
+            await conn.execute(sa.update(REGISTRY).where(
+                REGISTRY.c.unit == UNIT, REGISTRY.c.id == deeds[0],
+            ).values(state="tombstoned", tombstoned_at=AT + timedelta(hours=2),
+                     content_hash="fixture-retained-hash"))
+    assert await skills_in(scenario, ROOM) == []
+
+
+async def test_a_skill_grounded_in_a_direct_room_lists_only_there(scenario):
+    """Even when every row it cites could be read in a group, the skill's own row keeps it in the
+    direct room it was learned in."""
+    deeds = await three_deeds(scenario)
+    await scenario.claim("dm-skill", part="skill", origin_room=DM, content={
+        "name": "rain-report", "when_to_load": "Someone asks about rain.", "body": STEPS,
+        "tools": ["web_fetch"],
+    })
+    for deed in deeds:
+        await write_edge(scenario, "dm-skill", deed, "cites")
+    assert await skills_in(scenario, ROOM) == []
+    assert await skills_in(scenario, DM) == ["rain-report"]
+
+
+async def test_many_cited_rows_are_read_in_batches_and_never_hide_every_skill(
+    scenario, checker, monkeypatch,
+):
+    """Each skill with its citations fits the read; all of them together do not."""
+    svc = service(scenario, checker)
+    assert isinstance(await admit(svc, await three_deeds(scenario)), Stored)
+    assert isinstance(await admit(svc, await three_deeds(scenario, prefix="e"),
+                                  name="rain-check"), Stored)
+    monkeypatch.setattr(learned_skills, "_BUDGET", GraphReadBudget(512, 512, 1, 512, 4, 10))
+    assert sorted(await skills_in(scenario, ROOM)) == ["rain-check", "rain-report"]

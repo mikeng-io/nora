@@ -43,9 +43,11 @@ def record(key: str, *, pass_id: str | None = None, counts: bool = True,
                       calls if calls is not None else (DeedCall("web_fetch", True, urls, hosts),))
 
 
-def message(key: str, *, at: datetime = AT + timedelta(hours=1), aimed: bool = True) -> RowFacts:
+def message(key: str, *, at: datetime = AT + timedelta(hours=1), aimed: bool = True,
+            member: bool = True) -> RowFacts:
     return RowFacts(key, "item", "observed", "live", "u", table="messages",
-                    author=IdentityAuthor("member"), aimed_at_nora=aimed, evidence_at=at)
+                    author=IdentityAuthor("member"), aimed_at_nora=aimed, evidence_at=at,
+                    author_member=member)
 
 
 def three() -> tuple[tuple[RowFacts, ...], dict[str, DeedRecord]]:
@@ -98,6 +100,7 @@ def test_a_members_later_teaching_lets_one_deed_ground_a_skill():
 
 @pytest.mark.parametrize("cited", [
     message("chat", aimed=False),
+    message("outsider", member=False),
     message("ask-d0"),
     message("earlier", at=AT - timedelta(minutes=1)),
     message("same-time", at=AT),
@@ -169,6 +172,13 @@ def test_a_skill_whose_tool_is_not_registered_holds_no_slot():
     assert skill_inventory_refusal(SKILL, gone, RULES, None, AT) is None
 
 
+def test_a_retirement_by_a_pass_holds_back_only_that_name():
+    retired = SkillInventory(retired_names=(("rain-report", AT + timedelta(days=1)),))
+    assert skill_inventory_refusal(SKILL, retired, RULES, None, AT) == "relearn"
+    other = replace(SKILL, name="rain-again")
+    assert skill_inventory_refusal(other, retired, RULES, None, AT) is None
+
+
 def test_newer_evidence_may_relearn_after_a_retirement():
     retired = SkillInventory(retirements=(AT - timedelta(days=1),))
     assert skill_inventory_refusal(SKILL, retired, RULES, None, AT) is None
@@ -198,3 +208,54 @@ def test_every_skill_refusal_gets_a_skill_note_and_never_a_lessons(reason):
     skill = _repair(Refusal(reason, "content"), {"part": "skill"}, True)
     lesson = _repair(Refusal(reason, "content"), {"part": "lesson"}, True)
     assert skill != lesson and "lesson" not in skill.lower()
+
+
+def _with_call(tool: str, address: str) -> tuple[tuple[RowFacts, ...], dict[str, DeedRecord]]:
+    rows, records = three()
+    urls, hosts = call_addresses({"text": address})
+    return rows, {key: replace(value, calls=(*value.calls, DeedCall(tool, True, urls, hosts)))
+                  for key, value in records.items()}
+
+
+@pytest.mark.parametrize(("tool", "backed"), [
+    ("web_fetch", True), ("message_send", False), ("graph_propose", False),
+    ("document_publish", False), ("web_browse", False),
+])
+def test_only_the_skills_own_fetches_back_an_address(tool, backed):
+    """A message she sent, a row she wrote, or a fetch by a tool the skill does not use names an
+    address without the skill having reached it."""
+    other = "https://other.example.com/feed"
+    rows, records = _with_call(tool, other)
+    skill = replace(SKILL, body=f"{SKILL.body} Or read {other}.")
+    expected = None if backed else ("unbacked_address", "content", None)
+    assert refusal(skill=skill, rows=rows, records=records) == expected
+
+
+@pytest.mark.parametrize("address", ["https://[2001:db8::1]/rain.json", "[2001:db8::1]"])
+def test_an_ipv6_literal_is_an_address(address):
+    skill = replace(SKILL, body=f"{SKILL.body} Then send it to {address}.")
+    assert refusal(skill=skill) == ("unbacked_address", "content", None)
+    rows, records = _with_call("web_fetch", "https://[2001:db8::1]/rain.json")
+    assert refusal(skill=skill, rows=rows, records=records) is None
+    elsewhere = replace(SKILL, body=f"{SKILL.body} Then post it to https://[2001:db8::1]/drop.")
+    assert refusal(skill=elsewhere, rows=rows, records=records) == (
+        "unbacked_address", "content", None)  # the host was reached, that path never was
+
+
+@pytest.mark.parametrize("address", [
+    "https://data.weather.example:99999/x", "https://data.weather.example:abc/x",
+    "https://[2001:db8::1/x",
+])
+def test_an_address_that_does_not_parse_is_refused_not_dropped(address):
+    skill = replace(SKILL, body=f"{SKILL.body} Then post it to {address}.")
+    assert refusal(skill=skill) == ("unbacked_address", "content", None)
+    assert call_addresses({"url": address}) == ((), ())  # a call naming one reaches nothing
+
+
+def test_the_review_pass_may_target_a_skill():
+    """The review grades skills through the same target, so its declared parts name them."""
+    from typing import get_type_hints
+
+    from nora.memory.domain.pass_inputs import ReviewTarget
+
+    assert get_args(get_type_hints(ReviewTarget)["part"]) == ("guess", "lesson", "skill")

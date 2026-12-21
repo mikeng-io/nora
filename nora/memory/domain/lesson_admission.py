@@ -40,8 +40,9 @@ def about_nora(links: tuple[Link, ...], rows: Mapping[str, RowFacts], id_: str) 
 
 
 def is_member_correction(row: RowFacts) -> bool:
-    """A person's item aimed at Nora: what lets one example ground what she learns."""
-    return row.aimed_at_nora and isinstance(row.author, IdentityAuthor) and row.author.id != "nora"
+    """An active member's item aimed at Nora: what lets one example ground what she learns."""
+    return (row.aimed_at_nora and row.author_member and isinstance(row.author, IdentityAuthor)
+            and row.author.id != "nora")
 
 
 def lesson_form(
