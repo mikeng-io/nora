@@ -88,11 +88,11 @@ async def rebuild_revocation_overlays(engine: AsyncEngine) -> None:
 async def settle_withdrawals(
     source_engine: AsyncEngine, target_engine: AsyncEngine, *,
     stop: datetime, horizon_days: Mapping[str, int], scopes: Mapping[str, UnitScope],
-    translations: Collection[Key], rulings: Rulings | None = None, timezone: str = ZONE,
+    translations: Mapping[Key, str], rulings: Rulings | None = None, timezone: str = ZONE,
 ) -> WithdrawalReport:
     """Hide, list or recount what production's withdrawals reach in the imported graph.
 
-    `translations` are the copies the import paired with production's: without them each looks lost.
+    `translations` maps each copy the import paired with production's to production's id.
     """
     rulings = rulings or Rulings()
     await rebuild_revocation_overlays(target_engine)
@@ -103,7 +103,6 @@ async def settle_withdrawals(
     # The finished copy is written only to trace, in a transaction that always rolls back.
     async with source_engine.connect() as raw_source:
         source = await raw_source.execution_options(isolation_level="REPEATABLE READ")
-        sequences = await _sequences(source)
         try:
             async with target_engine.begin() as target:
                 head = head_revision()
@@ -139,37 +138,11 @@ async def settle_withdrawals(
                 coverage = await record_expired_coverage(target, changes)
         finally:
             await source.rollback()
-            await _restore_sequences(source, sequences)
     ruled = set(rulings.verdicts) | set(rulings.disputes)
     return WithdrawalReport(
         dict(evidence), hidden, tombstoned, topics, recounted, coverage, tuple(sorted(listed)),
         tuple(sorted(listed - ruled)), tuple(sorted(ruled - listed)),
     )
-
-
-async def _sequences(conn: AsyncConnection) -> dict[str, int | None]:
-    """Where each sequence of the finished copy stands. A rollback doesn't move one back."""
-    rows = await conn.execute(sa.text(
-        "SELECT format('%I.%I', schemaname, sequencename), last_value FROM pg_sequences",
-    ))
-    positions: dict[str, int | None] = dict(rows.tuples().all())
-    await conn.rollback()
-    return positions
-
-
-async def _restore_sequences(conn: AsyncConnection, positions: Mapping[str, int | None]) -> None:
-    """Put back each sequence the trace moved, so the finished copy is left as it was."""
-    now = await _sequences(conn)
-    for name, position in sorted(positions.items()):
-        if now.get(name) == position:
-            continue
-        await conn.execute(sa.text(
-            "SELECT CASE WHEN CAST(:at AS bigint) IS NULL "
-            "THEN setval(CAST(:name AS regclass), s.start_value, false) "
-            "ELSE setval(CAST(:name AS regclass), CAST(:at AS bigint), true) END "
-            "FROM pg_sequences s WHERE format('%I.%I', s.schemaname, s.sequencename) = :label",
-        ), {"name": name, "label": name, "at": position})
-    await conn.commit()
 
 
 @dataclass(frozen=True, slots=True)

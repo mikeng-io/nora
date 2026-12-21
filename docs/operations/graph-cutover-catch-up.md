@@ -138,7 +138,7 @@ tombstone with a stated reason. Any other stops the import.
 | let a source reading or a presence fix expire | the lost coverage is recorded, because release 0164 has no table for it and a verdict can depend on it |
 | hid a message or another item | it leaves every read, and so do its edits, reactions, media and exchanges; support is counted again, and a claim with no readable evidence left is hidden, as is a claim that rests only on withdrawn claims or intentions |
 | hid an item and then pruned it, or recorded that someone deleted a message | the same as hidden: production's history and its record of the deletion still show it |
-| recorded that a post was taken down or hidden | the same as hidden, for the post and what was recorded about it: its own row doesn't change, so its state rows and their history decide |
+| recorded that a post was taken down or hidden | the same as hidden, for the post and what was recorded about it: its own row doesn't change, so its state rows and their history decide. Release 0164 keeps no history of them, but it never deletes a state row or a tool call either: they are only ever added |
 | lost a row before its retention was over, or without a history of its removal | listed for the operator, who says whether it expired or was withdrawn |
 | recorded a dispute or a forget request in pre-graph memory | listed for the operator: it names no claim, so only a person can say which ones it reaches |
 | changed someone's membership, opt-out or account, or a room's unit | registration reads the current policy and identity; an imported row whose person or room is no longer in its unit is listed |
@@ -153,15 +153,17 @@ through the finished copy, which still has them:
 1. **Compare the original items only:** messages with their edits, reactions and deletion records,
    posts with their counts and states, pages and platform observations. Production's row, its history
    and its deletion records say whether each is unchanged, withdrawn or expired. Where they don't say,
-   it is unexplained.
-2. **Withdraw them in the finished copy.** In one transaction there, each unit gets one forget request
-   for its withdrawn items and for the unexplained ones nobody ruled expired. The running code's own
+   it is unexplained. A forget request counts on any of them, also one naming production's own copy
+   of a post. An original the copy itself already pruned is found by its history there and judged the
+   same way, because rollups were built from it.
+2. **Withdraw them in the finished copy.** In one transaction there, with history on, each unit gets one
+   forget request for its withdrawn items and for the unexplained ones nobody ruled expired. The running code's own
    rules then mark what came from them: media by its bytes, an exchange by its members, a rollup by its
    rooms and time.
 3. **Read what is left.** That transaction also asks, for each piece of evidence a claim, an intention or
    a topic names, whether a read may still show it. The answers are kept, and the transaction rolls back.
-   A rollback leaves sequences where they moved, so each one the trace moved is put back, and nothing
-   else may write the finished copy meanwhile.
+   It leaves nothing in the copy but sequence positions, which a rollback doesn't move back. They
+   only move forward, so no id is ever reused.
 4. **Settle the result** by those answers.
 
 Original items are judged in production, which may cite its own copy of a post. One that neither side

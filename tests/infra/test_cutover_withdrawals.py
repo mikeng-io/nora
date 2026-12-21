@@ -45,6 +45,7 @@ from nora.infra.sql.schema import (
     SOURCE_HEALTH,
 )
 from nora.memory.adapters import cutover_import_io
+from nora.memory.adapters.cutover_evidence import compare_items
 from nora.memory.adapters.cutover_import import import_graph
 from nora.memory.adapters.cutover_withdrawals import UnitScope, settle_withdrawals
 from nora.memory.adapters.graph_search import rebuild_graph_search
@@ -92,7 +93,7 @@ class World:
     target: AsyncEngine
     ids: CutoverIds
     messages: dict[int, str]
-    translations: frozenset[tuple[str, str]]
+    translations: dict[tuple[str, str], str]
 
 
 async def _claim(
@@ -266,7 +267,7 @@ async def world(cutover_dbs) -> World:
             MESSAGES.c.id.in_((HIDDEN, UNSENT)),
         ).values(hidden_at=int((STOP - DAY).timestamp() * 1000)))
     imported = await import_graph(source, target, now=T_IMPORT)
-    return World(source, target, ids, m, frozenset(imported.social_translations))
+    return World(source, target, ids, m, dict(imported.social_translations))
 
 
 async def _settle(world: World, rulings: Rulings | None = None, **options):
@@ -535,9 +536,9 @@ async def test_a_post_taken_down_by_a_later_state_is_withdrawn(
         ))
         for table in pruned:
             await conn.execute(sa.delete(table).where(table.c.item_id == "post-withdrawn"))
-    report = await _settle(world, translations=world.translations | (
-        {(UNIT_A, old)} if paired else set()
-    ))
+    report = await _settle(world, translations={
+        **world.translations, **({(UNIT_A, old): post} if paired else {}),
+    })
     assert ListedItem("lost_row", UNIT_A, old) not in report.listed
     readable = await _readable_claims(world.target)
     assert readable == KEPT_CLAIMS | ({"claim:post", "claim:count"} if state == "place" else set())
@@ -781,7 +782,11 @@ async def test_a_rollup_over_a_withdrawn_message_goes_and_the_copy_is_left_as_it
     readable = await _readable_claims(world.target)
     assert "claim:tie" not in readable
     assert "claim:fine" in readable
-    assert await _copy_state(world.source) == before
+    after = await _copy_state(world.source)
+    moved = after.pop("sequences")
+    kept = before.pop("sequences")
+    assert after == before
+    assert all((moved[name] or 0) >= (position or 0) for name, position in kept.items())
 
 
 async def test_a_retired_aggregate_keeps_the_mark_production_gave_it(world) -> None:
@@ -965,3 +970,126 @@ async def test_a_message_both_sides_pruned_is_judged_by_its_history(
     assert ("claim:pruned" in await _readable_claims(world.target)) is not (
         hidden or unexplained
     )
+
+
+@pytest.mark.parametrize("forgotten", [None, "edit", "message"])
+async def test_a_forgotten_edit_takes_the_rollup_over_it(world, forgotten) -> None:
+    """Production forgets an edit, not its message: only the edit's moment lies in the tie."""
+    number, parent = 310, 280
+    edit = item_graph_id("message_edit", (number,), UNIT_A)
+    message = ""
+    for engine in (world.source, world.target):
+        async with engine.begin() as conn:
+            message = await _insert_message(conn, parent, UNIT_A, "Generated", parent, YOUNG)
+            await _reg(conn, edit, UNIT_A, "item", "message_edit", YOUNG)
+            await conn.execute(sa.insert(MESSAGE_EDIT).values(
+                id=number, message_id=parent, body="Generated edit", ts=number, raw_json="{}",
+                created_at=YOUNG.isoformat(), graph_id=edit,
+                **_plane(UNIT_A, "item", "observed", "live", "SqlRecordStore", YOUNG,
+                         exposure="external"),
+            ))
+    async with world.source.begin() as conn:
+        await _tie(conn, "agg:edit-tie", number)
+    async with world.target.begin() as conn:
+        await _reg(conn, "agg:edit-tie", UNIT_A, "aggregate", "rollup_tie", YOUNG)
+        await _claim(conn, "claim:edittie", cites=["agg:edit-tie"])
+        if forgotten is not None:
+            await _forget(conn, edit if forgotten == "edit" else message)
+    report = await _settle(world)
+    assert ListedItem("lost_row", UNIT_A, edit) not in report.listed
+    assert ("claim:edittie" in await _readable_claims(world.target)) is (forgotten is None)
+
+
+@pytest.mark.parametrize("production", ["kept", "hidden", "hidden-pruned", "hidden-unrecorded"])
+async def test_a_message_the_copy_pruned_still_takes_the_rollup_over_it(
+    world, production: str,
+) -> None:
+    """The copy let the message go, so only its history says which rollup it went into."""
+    number = 280
+    for engine in (world.source, world.target):
+        async with engine.begin() as conn:
+            await _insert_message(conn, number, UNIT_A, "Generated", number, OLD)
+    async with world.source.begin() as conn:
+        await _tie(conn, "agg:pruned-tie", number)
+        await conn.execute(sa.delete(MESSAGES).where(MESSAGES.c.id == number))
+    async with world.target.begin() as conn:
+        if production == "hidden-unrecorded":
+            await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
+        if production != "kept":
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == number).values(
+                hidden_at=int(OLD.timestamp() * 1000),
+            ))
+        if production == "hidden-unrecorded":
+            await conn.execute(sa.text("SET LOCAL nora.row_history = 'on'"))
+        if production == "hidden-pruned":
+            await conn.execute(sa.delete(MESSAGES).where(MESSAGES.c.id == number))
+        await _reg(conn, "agg:pruned-tie", UNIT_A, "aggregate", "rollup_tie", YOUNG)
+        await _claim(conn, "claim:prunedtie", cites=["agg:pruned-tie"])
+    await _settle(world)
+    assert ("claim:prunedtie" in await _readable_claims(world.target)) is (production == "kept")
+
+
+async def test_the_trace_marks_rollups_even_where_history_is_off_by_default(world) -> None:
+    async with world.source.begin() as conn:
+        await _tie(conn, "agg:quiet", HIDDEN)
+        database = await conn.scalar(sa.text("SELECT current_database()"))
+        await conn.execute(sa.text(f'ALTER DATABASE "{database}" SET nora.row_history = \'off\''))
+    await world.source.dispose()
+    async with world.target.begin() as conn:
+        await _reg(conn, "agg:quiet", UNIT_A, "aggregate", "rollup_tie", YOUNG)
+        await _claim(conn, "claim:quiet", cites=["agg:quiet"])
+    await _settle(world)
+    assert "claim:quiet" not in await _readable_claims(world.target)
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+async def test_media_of_a_message_both_sides_pruned_follows_its_hiding(world, hidden) -> None:
+    number, digest = 290, "d" * 64
+    attached = json.dumps([{"sha256": digest, "media_type": "image/png", "size": 8}])
+    photo = item_graph_id("media_item", (number, digest), UNIT_A)
+    for engine in (world.source, world.target):
+        async with engine.begin() as conn:
+            await _insert_message(conn, number, UNIT_A, "Generated", number, OLD)
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == number).values(
+                media_json=attached,
+            ))
+    async with world.source.begin() as conn:
+        await _reg(conn, photo, UNIT_A, "item", "media_item", YOUNG)
+        await conn.execute(sa.insert(MEDIA_ITEM).values(
+            message_id=number, sha256=digest, media_type="image/png", graph_id=photo,
+            **_plane(UNIT_A, "item", "observed", "live", "SqlRecordStore", YOUNG,
+                     exposure="external"),
+        ))
+        await conn.execute(sa.delete(MEDIA_ITEM).where(MEDIA_ITEM.c.graph_id == photo))
+        await conn.execute(sa.delete(MESSAGES).where(MESSAGES.c.id == number))
+    async with world.target.begin() as conn:
+        if hidden:
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == number).values(
+                hidden_at=int(OLD.timestamp() * 1000),
+            ))
+        await conn.execute(sa.delete(MESSAGES).where(MESSAGES.c.id == number))
+        await _reg(conn, photo, UNIT_A, "item", "media_item", YOUNG)
+        await _claim(conn, "claim:old-photo", cites=[photo])
+    await _settle(world)
+    assert ("claim:old-photo" in await _readable_claims(world.target)) is not hidden
+
+
+@pytest.mark.parametrize("production", ["kept", "forgot-its-copy", "took-down"])
+async def test_a_paired_post_production_withdrew_is_traced(world, production) -> None:
+    """Production holds the post under its own id: its withdrawal must still reach the copy's."""
+    async with world.source.begin() as conn:
+        old, _ = await _post(conn)
+    async with world.target.begin() as conn:
+        post, _ = await _post(conn, copy="70000000-0000-0000-0000-000000000009")
+        if production == "forgot-its-copy":
+            await _forget(conn, post)
+        if production == "took-down":
+            await conn.execute(sa.insert(SOCIAL_ITEM_STATE).values(
+                id=STATE, network="instagram", item_id="post-withdrawn", source_state="gone",
+            ))
+    async with world.source.connect() as source, world.target.connect() as target:
+        changes = await compare_items(
+            source, target, stop=STOP, horizon_days=HORIZON,
+            translations={**world.translations, (UNIT_A, old): post}, rulings=Rulings(),
+        )
+    assert changes.standing.get((UNIT_A, old)) == (None if production == "kept" else "withdrawn")

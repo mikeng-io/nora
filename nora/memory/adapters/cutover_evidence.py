@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -28,6 +28,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.infra.sql.history import CAPTURE_SETTING
 from nora.infra.sql.schema import (
     MESSAGE_DELETE,
     METADATA,
@@ -77,7 +78,7 @@ class ProductionChanges:
 
 async def compare_items(
     source: AsyncConnection, target: AsyncConnection, *,
-    stop: datetime, horizon_days: Mapping[str, int], translations: Collection[Key],
+    stop: datetime, horizon_days: Mapping[str, int], translations: Mapping[Key, str],
     rulings: Rulings,
 ) -> ProductionChanges:
     """Compare every registered item of the finished copy with production's row of the same key.
@@ -108,23 +109,30 @@ async def compare_items(
             removed = await _removed(target, table, pk, [
                 row for row in batch if tuple(row[col] for col in pk) not in held
             ])
-            # A forgotten message takes its edits and reactions with it.
-            forgotten = set() if name != "messages" else await _revoked(
-                target, [(row["unit"], row["graph_id"]) for row in batch],
-            )
+            # A forget request may name the copy's id or production's own copy of the row.
+            forgotten = await _revoked(target, {
+                *((row["unit"], row["graph_id"]) for row in batch),
+                *((row["unit"], paired) for row in batch
+                  if (paired := translations.get((row["unit"], row["graph_id"]))) is not None),
+                *((there["unit"], there["graph_id"]) for there in held.values()
+                  if there["unit"] is not None and there["graph_id"] is not None),
+            })
             for row in batch:
                 key = row["unit"], row["graph_id"]
-                if key in translations:
-                    continue
                 there = held.get(tuple(row[col] for col in pk))
                 gone = removed.get(row_key_json(row, pk))
                 parent = by_message.get(row["message_id"]) if touches else None
-                standing: Standing
-                if (
+                withdrawn = (
                     (there is not None and there["hidden"]) or (gone is not None and gone.hidden)
                     or (name == "messages" and row["id"] in unsent)
                     or _of_withdrawn_post(row, changes) or key in forgotten
-                ):
+                    or (there is not None and (there["unit"], there["graph_id"]) in forgotten)
+                    or (key[0], translations.get(key)) in forgotten
+                )
+                if key in translations and not withdrawn:
+                    continue
+                standing: Standing
+                if withdrawn:
                     standing = "withdrawn"
                 elif parent is not None:
                     standing = parent
@@ -151,7 +159,95 @@ async def compare_items(
                     by_message[row["id"]] = standing
                 if standing == "expired" and there is None:
                     changes.add_expired(name, row)
+    await _pruned_in_copy(source, target, changes, translations)
     return changes
+
+
+@dataclass(frozen=True, slots=True)
+class _Gone:
+    """An original a database no longer holds, as its history names it."""
+
+    unit: str
+    graph_id: str
+    table: str
+    key: Mapping[str, Any]
+    message: int | None
+    post: Key | None
+
+
+async def _pruned_in_copy(
+    source: AsyncConnection, target: AsyncConnection, changes: ProductionChanges,
+    translations: Mapping[Key, str],
+) -> None:
+    """Withdraw the originals the copy pruned that either side hid, deleted, took down or forgot."""
+    h = ROW_HISTORY.c
+    query = sa.select(h.id.label("history_id"), h.table_name, h.row_key, *_GONE_FIELDS).where(
+        h.op == "delete", h.table_name.in_(_COMPARED),
+        h.image["unit"].astext.is_not(None), h.image["graph_id"].astext.is_not(None),
+    ).order_by(h.id).limit(_CHUNK)
+    last = 0
+    while rows := (await source.execute(query.where(h.id > last))).mappings().all():
+        last = rows[-1]["history_id"]
+        gone = {
+            item.graph_id: item for item in map(_gone, rows)
+            if (item.unit, item.graph_id) not in changes.standing
+            and (item.unit, item.graph_id) not in translations
+        }
+        for graph_id in await _withdrawn_gone(source, target, list(gone.values()), changes):
+            changes.standing[gone[graph_id].unit, graph_id] = "withdrawn"
+
+
+#: What a history image names of an original, beyond its key.
+_GONE_FIELDS = tuple(
+    ROW_HISTORY.c.image[key].astext.label(key)
+    for key in ("unit", "graph_id", "id", "message_id", *_POST)
+)
+
+
+def _gone(row: Mapping[str, Any] | sa.RowMapping) -> _Gone:
+    message = row["id"] if row["table_name"] == "messages" else row["message_id"]
+    post = (row["network"], row["item_id"]) if row["item_id"] is not None else None
+    return _Gone(
+        row["unit"], row["graph_id"], row["table_name"], row["row_key"],
+        int(message) if message is not None else None, post,
+    )
+
+
+async def _withdrawn_gone(
+    source: AsyncConnection, target: AsyncConnection, gone: Sequence[_Gone],
+    changes: ProductionChanges,
+) -> set[str]:
+    """Which gone originals were hidden, deleted, taken down or forgotten, on either side."""
+    out = {
+        item.graph_id for item in gone
+        if (item.message is not None and item.message in changes.unsent)
+        or (item.post is not None and item.post in changes.withdrawn_posts)
+    }
+    revoked = await _revoked(target, {(item.unit, item.graph_id) for item in gone})
+    out.update(graph_id for _, graph_id in revoked)
+    asked: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for item in gone:
+        asked[item.table, row_key_json(item.key, tuple(item.key))].add(item.graph_id)
+        if item.message is not None:
+            asked["messages", row_key_json({"id": item.message}, ("id",))].add(item.graph_id)
+    by_table: dict[str, list[str]] = defaultdict(list)
+    for name, key in asked:
+        by_table[name].append(key)
+    h = ROW_HISTORY.c
+    for conn in (source, target):
+        for name, keys in sorted(by_table.items()):
+            for chunk in chunks(sorted(keys), _CHUNK):
+                found = await conn.scalars(sa.select(h.row_key).distinct().where(
+                    h.table_name == name,
+                    h.row_key.in_([sa.cast(sa.literal(key), pg.JSONB) for key in chunk]),
+                    sa.or_(
+                        sa.func.coalesce(h.image["state"].astext == "hidden", sa.false()),
+                        h.image["hidden_at"].astext.is_not(None),
+                    ),
+                ))
+                for key in found:
+                    out.update(asked.get((name, row_key_json(key, tuple(key))), ()))
+    return out
 
 
 async def _held(
@@ -249,6 +345,8 @@ async def withdraw_in_copy(source: AsyncConnection, changes: ProductionChanges) 
     for (unit, graph_id), standing in changes.standing.items():
         if standing == "withdrawn":
             by_unit[unit].append(graph_id)
+    # The rules that mark derived rows stand still while history is off.
+    await source.execute(sa.select(sa.func.set_config(CAPTURE_SETTING, "on", True)))
     for unit, targets in sorted(by_unit.items()):
         graph_id = f"cutover-trace:{unit}"
         await source.execute(sa.insert(REGISTRY).values(
@@ -334,47 +432,18 @@ async def _hidden_before_it_went(
     """Which originals neither side holds were hidden or taken down, and which no history names."""
     if not ids:
         return set(), set()
-    pk = pk_columns(table)
-    images: dict[str, dict[str, Any]] = {}
     h = ROW_HISTORY.c
+    gone: dict[str, _Gone] = {}
     for conn in (source, target):
         for chunk in chunks(ids, _CHUNK):
-            rows = await conn.execute(sa.select(h.image["graph_id"].astext, h.image).where(
+            rows = (await conn.execute(sa.select(h.table_name, h.row_key, *_GONE_FIELDS).where(
                 h.table_name == table.name, h.image["unit"].astext == unit,
                 h.image["graph_id"].astext.in_(chunk),
-            ).order_by(h.recorded_at.desc(), h.id.desc()))
-            for graph_id, image in rows:
-                if all(key in image for key in pk):
-                    images.setdefault(graph_id, image)
-    unknown = set(ids) - set(images)
-    asked: dict[tuple[str, str], set[str]] = defaultdict(set)
-    out: set[str] = set()
-    for graph_id, image in images.items():
-        asked[table.name, row_key_json(image, pk)].add(graph_id)
-        message = image.get("id") if table.name == "messages" else image.get("message_id")
-        if message is not None:
-            asked["messages", row_key_json({"id": message}, ("id",))].add(graph_id)
-            if int(message) in changes.unsent:
-                out.add(graph_id)
-        if _of_withdrawn_post(image, changes):
-            out.add(graph_id)
-    by_table: dict[str, list[str]] = defaultdict(list)
-    for name, key in asked:
-        by_table[name].append(key)
-    for conn in (source, target):
-        for name, keys in sorted(by_table.items()):
-            for chunk in chunks(sorted(keys), _CHUNK):
-                found = await conn.scalars(sa.select(h.row_key).distinct().where(
-                    h.table_name == name,
-                    h.row_key.in_([sa.cast(sa.literal(key), pg.JSONB) for key in chunk]),
-                    sa.or_(
-                        sa.func.coalesce(h.image["state"].astext == "hidden", sa.false()),
-                        h.image["hidden_at"].astext.is_not(None),
-                    ),
-                ))
-                for key in found:
-                    out.update(asked.get((name, row_key_json(key, tuple(key))), ()))
-    return out, unknown
+            ).order_by(h.recorded_at.desc(), h.id.desc()))).mappings()
+            for row in rows:
+                gone.setdefault(row["graph_id"], _gone(row))
+    withdrawn = await _withdrawn_gone(source, target, list(gone.values()), changes)
+    return withdrawn, set(ids) - set(gone)
 
 
 async def _revoked(conn: AsyncConnection, keys: Iterable[Key]) -> set[Key]:
@@ -412,12 +481,17 @@ async def _images(
         missing = [graph_id for graph_id in chunk if graph_id not in out]
         if not missing:
             continue
-        rows = await source.execute(sa.select(h.image["graph_id"].astext, h.image).where(
+        rows = await source.execute(sa.select(
+            h.image["graph_id"].astext, *(h.image[key] for key in _ORIGIN_FIELDS),
+        ).where(
             h.table_name == table.name, h.image["unit"].astext == unit,
             h.image["graph_id"].astext.in_(missing),
         ).order_by(h.recorded_at.desc(), h.id.desc()))
-        for graph_id, image in rows:
-            out.setdefault(graph_id, {key: image[key] for key in _ORIGIN_FIELDS if key in image})
+        for graph_id, *values in rows:
+            out.setdefault(graph_id, {
+                key: value for key, value in zip(_ORIGIN_FIELDS, values, strict=True)
+                if value is not None
+            })
     return out
 
 
