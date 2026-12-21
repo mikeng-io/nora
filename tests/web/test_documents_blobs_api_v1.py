@@ -155,6 +155,7 @@ async def _setup_world(
     doc_store: FakeDocumentStore | None = None,
     grant_store: FakeGrantStore | None = None,
     metrics: Metrics | None = None,
+    exports: Any = None,
 ) -> tuple[Any, ...]:
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
@@ -191,6 +192,7 @@ async def _setup_world(
             topology=topology,
             authority=authority,
             room_label=lambda p, c: labels.get((p, c), ""),
+            exports=exports,
         ),
         blobs=public_blobs(
             bindings=bindings,
@@ -198,6 +200,7 @@ async def _setup_world(
             topology=topology,
             authority=authority,
             blobs=blobs,
+            exports=exports,
         ),
         metrics=door_metrics,
         bindings=bindings,
