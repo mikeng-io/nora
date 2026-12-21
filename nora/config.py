@@ -30,8 +30,6 @@ from nora.config_google_cloud import (
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
-from nora.config_search import SearchConfig
-from nora.config_skills import SkillsConfig
 from nora.config_plugins import (
     PluginsConfig,
     active_plugins,
@@ -39,6 +37,8 @@ from nora.config_plugins import (
     check_geocoder,
     lift_plugin_aliases,
 )
+from nora.config_search import SearchConfig
+from nora.config_skills import SkillsConfig
 from nora.config_social_actions import SocialActionsConfig
 from nora.config_wake import WakeConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
