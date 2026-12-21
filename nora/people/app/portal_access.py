@@ -28,6 +28,14 @@ class PortalAccess:
     person_units: MappingProxyType[str, frozenset[str]]
 
 
+@dataclass(frozen=True)
+class ViewerScopes:
+    """One viewer's readable units and viewable rooms, answered in a single `check_many`."""
+
+    units: frozenset[str]
+    rooms: frozenset[tuple[str, str]]
+
+
 async def filter_viewable_scopes(
     *,
     scopes: Sequence[Scope],
@@ -115,6 +123,56 @@ async def named_viewable_rooms(
             "named room access unavailable: %s", type(error).__name__,
         )
         return check_unavailable("room-access-unavailable")
+
+
+async def viewer_scopes(
+    viewer: str,
+    *,
+    topology: TopologySource,
+    authority: AuthorityService,
+) -> ViewerScopes | CheckResult:
+    """Return `viewer`'s readable units and viewable rooms (including rooms anyone may view)
+    in one `check_many`, without loading people."""
+    try:
+        scopes = await topology.scopes()
+        unit_scopes = tuple(scope for scope in scopes if scope.kind is ScopeKind.UNIT)
+        room_scopes = tuple(scope for scope in scopes if scope.kind is ScopeKind.ROOM)
+        if not unit_scopes and not room_scopes:
+            return ViewerScopes(units=frozenset(), rooms=frozenset())
+        questions = (
+            *(AccessQuestion(scope, viewer, Action.VIEW) for scope in unit_scopes),
+            *(AccessQuestion(scope, viewer, Action.DIRECT) for scope in unit_scopes),
+            *(AccessQuestion(scope, viewer, Action.VIEW) for scope in room_scopes),
+        )
+        results = await authority.check_many(questions)
+        for result in results:
+            if result.verdict not in {Verdict.ALLOWED, Verdict.DENIED}:
+                raise ValueError("scope authority is unavailable")
+        n_units = len(unit_scopes)
+        unit_view = results[:n_units]
+        unit_direct = results[n_units : 2 * n_units]
+        room_view = results[2 * n_units :]
+        units: set[str] = {
+            scope.id
+            for scope, view, direct in zip(unit_scopes, unit_view, unit_direct, strict=True)
+            if view.allowed or direct.allowed
+        }
+        rooms: set[tuple[str, str]] = set()
+        for scope, res in zip(room_scopes, room_view, strict=True):
+            if not res.allowed:
+                continue
+            rooms.add(split_room_scope_id(scope.id))
+            parent = await topology.parent_of(scope)
+            if parent is not None:
+                if parent.kind is not ScopeKind.UNIT or parent not in scopes:
+                    raise ValueError("invalid room containment")
+                units.add(parent.id)
+        return ViewerScopes(units=frozenset(units), rooms=frozenset(rooms))
+    except Exception as error:  # noqa: BLE001 — never substitute empty scopes for missing authority
+        logging.getLogger(__name__).error(
+            "viewer scope access unavailable: %s", type(error).__name__,
+        )
+        return check_unavailable("graph-access-unavailable")
 
 
 class PortalScopes:
