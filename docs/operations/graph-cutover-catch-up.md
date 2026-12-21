@@ -155,7 +155,8 @@ unit's backfill began. They decide whether an item should wake a reflection: Nor
 example, don't. An item that already has a
 stimulus of its own, of whatever kind, is left alone. A media reading of a post is an arrival of its own,
 so one that landed in the gap is raised for a post the backfill worked. An item whose clock runs ahead of
-the stop is marked too.
+the stop is marked too. The gap is worked now, so a post removed at its source since, or of someone who
+has opted out since, wakes nobody.
 
 The stimulus is the record of ownership, because one wake claims it. Each input is so worked by the
 backfill or left for the live loop, never both and never neither.

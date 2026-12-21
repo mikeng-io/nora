@@ -9,11 +9,11 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 
-from nora.domain.social_stream import SocialItem
+from nora.domain.social_stream import HIDING_STATES, SocialItem
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS, MEDIA_ITEM, REGISTRY
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.infra.sql.schema import SOCIAL_PERCEPTION
+from nora.infra.sql.schema import SOCIAL_ITEM, SOCIAL_PERCEPTION
 from nora.infra.sql.social_item_writes import SocialItemWrites
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.domain.acts import Outcome
@@ -56,6 +56,11 @@ async def test_an_input_without_a_stimulus_gets_the_one_it_would_have_had_live(
     await _Writer(engine, _registration()).write(source)
     live = await _raised(engine)
     assert live or source == "nora_act_outcome", "a done act wakes nobody"
+    if source == "social_item_state":
+        # The state hides its post, and the gap is worked now: only the state itself is raised.
+        async with engine.connect() as conn:
+            posts = set(await conn.scalars(sa.select(SOCIAL_ITEM.c.graph_id)))
+        live = [stimulus for stimulus in live if stimulus[1] not in posts]
     await _clear_stimuli(engine)
     await _mark(engine)
     assert await _raised(engine) == live
@@ -119,6 +124,27 @@ async def test_a_reading_belongs_to_its_own_network_and_unit(engine) -> None:
 async def test_a_reading_of_someone_who_opted_out_is_not_raised(engine) -> None:
     await _post_and_reading(engine, _registration())
     assert (await _mark(engine, opted_out=frozenset({_PERSON})))["social_item"] == 0
+
+
+@pytest.mark.parametrize("since", ["removed", "opted_out"])
+async def test_a_post_removed_or_opted_out_since_wakes_nobody(engine, since) -> None:
+    """The gap is worked now, so what is gone now isn't raised, whatever it was when it came."""
+    await _post_and_reading(engine, _registration())
+    await _clear_stimuli(engine)
+    if since == "removed":
+        await SocialItemWrites(engine).record_state(
+            network="instagram", item_id="post-1", state=HIDING_STATES[0],
+        )
+    opted_out = frozenset({_PERSON}) if since == "opted_out" else frozenset()
+    assert (await _mark(engine, opted_out=opted_out))["social_item"] == 0
+    s = GRAPH_STIMULUS.c
+    async with engine.connect() as conn:
+        assert not await conn.scalar(sa.select(sa.func.count()).where(s.source == "social_item"))
+
+
+async def test_the_gap_needs_an_aware_start(engine) -> None:
+    with pytest.raises(EvidenceError):
+        await _mark(engine, since=_BEGAN.replace(tzinfo=None))
 
 
 async def test_a_failed_act_is_raised_once(engine) -> None:

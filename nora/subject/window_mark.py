@@ -50,7 +50,7 @@ from nora.infra.sql.schema import (
     SOCIAL_PERCEPTION,
     SOCIAL_POLL,
 )
-from nora.infra.sql.social_item_writes import SocialItemWrites
+from nora.infra.sql.social_item_writes import SocialItemWrites, social_item_hidden
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import Subject
 from nora.subject.window_presence import at_clock, mark_presence_events
@@ -268,14 +268,20 @@ async def _mark_plain_source(
 async def _mark_social_items(
     conn: AsyncConnection, engine: AsyncEngine, *, unit: str, since: datetime, until: datetime,
     opted_out: Set[str], registration: SqlItemRegistration, announced: Announced = _NOBODY,
+    now: bool = False,
 ) -> int:
+    """`now` also leaves out posts removed at the source or by someone opted out since."""
     s = SOCIAL_ITEM.c
+    current = (
+        (~social_item_hidden(s.network, s.item_id), s.person.not_in(sorted(opted_out)))
+        if now else ()
+    )
     rows = (await conn.execute(sa.select(
         s.graph_id, s.person, s.caption, s.network, s.source_kind,
         _event_time(SOCIAL_ITEM).label("at"),
     ).where(
         s.unit == unit, s.state == "live", graph_visible(SOCIAL_ITEM),
-        _in_window(SOCIAL_ITEM, since, until),
+        _in_window(SOCIAL_ITEM, since, until), *current,
     ).order_by(_event_time(SOCIAL_ITEM), s.id))).all()
     count = 0
     for row in rows:
@@ -302,7 +308,7 @@ async def _mark_social_items(
     ).join(SOCIAL_ITEM, sa.and_(
         s.unit == unit, s.network == first_ok.c.network, s.item_id == first_ok.c.item_id,
     )).where(
-        first_ok.c.landed > since, first_ok.c.landed <= until,
+        first_ok.c.landed > since, first_ok.c.landed <= until, *current,
     ).order_by(first_ok.c.landed, first_ok.c.network, first_ok.c.item_id))).all()
     if readings:
         writes = SocialItemWrites(engine, opted_out=opted_out, registration=registration)
@@ -401,7 +407,7 @@ async def _mark_failed_acts(
 async def _mark_recorded(
     conn: AsyncConnection, engine: AsyncEngine, *, unit: str, since: datetime, until: datetime,
     registration: SqlItemRegistration, self_ids: Callable[[str], frozenset[str]],
-    opted_out: Set[str], announced: Announced = _NOBODY,
+    opted_out: Set[str], announced: Announced = _NOBODY, now: bool = False,
 ) -> dict[str, int]:
     """Raise the stimuli of every stored input but the presence events. Count them by source."""
     emission = registration.emission
@@ -422,7 +428,7 @@ async def _mark_recorded(
     counts["media_item"] = len(media)
     counts["platform_observation"] = await _mark_plain_source(conn, PLATFORM_OBSERVATION, **plain)
     counts["social_item"] = await _mark_social_items(
-        conn, engine, opted_out=opted_out, registration=registration, **marking,
+        conn, engine, opted_out=opted_out, registration=registration, now=now, **marking,
     )
     for table in (SOCIAL_ITEM_COUNT, SOCIAL_ITEM_STATE, SOCIAL_POLL, FORGET_REQUEST):
         counts[table.name] = await _mark_plain_source(conn, table, with_room=False, **plain)
@@ -436,13 +442,15 @@ async def _mark_recorded(
 async def mark_gap(
     conn: AsyncConnection, engine: AsyncEngine, *, unit: str, since: datetime,
     registration: SqlItemRegistration, self_ids: Callable[[str], frozenset[str]],
-    opted_out: Set[str] = frozenset(),
+    opted_out: Set[str],
 ) -> dict[str, int]:
     """Raise a stimulus for each input of `unit` after `since` that has none yet.
 
     A stimulus is the record of who works an input, so one that is there is left alone, whatever
     its kind. No presence event is made: production keeps no record of what proves one.
     """
+    if since.utcoffset() is None:
+        raise EvidenceError("the gap requires an aware instant")
     s = GRAPH_STIMULUS.c
     announced = frozenset(
         (row.graph_id, row.occurrence) for row in await conn.execute(
@@ -451,7 +459,7 @@ async def mark_gap(
     )
     return await _mark_recorded(
         conn, engine, unit=unit, since=since, until=_FOREVER, registration=registration,
-        self_ids=self_ids, opted_out=opted_out, announced=announced,
+        self_ids=self_ids, opted_out=opted_out, announced=announced, now=True,
     )
 
 
