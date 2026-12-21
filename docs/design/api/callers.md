@@ -4,8 +4,9 @@ subject: "the callers of Nora's API: how each proves who it is, the two doors, a
 owns:
   - API caller: "the authenticated party behind a request: a signed-in person, an MCP client a person allowed, one of Nora's own services, or the operator at the host"
   - API doors: "the public door, which serves people and the MCP clients they allowed, and the private door, which serves Nora's own network"
+  - client sign-in: "what a client other than the browser holds to call one Nora for a person: standard OAuth against that Nora, approved by the person in the browser, listed with their devices and ended there"
   - command line: "the `nora` command: a caller of Nora's API whose commands come from the contract document, with a few for when she is not running"
-  - MCP grant: "a person's permission for one outside client to call Nora's API for them, naming the operation kinds allowed, with a credential of its own"
+  - MCP grant: "an MCP client's client sign-in: a person's permission for that client to call Nora's API for them, naming the operation kinds allowed"
   - MCP server: "an entry point that offers parts of Nora's API to an outside model as tools, on behalf of one person"
 area: web
 links:
@@ -23,8 +24,8 @@ headers may name another.
 
 | caller | proves itself by | acts as |
 |---|---|---|
-| **a person** | a live [session](../web/sign-in.md), from a browser or from the command line | themselves, with what [access](../identity/access.md) allows them now |
-| **an MCP client** | the credential of its [grant](#mcp), never the person's session | the person who gave the grant, within what they are allowed now, the kinds the grant names and the limits on [what leaves](#mcp) |
+| **a person** | a live [session](../web/sign-in.md) in the browser, or the command line's [client sign-in](#client-sign-in) | themselves, with what [access](../identity/access.md) allows them now |
+| **an MCP client** | the token of its [grant](#mcp), never the person's session | the person who gave the grant, within what they are allowed now, the kinds the grant names and the limits on [what leaves](#mcp) |
 | **a service** | its own credential, shared with no other service | itself, within the contracts, kinds, sources and platform account it is registered for; one bridge can never submit for another |
 | **the operator at the host** | the operator credential, on the private door | the installation: [management](../identity/access.md#scoped-authority) at installation level, `system`, and Nora's lessons: reading them in `graph` and correcting them through `intake` |
 
@@ -41,10 +42,11 @@ unavailable, never a refusal and never a pass.
 
 Both doors serve the same routes from the same code. They differ in who is let through.
 
-- **The public door** faces the internet. It accepts a person's session or an MCP
-  grant and nothing else, and serves only the contracts [each may call](contracts.md).
-  A service or operator credential is refused there, so one that leaks is useless from
-  outside.
+- **The public door** faces the internet. It accepts a person's session or a
+  [client sign-in](#client-sign-in) and nothing else, and serves only the contracts
+  [each may call](contracts.md). It is the OAuth authorization server for Nora's own
+  clients. A service or operator credential is refused there, so one that leaks is useless
+  from outside.
 - **The private door** is on Nora's own network. Her services and the operator use it,
   and every call on it is authenticated: being on the network proves nothing.
 - An operation that changes a running process is served on the private door only.
@@ -52,6 +54,34 @@ Both doors serve the same routes from the same code. They differ in who is let t
 The browser is bound more tightly than other clients, because it sends its session by
 itself: an operation or an upload is accepted from a browser only when the request names the
 portal's own configured origin. One that names another, or none, changes nothing.
+
+## Client sign-in
+
+A client other than the browser signs in with standard OAuth, against the Nora it talks
+to: the command line, an MCP client, and in future another agent.
+
+| client | OAuth grant | because |
+|---|---|---|
+| the command line | device authorization | the person approves in any browser, not in the terminal |
+| an MCP client | authorization code with PKCE | it is what MCP's authorization expects |
+
+- **A server URL is all a client is given**, because every Nora, and in future every
+  agent, has its own URL, and one client may hold sign-ins with several. An MCP client
+  finds the authorization server through the metadata of the resource it calls; the
+  authorization server's own metadata then tells any client how to sign in.
+- **The person approves it in the browser**, signed in by any [way in](../web/sign-in.md)
+  they have. The client never sees the person's password, sign-in code or passkey.
+  Approving it needs [fresh proof](../web/sign-in.md#fresh-proof) and names the client
+  asking. For the command line, the person also confirms that the code shown matches the
+  one on their own device, so a code from someone else's is not approved by mistake.
+- **A token is bound to the Nora that issued it.** It names her as its audience, and no
+  other Nora accepts it.
+- **A token grants nothing.** It says who is asking, through which client. What they may
+  see or do is asked of [access](../identity/access.md) on every request, as for a session.
+- **It is listed under the person's devices and ended there.** It records the account that
+  approved it and ends as a [session](../web/sign-in.md#the-session) does: when it is ended,
+  when the person is suspended, and when that account's binding ends or is
+  [unlinked](../identity/linking.md#unlinking). Each takes effect on the next request.
 
 ## The portal
 
@@ -67,7 +97,7 @@ addition to a contract is a command without a change to the command line.
 |---|---|
 | `nora get {collection} [id]` | a read; `--watch` follows [live changes](conventions.md#live-changes) |
 | `nora do {contract}.{kind}` | an operation; it waits for the outcome and exits by it |
-| `nora login`, `nora logout` | a person's session for this device |
+| `nora login {server}`, `nora logout` | the person's [client sign-in](#client-sign-in) at one Nora, for this device |
 | `nora init`, `up`, `down`, `pair`, `doctor`, `config`, `auth`, `db` | for when Nora is not running or must not be needed: setting her up, her configuration, her own logins at providers, her database. Written by hand, at the host |
 
 - **Names are part of the contract.** Each collection and each operation kind has one
@@ -75,17 +105,15 @@ addition to a contract is a command without a change to the command line.
 - **It is only a caller.** The commands that come from the contract reach Nora through a door
   and hold none of her code. Work on what she holds is an operation, never a command that
   opens her database.
-- **Signing in** happens in the browser, by any [way in](../web/sign-in.md) the person
-  has. The command line then holds a session of its own, kept where only that user can
-  read it, listed under the person's devices and ended from there. It never sees a
-  password, code or passkey. The browser approves one waiting request, named by a challenge
-  that is short-lived and used once, so two sign-ins at the same time cannot take each
-  other's session.
+- **Signing in** is OAuth's device authorization grant. The browser approves one waiting
+  request, named by a code that is short-lived and used once, so two sign-ins at the same
+  time cannot take each other's. The command line keeps one sign-in per server, where only
+  that user can read it, and `nora login` names the server.
 - **Fresh proof** is asked for in the browser in the same way, for the same acts. It is proof
   for the one operation shown there, and for no other.
 - Output is for people by default and the contract's own shape on request, so a script
   reads the same thing the portal does.
-- At the host it may use the operator credential instead of a person's session. It says
+- At the host it may use the operator credential instead of a person's sign-in. It says
   which of the two it is using.
 
 ## MCP
@@ -93,9 +121,9 @@ addition to a contract is a command without a change to the command line.
 The MCP server offers reads, and the operations a person allowed it, as tools generated
 from the contract document. It adds no route and no rule.
 
-- A person connects it by giving it an **MCP grant**, with fresh proof. The grant is
-  bound to that person and that client, is listed with their devices, and ends when they
-  end it or are suspended. It is never the person's session and cannot become one.
+- A person connects it by giving it an **MCP grant**, with fresh proof. The grant is the OAuth
+  grant of its [client sign-in](#client-sign-in), bound to that person, that client and
+  this Nora. It is never the person's session and cannot become one.
 - It acts for that person only, never for the installation, and never with more than
   they may do at that moment.
 - **What it returns leaves Nora**, to a model someone else runs. So it is
@@ -112,6 +140,8 @@ from the contract document. It adds no route and no rule.
 
 - **A person's client is not told apart.** A rule that held only in the portal would be
   gone for anyone with a terminal, so every rule is Nora's.
+- **Standard OAuth, not a protocol of Nora's.** MCP clients already speak it, and a client
+  that starts from a URL can sign in to any Nora without being told how she works.
 - **Generated, not written.** Three clients kept by hand would be three descriptions of
   one API.
 - **Two doors rather than one**: the internet needs none of what moves between Nora's
