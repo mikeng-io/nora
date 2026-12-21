@@ -18,7 +18,8 @@ links:
 - **Outline:** border 7, ink text.
 - **Destructive:** danger text with an icon; a filled danger button only inside
   a confirmation.
-- **Third-party sign-in** keeps the third party's own colour.
+- **Third-party sign-in** shows the third party's own mark in its own colour, on an
+  outline button.
 - Touch targets are at least 44px.
 
 ## Inputs and panels
