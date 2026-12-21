@@ -5246,7 +5246,9 @@ local_date text NOT NULL,
 location boolean DEFAULT false NOT NULL,
 location text,
 logical_now_ms bigint NOT NULL,
-lost jsonb
+lost_intention text
+lost_room text,
+lost_tools integer DEFAULT 0 NOT NULL,
 m.hidden_at IS NOT NULL OR EXISTS (
 made_at bigint NOT NULL,
 made_at bigint NOT NULL,

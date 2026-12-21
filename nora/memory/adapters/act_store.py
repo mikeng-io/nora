@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Set
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -479,25 +480,34 @@ async def _refold_job_deed(
     ))
 
 
+@dataclass(frozen=True, slots=True)
+class LostRecords:
+    """Tool records a pass lost but no marker stored, with the room and intention it ran for."""
+
+    count: int
+    room: str | None
+    intention: str | None
+
+
 async def queue_recovery(
     conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, now: datetime,
-    lost: dict[str, Any] | None = None,
+    lost: LostRecords | None = None,
 ) -> None:
-    """Keep a recovery key with the evidence until settlement commits.
-
-    `lost` holds a lost-record count no marker stored, with the room and intention it ran for.
-    """
+    """Keep a recovery key with the evidence until settlement commits."""
+    values = {} if lost is None else {
+        "lost_tools": lost.count, "lost_room": lost.room, "lost_intention": lost.intention,
+    }
     statement = insert(PENDING_PASS_STIMULUS).values(
-        unit=unit, pass_id=pass_id, proactive=proactive, eligible_at=now, lost=lost,
+        unit=unit, pass_id=pass_id, proactive=proactive, eligible_at=now, **values,
     )
     await conn.execute(statement.on_conflict_do_update(
         index_elements=[PENDING_PASS_STIMULUS.c.unit, PENDING_PASS_STIMULUS.c.pass_id],
-        set_={"lost": statement.excluded.lost},
-    ) if lost else statement.on_conflict_do_nothing())
+        set_={name: statement.excluded[name] for name in values},
+    ) if values else statement.on_conflict_do_nothing())
 
 
 async def _restore_lost_marker(
-    conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, lost: dict[str, Any],
+    conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, lost: LostRecords,
     at: datetime,
 ) -> None:
     """Write the marker the pass could not, stamped like the pass's own records."""
@@ -522,8 +532,8 @@ async def _restore_lost_marker(
         **stamp, id=row_id, graph_id=row_id, unit=unit, kind="item", basis="observed", state="live",
         exposure="internal", lineage={}, occurred_at=at, asserted_at=at,
         # The room and intention keep the deed's cause, so forgetting it withholds the deed.
-        origin_room=lost.get("room"), authority_intention=lost.get("intention"),
-        output_kind="lost_tool", content={"count": int(lost.get("count") or 1)},
+        origin_room=lost.room, authority_intention=lost.intention,
+        output_kind="lost_tool", content={"count": lost.count},
     ).on_conflict_do_nothing(index_elements=[NORA_PASS_OUTPUT.c.id]))
 
 
@@ -566,9 +576,10 @@ async def recover_pass_stimuli(
         ):
             logging.getLogger(__name__).error("Pass deed withheld; what started it was lost")
             continue
-        if row.lost:
+        if row.lost_tools:
             await _restore_lost_marker(
-                conn, row.unit, row.pass_id, row.proactive, row.lost, row.eligible_at,
+                conn, row.unit, row.pass_id, row.proactive,
+                LostRecords(row.lost_tools, row.lost_room, row.lost_intention), row.eligible_at,
             )
         await publish_pass(conn, row.unit, row.pass_id, row.proactive, row.eligible_at)
 

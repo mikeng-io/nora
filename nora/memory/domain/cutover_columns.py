@@ -156,6 +156,7 @@ NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType(
     ("nora_pass_output", "recheck_reason"): _ENUM_OR_LABEL,
     ("notebook_entry_revision", "base_revision_id"): _LEGACY_ID,
     ("pending_pass_stimulus", "pass_id"): "reflection pass identifier, not a registry id",
+    ("pending_pass_stimulus", "lost_room"): _ENUM_OR_LABEL,
     ("platform_object_state", "source_state"): "platform native object state JSON",
     ("platform_object_state", "coverage"): _COVERAGE,
     ("platform_observation", "payload"): "platform native observation payload JSON",

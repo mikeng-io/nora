@@ -1,7 +1,6 @@
 """Postgres claims and reply-outcome readback for due intentions."""
 
 from datetime import datetime, timedelta
-from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
@@ -16,7 +15,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.memory.adapters.act_store import publish_pass, queue_recovery
+from nora.memory.adapters.act_store import LostRecords, publish_pass, queue_recovery
 from nora.memory.domain.proactive import RECHECK_UNAVAILABLE, DueIntention, ProactiveClaim
 
 S = GRAPH_STIMULUS.c
@@ -105,7 +104,7 @@ class SqlProactiveClaims:
     async def settle(
         self, claim: ProactiveClaim, now: datetime, *, lost: int = 0, room: str | None = None,
     ) -> str | None:
-        unmarked = {"count": lost, "room": room, "intention": claim.due.intention} if lost else None
+        unmarked = LostRecords(lost, room, claim.due.intention) if lost else None
         async with self._engine.begin() as conn:
             results = await _settle_claims(
                 conn, now, *_claim_key(claim), count_recheck=True, lost=unmarked,
@@ -123,7 +122,7 @@ def _claim_key(claim: ProactiveClaim) -> tuple[sa.ColumnElement[bool], ...]:
 
 async def _settle_claims(
     conn: AsyncConnection, now: datetime, *where: sa.ColumnElement[bool],
-    count_recheck: bool = False, lost: dict[str, Any] | None = None,
+    count_recheck: bool = False, lost: LostRecords | None = None,
 ) -> list[tuple[str, str, str]]:
     recorded = _reply_recorded(C.unit, C.pass_id)
     attempts: sa.ColumnElement[int] = C.attempts

@@ -4,7 +4,6 @@ from pathlib import Path
 
 import sqlalchemy as sa
 from alembic import op
-from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "0173_deeds"
 down_revision = "0172_access_statement"
@@ -51,13 +50,19 @@ def upgrade() -> None:
     _checks(widened=True)
     _search(upgrade=True)
     op.get_bind().exec_driver_sql(Path(__file__).with_suffix(".sql").read_text())
-    op.add_column("pending_pass_stimulus", sa.Column("lost", JSONB))
+    for column in (
+        sa.Column("lost_tools", sa.Integer, nullable=False, server_default="0"),
+        sa.Column("lost_room", sa.Text),
+        sa.Column("lost_intention", sa.Text),
+    ):
+        op.add_column("pending_pass_stimulus", column)
 
 
 def downgrade() -> None:
     if op.get_bind().exec_driver_sql("SELECT EXISTS (SELECT FROM graph_deed)").scalar_one():
         raise RuntimeError("Restore the pre-deeds backup to preserve registered deeds")
-    op.drop_column("pending_pass_stimulus", "lost")
+    for column in ("lost_intention", "lost_room", "lost_tools"):
+        op.drop_column("pending_pass_stimulus", column)
     op.execute("DROP FUNCTION nora_handoff_note_revoked(text, text, text)")
     op.execute("DROP FUNCTION nora_deed_revoked(text, text, text, jsonb)")
     op.drop_table("graph_deed")

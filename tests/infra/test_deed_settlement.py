@@ -21,7 +21,7 @@ from nora.memory import (
     seed_pass_shown,
     settle_pass,
 )
-from nora.memory.adapters.act_store import queue_recovery, recover_pass_stimuli
+from nora.memory.adapters.act_store import LostRecords, queue_recovery, recover_pass_stimuli
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.query_engine_load import _answered_revision
 from nora.memory.adapters.tools.intentions import submit_operations
@@ -202,9 +202,7 @@ async def test_a_recovered_deed_that_stored_nothing_else_keeps_its_cause(scenari
     await write_edge(scenario, "served", "evidence-msg", "cites")
     # A proactive pass lost its only record and every marker write; only settlement held on.
     async with scenario.engine.begin() as conn:
-        await queue_recovery(conn, UNIT, "pass-orphan", True, AT, {
-            "count": 1, "room": ROOM, "intention": "served",
-        })
+        await queue_recovery(conn, UNIT, "pass-orphan", True, AT, LostRecords(1, ROOM, "served"))
         await recover_pass_stimuli(conn, AT + timedelta(minutes=1), None, set())
     [deed] = await _all_deeds(scenario)
     assert (deed["incomplete"], deed["intention_id"], deed["origin_room"]) == (

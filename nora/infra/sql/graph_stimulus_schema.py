@@ -78,5 +78,7 @@ def pending_pass_stimulus_table(metadata: sa.MetaData) -> sa.Table:
         sa.Column("eligible_at", sa.DateTime(timezone=True), nullable=False),
         # Tool records the pass lost but could not mark, with the room and intention it ran
         # for: recovery marks them before folding, so the deed keeps its cause.
-        sa.Column("lost", JSONB),
+        sa.Column("lost_tools", sa.Integer, nullable=False, server_default="0"),
+        sa.Column("lost_room", sa.Text),
+        sa.Column("lost_intention", sa.Text),
     )

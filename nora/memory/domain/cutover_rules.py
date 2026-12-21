@@ -261,6 +261,7 @@ GRAPH_ID_REFERENCES: tuple[GraphIdReference, ...] = (
     GraphIdReference("graph_stimulus_claim", "graph_id", "scalar"),
     GraphIdReference("nora_act", "authority_intention", "scalar"),
     GraphIdReference("nora_pass_output", "authority_intention", "scalar"),
+    GraphIdReference("pending_pass_stimulus", "lost_intention", "scalar"),
     GraphIdReference("graph_deed", "started_by", "scalar"),
     GraphIdReference("graph_deed", "intention_id", "scalar"),
     GraphIdReference("graph_deed", "handoff_note_id", "scalar"),
