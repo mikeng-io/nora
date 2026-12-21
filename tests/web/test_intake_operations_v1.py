@@ -115,10 +115,11 @@ async def _person(
 async def _claim(
     engine: Any, claim_id: str, *, about: str = "alice", unit: str = _UNIT,
     room: str = "signal:room-a", exposure: str = "external", replaces: str | None = None,
+    state: str = "live",
 ) -> None:
     row = {
         "id": claim_id, "unit": unit, "kind": "claim", "basis": "inferred", "part": "fact",
-        "reasoning": "told", "confidence": "high", "state": "live", "exposure": exposure,
+        "reasoning": "told", "confidence": "high", "state": state, "exposure": exposure,
         "writer": "fixture", "origin_room": room, "identities": [about], "asserted_at": NOW,
         "content": {"text": f"generated {claim_id}"},
     }
@@ -145,9 +146,10 @@ async def _world(engine: Any, store: Any = None) -> dict[str, Any]:
         OutcomeStatus.COMPLETE
     )
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
-    for claim_id in ("claim-1", "claim-2", "claim-old"):
+    for claim_id in ("claim-1", "claim-2", "claim-old", "claim-old-retired"):
         await _claim(engine, claim_id)
     await _claim(engine, "claim-new", replaces="claim-old")
+    await _claim(engine, "claim-retired", replaces="claim-old-retired", state="retired")
     await _claim(engine, "claim-bob", about="bob")
     await _claim(engine, "claim-internal", exposure="internal")
     await _claim(engine, "claim-other-dm", room="signal:dm-bob")
@@ -283,6 +285,18 @@ async def test_a_superseded_id_is_stale_and_names_the_current_claim(
     assert (body["payload"]["reason"], body["payload"]["current"]) == ("stale_claim", "claim-new")
     assert "claim-new" in await _shown(client)
     assert await _count(engine, DISPUTE) == await _count(engine, FORGET_REQUEST) == 0
+
+
+async def test_a_superseded_id_whose_successor_retired_is_no_such_claim(
+    engine: Any, client: Any,
+) -> None:
+    # Accepted for now: the engine's revision walk drops a retired head, so no current is named.
+    assert "claim-retired" in await _shown(client)
+    status, body = await _send(client, "claim-old-retired")
+    assert status == 200 and body["outcome"] == "rejected"
+    assert (body["payload"]["reason"], body["payload"]["current"]) == ("no_such_claim", None)
+    assert await _state(engine, "claim-retired") == "retired"
+    assert await _count(engine, DISPUTE) == 0
 
 
 async def test_access_lost_before_the_write_rejects_and_changes_nothing(
