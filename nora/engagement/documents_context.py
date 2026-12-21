@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from nora.domain.documents import DocumentAuthority, DocumentStore, DocumentSummary, RoomKey
@@ -33,7 +33,7 @@ class DocumentsContextReader:
         shown: int = DOCUMENTS_SHOWN,
         put_away: int = PUT_AWAY_SHOWN,
         timeout: float = 1.0,
-        rooms_of: Callable[[str], frozenset[RoomKey]] | None = None,
+        rooms_of: Callable[[str], Awaitable[frozenset[RoomKey]]] | None = None,
         shared_room: Callable[[str, str, str], bool] | None = None,
         autonomous_screen: Callable[[str], str | None] | None = None,
     ) -> None:
@@ -74,7 +74,9 @@ class DocumentsContextReader:
                         room=f"{platform}:{conversation_id}",
                     )
             else:
-                named = self._rooms_of(person_id) if self._rooms_of is not None else frozenset()
+                named = (
+                    await self._rooms_of(person_id) if self._rooms_of is not None else frozenset()
+                )
             ids = self._room_ids(platform, conversation_id) | {conversation_id}
             # The store applies the visibility before each limit, so a limit counts only
             # documents this person may read (Aikido, PR 203).
