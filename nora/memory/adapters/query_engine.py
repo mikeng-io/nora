@@ -14,7 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
-from nora.memory.adapters.query_engine_member import MemberAccess, SqlMemberRead, member_scope
+from nora.memory.adapters.query_engine_member import (
+    MemberAccess,
+    SqlMemberRead,
+    member_read,
+    member_scope,
+)
 from nora.memory.adapters.query_engine_session import SqlGraphRead, _Audience
 from nora.memory.adapters.retrieval_scope import RetrievalAccess, _rooms
 from nora.memory.domain.query_engine import (
@@ -110,7 +115,7 @@ class SqlGraphQueryEngine:
                     self._viewer_access, self._access.access, self._lineage, unit, viewer,
                 )
             async with _read_snapshot(self._engine) as conn:
-                session = SqlMemberRead(
+                session = member_read(
                     conn, scope, snapshot, self._access.access, time, budget, deadline,
                 )
                 try:

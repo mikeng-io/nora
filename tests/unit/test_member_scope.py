@@ -107,3 +107,23 @@ def test_a_row_from_the_viewers_direct_room_and_another_room_is_refused_even_to_
     mixed = _row(origin_room=OWN_DM, lineage=_lineage(GROUP))
     assert _permits(_row(origin_room=OWN_DM))
     assert not _permits(mixed)
+
+
+def test_a_roomless_location_row_is_refused_even_where_a_room_has_location_on():
+    located = replace(SCOPE, location_rooms=frozenset({GROUP}))
+    assert not _permits(_row(origin_room=None, exposure="location"), scope=located)
+    assert _permits(_row(origin_room=None), scope=located)
+
+
+def test_an_ended_intention_crosses_the_internal_floor_only_from_a_room():
+    ended = _row(exposure="internal", state="ended")
+    assert _permits(ended, source="intention")
+    assert not _permits({**ended, "state": "open"}, source="intention")
+    assert not _permits({**ended, "origin_room": None}, source="intention")
+    assert not _permits({**ended, "origin_room": BOB_DM}, source="intention")
+
+
+def test_a_learned_skill_is_judged_on_its_evidence_and_a_lesson_never_passes():
+    assert _permits(_row(part="skill"))
+    assert not _permits(_row(part="skill", origin_room=HIDDEN))
+    assert not _permits(_row(part="lesson"))

@@ -201,15 +201,19 @@ def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Selec
     ).order_by(c.id).limit(cap)
 
 
-async def open_anchor_ids(conn: AsyncConnection, unit: str, cap: int) -> tuple[str, ...]:
-    """A unit's open intentions and live situations, by id, at most `cap` of them."""
+async def open_anchor_ids(
+    conn: AsyncConnection, unit: str, at: datetime, cap: int,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """A unit's open intentions and its situations not closed at `at`, by id, each kind
+    capped on its own so one kind never hides the other."""
     i, c = INTENTION.c, CLAIM.c
-    intentions = sa.select(i.id).where(i.unit == unit, i.state == "open").order_by(i.id).limit(cap)
+    intentions = sa.select(i.id).where(i.unit == unit, i.state == "open").order_by(i.id)
     situations = sa.select(c.id).where(
         c.unit == unit, c.part == "situation", c.state == "live",
-    ).order_by(c.id).limit(cap)
-    union = sa.union_all(intentions, situations).subquery()
-    return tuple(await conn.scalars(sa.select(union.c.id).order_by(union.c.id).limit(cap)))
+        c.valid_to.is_(None) | (c.valid_to > at),
+    ).order_by(c.id)
+    return (tuple(await conn.scalars(intentions.limit(cap))),
+            tuple(await conn.scalars(situations.limit(cap))))
 
 
 async def deed_ids_serving(

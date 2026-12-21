@@ -68,17 +68,14 @@ def member_permits(
     social_blocked: bool,
 ) -> bool:
     """Whether the member may be shown this row; anything not established refuses it.
-
-    `places` maps each evidence room reference the caller could place (a room key or a bare
-    conversation id, as rows store them) to its canonical key and direct holder; a reference
-    absent from it is unknown and refuses the row.
-    """
+    `places` holds each evidence reference the caller placed; an unplaced one refuses."""
     if removed or social_blocked:
         return False
     exposure = image.get("exposure")
     origin = image.get("origin_room")
-    if source == _DEED:
-        # A deed's account crosses the internal floor; a roomless deed reaches nobody.
+    if source == _DEED or (source == "intention" and image.get("state") == "ended"):
+        # A deed's or an ended intention's account crosses the internal floor; a roomless
+        # one reaches nobody.
         if origin is None or exposure == "operator":
             return False
     elif exposure not in ("external", "location"):
@@ -97,7 +94,8 @@ def member_permits(
     if len(rooms) > 1:
         return False
     if not rooms:
-        return bool(scope.rooms) or scope.direct
+        # A location row needs a room with location on; a roomless one has none.
+        return exposure != "location" and (bool(scope.rooms) or scope.direct)
     ((room, holder),) = rooms
     if holder is not None:
         allowed = scope.direct and holder in scope.viewer_ids

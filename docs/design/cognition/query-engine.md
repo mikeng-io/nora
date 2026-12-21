@@ -71,8 +71,8 @@ chooses or widens its authority.
   ([roster synchronisation](../identity/access.md#roster-synchronisation),
   [answers](../api/conventions.md#answers)).
 - A fact, trait or guess about a person other than the viewer never passes for a
-  member, even when it is also about them; one about no person, and any situation,
-  is judged by its evidence alone. A lesson is the operator's
+  member, even when it is also about them; one about no person, any situation and
+  a learned skill are judged by their evidence alone. A lesson is the operator's
   ([contracts](../api/contracts.md#reading)).
 - The viewer is their identity and each retired id now an
   [alias](../identity/linking.md#after-a-link) of it.

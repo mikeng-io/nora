@@ -28,6 +28,7 @@ from nora.memory.adapters.query_engine_ranges import (
 from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_scope import opted_out_rows
+from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.member_scope import MemberScope, Place, evidence_rooms, member_permits
 from nora.memory.domain.query_engine import (
     GraphReadBudget,
@@ -35,6 +36,7 @@ from nora.memory.domain.query_engine import (
     GraphReadTime,
     GraphRow,
     GraphStop,
+    ReadProjection,
 )
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 
@@ -91,8 +93,8 @@ async def member_scope(
     return scope, snapshot
 
 
-class SqlMemberRead(SqlGraphRead):
-    """A read under the member authority: every row passes `member_permits` or is absent."""
+class _MemberSession(SqlGraphRead):
+    """The engine session under the member authority: every row passes `member_permits`."""
 
     def __init__(
         self,
@@ -161,14 +163,24 @@ class SqlMemberRead(SqlGraphRead):
         )
 
     async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
-        """The unit's open intentions and live situations the member may see, with content."""
+        """The unit's open intentions and open situations the member may see, with content."""
         cap = self._budget.candidates
         try:
             async with asyncio.timeout_at(self._deadline):
-                ids = await open_anchor_ids(self._conn, self._unit, cap + 1)
+                kinds = await open_anchor_ids(self._conn, self._unit, self._time.clock, cap + 1)
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        return _capped(await self.open_rows(ids[:cap]), len(ids) > cap, "range")
+        rows: list[GraphRow] = []
+        partial = False
+        for ids in kinds:
+            opened = await self.open_rows(ids[:cap])
+            if opened.status == "unavailable":
+                return opened
+            rows.extend(opened.values)
+            partial = partial or opened.status == "partial" or len(ids) > cap
+        if partial:
+            return GraphReadResult("partial", tuple(rows), GraphStop("range", "candidates"))
+        return GraphReadResult("ok", tuple(rows))
 
     async def deeds_serving(self, intentions: tuple[str, ...]) -> GraphReadResult[GraphRow]:
         """Deeds of the passes that served `intentions`, newest first, with content."""
@@ -201,28 +213,86 @@ class SqlMemberRead(SqlGraphRead):
             return GraphReadResult("partial", pairs, GraphStop("revisions", "revision_hops"))
         return _capped(GraphReadResult("ok", pairs), len(graph_ids) > len(keys), "revisions")
 
-    async def items_since(self, ref: str, since: datetime) -> GraphReadResult[int]:
-        """How many items the member may see arrived since, in a shared room they may view."""
+    async def items_since(
+        self, ref: str, since: tuple[datetime, ...],
+    ) -> GraphReadResult[int]:
+        """How many items the member may see arrived after each of `since`, in one count over
+        a shared room they may view; any other room is `reading_room_unavailable`."""
         place = self._places.get(ref)
         shared = place is not None and place[1] is None and place[0] in self.scope.rooms
-        if self._closed or place is None or not shared:
+        if self._closed or place is None or not shared or not since:
             return GraphReadResult("unavailable", cause="reading_room_unavailable")
         room = (place[0], split_room(place[0])[1])
         cap = self._budget.candidates
         try:
             async with asyncio.timeout_at(self._deadline):
                 ids = await room_item_ids(
-                    self._conn, self._unit, room, since, self._time.clock, cap,
+                    self._conn, self._unit, room, min(since), self._time.clock, cap,
                 )
                 admitted = await self._open(ids[:cap], "structure")
         except GraphReadError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
-        total = (sum(not row.deleted_source for row, _ in admitted),)
+        times = [row.event_time or row.asserted_at for row, _ in admitted
+                 if not row.deleted_source]
+        totals = tuple(sum(at is not None and at > start for at in times) for start in since)
         if len(ids) > cap:
-            return GraphReadResult("partial", total, GraphStop("range", "candidates"))
-        return GraphReadResult("ok", total)
+            return GraphReadResult("partial", totals, GraphStop("range", "candidates"))
+        return GraphReadResult("ok", totals)
+
+
+class SqlMemberRead:
+    """A member read's whole surface: no search, key, range or page operation reaches it,
+    so nothing can call one outside the member rule's reads."""
+
+    def __init__(self, session: _MemberSession) -> None:
+        self._session = session
+        self.scope = session.scope
+        self.snapshot = session.snapshot
+
+    async def open_rows(
+        self, graph_ids: tuple[str, ...], *, projection: ReadProjection = "content",
+    ) -> GraphReadResult[GraphRow]:
+        return await self._session.open_rows(graph_ids, projection=projection)
+
+    async def resolve_rows(self, graph_ids: tuple[str, ...]) -> GraphReadResult[GraphRow]:
+        return await self._session.resolve_rows(graph_ids)
+
+    async def edges(
+        self, endpoints: tuple[str, ...], types: tuple[EdgeType, ...] = (),
+    ) -> GraphReadResult[GraphRow]:
+        return await self._session.edges(endpoints, types)
+
+    async def edge_batch(
+        self, endpoints: tuple[str, ...], types: tuple[EdgeType, ...] = (),
+    ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:
+        return await self._session.edge_batch(endpoints, types)
+
+    async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
+        return await self._session.anchor_candidates()
+
+    async def deeds_serving(self, intentions: tuple[str, ...]) -> GraphReadResult[GraphRow]:
+        return await self._session.deeds_serving(intentions)
+
+    async def current(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, GraphRow]]:
+        return await self._session.current(graph_ids)
+
+    async def items_since(self, ref: str, since: tuple[datetime, ...]) -> GraphReadResult[int]:
+        return await self._session.items_since(ref, since)
+
+    def from_direct_room(self, row: GraphRow) -> bool:
+        return self._session.from_direct_room(row)
+
+    def close(self) -> None:
+        self._session.close()
+
+
+def member_read(
+    conn: Any, scope: MemberScope, snapshot: MemberScopeSnapshot, access: IdentityAccess,
+    time: GraphReadTime, budget: GraphReadBudget, deadline: float,
+) -> SqlMemberRead:
+    return SqlMemberRead(_MemberSession(conn, scope, snapshot, access, time, budget, deadline))
 
 
 def _capped(result: GraphReadResult[_T], over: bool, operation: Any) -> GraphReadResult[_T]:

@@ -27,8 +27,9 @@ from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import EDGE, FORGET_REQUEST, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_handoff_note, settle_pass
+from nora.memory.adapters import query_engine_member
 from nora.memory.adapters.threads_api import _to_detail, _to_item
-from nora.memory.app.threads import ThreadReads
+from nora.memory.app.threads import THREAD_BUDGET, ThreadReads
 from nora.memory.domain.admission_proposals import CreateClaim, Scope
 from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.memory.domain.threads import thread_address
@@ -258,7 +259,7 @@ async def test_nothing_from_another_persons_direct_room_changes_a_byte(world, sc
     # deed and its situation. A row drawn from it and the group room is refused to B too
     # (a mixed row): the private child serving the group plan, and the mixed claim.
     mine = (await reads.get_thread(B, thread_id=address)).payload
-    assert len(mine.happened) == 2
+    assert len(mine.happened) == 3
     assert "Private situation" in [t.text for t in (
         await reads.list_threads(B, unit=UNIT)).payload.items]
     assert "Private child" not in [n.text for n in mine.next]
@@ -276,9 +277,11 @@ async def test_a_thread_shows_its_parts_children_closes_and_deeds(world, scenari
     assert [row.text for row in thread.rests_on] == ["Dinner on Friday near [location withheld]"]
     assert thread.rests_on[0].state == "current" and thread.rests_on[0].items_since == 1
     assert [n.text for n in thread.next] == ["Book a table"]
-    # Closing stamps an intention internal (`end_intention_in`), so a closed child is no
-    # member's to see; the deed's account is the one internal row a thread shows.
-    (deed,) = thread.happened
+    closed, deed = thread.happened
+    assert (closed.text, closed.ending) == ("Ask who comes", "achieved")
+    assert closed.ended_at is not None
+    # Only the account crosses the internal floor: the internal closed-by edge does not.
+    assert closed.closed_by is None
     assert deed.text == "Called pass: ended failed." and deed.outcome == "failed"
     raw = _dump(await reads.get_thread(A, thread_id=thread.id), detail=True)
     for never in (NOTE, keys["plan"], keys["situation"], keys["child"], "handoff", ROOM, DM_A):
@@ -386,14 +389,93 @@ async def test_a_settled_anchor_leaves_the_list_and_reads_settled(world, scenari
     assert thread is not None and thread.state == "settled"
 
 
-async def test_a_closed_intention_is_no_members_to_read(world, scenario):
-    plan = await world.closable(ROOM, B, content="Return the book")
-    done = await world.message("msg-done", "Book returned", person=B)
-    await world.close(ROOM, plan, done)
+async def test_an_ended_intention_shows_its_account_to_who_may_view_its_room(world, scenario):
+    async def ended(room: str, answer_room: str, text: str) -> str:
+        key = await world.intention(room, content=text, deadline=(
+            datetime.now(UTC) + timedelta(days=30)).isoformat(), condition={
+                "form": "identity_event",
+                "value": {"identity_id": B, "platform": "signal", "room": answer_room}})
+        said = await world.message(f"msg-{uuid4().hex}", "Done", room=answer_room, person=B)
+        await world.close(answer_room, key, said)
+        return key
+
+    shared = await ended(ROOM, ROOM, "Return the book")
+    hidden = await ended(OTHER_ROOM, OTHER_ROOM, "Hidden room errand")
+    private = await ended(DM_B, DM_B, "B's private errand")
+    elsewhere = await ended(ROOM, OTHER_ROOM, "Answered in another room")
     reads = _reads(_Graph(scenario))
     assert (await reads.list_threads(A, unit=UNIT)).payload.items == ()
-    result = await reads.get_thread(A, thread_id=thread_address(UNIT, plan))
-    assert result.outcome is ReadOutcome.NOTHING_FOUND
+
+    async def settled(viewer: str, key: str) -> str | None:
+        result = await reads.get_thread(viewer, thread_id=thread_address(UNIT, key))
+        return result.payload.state if result.payload is not None else None
+
+    assert await settled(A, shared) == "settled"
+    assert await settled(A, hidden) is None
+    assert (await settled(A, private), await settled(B, private)) == (None, "settled")
+    assert (await settled(A, elsewhere), await settled(B, elsewhere)) == (None, None)
+
+
+async def test_a_learned_skill_shows_where_its_room_may_be_viewed(world, scenario):
+    plan = await world.intention(ROOM, content="Plan the hike")
+    for name, room in (("shared skill", GROUP_KEY), ("hidden skill", f"signal:{OTHER_ROOM}")):
+        await world.scenario.claim(f"claim-{name}", origin_room=room, part="skill",
+                                   exposure="external", content={"text": name})
+        await world.edge(plan, f"claim-{name}", "rests_on")
+    thread = (await _reads(_Graph(scenario)).get_thread(
+        A, thread_id=thread_address(UNIT, plan))).payload
+    assert [row.text for row in thread.rests_on] == ["shared skill"]
+
+
+async def test_closed_situations_past_the_cap_never_hide_an_open_plan(world, scenario):
+    gone = datetime.now(UTC) - timedelta(days=1)
+    for index in range(THREAD_BUDGET.candidates + 1):
+        await world.scenario.claim(
+            f"claim:{index:04d}", origin_room=GROUP_KEY, part="situation",
+            exposure="external", valid_to=gone, content={"text": "Over"},
+        )
+    plan = await world.intention(ROOM, content="Still open")
+    page = (await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)).payload
+    assert [t.id for t in page.items] == [thread_address(UNIT, plan)] and page.complete
+
+
+async def test_a_list_costs_the_same_however_many_threads_it_holds(world, scenario):
+    counted = 0
+
+    def count(*_args: Any) -> None:
+        nonlocal counted
+        counted += 1
+
+    async def cost() -> int:
+        nonlocal counted
+        counted = 0
+        sa.event.listen(scenario.engine.sync_engine, "before_cursor_execute", count)
+        try:
+            assert (await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)).payload.complete
+        finally:
+            sa.event.remove(scenario.engine.sync_engine, "before_cursor_execute", count)
+        return counted
+
+    said = await world.message("msg-cost", "Weekend plans")
+    await world.situation("Situation 0", ROOM, (said,))
+    await world.intention(ROOM, content="Plan 0")
+    one = await cost()
+    for index in range(1, 8):
+        await world.situation(f"Situation {index}", ROOM, (said,))
+        await world.intention(ROOM, content=f"Plan {index}")
+    assert await cost() == one
+
+
+async def test_a_failed_count_fails_the_read(world, scenario, monkeypatch):
+    said = await world.message("msg-count", "Trip in June")
+    await world.situation("Trip in June", ROOM, (said,))
+
+    async def refuse(*_args: Any, **_kwargs: Any) -> tuple[str, ...]:
+        raise TimeoutError
+
+    monkeypatch.setattr(query_engine_member, "room_item_ids", refuse)
+    result = await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)
+    assert result.outcome is ReadOutcome.UNAVAILABLE
 
 
 async def test_threads_are_ordered_by_owed_then_waiting_then_change(world, scenario):
@@ -455,3 +537,13 @@ async def test_a_canary_withholds_text(world, scenario):
     thread = (await _reads(_Graph(scenario)).list_threads(A, unit=UNIT)).payload.items[0]
     assert thread.text is None
 
+
+
+async def test_a_roomless_location_situation_is_no_members_thread(world, scenario):
+    await world.scenario.claim("claim:clinic", origin_room=None, part="situation",
+                               exposure="location", identities=[B], lineage=[],
+                               content={"text": "B has been at the clinic since Monday"})
+    reads = _reads(_Graph(scenario))
+    assert (await reads.list_threads(A, unit=UNIT)).payload.items == ()
+    result = await reads.get_thread(A, thread_id=thread_address(UNIT, "claim:clinic"))
+    assert result.outcome is ReadOutcome.NOTHING_FOUND

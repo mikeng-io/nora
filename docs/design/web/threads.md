@@ -90,6 +90,12 @@ engine owns that rule. A thread adds these:
   none, even to its holder ([boundaries](../cognition/boundaries.md#scope)).
 - Someone else's facts, traits and guesses, which the member authority refuses,
   are read under You by the people they are about.
+- **An ended intention shows its account.** Closing an intention makes it internal,
+  because it may merge what closed it. Its account, its own sentence, how it ended
+  and when, is shown like a [deed's](../cognition/observation.md#deeds): to people
+  who may view its room, a direct room's to its holder alone, a roomless one to
+  nobody, and none to an [MCP client](../api/callers.md#mcp). Every other limit
+  holds, so one ended by words said in another room stays hidden.
 - **The thread decides what a tombstone shows.** The engine answers a source deleted
   by [retention](../cognition/storage.md#retention-and-forgetting) to every
   authority; a thread leaves it out and counts nothing from it, like a row the
