@@ -44,10 +44,33 @@ def test_the_default_source_is_the_clone_the_pointer_names(deployment):
 def test_a_pointer_that_names_no_clone_refuses(deployment, name):
     with pytest.raises(ValueError, match="not an eval clone"):
         source.write_pointer(name)
+    assert not source.state_dir().exists()
     (source.state_dir()).mkdir(parents=True, exist_ok=True)
     (source.state_dir() / source.POINTER).write_text(name + "\n")
     with pytest.raises(ValueError, match="not an eval clone"):
         source.source_url_for("", deployment)
+
+
+@pytest.mark.parametrize("bad", ["", "nora", "nora_backfill_1", "nora_eval", "a';drop_eval"])
+def test_refresh_script_drop_retired_refuses_non_versioned_names(bad):
+    import subprocess
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[2] / "scripts" / "refresh_eval_clone.sh"
+    result = subprocess.run(  # noqa: S603 -- fixed repo script, rejected input probe
+        ["bash", str(script), "--drop-retired", bad],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 2
+    assert "not a versioned eval clone" in result.stderr
+
+
+@pytest.mark.parametrize("bad_url", ["http://127.0.0.1:8092?", "http://127.0.0.1:8092#"])
+def test_plain_upstream_rejects_empty_query_or_fragment_delimiter(bad_url):
+    from nora.subject.embedder_dependency import plain_upstream
+
+    with pytest.raises(ValueError, match="plain http\\(s\\) upstream"):
+        plain_upstream(bad_url)
 
 
 def test_a_stated_source_wins_over_the_environment_and_the_pointer(deployment, monkeypatch):

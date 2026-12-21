@@ -25,8 +25,9 @@ def plain_upstream(url: str) -> str:
         port = parts.port
     except ValueError:
         raise ValueError("embedder requires a plain http(s) upstream") from None
-    if (parts.scheme not in _PORTS or not parts.hostname or parts.username is not None
-            or parts.password is not None or parts.query or parts.fragment or port == 0):
+    if ("?" in url or "#" in url or parts.scheme not in _PORTS or not parts.hostname
+            or parts.username is not None or parts.password is not None
+            or parts.query or parts.fragment or port == 0):
         raise ValueError("embedder requires a plain http(s) upstream")
     return url
 

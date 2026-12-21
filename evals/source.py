@@ -55,12 +55,15 @@ def latest_source_db() -> str:
 
 def write_pointer(name: str) -> Path:
     """Point `latest-source-db` at `name` in one atomic rename, owner-only."""
+    validated = _clone_name(name)
     directory = state_dir()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, staged = tempfile.mkstemp(prefix=f".{POINTER}-", dir=directory)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
-            out.write(_clone_name(name) + "\n")
+            out.write(validated + "\n")
+            out.flush()
+            os.fsync(out.fileno())
         os.replace(staged, directory / POINTER)
     except BaseException:
         Path(staged).unlink(missing_ok=True)

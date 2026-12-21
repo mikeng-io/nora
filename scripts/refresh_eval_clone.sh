@@ -33,12 +33,16 @@ source_cli() { uv run --quiet python -m evals.source "$@"; }
 # Runs under `evals.source exclusive`, which holds the clone's source lock alone.
 drop_retired() {
   local old=$1 db
+  [[ "${old}" =~ ^[a-z0-9_]+_[0-9]{8}_[0-9]{6}_eval$ ]] || {
+    echo "refused: not a versioned eval clone" >&2
+    return 2
+  }
   if [ "$(psql_ "select count(*) from pg_stat_activity where datname = '${old}'")" != 0 ]; then
     echo "kept ${old}: Postgres shows connections to it"
     return 3
   fi
   # Without FORCE a connected database refuses the drop, so a live sandbox is never killed.
-  for db in $(psql_ "select datname from pg_database where datname ~ '^${old}_(sb_[0-9a-f]{12}|blank|blank_run_.+)\$'"); do
+  for db in $(psql_ "select datname from pg_database where datname ~ '^${old}_(sb_[0-9a-f]{12}|blank|blank_run_[0-9]{8}T[0-9]{6}-[0-9a-f]+)\$'"); do
     if ! psql_ "drop database \"${db}\"" >/dev/null; then
       echo "kept ${old}: ${db} is in use"
       return 3
@@ -48,7 +52,7 @@ drop_retired() {
 }
 
 if [ "${1:-}" = "--drop-retired" ]; then
-  drop_retired "$2"
+  drop_retired "${2:-}"
   exit
 fi
 
@@ -56,9 +60,10 @@ fi
 [[ "$KEEP" =~ ^[1-9][0-9]*$ ]] || { echo "NORA_EVAL_KEEP_CLONES must be a positive integer" >&2; exit 2; }
 CLONE="${SOURCE}_$(date -u +%Y%m%d_%H%M%S)_eval"
 
+created=0
 published=0
 discard_unpublished() {
-  if [ "$published" = 0 ]; then
+  if [ "$created" = 1 ] && [ "$published" = 0 ]; then
     psql_ "drop database if exists \"${CLONE}\"" >/dev/null || true
   fi
 }
@@ -66,6 +71,7 @@ trap discard_unpublished EXIT
 
 echo "creating ${CLONE} from ${SOURCE}"
 psql_ "create database \"${CLONE}\"" >/dev/null
+created=1
 docker exec "$CONTAINER" pg_dump -U "$USER_" --no-owner "$SOURCE" \
   | docker exec -i "$CONTAINER" psql -U "$USER_" -q -v ON_ERROR_STOP=1 -d "$CLONE" >/dev/null
 

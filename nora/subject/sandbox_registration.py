@@ -554,7 +554,9 @@ class RegisteredTemplates:
                                 root):
                 raise EvidenceError("rewind indexes require a disposable registered root")
             started = time.monotonic()
-            await self._prepare_indexes(_sibling(source_url, root))
+            root_url = _sibling(source_url, root)
+            async with template_clone_lock_async(root_url):
+                await self._prepare_indexes(root_url)
             steps["root_indexes"] = time.monotonic() - started
         async with AsyncExitStack() as pending:
             started = time.monotonic()
@@ -602,7 +604,9 @@ class RegisteredTemplates:
         if len(matches) != 1 or not await _exists(source_url, name):
             raise EvidenceError("reuse-template: existing kept template does not match run inputs")
         url = _sibling(source_url, name)
-        if await asyncio.to_thread(current_revision, url) != head_revision():
+        async with template_clone_lock_async(url):
+            current_rev = await asyncio.to_thread(current_revision, url)
+        if current_rev != head_revision():
             raise EvidenceError("reuse-template: kept template schema differs from checkout")
         commit, = matches
         self.reused_template_commit = commit
@@ -784,7 +788,8 @@ async def verify_saved_database_revision(source_url: str, database: str) -> str:
     head = head_revision()
     url = _sibling(source_url, name)
     try:
-        current_rev = await asyncio.to_thread(current_revision, url)
+        async with template_clone_lock_async(url):
+            current_rev = await asyncio.to_thread(current_revision, url)
     except Exception as exc:  # noqa: BLE001 -- unreachable or unmigrated DB fails closed
         raise EvidenceError(f"saved database revision unavailable ({type(exc).__name__})") from None
     if current_rev != head:

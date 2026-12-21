@@ -219,3 +219,43 @@ def test_builtin_slot_does_not_self_deadlock_with_documented_outer_flock() -> No
             pass
     finally:
         os.close(outer)
+
+
+def test_materialise_writes_owner_only_config_and_refuses_symlinks(tmp_path) -> None:
+    import stat
+    from pathlib import Path
+
+    from evals.subject_config import materialise
+
+    example = Path(__file__).resolve().parents[2] / "config.example.toml"
+    deployment = tmp_path / "deployment.toml"
+    deployment.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+    target = tmp_path / "config.evaluation.toml"
+    materialise(example=example, deployment=deployment, target=target)
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+    link = tmp_path / "symlink.toml"
+    link.symlink_to(target)
+    with pytest.raises(OSError):
+        materialise(example=example, deployment=deployment, target=link)
+
+
+async def test_verify_saved_database_revision_acquires_template_clone_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import contextlib
+
+    from nora.subject import sandbox_registration as reg
+
+    seen: list[str] = []
+
+    @contextlib.asynccontextmanager
+    async def _spy_lock(url: str, *, timeout_seconds: float = 120.0):
+        seen.append(url)
+        yield
+
+    monkeypatch.setattr(reg, "template_clone_lock_async", _spy_lock)
+    monkeypatch.setattr(reg, "head_revision", lambda: "0173_deeds")
+    monkeypatch.setattr(reg, "current_revision", lambda _url: "0173_deeds")
+    assert await reg.verify_saved_database_revision(_SOURCE, "nora_saved_test") == "0173_deeds"
+    assert len(seen) == 1 and seen[0].endswith("/nora_saved_test")

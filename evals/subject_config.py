@@ -328,7 +328,14 @@ def materialise(*, example: Path, deployment: Path, target: Path) -> Path:
             "difference."
         )
 
-    target.write_text(generated, encoding="utf-8")
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+    except BaseException:
+        os.close(fd)
+        raise
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(generated)
     return target
 
 
