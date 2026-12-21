@@ -26,7 +26,8 @@ original, and how a quote is shown.
 Each platform's parser produces one **normalized message** and the app never
 reads the raw text again ([platform](../platform/README.md)). It carries:
 
-- the platform, account, room and sender as the platform states them;
+- the platform, account, room and sender as the platform states them, or as Nora
+  states them for a message said on [her own surface](../web/chat.md#one-conversation);
 - the body, with mentions as structure rather than text, and media as handles;
 - the quote facts the sender asserted, and the platform handle of the message;
 - for an edit, an **edit target**;
