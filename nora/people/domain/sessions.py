@@ -26,6 +26,11 @@ class SessionAuthority(Protocol):
         """List active sessions held by the person identified by `external_id`."""
         ...
 
+    async def end_session(self, *, external_id: str, session_id: str) -> Outcome:
+        """End `session_id`, which the caller has found among `external_id`'s sessions. It
+        does not check ownership: Kratos ends a session by id whoever holds it."""
+        ...
+
 
 @runtime_checkable
 class SessionOpener(Protocol):
