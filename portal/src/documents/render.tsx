@@ -50,7 +50,7 @@ function Part({ node }: { node: Node }): ReactNode {
         <ol className="line">
           {arr<Record<string, unknown>>(p.items).map((it, i) => (
             <li key={i} style={{ "--k": "14px" } as never}>
-              <div className="ev"><div><span className="will-t">{str(it.label)}</span><div>{str(it.title)}</div>{it.text ? <div className="small soft">{str(it.text)}</div> : null}</div></div>
+              <div className="ev"><div><b>{str(it.label)}</b><div>{str(it.title)}</div>{it.text ? <div className="small soft">{str(it.text)}</div> : null}</div></div>
             </li>
           ))}
         </ol>
@@ -67,7 +67,7 @@ function Part({ node }: { node: Node }): ReactNode {
         <ul className="list">
           {arr<Record<string, unknown>>(p.items).map((s, i) => (
             <li key={i} style={{ padding: "8px 0" }}>
-              <a href={str(s.url)} target="_blank" rel="noreferrer noopener" style={{ textDecoration: "underline" }}>{str(s.title)}</a>
+              <a href={str(s.url)} target="_blank" rel="noreferrer noopener">{str(s.title)}</a>
               {s.asOf ? <span className="small soft"> · {str(s.asOf)}</span> : null}
             </li>
           ))}

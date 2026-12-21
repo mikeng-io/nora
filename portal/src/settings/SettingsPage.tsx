@@ -8,39 +8,49 @@ import { ThemeSwitch } from "../shell/Frame";
 export function SettingsPage() {
   const [notify, setNotify] = useState(false);
   return (
-    <div className="in">
+    <div className="in wide">
       <div className="top">
         <div>
           <h1>{t("settings.title")}</h1>
           <p className="soft">{t("settings.lede")}</p>
         </div>
       </div>
-      <ul className="list">
-        <li>
-          <div className="li">
-            <div><b>{t("settings.theme")}</b><div className="small soft">{t("settings.themeNote")}</div></div>
-            <div style={{ flex: "none", width: 220 }}><ThemeSwitch /></div>
-          </div>
-        </li>
-        <li>
-          <div className="li">
-            <div><b id="lang">{t("settings.language")}</b><div className="small soft">{t("settings.languageNote")}</div></div>
-            <select className="input" style={{ width: 180, flex: "none" }} aria-labelledby="lang" defaultValue="en">
-              <option value="en">English</option>
-            </select>
-          </div>
-        </li>
-        <li>
-          <div className="li">
-            <div><b id="notify">{t("settings.notify")}</b><div className="small soft">{t("settings.notifyNote")}</div></div>
-            <button className="sw" role="switch" aria-checked={notify} aria-labelledby="notify" onClick={() => setNotify(!notify)} />
-          </div>
-        </li>
-        <li>
-          <div className="li"><div><b>{t("settings.motion")}</b><div className="small soft">{t("settings.motionNote")}</div></div></div>
-        </li>
-      </ul>
-      <SampleControls />
+      <div className="slim">
+        <ul className="list">
+          <li>
+            <div className="li">
+              <div><b>{t("settings.theme")}</b><div className="small soft">{t("settings.themeNote")}</div></div>
+              <div style={{ flex: "none", width: 220 }}><ThemeSwitch /></div>
+            </div>
+          </li>
+          <li>
+            <div className="li">
+              <div><b id="lang">{t("settings.language")}</b><div className="small soft">{t("settings.languageNote")}</div></div>
+              <select className="input" style={{ width: 180, flex: "none" }} aria-labelledby="lang" defaultValue="en">
+                <option value="en">English</option>
+              </select>
+            </div>
+          </li>
+          <li>
+            <div className="li">
+              <div><b id="notify">{t("settings.notify")}</b><div className="small soft">{t("settings.notifyNote")}</div></div>
+              <button className="sw" role="switch" aria-checked={notify} aria-labelledby="notify" onClick={() => setNotify(!notify)} />
+            </div>
+          </li>
+          <li>
+            <div className="li"><div><b>{t("settings.motion")}</b><div className="small soft">{t("settings.motionNote")}</div></div></div>
+          </li>
+          <li>
+            <div className="li">
+              <div>
+                <b>{t("settings.map")}</b>
+                <div className="small soft"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">{t("settings.mapNote")}</a></div>
+              </div>
+            </div>
+          </li>
+        </ul>
+        <SampleControls />
+      </div>
     </div>
   );
 }

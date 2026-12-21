@@ -15,13 +15,14 @@ export function Approve() {
           <p className="swap">{t(answer === "approved" ? "approve.done" : "approve.denied")}</p>
         ) : (
           <>
-            <h1 style={{ fontSize: 22 }}>{t("approve.title", { client: "nora" })}</h1>
+            <h1 style={{ fontSize: 22 }}>{t("approve.title", { client: t("sample.client") })}</h1>
             <p className="soft">{t("approve.lede")}</p>
             <ul className="list">
               <li><div className="li"><div><b>{t("approve.graph")}</b><div className="small soft">{t("approve.graphNote")}</div></div></div></li>
               <li><div className="li"><div><b>{t("approve.documents")}</b><div className="small soft">{t("approve.documentsNote")}</div></div></div></li>
             </ul>
-            <p className="small soft">{t("approve.code", { code: "WDJB-MJHT" })}</p>
+            <p>{t("approve.code")}</p>
+            <p className="code mono">WDJB-MJHT</p>
             {proving ? (
               <button className="b pri" onClick={() => setAnswer("approved")}>{t("approve.prove")}</button>
             ) : (

@@ -36,13 +36,13 @@ function Documents() {
   const items = list.data?.payload?.items ?? [];
   return (
     <>
-      <div className="say" style={{ marginBottom: 16 }}>
-        <Search className="i soft" aria-hidden="true" style={{ alignSelf: "center" }} />
+      <div className="search">
+        <Search className="i" aria-hidden="true" />
         <label className="sr" htmlFor="doc-search">{t("documents.search")}</label>
-        <input id="doc-search" className="input" style={{ border: 0, background: "none", outline: 0 }} placeholder={t("documents.search")} value={text} onChange={(e) => setText(e.target.value)} />
+        <input id="doc-search" className="input" placeholder={t("documents.search")} value={text} onChange={(e) => setText(e.target.value)} />
       </div>
       <ReadNotice error={list.error} what={t("read.documents")} shownAt={list.data ? list.dataUpdatedAt : undefined} />
-      {list.data && items.length === 0 && <p className="soft">{query ? t("documents.noneFound") : t("documents.none")}</p>}
+      {list.data && items.length === 0 && <p className="soft" style={{ marginTop: 16 }}>{query ? t("documents.noneFound") : t("documents.none")}</p>}
       <ul className="leaves">{items.map((d) => <Sheet key={d.id} item={d} />)}</ul>
     </>
   );

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import { FileText, MessageCircle, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { demo } from "../api/demo";
 import { q } from "../api/queries";
@@ -51,14 +51,26 @@ export function Frame() {
   const person = useQuery(q.me).data?.payload?.person.id ?? null;
   const open = talk.open.use();
   const wide = useMedia(WIDE);
+  // Where the conversation covers the page, following a link out of it shows the page.
+  const href = useRouterState({ select: (s) => s.location.href });
   useEffect(() => {
     if (!matchMedia(WIDE).matches) talk.open.set(false);
-  }, []);
+  }, [href]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && !matchMedia(WIDE).matches && talk.open.set(false);
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, []);
+
+  // Over the page the conversation takes the focus, and gives it back when it closes.
+  const sheet = open && !wide;
+  const convo = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!sheet) return;
+    const was = document.activeElement as HTMLElement | null;
+    convo.current?.focus();
+    return () => was?.focus();
+  }, [sheet]);
 
   // Another person's page never shows what this one held, and never sends what this one wrote.
   useEffect(() => {
@@ -71,8 +83,8 @@ export function Frame() {
   const cls = ["frame", open ? (wide ? "" : "sheet") : "solo", offline ? "offline" : ""].filter(Boolean).join(" ");
   return (
     <div className={cls}>
-      <Rail />
-      <main className="main">
+      <Rail inert={sheet} />
+      <main className="main" inert={sheet}>
         <div className="off" role="status">
           <span>
             <WifiOff className="i" aria-hidden="true" />
@@ -80,7 +92,7 @@ export function Frame() {
           </span>
         </div>
         {wide && !open && (
-          <button className="b" style={{ position: "fixed", right: 24, top: 20, zIndex: 5, background: "var(--raised)" }} onClick={() => talk.open.set(true)}>
+          <button className="b talk" onClick={() => talk.open.set(true)}>
             <MessageCircle className="i" aria-hidden="true" />
             Nora
           </button>
@@ -88,7 +100,7 @@ export function Frame() {
         <Outlet />
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />
-      <aside className="convo" aria-label={t("talk.label")}>
+      <aside className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : undefined} aria-modal={sheet || undefined} aria-label={t("talk.label")}>
         <Conversation onClose={() => talk.open.set(false)} />
       </aside>
       <Jump />
@@ -96,7 +108,7 @@ export function Frame() {
   );
 }
 
-function Rail() {
+function Rail({ inert }: { inert: boolean }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const me = useQuery(q.me);
   const rooms = useQuery(q.rooms);
@@ -104,18 +116,12 @@ function Rail() {
   const wide = useMedia(WIDE);
   const mayManage = me.data?.payload?.may_manage ?? false;
   return (
-    <nav className="rail" aria-label={t("nav.label")}>
+    <nav className="rail" inert={inert} aria-label={t("nav.label")}>
       <div className="mark">
         <img src={emblem} alt="" />
         <span>NORA</span>
       </div>
-      {units[0] && (
-        <div className="unitw">
-          <div className="unit" title={t("nav.group")}>
-            <span>{units[0].rooms.join(" · ")}</span>
-          </div>
-        </div>
-      )}
+      {units[0] && <div className="unit" title={t("nav.group")}>{units[0].rooms.join(" · ")}</div>}
       <button className="find" onClick={() => jump.set(true)}>
         <Search className="i" aria-hidden="true" />
         <span className="l">{t("jump.open")}</span>
@@ -124,7 +130,7 @@ function Rail() {
       {PLACES.filter((p) => p.to !== "/manage" || mayManage).map((p) => {
         const here = path === p.to || p.under.some((u) => path.startsWith(u));
         return (
-          <Link key={p.to} to={p.to} className="nav" aria-current={here ? "page" : undefined} viewTransition>
+          <Link key={p.to} to={p.to} className={p.to === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
             {p.icon}
             <span className="l">{t(p.label)}</span>
           </Link>

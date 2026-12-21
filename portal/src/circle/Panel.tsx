@@ -162,7 +162,7 @@ function PersonRow({ week, track }: { week: Week; track: Track }) {
           <b>{names([track.person])}</b>
           <div className="small soft swap" key={down ? "down" : w.line}>{down ? t("circle.cantCheck") : w.line}</div>
         </div>
-        {!down && <span className="mono soft">{w.age}</span>}
+        {!down && <span className="small soft">{w.age}</span>}
       </button>
     </li>
   );

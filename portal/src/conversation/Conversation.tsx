@@ -105,7 +105,7 @@ export function Conversation({ onClose }: { onClose: () => void }) {
               }
             }}
           />
-          <button className="b pri" aria-label={t("talk.send")}>
+          <button className="b pri" disabled={!written.draft.trim()} aria-label={t("talk.send")}>
             <ArrowUp className="i" aria-hidden="true" />
           </button>
         </div>

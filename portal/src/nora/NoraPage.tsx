@@ -61,9 +61,21 @@ export function NoraPage() {
             {skills.data && learned.length === 0 && <p className="soft">{t("nora.noLearned")}</p>}
             <ul className="list">{learned.map((k) => <SkillRow key={k.name} skill={k} />)}</ul>
           </section>
+        </div>
+        <div className="side">
+          <section className="blk">
+            <h2>{t("nora.tools")}</h2>
+            <ul className="list">
+              {tools.data?.payload?.map((tool) => (
+                <li key={tool.name}>
+                  <div className="li"><div><b>{tool.name}</b><div className="small soft">{tool.description}</div></div></div>
+                </li>
+              ))}
+            </ul>
+          </section>
           {me?.operator && (
             <section className="blk">
-              <h2>{t("nora.lessons")} <span className="tag cu" style={{ verticalAlign: "middle" }}>{t("nora.operatorOnly")}</span></h2>
+              <h2>{t("nora.lessons")} <span className="tag" style={{ verticalAlign: "middle" }}>{t("nora.operatorOnly")}</span></h2>
               <p className="small soft">{t("nora.lessonsNote")}</p>
               <ul className="list">
                 {lessons.data?.payload?.map((l) => (
@@ -76,16 +88,6 @@ export function NoraPage() {
             </section>
           )}
         </div>
-        <section className="blk side">
-          <h2>{t("nora.tools")}</h2>
-          <ul className="list">
-            {tools.data?.payload?.map((tool) => (
-              <li key={tool.name}>
-                <div className="li"><div><b>{tool.name}</b><div className="small soft">{tool.description}</div></div></div>
-              </li>
-            ))}
-          </ul>
-        </section>
       </div>
     </div>
   );
@@ -104,7 +106,7 @@ function SkillRow({ skill }: { skill: Skill }) {
               : ""}
           </div>
         </div>
-        {skill.standing && <span className={skill.standing === "holding" ? "tag" : "tag cu"}>{t(`nora.standing.${skill.standing}`)}</span>}
+        {skill.standing && <span className="tag">{t(`nora.standing.${skill.standing}`)}</span>}
       </div>
     </li>
   );

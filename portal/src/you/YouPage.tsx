@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { KeyRound, Laptop, MessageCircle, Settings, Smartphone } from "lucide-react";
+import { KeyRound, Laptop, MessageCircle, Settings, SlidersHorizontal, Smartphone } from "lucide-react";
 import { useMemo, useState, type CSSProperties } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { api } from "../api/client";
@@ -27,6 +27,7 @@ const GROUPS: { title: MessageKey; note: MessageKey; holds: (c: Claim) => boolea
 /** What Nora believes about you, and what is yours to control. Only you see this page. */
 export function YouPage() {
   const rooms = useQuery(q.rooms);
+  const mayManage = useQuery(q.me).data?.payload?.may_manage ?? false;
   const unit = useMemo(() => unitsOf(rooms.data?.payload?.items ?? [])[0], [rooms.data]);
   return (
     <div className="in wide">
@@ -45,6 +46,7 @@ export function YouPage() {
           <Passkeys />
           <Clients />
           <div className="more">
+            {mayManage && <Link className="b" to="/manage"><SlidersHorizontal className="i" aria-hidden="true" />{t("nav.manage")}</Link>}
             <Link className="b" to="/settings"><Settings className="i" aria-hidden="true" />{t("nav.settings")}</Link>
             <Link className="b" to="/nora"><img src={emblem} alt="" />{t("nora.about")}</Link>
           </div>
@@ -82,11 +84,10 @@ function Belief({ claim }: { claim: Claim }) {
   return (
     <li className="bel">
       <div className={disputed ? "gone" : undefined}>{claim.text}</div>
+      <div className="small soft swap" key={claim.state}>
+        {disputed ? t("you.disputed") : [claim.room ?? t("you.privately"), age(claim.asserted_at)].join(" · ")}
+      </div>
       <div className="r">
-        <span className="small soft swap" key={claim.state}>
-          {disputed ? t("you.disputed") : [claim.room ?? t("you.privately"), age(claim.asserted_at)].join(" · ")}
-        </span>
-        <span className="sp" />
         <button className="b q sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t("you.hideWhy") : t("you.why")}</button>
         {!disputed && <button className="b q sm" onClick={() => void proposed.dispute(claim.id)}>{t("you.wrong")}</button>}
         {forgetting ? (
@@ -216,6 +217,9 @@ function Devices() {
   );
 }
 
+/** What a client may read, in words; a kind this list does not know is shown as it came. */
+const KINDS: Record<string, MessageKey> = { graph: "you.kind.graph", documents: "you.kind.documents" };
+
 function Clients() {
   const clients = useQuery(q.clients);
   return (
@@ -230,7 +234,7 @@ function Clients() {
               <div>
                 <b>{c.client}</b>
                 <div className="small soft">
-                  {[t("you.clientKinds", { kinds: c.kinds.join(", ") }), c.last_used ? t("you.lastUsed", { age: age(c.last_used) }) : null].filter(Boolean).join(" · ")}
+                  {[t("you.clientKinds", { kinds: c.kinds.map((k) => (KINDS[k] ? t(KINDS[k]) : k)).join(", ") }), c.last_used ? t("you.lastUsed", { age: age(c.last_used) }) : null].filter(Boolean).join(" · ")}
                 </div>
               </div>
               <button className="b sm" onClick={() => void proposed.endClient(c.id)}>{t("you.endClient")}</button>

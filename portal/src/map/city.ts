@@ -30,6 +30,7 @@ export class City {
   private sunAzimuth = NaN;
   private slow = 0;
   private still: boolean;
+  private credit: number;
 
   /** The city around a point, once the tiles have said how far they reach. */
   static async open(el: HTMLElement, centre: LngLat, dark: boolean, onHands: () => void) {
@@ -48,6 +49,8 @@ export class City {
       canvasContextAttributes: { antialias: true },
     });
     this.map.addControl(new AttributionControl({ compact: true }), "top-right");
+    // The credit has been up long enough to read; its mark opens it again.
+    this.credit = window.setTimeout(() => el.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"), 6000);
     this.map.touchZoomRotate.enable();
     const hands = (e: { originalEvent?: unknown }) => {
       if (!e.originalEvent) return;
@@ -73,7 +76,10 @@ export class City {
     else this.queue.push(job);
   }
 
-  destroy() { this.map.remove(); }
+  destroy() {
+    clearTimeout(this.credit);
+    this.map.remove();
+  }
 
   /** The space the page's own panels cover. */
   setRoom(room: Insets) { this.room = room; }

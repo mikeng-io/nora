@@ -1,7 +1,7 @@
 // One frame of the page's moment on the map: the sun, the people, their routes, what is
 // planned, the places and the camera. It moves what React has drawn and draws no words itself.
 import { demo } from "../api/demo";
-import type { LngLat } from "../api/proposed";
+import type { LngLat, MapPlace } from "../api/proposed";
 import type { City } from "../map/city";
 import { personRgb } from "../map/gl";
 import type { Route } from "../map/routes";
@@ -12,6 +12,8 @@ import { advance, instant, spot, startOf, view, type View } from "./moment";
 import { FIX, legAt, liveAt, metres, placeAt, runAt, type Live, type Track } from "./movement";
 
 const TRAIN = 180;
+/** How far apart two pictures stand, in pixels. */
+const SIDE = 40;
 type Box = { x: number; y: number; w: number; h: number };
 const meet = (a: Box, b: Box) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
 
@@ -28,7 +30,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
 
   const read = () => ({
     pins: all("person", (el) => ({ el, id: el.dataset.person!, head: el.querySelector<HTMLElement>(".hd")! })),
-    places: all("place", (el) => ({ el, place: week().placeOf(el.dataset.place!)!, width: 0 })),
+    places: all("place", (el) => ({ el, name: el.querySelector<HTMLElement>("span")!, place: week().placeOf(el.dataset.place!)!, width: 0 })),
     flags: all("event", (el) => ({ el, body: el.querySelector<HTMLElement>("span")!, stem: el.querySelector<HTMLElement>("u")!, at: week().placeOf(el.dataset.event!)!.at, width: 0 })),
     drop: root.querySelector<HTMLElement>(".drop"),
   });
@@ -69,7 +71,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     else if (v.day > 0) {
       const there = spots(w.day(v.day)?.events.flatMap((e) => e.places) ?? []);
       city.frame(there.length ? there : everywhere(), { closest: 16, margin: 96 });
-    } else city.frame(everywhere(), { closest: 16, margin: 60 });
+    } else city.frame(everywhere(), { closest: 16, margin: Math.max(60, root.clientWidth * 0.085) });
     if (jump) city.tick(16, true);
   }
 
@@ -136,18 +138,29 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     city.setRoutes(routes);
   }
 
+  /** People who would cover each other stand side by side, each on the side they are really on. */
+  function beside(id: string, at: Map<string, [number, number]>): number {
+    const [x, y] = at.get(id)!;
+    const near = [...at].filter(([, [ox, oy]]) => Math.hypot(ox - x, oy - y) < SIDE).sort(([a, p], [b, r]) => p[0] - r[0] || (a < b ? -1 : 1));
+    const middle = near.reduce((sum, [, p]) => sum + p[0], 0) / near.length;
+    return middle + (near.findIndex(([o]) => o === id) - (near.length - 1) / 2) * SIDE - x;
+  }
+
   /** Pictures and names keep their size and are only moved. */
   function place(where: Map<string, Live | null>, v: View, dt: number) {
     const glide = reduce ? 1 : 1 - Math.exp(-dt / 110);
+    const edge = root.clientWidth;
+    /** How far words of this width move to stay on the map while what they name is on it. */
+    const inward = (x: number, w: number) => (x < 0 || x > edge ? 0 : Math.max(0, w / 2 + 6 - x) + Math.min(0, edge - x - w / 2 - 6));
     const at = new Map([...where].flatMap(([id, s]) => (s ? [[id, city.project(s.at)] as const] : [])));
     const seen = marks.pins.filter((pin) => at.has(pin.id));
     for (const pin of marks.pins) {
       const xy = at.get(pin.id);
       pin.el.classList.toggle("off-map", !xy);
       if (!xy) continue;
-      const near = seen.map((p) => p.id).filter((id) => Math.hypot(at.get(id)![0] - xy[0], at.get(id)![1] - xy[1]) < 26);
-      const side = sides.get(pin.id) ?? 0;
-      sides.set(pin.id, side + ((near.indexOf(pin.id) - (near.length - 1) / 2) * 30 - side) * glide);
+      const want = beside(pin.id, at);
+      const side = sides.get(pin.id) ?? want;
+      sides.set(pin.id, side + (want - side) * glide);
       pin.el.style.transform = `translate(${xy[0] + sides.get(pin.id)!}px,${xy[1]}px)`;
       const s = where.get(pin.id)!;
       pin.el.classList.toggle("dim", (!!v.who && v.who !== pin.id) || !!v.event || !!v.adding);
@@ -163,33 +176,46 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
       }
     }
 
-    // A flag stands on its spot; where two would cover each other, the farther one stands taller.
+    // A flag stands on its spot, clear of every picture; where two would cover each other, the farther one stands taller.
     const flags = marks.flags.map((f) => ({ ...f, xy: city.project(f.at), f })).sort((a, b) => b.xy[1] - a.xy[1]);
-    const up: Box[] = [];
+    const faces = seen.map(({ id }) => ({ x: at.get(id)![0] + sides.get(id)!, y: at.get(id)![1], w: 46, h: 46 }));
+    const up: Box[] = [...faces];
     for (const { xy, f } of flags) {
       f.width = f.body.offsetWidth;
+      const shift = inward(xy[0], f.width);
       let rise = 34;
-      const box = () => ({ x: xy[0], y: xy[1] - rise - 14, w: f.width + 6, h: 32 });
+      const box = () => ({ x: xy[0] + shift, y: xy[1] - rise - 14, w: f.width + 6, h: 32 });
       while (rise < 240 && up.some((b) => meet(b, box()))) rise += 6;
       up.push(box());
       const lift = lifts.get(f.el) ?? rise;
       lifts.set(f.el, lift + (rise - lift) * glide);
       f.el.style.transform = `translate(${xy[0]}px,${xy[1]}px)`;
-      f.body.style.transform = `translate(-50%,${-lifts.get(f.el)! - 28}px)`;
+      f.body.style.transform = `translate(calc(-50% + ${shift}px),${-lifts.get(f.el)! - 28}px)`;
       f.stem.style.height = `${lifts.get(f.el)! - (v.hidden.includes("places") ? 0 : 13)}px`;
       f.el.style.zIndex = String(2 + Math.round(xy[1] / 10));
       f.el.classList.toggle("dim", (!!v.event && f.el.ariaPressed !== "true") || !!v.adding || !!v.who);
     }
 
-    const icons = marks.places.map((l) => ({ l, xy: city.project(l.place.at) }));
+    // Where places crowd, the one looked at stays, then those with a flag, then homes; the rest wait for a closer look.
+    const flagged = new Set(marks.flags.map((f) => f.el.dataset.event));
+    const rank = ({ id, kind }: MapPlace) => (id === v.place ? 0 : flagged.has(id) ? 1 : kind === "home" ? 2 : 3);
+    const icons: { l: (typeof marks.places)[number]; xy: [number, number] }[] = [];
+    for (const l of [...marks.places].sort((a, b) => rank(a.place) - rank(b.place))) {
+      const xy = city.project(l.place.at);
+      const crowded = rank(l.place) > 1 && icons.some((o) => Math.hypot(o.xy[0] - xy[0], o.xy[1] - xy[1]) < 22);
+      l.el.classList.toggle("off-map", crowded);
+      if (!crowded) icons.push({ l, xy });
+    }
     const taken: Box[] = [...up];
     for (const { l, xy } of icons) {
-      l.width ||= l.el.querySelector("span")!.offsetWidth;
-      const covered = seen.some(({ id }) => Math.hypot(at.get(id)![0] - xy[0], at.get(id)![1] - xy[1]) < 30);
-      const name = { x: xy[0], y: xy[1] + 34, w: l.width + 6, h: 22 };
+      l.width ||= l.name.offsetWidth;
+      const shift = inward(xy[0], l.width);
+      const covered = faces.some((f) => Math.hypot(f.x - xy[0], f.y - xy[1]) < 30);
+      const name = { x: xy[0] + shift, y: xy[1] + (covered ? 44 : 34), w: l.width + 6, h: 22 };
       const clash = l.place.id !== v.place && (taken.some((b) => meet(b, name)) || icons.some((o) => o.l !== l && meet({ x: o.xy[0], y: o.xy[1], w: 24, h: 24 }, name)));
       if (!clash) taken.push(name);
       l.el.style.transform = `translate(${xy[0]}px,${xy[1]}px)`;
+      l.name.style.marginLeft = `${shift}px`;
       l.el.classList.toggle("under", covered);
       l.el.classList.toggle("mute", clash);
     }

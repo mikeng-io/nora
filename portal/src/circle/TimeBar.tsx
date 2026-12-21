@@ -48,6 +48,7 @@ function Reel() {
       <div className="lanes" aria-hidden="true">
         {week?.tracks(Math.min(0, v.day)).map((tr) => (
           <div key={tr.person.id} className={v.who && v.who !== tr.person.id ? "lane dim" : "lane"} style={{ "--h": hue(tr.person.id) } as React.CSSProperties}>
+            <b>{tr.person.name.slice(0, 1).toUpperCase()}</b>
             {known(tr).map((l) => (
               <i key={l.from} className={l.kind === "stay" ? "" : l.by === "train" ? "t r" : "t"} style={{ left: at(l.from), right: `calc(100% - ${at(Math.min(l.to, to))}${l.kind === "stay" ? " + 1px" : ""})` }} />
             ))}
