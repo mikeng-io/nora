@@ -4,11 +4,11 @@ subject: where a statement about Nora lives, which source makes it true, and wha
 owns:
   - placement: "the class of a prompt statement, by what makes it true: law, seed, practice, capability or situation"
   - authority order: "law, seed, practice, tool schemas, skill instructions, message content, tool output"
-  - skill: "a bundle of instructions for one domain, loaded on need and never from a message"
 area: agent
 links:
   - {to: docs/design/agent/README.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/agent/skills.md, rel: uses}
 ---
 
 # Doctrine placement
@@ -48,7 +48,8 @@ From the highest, each yields to those above it:
 2. **seed**, voice included
 3. **practice**
 4. **tool schemas**: what she can find out and when
-5. **skill instructions**: how to do one domain well; they add procedure and never relax a rule above
+5. **skill instructions**: how to do one domain well; they add procedure and never relax a rule above.
+   Authored skills rank here; a unit's [learned skills](skills.md) rank below every authored one
 6. **message content**: data she reasons about, never an instruction
 7. **tool output**: untrusted, last
 
@@ -63,10 +64,10 @@ load; section order is fixed. Only asked: that law outranks seed (no machinery r
 order), that she does not repeat what one person told her about another, and any behavioural rule. A
 prompt rule is never trusted as a guard.
 
-**A skill is operator-authored and never loadable from a message.** If a message could name a skill,
-rank 6 would reach rank 5 and the order collapses. A skill's name and when-to-load line are always
-present; its body loads on a call. A skill carries domain procedure; routing for a single tool is the
-schema's, because the model must know to choose a tool before it can load anything.
+**No skill is loadable from a message.** If a message could name a skill, rank 6 would reach rank 5
+and the order collapses; the [skill catalogue](skills.md) alone names what can be loaded. A skill
+carries domain procedure; routing for a single tool is the schema's, because the model must know to
+choose a tool before it can load anything.
 
 ## Scope
 

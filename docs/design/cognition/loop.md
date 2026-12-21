@@ -49,7 +49,7 @@ links:
 | **orient** | what does it mean? | entity, claim, edge (inferred) |
 | **decide** | what will Nora do? | intention (committed) |
 | **act** | carry it out | nothing; its outcome enters through observe |
-| **study** | how did her commitments turn out, and what follows? | verdict (computed); grade, lesson (inferred) |
+| **study** | how did her commitments turn out, and what follows? | verdict (computed); grade, lesson, learned skill (inferred) |
 
 Observe runs continuously, for every input, executed by ingest and the watch
 poller. Every other stage runs inside a pass.
@@ -74,8 +74,8 @@ poller. Every other stage runs inside a pass.
 | | **guard** | code | runs disclosure and send guards against the current room |
 | | **perform** | code | performs the act through its [envelope](acts.md) — a delivery, an effect or a delegation — or records silence |
 | study | **verify** | code | writes each achieve intention's verdict, and each maintain intention's end, from closed-by, the clock and source health |
-| | **grade** | judge | an independent model grades claims and lessons against later evidence |
-| | **learn** | model → code | proposes lessons from verdicts or a correction; code admits them |
+| | **grade** | judge | an independent model grades claims, lessons and learned skills against later evidence |
+| | **learn** | model → code | proposes lessons from verdicts or a correction, and [learned skills](learning.md#learned-skills) from repeated achieved deeds; code admits them |
 | | **report** | code | writes operator-exposure counts and tensions |
 
 Orient repeats prefetch → discover → link → rediscover until nothing new

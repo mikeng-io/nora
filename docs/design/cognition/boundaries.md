@@ -25,9 +25,10 @@ authored text, the scope of every row, and what may leave Nora.
 | **law**: truth, people, trust boundaries, honest capability | authored | the operator only |
 | **seed**: Nora's authored identity and temperament | authored | the operator only |
 | **practice**: default ways of acting | authored | the operator; a unit's lessons may refine it |
-| **lessons** and Nora's **profile** | inferred | evidence, through the reflection loop |
+| **lessons**, **learned skills** and Nora's **profile** | inferred | evidence, through the reflection loop |
 
-- Learned content renders below authored doctrine and never loosens law.
+- Learned content renders below authored doctrine and never loosens law. A
+  learned skill grants no tool, permit or egress ([skills](../agent/skills.md)).
 - A lesson that narrows or contradicts law is refused by an independent
   checker reading the applicable law; the conflict is recorded as a tension
   with operator exposure. An unreachable verdict refuses the write.
