@@ -46,16 +46,17 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.presence import MemberPositionData, PresenceFix, WireState
-from nora.domain.presence_circles import CircleUnavailableError
+from nora.domain.presence_circles import CircleObservation, CircleUnavailableError
 from nora.domain.resource_registry import Conversation
 from nora.location import positions_route
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, named_viewable_rooms
+from nora.people import AuthorityService, ManagedPresenceAccounts, named_viewable_rooms
 from nora.platform.registry import AdapterRegistry
 from nora.policy import Policy
 from nora.testing import FakeDocumentStore, FakePresenceStore, FakeRecordStore
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
+from nora.testing.managed_registry import FakeIdentityRegistry
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 
@@ -665,3 +666,112 @@ async def test_source_failures_return_503_and_nothing_leaks_to_logs_metrics_or_t
                         assert needle not in str(k) and needle not in str(v)
     finally:
         provider.shutdown()
+
+
+async def test_current_circles_rechecks_canonical_identity_on_concurrent_consolidation() -> None:
+    class _StaticObs:
+        def __init__(self, rows: tuple[CircleObservation, ...]) -> None:
+            self._rows = rows
+
+        async def read(self) -> tuple[CircleObservation, ...]:
+            return self._rows
+
+    class _MergingBindings(FakeBindingStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.merges: list[tuple[str, str]] = []
+
+        async def person_lifecycle(self, person_id: str) -> PersonLifecycle | None:
+            if self.merges and self.merges[0][0] == person_id:
+                former, survivor = self.merges.pop(0)
+                await self.consolidate(survivor=survivor, former=former)
+            return await super().person_lifecycle(person_id)
+
+    bindings = _MergingBindings()
+    registry = FakeIdentityRegistry()
+    for pid, member in (("former-1", "m-1"), ("survivor-1", None), ("p-a", "m-2"), ("p-b", None),
+                        ("p-c", None)):
+        ident = (
+            Identifier("life360", "member_id", member)
+            if member is not None else Identifier("signal", "uuid", f"sig-{pid}")
+        )
+        await bindings.register(
+            person=ManagedPerson(pid, PersonLifecycle.ACTIVE, display_name=pid),
+            account=ManagedAccount(
+                f"acct-{pid}", pid, ident.platform, frozenset({ident}), AccountState.BOUND,
+            ),
+        )
+        await registry.ensure_identity(external_id=pid, traits={"display_name": pid})
+
+    # Single merge mid-resolution: restarts once and returns survivor, never merged-away former.
+    bindings.merges = [("former-1", "survivor-1")]
+    accounts = ManagedPresenceAccounts(
+        bindings, registry, _StaticObs((CircleObservation("c1", NOW_MS, ("m-1",)),)),
+    )
+    resolved = await accounts.current_circles()
+    assert resolved == {"c1": frozenset({"survivor-1"})}
+
+    # Repeated merge across both attempts: raises so the API fails closed as 503.
+    bindings.merges = [("p-a", "p-b"), ("p-b", "p-c")]
+    unstable = ManagedPresenceAccounts(
+        bindings, registry, _StaticObs((CircleObservation("c1", NOW_MS, ("m-2",)),)),
+    )
+    with pytest.raises(RuntimeError, match="changed"):
+        await unstable.current_circles()
+
+
+async def test_authority_binding_failure_does_not_log_planted_person_id(
+    aiohttp_client: Any, caplog: pytest.LogCaptureFixture,
+) -> None:
+    planted_viewer = "viewer_planted_sql_7731"
+    token = "synthetic-g6-viewer-token"  # noqa: S105 — synthetic test fixture
+
+    class _FailingAuthorityBindings(FakeBindingStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self._checks = 0
+
+        async def identity_held(self, person_id: str) -> bool:
+            if person_id == planted_viewer:
+                self._checks += 1
+                if self._checks >= 2:
+                    raise RuntimeError(
+                        f"DBAPIError params={{'person_id_1': '{planted_viewer}'}}",
+                    )
+            return await super().identity_held(person_id)
+
+    bindings = _FailingAuthorityBindings()
+    sessions = FakeSessionAuthority()
+    statements = FakeStatementRecord()
+    grants = FakeGrantStore()
+    topology = FakeTopologySource(
+        rooms={SCOPE_LOC.id: (UNIT_A.id, False)},
+        units={UNIT_A.id: WS.id},
+        workspaces={WS.id},
+    )
+    authority = AuthorityService(bindings, statements, grants, topology)
+    await _register(
+        bindings, sessions, person_id=planted_viewer, display_name="Planted", token=token,
+    )
+    routes = public_routes(
+        bindings=bindings,
+        sessions=sessions,
+        topology=topology,
+        authority=authority,
+        presence=FakePresenceStore(),
+        presence_circles=lambda: _async_return({"c1": frozenset({planted_viewer})}),
+        location_unit=lambda p, c: UNIT_A.id if (p, c) == ROOM_LOC else None,
+    )
+    app = build_public_door(routes=routes, metrics=Metrics(), bindings=bindings, sessions=sessions)
+    client = await aiohttp_client(app)
+
+    with caplog.at_level(logging.DEBUG):
+        resp = await client.get(
+            "/v1/presence/positions", headers={"Authorization": f"Bearer {token}"},
+        )
+        body = await resp.json()
+
+    assert resp.status == 503
+    assert body["outcome"] == "unavailable"
+    assert "authority check failed" in caplog.text
+    assert planted_viewer not in caplog.text

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from nora.domain.presence import MemberPositionData, WireState
+from nora.domain.presence import MemberPositionData, PresenceFix, WireState
 
 SharingState = Literal["sharing", "not_sharing", "unavailable"]
 RoomKey = tuple[str, str]
@@ -100,29 +100,31 @@ def resolve_person_position(
     circles. A `sharing_off` or `unavailable` circle never supplies a fix."""
     states = data.states if data is not None else {}
     fixes = data.fixes if data is not None else {}
-    candidate_fixes = [
-        fix
-        for circle_id in circles
-        if states.get(circle_id) in _SHARING_WITH_FIX
-        and (fix := fixes.get(circle_id)) is not None
-        and fix.accuracy_m is not None
-    ]
-    if candidate_fixes:
-        newest = max(candidate_fixes, key=lambda fx: (fx.ts, fx.recorded_at))
+    newest: tuple[PresenceFix, float] | None = None
+    for circle_id in circles:
+        if states.get(circle_id) not in _SHARING_WITH_FIX:
+            continue
+        fix = fixes.get(circle_id)
+        if fix is None or fix.accuracy_m is None:
+            continue
+        if newest is None or (fix.ts, fix.recorded_at) > (newest[0].ts, newest[0].recorded_at):
+            newest = (fix, fix.accuracy_m)
+    if newest is not None:
+        best_fix, accuracy_m = newest
         now_ms = int(observed_at.timestamp() * 1000)
-        age_ms = now_ms - newest.ts
+        age_ms = now_ms - best_fix.ts
         return PersonPosition(
             person_id=person_id,
             name=name,
             sharing="sharing",
             position=CurrentPosition(
-                latitude=newest.lat,
-                longitude=newest.lng,
-                accuracy_m=float(newest.accuracy_m),  # type: ignore[arg-type]
-                taken_at=datetime.fromtimestamp(newest.ts / 1000, tz=UTC),
+                latitude=best_fix.lat,
+                longitude=best_fix.lng,
+                accuracy_m=accuracy_m,
+                taken_at=datetime.fromtimestamp(best_fix.ts / 1000, tz=UTC),
                 age_seconds=max(0, age_ms // 1000),
                 stale=age_ms > stale_after_ms,
-                driving=newest.is_driving,
+                driving=best_fix.is_driving,
             ),
         )
     if any(states.get(circle_id) in (None, WireState.UNAVAILABLE) for circle_id in circles):

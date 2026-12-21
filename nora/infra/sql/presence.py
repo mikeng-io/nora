@@ -481,29 +481,33 @@ async def _read_admitted_fixes(
         .render_derived(name="f_in")
     )
     f = PRESENCE_FIXES.c
-    stmt = (
+    latest = (
         sa.select(
-            f_in.c.canonical, f.circle_id, f.person_id, f.ts,
+            f.id, f.circle_id, f.person_id, f.ts,
             f.lat, f.lng, f.accuracy_m, f.is_driving, f.wire_state, f.recorded_at,
         )
-        .select_from(
-            f_in.join(
-                PRESENCE_FIXES,
-                sa.and_(
-                    f.circle_id == f_in.c.circle_id,
-                    f.person_id == f_in.c.person_id,
-                    f.unit == f_in.c.unit,
-                ),
-            )
-        )
         .where(
+            f.circle_id == f_in.c.circle_id,
+            f.person_id == f_in.c.person_id,
             f.unit.is_not(None),
+            f.unit == f_in.c.unit,
             admitted_fix(),
             graph_visible(PRESENCE_FIXES),
             fixes_at_clock(conn),
         )
-        .ext(distinct_on(f_in.c.canonical, f.circle_id))
-        .order_by(f_in.c.canonical, f.circle_id, f.ts.desc(), f.id.desc())
+        .order_by(f.ts.desc(), f.id.desc())
+        .limit(1)
+        .lateral("latest_fix")
+    )
+    stmt = (
+        sa.select(
+            f_in.c.canonical, latest.c.circle_id, latest.c.person_id, latest.c.ts,
+            latest.c.lat, latest.c.lng, latest.c.accuracy_m, latest.c.is_driving,
+            latest.c.wire_state, latest.c.recorded_at,
+        )
+        .select_from(f_in.join(latest, sa.true()))
+        .ext(distinct_on(f_in.c.canonical, latest.c.circle_id))
+        .order_by(f_in.c.canonical, latest.c.circle_id, latest.c.ts.desc(), latest.c.id.desc())
     )
     for row in (await conn.execute(stmt)).all():
         out[row.canonical][row.circle_id] = PresenceFix(

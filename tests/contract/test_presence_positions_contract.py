@@ -192,6 +192,66 @@ async def test_empty_targets_returns_empty_mapping(harness: _Harness) -> None:
     assert await harness.store.read_positions([]) == {}
 
 
+async def test_lateral_newest_admitted_across_family_units_circles_and_history(
+    harness: _Harness,
+) -> None:
+    def _lat(step: int) -> float:
+        return 10.0 + step * 0.01
+
+    # Seed older history across two family members and two units; newest admitted row
+    # lives under former id in unit u2, while newer rough/hidden rows sit on top.
+    for idx, ts in enumerate(range(1_000, 10_000, 1_000), start=1):
+        await harness.add_fix(
+            _fix(person_id="bob", circle_id="c1", ts=ts, lat=_lat(idx), lng=20.0),
+            unit="u1",
+        )
+    await harness.add_fix(
+        _fix(person_id="bob", circle_id="c1", ts=15_000, lat=_lat(15), lng=20.0),
+        unit="u1",
+    )
+    await harness.add_fix(
+        _fix(person_id="bob-old", circle_id="c1", ts=18_000, lat=_lat(18), lng=20.0),
+        unit="u2",
+    )
+    # Newer non-admitted and hidden fixes on top of bob-old in u2 must be skipped.
+    await harness.add_fix(
+        _fix(person_id="bob-old", circle_id="c1", ts=19_000, lat=_lat(19), accuracy_m=150.0),
+        unit="u2",
+    )
+    hidden = await harness.add_fix(
+        _fix(person_id="bob-old", circle_id="c1", ts=20_000, lat=_lat(20), accuracy_m=10.0),
+        unit="u2",
+    )
+    await harness.hide_fix("u2", hidden)
+    # Tie on ts=25_000 in c2 across u1 and u2: higher row id (u2) wins deterministically.
+    await harness.add_fix(
+        _fix(person_id="bob", circle_id="c2", ts=25_000, lat=_lat(25), lng=20.0),
+        unit="u1",
+    )
+    await harness.add_fix(
+        _fix(person_id="bob", circle_id="c2", ts=25_000, lat=_lat(26), lng=20.0),
+        unit="u2",
+    )
+    # Person with only non-admitted fixes produces no fix entry.
+    await harness.add_fix(
+        _fix(person_id="carol", circle_id="c1", ts=30_000, accuracy_m=500.0),
+        unit="u1",
+    )
+
+    result = await harness.store.read_positions([
+        PositionTarget(
+            "bob", ("bob", "bob-old"), frozenset({"c1", "c2"}), frozenset({"u1", "u2"}),
+        ),
+        PositionTarget("carol", ("carol",), frozenset({"c1"}), frozenset({"u1"})),
+    ])
+
+    assert result["bob"].fixes["c1"].ts == 18_000
+    assert result["bob"].fixes["c1"].lat == _lat(18)
+    assert result["bob"].fixes["c2"].ts == 25_000
+    assert result["bob"].fixes["c2"].lat == _lat(26)
+    assert result["carol"].fixes == {}
+
+
 async def test_sql_read_positions_uses_one_connection_and_at_most_two_statements(
     clean_pg_url: str,
 ) -> None:
