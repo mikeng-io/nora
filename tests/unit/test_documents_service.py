@@ -8,7 +8,7 @@ and a code that fits two photos is refused rather than picked.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
@@ -120,17 +120,17 @@ def _service(
     public_url: str = "",
     new_id: Callable[[], UUID] = uuid4,
     places: Any = None,
-    rooms_of: Callable[[str], frozenset[RoomKey]] | None = None,
+    rooms_of: Callable[[str], Awaitable[frozenset[RoomKey]]] | None = None,
     shared_room: Callable[[str, str, str], bool] | None = None,
 ) -> tuple[DocumentService, FakeDocumentStore]:
     store = store or FakeDocumentStore()
+    async def named_by_policy(person_id: str) -> frozenset[RoomKey]:
+        return rooms_named(_policy(), person_id)
     svc = DocumentService(
-        rooms_of=rooms_of if rooms_of is not None else (lambda p: rooms_named(_policy(), p)),
-        store=store,
-        shared_room=shared_room,
+        rooms_of=rooms_of if rooms_of is not None else named_by_policy,
+        store=store, shared_room=shared_room,
         records=_Transcript(rooms or {}, fail=fail_rows, history=history, filler=filler),  # type: ignore[arg-type]
-        media=FakeMediaObjectStore(objs, fail=fail_media),
-        media_window=50,
+        media=FakeMediaObjectStore(objs, fail=fail_media), media_window=50,
         room_ids=lambda platform, cid: (
             frozenset({"room-1", "room-1-alias"})
             if cid in {"room-1", "room-1-alias"}

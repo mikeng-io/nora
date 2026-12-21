@@ -28,9 +28,9 @@ cannot is a fault in the route, never an exception to the rule.
 | `PUT`, `GET /v1/{contract}/blobs/{key}` | the bytes of a file, under an opaque key and their hash |
 | an operation, then its stream | live sound; its frames are not answers |
 | `GET /v1/changes` | [live changes](#live-changes) |
-| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it); no one has signed in yet, so it has no actor and is no operation |
+| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, so it has no actor and is no operation |
 | `GET /v1/contract` | the contract document |
-| `GET /.well-known/…`, and the endpoints it names | OAuth's own metadata and requests, by which a [client signs in](callers.md#client-sign-in); sign-in steps, so no operations |
+| `GET /.well-known/…`, and the endpoints it names | OAuth's own metadata and requests, by which a [client signs in](callers.md#client-sign-in): the resource's, Nora's, and the issuer's, Hydra's; sign-in steps, so no operations |
 
 - Collections are plural nouns. An id is Nora's own opaque id. A platform identifier,
   a phone number, a handle, a name or free text never appears in a path or a query

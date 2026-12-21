@@ -46,6 +46,9 @@ complete results. Run the full suite locally only at the end of a phase.
 At the end, review the whole change once against the request and the evidence.
 Use a reviewer in its own session, separate from the builder, from a
 different vendor than every author, including any orchestrator who committed.
+When no lane of another vendor is available, the lanes' same-vendor last
+resort applies to this review and the PR says so; it never applies to the
+circuit breaker's architecture review.
 The builder that implemented the change fixes its findings and the same
 reviewer re-checks the whole repair delta, each in its running conversation,
 within the [circuit breaker](#circuit-breaker); a
@@ -81,15 +84,13 @@ a signal, then a fix.
   its **root** is the one seam its reviewer names as the cause. Both are
   recorded verbatim, and the conditions below compare those labels.
 
-Two rounds at most. A third needs Mike, asked with the tally; his yes buys
-one round and resets nothing.
+Two rounds at most; no third round is asked for. The breaker trips when
+any of these holds:
 
-The breaker trips when any of these holds:
-
+- the second round ends with a BLOCKER still open;
 - a re-check finds a BLOCKER of a class no earlier round recorded;
 - three BLOCKERs across the effort share one root, such as a path left
   unfollowed or a row judged by its absence;
-- a finding is still open after its second repair;
 - after the first review, the reviewed approach is replaced or its design
   takes an [architecture change](../../AGENTS.md#design-documents-and-comments);
 - Mike pauses the effort or doubts its architecture.
@@ -122,8 +123,10 @@ Breaker: holds | tripped at round <n> (<condition>).
 Proceed within the [standing authorities](../../.agents/lanes.md). Ask Mike
 only to settle intent or authority, authorize spend, approve a deploy or
 authorize a destructive host operation, or rule on a tripped
-[circuit breaker](#circuit-breaker). Honor existing limits and continue
-independent work while a decision is pending.
+[circuit breaker](#circuit-breaker). Never stop for a yes or no, a
+"continue?" or a merge: a PR whose required review passed merges once its
+required checks are green, and the report says so after. Honor existing
+limits and continue independent work while a decision is pending.
 
 The repo owns the rules. When a ruling changes, edit or delete the old rule
 in place the same day. Git keeps the history.
