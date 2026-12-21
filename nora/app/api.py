@@ -41,6 +41,7 @@ from nora.people import (
     identify_person,
     identify_person_token,
     identities_route,
+    management_operations_route,
     named_viewable_rooms,
     rooms_route,
     sessions_route,
@@ -285,9 +286,15 @@ def public_operations(
     authority: AuthorityService | None = None,
     memory_operations: MemoryOperations | None = None,
     claim_sight: ClaimSight | None = None,
+    bindings: BindingStore | None = None,
+    sessions: SessionAuthority | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners."""
     routes: list[OperationRoute] = []
+    if bindings is not None or sessions is not None:
+        if bindings is None or sessions is None:
+            raise ValueError("bindings and sessions must be provided together")
+        routes.append(management_operations_route(bindings=bindings, sessions=sessions))
     intake = (memory_operations, claim_sight)
     if any(dep is not None for dep in (documents, topology, authority, *intake)):
         owner = documents is not None or any(dep is not None for dep in intake)

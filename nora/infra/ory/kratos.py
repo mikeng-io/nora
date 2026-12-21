@@ -405,6 +405,30 @@ class KratosClient:
             return unavailable("session-revocation-unconfirmed")
         return unavailable(result.detail)
 
+    async def drop_session(self, *, kratos_identity_id: str, session_id: str) -> Outcome:
+        """`DELETE /admin/sessions/{id}`. A 404 is done only when the identity's active sessions
+        read back without it. The id never enters a log, error, metric or trace."""
+        result = await request(
+            self.session,
+            "DELETE",
+            _path(self.admin_url, "admin", "sessions", session_id),
+            api_key=self.api_key,
+            timeout_seconds=self.timeout_seconds,
+            expected={204: HttpStatus.OK, 404: HttpStatus.ABSENT},
+        )
+        if result.status is HttpStatus.OK:
+            return complete()
+        if result.status is HttpStatus.ABSENT:
+            outcome, sessions = await self.list_sessions(
+                kratos_identity_id=kratos_identity_id, active=True,
+            )
+            if outcome.status is OutcomeStatus.COMPLETE and sessions is not None and all(
+                item.session_id != session_id for item in sessions
+            ):
+                return complete("session-already-ended")
+            return unavailable("session-revocation-unconfirmed")
+        return unavailable(result.detail)
+
     async def create_recovery_code(
         self, *, kratos_identity_id: str, expires_in: str = "1m",
     ) -> tuple[Outcome, KratosRecoveryCode | None]:
