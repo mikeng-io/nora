@@ -309,10 +309,17 @@ async def evidence_standing(
     for name, ids in sorted(by_table.items()):
         if name not in _DERIVED:
             gone_ids = sorted(graph_id for graph_id in ids if out.get(graph_id) == "expired")
-            hidden = await _hidden_before_it_went(
+            hidden, unknown = await _hidden_before_it_went(
                 source, target, unit, METADATA.tables[name], gone_ids, changes,
             )
             out.update(dict.fromkeys(hidden, "withdrawn"))
+            for graph_id in unknown:
+                # No history on either side says what it was.
+                item = ListedItem("lost_row", unit, graph_id)
+                changes.listed.add(item)
+                out[graph_id] = "expired" if rulings.verdicts.get(item) == "expired" else (
+                    "withdrawn"
+                )
     # A hide or a forget request on the cited id itself, on either side, wins over any finding.
     asked = {(unit, graph_id) for graph_id, found in out.items() if found != "withdrawn"}
     revoked = await _revoked(source, asked) | await _revoked(target, asked)
@@ -323,25 +330,26 @@ async def evidence_standing(
 async def _hidden_before_it_went(
     source: AsyncConnection, target: AsyncConnection, unit: str, table: sa.Table,
     ids: Sequence[str], changes: ProductionChanges,
-) -> set[str]:
-    """Which originals neither side holds were hidden, deleted or taken down on either side."""
+) -> tuple[set[str], set[str]]:
+    """Which originals neither side holds were hidden or taken down, and which no history names."""
     if not ids:
-        return set()
+        return set(), set()
     pk = pk_columns(table)
     images: dict[str, dict[str, Any]] = {}
     h = ROW_HISTORY.c
-    for chunk in chunks(ids, _CHUNK):
-        rows = await source.execute(sa.select(h.image["graph_id"].astext, h.image).where(
-            h.table_name == table.name, h.image["unit"].astext == unit,
-            h.image["graph_id"].astext.in_(chunk),
-        ).order_by(h.recorded_at.desc(), h.id.desc()))
-        for graph_id, image in rows:
-            images.setdefault(graph_id, image)
+    for conn in (source, target):
+        for chunk in chunks(ids, _CHUNK):
+            rows = await conn.execute(sa.select(h.image["graph_id"].astext, h.image).where(
+                h.table_name == table.name, h.image["unit"].astext == unit,
+                h.image["graph_id"].astext.in_(chunk),
+            ).order_by(h.recorded_at.desc(), h.id.desc()))
+            for graph_id, image in rows:
+                if all(key in image for key in pk):
+                    images.setdefault(graph_id, image)
+    unknown = set(ids) - set(images)
     asked: dict[tuple[str, str], set[str]] = defaultdict(set)
     out: set[str] = set()
     for graph_id, image in images.items():
-        if not all(key in image for key in pk):
-            continue
         asked[table.name, row_key_json(image, pk)].add(graph_id)
         message = image.get("id") if table.name == "messages" else image.get("message_id")
         if message is not None:
@@ -366,7 +374,7 @@ async def _hidden_before_it_went(
                 ))
                 for key in found:
                     out.update(asked.get((name, row_key_json(key, tuple(key))), ()))
-    return out
+    return out, unknown
 
 
 async def _revoked(conn: AsyncConnection, keys: Iterable[Key]) -> set[Key]:

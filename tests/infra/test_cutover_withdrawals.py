@@ -937,13 +937,20 @@ async def test_a_forget_request_on_a_derived_row_itself_withdraws_it(world) -> N
     assert "claim:named" not in await _readable_claims(world.target)
 
 
-@pytest.mark.parametrize("hidden", [False, True])
-async def test_a_message_both_sides_pruned_is_judged_by_its_history(world, hidden: bool) -> None:
-    """Retention took it from both, so only history says it was hidden."""
+@pytest.mark.parametrize(("hidden", "kept_by"), [
+    (False, "both"), (True, "both"), (True, "production"), (False, "none"),
+])
+async def test_a_message_both_sides_pruned_is_judged_by_its_history(
+    world, hidden: bool, kept_by: str,
+) -> None:
+    """Retention took it from both, so only history says it was hidden, or nothing does."""
     number = 270
     graph_id = ""
     for engine in (world.source, world.target):
+        kept = kept_by == "both" or (kept_by == "production" and engine is world.target)
         async with engine.begin() as conn:
+            if not kept:
+                await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
             graph_id = await _insert_message(conn, number, UNIT_A, "Generated", number, OLD)
             if hidden and engine is world.target:
                 await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == number).values(
@@ -952,5 +959,9 @@ async def test_a_message_both_sides_pruned_is_judged_by_its_history(world, hidde
             await conn.execute(sa.delete(MESSAGES).where(MESSAGES.c.id == number))
     async with world.target.begin() as conn:
         await _claim(conn, "claim:pruned", cites=[graph_id])
-    await _settle(world)
-    assert ("claim:pruned" in await _readable_claims(world.target)) is not hidden
+    report = await _settle(world)
+    unexplained = kept_by == "none"
+    assert (ListedItem("lost_row", UNIT_A, graph_id) in report.listed) is unexplained
+    assert ("claim:pruned" in await _readable_claims(world.target)) is not (
+        hidden or unexplained
+    )

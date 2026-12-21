@@ -7344,22 +7344,22 @@
     "symbol": "_hidden_before_it_went",
     "fingerprint": "3ff351076f5bd66f1b82",
     "count": 1,
-    "owner": "4d72440341cb915908bb",
+    "owner": "4bd3beffac0f317dfa8b",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
-    "proof": "Reads, from both sides' row history, the key of each cited original neither side still holds and whether it or its message was ever hidden; returns ids only."
+    "proof": "Reads, from both sides' row history, the key of each cited original neither side still holds, whether it or its message was ever hidden, and which ids no history names; returns ids only."
   },
   {
     "module": "nora.memory.adapters.cutover_evidence",
     "symbol": "_hidden_before_it_went",
     "fingerprint": "8f6557ea73249a3a69ad",
     "count": 1,
-    "owner": "4d72440341cb915908bb",
+    "owner": "4bd3beffac0f317dfa8b",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
-    "proof": "Reads, from both sides' row history, the key of each cited original neither side still holds and whether it or its message was ever hidden; returns ids only."
+    "proof": "Reads, from both sides' row history, the key of each cited original neither side still holds, whether it or its message was ever hidden, and which ids no history names; returns ids only."
   },
   {
     "module": "nora.memory.adapters.cutover_import",

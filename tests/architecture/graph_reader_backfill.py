@@ -269,14 +269,16 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "batch of the finished copy's items, to tell hidden from gone; returns no content.",
     ),
     Site(_EVIDENCE, "_hidden_before_it_went", "3ff351076f5bd66f1b82"): (
-        "4d72440341cb915908bb",
+        "4bd3beffac0f317dfa8b",
         "Reads, from both sides' row history, the key of each cited original neither side "
-        "still holds and whether it or its message was ever hidden; returns ids only.",
+        "still holds, whether it or its message was ever hidden, and which ids no history "
+        "names; returns ids only.",
     ),
     Site(_EVIDENCE, "_hidden_before_it_went", "8f6557ea73249a3a69ad"): (
-        "4d72440341cb915908bb",
+        "4bd3beffac0f317dfa8b",
         "Reads, from both sides' row history, the key of each cited original neither side "
-        "still holds and whether it or its message was ever hidden; returns ids only.",
+        "still holds, whether it or its message was ever hidden, and which ids no history "
+        "names; returns ids only.",
     ),
     Site(_EVIDENCE, "_images", "2b25fa512a08571f42a3"): (
         "379a5b9b770548af011e",
