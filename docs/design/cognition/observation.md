@@ -196,7 +196,7 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 |---|---|
 | a new item | record |
 | the first successful media perception of a recorded social item | record the attempt and raise the visible post again at that instant |
-| a watched source changed | a watch result item; when a delivery trigger decides what it means, it only rides along |
+| a watched source changed | a watch result item; when its intention has a delivery trigger, it only rides along |
 | an aggregate crossed its baseline | compute |
 | a presence or activity change: arriving at or leaving a place, starting or ending travel, a settled play or voice session, or a discrete activity milestone | record: a presence event or an activity event admitted by [wake policy](wake-policy.md); never a computed episode or a raw availability flap |
 | an intention due, a review time, a valid-to time ending, a deadline passing | the clock |
