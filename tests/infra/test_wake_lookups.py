@@ -8,12 +8,13 @@ import pytest
 import sqlalchemy as sa
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.agent.catalog.groups import tools_in_classes
 from nora.agent.dreamer import RegistryToolSource
 from nora.agent.registry import ToolRegistry
 from nora.app.composition_readers import scope_home_rooms
 from nora.app.computer_queue import ComputerAdmission, deliver_computer_task
 from nora.app.computer_task_acts import ComputerTaskActs
-from nora.app.wake_lookups import NOT_OFFERED, NOT_REPLAYED, PRIVATE_ACTS, WakeLookups
+from nora.app.wake_lookups import WakeLookups
 from nora.domain.computer import ComputerToolSettings, computer_unit_scope
 from nora.domain.computer_leases import ComputerLeases
 from nora.domain.identity import room_handle
@@ -104,9 +105,18 @@ def results(model) -> list[dict]:
 async def bound(scenario, scope: PassScope, *, replaying: bool = False) -> dict[str, dict]:
     rooms = {room_handle(f"signal:{room.primary_id}"): room
              for room in scenario.policy.rooms() if room.primary_id in (ROOM, OTHER_ROOM)}
+    dm = scenario.policy.conversation("signal", DM)
+    direct_doc_rooms = {
+        room_handle(f"signal:{DM}"): dm,
+        room_handle(f"signal:{OTHER_ROOM}"): scenario.policy.conversation("signal", OTHER_ROOM),
+    }
+
+    async def _direct(_scope: PassScope):
+        return dm, direct_doc_rooms
+
     tools = await WakeLookups(
         Rig(scenario).source, lambda unit: asyncio.sleep(0, dict(sorted(rooms.items()))),
-        documents=object(), replaying=replaying,
+        documents=object(), replaying=replaying, direct_rooms=_direct,
     ).bind(scope, NOW)
     names = [tool.tool_name for tool in tools]
     assert len(names) == len(set(names))
@@ -119,8 +129,11 @@ async def test_a_unit_reflection_holds_every_lookup_and_her_private_tools(scenar
     ))
     unwired = ToolRegistry().withheld_tools() - {
         name for name in NATIVE_TOOLS if name.startswith("computer_")} - {"web_browse"}
-    lookups = {name for name, tool in NATIVE_TOOLS.items() if tool.read_only}
-    assert tools.keys() >= ((lookups | PRIVATE_ACTS) - NOT_OFFERED - unwired) - {"music_read"}
+    expected = {
+        name for name, spec in NATIVE_TOOLS.items()
+        if spec.tool_class in {"look", "workspace"} and not spec.reported_to_subject
+    } - {"document_list", "music_read"} - unwired
+    assert tools.keys() >= expected
     assert {"web_search", "web_fetch", "computer_run", "web_browse", "document_read"} <= set(tools)
     assert not tools.keys() & SEEN_BY_PEOPLE
 
@@ -134,13 +147,27 @@ async def test_a_replayed_reflection_is_not_given_reads_past_its_instant_or_live
     unit = PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT)
     live = await bound(scenario, unit)
     replayed = await bound(scenario, unit, replaying=True)
-    assert live.keys() & NOT_REPLAYED >= {"web_search", "web_fetch"}
-    assert not replayed.keys() & NOT_REPLAYED
-    assert replayed.keys() == live.keys() - NOT_REPLAYED
+    as_of_looks = {
+        name for name, spec in NATIVE_TOOLS.items()
+        if spec.tool_class == "look" and spec.as_of and not spec.reported_to_subject
+    }
+    assert live.keys() & {"web_search", "web_fetch", "computer_run"}
+    assert replayed.keys() <= as_of_looks
+    assert not {name for name in replayed if name.startswith("computer_")}
+    assert "web_browse" not in replayed
 
 
-async def test_a_direct_rooms_reflection_keeps_its_graph_tools_alone(scenario):
-    assert await bound(scenario, PassScope(ReadingRoom("signal", DM), UNIT)) == {}
+async def test_a_direct_rooms_reflection_holds_only_scoped_looks_and_no_workspace(scenario):
+    tools = await bound(scenario, PassScope(ReadingRoom("signal", DM), UNIT))
+    reported = {name for name, spec in NATIVE_TOOLS.items() if spec.reported_to_subject}
+    assert reported
+    assert {"web_search", "web_fetch", "document_read"} <= set(tools)
+    assert not tools.keys() & tools_in_classes("workspace")
+    assert not tools.keys() & reported
+    assert not tools.keys() & SEEN_BY_PEOPLE
+    assert tools["document_read"]["properties"]["room"]["enum"] == sorted((
+        room_handle(f"signal:{DM}"), FIRST,
+    ))
 
 
 async def test_a_room_lookup_answers_from_the_room_it_names(scenario):
@@ -170,7 +197,18 @@ async def test_the_catalogue_lists_what_she_must_load_first(scenario):
     catalogue = model.prompt().split("<tool_catalogue", 1)[1]
     assert "* graph_search" in catalogue
     assert "- web_search" in catalogue and "- computer_run" in catalogue
+    assert "Proactive acts per room:" in catalogue
     assert f'<rm id="{SECOND}"' in model.prompt()
+
+
+async def test_a_replayed_wake_is_not_shown_what_a_proactive_pass_can_do_today(scenario):
+    await scenario.item("claimed-row")
+    model = WakeModel([])
+    assert isinstance(await runner(
+        scenario, model, lookup_source=Rig(scenario).source, replaying=True,
+    ).run(claim(observation("claimed-row"))), WakeClosed)
+    assert "<tool_catalogue" in model.prompt()
+    assert "Proactive acts per room:" not in model.prompt()
 
 
 async def test_a_computer_result_comes_back_to_the_pass_and_to_no_room(scenario):
@@ -213,9 +251,9 @@ async def test_a_busy_computer_is_reported_and_leaves_nothing_queued(scenario, m
     ]
 
 
-@pytest.mark.parametrize("name", sorted(PRIVATE_ACTS))
-def test_a_private_act_is_a_real_tool(name):
-    assert name in NATIVE_TOOLS and not NATIVE_TOOLS[name].read_only
+@pytest.mark.parametrize("name", sorted(tools_in_classes("workspace")))
+def test_a_workspace_tool_is_a_real_tool(name):
+    assert name in NATIVE_TOOLS and NATIVE_TOOLS[name].tool_class == "workspace"
 
 
 @pytest.mark.parametrize(("call", "lost", "deeds"), [

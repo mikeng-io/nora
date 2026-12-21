@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -29,13 +30,26 @@ _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _SESSIONS_SOURCE = "people.sessions"
 
 
+SessionMethod = Literal["code", "other"]
+
+_CODE_METHODS = frozenset({"code", "code_recovery"})
+
+
+def _project_method(methods: tuple[str, ...]) -> SessionMethod | None:
+    if not methods:
+        return None
+    if methods[0] in _CODE_METHODS:
+        return "code"
+    return "other"
+
+
 class SessionItem(BaseModel):
     """One active session belonging to the asking person: no device detail, address or token."""
 
     id: str
     opened_at: datetime
     expires_at: datetime
-    method: str | None = None
+    method: SessionMethod | None = None
     current: bool
 
 
@@ -48,7 +62,7 @@ def _project_sessions(
             id=item.session_id,
             opened_at=item.authenticated_at,
             expires_at=item.expires_at,
-            method=item.methods[0] if item.methods else None,
+            method=_project_method(item.methods),
             current=(
                 caller.session_id is not None and item.session_id == caller.session_id
             ),

@@ -6,6 +6,7 @@ from nora.agent.link_owners import LinkInput
 TOOLS = {
     "social_read": NativeTool(
         6,
+        tool_class="look",
         time_shiftable=True,
         source_tier="remembered",
         cacheable=False,
@@ -18,6 +19,7 @@ TOOLS = {
     ),
     "web_search": NativeTool(
         8,
+        tool_class="look",
         outside=True,
         source_tier="web",
         cacheable=True,
@@ -30,6 +32,7 @@ TOOLS = {
     ),
     "web_fetch": NativeTool(
         10,
+        tool_class="look",
         outside=True,
         source_tier="web",
         cacheable=True,
@@ -43,6 +46,7 @@ TOOLS = {
     ),
     "x_read": NativeTool(
         6,
+        tool_class="look",
         outside=True,
         source_tier="web",
         cacheable=True,
@@ -55,6 +59,7 @@ TOOLS = {
     ),
     "x_search": NativeTool(
         4,
+        tool_class="look",
         outside=True,
         source_tier="web",
         cacheable=True,
@@ -67,6 +72,8 @@ TOOLS = {
     ),
     "linkedin_read": NativeTool(
         4,
+        tool_class="look",
+        reported_to_subject=True,
         outside=True,
         time_shiftable=False,
         source_tier="web",
@@ -80,6 +87,8 @@ TOOLS = {
     ),
     "linkedin_search": NativeTool(
         2,
+        tool_class="look",
+        reported_to_subject=True,
         outside=True,
         time_shiftable=False,
         source_tier="web",
@@ -93,6 +102,7 @@ TOOLS = {
     ),
     "instagram_read": NativeTool(
         4,
+        tool_class="look",
         outside=True,
         time_shiftable=False,
         source_tier="web",
@@ -106,6 +116,7 @@ TOOLS = {
     ),
     "instagram_search": NativeTool(
         4,
+        tool_class="look",
         outside=True,
         time_shiftable=False,
         source_tier="web",
@@ -119,6 +130,7 @@ TOOLS = {
     ),
     "social_engage": NativeTool(
         4,
+        tool_class="noticed",
         # The post to act on is one `instagram_read` owns; another network's link goes back.
         link_inputs=(LinkInput("link", verb="engaged", accepts=("instagram_read",)),),
         outside=True,
@@ -134,6 +146,7 @@ TOOLS = {
     ),
     "social_relation": NativeTool(
         4,
+        tool_class="noticed",
         outside=True,
         time_shiftable=False,
         source_tier="web",

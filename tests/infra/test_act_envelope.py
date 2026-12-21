@@ -11,8 +11,7 @@ import sqlalchemy as sa
 from mcp.types import Tool
 from strands.tools.mcp.mcp_agent_tool import MCPAgentTool
 
-from nora.agent.mcp import MCPClient, McpMount, build_mcp_tools
-from nora.agent.registry import aggregate_budgeted_tools
+from nora.agent.mcp import MCPClient, McpMount, aggregate_budgeted_tools, build_mcp_tools
 from nora.app.computer_queue import ComputerAdmission, ComputerQueueRunner, _stream
 from nora.app.computer_task_acts import ComputerTaskActs
 from nora.infra.sql import create_sql_engine

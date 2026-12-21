@@ -5,6 +5,7 @@ from nora.agent.catalog.model import NativeTool
 TOOLS = {
     "graph_read": NativeTool(
         16,
+        tool_class="graph",
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -15,6 +16,7 @@ TOOLS = {
     ),
     "graph_search": NativeTool(
         16,
+        tool_class="graph",
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -25,6 +27,7 @@ TOOLS = {
     ),
     "graph_dispute": NativeTool(
         2,
+        tool_class="people",
         side_effect_state="confirmed",
         idempotency="non_idempotent",
         retry="never",
@@ -33,6 +36,7 @@ TOOLS = {
     ),
     "checkpoint_update": NativeTool(
         2,
+        tool_class="runtime",
         read_only=False,
         side_effect_state="confirmed",
         idempotency="idempotent",
@@ -42,6 +46,7 @@ TOOLS = {
     ),
     "version_list": NativeTool(
         2,
+        tool_class="look",
         source_tier="confirmed",
         read_only=True,
         side_effect_state="none",
@@ -52,6 +57,7 @@ TOOLS = {
     ),
     "version_read": NativeTool(
         4,
+        tool_class="look",
         source_tier="confirmed",
         read_only=True,
         side_effect_state="none",

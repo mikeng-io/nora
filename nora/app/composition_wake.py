@@ -78,7 +78,7 @@ def build_wake(
         revisions=revisions, clock=lambda: clock().astimezone(zone), model=model,
         lookups=WakeLookups(
             lookup_source, floor.shared_rooms, document_service if cfg.documents.enabled else None,
-            replaying=replaying,
+            replaying=replaying, direct_rooms=floor.direct_rooms,
         ),
         replaying=replaying, acts=memory.wire.act_envelope(engine),
     )

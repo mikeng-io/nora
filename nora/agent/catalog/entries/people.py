@@ -5,6 +5,7 @@ from nora.agent.catalog.model import NativeTool
 TOOLS = {
     "activity_read": NativeTool(
         8,
+        tool_class="look",
         time_shiftable=False,
         source_tier="confirmed",
         cacheable=False,
@@ -17,6 +18,8 @@ TOOLS = {
     ),
     "activity_query": NativeTool(
         8,
+        tool_class="look",
+        as_of=True,
         time_shiftable=True,
         source_tier="confirmed",
         cacheable=False,
@@ -29,6 +32,7 @@ TOOLS = {
     ),
     "member_list": NativeTool(
         2,
+        tool_class="look",
         source_tier="confirmed",
         read_only=True,
         side_effect_state="none",
@@ -39,6 +43,7 @@ TOOLS = {
     ),
     "member_search": NativeTool(
         8,
+        tool_class="look",
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -49,6 +54,7 @@ TOOLS = {
     ),
     "member_update": NativeTool(
         8,
+        tool_class="people",
         source_tier="confirmed",
         cacheable=False,
         read_only=False,

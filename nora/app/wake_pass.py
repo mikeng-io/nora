@@ -84,6 +84,8 @@ class WakeSurface(Protocol):
 class WakeLookupTools(Protocol):
     async def bind(self, scope: PassScope, now: datetime) -> Sequence[Any]: ...
 
+    async def proactive_summary(self, scope: PassScope, now: datetime) -> str: ...
+
 
 class WakePassRunner:
     def __init__(
@@ -169,7 +171,12 @@ class WakePassRunner:
                     (*tools, *lookups), resident=(tool.tool_name for tool in tools),
                     hooks=(PassToolRecorder(),),
                 )
-                blocks = (*assembled.blocks, render_tool_catalogue(surface.catalogue))
+                proactive = (
+                    await self._lookups.proactive_summary(scope, now)
+                    if self._lookups is not None and not self._replaying else ""
+                )
+                catalogue = "\n\n".join(filter(None, (surface.catalogue, proactive)))
+                blocks = (*assembled.blocks, render_tool_catalogue(catalogue))
                 deadline = asyncio.timeout(self._budget.timeout_seconds)
                 try:
                     async with deadline:

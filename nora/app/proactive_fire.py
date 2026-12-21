@@ -11,7 +11,6 @@ from datetime import datetime
 from typing import Any, Literal, Protocol
 
 from nora.access import IdentityAccess
-from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import engagement_floor
 from nora.agent.registry import ToolRegistry
@@ -51,15 +50,6 @@ from nora.obs.metrics import Metrics
 from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, root_span
 from nora.persons import Persons
 from nora.policy import Policy
-
-_ACTIONS = frozenset({
-    "graph_commit", "message_send", "image_create", "music_play", "music_cancel", "music_update",
-    "computer_write", "computer_edit", "computer_export", "computer_import", "computer_cancel",
-    "social_engage",
-})
-PROACTIVE_TOOLS = _ACTIONS | frozenset(
-    name for name, tool in NATIVE_TOOLS.items() if tool.read_only
-)
 
 log = logging.getLogger(__name__)
 
@@ -340,7 +330,7 @@ class ProactiveFire:
                     room=destination_room,
                     transcript=ctx.transcript, context_window=agent.context_window, fire_turn=True,
                     location_trusted=bool(policy_room and policy_room.location), links=handle.links,
-                    supplied_unit=claim.due.unit, grant=PROACTIVE_TOOLS, defer=agent.defer_tools,
+                    supplied_unit=claim.due.unit, defer=agent.defer_tools,
                     message=message, engagement=True,
                 )
                 floor = engagement_floor(
