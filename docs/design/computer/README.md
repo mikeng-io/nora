@@ -27,8 +27,10 @@ computer calls nothing of hers. The party that is untrusted is the content, neve
 | **browser** | an anonymous headed browser in the scope's computer | [browser](browser.md) |
 | **linked files** | a shared provider file opened by handle, read-only | [external files](external-files.md) |
 
-Documents are [documents](../documents/README.md)'s, and a long multi-step job is
-[subagents](../subagents/README.md)'s; neither becomes a method of the shell runtime.
+The computer runs untrusted code and nothing else: a computer task is the only kind of
+[delegated work](../cognition/acts.md#delegated-work) that enters it. Documents are
+[documents](../documents/README.md)'s, a long multi-step job is [subagents](../subagents/README.md)'s, and
+a render or a provider call is a service job; none becomes a method of the shell runtime.
 
 ## Scope
 

@@ -83,8 +83,30 @@ later carries out.
 
 ## Delegated work
 
-Delegated work — a sub-agent job, a computer task, a long browser session, a
-handed-over tool call — runs outside both loops under its own executor.
+Delegated work is a **job**: work that runs outside both loops under its own
+executor and reports once, when it ends. Every job is one of three kinds.
+
+| kind | is | runs on | holds |
+|---|---|---|---|
+| **service job** | one bounded call to trusted code, Nora's own or a provider's, with no model choosing its steps: a video, an image, a document rendered to a file | a job runner on Nora's side | the one service's credential; its inputs and outputs are objects in custody |
+| **sub-agent job** | a model loop over many steps, Nora behind the scenes ([sub-agents](../subagents/README.md)) | its own executor on Nora's side | a closed tool list; no files of its own |
+| **computer task** | untrusted code run: a command, a model-written script, a browser on a page, a coding worker | the scope's [computer](../computer/README.md) | no Nora credential |
+
+- The kind is decided by two questions, in order. Does the work run code Nora
+  does not trust? It is a computer task. Otherwise, does a model choose its
+  next step? It is a sub-agent job. Otherwise it is a service job.
+- Only a computer task enters the computer. A sub-agent job that needs
+  untrusted code run starts computer tasks through its tools and never runs that
+  code itself; a service job never touches the computer.
+- The kind follows from what the work is, never from how long it takes: a long
+  browser session is a computer task, a slow render is a service job.
+- A handed-over tool call is not a kind. It is timing: the call keeps running
+  as the kind it already was.
+
+The split is by trust and by who chooses the next step, because those decide
+what the work must be kept away from: untrusted code from every credential, a
+model loop from a room it has no voice in. A capability that needs neither,
+such as rendering, runs as a plain call and never pays for a computer.
 
 - Starting it is a delegation act: a delegation tool the model calls, or a
   tool call handed over when its wait window ended
