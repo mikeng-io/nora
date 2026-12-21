@@ -62,4 +62,4 @@ binary app/public/models/mini-nora/*.glb -- embedded public Mini Nora character 
 
 large app/public/models/mini-nora/character.glb -- public deployable character asset; scan embedded strings despite its 28 MB size
 value 1789909891000 -- eval anchor instant of ROOM A (epoch ms, 2026-09-20T13:11:31Z) shared by the v1 corpora; a timestamp, not a phone number
-path-exempt portal/src/circle/sampleCity.js -- the portal sample map's invented city: SVG path and place coordinates in screen units, no real place or person
+coords portal/src/circle/sampleCity.js sha256=bc26efe67ce29dbd -- the portal sample map: invented people and homes put on public streets of Hong Kong, along OpenStreetMap roads and rail; no position was taken from a person
