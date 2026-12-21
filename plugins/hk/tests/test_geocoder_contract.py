@@ -1,6 +1,6 @@
-"""The core `ReverseGeocoder` contract (tests/contract/test_geocoder_contract.py), run over
-`HKGovGeocoder`: the contract's tests are imported here and its two fixtures overridden, so the
-plugin's backend passes the very suite Google's does."""
+"""The core `ReverseGeocoder` contract suite, run over `HKGovGeocoder`: the contract's tests are
+imported here and its two fixtures overridden, so the plugin's backend passes the very suite
+Google's does."""
 
 from __future__ import annotations
 

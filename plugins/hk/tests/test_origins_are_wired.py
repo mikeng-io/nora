@@ -1,6 +1,5 @@
 """The plugin's settings keep the endpoints they had in core, and each reaches its client: none
-falls back to a client default (core's rule:
-tests/architecture/test_external_origins_are_wired.py)."""
+falls back to a client default (core's external-origin wiring rule)."""
 
 from __future__ import annotations
 

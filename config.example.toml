@@ -517,46 +517,43 @@ enabled = false
 # image_max_bytes = 262144
 
 # --- Plugins (docs/design/agent/plugins.md) -----------------------------------
-# A plugin adds one region's or provider's tools. Installed is not running: a
-# plugin runs only when [plugins] enabled names it, and its [plugins.<name>]
+# A plugin runs only when [plugins] enabled names it, and its [plugins.<name>]
 # section must validate before Nora starts. Not enabled, it adds nothing.
-#
-# The Hong Kong plugin ships in the image: weather_read (the Observatory),
-# parking_read and parking_search (Transport Department feeds), and every
-# default below is its own. To run it, uncomment from [plugins] to the end of
-# this block. A config that already has [weather], [street_parking] or
-# [tool_origins] parking_index_url keeps them: with "hk" enabled they are read
-# as the matching [plugins.hk.*] setting (setting both is refused).
-#
+
+# The Hong Kong plugin (weather, parking, transit) ships in the image: uncomment [plugins] to the
+# <<< marker to run it. With "hk" enabled, an existing [weather], [street_parking] or
+# [tool_origins] parking_index_url is read as its [plugins.hk.*] setting; setting both is refused.
+
 # >>> hk plugin
 # [plugins]
 # enabled = ["hk"]
-#
+
 # [plugins.hk.transit]
 # kmb_base_url = "https://data.etabus.gov.hk"
 # mtr_schedule_url = "https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule"
+
 # mtr_routes_url = "https://opendata.mtr.com.hk/data/mtr_bus_routes.csv"
 # mtr_stops_url = "https://opendata.mtr.com.hk/data/mtr_bus_stops.csv"
-#
+
 # [plugins.hk.weather]
 # enabled = true
 # provider = "hko"           # only "hko" exists
+
 # url = "https://data.weather.gov.hk/weatherAPI/opendata/weather.php"
 # lang = "tc"              # HKO language: tc | en | sc
 # timeout_seconds = 8.0
-#
+
 # [plugins.hk.parking]
 # index_url = "https://static.data.gov.hk/td/parking-vacancy/dataspec/car_park_list.csv"
-#
+
 # [plugins.hk.geocoder]      # used with [presence] geocode_provider = "hkgov"
 # url = ""                   # the reverseGeocode URL the portal issued this account
-# token_env = "HKGOV_MAPS_TOKEN"
-# lang_zh = "zh"
-# lang_en = "en"
-#
+# token_env = "HKGOV_MAPS_TOKEN"   # lang_zh and lang_en default to "zh" and "en"
+
 # [plugins.hk.street_parking]
 # spaces_url = "https://resource.data.one.gov.hk/td/psiparkingspaces/spaceinfo/parkingspaces.csv"
 # occupancy_url = "https://resource.data.one.gov.hk/td/psiparkingspaces/occupancystatus/occupancystatus.csv"
+
 # <<< hk plugin
 
 [compute]

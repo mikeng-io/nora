@@ -1,24 +1,8 @@
-"""The `ReverseGeocoder` contract — one behavioural suite every backend passes
-(Google here; a plugin's geocoder runs the same suite by importing it and
-overriding the two fixtures), plus `nora.testing.FakeReverseGeocoder` on the
-PORT-level half. CLAUDE.md: a port never gains a second implementation — test fakes
-included — without a shared contract suite both pass.
-
-Two fixtures, on purpose. `adapter` (the two real backends) drives the shared
-`CachingBilingualGeocoder` discipline — the «中文 / English» join and the ~11 m
-memo — which is base-class behaviour a fake has no business re-implementing.
-`geocoder` (backends AND the fake) drives what the PORT promises: a coordinate
-answers a string, a failure answers None and never raises. This is where the
-shared fake is held to the same shape as production.
-
-The shared discipline (the bilingual «中文 / English» join, the ~11 m memo cache,
-and never-raise fail-soft) lives ONCE in `CachingBilingualGeocoder`; this drives
-it through each backend's REAL HTTP path against a fake server that answers in
-that backend's own shape (Google's `{status, results:[{formatted_address}]}`, HK-
-gov's Esri `{address:{LongLabel}}`), so a backend cannot answer the wrong shape
-and still pass. Each adapter can `break_it()` into that backend's failure form
-(Google's non-OK-in-200, HK-gov's error-object-in-200).
-"""
+"""The `ReverseGeocoder` contract every backend passes: Google here, a plugin's by importing it and
+overriding the two fixtures. `adapter` (real backends) drives the shared `CachingBilingualGeocoder`
+join, memo and fail-soft over real HTTP in each backend's own answer shape; `break_it()` gives its
+failure form. `geocoder` adds the shared fake to the port's promise (a string, or None and never a
+raise), because a second implementation without a shared contract suite drifts from production."""
 
 from __future__ import annotations
 

@@ -1,7 +1,6 @@
 """An operator's free-text service remark is the one model-facing block `transit_read` adds to a
 prompt: it keeps core's block shape, and no hostile remark or operator name forges an element,
-moves the shape or breaks an opening tag (core's prompt-document and adversarial suites,
-tests/unit/test_prompt_documents.py and tests/unit/test_prompt_adversarial.py)."""
+moves the shape or breaks an opening tag (core's prompt-document and adversarial suites)."""
 
 from __future__ import annotations
 

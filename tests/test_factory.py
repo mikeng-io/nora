@@ -336,26 +336,18 @@ def test_the_dream_agent_carries_no_terminal_verb():
 
 
 def test_the_dream_agent_has_no_skill_layer():
-    """A skill catalogue adds `<available_skills>` and the `skills` tool for a
-    model composing a REPLY. A research loop has an objective, not a repertoire,
-    and a tool the guard would have to admit is a tool the Dreamer would have
-    to budget. `create_agent(skills=...)` is what would put either there, and
-    this constructor has no such parameter (the signature test below)."""
+    """A skill catalogue is for a model composing a REPLY; a research loop has an objective, not a
+    repertoire, and a tool the guard admits is one the Dreamer would budget. Only
+    `create_agent(skills=...)` adds it, and this constructor has no such parameter."""
     agent = _dream_agent()
     assert "skills" not in agent.tool_names
     assert "<available_skills" not in str(agent.system_prompt)
 
 
 def test_the_dream_agent_takes_none_of_the_tag_paths_welded_parameters():
-    """Unspellable, not merely unused — the shape
-    `test_build_limits_takes_the_loop_budget_and_never_the_per_call_ceiling`
-    already uses.
-
-    `pre_fill` is a tag's transcript/peer-card/room reconstruction and there is
-    no conversation here; `skills` is the reply-composition layer above;
-    `tool_call_log` exists so `recall_lookups` can replay one CONVERSATION's
-    earlier lookups. Each would type-check if it were added and each would be
-    wrong, so the assertion is on the signature."""
+    """Unspellable, not merely unused: there is no conversation for `pre_fill` or `tool_call_log`
+    (which replays one conversation's lookups), and `skills` is the reply layer. Each would
+    type-check if added and each would be wrong, so the assertion is on the signature."""
     import inspect
 
     params = set(inspect.signature(factory.create_dream_agent).parameters)
@@ -433,12 +425,9 @@ def test_two_agents_share_no_state():
     assert len(b.messages) == 0
 
 
-# ---- the on-demand skill layer, ON (DEC-50, activating DEC-48) ----------------
-#
-# `create_agent(skills=<the pass's catalogue>)` appends the catalogue's
-# `<available_skills>` block (name, when-to-load and source, never a body) to the
-# system prompt and adds the `skills(skill_name)` tool that loads from it.
-# `skills=None`, or an empty catalogue, leaves both out.
+# ---- the on-demand skill layer, ON --------------------------------------------
+# `create_agent(skills=<catalogue>)` adds `<available_skills>` (never a body) and the
+# `skills(skill_name)` tool; `skills=None` or an empty catalogue leaves both out.
 
 SKILLS_DIR = Path(__file__).resolve().parent.parent / "nora" / "skills"
 SHIPPED = ["computer-use", "document-creation", "image-generation", "navigation",
@@ -473,8 +462,7 @@ def _agent(*, skills=None):
 
 
 def test_no_catalogue_leaves_the_on_demand_layer_inert():
-    """No catalogue is the pre-DEC-50 shape: no activation tool, and the system
-    prompt is byte-identical."""
+    """No catalogue: no activation tool, and the system prompt is byte-identical."""
     agent = _agent(skills=None)
     assert "skills" not in agent.tool_names
     assert agent.system_prompt == "SYS"
@@ -494,8 +482,8 @@ def test_an_empty_catalogue_offers_no_tool_that_could_load_nothing(tmp_path):
 
 
 def test_wiring_skills_registers_the_activation_tool():
-    """The `skills` tool is what R-7's budget admits; if it were not registered
-    the budget would guard a tool that never existed."""
+    """The `skills` tool is what the guard's budget admits; unregistered, the budget would guard a
+    tool that never existed."""
     assert "skills" in _agent(skills=_catalogue()).tool_names
 
 
@@ -509,13 +497,11 @@ def test_wiring_skills_puts_metadata_not_bodies_in_the_prompt():
 
 
 def test_r29_survives_activation_only_a_listed_skill_loads(tmp_path):
-    """R-29 after wiring: the tool loads ONLY a name the pass's catalogue
-    lists, built from the operator directory. A message naming a path, a URL or
-    an inline blob is a miss, never a new source. Reverting the tool to load from
-    its argument (as `strands...Skill.from_file`/`from_url` do) would let `evil`
-    below load and turn this red."""
+    """Only a name in the pass's catalogue (the operator directory) loads: a message naming a path,
+    URL or inline blob is a miss, never a new source. Loading from the argument, as strands'
+    `Skill.from_file`/`from_url` do, would let `evil` below load."""
     assert [e.name for e in _catalogue().entries] == SHIPPED
-    # A fresh agent per call: R-7 caps `skills` at four calls a turn.
+    # A fresh agent per call: the guard caps `skills` at four calls a turn.
     agent = _agent(skills=_catalogue())
     ok = agent.tool.skills(skill_name="navigation")
     assert ok["status"] == "success"

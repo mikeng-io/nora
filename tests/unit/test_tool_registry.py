@@ -573,12 +573,9 @@ def test_no_act_verb_is_ever_read_only():
 
 
 def test_every_registered_tool_declares_whether_it_only_reads():
-    """A tool that neither reads nor acts does not exist.
-
-    `skills` is the one exception and it is not a hole: `per_pass=True` marks a
-    tool this table gives a BUDGET but does not build (DEC-50); each pass builds
-    it from its own skill catalogue. It stays out of the Dreamer's read-only
-    ceiling, which has no skill layer."""
+    """A tool that neither reads nor acts does not exist. `skills` (`per_pass=True`) is the one
+    exception: budgeted here, built by each pass from its own catalogue, and kept out of the
+    Dreamer's read-only ceiling, which has no skill layer."""
     from nora.agent.catalog.entries import NATIVE_TOOLS
 
     unclassified = {

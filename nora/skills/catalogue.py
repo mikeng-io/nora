@@ -1,9 +1,8 @@
 """One pass's skill catalogue: the authored skills its tools admit, then its unit's learned ones.
 
-Built per pass because both halves depend on the pass: a skill requiring a tool the pass is not
-offered is left out, and learned skills belong to one unit and the rooms its deeds may show in.
-An authored name always wins; a learned skill sharing it is never listed or loaded. Only a name
-the catalogue lists loads, and a learned one is asked for again at load, so scope is re-checked
+Built per pass: a skill requiring a tool the pass is not offered is left out, and learned skills
+belong to one unit and the rooms its deeds may show in. An authored name always wins over a learned
+one. Only a listed name loads, and a learned one is asked for again at load, so scope is re-checked
 when the body is read rather than trusted from the listing.
 """
 
