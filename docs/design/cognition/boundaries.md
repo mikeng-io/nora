@@ -64,9 +64,10 @@ people's responses to her acts, never only her own earlier words.
   internal rows without sharing them, but for a [deed's account](observation.md#deeds)
   on a thread. Operator rows are outside her reads.
 - A person in two units has independent state in each.
-- **A revised row is judged at its current revision.** Resolving forward comes
-  before scope: when the current revision is outside a reader's scope, the row
-  reads as one that does not exist, never as an earlier revision shown as current.
+- **A revised row is judged at its current revision.** For a read that seeks the
+  current state, resolving forward comes before scope: when the current revision is
+  outside a reader's scope, the row reads as one that does not exist, never as an
+  earlier revision shown as current.
 - **Opening a pass's items** re-applies each item's origin rules against where
   it would now be shown: a withheld item is counted, never shown, and an item
   outside the reader's scope reads exactly as one that does not exist.
