@@ -309,10 +309,14 @@ def _collected() -> tuple[set[str], list[str], list[str]]:
                          cwd=ROOT, capture_output=True, text=True).stdout
     lines = out.splitlines()
     names = {line.split("::")[-1].split("[")[0] for line in lines if "::" in line}
-    failed = [line.removeprefix("ERROR ").strip() for line in lines if line.startswith("ERROR ")]
-    causes = sorted({line.removeprefix("E").strip() for line in lines
-                     if line.startswith("E ") and "Error" in line})
-    return names, failed, causes
+    # A summary row may read `ERROR <path> - <exception>`.
+    rows = [line.removeprefix("ERROR ").partition(" - ") for line in lines
+            if line.startswith("ERROR ")]
+    failed = [path.strip() for path, _, _ in rows]
+    causes = {cause.strip() for _, _, cause in rows if cause.strip()}
+    causes |= {line.removeprefix("E").strip() for line in lines
+               if line.startswith("E ") and "Error" in line}
+    return names, failed, sorted(causes)
 
 
 def test_every_enforced_rule_has_a_named_test():
