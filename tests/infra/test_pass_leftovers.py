@@ -14,7 +14,7 @@ from nora.agent.egress import LeakGuard
 from nora.agent.guards import ToolCallLog
 from nora.agent.ports import adapt
 from nora.doctrine.loader import Doctrine
-from nora.infra.sql.cognitive_graph_schema import PENDING_PASS_STIMULUS
+from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, PENDING_PASS_STIMULUS
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
@@ -187,8 +187,12 @@ async def test_leftovers_emit_one_stimulus_with_every_pass_item(scenario):
     [row] = rows
     async with scenario.engine.connect() as conn:
         items = await store.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+        deed_id = await conn.scalar(sa.select(GRAPH_DEED.c.graph_id).where(
+            GRAPH_DEED.c.unit == UNIT, GRAPH_DEED.c.pass_id == CONTEXT.pass_id,
+        ))
     assert len(items) == 4
-    assert [row.graph_id, *row.dependents] == [item.id for item in items]
+    assert row.graph_id == deed_id
+    assert list(row.dependents) == [item.id for item in items]
     assert row.occurrence == CONTEXT.pass_id and row.cues == []
 
 
@@ -206,6 +210,7 @@ async def test_called_outcome_survives_cancelled_settlement(scenario, reply):
 
     _, store = wiring(scenario, clock=lambda: AT)
     envelope = ActEnvelope(store)
+    await envelope.record_started(AUTHORITY, None)
     if reply == "failed_send":
         await send(store, verdict="failed")
     else:
@@ -229,7 +234,11 @@ async def test_called_outcome_survives_cancelled_settlement(scenario, reply):
     assert (row.occurrence, row.cues) == (CONTEXT.pass_id, [])
     async with scenario.engine.connect() as conn:
         items = await store.read_pass_items(conn, UNIT, CONTEXT.pass_id)
-        assert [row.graph_id, *row.dependents] == [item.id for item in items]
+        deed_id = await conn.scalar(sa.select(GRAPH_DEED.c.graph_id).where(
+            GRAPH_DEED.c.unit == UNIT, GRAPH_DEED.c.pass_id == CONTEXT.pass_id,
+        ))
+        assert row.graph_id == deed_id
+        assert list(row.dependents) == [item.id for item in items if item.kind != "started"]
         assert not await conn.scalar(sa.select(PENDING_PASS_STIMULUS.c.pass_id))
 
 
@@ -244,6 +253,7 @@ async def test_recovery_waits_for_the_last_called_item_even_if_settlement_never_
     claims = claim_store(scenario, running_called=delivery.running_called)
     ctx = SimpleNamespace(message=MESSAGE, tag_id=CONTEXT.pass_id, tagger=None)
     with delivery.pass_scope(ctx, "called", "", ""):
+        await envelope.record_started(AUTHORITY, None)
         await envelope.record_tool(AUTHORITY, 0, tool_use("graph_read"), "ok", {})
         await send(store)
         await claims.recover(AT, timedelta(minutes=1), unit=UNIT)
@@ -253,7 +263,7 @@ async def test_recovery_waits_for_the_last_called_item_even_if_settlement_never_
     # A fresh poller has only the committed evidence and its pending key.
     await claim_store(scenario).recover(AT, timedelta(minutes=1), unit=UNIT)
     [row] = await stimuli(scenario)
-    assert row.occurrence == CONTEXT.pass_id and len(row.dependents) == 3
+    assert row.occurrence == CONTEXT.pass_id and len(row.dependents) == 4
 
 
 async def test_a_failed_append_is_recovered_from_the_recorded_pass(scenario):
@@ -261,6 +271,7 @@ async def test_a_failed_append_is_recovered_from_the_recorded_pass(scenario):
     from tests.infra.test_wake_claims import claim_store
 
     store = await _pass(scenario, extra=True)
+    await ActEnvelope(store).record_started(AUTHORITY, None)
     with refuse_count(scenario.engine, "INSERT INTO graph_stimulus "):
         await store.settle_pass(AUTHORITY)
     assert not await stimuli(scenario)
@@ -268,7 +279,7 @@ async def test_a_failed_append_is_recovered_from_the_recorded_pass(scenario):
     rows = await stimuli(scenario)
     assert len(rows) == 1
     [row] = rows
-    assert row.occurrence == CONTEXT.pass_id and len(row.dependents) == 3
+    assert row.occurrence == CONTEXT.pass_id and len(row.dependents) == 4
 
 
 async def test_the_claiming_wake_reads_the_pass_with_open_intentions(scenario):

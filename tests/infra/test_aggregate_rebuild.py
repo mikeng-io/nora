@@ -5,6 +5,7 @@ semantic ids. A saved-place head compares live places only; earlier tombstones a
 
 import json
 from dataclasses import replace
+from datetime import UTC, datetime
 
 import pytest
 import sqlalchemy as sa
@@ -21,12 +22,15 @@ from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_CORRIDORS, PRESENCE_DERIVED_PLACES
+from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_handoff_note, settle_pass
+from nora.memory.adapters.act_store import SqlActStore, rebuild_deed
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
 from nora.memory.domain.registration import AGGREGATE_FAMILIES
 from nora.memory.wire import claim_support, intention_verifier
 from nora.testing.room_slots import FakeRoomSlots
 from tests.conftest import _pg_database
 from tests.infra.rollup_fixtures import RollupFixture
+from tests.infra.test_cognitive_graph_admission import PASS
 from tests.infra.test_condition_matcher import _intention
 from tests.infra.test_digital_activity import GAME, World, observation
 from tests.infra.test_support import _evidence
@@ -51,6 +55,7 @@ _SYSTEM_COLUMNS = {
     "claim_support": set(),
     "intention_verdict": set(),
     "lesson_tally": {"asserted_at"},
+    "graph_deed": set(),
     "graph_exchange": set(),
     "activity_session": {"id"},
     "rollup_coplay": {"id"},
@@ -341,6 +346,28 @@ async def _tally_head(record, table):
     return folded, await _snapshot(record.engine, table)
 
 
+async def _deed_head(record, table):
+    room = f"signal:{dict(record.rooms)['signal']}"
+    context = replace(
+        PASS, unit=record.unit, room=room, occasion="called", pass_id="generated-pass",  # noqa: S106
+    )
+    authority = ActAuthority(record.unit, room=room, pass_context=context)
+    envelope = ActEnvelope(SqlActStore(record.engine, record.registration))
+    with act_pass(authority, envelope):
+        await envelope.record_tool(
+            authority, 0, {"name": "web_search", "toolUseId": "use-1", "input": {}}, "ok", {},
+        )
+        await record_pass_handoff_note("Check the plan tomorrow.")
+        await settle_pass()
+    folded = await _snapshot(record.engine, table)
+    async with record.engine.begin() as conn:
+        await conn.execute(table.update().values(text="broken", items=[]))
+    assert await _snapshot(record.engine, table) != folded
+    async with record.engine.begin() as conn:
+        await rebuild_deed(conn, record.unit, "generated-pass", False, datetime.now(UTC))
+    return folded, await _snapshot(record.engine, table)
+
+
 @pytest.fixture(scope="module")
 async def activity_builds(pg_admin, pg_template):
     # Hold the same semantic clock for an incremental fold and an independent replay.
@@ -392,6 +419,7 @@ async def test_each_aggregate_rebuilds_the_same_live_rows_and_registry(family, a
                 "claim_support": _support_head,
                 "intention_verdict": _verdict_head,
                 "lesson_tally": _tally_head,
+                "graph_deed": _deed_head,
             }
             incremental, rebuilt = await builders[family](record, table)
             assert incremental == rebuilt

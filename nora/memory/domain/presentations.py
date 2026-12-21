@@ -209,6 +209,7 @@ class Standing:
     status: RetrievalStatus
     limits: tuple[RetrievalLimit, ...]
     cause: str | None
+    deeds: tuple[RetrievedRow, ...] = ()
 
 
 def intention_is_due(row: RetrievedRow, now: datetime) -> bool:
@@ -269,6 +270,7 @@ def _open_intentions(
 
 
 SETTLED_LIMIT = 10
+DEED_LIMIT = 5
 
 
 def standing(
@@ -310,9 +312,19 @@ def standing(
             and not set(room_entities).isdisjoint(_about(row))
         )
     )
+    deed_rows = [
+        row for row in result.rows
+        if row.source == "graph_deed"
+        and row.state == "live"
+        and row.unavailable is None
+        and (whole_unit or _in_room(row, room))
+    ]
+    deed_rows.sort(key=lambda row: row.graph_id)
+    deed_rows.sort(key=lambda row: row.asserted_at, reverse=True)
+    deeds = () if open_room_and_unit else tuple(deed_rows[:DEED_LIMIT])
     return Standing(
         _open_intentions(intentions, due), tuple(settled), situations,
-        result.status, result.limits, result.cause,
+        result.status, result.limits, result.cause, deeds=deeds,
     )
 
 

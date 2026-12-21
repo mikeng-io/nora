@@ -27,10 +27,10 @@ vulnerability reporting is in the repository's security policy.
 
 | part | boundary |
 |---|---|
-| **portal** | the internet reaches the public door of Nora's API and the sign-in steps it exposes; that door accepts only a person's session or an MCP grant they gave, checked on every request, and serves only what each may call ([callers](../api/callers.md#two-doors-one-api)) |
+| **portal** | the internet reaches the public door of Nora's API and the sign-in steps it exposes; that door accepts only a person's session or a client sign-in they approved, checked on every request, and serves only what each may call ([callers](../api/callers.md#two-doors-one-api)) |
 | **messaging ingress** | any member of a room Nora is in, and any DM sender, reaches her: roster or not. Admission decides whether a turn runs, and recording is wider than answering. Each bridge proves itself to her with a credential of its own ([platform](../platform/README.md), [identity](../identity/README.md)) |
 | **agent runtime** | untrusted message and web text reaches a model that makes tool calls with side effects; what may leave is bounded by [boundaries](../cognition/boundaries.md) |
-| **computer sandbox** | Nora reaches a sandbox host with a token; the sandbox's own egress to private ranges is denied and credentials reach it only through a fill broker ([computer](../computer/README.md)) |
+| **computer sandbox** | Nora reaches a sandbox host with a token; the sandbox's own egress to private ranges is denied and credentials reach it only through a fill broker ([computer](../computer/README.md)). Trusted sub-agent runners and the untrusted computer sandbox never share an execution environment, role or credentials |
 | **data stores** | the record, the graph, held media and the embedder are reachable only from the host and the private network |
 | **presence** | a live position source feeds location history ([location](../location/README.md)), and digital activity sources feed an operational live head, bounded session history and operational coverage ([presence](../presence/README.md), [digital activity](../presence/digital-activity.md)) |
 | **social writer** | an authenticated, isolated write boundary independently verifies per-action authorisation, a frozen write allowlist, rate limits and durable account-wide halt state; platforms sharing one session across messaging, reads and writes do not isolate credentials by endpoint alone ([social actions](../social/actions.md)) |
@@ -81,6 +81,7 @@ The operator rules all five in scope, none out.
 | the three-state tool result | [agent](../agent/tools.md) |
 | deny-by-default policy, which refuses to start when it allows nothing: who may talk to her, and where | [identity](../identity/README.md) |
 | sign-in, the identity check on every request, sign-in codes, fresh proof | [sign-in](../web/sign-in.md) |
+| client sign-in by OAuth, each token bound to the Nora that issued it | [callers](../api/callers.md#client-sign-in) |
 | what a card may name and do | [cards](../web/cards.md) |
 | sandbox egress rules and credentials by broker only | [computer](../computer/README.md) |
 | mutative social target provenance, risk-tiered occasion permits, isolated bridge write allowlist and anti-ban circuit breakers | [social actions](../social/actions.md) |
