@@ -36,7 +36,7 @@ from nora.memory.adapters.condition_sources import (
     ITEM_FAMILIES,
     ConditionSources,
     Source,
-    event_candidates,
+    item_candidates,
 )
 from nora.memory.adapters.intention_lineage import intention_lineages
 from nora.memory.app.condition_matcher import (
@@ -232,8 +232,12 @@ class SqlIntentionBatch:
         stmt = stmt.order_by(m.asserted_at, m.id).limit(1).with_for_update(read=True)
         row = (await self._conn.execute(stmt)).mappings().one_or_none()
         if row is None:
-            expired = await self._expired_since(
-                intention, sources=("messages",), identities=(condition.identity_id,))
+            clock = self._conn.sync_connection.get_execution_options().get("semantic_clock")
+            expired = await self._conn.scalar(sa.select(expired_between(
+                unit, intention["asserted_at"],
+                clock() if clock is not None else sa.func.clock_timestamp(),
+                sources=("messages",), identities=(condition.identity_id,),
+            )))
             return Evaluation("unknown" if expired else "false")
         return Evaluation("true", _witness(row, row["asserted_at"]))
 
@@ -241,13 +245,13 @@ class SqlIntentionBatch:
         self, intention: Mapping[str, Any], condition: ItemMatch,
     ) -> Evaluation:
         """The first new matching item that is proved and its delivery room may show now."""
-        sources = await self._sources.events(intention, condition)
+        sources = await self._sources.items(intention, condition)
         if not await self._sources_healthy(intention["unit"], sources):
             return Evaluation("unknown")
         family = ITEM_FAMILIES[condition.family]
         # ponytail: matching on `where` and the room in code rescans a repeating intention's
         # passed-over items each tick, bounded by its drop-when; push `where` into SQL if it grows.
-        rows = (await self._conn.execute(event_candidates(
+        rows = (await self._conn.execute(item_candidates(
             intention, condition, self._semantic_now(),
         ).with_for_update(of=family.table, read=True))).mappings().all()
         unproved = False

@@ -55,7 +55,7 @@ class ConditionSources:
         if isinstance(condition, IdentityEvent):
             return {(condition.platform, "")}
         if isinstance(condition, ItemMatch):
-            return await self.events(intention, condition)
+            return await self.items(intention, condition)
         if isinstance(condition, (ActEvent, OwnDelivery)):
             stmt = sa.select(_ACT.executor, _ACT.destination).where(
                 _ACT.unit == intention["unit"], _ACT.state == "live", graph_visible(NORA_ACT),
@@ -144,19 +144,19 @@ class ConditionSources:
                 return set()
         return sources
 
-    async def events(self, intention: RowData, condition: ItemMatch) -> set[Source]:
-        """The health sources an match family's items come from; none known is never healthy."""
+    async def items(self, intention: RowData, condition: ItemMatch) -> set[Source]:
+        """The health sources an item family's items come from; none known is never healthy."""
         unit = intention["unit"]
         if condition.family == "presence":
             e = PRESENCE_EVENT.c
             circles = await self._conn.scalars(sa.select(e.circle_id).where(
-                e.unit == unit, e.subject_id == condition.about,
+                e.unit == unit, e.subject_id == condition.about, graph_visible(PRESENCE_EVENT),
             ).distinct())
             return {("presence", circle) for circle in circles}
         if condition.family == "social":
             p = SOCIAL_POLL.c
             networks = await self._conn.scalars(sa.select(p.network).where(
-                p.unit == unit, p.person == condition.about,
+                p.unit == unit, p.person == condition.about, graph_visible(SOCIAL_POLL),
             ).distinct())
             return {(f"social.{network}", "") for network in networks}
         e, target = EDGE.c, ENTITY.c
@@ -165,6 +165,7 @@ class ConditionSources:
         ).where(
             e.unit == unit, e.type == "watches", e.state == "live", e.src_id == intention["id"],
             e.dst_id == condition.about, target.source_ref_kind.is_not(None),
+            graph_visible(EDGE), graph_visible(ENTITY),
         ).distinct())
         return {(f"watch.{kind}", condition.about) for kind in kinds}
 
@@ -213,7 +214,8 @@ def _presence(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]
         e.source_healthy.label("proved"),
     ).select_from(
         PRESENCE_EVENT.outerjoin(PRESENCE_STAYS, stay).outerjoin(PRESENCE_DERIVED_PLACES, place),
-    ).where(e.unit == unit, e.subject_id == condition.about, e.event == condition.kind)
+    ).where(e.unit == unit, e.subject_id == condition.about, e.event == condition.kind,
+            graph_visible(PRESENCE_EVENT))
 
 
 def _social(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
@@ -224,7 +226,8 @@ def _social(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
             "network", c.network, "account", c.account, "caption", c.caption,
         )).label("fields"),
         sa.true().label("proved"),
-    ).where(c.unit == unit, c.person == condition.about, c.source_kind == condition.kind)
+    ).where(c.unit == unit, c.person == condition.about, c.source_kind == condition.kind,
+            graph_visible(SOCIAL_ITEM))
 
 
 def watch_record(result: sa.Table) -> tuple[sa.ColumnElement[Any], sa.ColumnElement[Any]]:
@@ -243,7 +246,7 @@ def _watch(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
         sa.true().label("proved"), c.prior.label("prior"),
     ).join(EDGE, sa.and_(e.id == c.watch_edge, e.unit == c.unit)).where(
         c.unit == unit, e.type == "watches", e.src_id == intention, e.dst_id == condition.about,
-        kind == condition.kind,
+        kind == condition.kind, graph_visible(WATCH_RESULT), graph_visible(EDGE),
     )
 
 
@@ -255,7 +258,7 @@ ITEM_FAMILIES: Mapping[str, ItemFamily] = {
 }
 
 
-def event_candidates(
+def item_candidates(
     intention: RowData, condition: ItemMatch, now: datetime | None,
 ) -> sa.Select[Any]:
     """The family's visible items recorded after the intention opened and by the clock, that are
@@ -263,6 +266,8 @@ def event_candidates(
     family = ITEM_FAMILIES[condition.family]
     c, stimulus = family.table.c, GRAPH_STIMULUS.c
     unit = intention["unit"]
+    # Each reader guards its own tables; the composed statement repeats the item's guard so it
+    # stands as visible wherever it is executed.
     stmt = family.select(unit, condition, intention["id"]).where(
         c.graph_id.is_not(None), c.state == "live", graph_visible(family.table),
         c.asserted_at > intention["asserted_at"],
