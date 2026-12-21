@@ -105,6 +105,13 @@ def _folder() -> Path:
     return folder
 
 
+def _kept(origin: str) -> bool:
+    try:
+        return _file_for(origin).is_file()
+    except OSError:  # a folder this user cannot read holds no sign-in of theirs
+        return False
+
+
 def _save(origin: str, record: dict[str, Any]) -> None:
     fd, temporary = tempfile.mkstemp(dir=_folder(), suffix=".tmp")  # new, 0600, O_EXCL
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -268,8 +275,8 @@ def signed_in_token(
     """The access token kept for `server`, refreshed when it has run out. Returns
     `(token, None, 0)`, `(None, None, 0)` when there is no sign-in, or `(None, why, exit)`."""
     origin = _origin(server)
-    if origin is None:
-        return None, None, EXIT_OK
+    if origin is None or not _kept(origin):
+        return None, None, EXIT_OK  # no sign-in: nothing is locked or created
     with _locked(origin):
         record, why = _load(origin)  # read under the lock: another process may have renewed it
         if why is not None:

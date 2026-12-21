@@ -1,7 +1,7 @@
 """Account-exact authentication evidence, distinct from service authority and consent."""
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from nora.domain.identity import Identifier
@@ -95,6 +95,7 @@ class IssuedToken:
     subject: str
     client_id: str
     audience: tuple[str, ...]
+    lifetime: timedelta  # from issue to expiry, as the issuer states it
     approved: bool = False  # carries the mark Nora puts on what a person approved
 
     def __post_init__(self) -> None:

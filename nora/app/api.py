@@ -28,6 +28,7 @@ from nora.obs.metrics import Metrics
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.people import (
     FRESH_PROOF_WINDOW,
+    MAX_TOKEN_LIFETIME,
     OPERATOR_TOKEN_ENV,
     AuthorityService,
     CodeSignIn,
@@ -117,6 +118,7 @@ def build_public_door(
     issuer_url: str | None = None,
     resource_url: str | None = None,
     fresh_proof_window: timedelta = FRESH_PROOF_WINDOW,
+    max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
     """Build the instrumented public door for person routes: a session (cookie or bearer, never
     both), optional sign-in steps bound to `portal_origin`, and with an `issuer` its tokens for
@@ -148,6 +150,7 @@ def build_public_door(
             sessions=sessions,
             issuer=issuer,
             audience=resource_url,
+            max_lifetime=max_token_lifetime,
         )
 
     async def _identify_cookie(cookie_value: str | None) -> Caller | None:

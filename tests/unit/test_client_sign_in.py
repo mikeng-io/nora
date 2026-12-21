@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from nora.clients.login import _file_for, _save, run_logout
+from nora.clients.login import _file_for, _save, run_logout, signed_in_token
 from nora.domain.authentication import ConsentRequest, PersonSession
 from nora.people.app.client_sign_in import DEVICE_GRANT, approvable, has_fresh_proof
 
@@ -61,3 +61,16 @@ def test_logout_that_cannot_reach_nora_forgets_and_says_it_may_be_live(
     assert run_logout(server=server, stderr=out) == 3
     assert not _file_for(server).exists()
     assert "may still be live" in out.getvalue()
+
+
+def test_no_sign_in_is_answered_without_creating_or_locking_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sealed = tmp_path / "sealed"
+    sealed.mkdir(mode=0o500)  # nothing can be created beneath it
+    monkeypatch.setenv("NORA_SIGN_IN_DIR", str(sealed / "sign-ins"))
+    try:
+        assert signed_in_token("https://nora.example") == (None, None, 0)
+        assert list(sealed.iterdir()) == []
+    finally:
+        sealed.chmod(0o700)

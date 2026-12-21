@@ -341,6 +341,41 @@ async def test_only_a_command_line_a_person_approved_speaks_for_them(tmp_path: P
         assert (await world.introspect(tokens["access_token"]))["scope"] == "offline_access"
         assert await world.status_with(tokens["access_token"]) == 200
 
+        # A client that lengthens its own lifetimes after approval gets tokens the door refuses.
+        async with world.http.put(
+                greedy["registration_client_uri"],
+                headers={"Authorization": f"Bearer {greedy['registration_access_token']}"},
+                json={"client_name": "nora command line", "audience": [world.server],
+                      "grant_types": [DEVICE_GRANT, "refresh_token"],
+                      "token_endpoint_auth_method": "none", "scope": "offline_access openid",
+                      "refresh_token_grant_access_token_lifespan": "8760h"}) as resp:
+            assert resp.status == 200, await resp.text()
+        async with world.http.post(f"{world.hydra.public_url}/oauth2/token", data={
+                "grant_type": "refresh_token", "refresh_token": tokens["refresh_token"],
+                "client_id": greedy["client_id"]}) as resp:
+            assert resp.status == 200, await resp.text()
+            lengthened = (await resp.json())["access_token"]
+        seen = await world.introspect(lengthened)
+        assert seen["exp"] - seen["iat"] > 3600 and seen["ext"] == {APPROVAL_MARK: True}
+        assert await world.status_with(lengthened) == 401
+
+        # A consent no person gave through Nora carries no mark, whatever its audience.
+        unmarked = await world.register(
+            client_name="nora command line", grant_types=[DEVICE_GRANT],
+            token_endpoint_auth_method="none", scope="offline_access")
+        flow = await world.device(unmarked["client_id"])
+        consent = await world.alpha.to_consent(flow["verification_uri"], flow["user_code"])
+        async with world.http.put(
+                f"{world.hydra.admin_url}/admin/oauth2/auth/requests/consent/accept",
+                params={"consent_challenge": consent},
+                json={"grant_access_token_audience": [world.server]}) as resp:
+            accepted = await resp.json()
+        async with world.http.get(accepted["redirect_to"], allow_redirects=False):
+            pass
+        tokens = await world.poll(unmarked["client_id"], flow["device_code"])
+        assert world.server in (await world.introspect(tokens["access_token"]))["aud"]
+        assert await world.status_with(tokens["access_token"]) == 401
+
         # A client's own token speaks for nobody, even one whose id names a person.
         machine = await world.register(
             client_name="machine", grant_types=["client_credentials"],

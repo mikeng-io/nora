@@ -28,15 +28,20 @@ ISSUED_TOKEN_PREFIX = "ory_at_"  # noqa: S105 — a prefix, not a credential
 # How long ago a session may have been proven and still approve a client sign-in.
 FRESH_PROOF_WINDOW = timedelta(minutes=5)
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+# The longest a token may live from issue to expiry: Hydra's own default for an access token.
+MAX_TOKEN_LIFETIME = timedelta(hours=1)
+# Hydra states a 1 h token as 3601 s from issue to expiry.
+_LIFETIME_GRACE = timedelta(minutes=1)
 # The only scope an approval grants: it lets the command line renew its own token.
 GRANTED_SCOPES = frozenset({"offline_access"})
 
 
 async def identify_client_token(
     token: str, *, bindings: BindingStore, issuer: Issuer, audience: str,
+    max_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> Caller | None:
     """The person an issued token speaks for, asked of the issuer on every request. One no
-    person approved here, or for another audience, is nobody; no answer raises (503)."""
+    person approved here, for another audience or living too long, is nobody; 503 if no answer."""
     outcome, issued = await issuer.introspect(token)
     if outcome.status is OutcomeStatus.DENIED:
         return None
@@ -46,12 +51,15 @@ async def identify_client_token(
         return None  # a client's own token (client credentials) speaks for no person
     if audience not in issued.audience:
         return None
+    if issued.lifetime > max_lifetime + _LIFETIME_GRACE:
+        return None  # a client may change its own lifetimes after a person approved it
     return await person_caller(issued.subject, session_id=None, bindings=bindings)
 
 
 async def identify_bearer(
     authorization: str | None, *, bindings: BindingStore, sessions: SessionAuthority,
     issuer: Issuer | None, audience: str | None,
+    max_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> Caller | None:
     """A bearer credential on the public door: an issued token when the door has an issuer,
     otherwise a session token."""
@@ -60,7 +68,8 @@ async def identify_bearer(
         if issuer is None or audience is None:
             return None
         return await identify_client_token(
-            token, bindings=bindings, issuer=issuer, audience=audience)
+            token, bindings=bindings, issuer=issuer, audience=audience,
+            max_lifetime=max_lifetime)
     return await identify_person_token(token, bindings=bindings, sessions=sessions)
 
 

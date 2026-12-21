@@ -7,6 +7,7 @@ accepts a used challenge again: single use holds where the browser redeems the v
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 import aiohttp
@@ -45,10 +46,13 @@ def _parse_token(body: Any) -> IssuedToken | None:
         return None
     if not isinstance(client_id, str) or not client_id.strip():
         return None
+    issued_at, expires = body.get("iat"), body.get("exp")
+    if not isinstance(issued_at, int) or not isinstance(expires, int) or expires < issued_at:
+        return None
     ext = body.get("ext")
     approved = isinstance(ext, dict) and ext.get(APPROVAL_MARK) is True
     return IssuedToken(subject=subject, client_id=client_id, audience=audience,
-                       approved=approved)
+                       lifetime=timedelta(seconds=expires - issued_at), approved=approved)
 
 
 def _parse_consent(body: Any) -> ConsentRequest | None:
