@@ -27,6 +27,9 @@ Leave repairs, integration and merge to the orchestrator.
    reverted change against the cited run at this head. Reverting code yourself, or
    any other destructive probe, needs explicit scope and a disposable checkout;
    without both, mark missing proof unavailable.
-4. Check the full agreed scope even if you find a defect. Report coverage,
+4. Read the tally in the PR's `### Review`, add this round and report the
+   [circuit breaker](../../../docs/engineering/orchestration.md#circuit-breaker)'s
+   state. A tripped breaker is reported, never repaired around.
+5. Check the full agreed scope even if you find a defect. Report coverage,
    findings and limits using the review contract. Give the real trigger and
    consequence for each defect. Treat unverified premises as unknown.
