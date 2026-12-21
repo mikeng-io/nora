@@ -377,6 +377,7 @@ $_$;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -586,6 +587,7 @@ ADD CONSTRAINT fk_social_poll_graph_replaces FOREIGN KEY (replaces, unit, kind) 
 ADD CONSTRAINT fk_tool_call_log_act FOREIGN KEY (act_id, unit) REFERENCES public.nora_act(id, unit);
 ADD CONSTRAINT fk_tool_call_log_graph_registry FOREIGN KEY (graph_id, unit, kind) REFERENCES public.registry(id, unit, kind);
 ADD CONSTRAINT fk_tool_call_log_graph_replaces FOREIGN KEY (replaces, unit, kind) REFERENCES public.registry(id, unit, kind);
+ADD CONSTRAINT fk_watch_read_edge FOREIGN KEY (watch_edge, unit) REFERENCES public.edge(id, unit) ON DELETE CASCADE;
 ADD CONSTRAINT fk_watch_result_edge FOREIGN KEY (watch_edge, unit) REFERENCES public.edge(id, unit);
 ADD CONSTRAINT fk_watch_result_graph_registry FOREIGN KEY (graph_id, unit, kind) REFERENCES public.registry(id, unit, kind);
 ADD CONSTRAINT fk_watch_result_graph_replaces FOREIGN KEY (replaces, unit, kind) REFERENCES public.registry(id, unit, kind);
@@ -689,6 +691,7 @@ ADD CONSTRAINT pk_managed_membership PRIMARY KEY (person_id, scope_kind, scope_i
 ADD CONSTRAINT pk_managed_scoped_name PRIMARY KEY (person_id, scope_kind, scope_id);
 ADD CONSTRAINT pk_media_item PRIMARY KEY (message_id, sha256);
 ADD CONSTRAINT pk_registry PRIMARY KEY (id, unit);
+ADD CONSTRAINT pk_watch_read PRIMARY KEY (unit, watch_edge, record_key);
 ADD CONSTRAINT platform_object_state_pkey PRIMARY KEY (id);
 ADD CONSTRAINT platform_observation_delivered_fkey FOREIGN KEY (delivered_message_id) REFERENCES public.messages(id) ON DELETE SET NULL;
 ADD CONSTRAINT platform_observation_pkey PRIMARY KEY (id);
@@ -1234,6 +1237,8 @@ ALTER TABLE ONLY public.tool_call_log
 ALTER TABLE ONLY public.turn_verdict
 ALTER TABLE ONLY public.version_announcements
 ALTER TABLE ONLY public.video_readings
+ALTER TABLE ONLY public.watch_read
+ALTER TABLE ONLY public.watch_read
 ALTER TABLE ONLY public.watch_result
 ALTER TABLE ONLY public.watch_result
 ALTER TABLE ONLY public.watch_result
@@ -2114,7 +2119,8 @@ CONSTRAINT ck_watch_result_graph_inferred_detail CHECK (((basis = 'inferred'::te
 CONSTRAINT ck_watch_result_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_watch_result_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL))),
 CONSTRAINT ck_watch_result_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
-CONSTRAINT ck_watch_result_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text])))
+CONSTRAINT ck_watch_result_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
+CONSTRAINT ck_watch_result_record CHECK ((((record_key IS NULL) = (record IS NULL)) AND ((record IS NULL) OR ((jsonb_typeof(record) = 'object'::text) AND (record ? 'kind'::text)))))
 CONSTRAINT config_revision_file_check CHECK ((file = ANY (ARRAY['config.toml'::text, 'policy.toml'::text, 'identity.toml'::text, 'circles'::text])))
 CONSTRAINT culture_has_a_key_check CHECK ((length(btrim(key)) > 0))
 CONSTRAINT culture_revision_body_fits_the_ceiling_check CHECK ((length(body) <= 32000)),
@@ -2748,6 +2754,7 @@ CREATE TABLE public.tool_call_log (
 CREATE TABLE public.turn_verdict (
 CREATE TABLE public.version_announcements (
 CREATE TABLE public.video_readings (
+CREATE TABLE public.watch_read (
 CREATE TABLE public.watch_result (
 CREATE TRIGGER computer_events_append_only BEFORE DELETE OR UPDATE ON public.computer_events FOR EACH ROW EXECUTE FUNCTION public.computer_events_refuse_change();
 CREATE TRIGGER computer_events_no_truncate BEFORE TRUNCATE ON public.computer_events FOR EACH STATEMENT EXECUTE FUNCTION public.computer_events_refuse_change();
@@ -2885,6 +2892,7 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.tag_d
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.tool_call_log FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.version_announcements FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('version', 'platform', 'conversation_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.video_readings FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('sha256', 'provider', 'model', 'chunk_seconds', 'chunk_max', 'reading_digest');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.watch_read FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('unit', 'watch_edge', 'record_key');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.watch_result FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.access_statement FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.activity_event FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -2977,6 +2985,7 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.tag_debounce_
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.tool_call_log FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.version_announcements FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.video_readings FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.watch_read FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.watch_result FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER rollup_input_forgotten AFTER INSERT OR UPDATE OF state, targets ON public.forget_request FOR EACH ROW WHEN ((new.state = 'live'::text)) EXECUTE FUNCTION public.nora_rollup_input_revoked();
 CREATE TRIGGER rollup_message_hidden AFTER UPDATE OF hidden_at, state ON public.messages FOR EACH ROW WHEN ((((new.hidden_at IS NOT NULL) AND (old.hidden_at IS DISTINCT FROM new.hidden_at)) OR ((new.state = 'hidden'::text) AND (old.state IS DISTINCT FROM new.state)))) EXECUTE FUNCTION public.nora_rollup_input_revoked();
@@ -4372,6 +4381,7 @@ content jsonb,
 content text DEFAULT ''::text NOT NULL
 content text NOT NULL,
 content text,
+content_hash text NOT NULL
 content_hash text NOT NULL,
 content_hash text NOT NULL,
 content_hash text,
@@ -5972,6 +5982,9 @@ received_ms bigint NOT NULL,
 recheck_reason text,
 recognition_score double precision DEFAULT 0 NOT NULL,
 recognition_score double precision DEFAULT 0 NOT NULL,
+record jsonb,
+record_key text NOT NULL,
+record_key text,
 recorded_at bigint NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() CONSTRAINT signal_recorded_at_not_null NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
@@ -6978,6 +6991,7 @@ unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
+unit text NOT NULL,
 unit text,
 unit text,
 unit text,
@@ -7196,6 +7210,7 @@ wake_id bigint NOT NULL,
 wake_id bigint,
 wake_ref text,
 warrant_kind text DEFAULT 'source'::text NOT NULL,
+watch_edge text NOT NULL,
 watch_edge text NOT NULL,
 why text NOT NULL,
 why text NOT NULL,

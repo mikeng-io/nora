@@ -76,7 +76,7 @@ from nora.memory.adapters.verify import SqlIntentionVerification
 from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.adapters.wake_claims import spent_triggers as spent_triggers
 from nora.memory.adapters.wake_claims import wake_history as wake_history
-from nora.memory.adapters.watch_page import WATCH_ADAPTERS
+from nora.memory.adapters.watch_page import watch_checks, watch_kinds
 from nora.memory.adapters.watch_results import SqlWatchResults
 from nora.memory.adapters.watch_results import (
     raise_watch_changed as raise_watch_changed,
@@ -155,7 +155,7 @@ def admission(
     review = LessonReview(lesson_checker, SqlTensionStore(engine)) if lesson_checker else None
     return AdmissionService(
         store, identity, leak_guard, content_checks=content_checks, room_slots=room_slots,
-        watch_kinds=WATCH_ADAPTERS.keys(), lesson_review=review, metrics=metrics,
+        watch_kinds=watch_checks(), lesson_review=review, metrics=metrics,
     )
 
 
@@ -187,10 +187,7 @@ def watch_poller(
     engine: AsyncEngine, clock: Callable[[], datetime], provider: SearchProvider,
 ) -> WatchPoller:
     registration = engine.get_execution_options()["item_registration"]
-    return WatchPoller(
-        SqlWatchResults(engine, registration, WATCH_ADAPTERS.keys()),
-        {kind: adapter(provider) for kind, adapter in WATCH_ADAPTERS.items()}, clock,
-    )
+    return WatchPoller(SqlWatchResults(engine, registration), watch_kinds(provider), clock)
 
 
 

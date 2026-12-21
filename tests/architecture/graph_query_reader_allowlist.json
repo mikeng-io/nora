@@ -6084,25 +6084,14 @@
   {
     "module": "nora.memory.adapters.watch_results",
     "symbol": "SqlWatchResults.next",
-    "fingerprint": "f18beeeadd281a754159",
+    "fingerprint": "31978c1f440fb2967f0b",
     "count": 1,
     "tables": "E, entity, intention",
     "purpose": "Fused candidate discovery and source-reference selection stays pinned. Watch-result recording targets a different row. **Cross-unit workflow.** Walk an ordered configured unit roster with (unit, edge ID) continuation, and seek candidates within the current unit before taking its exact locks.",
     "approved_rewrite": "observation-and-journey-revocations",
     "guard": "guarded",
-    "replaces": "33c342849ecc44567f9a",
-    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
-  },
-  {
-    "module": "nora.memory.adapters.watch_results",
-    "symbol": "_Attempt.record",
-    "fingerprint": "616ac3ba54438eb85625",
-    "count": 1,
-    "tables": "watch_result",
-    "purpose": "Predecessor digest and source-specific result window",
-    "guard": "excused",
-    "excuse": "write-base",
-    "proof": "Reads the last content fingerprint only to deduplicate a result written by this same watch."
+    "replaces": "f18beeeadd281a754159",
+    "replacement_reason": "Reads one watch kind per call, achieve and maintain intentions alike, and whether the intention has a condition trigger for the ride-along disposition. Same tables and guard."
   },
   {
     "module": "nora.platform.bridge.actions",

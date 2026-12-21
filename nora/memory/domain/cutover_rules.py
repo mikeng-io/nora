@@ -79,6 +79,7 @@ NOT_COPIED_TABLES: frozenset[str] = frozenset({
     "room_roster",
     "presence_member_state",
     "pending_pass_stimulus",
+    "watch_read",
     "activity_head",
     "activity_admission",
     "activity_event",
@@ -251,6 +252,7 @@ GRAPH_ID_REFERENCES: tuple[GraphIdReference, ...] = (
     GraphIdReference("intention_verdict", "intention_id", "scalar"),
     GraphIdReference("intention_verdict", "witness_id", "scalar"),
     GraphIdReference("watch_result", "watch_edge", "scalar"),
+    GraphIdReference("watch_read", "watch_edge", "scalar"),
     GraphIdReference("graph_stimulus", "graph_id", "scalar"),
     GraphIdReference("graph_stimulus", "revision_id", "scalar"),
     # The condition matcher keys an occurrence by its witness; the clock keys one by its time.

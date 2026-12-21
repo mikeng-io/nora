@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal, cast, get_args
@@ -48,6 +48,10 @@ from nora.memory.domain.review_admission import (
     review_operation,
 )
 
+#: Why a watch cannot read a reference: no watch kind reads it.
+WatchRefusal = Literal["unpollable_watch_target"]
+WatchCheck = Callable[[str], WatchRefusal | None]  # a watch kind's check of a reference's value
+
 FormRefusal = Literal[
     "unknown_kind", "unknown_edge_type", "illegal_endpoints", "illegal_basis",
     "illegal_transition", "citation_not_shown", "unrooted_citation", "missing_evidence",
@@ -55,8 +59,8 @@ FormRefusal = Literal[
     "scope_widening", "unresolved_room", "unresolved_identity", "pointer_entity",
     "orphan_entity", "invalid_merge", "trigger_without_evidence", "date_move_bound",
     "occasion_basis",
-    "invalid_field", "unbacked_page_reference", "unpollable_watch_target",
-    LessonFormRefusal, ReviewRefusal,
+    "invalid_field", "unbacked_page_reference",
+    LessonFormRefusal, ReviewRefusal, WatchRefusal,
 ]
 WriteRefusal = Literal[
     "stale_base", "credential", "doctrine", "content", "unsafe_page_reference",
@@ -194,13 +198,13 @@ def decide_admission(
     rows: Mapping[str, RowFacts],
     refs: ResolvedReferences,
     *,
-    watch_kinds: Collection[str] = (),
+    watch_kinds: Mapping[str, WatchCheck] | None = None,
     topics: Iterable[Proposal] = (),
 ) -> Admitted | Refusal:
     """Decide a proposal with the evidenced topics it can bring into existence."""
     facts = dict(rows)
     available = set(shown)
-    admission = _Admission(context, available, facts, refs, watch_kinds)
+    admission = _Admission(context, available, facts, refs, watch_kinds or {})
     try:
         data = fields(proposal)
         targets = frozenset(topic_targets(proposal))
@@ -229,7 +233,7 @@ class _Admission:
         shown: set[str],
         rows: Mapping[str, RowFacts],
         refs: ResolvedReferences,
-        watch_kinds: Collection[str],
+        watch_kinds: Mapping[str, WatchCheck],
     ) -> None:
         self.context = context
         self.shown = shown
@@ -728,11 +732,13 @@ class _Admission:
             if not allowed:
                 raise _RefusalError("illegal_endpoints", "source")
         if link.type == "watches":
-            if source.form != "maintain" or source.state != "open":
+            if source.state != "open":  # an achieve or a maintain intention alike
                 raise _RefusalError("illegal_endpoints", "source")
-            if (target.state != "admitted" or target.source_ref is None
-                    or target.source_ref.kind not in self.watch_kinds):
+            if (target.state != "admitted" or (reference := target.source_ref) is None
+                    or (check := self.watch_kinds.get(reference.kind)) is None):
                 raise _RefusalError("unpollable_watch_target", "target")
+            if (refusal := check(reference.value)) is not None:
+                raise _RefusalError(refusal, "target")
         if not graph.basis_legal(link.type, link.basis):
             raise _RefusalError("illegal_basis", "basis")
         if link.basis not in _OCCASIONS.get(self.context.occasion, ()):
