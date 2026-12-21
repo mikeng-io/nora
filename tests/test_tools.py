@@ -16,25 +16,12 @@ from nora.domain.models import ConversationTarget, NormalizedMessage, Quote
 from nora.domain.ports import OutboundAttachment, SendResult
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.transit import TransitClient
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
 
 TARGET = ConversationTarget("signal", "g1", "group")
-
-# `transit_read` is the one tool with a collaborator outside the host. A real `TransitClient` aimed
-# at `127.0.0.1:1` refuses immediately, so the tool degrades to `unavailable` as real behaviour; a
-# one-method stub would be a second port implementation without a contract suite.
-UNREACHABLE_TRANSIT = TransitClient(
-    kmb_base_url="http://127.0.0.1:1",
-    mtr_schedule_url="http://127.0.0.1:1/getSchedule",
-    mtr_routes_url="http://127.0.0.1:1/mtr_bus_routes.csv",
-    timeout_seconds=0.5,
-)
-
-
 
 @pytest.fixture
 def wiring_with(wiring):
@@ -51,7 +38,6 @@ def wiring_with(wiring):
             conversation_type="group", persons=wiring["persons"],
             deliverer=wiring["deliverer"],
             metrics=wiring["metrics"], room=wiring["room"],
-            transit_source=UNREACHABLE_TRANSIT,
             question="who is here", context_window=40,
             # Several verbs are unit-scoped, so a fixture that did not
             # name one would exercise only the no-unit refusal — which is
@@ -99,7 +85,6 @@ async def wiring(record_pg_url, tmp_path):
     tools = build_tools(store=store, conversation_id="g1", conversation_type="group",
                         persons=persons,
                         deliverer=deliverer, metrics=metrics, room=room,
-                        transit_source=UNREACHABLE_TRANSIT,
                         question="who is here", context_window=40, display_name="Nora")
     try:
         yield {"tools": {t.tool_name: t for t in tools}, "sink": sink,
@@ -365,14 +350,6 @@ async def test_a_math_run_ok_note_appears_only_with_a_split(wiring):
     assert "note" not in even
 
 
-async def test_weather_read_is_unavailable_without_a_provider(wiring):
-    """This fixture wires no `weather_source` (`[weather]` off), so the closure answers
-    `unavailable`: never a crash or a bare empty, like keyless `route_search`."""
-    out = await _call(wiring["tools"]["weather_read"])
-    assert out["status"] == "unavailable"
-    assert "note" in out
-
-
 async def _call(tool, **kwargs):
     """Invoke the underlying function of a @tool-decorated closure."""
     return await tool._tool_func(**kwargs)
@@ -399,7 +376,7 @@ async def test_gif_tools_bind_turn_candidate_and_audit_a_gif_only_reply(wiring):
     tools = {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=wiring["metrics"], room=wiring["room"],
         giphy_source=source,
     )}
 
@@ -425,7 +402,7 @@ async def test_a_gif_caption_is_stripped_of_media_markers_like_a_reply(wiring):
     tools = {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=wiring["metrics"], room=wiring["room"],
         giphy_source=source,
     )}
 
@@ -448,7 +425,7 @@ async def test_gif_send_failure_raises_so_the_agent_can_send_a_text_reply(wiring
     tools = {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=wiring["metrics"], room=wiring["room"],
         giphy_source=source,
     )}
 
@@ -523,7 +500,7 @@ async def test_a_held_reply_gets_no_gif_after_it(wiring):
     tools = {t.tool_name: t for t in build_tools(
         store=store, conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=held,
-        metrics=Metrics(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=Metrics(), room=wiring["room"],
         giphy_source=_GifSource(), reaction_picker=picker,
     )}
     long = "一個幾長嘅答案，講晒成件事點解會咁，同埋下一步點做"
@@ -560,7 +537,7 @@ async def test_a_gif_the_platform_refuses_still_sends_her_words(wiring):
     tools = {t.tool_name: t for t in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=deliverer,
-        metrics=Metrics(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=Metrics(), room=wiring["room"],
         giphy_source=_GifSource(), reaction_picker=_Picker(_nod("alone")),
     )}
     assert await _call(tools["message_send"], text="係囉") == {"status": "ok"}
@@ -572,7 +549,7 @@ async def test_a_fire_turn_never_asks_the_picker(wiring):
     specs = build_tool_specs(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=wiring["metrics"], room=wiring["room"],
         giphy_source=_GifSource(), reaction_picker=picker, fire_turn=True,
     )
     reply = next(s for s in specs if s.name == "message_send")
@@ -608,7 +585,7 @@ def _tools_over(wiring, deliverer, **extra) -> dict:
     return {t.tool_name: t for t in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=deliverer,
-        metrics=Metrics(), room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=Metrics(), room=wiring["room"],
         **extra,
     )}
 

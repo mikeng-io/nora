@@ -16,9 +16,7 @@ from nora.domain.managed import (
     PersonLifecycle,
 )
 from nora.domain.management import Scope, ScopeKind
-from nora.location.adapters.tools import build
 from nora.policy import load_policy
-from nora.testing.eval_backends import CannedRouteSource
 from tests.integration.test_managed_presence import PERSON
 from tests.integration.test_managed_presence import case as case
 from tests.integration.test_managed_presence import location as location
@@ -166,18 +164,6 @@ async def test_lineage_folds_retired_subject_without_rewriting_provenance(
 
 
 
-async def test_implicit_parking_reads_current_circle_but_explicit_public_place_is_independent(
-    case, location,
-):
-    deps = replace(location.deps, route_source=CannedRouteSource())
-    tools = {tool.name: tool.call for tool in build(deps)}
-    assert (await tools["parking_search"]())["status"] == "ok"
-    await case.bindings.revoke_binding(account=case.ident)
-    assert (await tools["parking_search"]())["status"] == "unavailable"
-    await location.server.close()
-    assert (await tools["parking_search"]("Generated Public Plaza"))["status"] == "ok"
-
-
 async def test_tool_lineage_target_reads_current_selected_members(case, location, boundary):
     deps = replace(location.deps, lineage=boundary)
     result = await deps._lineage_target("generated-read")
@@ -189,22 +175,3 @@ async def test_tool_lineage_target_reads_current_selected_members(case, location
     result = await deps._lineage_target("generated-read")
     assert result is not None
     assert not entry_permits(message("signal:generated-source-room"), result[0], origin=None)
-
-
-async def test_implicit_parking_rechecks_after_provider_await(case, location):
-    class HoldAfterSearch(CannedRouteSource):
-        async def nearby_parking(self, **kwargs):
-            rows = await super().nearby_parking(**kwargs)
-            await case.bindings.hold_identity(
-                person_id=PERSON, operation_id="generated-search-hold")
-            return rows
-
-    tools = {tool.name: tool.call for tool in build(
-        replace(location.deps, route_source=HoldAfterSearch()))}
-    result = await tools["parking_search"]()
-    assert result["status"] == "unavailable" and "parking" not in result
-    await case.bindings.release_identity_hold(person_id=PERSON,
-                                             operation_id="generated-search-hold")
-    positive = {tool.name: tool.call for tool in build(
-        replace(location.deps, route_source=CannedRouteSource()))}
-    assert (await positive["parking_search"]())["status"] == "ok"

@@ -12,8 +12,7 @@ import json
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-
-from nora.infra.transit import TransitClient
+from nora_hk.transit import TransitClient
 
 # ---- what the two operators really return -----------------------------------
 
@@ -649,26 +648,26 @@ def _tool_wiring(client: TransitClient) -> dict:
     what is exercised here is the one tool that has a collaborator outside the
     host, against a server that behaves like the two real operators.
     """
+    from hk_tools import hk_specs
+    from nora_hk.sources import HkSources
+
     from nora.agent.room import Room
-    from nora.agent.tools import build_tools
     from nora.obs.metrics import Metrics
     from nora.persons import Persons
 
     metrics = Metrics()
-    tools = build_tools(
-        store=None, conversation_id="g1", conversation_type="group",
-        persons=Persons(by_person={}, index={}), deliverer=None,
-        metrics=metrics,
+    specs = hk_specs(
+        HkSources(transit=client), conversation_id="g1",
+        persons=Persons(by_person={}, index={}), metrics=metrics,
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=Persons(by_person={}, index={})),
-        transit_source=client, question="K73 幾時到", context_window=40,
+        question="K73 幾時到", context_window=40,
     )
-    return {"transit_read": {t.tool_name: t for t in tools}["transit_read"], "metrics": metrics}
+    return {"transit_read": specs["transit_read"], "metrics": metrics}
 
 
-async def _call(tool, **kwargs):
-    """Invoke the underlying function of a @tool-decorated closure."""
-    return await tool._tool_func(**kwargs)
+async def _call(spec, **kwargs):
+    return await spec.call(**kwargs)
 
 
 async def test_the_tool_returns_the_three_states_and_counts_each_apart(operators):
@@ -805,3 +804,4 @@ async def test_an_ok_note_carries_the_rules_its_answer_needs(operators):
     assert "AT the stop" in at_stop["note"]
     assert "START" not in at_stop["note"]
     assert ("timetable" in at_stop["note"]) == _scheduled(at_stop)
+

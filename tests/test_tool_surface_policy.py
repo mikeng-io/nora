@@ -111,7 +111,7 @@ def test_known_spec_tools_are_covered() -> None:
     docs = dict(_model_facing_docstrings())
     # A representative set must be present so a `_spec` rename or a docstring
     # that drops below the extraction floor turns this file red loudly.
-    assert {"message_send", "weather_read", "graph_commit", "media_fetch",
+    assert {"message_send", "route_search", "graph_commit", "media_fetch",
             "version_list", "version_read"} <= set(docs)
 
 

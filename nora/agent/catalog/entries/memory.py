@@ -47,6 +47,7 @@ TOOLS = {
     "version_list": NativeTool(
         2,
         tool_class="look",
+        same_from_any_room=True,
         source_tier="confirmed",
         read_only=True,
         side_effect_state="none",
@@ -58,6 +59,7 @@ TOOLS = {
     "version_read": NativeTool(
         4,
         tool_class="look",
+        same_from_any_room=True,
         source_tier="confirmed",
         read_only=True,
         side_effect_state="none",

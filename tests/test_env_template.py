@@ -24,7 +24,7 @@ def test_config_example_exists_and_parses():
         "content_checks",
         "platforms", "llm", "memory", "store", "media", "route", "presence",
         "analytics", "compute", "computer", "otp",
-        "search", "online", "weather", "preview", "heartbeat",
+        "search", "online", "preview", "heartbeat",
         "speech", "social",
         "lessons", "judge", "standing", "music", "image_gen", "video_gen",
         "engagement", "proactive", "reaction",

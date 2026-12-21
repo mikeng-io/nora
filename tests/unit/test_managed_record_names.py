@@ -20,7 +20,6 @@ from nora.domain.managed import (
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.engagement.self_presence import PresenceReader
-from nora.infra.transit import TransitClient
 from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
 from nora.testing import FakeRecordStore, FakeRosterSource
@@ -75,9 +74,6 @@ async def _tools(policy, *, on_rows=None, services=None):
         store=store, conversation_id=ROOM, conversation_type='group',
         persons=services.access.persons_view(), deliverer=SinkSender(),
         metrics=Metrics(), room=room,
-        transit_source=TransitClient(kmb_base_url='http://127.0.0.1:1',
-            mtr_schedule_url='http://127.0.0.1:1/s', mtr_routes_url='http://127.0.0.1:1/r.csv',
-            timeout_seconds=0.5),
         clock=lambda: NOW,
         rooms=PresenceReader(policy=policy, adapters={}), lineage=LineagePolicy.from_policy(policy),
         on_rows=on_rows)

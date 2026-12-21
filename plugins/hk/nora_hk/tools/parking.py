@@ -1,0 +1,382 @@
+"""`parking_read` and `parking_search`: live car-park vacancy and the car parks near a place."""
+
+from __future__ import annotations
+
+import logging
+from types import SimpleNamespace
+
+from nora.agent.egress import scan_outside
+from nora.agent.security import _names_a_person
+from nora.agent.security import looks_like_coordinate as _looks_like_coordinate
+from nora.agent.whereis import DisclosureGuard
+from nora.location.app.circles import reader_for
+from nora.location.app.circles import record_result as _record
+
+log = logging.getLogger("nora.tools")
+
+
+def _make_parking_read(deps, sources):
+    content_checks = deps.content_checks
+    metrics = deps.metrics
+    parking_source = sources.parking
+
+    async def parking_read(name: str) -> dict:
+        """How many spaces are free at a named car park, RIGHT NOW. Call this
+        when somebody asks whether a car park or venue has parking.
+
+        It reads the live vacancy feed, which web_search cannot. Give the venue or
+        car park the way they named it.
+
+        Returns `status`: ok or unavailable, with a `note` on how to report it.
+
+        Args:
+            name: the venue or car park name, in the group's words.
+        """
+        if kind := scan_outside(name, content_checks=content_checks):
+            _record(metrics, "parking_read", "unavailable", reason=kind)
+            return {"status": "unavailable", "note": "Give a public car park name."}
+        if parking_source is None:
+            _record(metrics, "parking_read", "unavailable")
+            return {
+                "status": "unavailable",
+                "note": "Parking isn't set up here. Say you couldn't check, "
+                "and don't guess a number.",
+            }
+        try:
+            data = await parking_source.vacancy(name=name)
+        except Exception:  # A tool must not raise into the loop.
+            log.exception("parking_read failed")
+            data = None
+        if data is None:
+            # None can mean a missing car park or backend failure. Return unavailable because the
+            # port cannot distinguish them.
+            _record(metrics, "parking_read", "unavailable")
+            return {
+                "status": "unavailable",
+                "note": "I couldn't find that car park in the feed, or couldn't "
+                "reach it. Say you couldn't check, never that there are "
+                "no spaces, and don't guess a number or a nearby car "
+                "park.",
+            }
+        _record(metrics, "parking_read", "ok")
+        # Keep reporting guidance with each count returned.
+        note = []
+        if data.get("lastupdate"):
+            note.append(
+                "Say when the count was updated (lastupdate): a count "
+                "without its time sounds like right now, which you do "
+                "not know."
+            )
+        if "parking_id" in data:
+            note.append("Never read parking_id aloud.")
+        note.append("Never invent a number.")
+        return {"status": "ok", **data, "note": " ".join(note)}
+
+    return parking_read
+
+
+def _make__parking_search_ok_note(deps):
+    def _parking_search_ok_note(car_parks: list[dict], *, street: bool) -> str:
+        """Describe only fields present in the parking search results."""
+        parts = ["Say each car park's distance (distance_m); don't rank them silently."]
+        if any("vacancy" in c for c in car_parks):
+            parts.append(
+                "An entry with vacancy is the live answer: quote it with "
+                "its lastupdate time, and don't call parking_read for "
+                "that lot."
+            )
+        if any("vacancy" not in c for c in car_parks):
+            parts.append(
+                "An entry without vacancy has no live count here (private "
+                "lots usually don't); parking_read can check one only "
+                "if they name it."
+            )
+        if street:
+            parts.append(
+                "street_parking counts the metered bays a short walk away "
+                "and how many are vacant now, by street."
+            )
+        return " ".join(parts)
+
+    return _parking_search_ok_note
+
+
+def _make_parking_search(deps, sources):
+    circles = reader_for(deps)
+    async def parking_search(place: str = "") -> dict:
+        """Where the nearest car parks are, around a spot the group names. Call
+        this when somebody wants parking near somewhere.
+
+        Give `place` in their words; empty means where the asker is. Returns up
+        to five, with distance and any live vacancy.
+
+        Returns `status`: ok, ambiguous, not_found, nothing_found or unavailable,
+        with a `note` on how to report it.
+
+        Args:
+            place: the spot to search around, in their words; empty means the
+                asker's current position.
+        """
+        c = SimpleNamespace(
+            place=place,
+            content_checks=deps.content_checks,
+            location_trusted=deps.location_trusted,
+            metrics=deps.metrics,
+            parking_source=sources.parking,
+            nearby=sources.nearby,
+            presence_circles=deps.presence_circles, circle_reader=circles,
+            presence_source=deps.presence_source,
+            room=deps.room,
+            route_source=deps.route_source,
+            street_parking_source=sources.street_parking,
+            _parking_search_ok_note=_make__parking_search_ok_note(deps),
+            _route_person_names=deps._route_person_names,
+        )
+        k_, _, v_ = await _parking_search__wired(c)
+        if k_:
+            return v_
+        if c.place.strip():
+            k_, _, v_ = await _parking_search__validate(c)
+            if k_:
+                return v_
+        else:
+            k_, _, v_ = await _parking_search__audience(c)
+            if k_:
+                return v_
+        k_, _, v_ = await _parking_search__search(c)
+        if k_:
+            return v_
+        return None  # type: ignore[return-value]
+
+    return parking_search
+
+
+async def _parking_search__wired(c):
+    if c.route_source is None or c.nearby is None:
+        _record(c.metrics, "parking_search", "unavailable")
+        return (
+            True,
+            None,
+            {
+                "status": "unavailable",
+                "note": (
+                    "Parking search isn't set up here. "
+                    "Say you couldn't check, and don't guess a car park."
+                ),
+            },
+        )
+    return (False, None, None)
+
+
+async def _parking_search__validate(c):
+    if scan_outside(c.place, content_checks=c.content_checks) is not None or (
+        c.content_checks and _looks_like_coordinate(c.place)
+    ):
+        _record(c.metrics, "parking_search", "refused")
+        return (
+            True,
+            None,
+            {
+                "status": "not_found",
+                "note": (
+                    "That doesn't look like a place name "
+                    "I can search for. Ask which place they mean."
+                ),
+            },
+        )
+    if c._route_person_names is not None and (
+        c.content_checks and _names_a_person(c.place, c._route_person_names)
+    ):
+        _record(c.metrics, "parking_search", "refused")
+        return (
+            True,
+            None,
+            {
+                "status": "not_found",
+                "note": (
+                    "That looks like a person, not a place to park near. Ask which place they mean."
+                ),
+            },
+        )
+    try:
+        c.resolved = await c.route_source._resolver.resolve(c.place)
+    except Exception:
+        log.exception("parking_search resolve failed")
+        c.resolved = None
+    if c.resolved is None:
+        _record(c.metrics, "parking_search", "unavailable")
+        return (
+            True,
+            None,
+            {
+                "status": "unavailable",
+                "note": ("I couldn't look that place up just now. Say you couldn't check."),
+            },
+        )
+    if c.resolved.status == "ambiguous":
+        _record(c.metrics, "parking_search", "ambiguous")
+        return (
+            True,
+            None,
+            {
+                "status": "ambiguous",
+                "note": (
+                    "That name matches several places; "
+                    "could_be lists them. Ask which one they mean."
+                ),
+                "could_be": list(c.resolved.could_be),
+            },
+        )
+    if c.resolved.status != "ok" or c.resolved.place is None:
+        _record(c.metrics, "parking_search", "not_found")
+        return (
+            True,
+            None,
+            {
+                "status": "not_found",
+                "note": ("I couldn't find that place. Ask which one they mean."),
+            },
+        )
+    c.lat, c.lng = (c.resolved.place.lat, c.resolved.place.lng)
+    return (False, None, None)
+
+
+async def _parking_search__audience(c):
+    c.presence_circles = await c.circle_reader.read()
+    if c.presence_source is None or not c.presence_circles:
+        _record(c.metrics, "parking_search", "unavailable")
+        return (
+            True,
+            None,
+            {
+                "status": "unavailable",
+                "note": (
+                    "I can't see where you are right "
+                    "now, and you gave me no place to search around. Say you couldn't check."
+                ),
+            },
+        )
+    c.view = await c.room.scope()
+    if not c.view.available or c.view.degraded:
+        _record(c.metrics, "parking_search", "unavailable")
+        return (
+            True,
+            None,
+            {
+                "status": "unavailable",
+                "note": (
+                    "I can't confirm who's here, so I "
+                    "can't use your position. Say you couldn't check."
+                ),
+            },
+        )
+    c.unnamed_blocks = c.content_checks and c.view.unnamed > 0 and (not c.location_trusted)
+    c.room_ids = frozenset(p.person_id for p in c.view.people)
+    c.pos: tuple[float, float] | None = None
+    for _w1 in c.presence_circles:
+        c.circle = _w1
+        if c.unnamed_blocks:
+            continue
+        if c.content_checks and (
+            not (c.location_trusted or DisclosureGuard(c.circle).permits(c.room_ids))
+        ):
+            continue
+        c.asker = getattr(c.room, "tagger", None)
+        c.candidates = tuple(
+            p for p in c.view.people if c.asker is not None and p.person_id == c.asker.person_id
+        ) + tuple(
+            p for p in c.view.people if p.person_id != (c.asker.person_id if c.asker else None)
+        )
+        for _w2 in c.candidates:
+            c.person = _w2
+            try:
+                c.fix = await c.presence_source.latest_fix(
+                    circle_id=c.circle.circle_id, person_id=c.person.person_id
+                )
+            except Exception:
+                log.exception("parking_search presence read failed")
+                c.fix = None
+            if c.fix is not None:
+                c.pos = (c.fix.lat, c.fix.lng)
+                break
+        if c.pos:
+            break
+    if c.pos is None:
+        _record(c.metrics, "parking_search", "unavailable")
+        return (
+            True,
+            None,
+            {
+                "status": "unavailable",
+                "note": (
+                    "I can't use anyone's position in "
+                    "this conversation right now. Ask which place they mean instead."
+                ),
+            },
+        )
+    c.lat, c.lng = c.pos
+    return (False, None, None)
+
+
+async def _parking_search__search(c):
+    try:
+        c.parking = await c.nearby.nearby_parking(lat=c.lat, lng=c.lng)
+    except Exception:
+        log.exception("parking_search nearby search failed")
+        c.parking = None
+    if c.parking is None:
+        _record(c.metrics, "parking_search", "unavailable")
+        return (
+            True,
+            None,
+            {
+                "status": "unavailable",
+                "note": (
+                    "I couldn't reach the parking "
+                    "search just now. Say you couldn't check, and don't guess a spot."
+                ),
+            },
+        )
+    if not c.parking:
+        _record(c.metrics, "parking_search", "nothing_found")
+        return (
+            True,
+            None,
+            {
+                "status": "nothing_found",
+                "note": ("No car parks nearby. Say so plainly, and don't invent one."),
+            },
+        )
+    c.out = []
+    for _w1 in c.parking[:5]:
+        c.p = _w1
+        c.entry: dict[str, object] = {
+            "name": c.p.name,
+            "address": c.p.address,
+            "distance_m": c.p.distance_m,
+        }
+        if c.parking_source is not None:
+            try:
+                c.live = await c.parking_source.vacancy(name=c.p.name, strict=True)
+            except Exception:  # noqa: BLE001 — vacancy enrichment is never fatal
+                c.live = None
+            if c.live:
+                c.entry["vacancy"] = c.live.get("vacancy")
+                c.entry["lastupdate"] = c.live.get("lastupdate")
+        c.out.append(c.entry)
+    c.result: dict[str, object] = {"status": "ok", "car_parks": c.out}
+    if c.street_parking_source is not None:
+        try:
+            c.street = await c.street_parking_source.near(lat=c.lat, lng=c.lng)
+        except Exception:
+            log.exception("parking_search street check failed")
+            c.street = None
+        if c.street is not None:
+            c.result["street_parking"] = {
+                "total_bays": c.street.total,
+                "vacant_bays": c.street.vacant,
+                ("streets"): list(c.street.streets),
+            }
+    _record(c.metrics, "parking_search", "ok", count=len(c.out))
+    c.result["note"] = c._parking_search_ok_note(c.out, street="street_parking" in c.result)
+    return (True, None, c.result)

@@ -211,7 +211,7 @@ def _location_query(
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
         room=_room(persons, members=members, fail=fail, tagger=tagger),
-        transit_source=None, supplied_unit=supplied_unit,
+        supplied_unit=supplied_unit,
         presence_circles=(_circle(persons, with_pat=with_pat),),
         location_trusted=location_trusted,
         mobility=mobility, clock=lambda: datetime.fromtimestamp(now_ms / 1000, tz=UTC),
@@ -241,7 +241,7 @@ async def test_location_query_refuses_a_room_not_subset_of_the_circle(persons):
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None, metrics=metrics,
         room=_room(persons, members=(MILES, GRANT, STRANGER)),
-        transit_source=None, presence_circles=(_circle(persons),),
+        presence_circles=(_circle(persons),),
         mobility=mobility,
         clock=lambda: datetime.fromtimestamp(NOW_MS / 1000, tz=UTC),
     )
@@ -263,7 +263,7 @@ async def test_location_query_refuses_an_unnamed_account(persons):
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=(MILES, UNNAMED)),
-        transit_source=None, presence_circles=(_circle(persons),), mobility=mobility,
+        presence_circles=(_circle(persons),), mobility=mobility,
         clock=lambda: datetime.fromtimestamp(NOW_MS / 1000, tz=UTC),
     )
     tool = next(s for s in specs if s.name == "location_query").call

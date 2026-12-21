@@ -9,7 +9,6 @@ from nora.testing import (
 from tests.test_tools import (
     _DASHES,
     TARGET,
-    UNREACHABLE_TRANSIT,
     _assert_noted,
     _call,
     _deliverer,
@@ -54,7 +53,7 @@ def _with_image_tools(wiring, *, generator=None, refs_allowed=False,
     return {tool.tool_name: tool for tool in build_tools(
         store=wiring["store"], conversation_id="g1", conversation_type="group",
         persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"], transit_source=UNREACHABLE_TRANSIT,
+        metrics=wiring["metrics"], room=wiring["room"],
         image_generator=generator, image_refs_allowed=refs_allowed,
         media_store=media_store, blob_store=blob_store,
     )}

@@ -55,6 +55,7 @@ from nora.app.composition_platforms import (
 )
 from nora.app.composition_proactive import build_proactive
 from nora.app.composition_runtime import build_slots, tasks
+from nora.app.composition_skills import skill_dirs
 from nora.app.composition_social import expiry, inbox, poller, summons
 from nora.app.composition_stores import (
     build_audit,
@@ -79,6 +80,7 @@ from nora.app.memory_routing import (
 )
 from nora.app.oauth_keepalive import OAuthKeepalive
 from nora.app.otp import OtpService
+from nora.app.plugins import plugin_skill_dirs
 from nora.app.proactive_fire import FireAgent, FireRoom
 from nora.app.proactive_poller import ProactivePoller
 from nora.app.social_expiry import StoryMediaExpiry
@@ -212,7 +214,7 @@ class Dependencies:
     # presence. It has no independent lifecycle; audit closes the shared pool.
     mobility: SqlMobilityStore
     # Point the portal at the same skills directory as agent construction.
-    skills_dir: Path
+    skills_dir: list[Path]
     dreamer_instructions: DreamerInstructions
     dreamer_runtime: DreamerRuntime | None
     # What instructions, config and code were in force when. The store only:
@@ -303,6 +305,7 @@ async def _compose_dependencies(
 ) -> Dependencies:
     op_clock = operational_clock or clock
     content_checks = cfg.content_checks.enabled
+    plugin_skill_dirs(cfg, cfg.doctrine.dir.parent / "skills")  # a shared skill name stops here
     metrics = Metrics()
     _computer_wire = importlib.import_module("nora.computer").wire
     _conversation_wire = importlib.import_module("nora.conversation").wire
@@ -587,8 +590,6 @@ async def _compose_dependencies(
         recorded_items=_memory_wire.recorded_social_items(engine, clock, persons_view),
     )
     social_client, social_subjects = _sc.social_client, _sc.social_subjects
-    _location_weather = _location_wire.weather(cfg=cfg)
-    weather_client = _location_weather.weather_client
     _people_steam = _people_wire.steam(cfg=cfg)
     steam_client = _people_steam.steam_client
     _location_presence = _location_wire.presence(
@@ -701,7 +702,6 @@ async def _compose_dependencies(
         version_manifest=version_manifest,
         video_desk=video_desk,
         vision_client=vision_client, voice_presence=voice_presence,
-        weather_client=weather_client,
     )
     tool_registry = _agent_registry.tool_registry
     _agent_subagent_backend = backend(
@@ -995,7 +995,7 @@ async def _compose_dependencies(
         presence=presence_store,
         presence_circles=presence_circles,
         mobility=mobility,
-        skills_dir=cfg.doctrine.dir.parent / "skills",
+        skills_dir=skill_dirs(cfg),
         dreamer_instructions=dreamer_instructions,
         dreamer_runtime=dreamer_runtime,
         revisions=SqlRevisionStore(engine),

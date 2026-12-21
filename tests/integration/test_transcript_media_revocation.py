@@ -74,7 +74,7 @@ def _tools(persons, audit, index, blobs, vision, room_id):
     room = Room(platform="signal", conversation_id=room_id, roster_source=None, persons=persons)
     return {spec.name: spec.call for spec in build_tool_specs(
         store=audit, conversation_id=room_id, conversation_type="group", persons=persons,
-        deliverer=SinkSender(), metrics=metrics, room=room, transit_source=None,
+        deliverer=SinkSender(), metrics=metrics, room=room,
         media_join=join, media_store=index, blob_store=blobs, supplied_unit=_ROOMS[room_id],
         clock=lambda: transcript.NOW, vision_source=vision, describe_models={"image": "test"},
     )}

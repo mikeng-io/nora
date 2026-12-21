@@ -24,7 +24,7 @@ from tests.infra.test_item_registration import (
     _registration,
     engine,  # noqa: F401
 )
-from tests.test_room_tools import _UNREACHABLE_TRANSIT, _call, _NullStore
+from tests.test_room_tools import _call, _NullStore
 
 
 def _dispute(engine, *, speaker: str = _PERSON):
@@ -35,7 +35,7 @@ def _dispute(engine, *, speaker: str = _PERSON):
     built = build_tools(
         store=_NullStore(), conversation_id=_ROOM, conversation_type="group",
         persons=None, deliverer=SinkSender(), metrics=Metrics(), room=room,
-        transit_source=_UNREACHABLE_TRANSIT, question="", context_window=40,
+        question="", context_window=40,
         supplied_unit=_UNIT, graph_retrieval=object(),
         memory_intake=memory_intake(engine, _registration()),
     )
