@@ -161,6 +161,19 @@ class SocialRouter(SocialProvider):
             return self._exceptions.get(row)
         return self._default
 
+    def configured_networks(self, *, search: bool = False) -> tuple[str, ...]:
+        """Networks with a wired backend for live reads (or live searches)."""
+        order = ("x", "linkedin", "instagram")
+        if search:
+            return tuple(p for p in order if self._provider_for((p, "search")) is not None)
+        return tuple(
+            p for p in order
+            if any(
+                self._provider_for((p, w)) is not None
+                for p2, w in _SERVABLE_ROWS if p2 == p and w != "search"
+            )
+        )
+
     async def read(
         self, *, platform: str, what: str, target: str, limit: int,
         target_kind: TargetKind = TARGET_NAMED,

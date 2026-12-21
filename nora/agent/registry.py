@@ -461,6 +461,8 @@ class ToolRegistry:
             plugins=self._plugins,
             # Supply the real generator so image_create states the deployed reference limit.
             image_generator=self._image_generator,
+            # Supply the real social router so social_fetch/social_search name connected networks.
+            social_source=self._social,
             content_checks=self._content_checks,
         )
 

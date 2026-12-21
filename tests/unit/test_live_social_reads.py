@@ -130,3 +130,37 @@ async def test_live_cache_follows_the_resolved_network():
 def test_static_social_descriptions_are_platform_agnostic(tool):
     description = ToolRegistry()._descriptions()[tool]
     assert set(description.lower().split()).isdisjoint({"instagram", "x", "linkedin", "threads"})
+
+
+def test_wired_social_descriptions_name_only_connected_networks_within_ceilings():
+    from types import SimpleNamespace
+
+    import tiktoken
+
+    from nora.agent.registry import _opening
+    from nora.infra.social.router import EXCEPTION_ROUTES, SocialRouter
+    from nora.testing.fakes import FakeSocialProvider
+
+    enc = tiktoken.get_encoding("cl100k_base")
+    fake = FakeSocialProvider()
+    subjects = SimpleNamespace(
+        igids_for=lambda **_: (), is_tier_zero=lambda **_: False, person_for_igid=lambda **_: None,
+    )
+    x_only = ToolRegistry(social=SocialRouter(default=fake, linkedin_enabled=False))._descriptions()
+    for name in ("social_fetch", "social_search"):
+        opening = _opening(x_only[name])
+        assert "X" in opening
+        assert "LinkedIn" not in opening and "Instagram" not in opening
+
+    all_three = ToolRegistry(social=SocialRouter(
+        default=fake,
+        exceptions=dict.fromkeys(EXCEPTION_ROUTES, fake),
+        subjects=subjects,
+        linkedin_enabled=True,
+    ))._descriptions()
+    for name in ("social_fetch", "social_search"):
+        opening = _opening(all_three[name])
+        for label in ("X", "LinkedIn", "Instagram"):
+            assert label in opening, (name, opening)
+        assert len(enc.encode(f"- {name} — {opening}")) <= 40, (name, opening)
+        assert len(enc.encode(all_three[name])) <= 320, name
