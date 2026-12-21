@@ -7,11 +7,14 @@ copy. A call without a known room is refused, never guessed.
 
 import copy
 import json
-from collections.abc import AsyncGenerator, Mapping, Sequence
+import logging
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from strands.types._events import ToolResultEvent
 from strands.types.tools import AgentTool, ToolSpec, ToolUse
+
+log = logging.getLogger(__name__)
 
 ROOM_ARG = "room"
 _ENVELOPE_STATUS = "status"
@@ -69,6 +72,46 @@ class RoomRoutedTool(AgentTool):
         async for event in target.stream(
             {**tool_use, "input": arguments}, invocation_state, **kwargs,
         ):
+            yield event
+
+
+class CheckedTool(AgentTool):
+    """One tool whose access is asked again on every call, so a grant revoked midway holds."""
+
+    def __init__(self, tool: Any, allowed: Callable[[], Awaitable[bool]]) -> None:
+        super().__init__()
+        self._tool = tool
+        self._allowed = allowed
+
+    @property
+    def tool_name(self) -> str:
+        return self._tool.tool_name
+
+    @property
+    def tool_spec(self) -> ToolSpec:
+        return self._tool.tool_spec
+
+    @property
+    def tool_type(self) -> str:
+        return "python"
+
+    async def stream(
+        self, tool_use: ToolUse, invocation_state: dict[str, Any], **kwargs: Any,
+    ) -> AsyncGenerator[Any, None]:
+        try:
+            allowed = await self._allowed()
+        except Exception:
+            log.exception("Lookup access check failed")
+            yield _answer(tool_use, {
+                "status": "unavailable", "note": "Access to this room could not be checked.",
+            })
+            return
+        if not allowed:
+            yield _answer(tool_use, {
+                "status": "refused", "note": "This room may no longer be read.",
+            })
+            return
+        async for event in self._tool.stream(tool_use, invocation_state, **kwargs):
             yield event
 
 

@@ -1,19 +1,34 @@
-"""Composition root for Nora's private v1 API door."""
+"""Composition root for Nora's private and public v1 API doors."""
 
 from __future__ import annotations
 
+import functools
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from aiohttp import web
 
-from nora.domain.api import Caller
+from nora.documents import documents_route
+from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
+from nora.domain.documents import DocumentStore
+from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
-from nora.people import OPERATOR_TOKEN_ENV, identify_operator
+from nora.people import (
+    OPERATOR_TOKEN_ENV,
+    AuthorityService,
+    CodeSignIn,
+    SessionAuthority,
+    identify_operator,
+    identify_person,
+    identify_person_token,
+    named_viewable_rooms,
+    sessions_route,
+    sign_in_steps,
+)
 from nora.web.v1 import CollectionRoute, build_door
 
 log = logging.getLogger("nora.app.api")
@@ -23,17 +38,7 @@ PRIVATE_API_PORT = 9110
 PRIVATE_API_BASE_URL = f"http://{PRIVATE_API_HOST}:{PRIVATE_API_PORT}"
 
 
-def build_private_door(
-    *,
-    routes: Sequence[CollectionRoute[Any]],
-    metrics: Metrics,
-    token: str,
-) -> web.Application:
-    """Build the instrumented private door over the routes it is given."""
-
-    def _identify(authorization: str | None) -> Caller | None:
-        return identify_operator(authorization, token=token)
-
+def _make_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
     def _record(contract: str, collection: str, outcome: str) -> None:
         metrics.inc(
             "nora_api_reads_total",
@@ -42,11 +47,75 @@ def build_private_door(
             outcome=outcome,
         )
 
+    return _record
+
+
+def build_private_door(
+    *,
+    routes: Sequence[CollectionRoute[Any]],
+    metrics: Metrics,
+    token: str,
+) -> web.Application:
+    """Build the instrumented private door over the routes it is given. It takes no sign-in
+    step and ignores browser cookies."""
+
+    def _identify(authorization: str | None) -> Caller | None:
+        return identify_operator(authorization, token=token)
+
     app = build_door(
         routes=routes,
         identify=_identify,
-        record=_record,
+        record=_make_recorder(metrics),
         trace_id=current_trace_id,
+    )
+    instrument_aiohttp_app(app)
+    return app
+
+
+def build_public_door(
+    *,
+    routes: Sequence[CollectionRoute[Any]],
+    metrics: Metrics,
+    bindings: BindingStore,
+    sessions: SessionAuthority,
+    sign_in: CodeSignIn | None = None,
+    portal_origin: str | None = None,
+) -> web.Application:
+    """Build the instrumented public door; accepts a person's session (cookie or bearer,
+    never both) and person routes only, plus optional sign-in steps bound to `portal_origin`."""
+    for route in routes:
+        if CallerKind.PERSON not in route.callers:
+            raise ValueError(
+                f"public door serves only person routes; refusing {route.stable_name!r}"
+            )
+
+    async def _identify(authorization: str | None) -> Caller | None:
+        return await identify_person(
+            authorization,
+            bindings=bindings,
+            sessions=sessions,
+        )
+
+    async def _identify_cookie(cookie_value: str | None) -> Caller | None:
+        return await identify_person_token(
+            cookie_value,
+            bindings=bindings,
+            sessions=sessions,
+        )
+
+    steps = sign_in_steps(sign_in) if sign_in is not None else ()
+    close_hooks = (sign_in.close,) if sign_in is not None else ()
+
+    app = build_door(
+        routes=routes,
+        identify=_identify,
+        record=_make_recorder(metrics),
+        trace_id=current_trace_id,
+        sign_in_steps=steps,
+        portal_origin=portal_origin,
+        session_cookie=SESSION_COOKIE_NAME,
+        identify_cookie=_identify_cookie,
+        on_close=close_hooks,
     )
     instrument_aiohttp_app(app)
     return app
@@ -62,6 +131,37 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
             doctrine_store=deps.doctrine_store,
         ),
     )
+
+
+def public_routes(
+    *,
+    bindings: BindingStore,
+    sessions: SessionAuthority,
+    documents: DocumentStore | None = None,
+    topology: TopologySource | None = None,
+    authority: AuthorityService | None = None,
+    room_label: Callable[[str, str], str] | None = None,
+) -> tuple[CollectionRoute[Any], ...]:
+    """Every route the public door serves, gathered from its owners."""
+    routes: list[CollectionRoute[Any]] = [
+        sessions_route(bindings=bindings, sessions=sessions),
+    ]
+    if any(dep is not None for dep in (documents, topology, authority)):
+        if documents is None or topology is None or authority is None:
+            raise ValueError(
+                "documents, topology and authority must be provided together"
+            )
+        routes.append(
+            documents_route(
+                store=documents,
+                bindings=bindings,
+                named_rooms=functools.partial(
+                    named_viewable_rooms, topology=topology, authority=authority,
+                ),
+                room_label=room_label,
+            )
+        )
+    return tuple(routes)
 
 
 async def open_private_door(

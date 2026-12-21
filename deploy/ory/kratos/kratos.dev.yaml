@@ -16,11 +16,32 @@ identity:
   schemas:
     - id: nora_identity
       url: file:///etc/kratos/identity.schema.json
-# v26.2.0 refuses to serve without a selfservice section — Kratos validates
-# browser flows at startup even though Nora's identity schema carries no
-# credentials and no browser flow ever runs against this listener. Loopback
-# placeholders only; nothing here is reachable from a browser.
+session:
+  lifespan: 720h
+feature_flags:
+  use_continue_with_transitions: true
+# Nora checks sign-in codes herself and uses Kratos's admin recovery code only
+# to open a session on an active identity without storing an address in Kratos.
+# Password, link, registration and verification stay off.
 selfservice:
   default_browser_return_url: http://127.0.0.1:4455/return
   allowed_return_urls:
     - http://127.0.0.1:4455/return
+  methods:
+    password:
+      enabled: false
+    link:
+      enabled: false
+    code:
+      enabled: true
+      config:
+        lifespan: 5m
+  flows:
+    registration:
+      enabled: false
+    verification:
+      enabled: false
+    recovery:
+      enabled: true
+      use: code
+      ui_url: http://127.0.0.1:4455/recovery

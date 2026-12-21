@@ -14,6 +14,8 @@ MESSAGE_MODE_BUDGETS = {
 TOOLS = {
     "transcript_search": NativeTool(
         8,
+        tool_class="look",
+        as_of=True,
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -24,6 +26,8 @@ TOOLS = {
     ),
     "transcript_read": NativeTool(
         8,
+        tool_class="look",
+        as_of=True,
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -34,6 +38,7 @@ TOOLS = {
     ),
     "room_list": NativeTool(
         4,
+        tool_class="look",
         time_shiftable=False,
         source_tier="confirmed",
         read_only=True,
@@ -45,6 +50,8 @@ TOOLS = {
     ),
     "poll_list": NativeTool(
         2,
+        tool_class="look",
+        as_of=True,
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -55,6 +62,8 @@ TOOLS = {
     ),
     "poll_read": NativeTool(
         4,
+        tool_class="look",
+        as_of=True,
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -65,6 +74,8 @@ TOOLS = {
     ),
     "observation_query": NativeTool(
         2,
+        tool_class="look",
+        as_of=True,
         source_tier="remembered",
         read_only=True,
         side_effect_state="none",
@@ -75,6 +86,7 @@ TOOLS = {
     ),
     "message_send": NativeTool(
         6,
+        tool_class="noticed",
         terminal=True,
         side_effect_state="unknown",
         idempotency="non_idempotent",
@@ -84,6 +96,7 @@ TOOLS = {
     ),
     "gif_search": NativeTool(
         2,
+        tool_class="look",
         outside=True,
         read_only=True,
         side_effect_state="none",

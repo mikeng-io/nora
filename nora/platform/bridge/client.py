@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Set
 from dataclasses import dataclass
@@ -187,7 +188,10 @@ class BridgeAdapter(DegradeLatch):
         # the SAME reservation; unbound live sends get unique ids.
         self._ordinal += 1
         if self._owner is not None:
-            return f"{self._owner.id}:{op}:{self._ordinal - 1}"
+            # Action ids reach logs, spans and URLs; a one-time code's owner is its challenge.
+            name = (f"otp-{hashlib.sha256(self._owner.id.encode()).hexdigest()[:32]}"
+                    if self._owner.kind == "otp_challenge" else self._owner.id)
+            return f"{name}:{op}:{self._ordinal - 1}"
         return f"live:{self.platform}:{id(self)}:{self._ordinal - 1}"
 
     async def send(self, *, target: ConversationTarget, text: str,

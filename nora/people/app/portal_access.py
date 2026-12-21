@@ -27,6 +27,76 @@ class PortalAccess:
     person_units: MappingProxyType[str, frozenset[str]]
 
 
+async def viewable_scopes(
+    *,
+    topology: TopologySource,
+    authority: AuthorityService,
+    viewer: str,
+    kinds: frozenset[ScopeKind],
+    exclude_anyone: bool = False,
+) -> tuple[tuple[Scope, ...], frozenset[Scope]]:
+    """Ask `authority` in one `check_many` which topology scopes of `kinds` `viewer` may view.
+    When `exclude_anyone` is set, also ask for an unresolved viewer in the same question and
+    exclude scopes anyone may view. Any unreachable verdict raises ValueError."""
+    scopes = await topology.scopes()
+    checkable = tuple(scope for scope in scopes if scope.kind in kinds)
+    if not checkable:
+        return scopes, frozenset()
+    if exclude_anyone:
+        questions = tuple(
+            AccessQuestion(scope, asker, Action.VIEW)
+            for scope in checkable
+            for asker in (viewer, None)
+        )
+        results = await authority.check_many(questions)
+        visible: set[Scope] = set()
+        for idx, scope in enumerate(checkable):
+            own = results[2 * idx]
+            anyone = results[2 * idx + 1]
+            if (
+                own.verdict not in {Verdict.ALLOWED, Verdict.DENIED}
+                or anyone.verdict not in {Verdict.ALLOWED, Verdict.DENIED}
+            ):
+                raise ValueError("scope authority is unavailable")
+            if own.allowed and not anyone.allowed:
+                visible.add(scope)
+        return scopes, frozenset(visible)
+    results = await authority.check_many(
+        tuple(AccessQuestion(scope, viewer, Action.VIEW) for scope in checkable)
+    )
+    visible = set()
+    for scope, result in zip(checkable, results, strict=True):
+        if result.verdict not in {Verdict.ALLOWED, Verdict.DENIED}:
+            raise ValueError("scope authority is unavailable")
+        if result.allowed:
+            visible.add(scope)
+    return scopes, frozenset(visible)
+
+
+async def named_viewable_rooms(
+    viewer: str,
+    *,
+    topology: TopologySource,
+    authority: AuthorityService,
+) -> frozenset[tuple[str, str]] | CheckResult:
+    """Return the `(platform, conversation_id)` rooms that name `viewer` — viewable by `viewer`
+    and not viewable by anyone — in one `check_many`, without loading people or units."""
+    try:
+        _, visible = await viewable_scopes(
+            topology=topology,
+            authority=authority,
+            viewer=viewer,
+            kinds=frozenset({ScopeKind.ROOM}),
+            exclude_anyone=True,
+        )
+        return frozenset(split_room_scope_id(scope.id) for scope in visible)
+    except Exception as error:  # noqa: BLE001 — never substitute an empty set for missing authority
+        logging.getLogger(__name__).error(
+            "named room access unavailable: %s", type(error).__name__,
+        )
+        return check_unavailable("room-access-unavailable")
+
+
 class PortalScopes:
     def __init__(self, bindings: BindingStore, topology: TopologySource,
                  authority: AuthorityService) -> None:
@@ -42,26 +112,18 @@ class PortalScopes:
             return check_unavailable("portal-scope-unavailable")
 
     async def _snapshot(self, viewer: str) -> PortalAccess:
-        scopes = await self._topology.scopes()
+        scopes, allowed_scopes = await viewable_scopes(
+            topology=self._topology,
+            authority=self._authority,
+            viewer=viewer,
+            kinds=frozenset({ScopeKind.UNIT, ScopeKind.ROOM}),
+        )
         rooms: set[tuple[str, str]] = set()
         units: dict[str, str] = {}
-        visible: set[Scope] = set()
+        visible: set[Scope] = set(allowed_scopes)
         parents: dict[Scope, Scope | None] = {}
-        checkable = [
-            scope for scope in scopes
-            if scope.kind in {ScopeKind.UNIT, ScopeKind.ROOM}
-        ]
-        for scope in checkable:
+        for scope in allowed_scopes:
             parents[scope] = await self._topology.parent_of(scope)
-        results = await self._authority.check_many(
-            tuple(AccessQuestion(scope, viewer, Action.VIEW) for scope in checkable)
-        )
-        for scope, result in zip(checkable, results, strict=True):
-            if result.verdict not in {Verdict.ALLOWED, Verdict.DENIED}:
-                raise ValueError("scope authority is unavailable")
-            if not result.allowed:
-                continue
-            visible.add(scope)
             if scope.kind is ScopeKind.ROOM:
                 rooms.add(split_room_scope_id(scope.id))
                 parent = parents[scope]

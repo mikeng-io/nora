@@ -4,22 +4,150 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from typing import Generic, TypeVar
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel
 
-from nora.domain.api import CallerKind, ContractName, Page, Read, ReadRequest
+from nora.domain.api import (
+    CallerKind,
+    ContractName,
+    Page,
+    Read,
+    ReadRequest,
+    SignInStepName,
+)
 
 ItemT = TypeVar("ItemT", bound=BaseModel)
+ReqT = TypeVar("ReqT", bound=BaseModel)
+RespT = TypeVar("RespT", bound=BaseModel)
 
 CONTRACT_PATH = "/v1/contract"
 
 _COLLECTION_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 _STABLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_.-]*$")
+_PARAM_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_PAGING_FIELDS = frozenset({"cursor", "limit"})
 
 ListHandler = Callable[[ReadRequest], Awaitable[Read[Page[ItemT]]]]
 ItemHandler = Callable[[ReadRequest], Awaitable[Read[ItemT]]]
+
+
+def _validate_model_type(value: Any, *, field_name: str) -> None:
+    if not (isinstance(value, type) and issubclass(value, BaseModel)):
+        raise TypeError(f"{field_name} must be a Pydantic BaseModel subclass")
+
+
+def _check_reserved_fields(
+    model: type[BaseModel], *, reserved: frozenset[str], context: str,
+) -> None:
+    overlap = reserved & set(model.model_fields)
+    if overlap:
+        names = ", ".join(sorted(overlap))
+        raise ValueError(f"{context} must not declare reserved field(s): {names}")
+
+
+@dataclass(frozen=True)
+class SignInStepResult:
+    """Typed outcome of one unauthenticated sign-in step handler."""
+
+    status: Literal[200, 202, 401, 503]
+    payload: BaseModel | None = None
+    session_token: str | None = field(default=None, repr=False)
+    session_expires_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if self.status in (200, 202):
+            if self.payload is None:
+                raise ValueError(f"status {self.status} requires a response payload")
+        else:
+            if self.payload is not None:
+                raise ValueError(f"status {self.status} must not carry a response payload")
+            if self.session_token is not None or self.session_expires_at is not None:
+                raise ValueError(f"status {self.status} must not set a session cookie")
+        if (self.session_token is None) != (self.session_expires_at is None):
+            raise ValueError("session_token and session_expires_at must be set together")
+        if self.session_expires_at is not None and (
+            self.session_expires_at.tzinfo is None
+            or self.session_expires_at.utcoffset() is None
+        ):
+            raise ValueError("session_expires_at must be timezone-aware")
+
+
+SignInHandler = Callable[[ReqT], Awaitable[SignInStepResult]]
+
+
+@dataclass(frozen=True)
+class SignInStep(Generic[ReqT, RespT]):
+    """One declared unauthenticated sign-in step, apart from the contracts."""
+
+    step: SignInStepName
+    request_type: type[ReqT]
+    response_type: type[RespT]
+    success_status: Literal[200, 202]
+    handler: SignInHandler[ReqT]
+    sets_session_cookie: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.step, SignInStepName):
+            raise ValueError(f"unknown sign-in step: {self.step!r}")
+        if not (isinstance(self.request_type, type) and issubclass(self.request_type, BaseModel)):
+            raise TypeError("SignInStep.request_type must be a Pydantic BaseModel subclass")
+        if not (isinstance(self.response_type, type) and issubclass(self.response_type, BaseModel)):
+            raise TypeError("SignInStep.response_type must be a Pydantic BaseModel subclass")
+        if self.success_status not in (200, 202):
+            raise ValueError(f"unsupported sign-in success status: {self.success_status!r}")
+        if not callable(self.handler):
+            raise TypeError("SignInStep.handler must be callable")
+
+    @property
+    def path(self) -> str:
+        """Canonical sign-in step path."""
+        return f"/v1/sign-in/{self.step.value}"
+
+
+@dataclass(frozen=True)
+class SubCollectionRoute(Generic[ItemT]):
+    """One sub-collection below a collection item (`.../{id}/{sub}` and `.../{sub}/{n}`)."""
+
+    name: str
+    stable_name: str
+    item_type: type[ItemT]
+    list_handler: ListHandler[ItemT]
+    item_handler: ItemHandler[Any] | None = None
+    detail_type: type[BaseModel] | None = None
+    query_type: type[BaseModel] | None = None
+    paged: bool = False
+    item_param: str = "sub_id"
+
+    def __post_init__(self) -> None:
+        if not _COLLECTION_RE.fullmatch(self.name):
+            raise ValueError(f"invalid sub-collection name: {self.name!r}")
+        if not _STABLE_NAME_RE.fullmatch(self.stable_name):
+            raise ValueError(f"invalid stable name: {self.stable_name!r}")
+        if not _PARAM_RE.fullmatch(self.item_param) or self.item_param == "id":
+            raise ValueError(f"invalid sub-collection item_param: {self.item_param!r}")
+        _validate_model_type(self.item_type, field_name="SubCollectionRoute.item_type")
+        if self.detail_type is not None:
+            _validate_model_type(self.detail_type, field_name="SubCollectionRoute.detail_type")
+        if self.query_type is not None:
+            _validate_model_type(self.query_type, field_name="SubCollectionRoute.query_type")
+            if self.paged:
+                _check_reserved_fields(
+                    self.query_type,
+                    reserved=_PAGING_FIELDS,
+                    context="SubCollectionRoute.query_type",
+                )
+        if not callable(self.list_handler):
+            raise TypeError("SubCollectionRoute.list_handler must be callable")
+        if self.item_handler is not None and not callable(self.item_handler):
+            raise TypeError("SubCollectionRoute.item_handler must be callable when set")
+
+    @property
+    def effective_detail_type(self) -> type[BaseModel]:
+        """Pydantic model used to validate and describe one sub-collection item."""
+        return self.detail_type if self.detail_type is not None else self.item_type
 
 
 @dataclass(frozen=True)
@@ -32,7 +160,13 @@ class CollectionRoute(Generic[ItemT]):
     item_type: type[ItemT]
     callers: frozenset[CallerKind]
     list_handler: ListHandler[ItemT]
-    item_handler: ItemHandler[ItemT] | None = None
+    item_handler: ItemHandler[Any] | None = None
+    detail_type: type[BaseModel] | None = None
+    query_type: type[BaseModel] | None = None
+    paged: bool = False
+    query_body_type: type[BaseModel] | None = None
+    query_handler: ListHandler[ItemT] | None = None
+    sub_collection: SubCollectionRoute[Any] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.contract, ContractName):
@@ -41,8 +175,35 @@ class CollectionRoute(Generic[ItemT]):
             raise ValueError(f"invalid collection name: {self.collection!r}")
         if not _STABLE_NAME_RE.fullmatch(self.stable_name):
             raise ValueError(f"invalid stable name: {self.stable_name!r}")
-        if not (isinstance(self.item_type, type) and issubclass(self.item_type, BaseModel)):
-            raise TypeError("CollectionRoute.item_type must be a Pydantic BaseModel subclass")
+        _validate_model_type(self.item_type, field_name="CollectionRoute.item_type")
+        if self.detail_type is not None:
+            _validate_model_type(self.detail_type, field_name="CollectionRoute.detail_type")
+        if self.query_type is not None:
+            _validate_model_type(self.query_type, field_name="CollectionRoute.query_type")
+            if self.paged:
+                _check_reserved_fields(
+                    self.query_type,
+                    reserved=_PAGING_FIELDS,
+                    context="CollectionRoute.query_type",
+                )
+        if (self.query_body_type is None) != (self.query_handler is None):
+            raise ValueError("query_body_type and query_handler must be set together")
+        if self.query_body_type is not None:
+            _validate_model_type(
+                self.query_body_type, field_name="CollectionRoute.query_body_type",
+            )
+            reserved = (
+                frozenset({"collection"}) | _PAGING_FIELDS
+                if self.paged
+                else frozenset({"collection"})
+            )
+            _check_reserved_fields(
+                self.query_body_type,
+                reserved=reserved,
+                context="CollectionRoute.query_body_type",
+            )
+        if self.query_handler is not None and not callable(self.query_handler):
+            raise TypeError("CollectionRoute.query_handler must be callable when set")
         if not isinstance(self.callers, frozenset) or any(
             not isinstance(caller, CallerKind) for caller in self.callers
         ):
@@ -51,6 +212,16 @@ class CollectionRoute(Generic[ItemT]):
             raise TypeError("CollectionRoute.list_handler must be callable")
         if self.item_handler is not None and not callable(self.item_handler):
             raise TypeError("CollectionRoute.item_handler must be callable when set")
+        if self.sub_collection is not None:
+            if not isinstance(self.sub_collection, SubCollectionRoute):
+                raise TypeError("CollectionRoute.sub_collection must be a SubCollectionRoute")
+            if self.item_handler is None:
+                raise ValueError("CollectionRoute.sub_collection requires item_handler")
+
+    @property
+    def effective_detail_type(self) -> type[BaseModel]:
+        """Pydantic model used to validate and describe one item."""
+        return self.detail_type if self.detail_type is not None else self.item_type
 
     @property
     def list_path(self) -> str:
@@ -63,3 +234,27 @@ class CollectionRoute(Generic[ItemT]):
         if self.item_handler is None:
             return None
         return f"/v1/{self.contract.value}/{self.collection}/{{id}}"
+
+    @property
+    def query_path(self) -> str | None:
+        """Canonical `POST /v1/{contract}/queries` path when this collection supports queries."""
+        if self.query_handler is None:
+            return None
+        return f"/v1/{self.contract.value}/queries"
+
+    @property
+    def sub_list_path(self) -> str | None:
+        """Canonical sub-collection list path template, or None when absent."""
+        if self.sub_collection is None:
+            return None
+        return f"/v1/{self.contract.value}/{self.collection}/{{id}}/{self.sub_collection.name}"
+
+    @property
+    def sub_item_path(self) -> str | None:
+        """Canonical sub-collection one-item path template, or None when absent."""
+        if self.sub_collection is None or self.sub_collection.item_handler is None:
+            return None
+        return (
+            f"/v1/{self.contract.value}/{self.collection}/{{id}}/"
+            f"{self.sub_collection.name}/{{{self.sub_collection.item_param}}}"
+        )

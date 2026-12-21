@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.documents import (
     DocumentAuthority,
+    DocumentCursor,
     DocumentExistsError,
     DocumentState,
     DocumentSummary,
@@ -24,10 +25,12 @@ from nora.domain.documents import (
     RevisionIn,
     RevisionOutcome,
     RevisionRecord,
+    RevisionSlice,
     RoomKey,
     StoredDocument,
     StoredRevision,
     VisiblePage,
+    VisibleSlice,
     ensure_utc_document,
     is_handle,
     normalize_query,
@@ -113,6 +116,13 @@ def _current_join() -> sa.Join:
     )
 
 
+def _record(r: Any) -> RevisionRecord:
+    return RevisionRecord(
+        revision=r.revision, title=r.title, sha256=r.sha256, written_by=r.written_by,
+        recorded_at=ensure_utc_document(r.recorded_at, field="recorded_at"), media=tuple(r.media),
+    )
+
+
 def _current() -> sa.Select[Any]:
     """Each document at its highest revision."""
     return sa.select(
@@ -170,6 +180,26 @@ def _revision_values(document_id: UUID, number: int, revision: RevisionIn) -> di
         "media": list(revision.media),
         "written_by": revision.written_by,
     }
+
+
+# Revision writers still open in this database, other than this connection.
+_OPEN_WRITERS = sa.text(
+    "SELECT count(*) FROM pg_locks WHERE locktype = 'relation'"
+    " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+    " AND relation = 'document_revision'::regclass AND mode = 'RowExclusiveLock'"
+    " AND granted AND pid IS DISTINCT FROM pg_backend_pid()"
+)
+
+
+async def _walk_start(conn: AsyncConnection) -> datetime:
+    """The walk's start, refused while a revision stamped before it may still commit."""
+    clock = await conn.scalar(sa.select(sa.func.clock_timestamp()))
+    # Read after the clock: a writer that stamped at or before it still holds its table lock.
+    if await conn.scalar(_OPEN_WRITERS):
+        raise RuntimeError("a revision is still being written")
+    if not isinstance(clock, datetime):
+        raise RuntimeError("the database gave no clock reading")
+    return ensure_utc_document(clock, field="as_of")
 
 
 class SqlDocumentStore:
@@ -269,17 +299,23 @@ class SqlDocumentStore:
         )
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
-        return tuple(
-            RevisionRecord(
-                revision=r.revision,
-                title=r.title,
-                sha256=r.sha256,
-                written_by=r.written_by,
-                recorded_at=ensure_utc_document(r.recorded_at, field="recorded_at"),
-                media=tuple(r.media),
-            )
-            for r in rows
+        return tuple(_record(r) for r in rows)
+
+    async def page_history(
+        self, *, document_id: UUID, before: int | None, limit: int,
+    ) -> RevisionSlice:
+        limit = min(max(limit, 0), _MAX_LIMIT)
+        where = _R.document_id == document_id
+        if before is not None:
+            where = sa.and_(where, _R.revision < before)
+        stmt = (
+            sa.select(_R.revision, _R.title, _R.sha256, _R.written_by, _R.recorded_at, _R.media)
+            .where(where).order_by(_R.revision.desc()).limit(limit + 1)
         )
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(stmt)).all()
+        return RevisionSlice(items=tuple(_record(r) for r in rows[:limit]),
+                             has_more=len(rows) > limit)
 
     async def revision(self, *, document_id: UUID, revision: int) -> StoredRevision | None:
         stmt = sa.select(
@@ -339,6 +375,48 @@ class SqlDocumentStore:
         return VisiblePage(
             items=tuple(_summary(r, r.created_at) for r in rows),
             total=int(total),
+        )
+
+    async def page_visible(
+        self,
+        *,
+        person_id: str | DocumentAuthority,
+        rooms: frozenset[RoomKey],
+        limit: int,
+        after: DocumentCursor | None = None,
+        state: ListedState = "active",
+        query: str = "",
+    ) -> VisibleSlice:
+        listed = "archived" if state == "archived" else "active"
+        where = sa.and_(_visible(person_id, rooms), _state() == listed)
+        needle = normalize_query(query)
+        if needle:
+            where = sa.and_(where, _matches(needle))
+        limit = min(max(limit, 0), _MAX_LIMIT)
+        async with self._engine.connect() as conn:
+            # The walk keeps each document where its last revision put it when the walk began.
+            as_of = after.as_of if after is not None else await _walk_start(conn)
+            placed = (
+                sa.select(_R.document_id.label("doc"), sa.func.max(_R.recorded_at).label("at"))
+                .where(_R.recorded_at <= as_of).group_by(_R.document_id).subquery()
+            )
+            if after is not None:
+                where = sa.and_(where, sa.or_(
+                    placed.c.at < after.updated_at,
+                    sa.and_(placed.c.at == after.updated_at, _D.id > after.document_id),
+                ))
+            stmt = (
+                sa.select(*_current().selected_columns, placed.c.at.label("placed_at"))
+                .select_from(_current_join().join(placed, placed.c.doc == _D.id))
+                .where(where).order_by(placed.c.at.desc(), _D.id).limit(limit + 1)
+            )
+            rows = (await conn.execute(stmt)).all()
+        last = rows[limit - 1] if len(rows) > limit and limit > 0 else None
+        return VisibleSlice(
+            items=tuple(_summary(r, r.created_at) for r in rows[:limit]),
+            has_more=len(rows) > limit,
+            next=None if last is None else DocumentCursor(
+                as_of, ensure_utc_document(last.placed_at, field="placed_at"), last.id),
         )
 
     async def list_room(

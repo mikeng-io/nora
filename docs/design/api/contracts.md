@@ -25,7 +25,7 @@ name has no route to it, whatever network it is on.
 | `intake` | what happened, for Nora to take in | the app | people, MCP where allowed, bridges, collectors, the wake gate, the operator for corrections |
 | `presence` | where people are and have been, and what they are doing online | the app | people |
 | `documents` | documents, their revisions, exports and media | the app | people, MCP |
-| `management` | identities, accounts, sessions, rooms and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/access.md#roster-synchronisation) and their own [admission projection](../platform/README.md#inbound), the identity service to have a [sign-in code](../web/sign-in.md) delivered, the operator at installation level |
+| `management` | identities, accounts, sessions, rooms and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/access.md#roster-synchronisation) and their own [admission projection](../platform/README.md#inbound), the operator at installation level |
 | `system` | a process's health, tools, skills and doctrine; its queues, reload and pause | every process of Nora's | people; the operator for anything that changes a process |
 | `platform` | [sends, reactions, reads and custody](../platform/README.md) on one platform account | each bridge | the app |
 | `sources` | reading outside on Nora's behalf, and the social writes that go out the same way | each reader, writer and collector | the app |
@@ -58,7 +58,7 @@ of several owners; a collection is never shared by two.
 | | exports, what the computer made | none | computer |
 | | media, what was sent, and what Nora generated | none | media |
 | `management` | identities, accounts, sessions, grants to MCP clients, rooms, statements | register, profile, link, unlink, grant, retract, suspend, end a session | people |
-| | admission projections, each read only by the bridge of its account | deliver a code, by the identity service only | people |
+| | admission projections, each read only by the bridge of its account | none | people |
 | `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
 | `platform` | account, rooms, members, messages | send, edit, react, withdraw | the shared runtime |
 | `sources` | posts, profiles | engage, relate, publish | social |

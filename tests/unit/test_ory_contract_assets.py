@@ -253,6 +253,18 @@ def test_kratos_dev_config_binds_the_committed_schema():
     assert schemas[0]["url"].endswith(SCHEMA_PATH.name)
     assert KRATOS_CFG["dsn"].startswith("sqlite://")
     assert KRATOS_CFG["serve"]["admin"]["host"] == "127.0.0.1"
+    assert KRATOS_CFG["session"]["lifespan"] == "720h"
+    assert KRATOS_CFG["feature_flags"]["use_continue_with_transitions"] is True
+    methods = KRATOS_CFG["selfservice"]["methods"]
+    assert methods["code"]["enabled"] is True
+    assert methods["password"]["enabled"] is False
+    assert methods["link"]["enabled"] is False
+    flows = KRATOS_CFG["selfservice"]["flows"]
+    assert flows["registration"]["enabled"] is False
+    assert flows["verification"]["enabled"] is False
+    assert flows["recovery"]["enabled"] is True
+    assert flows["recovery"]["use"] == "code"
+    assert flows["recovery"]["ui_url"]
 
 
 def test_domain_permit_vocabulary_matches_the_opl_model():

@@ -38,6 +38,7 @@ JOBS = (
 )
 
 
+_PYTHON_DEPS = {"pyproject.toml", "uv.lock"}
 COMPLETE_JOBS = ("complete-plan", "complete-shard", "complete-record")
 
 
@@ -49,39 +50,33 @@ def classify(
     for path in paths:
         if (Path(path).suffix != ".md" and path.startswith((
             "deploy/ory/", "nora/infra/ory/", "nora/people/",
-            "nora/domain/", "scripts/check_ory_",
+            "nora/domain/", "scripts/check_ory_", "tests/integration/test_managed_",
         ))) or path in {
-            "pyproject.toml", "uv.lock",
+            *_PYTHON_DEPS,
             "tests/contract/test_statement_record_contract.py",
             "tests/contract/test_grant_store_contract.py",
             "tests/contract/test_admission_identity_contract.py",
             "tests/contract/test_admission_probe_contract.py",
             "tests/contract/test_binding_store_contract.py",
+            "tests/contract/test_binding_store_scoped_contract.py",
+            "tests/contract/test_session_authority_contract.py",
+            "tests/contract/test_session_opener_contract.py",
             "tests/infra/test_managed_admission_sql.py",
             "tests/infra/test_account_link_requests.py",
             "tests/infra/test_roster_provisioning_sql.py",
-            "tests/integration/test_managed_admission_ory.py",
             "tests/integration/test_statement_record_ory.py",
-            "tests/integration/test_managed_identity_journey.py",
-            "tests/integration/test_managed_identity_restore.py",
-            "tests/integration/test_managed_runtime_recovery.py",
-            "tests/integration/test_managed_community_cost.py",
-            "tests/integration/test_managed_analytics.py",
-            "tests/integration/test_managed_circle_cost.py",
-            "tests/integration/test_managed_ingest_authority.py",
-            "tests/integration/test_managed_lineage.py",
-            "tests/integration/test_managed_presence.py",
-            "tests/integration/test_managed_routes.py",
-            "tests/integration/test_platform_observation_ingest.py",
+            "tests/integration/test_person_caller_ory.py",
+            "tests/integration/test_sign_in_code_ory.py",
+            "tests/integration/test_documents_api_ory.py",
             "tests/integration/managed_ory.py",
+            "tests/integration/test_platform_observation_ingest.py",
             "tests/unit/test_account_linking_state.py",
-            "tests/unit/test_grouped_account_observation.py",
             "tests/unit/test_holder_link.py",
+            "tests/unit/test_grouped_account_observation.py",
             "tests/unit/test_link_publication.py",
             "tests/web/test_holder_links.py",
             "tests/web/test_roster_provisioning.py",
             "tests/web/test_managed_ory_credentials.py",
-            "tests/contract/test_binding_store_scoped_contract.py",
         }:
             plan["ory"] = True
         # These component contracts read shared generated schemas/fixtures.
@@ -98,8 +93,7 @@ def classify(
             plan = dict.fromkeys(JOBS, True)
             break
         dependency = name in {
-            "pyproject.toml",
-            "uv.lock",
+            *_PYTHON_DEPS,
             "package.json",
             "package-lock.json",
             "go.mod",
@@ -122,10 +116,7 @@ def classify(
             plan["go"] = plan["codeql-go"] = True
         elif affected_tests._is_doc_or_data(path, repo):
             continue
-        elif path.startswith(("nora/", "evals/", "tests/", "scripts/")) or path in {
-            "pyproject.toml",
-            "uv.lock",
-        }:
+        elif path.startswith(("nora/", "evals/", "tests/", "scripts/")) or path in _PYTHON_DEPS:
             plan["python"] = True
             # Runtime Markdown changes behavior but is not Python source.
             if suffix == ".py" or dependency:

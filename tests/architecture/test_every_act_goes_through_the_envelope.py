@@ -218,7 +218,11 @@ ORY_OWN_RECORDS = {
     "infra/ory/kratos.py": {
         "KratosClient.create_identity request": 1, "KratosClient.get_identity request": 1,
         "KratosClient.get_by_external_id request": 1, "KratosClient.set_state request": 1,
-        "KratosClient.set_display_name request": 1, "KratosClient.drop_sessions request": 2,
+        "KratosClient.set_display_name request": 1, "KratosClient.list_sessions request": 1,
+        "KratosClient.drop_sessions request": 1, "KratosClient.create_recovery_code request": 1,
+        "KratosPublicClient.whoami request": 1,
+        "KratosPublicClient.complete_recovery_code request": 1,
+        "KratosPublicClient.logout request": 1,
     },
 }
 
@@ -234,7 +238,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                      'Deliverer.react react': 1,
                      'Deliverer.react.react self._adapter.react': 1},
  'agent/mcp.py': {'stream_mounted envelope.stream': 1, 'stream_mounted tool.stream': 1},
- 'agent/room_routing.py': {'RoomRoutedTool.stream target.stream': 1},
+ 'agent/room_routing.py': {'CheckedTool.stream self._tool.stream': 1,
+                           'RoomRoutedTool.stream target.stream': 1},
  'agent/tool_deps.py': {'ToolDeps._keep_fetched_media self.blob_store.put': 1},
  'app/compute_poller.py': {'ComputeJobPoller._keep self._blobs.put': 1},
  'app/computer_queue.py': {"_lifecycle_work lifecycle.request 'acquire'": 1,

@@ -7,12 +7,25 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from nora.domain.api import READ_OUTCOMES
+from nora.domain.api import (
+    DEFAULT_PAGE_LIMIT,
+    MAX_PAGE_LIMIT,
+    READ_OUTCOMES,
+    ContractName,
+)
 
 from .envelope import PagePayload, ReadEnvelope
-from .routes import CONTRACT_PATH, CollectionRoute
+from .routes import CONTRACT_PATH, CollectionRoute, SignInStep, SubCollectionRoute
 
 _REF_TEMPLATE = "#/components/schemas/{model}"
+
+
+def _register_defs(schemas: dict[str, Any], raw: dict[str, Any]) -> None:
+    defs = raw.pop("$defs", None)
+    if isinstance(defs, dict):
+        for def_name, def_schema in defs.items():
+            if schemas.setdefault(def_name, def_schema) != def_schema:
+                raise ValueError(f"two different contract types are named {def_name!r}")
 
 
 def _register_envelope_schema(
@@ -22,13 +35,91 @@ def _register_envelope_schema(
 ) -> dict[str, str]:
     """Add a model and its `$defs` to the components; refuse two types under one name."""
     raw = model.model_json_schema(by_alias=True, ref_template=_REF_TEMPLATE)
-    defs = raw.pop("$defs", None)
-    if isinstance(defs, dict):
-        for def_name, def_schema in defs.items():
-            if schemas.setdefault(def_name, def_schema) != def_schema:
-                raise ValueError(f"two different contract types are named {def_name!r}")
+    _register_defs(schemas, raw)
     schemas[name] = raw
     return {"$ref": f"#/components/schemas/{name}"}
+
+
+def _query_parameters(
+    schemas: dict[str, Any],
+    *,
+    query_type: type[BaseModel] | None,
+    paged: bool,
+) -> list[dict[str, Any]]:
+    """Build OpenAPI query parameter entries from a declared query model and paging settings."""
+    params: list[dict[str, Any]] = []
+    if query_type is not None:
+        raw = query_type.model_json_schema(by_alias=True, ref_template=_REF_TEMPLATE)
+        _register_defs(schemas, raw)
+        required_fields = set(raw.get("required", ()))
+        for prop_name, prop_schema in raw.get("properties", {}).items():
+            params.append(
+                {
+                    "name": prop_name,
+                    "in": "query",
+                    "required": prop_name in required_fields,
+                    "schema": prop_schema,
+                },
+            )
+    if paged:
+        params.append(
+            {
+                "name": "cursor",
+                "in": "query",
+                "required": False,
+                "schema": {"type": "string"},
+            },
+        )
+        params.append(
+            {
+                "name": "limit",
+                "in": "query",
+                "required": False,
+                "schema": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": MAX_PAGE_LIMIT,
+                    "default": DEFAULT_PAGE_LIMIT,
+                },
+            },
+        )
+    return params
+
+
+def _register_query_body_schema(
+    schemas: dict[str, Any],
+    route: CollectionRoute[Any],
+) -> dict[str, str]:
+    """Register the `POST /v1/{contract}/queries` body schema for one queryable collection."""
+    body_type = route.query_body_type
+    if body_type is None:
+        raise ValueError(f"route {route.stable_name!r} has no query_body_type")
+    raw = body_type.model_json_schema(by_alias=True, ref_template=_REF_TEMPLATE)
+    _register_defs(schemas, raw)
+    properties: dict[str, Any] = {
+        "collection": {"type": "string", "const": route.collection},
+        **raw.get("properties", {}),
+    }
+    required = ["collection", *[f for f in raw.get("required", ()) if f != "collection"]]
+    if route.paged:
+        properties["cursor"] = {
+            "anyOf": [{"type": "string"}, {"type": "null"}],
+            "default": None,
+        }
+        properties["limit"] = {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": MAX_PAGE_LIMIT,
+            "default": DEFAULT_PAGE_LIMIT,
+        }
+    schema_name = f"{route.stable_name}.query"
+    schemas[schema_name] = {
+        "type": "object",
+        "properties": properties,
+        "required": required,
+        "additionalProperties": False,
+    }
+    return {"$ref": f"#/components/schemas/{schema_name}"}
 
 
 _UNIDENTIFIED: dict[str, Any] = {
@@ -42,13 +133,21 @@ _UNAUTHORIZED: dict[str, Any] = {
 }
 
 
-def _read_responses(schema_ref: dict[str, str]) -> dict[str, Any]:
-    """Build the standard 200, 503 and 401 response entries for a read operation."""
+def _read_responses(
+    schema_ref: dict[str, Any],
+    *,
+    include_payload_too_large: bool = False,
+) -> dict[str, Any]:
+    """Build the standard 200, 400, 401 and 503 response entries for a read operation."""
     content = {"application/json": {"schema": schema_ref}}
-    return {
+    responses: dict[str, Any] = {
         "200": {
             "description": "Read completed (outcome is ok or nothing_found).",
             "content": content,
+        },
+        "400": {
+            "description": "Malformed or unknown query parameters or cursor.",
+            "content": {"application/json": {"schema": _UNIDENTIFIED}},
         },
         "503": {
             "description": "Unavailable: the read, or the check of who is calling.",
@@ -58,9 +157,164 @@ def _read_responses(schema_ref: dict[str, str]) -> dict[str, Any]:
         },
         "401": _UNAUTHORIZED,
     }
+    if include_payload_too_large:
+        responses["413"] = {
+            "description": "Request body too large.",
+            "content": {"application/json": {"schema": _UNIDENTIFIED}},
+        }
+    return responses
 
 
-def build_contract_document(routes: Sequence[CollectionRoute[Any]]) -> dict[str, Any]:
+def _sign_in_responses(
+    step: SignInStep[Any, Any],
+    schema_ref: dict[str, str],
+) -> dict[str, Any]:
+    """Build the OpenAPI responses for one sign-in step."""
+    success_entry: dict[str, Any] = {
+        "description": "Sign-in step completed.",
+        "content": {"application/json": {"schema": schema_ref}},
+    }
+    if step.sets_session_cookie:
+        success_entry["headers"] = {
+            "Set-Cookie": {
+                "description": "HttpOnly Secure session cookie.",
+                "schema": {"type": "string"},
+            },
+        }
+    responses: dict[str, Any] = {
+        str(step.success_status): success_entry,
+        "400": {
+            "description": "Malformed request body.",
+            "content": {"application/json": {"schema": _UNIDENTIFIED}},
+        },
+        "403": {
+            "description": "Request origin refused.",
+            "content": {"application/json": {"schema": _UNIDENTIFIED}},
+        },
+        "413": {
+            "description": "Request body too large.",
+            "content": {"application/json": {"schema": _UNIDENTIFIED}},
+        },
+        "503": {
+            "description": "Sign-in step unavailable.",
+            "content": {"application/json": {"schema": _UNIDENTIFIED}},
+        },
+    }
+    if step.success_status == 200:
+        responses["401"] = _UNAUTHORIZED
+    return responses
+
+
+def _add_sub_collection_paths(
+    paths: dict[str, Any],
+    schemas: dict[str, Any],
+    route: CollectionRoute[Any],
+    sub: SubCollectionRoute[Any],
+    callers: list[str],
+) -> None:
+    sub_list_path = route.sub_list_path
+    if sub_list_path is None:
+        return
+    sub_item_type: Any = sub.item_type
+    sub_list_model: Any = ReadEnvelope[PagePayload[sub_item_type]]
+    sub_list_ref = _register_envelope_schema(schemas, f"{sub.stable_name}.list", sub_list_model)
+    list_params: list[dict[str, Any]] = [
+        {
+            "name": "id",
+            "in": "path",
+            "required": True,
+            "schema": {"type": "string"},
+        },
+        *_query_parameters(schemas, query_type=sub.query_type, paged=sub.paged),
+    ]
+    paths[sub_list_path] = {
+        "get": {
+            "operationId": f"list_{sub.stable_name}",
+            "x-nora-contract": route.contract.value,
+            "x-nora-collection": sub.name,
+            "x-nora-parent": route.stable_name,
+            "x-nora-name": sub.stable_name,
+            "x-nora-callers": callers,
+            "x-nora-kind": "sub_list",
+            "x-nora-outcomes": list(READ_OUTCOMES),
+            "parameters": list_params,
+            "responses": _read_responses(sub_list_ref),
+        },
+    }
+    sub_item_path = route.sub_item_path
+    if sub_item_path is not None:
+        sub_detail_type: Any = sub.effective_detail_type
+        sub_detail_model: Any = ReadEnvelope[sub_detail_type]
+        sub_detail_ref = _register_envelope_schema(
+            schemas, f"{sub.stable_name}.item", sub_detail_model,
+        )
+        paths[sub_item_path] = {
+            "get": {
+                "operationId": f"get_{sub.stable_name}",
+                "x-nora-contract": route.contract.value,
+                "x-nora-collection": sub.name,
+                "x-nora-parent": route.stable_name,
+                "x-nora-name": sub.stable_name,
+                "x-nora-callers": callers,
+                "x-nora-kind": "sub_item",
+                "x-nora-outcomes": list(READ_OUTCOMES),
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": True,
+                        "schema": {"type": "string"},
+                    },
+                    {
+                        "name": sub.item_param,
+                        "in": "path",
+                        "required": True,
+                        "schema": {"type": "string"},
+                    },
+                ],
+                "responses": _read_responses(sub_detail_ref),
+            },
+        }
+
+
+def _add_contract_query_paths(
+    paths: dict[str, Any],
+    schemas: dict[str, Any],
+    query_routes: dict[ContractName, list[tuple[CollectionRoute[Any], dict[str, str]]]],
+) -> None:
+    for contract, entries in query_routes.items():
+        body_refs = [_register_query_body_schema(schemas, r) for r, _ in entries]
+        resp_refs = [list_ref for _, list_ref in entries]
+        callers = sorted({c.value for r, _ in entries for c in r.callers})
+        collections = sorted(r.collection for r, _ in entries)
+        body_schema: dict[str, Any] = (
+            body_refs[0] if len(body_refs) == 1 else {"oneOf": body_refs}
+        )
+        resp_schema: dict[str, Any] = (
+            resp_refs[0] if len(resp_refs) == 1 else {"oneOf": resp_refs}
+        )
+        paths[f"/v1/{contract.value}/queries"] = {
+            "post": {
+                "operationId": f"query_{contract.value}",
+                "x-nora-contract": contract.value,
+                "x-nora-collections": collections,
+                "x-nora-callers": callers,
+                "x-nora-kind": "query",
+                "x-nora-outcomes": list(READ_OUTCOMES),
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": body_schema}},
+                },
+                "responses": _read_responses(resp_schema, include_payload_too_large=True),
+            },
+        }
+
+
+def build_contract_document(
+    routes: Sequence[CollectionRoute[Any]],
+    *,
+    sign_in_steps: Sequence[SignInStep[Any, Any]] = (),
+) -> dict[str, Any]:
     """Generate the OpenAPI 3.1 contract document from declared routes and item types."""
     schemas: dict[str, Any] = {}
     paths: dict[str, Any] = {
@@ -83,26 +337,33 @@ def build_contract_document(routes: Sequence[CollectionRoute[Any]]) -> dict[str,
         },
     }
 
+    query_routes: dict[ContractName, list[tuple[CollectionRoute[Any], dict[str, str]]]] = {}
     for route in routes:
         callers = sorted(caller.value for caller in route.callers)
         item_type: Any = route.item_type
         list_model: Any = ReadEnvelope[PagePayload[item_type]]
         list_schema_name = f"{route.stable_name}.list"
         list_ref = _register_envelope_schema(schemas, list_schema_name, list_model)
-        paths[route.list_path] = {
-            "get": {
-                "operationId": f"list_{route.stable_name}",
-                "x-nora-contract": route.contract.value,
-                "x-nora-collection": route.collection,
-                "x-nora-name": route.stable_name,
-                "x-nora-callers": callers,
-                "x-nora-kind": "list",
-                "x-nora-outcomes": list(READ_OUTCOMES),
-                "responses": _read_responses(list_ref),
-            },
+        list_op: dict[str, Any] = {
+            "operationId": f"list_{route.stable_name}",
+            "x-nora-contract": route.contract.value,
+            "x-nora-collection": route.collection,
+            "x-nora-name": route.stable_name,
+            "x-nora-callers": callers,
+            "x-nora-kind": "list",
+            "x-nora-outcomes": list(READ_OUTCOMES),
+            "responses": _read_responses(list_ref),
         }
+        list_params = _query_parameters(
+            schemas, query_type=route.query_type, paged=route.paged,
+        )
+        if list_params:
+            list_op["parameters"] = list_params
+        paths[route.list_path] = {"get": list_op}
+
         if route.item_path is not None:
-            item_model: Any = ReadEnvelope[item_type]
+            detail_type: Any = route.effective_detail_type
+            item_model: Any = ReadEnvelope[detail_type]
             item_schema_name = f"{route.stable_name}.item"
             item_ref = _register_envelope_schema(schemas, item_schema_name, item_model)
             paths[route.item_path] = {
@@ -125,6 +386,34 @@ def build_contract_document(routes: Sequence[CollectionRoute[Any]]) -> dict[str,
                     "responses": _read_responses(item_ref),
                 },
             }
+
+        if route.sub_collection is not None:
+            _add_sub_collection_paths(paths, schemas, route, route.sub_collection, callers)
+
+        if route.query_handler is not None:
+            query_routes.setdefault(route.contract, []).append((route, list_ref))
+
+    _add_contract_query_paths(paths, schemas, query_routes)
+
+    for step in sign_in_steps:
+        req_ref = _register_envelope_schema(
+            schemas, f"sign_in.{step.step.value}.request", step.request_type,
+        )
+        resp_ref = _register_envelope_schema(
+            schemas, f"sign_in.{step.step.value}.response", step.response_type,
+        )
+        paths[step.path] = {
+            "post": {
+                "operationId": f"sign_in_{step.step.value}",
+                "x-nora-kind": "sign_in_step",
+                "x-nora-step": step.step.value,
+                "requestBody": {
+                    "required": True,
+                    "content": {"application/json": {"schema": req_ref}},
+                },
+                "responses": _sign_in_responses(step, resp_ref),
+            },
+        }
 
     return {
         "openapi": "3.1.0",

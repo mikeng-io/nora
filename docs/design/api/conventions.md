@@ -28,6 +28,7 @@ cannot is a fault in the route, never an exception to the rule.
 | `PUT`, `GET /v1/{contract}/blobs/{key}` | the bytes of a file, under an opaque key and their hash |
 | an operation, then its stream | live sound; its frames are not answers |
 | `GET /v1/changes` | [live changes](#live-changes) |
+| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it); no one has signed in yet, so it has no actor and is no operation |
 | `GET /v1/contract` | the contract document |
 
 - Collections are plural nouns. An id is Nora's own opaque id. A platform identifier,

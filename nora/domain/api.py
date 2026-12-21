@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import json
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 T = TypeVar("T")
 
@@ -27,6 +32,61 @@ class ContractName(StrEnum):
 
 CONTRACT_NAMES: tuple[str, ...] = tuple(contract.value for contract in ContractName)
 
+SESSION_COOKIE_NAME = "__Host-nora_session"
+
+DEFAULT_PAGE_LIMIT = 25
+MAX_PAGE_LIMIT = 50
+MAX_CURSOR_LENGTH = 512
+
+_CURSOR_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+class InvalidCursorError(ValueError):
+    """Raised when an opaque paging cursor is malformed or does not match the order."""
+
+
+def encode_cursor(payload: Mapping[str, Any]) -> str:
+    """Encode a cursor place mapping as a canonical unpadded URL-safe base64 token."""
+    raw = json.dumps(
+        dict(payload), separators=(",", ":"), sort_keys=True, ensure_ascii=True,
+    ).encode("ascii")
+    token = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+    if len(token) > MAX_CURSOR_LENGTH:
+        raise ValueError("encoded cursor exceeds maximum length")
+    return token
+
+
+def decode_cursor(token: str) -> dict[str, Any]:
+    """Decode a canonical opaque paging cursor into its JSON object, or raise InvalidCursorError."""
+    if (
+        not isinstance(token, str)
+        or not token
+        or len(token) > MAX_CURSOR_LENGTH
+        or not _CURSOR_TOKEN_RE.fullmatch(token)
+    ):
+        raise InvalidCursorError("invalid cursor")
+    padded = token + ("=" * ((4 - len(token) % 4) % 4))
+    try:
+        raw = base64.urlsafe_b64decode(padded.encode("ascii"))
+    except (ValueError, binascii.Error) as exc:
+        raise InvalidCursorError("invalid cursor") from exc
+    if base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii") != token:
+        raise InvalidCursorError("invalid cursor")
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise InvalidCursorError("invalid cursor") from exc
+    if not isinstance(parsed, dict):
+        raise InvalidCursorError("invalid cursor")
+    return parsed
+
+
+class SignInStepName(StrEnum):
+    """Closed set of unauthenticated sign-in steps on the public door."""
+
+    CODE = "code"
+    SESSION = "session"
+
 
 class ReadOutcome(StrEnum):
     """Closed three-state outcome for every API read."""
@@ -43,6 +103,7 @@ class CallerKind(StrEnum):
     """Closed set of authenticated caller kinds accepted by the API."""
 
     OPERATOR = "operator"
+    PERSON = "person"
 
 
 @dataclass(frozen=True)
@@ -50,16 +111,31 @@ class Caller:
     """Authenticated party established once per request."""
 
     kind: CallerKind
+    person_id: str | None = None
+    session_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, CallerKind):
             raise ValueError(f"unknown caller kind: {self.kind!r}")
+        if self.kind is CallerKind.PERSON:
+            if not isinstance(self.person_id, str) or not self.person_id.strip():
+                raise ValueError("person Caller must carry a non-empty person_id")
+            if self.session_id is not None and (
+                not isinstance(self.session_id, str) or not self.session_id.strip()
+            ):
+                raise ValueError("Caller.session_id must be non-empty when set")
+        else:
+            if self.person_id is not None:
+                raise ValueError(f"{self.kind.value} Caller must not carry a person_id")
+            if self.session_id is not None:
+                raise ValueError(f"{self.kind.value} Caller must not carry a session_id")
 
 
 class ScopeKind(StrEnum):
     """Boundary within which an API read was evaluated."""
 
     INSTALLATION = "installation"
+    SELF = "self"
 
 
 @dataclass(frozen=True)
@@ -140,9 +216,26 @@ class ReadRequest:
 
     caller: Caller
     item_id: str | None = None
+    sub_item_id: str | None = None
+    params: Any = None
+    cursor: str | None = None
+    limit: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.caller, Caller):
             raise TypeError("ReadRequest.caller must be a Caller")
         if self.item_id is not None and not self.item_id.strip():
             raise ValueError("ReadRequest.item_id must be non-empty when set")
+        if self.sub_item_id is not None:
+            if not self.sub_item_id.strip():
+                raise ValueError("ReadRequest.sub_item_id must be non-empty when set")
+            if self.item_id is None:
+                raise ValueError("ReadRequest.sub_item_id requires item_id")
+        if self.cursor is not None and not self.cursor.strip():
+            raise ValueError("ReadRequest.cursor must be non-empty when set")
+        if self.limit is not None and (
+            isinstance(self.limit, bool)
+            or not isinstance(self.limit, int)
+            or not 1 <= self.limit <= MAX_PAGE_LIMIT
+        ):
+            raise ValueError(f"ReadRequest.limit must be between 1 and {MAX_PAGE_LIMIT}")

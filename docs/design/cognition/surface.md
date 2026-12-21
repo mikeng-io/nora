@@ -91,7 +91,7 @@ beside it.
 | **workspace** | her own computer, browser and files | yes | yes | yes |
 | **shared work** | what a room keeps: creating, revising, archiving, restoring and removing [documents](../documents/lifecycle.md); sharing one with the unit only when a person asks | yes | yes | no |
 | **noticed** | people, at once: a message, reaction, image, exported file, music, a social action | yes | as each tool's permits allow unasked; music never | no |
-| **delegation** | work that reports later: a sub-agent job, a video | yes | no, while a job reports to a requester | no |
+| **delegation** | work that reports later: a sub-agent job, a video, or stopping a queued computer task | yes | no, while a job reports to a requester | no |
 | **people** | who someone is or what they may do; a person's dispute | on the asker's own authority | no | no |
 | **graph** | the graph, through admission | below | below | below |
 

@@ -3,6 +3,7 @@
 import asyncio
 import gc
 import weakref
+from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
@@ -182,7 +183,7 @@ async def test_bound_facades_borrow_root_sessions_and_isolate_actions(discord, w
                 "work-second": (owner.to_dict(), "w-synthetic:send:1"),
                 "retry": (owner.to_dict(), "w-synthetic:send:0"),
                 "otp": ({"kind": "otp_challenge", "id": "otp-synthetic"},
-                        "otp-synthetic:send:0"),
+                        f"otp-{sha256(b'otp-synthetic').hexdigest()[:32]}:send:0"),
                 "live": ({"kind": "live_invocation", "id": "row-synthetic"},
                          "row-synthetic:send:0"),
             }
