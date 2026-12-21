@@ -35,6 +35,7 @@ from nora.memory.domain.registration import (
     AGGREGATE_FAMILIES,
     ITEM_SOURCES,
     PROTECTED_ITEM_SOURCES,
+    TOUCH_SUPPORT_SOURCES,
 )
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 
@@ -242,6 +243,8 @@ class SqlMemoryIntake:
             sa.any_(CLAIM.c.identities) == author,
             CLAIM.c.state.not_in(("superseded", "tombstoned")),
         ).values(state="hidden"))
+        # Deleting a message takes its touches with it, so the recount needs their ids first.
+        touches = await _touches_of(conn, unit, targets) if delete_now else ()
         if delete_now:
             # ponytail: a blocked target waits for its blocker to go.
             # The blocked list is durable. There is no retry sweep.
@@ -261,7 +264,9 @@ class SqlMemoryIntake:
         await exchanges.refresh_removed(
             conn, [row for row in exchange_sources if row["graph_id"] not in tombstoned],
         )
-        await self._support.rebuild_revoked(conn, unit=unit, targets=targets, at=at)
+        await self._support.rebuild_revoked(
+            conn, unit=unit, targets=(*targets, *touches), at=at,
+        )
         return ForgetResult(graph_id, tuple(tombstoned), tuple(blocked))
 
     @staticmethod
@@ -359,3 +364,18 @@ class SqlMemoryIntake:
             conn, table, row_id=graph_id, unit=unit, content_hash=content_digest(table.name, row),
         )
         return None
+
+
+async def _touches_of(
+    conn: AsyncConnection, unit: str, targets: Sequence[str],
+) -> tuple[str, ...]:
+    """The graph ids of the edits, reactions and deletion records of the targeted messages."""
+    m = MESSAGES.c
+    messages = sa.select(m.id).where(m.unit == unit, m.graph_id.in_(targets))
+    found: list[str] = []
+    for source in TOUCH_SUPPORT_SOURCES:
+        c = METADATA.tables[source].c
+        found += await conn.scalars(sa.select(c.graph_id).where(
+            c.unit == unit, c.message_id.in_(messages), c.graph_id.is_not(None),
+        ))
+    return tuple(found)

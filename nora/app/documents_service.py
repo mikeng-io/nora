@@ -129,10 +129,10 @@ class DocumentService:
         now_ms: Callable[[], int] = _wall_ms,
         public_url: str = "",
         place_locator: PlaceLocator | None = None,
-        # The rooms whose explicit `persons` list names a person: `rooms_named` from the
-        # CURRENT policy, the same answer the portal reads with. `None` names nothing, so a
-        # document is read by its creator alone (8765_44827).
-        rooms_of: Callable[[str], frozenset[RoomKey]] | None = None,
+        # The rooms naming a person, from the selected identity authority (policy.toml or the
+        # managed grants); a raise is `unavailable`. `None` names nothing, so a document is
+        # read by its creator alone (8765_44827).
+        rooms_of: Callable[[str], Awaitable[frozenset[RoomKey]]] | None = None,
         content_checks: bool = True,
         shared_room: Callable[[str, str, str], bool] | None = None,
         autonomous_screen: Callable[[str], str | None] | None = None,
@@ -183,14 +183,15 @@ class DocumentService:
             return None
         try:
             current = await self._store.get(document_id=document_id)
-        except Exception:  # noqa: BLE001 - the write reports a store that is down
+            named = await self._named(person_id)
+        except Exception:  # noqa: BLE001 - the write reports a store or authority that is down
             return None
         here = self._room_ids(platform, conversation_id) | {conversation_id}
         if (
             current is None
             or current.summary.platform != platform
             or current.summary.conversation_id not in here
-            or not may_read(current.summary, person_id, self._named(person_id))
+            or not may_read(current.summary, person_id, named)
         ):
             return _no_such_document()
         if current.summary.state != "active":
@@ -212,7 +213,7 @@ class DocumentService:
         from the tool."""
         return catalog_prompt()
 
-    def _named(self, person_id: str | DocumentAuthority | None) -> frozenset[RoomKey]:
+    async def _named(self, person_id: str | DocumentAuthority | None) -> frozenset[RoomKey]:
         """Without a requester or policy, no room grants access beyond creator rights."""
         if isinstance(person_id, DocumentAuthority):
             return frozenset(
@@ -222,7 +223,7 @@ class DocumentService:
             )
         if self._rooms_of is None or person_id is None:
             return frozenset()
-        return self._rooms_of(person_id)
+        return await self._rooms_of(person_id)
 
     async def _in_room(
         self,
@@ -235,7 +236,7 @@ class DocumentService:
     ) -> StoredDocument | None:
         """Resolve readable room IDs or unique 12-hex handles across all states, else None."""
         here = self._room_ids(platform, conversation_id) | {conversation_id}
-        named = self._named(person_id)
+        named = await self._named(person_id)
         if (isinstance(person_id, DocumentAuthority) and person_id.read_only
                 and (platform, conversation_id) not in named):
             raise PermissionError("Shared document authority is unavailable")
@@ -428,7 +429,7 @@ class DocumentService:
         if (
             document_id is None
             or not person_id.evidence
-            or (platform, conversation_id) not in self._named(person_id)
+            or (platform, conversation_id) not in await self._named(person_id)
         ):
             return _no_such_document()
         current = await self._in_room(
@@ -511,7 +512,7 @@ class DocumentService:
             current is None
             or current.summary.platform != platform
             or current.summary.conversation_id not in here
-            or not may_read(current.summary, person_id, self._named(person_id))
+            or not may_read(current.summary, person_id, await self._named(person_id))
         ):
             return _no_such_document()
         if current.summary.state != "active":

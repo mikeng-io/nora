@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.people.adapters.file_backend import FileTopologySource
@@ -113,7 +115,11 @@ def live_channels() -> dict[str, dict[str, str]]:
     }
 
 
-async def assert_policy_answers(policy: Policy, *, dm: bool = True) -> None:
+async def assert_policy_answers(
+    policy: Policy, *, dm: bool = True, listed: bool = True,
+) -> None:
+    """`listed=False`: a space's listing is down, so every registered room still answers but
+    the enumeration is unavailable — an unseen channel may be missing from it."""
     expected_rooms = (*DECLARED_ROOMS, *LIVE_ROOMS)
     assert policy.rooms() == expected_rooms
     assert policy.home_rooms() == {"first": DECLARED_ROOMS[0]}
@@ -161,7 +167,11 @@ async def assert_policy_answers(policy: Policy, *, dm: bool = True) -> None:
                 Scope(ScopeKind.UNIT, room.unit)
             )
 
-    assert set(await topology.scopes()) == set(expected_topology)
+    if listed:
+        assert set(await topology.scopes()) == set(expected_topology)
+    else:
+        with pytest.raises(RuntimeError):
+            await topology.scopes()
     for scope, parent in expected_topology.items():
         assert await topology.scope_exists(scope)
         assert await topology.parent_of(scope) == parent
@@ -192,4 +202,4 @@ async def test_a_registered_channel_stays_available_when_the_directory_cannot_lo
 
     channels.clear()
 
-    await assert_policy_answers(policy)
+    await assert_policy_answers(policy, listed=False)
