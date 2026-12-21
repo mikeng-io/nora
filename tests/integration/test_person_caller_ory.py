@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 from typing import Any
 
 import aiohttp
 import pytest
 
-from nora.app.api import build_public_door, public_routes
+from nora.app.api import build_public_door, public_operations, public_routes
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -265,5 +266,66 @@ async def test_person_reads_own_sessions_suspension_refuses_and_stopped_kratos_i
                 ) as stopped_resp:
                     assert stopped_resp.status == 503
                     assert await stopped_resp.json() == {"error": "unavailable"}
+            finally:
+                await runner.cleanup()
+
+
+async def test_a_person_ends_another_of_their_sessions_and_then_the_one_they_use(
+    tmp_path: Path,
+) -> None:
+    cfg_dir = tmp_path / "kratos-cfg"
+    _write_test_kratos_config(cfg_dir)
+
+    with kratos_service(config_dir=cfg_dir) as kratos:
+        bindings = FakeBindingStore()
+        async with aiohttp.ClientSession() as http:
+            kratos_id = await _create_identity_with_password(
+                http, admin_url=kratos.admin_url, external_id="person_gamma", username="gamma",
+            )
+            await _register_binding(
+                bindings, person_id="person_gamma", kratos_identity_id=kratos_id,
+                account_val="disc-gamma",
+            )
+            asking, asking_id = await _mint_session(
+                http, public_url=kratos.public_url, username="gamma")
+            other, other_id = await _mint_session(
+                http, public_url=kratos.public_url, username="gamma")
+            authority = KratosSessionAuthority(
+                public=KratosPublicClient(http, kratos.public_url),
+                admin=KratosClient(http, kratos.admin_url),
+            )
+            door = build_public_door(
+                routes=public_routes(bindings=bindings, sessions=authority),
+                operations=public_operations(bindings=bindings, sessions=authority),
+                metrics=Metrics(),
+                bindings=bindings,
+                sessions=authority,
+            )
+            runner = await serve(door, 0, host="127.0.0.1")
+            try:
+                base = f"http://127.0.0.1:{runner.addresses[0][1]}"
+
+                async def end(token: str, session_id: str) -> dict[str, Any]:
+                    async with http.post(
+                        f"{base}/v1/management/operations",
+                        json={"id": str(uuid.uuid4()), "kind": "end_session",
+                              "subject": session_id},
+                        headers={"Authorization": f"Bearer {token}"},
+                    ) as resp:
+                        assert resp.status == 200
+                        body: dict[str, Any] = await resp.json()
+                        return body
+
+                async def status(token: str) -> int:
+                    async with http.get(
+                        f"{base}/v1/management/sessions",
+                        headers={"Authorization": f"Bearer {token}"},
+                    ) as resp:
+                        return resp.status
+
+                assert (await end(asking, other_id))["outcome"] == "complete"
+                assert (await status(other), await status(asking)) == (401, 200)
+                assert (await end(asking, asking_id))["outcome"] == "complete"
+                assert await status(asking) == 401
             finally:
                 await runner.cleanup()
