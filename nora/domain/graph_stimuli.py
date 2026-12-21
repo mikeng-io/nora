@@ -11,6 +11,7 @@ StimulusKind = Literal[
     "new_item", "strong_cue", "failed_act", "dependency", "aggregate_crossing",
     "intention_due", "review_time", "valid_to", "deadline",
     "watched_source_changed", "absence", "verdict", "presence_change", "leftovers",
+    "job_outcome",
 ]
 STIMULUS_KINDS: tuple[str, ...] = get_args(StimulusKind)
 REPLAY_ITEM_STIMULI = (
@@ -113,7 +114,7 @@ class GraphStimulus:
     @property
     def item_refs(self) -> tuple[str, ...]:
         """The pass's other items, carried alongside its primary graph reference."""
-        return self.dependents if self.kind == "leftovers" else ()
+        return self.dependents if self.kind in ("leftovers", "job_outcome") else ()
 
     @property
     def urgent(self) -> bool:

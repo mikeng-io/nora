@@ -69,6 +69,11 @@ class AdmissionStore(Protocol):
         self, intention: str, witness: str, context: PassContext,
     ) -> Stored | Refusal: ...
 
+    async def answer_deed(
+        self, deed_id: str, revision: int, written: tuple[str, ...],
+        dismissal_reason: str | None, context: PassContext,
+    ) -> Stored | Refusal: ...
+
     async def persist_admitted_proposal(
         self, decision: Admitted, context: PassContext, stored: Stored,
         *, checked_law: tuple[LawRule, ...] | None = None,

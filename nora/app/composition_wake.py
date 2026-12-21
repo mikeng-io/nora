@@ -80,7 +80,7 @@ def build_wake(
             lookup_source, floor.shared_rooms, document_service if cfg.documents.enabled else None,
             replaying=replaying, direct_rooms=floor.direct_rooms,
         ),
-        replaying=replaying,
+        replaying=replaying, acts=memory.wire.act_envelope(engine),
     )
     review_pass = None
     if review is not None:
@@ -119,6 +119,7 @@ def build_wake_runner(
     revisions: Callable[[], Mapping[str, str | None]], model: str,
     clock: Callable[[], datetime] | None = None,
     lookups: WakeLookups | None = None, replaying: bool = False,
+    acts: memory.ActEnvelope | None = None,
 ) -> WakePassRunner:
     return WakePassRunner(
         rooms=rooms, assembler=assembler, surface=surface, instructions=instructions,
@@ -126,5 +127,5 @@ def build_wake_runner(
                                  result_caps=TOOL_RESULT_CAPS, bound_tool_arguments=True),
         budget=pass_budget(cfg),
         model=model, revisions=revisions, clock=clock,
-        lookups=lookups, replaying=replaying,
+        lookups=lookups, replaying=replaying, acts=acts,
     )
