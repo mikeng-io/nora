@@ -128,6 +128,20 @@ async def test_a_reflection_pass_learns_a_skill_the_next_conversation_lists(
         print(block)
 
 
+async def test_a_reflection_pass_opening_a_deed_sees_each_call_and_the_url_it_fetched(scenario):
+    """The wake prompt asks for each link a deed fetched, copied exactly; reading it shows them."""
+    await pointers(scenario)
+    deed = await answered_deed(scenario, "seen")
+    await scenario.item("woke", "How much rain fell today?")
+    model = WakeModel([ScriptedTurn(tool_calls=[("graph_read", {"id": deed})])])
+
+    assert await runner(scenario, model).run(claim(observation("woke"))) == WakeClosed()
+    [read] = (result["content"][0]["text"] for result in _tool_results(model))
+    assert 'status="ok"' in read
+    call = f'"tool": "web_fetch", "native": true, "arguments": {{"url": "{FEED}"}}, "status": "ok"'
+    assert call in read
+
+
 def _source(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
