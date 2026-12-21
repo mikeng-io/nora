@@ -181,6 +181,9 @@ WRITE_SQL_OWNERS = {
     # reason and the cited id the proposal already named leave admission.
     ("nora.memory.adapters.skill_reads", "skill_inventory"),
     ("nora.memory.adapters.skill_reads", "skill_deeds"),
+    # Whether a cited deed's answer stood a day uncorrected: its request, the turn's sent
+    # answers and any member reply quoting them. Only the standing leaves; no row reaches a model.
+    ("nora.memory.adapters.skill_reads", "answer_standing"),
     # A retire's confirming trait id under the claim write; a miss refuses as stale_base.
     ("nora.memory.adapters.admission_store",
      "SqlAdmissionStore.persist_admitted_proposal.before_write"),
@@ -194,6 +197,10 @@ WRITE_SQL_OWNERS = {
     # Skill tally recount in the admission or verdict write: which resting intentions found a
     # skill tool unavailable; only support and contradiction counts are written.
     ("nora.memory.adapters.lesson_tally", "_source_down"),
+    # Answers given after loading a skill, and the live skills the verifier tick re-tallies:
+    # only support and contradiction counts are written.
+    ("nora.memory.adapters.skill_reads", "loaded_answers"),
+    ("nora.memory.adapters.lesson_tally", "rebuild_skill_tallies"),
 } | {
     # Finds claims citing revoked evidence under the claim-unit lock; returns claim keys only.
     ("nora.memory.adapters.support_revocation", name)

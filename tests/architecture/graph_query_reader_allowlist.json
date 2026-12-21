@@ -5094,7 +5094,9 @@
     "count": 1,
     "tables": "claim, E",
     "purpose": "Correlated join to active rests-on source",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "35cb0bcbccc907b5aeb7",
+    "replacement_reason": "A decision resting on a learned skill depends on what she learned as one on a lesson."
   },
   {
     "module": "nora.memory.adapters.learning_reads",
@@ -5103,7 +5105,9 @@
     "count": 1,
     "tables": "claim, E",
     "purpose": "Correlated join to active rests-on source",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "5317c82a8b26fa4ce774",
+    "replacement_reason": "A decision resting on a learned skill depends on what she learned as one on a lesson."
   },
   {
     "module": "nora.memory.adapters.lesson_tally",
@@ -7678,77 +7682,5 @@
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
     "proof": "Joins staged owned registry keys against target registry to refuse target_conflict before inserting; returns at most one conflicting key."
-  },
-  {
-    "module": "nora.memory.adapters.lesson_tally",
-    "symbol": "rebuild_skill_tallies",
-    "fingerprint": "cee828f53f78d53309a5",
-    "count": 1,
-    "tables": "claim",
-    "purpose": "Live learned skills to re-tally on the verifier tick",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "answer_standing",
-    "fingerprint": "1ab598b954686cce560c",
-    "count": 1,
-    "tables": "messages, tag_trace",
-    "purpose": "The member's request a deed answered, the turn's sent answers and any member reply quoting them, for whether the answer stood a day",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "answer_standing",
-    "fingerprint": "292bcd23996731c8b75a",
-    "count": 1,
-    "tables": "messages, tag_trace",
-    "purpose": "The member's request a deed answered, the turn's sent answers and any member reply quoting them, for whether the answer stood a day",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "answer_standing",
-    "fingerprint": "47d37f340efdaa7836a1",
-    "count": 1,
-    "tables": "messages, tag_trace",
-    "purpose": "The member's request a deed answered, the turn's sent answers and any member reply quoting them, for whether the answer stood a day",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "answer_standing",
-    "fingerprint": "4bab62bac666c51aa3e0",
-    "count": 1,
-    "tables": "messages, tag_trace",
-    "purpose": "The member's request a deed answered, the turn's sent answers and any member reply quoting them, for whether the answer stood a day",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "answer_standing",
-    "fingerprint": "8ae393c2b1c3358c2a72",
-    "count": 1,
-    "tables": "messages, tag_trace",
-    "purpose": "The member's request a deed answered, the turn's sent answers and any member reply quoting them, for whether the answer stood a day",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "loaded_answers",
-    "fingerprint": "2276210407c739d4b8de",
-    "count": 1,
-    "tables": "graph_deed, nora_pass_output, intention",
-    "purpose": "Answers given after loading a learned skill, leaving out passes whose decisions rest on it, for its tally",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.skill_reads",
-    "symbol": "loaded_answers",
-    "fingerprint": "5773ab5af6326320d12c",
-    "count": 1,
-    "tables": "graph_deed, nora_pass_output, intention",
-    "purpose": "Answers given after loading a learned skill, leaving out passes whose decisions rest on it, for its tally",
-    "guard": "guarded"
   }
 ]
