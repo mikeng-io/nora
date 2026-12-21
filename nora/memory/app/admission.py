@@ -52,6 +52,7 @@ from nora.memory.domain.admission_proposals import (
     RowFacts,
     SourceReference,
 )
+from nora.memory.domain.conditions import location_trigger
 from nora.memory.domain.delivery_identity import DuplicateDeliveryError
 from nora.memory.domain.graph import StaleBaseError
 from nora.obs.metrics import Metrics
@@ -90,6 +91,11 @@ class AdmissionService:
         self._watch_kinds = watch_kinds
         self._lesson_review = lesson_review
         self._metrics = metrics
+
+    @property
+    def rooms(self) -> AdmissionIdentity:
+        """What a delivery room may be shown now, read as admission reads it."""
+        return self._identity
 
     async def confirmed(self, context: PassContext, proposal: Proposal) -> bool:
         witness = proposal.witness if isinstance(proposal, CloseIntention) else None
@@ -410,6 +416,8 @@ class AdmissionService:
             choice.row, destination,
         ):
             return Refusal("scope_widening", field)
+        if location_trigger(choice.row.trigger) and not destination.location:
+            return Refusal("scope_widening", "trigger.value.family")
         return choice
 
     async def _close(

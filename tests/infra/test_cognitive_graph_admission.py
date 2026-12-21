@@ -276,6 +276,26 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
     assert rows["revision"]["origin_room"] == f"signal:{destination}"
 
 
+@pytest.mark.parametrize("location", [True, False])
+async def test_a_presence_trigger_delivers_only_to_a_room_with_location(engine, location) -> None:
+    persons, policy, guard = _authority()
+    rooms = tuple(replace(room, persons=frozenset({PERSON.person_id}), location=location)
+                  if room.primary_id == "room-1" else room for room in policy.rooms())
+    service = admission(engine, persons, Policy(rooms), guard, content_checks=False,
+                        room_slots=FakeRoomSlots({}))
+    proposal = CreateIntention(
+        content="Say hello when they get home.", id="arrival", basis="committed", owner="nora",
+        owed_to=PERSON.person_id, form="achieve", delivery_mode="choose_moment",
+        condition=Condition("act_event", {"own_delivery": True}),
+        trigger={"kind": "condition", "form": "event_match", "value": {
+            "family": "presence", "about": PERSON.person_id, "kind": "stay_began"}},
+        scope=Scope(PASS.unit), citations=("item-1",),
+    )
+    result = await service.admit((proposal,), replace(PASS, occasion="called"), ("item-1",))
+    assert result.outcomes == (
+        (Stored("arrival"),) if location else (Refusal("scope_widening", "trigger.value.family"),))
+
+
 async def test_a_delete_can_resolve_its_parent_written_without_a_unit(engine) -> None:
     async with engine.begin() as conn:
         parent = await conn.scalar(sa.insert(MESSAGES).values(
