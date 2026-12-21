@@ -831,7 +831,7 @@ async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
     assert '<social_post' in calls[0]['tag_message']
     assert not calls[0]['pre_fill']
     assert {tool.tool_name for tool in calls[0]['tools']} <= PUBLIC_GRANT
-    assert built[0]['skills_dir'] is None
+    assert built[0]['skills'] is None
     assert built[0]['models']._spec.tool_choice == 'auto'
     assert built[0]['models']._spec.model == 'public-model'
     assert bool(created) == different_route

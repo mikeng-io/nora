@@ -77,7 +77,7 @@ MAX_NOTES_CHARS = 2000
 # under one of them is in the image and no commit describes it; an untracked
 # file outside them is not in the image. Pinned against the Dockerfile's COPY
 # lines by `tests/test_version_stamp_build.py`.
-IMAGE_DIRS = ("nora", "evals", "scripts")
+IMAGE_DIRS = ("nora", "evals", "scripts", "plugins")
 
 # release-please's version heading: `## [6.1.0](<compare url>) (YYYY-MM-DD)`,
 # or `## 6.1.0 (…)` for a first release with no previous tag to compare to.
