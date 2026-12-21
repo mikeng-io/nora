@@ -10,6 +10,7 @@ from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
 from nora.location.adapters.selected_presence import SelectedPresenceStore
 from nora.location.adapters.tools import build as _build
+from nora.location.adapters.tools import scoped as _scoped
 
 """Compose this area's tool adapters from shared dependencies."""
 
@@ -19,6 +20,12 @@ def tool_specs(deps):
         unit = deps._unit()
         deps = replace(deps, mobility=deps.mobility.for_audience(unit) if unit else None)
     return _build(deps)
+
+
+def scoped_tool_specs(deps, factories):
+    """Specs for tools built over the room's scoped circle reader, each guarded like this
+    area's own: what a plugin's location-bound tools are built through."""
+    return _scoped(deps, factories)
 
 
 def been_iso_impl(deps):
@@ -59,6 +66,7 @@ def route(cfg) -> RouteWiring:
             route_client = RouteClient(
                 api_key=route_key, routes_url=cfg.route.routes_url,
                 places_url=cfg.route.places_url,
+                region_code=cfg.route.region_code, language_code=cfg.route.language_code,
             )
         else:
             log.warning(
@@ -66,31 +74,6 @@ def route(cfg) -> RouteWiring:
                 "routing stays unavailable",
             )
     return RouteWiring(route_client=route_client)
-
-
-@dataclass(frozen=True)
-class WeatherWiring:
-    weather_client: Any
-
-
-def weather(cfg) -> WeatherWiring:
-    # The Observatory needs no key. Disabling weather leaves reads unavailable.
-    weather_client = None
-    if cfg.weather.enabled:
-        if cfg.weather.provider == "hko":
-            from nora.infra.weather import HkoWeatherProvider
-
-            weather_client = HkoWeatherProvider(
-                url=cfg.weather.url,
-                lang=cfg.weather.lang,
-                timeout_seconds=cfg.weather.timeout_seconds,
-            )
-        else:
-            log.warning(
-                "weather enabled but provider %r is unknown — weather stays unavailable",
-                cfg.weather.provider,
-            )
-    return WeatherWiring(weather_client=weather_client)
 
 
 @dataclass(frozen=True)

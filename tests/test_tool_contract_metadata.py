@@ -196,8 +196,8 @@ def test_a_read_only_tool_never_declares_a_side_effect() -> None:
 def test_no_act_verb_claims_it_changes_nothing() -> None:
     """An act verb declaring `none` would say an interrupted `message_send` wrote nothing.
 
-    `skills` is excluded as `plugin=True` (not built here), taking the fail-closed `unknown`."""
-    acts = {n for n, s in NATIVE_TOOLS.items() if not s.read_only and not s.plugin}
+    `skills` is excluded as `per_pass=True`: built per pass, it only reads its catalogue."""
+    acts = {n for n, s in NATIVE_TOOLS.items() if not s.read_only and not s.per_pass}
     assert acts, "no act verbs found — the flags moved"
     offenders = {n for n in acts if NATIVE_TOOLS[n].side_effect_state == "none"}
     assert offenders == set(), f"a write verb claims it changes nothing: {sorted(offenders)}"

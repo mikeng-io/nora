@@ -61,7 +61,7 @@ def test_every_registered_tool_has_a_catalogue_line():
     # load, and a line for the loader would be a line spent on itself.
     expected = {
         name for name, spec in NATIVE_TOOLS.items()
-        if not spec.plugin and name != LOADER_TOOL
+        if not spec.per_pass and name != LOADER_TOOL
     }
     assert named == expected
 
@@ -121,9 +121,6 @@ def test_confusable_pairs_are_discriminated_in_the_catalogue_itself():
 
     assert "RIGHT NOW" in by_name["location_read"]
     assert "HAS BEEN" in by_name["location_query"]
-
-    assert "named" in by_name["parking_read"]
-    assert "nearest" in by_name["parking_search"]
 
     assert "history" in by_name["version_list"]
     assert "upgrades" in by_name["version_list"]

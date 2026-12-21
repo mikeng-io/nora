@@ -18,6 +18,7 @@ from nora.domain.lineage import room_key
 from nora.instructions.dreamer import DreamerInstructions
 from nora.language.catalogue_render import render_tool_catalogue
 from nora.memory import (
+    LEARNED_PARTS,
     ActAuthority,
     AdmissionResult,
     AssembledPass,
@@ -237,7 +238,7 @@ class ReviewPass:
             return False
         key = unit, room
         data = ReviewInput(
-            tuple(target.graph_id for target in targets if target.part == "lesson"),
+            tuple(target.graph_id for target in targets if target.part in LEARNED_PARTS),
             after=self._cursors.get(key),
             guesses=tuple(target.graph_id for target in targets if target.part == "guess"),
         )

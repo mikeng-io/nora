@@ -21,7 +21,7 @@ def test_catalog_lists_every_built_tool_with_a_description():
     assert payload, "catalog must not be empty"
     # Every key the builder returns — exactly the non-plugin set.
     built_names = {
-        name for name, spec in NATIVE_TOOLS.items() if not spec.plugin
+        name for name, spec in NATIVE_TOOLS.items() if not spec.per_pass
     }
     assert {entry["name"] for entry in payload} == built_names
     for entry in payload:
@@ -30,10 +30,9 @@ def test_catalog_lists_every_built_tool_with_a_description():
         )
 
 
-def test_plugin_tools_are_excluded():
-    """`skills` is registered in NATIVE_TOOLS only so R-7's default-deny
-    admits it — the plugin builds/describes itself. The catalog must not
-    claim a tool the registry does not build."""
+def test_per_pass_tools_are_excluded():
+    """`skills` is registered in NATIVE_TOOLS so the guard's default-deny admits it; each pass
+    builds its own. The catalog must not claim a tool the registry does not build."""
     payload = build_tools_payload()
     assert "skills" not in {entry["name"] for entry in payload}
 
@@ -49,7 +48,7 @@ def test_declared_fields_mirror_native_tools():
         "output_contract",
     )
     for name, declared in NATIVE_TOOLS.items():
-        if declared.plugin:
+        if declared.per_pass:
             continue
         entry = payload[name]
         for field in fields:

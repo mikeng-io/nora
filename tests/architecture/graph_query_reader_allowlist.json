@@ -345,7 +345,9 @@
   {
     "module": "nora.app.lessons_cli",
     "symbol": "_read_lessons",
-    "fingerprint": "0f8e4c1718d578fa0e64",
+    "fingerprint": "997855e4d849129313b3",
+    "replaces": "0f8e4c1718d578fa0e64",
+    "replacement_reason": "A learned skill is a learned part: the claim part filter widens from lesson to lesson and skill; the tables read are unchanged.",
     "count": 1,
     "tables": "claim, lesson_tally, E and visibility helpers",
     "purpose": "Operator lesson corpus and verdict reports; page the requested range",
@@ -363,7 +365,9 @@
   {
     "module": "nora.app.lessons_cli",
     "symbol": "retire_lesson",
-    "fingerprint": "4e53d15e1bde40f435c7",
+    "fingerprint": "cf76352b15e80371157f",
+    "replaces": "4e53d15e1bde40f435c7",
+    "replacement_reason": "A learned skill is a learned part: the claim part filter widens from lesson to lesson and skill; the tables read are unchanged.",
     "count": 1,
     "tables": "claim, R, F",
     "purpose": "Disambiguate target across policy-owned units before admission retirement",
@@ -5086,20 +5090,24 @@
   {
     "module": "nora.memory.adapters.learning_reads",
     "symbol": "_rests_on_lesson",
-    "fingerprint": "35cb0bcbccc907b5aeb7",
+    "fingerprint": "656144e495cfa37c3251",
     "count": 1,
     "tables": "claim, E",
     "purpose": "Correlated join to active rests-on source",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "35cb0bcbccc907b5aeb7",
+    "replacement_reason": "A decision resting on a learned skill depends on what she learned as one on a lesson."
   },
   {
     "module": "nora.memory.adapters.learning_reads",
     "symbol": "_rests_on_lesson",
-    "fingerprint": "5317c82a8b26fa4ce774",
+    "fingerprint": "75bc68f454a863bc1178",
     "count": 1,
     "tables": "claim, E",
     "purpose": "Correlated join to active rests-on source",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "5317c82a8b26fa4ce774",
+    "replacement_reason": "A decision resting on a learned skill depends on what she learned as one on a lesson."
   },
   {
     "module": "nora.memory.adapters.lesson_tally",
@@ -5131,7 +5139,9 @@
   {
     "module": "nora.memory.adapters.lesson_tally",
     "symbol": "rebuild_lesson_tally",
-    "fingerprint": "e763d0f7ffb9a3fc48c0",
+    "fingerprint": "35ad76e98819fc01df0b",
+    "replaces": "e763d0f7ffb9a3fc48c0",
+    "replacement_reason": "A learned skill is a learned part: the claim part filter widens from lesson to lesson and skill; the tables read are unchanged.",
     "count": 1,
     "tables": "claim, intention_verdict, E",
     "purpose": "Current verdict paths and grouped rebuilt head",
@@ -5148,7 +5158,9 @@
   {
     "module": "nora.memory.adapters.lesson_tally",
     "symbol": "resting_verdict_paths",
-    "fingerprint": "0b5c771f79210221de98",
+    "fingerprint": "da5a64abfa0a4761e353",
+    "replaces": "0b5c771f79210221de98",
+    "replacement_reason": "A learned skill is a learned part: the claim part filter widens from lesson to lesson and skill; the tables read are unchanged.",
     "count": 1,
     "tables": "claim, intention, E",
     "purpose": "Base and successor lineage through rests-on paths",
@@ -5452,7 +5464,9 @@
   {
     "module": "nora.memory.adapters.review_grades",
     "symbol": "check_grade",
-    "fingerprint": "98ed6cc6f8d2b4f4377b",
+    "fingerprint": "47b5fc3f97d91d0c7414",
+    "replaces": "98ed6cc6f8d2b4f4377b",
+    "replacement_reason": "A learned skill is a learned part: the claim part filter widens from lesson to lesson and skill; the tables read are unchanged.",
     "count": 1,
     "tables": "claim, E, lesson_tally and evidence via helpers",
     "purpose": "Evidence checks before write; retain target lock separately",
@@ -5473,7 +5487,7 @@
       "to": "excused",
       "reason": "The admission call receives only one grade existence bit. The lesson branch applies shared visibility before it contributes to the bit.",
       "proof_kind": "structural-statement",
-      "owner": "493792c57b86ea371b80"
+      "owner": "d79cad7000ab44264bbe"
     },
     "excuse": "operational-metadata"
   },

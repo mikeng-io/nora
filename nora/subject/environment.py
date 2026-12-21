@@ -264,10 +264,14 @@ class IsolatedServices:
                     else:
                         raise ValueError
                 field = parts[-1]
-                if (not isinstance(node, BaseModel) or field not in type(node).model_fields
-                        or not endpoint_field(field)):
+                if not endpoint_field(field):
                     raise ValueError
-                node = getattr(node, field)
+                if isinstance(node, dict):  # a plugin's section, as the operator wrote it
+                    node = node[field]
+                elif isinstance(node, BaseModel) and field in type(node).model_fields:
+                    node = getattr(node, field)
+                else:
+                    raise ValueError
                 original = urlsplit(node)
                 if original.scheme not in ("http", "https") or not original.hostname:
                     raise ValueError

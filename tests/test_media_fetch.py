@@ -138,7 +138,7 @@ async def wiring(tmp_path, record_pg_url):
         tools = build_tools(
             store=store, conversation_id="g1", conversation_type="group",
             persons=persons, deliverer=deliverer, metrics=metrics,
-            room=room, transit_source=None,
+            room=room,
             vision_source=vision_source, blob_store=blob_store, vision_cache=vision_cache,
             describe_models=describe_models,
             describe_providers=describe_providers,
@@ -160,7 +160,6 @@ async def wiring(tmp_path, record_pg_url):
             metrics=metrics,
             room=Room(platform="signal", conversation_id=cid, roster_source=None,
                       persons=persons),
-            transit_source=None,
             vision_source=vision, blob_store=blobs, vision_cache=cache,
             describe_models={"image": "test/image-model"},
             question="what is in the photo", context_window=40,

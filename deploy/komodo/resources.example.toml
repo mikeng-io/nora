@@ -20,9 +20,12 @@ poll_for_updates = false
 destroy_before_deploy = false
 webhook_enabled = false
 send_alerts = true
-# Discovery includes inactive profiles. Remove embedder only if that separately
+# Discovery includes inactive profiles. Remove a name only if that separately
 # managed infrastructure profile is running.
-ignore_services = ["embedder"]
+ignore_services = [
+    "embedder",
+    "firecrawl-relay", "firecrawl-api", "firecrawl-playwright", "firecrawl-redis",
+]
 env_file_path = ".komodo.env"
 environment = "NORA_RUNTIME_ROOT=/srv/nora-runtime"
 additional_env_files = [{ path = "/srv/nora-runtime/.env", track = false }]

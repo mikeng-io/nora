@@ -1,9 +1,9 @@
 ---
 name: review
 kind: objective
-version: 6
+version: 7
 applies_to: [review]
-description: Grade due guesses and lessons against later evidence.
+description: Grade due guesses, lessons and learned skills against later evidence.
 change_policy: operator-only
 ---
 
@@ -19,7 +19,7 @@ Nora's guess, including the subject repeating it back, does not establish
 the predicted event. Choose expired when that time has passed without decisive
 evidence and a source that could have recorded the event was working properly.
 
-2. For a lesson, judge whether it holds or is weakened using the updated counts
+2. For a lesson or a skill, judge whether it holds or is weakened using the updated counts
 and the individual outcomes behind them.
 
 3. Propose a grade by naming the claim due for review as `target`, giving the outcome and a brief reason, and citing the observations or calculations you used.

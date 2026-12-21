@@ -10,7 +10,6 @@ from nora.agent.egress import scan_identifiers
 from nora.agent.room import Room
 from nora.agent.tools import build_tools
 from nora.domain.models import TranscriptRow
-from nora.infra.transit import TransitClient
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from tests.fakes import SinkSender
@@ -33,12 +32,6 @@ aliases = ["阿豹"]
 [[persons.tyler_cortez.signal]]
 phone = "+85290000102"
 """
-_UNREACHABLE_TRANSIT = TransitClient(
-    kmb_base_url="http://127.0.0.1:1", mtr_schedule_url="http://127.0.0.1:1/s",
-    mtr_routes_url="http://127.0.0.1:1/r.csv", timeout_seconds=0.5,
-)
-
-
 def _row(row_id: int, *, sender_id: str, ts: int, body: str, person_name=None,
          sender_name=None, is_nora=False) -> TranscriptRow:
     return TranscriptRow(
@@ -108,7 +101,7 @@ def _build(persons, *, graph=None, metrics=None, store=None, clock=None):
     room = Room(platform="signal", conversation_id=CONV, roster_source=None, persons=persons)
     tools = build_tools(
         store=store, conversation_id=CONV, conversation_type="group", persons=persons,
-        deliverer=SinkSender(), metrics=metrics, room=room, transit_source=_UNREACHABLE_TRANSIT,
+        deliverer=SinkSender(), metrics=metrics, room=room,
         display_name="Nora", question="邊個話收隊", context_window=40, transcript=WINDOW,
         clock=clock, graph_retrieval=graph,
     )

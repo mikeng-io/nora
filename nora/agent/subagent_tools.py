@@ -13,6 +13,7 @@ from nora.obs.metrics import Metrics
 
 from .registry import ToolRegistry
 from .room import Room
+from .skill_tool import SKILLS_TOOL as SKILLS_TOOL
 
 log = logging.getLogger("nora.agent.subagent_tools")
 
@@ -50,10 +51,6 @@ NEVER: frozenset[str] = frozenset({
     # no recursion: a worker never starts, reads or stops a worker
     "subagent_create", "subagent_list", "subagent_read", "subagent_cancel",
 })
-
-#: The activation tool the agent factory wires (`AgentSkills`); the guard must admit it.
-SKILLS_TOOL = "skills"
-
 
 class SubagentToolsError(RuntimeError):
     """The worker's tools could not be built as the closed list says. The job fails;

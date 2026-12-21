@@ -47,7 +47,7 @@ COMPOSERS = frozenset(
         "nora.language.subagent_render:render_brief",
         "nora.language.subagents_render:render_subagents",
         "nora.language.topic_render:render_topics",
-        "nora.skills.loader:SkillStore.render_available",
+        "nora.skills.catalogue:SkillCatalogue.render",
         "nora.testing.context_blocks:compose_fixture",
         "scripts.memory_graph_spike:prompt",
         "evals.judge:render_judge_blocks",

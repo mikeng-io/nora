@@ -30,7 +30,6 @@ def _clock_read(**kw):
         persons=persons, deliverer=None, metrics=Metrics(),
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
-        transit_source=None,
     )
     return next(s for s in specs if s.name == "clock_read")
 

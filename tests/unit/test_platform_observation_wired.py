@@ -41,7 +41,6 @@ from nora.engagement.context import (
     _OBSERVATION_TARGET_MAX,
     TranscriptInjection,
 )
-from nora.infra.transit import TransitClient
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.platform.bridge.rehydrate import (
@@ -161,10 +160,6 @@ def _tools(audit: FakeRecordStore, store: Any, cid: str = CID,
         metrics=Metrics(),
         room=AgentRoom(platform=platform, conversation_id=cid,
                        roster_source=None, persons=PERSONS),
-        transit_source=TransitClient(
-            kmb_base_url="http://127.0.0.1:1",
-            mtr_schedule_url="http://127.0.0.1:1/s",
-            mtr_routes_url="http://127.0.0.1:1/r.csv", timeout_seconds=0.5),
         clock=lambda: NOW,
         lineage=LineagePolicy(rooms=(), mode="off"),
         observations=store)

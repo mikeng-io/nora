@@ -20,6 +20,10 @@ class ShelfLoader(HookProvider):
     def __init__(self, shelf: ToolShelf) -> None:
         self._shelf = shelf
 
+    def shelved_names(self) -> frozenset[str]:
+        """The tools this pass can still load by name: offered, though not yet resident."""
+        return self._shelf.names()
+
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
         registry.add_callback(BeforeToolCallEvent, self._before_tool)
 

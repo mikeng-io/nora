@@ -10,7 +10,7 @@ import re
 import tomllib
 from functools import cached_property
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -30,6 +30,15 @@ from nora.config_google_cloud import (
     VertexTtsConfig,
 )
 from nora.config_identity import IdentityBackendConfig
+from nora.config_plugins import (
+    PluginsConfig,
+    active_plugins,
+    check_budget_names,
+    check_geocoder,
+    lift_plugin_aliases,
+)
+from nora.config_search import SearchConfig
+from nora.config_skills import SkillsConfig
 from nora.config_social_actions import SocialActionsConfig
 from nora.config_wake import WakeConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
@@ -185,17 +194,9 @@ class LLMConfig(BaseModel):
     budgets: dict[str, int] = Field(default_factory=dict)
 
     @model_validator(mode="after")
-    def _budget_names_and_values_are_real(self) -> LLMConfig:
-        # Import lazily to avoid a cycle through tools that load configuration.
-        from nora.agent.catalog.entries import NATIVE_TOOLS
-
+    def _budget_values_are_real(self) -> LLMConfig:
+        # The names are checked by `Config`, which knows the enabled plugins' tools too.
         for name, value in self.budgets.items():
-            if name not in NATIVE_TOOLS:
-                known = ", ".join(sorted(NATIVE_TOOLS))
-                raise ValueError(
-                    f"[llm.budgets] names an unknown tool {name!r}. "
-                    f"Known tools: {known}"
-                )
             if value < 1:
                 raise ValueError(
                     f"[llm.budgets] {name} = {value}: a budget below 1 would "
@@ -424,28 +425,9 @@ class RouteConfig(BaseModel):
     api_key_env: str = "GOOGLE_MAPS_API_KEY"
     routes_url: str = "https://routes.googleapis.com/directions/v2:computeRoutes"
     places_url: str = "https://places.googleapis.com/v1/places:searchText"
-
-
-class TransitConfig(BaseModel):
-    """Fixed endpoints for Hong Kong bus arrivals and their catalogues."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    kmb_base_url: str = "https://data.etabus.gov.hk"
-    mtr_schedule_url: str = "https://rt.data.gov.hk/v1/transport/mtr/bus/getSchedule"
-    mtr_routes_url: str = "https://opendata.mtr.com.hk/data/mtr_bus_routes.csv"
-    mtr_stops_url: str = "https://opendata.mtr.com.hk/data/mtr_bus_stops.csv"
-
-
-class StreetParkingConfig(BaseModel):
-    """Transport Department space and occupancy feeds."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    spaces_url: str = "https://resource.data.one.gov.hk/td/psiparkingspaces/spaceinfo/parkingspaces.csv"
-    occupancy_url: str = (
-        "https://resource.data.one.gov.hk/td/psiparkingspaces/occupancystatus/occupancystatus.csv"
-    )
+    # Region and language that bias place search and route text; empty sends none.
+    region_code: str = ""
+    language_code: str = ""
 
 
 class ToolOriginsConfig(BaseModel):
@@ -454,7 +436,6 @@ class ToolOriginsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     releases_url: str = "https://api.github.com/repos/mikeng-io/nora"
     giphy_url: str = "https://api.giphy.com/v1/gifs"
-    parking_index_url: str = "https://static.data.gov.hk/td/parking-vacancy/dataspec/car_park_list.csv"
 
 
 class PreviewConfig(BaseModel):
@@ -489,11 +470,8 @@ class PresenceConfig(BaseModel):
     refresh_url: str = ""
     geocode_api_key_env: str = "GOOGLE_MAPS_API_KEY"
     google_geocode_url: str = "https://maps.googleapis.com/maps/api/geocode/json"
-    geocode_provider: Literal["google", "hkgov"] = "google"
-    hkgov_geocode_url: str = ""
-    hkgov_token_env: str = "HKGOV_MAPS_TOKEN"  # noqa: S105 — names an env var, not a secret
-    hkgov_lang_zh: str = "zh"
-    hkgov_lang_en: str = "en"
+    # "google", or a geocoder an enabled plugin supplies (`[plugins]`).
+    geocode_provider: str = "google"
 
     managed_circle_ids: tuple[str, ...] = ()
     directory_key_env: str = "NORA_PRESENCE_DIRECTORY_KEY"
@@ -603,60 +581,6 @@ class AnalyticsConfig(BaseModel):
                 "corridor could ever be created"
             )
         return self
-
-
-class TavilyBackendConfig(BaseModel):
-    """Tavily search options. Resolve the API key from the named environment variable."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    api_key_env: str = "TAVILY_API_KEY"
-    url: str = "https://api.tavily.com/search"
-    extract_url: str = "https://api.tavily.com/extract"
-    search_depth: Literal["basic", "advanced"] = "basic"
-    extract_depth: Literal["basic", "advanced"] = "basic"
-    # Tavily relevance scores support a cutoff. Exa uses its own ranking without a
-    # comparable floor. 0.0 disables it; if every result drops, the read is nothing_found.
-    min_score: float = Field(default=0.1, ge=0.0, le=1.0)
-
-
-class ExaBackendConfig(BaseModel):
-    """Exa search and extraction options with an environment-supplied key."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    api_key_env: str = "EXA_API_KEY"
-    url: str = "https://api.exa.ai/search"
-    contents_url: str = "https://api.exa.ai/contents"
-    # The deep* modes routinely outrun [search] timeout_seconds: raise it before choosing one.
-    type: Literal[
-        "instant", "fast", "auto", "deep-lite", "deep", "deep-reasoning"
-    ] = "auto"
-    # Exa maxAgeHours: cached page age before a fresh fetch; 0 always crawls, -1 always cached.
-    fetch_max_age_hours: int = Field(default=24, ge=-1, le=720)
-
-
-class SearchConfig(BaseModel):
-    """Providers fetch URLs on their own network. Keep size clamps independent of backend selection
-    so changing search or extraction providers cannot silently change prompt budgets."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    provider: Literal["tavily", "exa"] = "tavily"
-    # Empty means the same as `provider`.
-    fetch_provider: Literal["", "tavily", "exa"] = ""
-    max_results: int = Field(default=5, ge=1, le=20)
-    content_max_chars: int = Field(default=1500, ge=1)
-    extract_max_chars: int = Field(default=3000, ge=1)
-    timeout_seconds: float = 12.0
-    tavily: TavilyBackendConfig = TavilyBackendConfig()
-    exa: ExaBackendConfig = ExaBackendConfig()
-
-    @property
-    def api_key_env(self) -> str:
-        """Derive the key variable from the selected backend to avoid conflicting settings."""
-        return self.exa.api_key_env if self.provider == "exa" else self.tavily.api_key_env
 
 
 class InstagramSummonsConfig(BaseModel):
@@ -791,18 +715,6 @@ class SocialConfig(BaseModel):
                 "reads through the same bridge"
             )
         return self
-
-
-class WeatherConfig(BaseModel):
-    """Optional current weather and forecasts for weather_read."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    enabled: bool = False
-    provider: Literal["hko"] = "hko"
-    url: str = "https://data.weather.gov.hk/weatherAPI/opendata/weather.php"
-    lang: str = "tc"
-    timeout_seconds: float = Field(default=8.0, gt=0)
 
 
 class SpeechQwenConfig(BaseModel):
@@ -1853,6 +1765,11 @@ class Config(BaseModel):
     _credentials: dict[str, str] | None = PrivateAttr(default=None)
 
     @property
+    def active_plugins(self) -> tuple[Any, ...]:
+        """The enabled plugins with their settings, read from this copy's `[plugins]`."""
+        return active_plugins(self.plugins)
+
+    @property
     def credentials(self) -> dict[str, str]:
         import os
 
@@ -1907,6 +1824,17 @@ class Config(BaseModel):
         return self
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _plugin_aliases(cls, data: object) -> object:
+        return lift_plugin_aliases(data)
+
+    @model_validator(mode="after")
+    def _plugins_resolve(self) -> Config:
+        check_budget_names(self.plugins, self.llm.budgets)  # also loads and validates each plugin
+        check_geocoder(self.plugins, self.presence.geocode_provider)
+        return self
 
     @model_validator(mode="before")
     @classmethod
@@ -1979,8 +1907,6 @@ class Config(BaseModel):
     store: StoreConfig
     media: MediaConfig = MediaConfig()
     route: RouteConfig = RouteConfig()
-    transit: TransitConfig = TransitConfig()
-    street_parking: StreetParkingConfig = StreetParkingConfig()
     tool_origins: ToolOriginsConfig = ToolOriginsConfig()
     # Optional and defaulted — see `PreviewConfig`. Off unless an operator turns
     # it on; off means a reply carrying a link goes out with no card.
@@ -1992,7 +1918,8 @@ class Config(BaseModel):
     search: SearchConfig = SearchConfig()
     online: OnlineConfig = OnlineConfig()
     social: SocialConfig = SocialConfig()
-    weather: WeatherConfig = WeatherConfig()
+    # Optional and defaulted: no plugin runs unless the operator names it here.
+    plugins: PluginsConfig = PluginsConfig()
     speech: SpeechConfig = SpeechConfig()
     heartbeat: HeartbeatConfig = HeartbeatConfig()
     lessons: LessonsConfig = LessonsConfig()
@@ -2024,13 +1951,12 @@ class Config(BaseModel):
     # Optional and defaulted — see `DreamerConfig`. Reads the bind-mounted tree with mtime reload by
     # default. Ships INERT (`enabled = false`): off, no `DreamerRuntime` is constructed.
     dreamer: DreamerConfig = DreamerConfig()
-    # Optional and defaulted — see `CognitionConfig`. Ships OFF: no stimulus is
-    # written and no wake evaluator runs until the operator sets `enabled`.
+    # See `CognitionConfig`. Ships OFF: no stimulus written, no wake evaluator run, until `enabled`.
     cognition: CognitionConfig = CognitionConfig()
     # Optional and defaulted — see `SubagentConfig`. Ships OFF.
     subagent: SubagentConfig = SubagentConfig()
-    # Optional and defaulted — see `AssessConfig`. Ships OFF: `nora assess
-    # run-nightly` is refused and nothing is written to `assess_report`.
+    skills: SkillsConfig = SkillsConfig()
+    # See `AssessConfig`. Ships OFF: `nora assess run-nightly` is refused, no `assess_report` row.
     assess: AssessConfig = AssessConfig()
     # Optional and defaulted — see `LineageConfig`. Ships OFF.
     lineage: LineageConfig = LineageConfig()

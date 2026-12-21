@@ -8,8 +8,10 @@ import logging
 import math
 from typing import Any
 
-from ...domain.parking import NearbyParking as NearbyParking
-from ..routes.http import post_json
+from nora.infra.routes.client import TIMEOUT_SECONDS as ROUTE_TIMEOUT_SECONDS
+from nora.infra.routes.http import post_json
+
+from .records import NearbyParking as NearbyParking
 
 log = logging.getLogger("nora.parking")
 
@@ -99,3 +101,27 @@ def _metres(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     dy = (lat2 - lat1) * 111_320.0
     dx = (lng2 - lng1) * 111_320.0 * math.cos(math.radians(lat1))
     return math.hypot(dx, dy)
+
+
+class NearbyParkingSearch:
+    """Car parks near a point, on the route key and the route client's timeout."""
+
+    def __init__(self, *, api_key: str, timeout_seconds: float = ROUTE_TIMEOUT_SECONDS) -> None:
+        self._api_key = api_key
+        self._timeout_seconds = timeout_seconds
+
+    async def nearby_parking(
+        self, *, lat: float, lng: float, radius_m: float | None = None,
+    ) -> tuple[NearbyParking, ...] | None:
+        """Return None for unavailable parking data and an empty tuple only after a successful
+        search found nothing.
+        """
+        try:
+            return await search_nearby(
+                api_key=self._api_key, lat=lat, lng=lng,
+                radius_m=radius_m or SEARCH_RADIUS_M,
+                timeout_seconds=self._timeout_seconds,
+            )
+        except Exception:
+            log.exception("nearby_parking failed")
+            return None

@@ -2,11 +2,11 @@
 
 from types import MappingProxyType
 
-from nora.domain.ports import SearchProvider
+from nora.domain.ports import PageFetcher
 
 
 class PageWatch:
-    def __init__(self, provider: SearchProvider) -> None:
+    def __init__(self, provider: PageFetcher) -> None:
         self._provider = provider
 
     async def __call__(self, url: str) -> str | None:

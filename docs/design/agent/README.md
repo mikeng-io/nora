@@ -27,6 +27,8 @@ and the model.
 | **assembly** | declared context blocks rendered once, in one order, under one scope | [assembly](assembly.md) |
 | **tools** | the registry, the permit that admits a tool to an occasion, the surface, results | [tools](tools.md) |
 | **doctrine placement** | what is authored, what is derived, and what may override what | [doctrine](doctrine.md) |
+| **skills** | authored and learned procedure, and the one catalogue a pass loads it from | [skills](skills.md) |
+| **plugins** | operator-installed sources and actions on a region-neutral core | [plugins](plugins.md) |
 | **version** | the answer to what build Nora is running | [version](version.md) |
 
 ## Runtime

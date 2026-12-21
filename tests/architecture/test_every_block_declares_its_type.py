@@ -36,8 +36,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _renderer_paths() -> tuple[Path, ...]:
-    # The model-occasion scope includes the evidence renderer used by the rebuilt eval judge.
-    return (*sorted((ROOT / "nora").rglob("*.py")), *EXTRA_MODEL_DOORS)
+    # The model-occasion scope includes the evidence renderer used by the rebuilt eval judge, and
+    # the in-repo plugins, whose tools render blocks core declares.
+    return (*sorted((ROOT / "nora").rglob("*.py")), *sorted(ROOT.glob("plugins/*/nora_*/**/*.py")),
+            *EXTRA_MODEL_DOORS)
 
 
 def _table_names() -> set[str]:

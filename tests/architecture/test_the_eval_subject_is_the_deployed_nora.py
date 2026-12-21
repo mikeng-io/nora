@@ -75,8 +75,6 @@ reasoning_effort = "none"
 enabled = true
 [online]
 enabled = true
-[weather]
-enabled = true
 [route]
 enabled = true
 [preview]

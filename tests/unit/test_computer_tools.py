@@ -75,7 +75,7 @@ def _tools(persons, *, computer=None, events=None, settings=None, metrics=None,
         store=None, conversation_id=conversation_id, conversation_type="group",
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
-        room=room, transit_source=None, blob_store=blobs,
+        room=room, blob_store=blobs,
         fire_turn=fire_turn, dream_adaptor=dream_adaptor,
         computer=computer, computer_events=events, computer_settings=settings,
     )
