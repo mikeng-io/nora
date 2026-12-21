@@ -190,20 +190,62 @@ def test_lenient_mode_silently_drops_a_skill_carrying_an_authority_key(skills_di
         _store(skills_dir, strict=True)
 
 
-# --- progressive disclosure --------------------------------------------------
+# --- declared tools and directories ------------------------------------------
 
-def test_render_available_lists_name_and_when_but_no_body(skills_dir):
-    block = _store(skills_dir).render_available()
-    assert "<available_skills " in block
-    assert '<skill name="navigation" when_to_load="Load to plan a journey.">' in block
-    # The BODY never enters the metadata block — that is progressive disclosure.
-    assert "Wayfinding" not in block
-
-
-def test_render_available_is_explicit_when_empty(tmp_path):
-    d = tmp_path / "empty"
+def test_a_skill_declares_the_tools_it_names(tmp_path):
+    d = tmp_path / "skills"
     d.mkdir()
-    assert "No skills" in _store(d).render_available()
+    (d / "computer-use").mkdir()
+    (d / "computer-use" / "SKILL.md").write_text(
+        "---\nname: computer-use\ndescription: d\ntools: [computer_run, web_fetch]\n---\nx\n"
+    )
+    assert _store(d).resolve("computer-use").tools == ("computer_run", "web_fetch")
+    assert _store(d).resolve("computer-use") is not None
+    write(d, "plain")
+    assert _store(d).resolve("plain").tools == ()
+
+
+@pytest.mark.parametrize("value", ["computer_run", "[Computer Run]", "[1]", "{a: b}"])
+def test_a_tools_key_that_is_not_a_list_of_tool_names_is_an_error(tmp_path, value):
+    d = tmp_path / "bad"
+    d.mkdir()
+    (d / "SKILL.md").write_text(f"---\nname: bad\ndescription: d\ntools: {value}\n---\nx\n")
+    with pytest.raises(SkillError, match="'tools'"):
+        parse_skill(d / "SKILL.md")
+
+
+def test_a_declared_tool_the_registry_lacks_is_refused_strict_and_skipped_lenient(tmp_path):
+    d = tmp_path / "skills"
+    d.mkdir()
+    write(d, "navigation")
+    (d / "typo").mkdir()
+    (d / "typo" / "SKILL.md").write_text(
+        "---\nname: typo\ndescription: d\ntools: [web_fecth]\n---\nx\n"
+    )
+    known = {"web_fetch"}
+    with pytest.raises(SkillError, match="web_fecth"):
+        _store(d, known_tools=known)
+    assert [s.name for s in _store(d, strict=False, known_tools=known).available()] == [
+        "navigation"
+    ]
+
+
+def test_the_store_reads_a_parent_directory_and_a_single_skill_directory(skills_dir, tmp_path):
+    plugin = tmp_path / "plugin"
+    plugin.mkdir()
+    single = write(plugin, "bus-times")
+    store = SkillStore([skills_dir, single])
+    assert [s.name for s in store.available()] == ["bus-times", "navigation"]
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_a_name_two_directories_share_stops_the_process(skills_dir, tmp_path, strict):
+    """Nothing is shadowed by load order (plugins design, «Names are unique»)."""
+    other = tmp_path / "other"
+    other.mkdir()
+    write(other, "navigation")
+    with pytest.raises(SkillError, match="duplicate"):
+        SkillStore([skills_dir, other], strict=strict)
 
 
 # --- R-29: the authority boundary --------------------------------------------
@@ -252,9 +294,9 @@ def test_the_store_exposes_no_way_to_add_a_skill_from_content(skills_dir):
     that takes skill CONTENT or a SOURCE — the structural half of R-29."""
     store = _store(skills_dir)
     public = [name for name in dir(store) if not name.startswith("_")]
-    # `resolve`/`available`/`render_available` all take a name or nothing; none
-    # accepts a body or a path. Asserted by name so a future setter is noticed.
-    assert set(public) == {"available", "resolve", "render_available"}
+    # `resolve`/`available` take a name or nothing; neither accepts a body or a
+    # path. Asserted by name so a future setter is noticed.
+    assert set(public) == {"available", "resolve"}
 
 
 def test_resolve_returns_the_frozen_skill_object(skills_dir):
@@ -270,7 +312,6 @@ def test_provider_variant_appends_only_the_selected_operator_guide(tmp_path):
     """Adaptive skill variants load only the selected operator-authored guide
     under `<skill>/providers/<variant>.md`, ignore path-traversal names, and
     leave other providers out."""
-    from nora.agent.factory import _build_skills_plugin
     from nora.skills.loader import image_gen_skill_variant, skill_variants_for
 
     assert image_gen_skill_variant("vertex") == "vertex"
@@ -300,9 +341,3 @@ def test_provider_variant_appends_only_the_selected_operator_guide(tmp_path):
     )
     assert bad_skill is not None
     assert bad_skill.instructions == "Core rules."
-
-    # Factory plugin wires the adapted instructions onto Strands AgentSkills.
-    plugin = _build_skills_plugin(d, {"image-generation": "vertex"})
-    loaded = plugin._skills["image-generation"]
-    assert "Use narrative prose." in loaded.instructions
-    assert "Use change only." not in loaded.instructions

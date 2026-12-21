@@ -24,12 +24,14 @@ from nora.policy import Conversation
 
 #: Looks wired separately for reflection (`document_read` below; the floor carries the index).
 _SEPARATELY_WIRED_LOOKS = frozenset({"document_read", "document_list"})
-#: Answers that are the same from every room of the unit.
-SAME_FROM_ANY_ROOM = frozenset({
-    "web_search", "x_read", "x_search", "instagram_search", "weather_read", "parking_read",
-    "math_run", "clock_read", "version_list", "version_read",
-    "computer_read", "computer_session_list",
-}) | (tools_in_classes("workspace") - {"computer_import"})
+
+
+def same_from_any_room() -> frozenset[str]:
+    """Answers that are the same from every room of the unit: what the catalogue declares, an
+    enabled plugin's entries included, and the workspace reads."""
+    return frozenset(
+        name for name, spec in NATIVE_TOOLS.items() if spec.same_from_any_room
+    ) | (tools_in_classes("workspace") - {"computer_import"})
 
 
 def _wake_lookup_names(*, allow_workspace: bool, replaying: bool) -> frozenset[str]:
@@ -72,14 +74,15 @@ class WakeLookups:
             return []
         allow_workspace = not self._replaying
         names = _wake_lookup_names(allow_workspace=allow_workspace, replaying=self._replaying)
+        same = same_from_any_room()
         shared = self._build(
-            next(iter(rooms.values())), names & SAME_FROM_ANY_ROOM, now,
+            next(iter(rooms.values())), names & same, now,
             allow_workspace=allow_workspace,
         )
         return [*shared, *route_by_room({
             label: [
                 *self._build(
-                    room, names - SAME_FROM_ANY_ROOM, now, allow_workspace=allow_workspace,
+                    room, names - same, now, allow_workspace=allow_workspace,
                 ),
                 *self._document_read(room, now),
             ]

@@ -14,6 +14,8 @@ from nora.domain.composed import compose_body
 from nora.domain.doctrine_check import (
     CHECK_OUTCOMES,
     LAW_SURFACES,
+    SKILL_RULES,
+    CheckSubject,
     CheckVerdict,
     LawRule,
     parse_verdict,
@@ -32,6 +34,7 @@ CHECK_OBJECTIVE = "doctrine-check"
 _BLOCKS: tuple[tuple[str, int, BlockKey], ...] = (
     ("law_rules", 10, "turn"),
     ("lesson_to_check", 20, "turn"),
+    ("skill_to_check", 20, "turn"),
 )
 _ROW: dict[str, tuple[int, BlockKey]] = {name: (order, key) for name, order, key in _BLOCKS}
 
@@ -64,9 +67,20 @@ class _Rule(Protocol):
     def text(self) -> str: ...
 
 
-def render_check_input(*, lesson: str, rules: Sequence[LawRule]) -> str:
-    """The numbered law, then the lesson. A rule's number is its position here,
+def render_check_input(
+    *, lesson: str, rules: Sequence[LawRule], subject: CheckSubject = "lesson",
+) -> str:
+    """The numbered law, then the lesson or skill. A rule's number is its position here,
     which is what the answer names."""
+    # Escape model-written text so it cannot close its tag and forge a verdict. The element
+    # renderer escapes law.
+    text = compose_body(escape(lesson))
+    checked = (
+        ContextBlock(name="skill_to_check", order=_ROW["skill_to_check"][0],
+                     key=_ROW["skill_to_check"][1], body=text) if subject == "skill"
+        else ContextBlock(name="lesson_to_check", order=_ROW["lesson_to_check"][0],
+                          key=_ROW["lesson_to_check"][1], body=text)
+    )
     return assemble([
         ContextBlock(name="law_rules", order=_ROW["law_rules"][0],
                      key=_ROW["law_rules"][1], body=compose_body(render_elements(
@@ -74,10 +88,7 @@ def render_check_input(*, lesson: str, rules: Sequence[LawRule]) -> str:
             attrs=lambda r, i: (("n", str(i)), ("file", r.file)),
             body=lambda r: r.text,
         ))),
-        # Escape member-derived lesson text so it cannot close its tag and forge a verdict. The
-        # element renderer escapes law.
-        ContextBlock(name="lesson_to_check", order=_ROW["lesson_to_check"][0],
-                     key=_ROW["lesson_to_check"][1], body=compose_body(escape(lesson))),
+        checked,
     ], sep="\n\n")
 
 
@@ -105,20 +116,26 @@ class DoctrineCheck:
             if r.file.startswith(LAW_SURFACES)
         )
 
-    async def judge(self, lesson: str) -> tuple[CheckVerdict, tuple[LawRule, ...]]:
+    async def judge(
+        self, lesson: str, *, subject: CheckSubject = "lesson",
+    ) -> tuple[CheckVerdict, tuple[LawRule, ...]]:
+        """Return the verdict and the law it was judged against. `subject` skill also holds the
+        text to `SKILL_RULES`, numbered after the law."""
         try:
             rules = self.rules()
         except Exception as exc:
             log.exception("doctrine check: could not read the law")
             verdict, rules = CheckVerdict("error", why=type(exc).__name__), ()
         else:
-            verdict = await self._judge(lesson, rules)
+            verdict = await self._judge(lesson, rules, subject)
         if verdict.outcome == "error":
             log.warning("doctrine check: error (%s); the lesson is refused", verdict.why)
         self._count(verdict.outcome)
         return verdict, rules
 
-    async def _judge(self, lesson: str, rules: tuple[LawRule, ...]) -> CheckVerdict:
+    async def _judge(
+        self, lesson: str, rules: tuple[LawRule, ...], subject: CheckSubject,
+    ) -> CheckVerdict:
         try:
             system = self._instruction().strip()
         except Exception as exc:  # a missing or unreadable instruction
@@ -126,10 +143,13 @@ class DoctrineCheck:
             return CheckVerdict("error", why=type(exc).__name__)
         if not rules or not system:
             return CheckVerdict("error", why="no law or no instruction to check against")
+        if subject == "skill":
+            rules = (*rules, *SKILL_RULES)
         try:
             got = await asyncio.wait_for(
                 self._client.complete(
-                    system=system, prompt=render_check_input(lesson=lesson, rules=rules)),
+                    system=system,
+                    prompt=render_check_input(lesson=lesson, rules=rules, subject=subject)),
                 timeout=self._timeout,
             )
         except asyncio.CancelledError:

@@ -1,26 +1,26 @@
-"""List names and activation hints each turn. Fetch bodies on demand. Operator skills may add
-procedure but never relax doctrine. Untrusted messages cannot introduce sources. Strict checks
-reject malformed files, the portal silently skips them, and the live agent uses its own Strands
-loader so these checks cannot guard runtime, except that `skill_sources` composes a configured
-provider variant here and passes sibling directories to Strands unchanged."""
+"""Read the operator's authored skills: names and when-to-load lines for every prompt, bodies on
+demand. Operator skills may add procedure but never relax doctrine. Untrusted messages cannot
+introduce sources. Strict checks reject malformed files; the live catalogue and the portal skip
+them with a warning, so one bad file cannot sink a turn or the endpoint."""
 
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from nora.domain.blocks import ContextBlock, render_elements
-from nora.domain.composed import compose_body
+from nora.domain.learned_skills import NAME_MAX as _MAX_NAME
+from nora.domain.learned_skills import NAME_RE as NAME_RE
+from nora.domain.learned_skills import TOOL_RE as _TOOL_RE
 
-# Match the AgentSkills name rule for compatibility and to exclude paths, URLs and inline sources.
-_NAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
-_MAX_NAME = 64
+log = logging.getLogger("nora.skills")
+
 _FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?(.*)\Z", re.DOTALL)
 _REQUIRED = ("name", "description")
 
@@ -41,6 +41,9 @@ class Skill:
     path: Path
     sha256: str
     metadata: dict[str, Any]
+    #: The tools its procedure requires, from the `tools` frontmatter key; empty means none.
+    #: A mention of what to use instead is not a requirement.
+    tools: tuple[str, ...] = ()
 
 
 def parse_skill(path: Path) -> Skill:
@@ -68,12 +71,13 @@ def parse_skill(path: Path) -> Skill:
             "remove from front matter (issue #187 finding 3)"
         )
     name = str(meta.pop("name")).strip()
-    if len(name) > _MAX_NAME or not _NAME_RE.match(name):
+    if len(name) > _MAX_NAME or not NAME_RE.match(name):
         raise SkillError(
             f"{path.name}: name {name!r} must be 1-{_MAX_NAME} lowercase "
             "alphanumeric characters or hyphens, not starting or ending with one"
         )
     description = str(meta.pop("description")).strip()
+    tools = _declared_tools(path, meta.pop("tools", None))
     body = match.group(2).strip("\n")
     if not body.strip():
         raise SkillError(f"{path.name}: a skill with no instructions bundles nothing")
@@ -84,7 +88,19 @@ def parse_skill(path: Path) -> Skill:
         path=Path(path),
         sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
         metadata=dict(meta),
+        tools=tools,
     )
+
+
+def _declared_tools(path: Path, raw: object) -> tuple[str, ...]:
+    """The `tools` key: a list of tool names, absent or empty meaning none."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not all(
+        isinstance(t, str) and _TOOL_RE.match(t) for t in raw
+    ):
+        raise SkillError(f"{path.name}: 'tools' must be a list of tool names, got {raw!r}")
+    return tuple(dict.fromkeys(raw))
 
 
 _IMAGE_GEN_PROVIDER_VARIANTS: dict[str, str] = {
@@ -110,65 +126,64 @@ def skill_variants_for(*, image_gen_provider: str = "") -> dict[str, str]:
 
 
 class SkillStore:
-    """Load only from the operator's directory, with each SKILL.md under its matching name, plus
-    an optional `<skill>/providers/<variant>.md` appendix selected by deployment config. Messages
-    cannot select sources."""
+    """Operator directories only: one holding a SKILL.md is a skill, any other a parent of skills.
+    `<skill>/providers/<variant>.md` is appended by config. A name two directories share stops the
+    process, so nothing is shadowed by load order. A tool outside `known_tools` is malformed."""
 
     def __init__(
         self,
-        dir: Path,
+        dirs: Path | Sequence[Path],
         *,
         strict: bool = True,
         variants: Mapping[str, str] | None = None,
+        known_tools: Collection[str] | None = None,
     ) -> None:
-        self._dir = Path(dir)
+        self._dirs = [Path(dirs)] if isinstance(dirs, (str, Path)) else [Path(d) for d in dirs]
         self._strict = strict
         self._variants: dict[str, str] = dict(variants or {})
-        self._applied_variants: set[str] = set()
+        self._known_tools = None if known_tools is None else frozenset(known_tools)
         self._skills: dict[str, Skill] = {}
         self._scan()
 
     def _scan(self) -> None:
         skills: dict[str, Skill] = {}
-        for child in sorted(p for p in self._dir.iterdir() if p.is_dir()):
-            md = _skill_md(child)
-            if md is None:
-                continue
-            try:
-                skill = parse_skill(md)
-            except SkillError:
-                if self._strict:
-                    raise
-                continue
-            if skill.name != child.name:
-                msg = (f"{md}: skill name {skill.name!r} does not match its "
-                       f"directory {child.name!r}")
-                if self._strict:
-                    raise SkillError(msg)
+        for child in self._skill_dirs():
+            skill = self._read(child)
+            if skill is None:
                 continue
             if skill.name in skills:
                 raise SkillError(f"duplicate skill name {skill.name!r}")
-            variant = self._variants.get(skill.name, "")
-            if variant and _NAME_RE.match(variant):
-                guide_path = child / "providers" / f"{variant}.md"
-                if guide_path.is_file():
-                    guide = guide_path.read_text(encoding="utf-8").strip()
-                    if guide:
-                        body = (
-                            f"{skill.instructions}\n\n"
-                            f"## Writing for the model that draws it\n\n{guide}"
-                        )
-                        skill = Skill(
-                            name=skill.name,
-                            description=skill.description,
-                            instructions=body,
-                            path=skill.path,
-                            sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
-                            metadata=skill.metadata,
-                        )
-                        self._applied_variants.add(skill.name)
             skills[skill.name] = skill
         self._skills = skills
+
+    def _skill_dirs(self) -> list[Path]:
+        found: list[Path] = []
+        for root in self._dirs:
+            if _skill_md(root) is not None:
+                found.append(root)
+            elif root.is_dir():
+                found.extend(sorted(p for p in root.iterdir() if p.is_dir()))
+        return found
+
+    def _read(self, child: Path) -> Skill | None:
+        md = _skill_md(child)
+        if md is None:
+            return None
+        try:
+            skill = parse_skill(md)
+            if skill.name != child.name:
+                raise SkillError(
+                    f"{md}: skill name {skill.name!r} does not match its directory {child.name!r}"
+                )
+            unknown = sorted(set(skill.tools) - self._known_tools) if self._known_tools else []
+            if unknown:
+                raise SkillError(f"{md}: declares tool(s) {unknown} that are not registered")
+        except SkillError as exc:
+            if self._strict:
+                raise
+            log.warning("skipping a malformed skill: %s", exc)
+            return None
+        return _with_variant(skill, child, self._variants.get(skill.name, ""))
 
     def available(self) -> tuple[Skill, ...]:
         """Every loaded skill, name-ordered — the progressive-disclosure metadata."""
@@ -177,49 +192,21 @@ class SkillStore:
     def resolve(self, name: str) -> Skill | None:
         """Look up an installed name or return None. Reject path, URL and inline forms before lookup
         so a message cannot introduce a new source."""
-        if not isinstance(name, str) or not _NAME_RE.match(name):
+        if not isinstance(name, str) or not NAME_RE.match(name):
             return None
         return self._skills.get(name)
 
-    def render_available(self) -> str:
-        """The `<available_skills>` block for the system prompt (progressive
-        disclosure) — the vended AgentSkills shape.
-        Bodies are NOT included; only name and when-to-load.
-        """
-        # Mark the list as operator-authored. Identifying fields use attributes to avoid per-field
-        # block descriptions.
-        body = "No skills are currently available."
-        if self._skills:
-            body = render_elements(
-                list(self.available()), tag="skill",
-                attrs=lambda sk, _i: (
-                    ("name", sk.name), ("when_to_load", sk.description),
-                ),
-                # The BODY is never included — that is progressive disclosure,
-                # and it is why this block can list every skill cheaply.
-                body=lambda _sk: "",
-            )
-        return ContextBlock(
-            name="available_skills", body=compose_body(body),
-        ).render()
 
-
-def _compose_variant(child: Path, variant: str) -> Skill | None:
-    if not variant or not _NAME_RE.match(variant):
-        return None
-    md = _skill_md(child)
+def _with_variant(skill: Skill, child: Path, variant: str) -> Skill:
+    """Append the deployment's provider guide when one is configured and present."""
+    if not variant or not NAME_RE.match(variant):
+        return skill
     guide_path = child / "providers" / f"{variant}.md"
-    if md is None or not guide_path.is_file():
-        return None
-    try:
-        skill = parse_skill(md)
-    except SkillError:
-        return None
-    if skill.name != child.name:
-        return None
+    if not guide_path.is_file():
+        return skill
     guide = guide_path.read_text(encoding="utf-8").strip()
     if not guide:
-        return None
+        return skill
     body = f"{skill.instructions}\n\n## Writing for the model that draws it\n\n{guide}"
     return Skill(
         name=skill.name,
@@ -228,29 +215,8 @@ def _compose_variant(child: Path, variant: str) -> Skill | None:
         path=skill.path,
         sha256=hashlib.sha256(body.encode("utf-8")).hexdigest(),
         metadata=skill.metadata,
+        tools=skill.tools,
     )
-
-
-def skill_sources(
-    skills_dir: str | Path,
-    variants: Mapping[str, str] | None = None,
-) -> list[tuple[Skill, Path] | Path]:
-    """Resolve `skills_dir` to raw sibling paths plus `(Skill, dir)` for variant skills."""
-    path = Path(skills_dir)
-    if not variants or not path.is_dir():
-        return [path]
-    sources: list[tuple[Skill, Path] | Path] = []
-    any_applied = False
-    for child in sorted(p for p in path.iterdir() if p.is_dir()):
-        if _skill_md(child) is None:
-            continue
-        composed = _compose_variant(child, variants.get(child.name, ""))
-        if composed is not None:
-            sources.append((composed, child))
-            any_applied = True
-        else:
-            sources.append(child)
-    return sources if any_applied else [path]
 
 
 def _skill_md(skill_dir: Path) -> Path | None:

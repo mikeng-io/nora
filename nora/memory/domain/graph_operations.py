@@ -24,6 +24,7 @@ from nora.memory.domain.operation_fields import (
     _string,
     about_links,
 )
+from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART
 
 GraphOperationName = Literal["create_entity", "create_claim", "add_edge", "revise", "retire"]
 WAKE_OPERATIONS: frozenset[GraphOperationName] = frozenset(get_args(GraphOperationName))
@@ -50,9 +51,16 @@ class EntityInput(EvidenceInput):
     ref: NotRequired[str]
 
 
+class SkillInput(TypedDict):
+    name: str
+    when_to_load: str
+    tools: list[str]
+
+
 class ClaimFields(EvidenceInput):
-    part: Literal["fact", "trait", "guess", "situation", "lesson"]
+    part: Literal["fact", "trait", "guess", "situation", "lesson", "skill"]
     content: str
+    skill: NotRequired[SkillInput]
     prediction: NotRequired[str]
     window_end: NotRequired[str]
     valid_from: NotRequired[str]
@@ -171,10 +179,12 @@ def parse_graph_operation(
                 expected_kind="claim", confirmed_by=topics.get(confirmed_by or "", confirmed_by),
             )
         part = _string(raw, "part")
-        if part == "lesson" and context.occasion != "wake":
+        if part in LEARNED_PARTS and context.occasion != "wake":
             return Refusal("occasion_basis", "basis")
         if part not in parts:
             raise InvalidFieldError("part")
+        if ("skill" in raw) != (part == SKILL_PART):
+            raise InvalidFieldError("skill")
         graph_id = topics[ref] if ref is not None else f"claim:{uuid4().hex}"
         if part == "grade":
             return CreateClaim(
@@ -184,8 +194,10 @@ def parse_graph_operation(
                             basis="inferred", reasoning=shared["reasoning"],
                             confidence=shared["confidence"]),),
             )
+        body = _string(raw, "content")
+        content: object = _skill_content(raw["skill"], body) if part == SKILL_PART else body
         claim = CreateClaim(
-            **shared, id=graph_id, part=part, content=_string(raw, "content"),
+            **shared, id=graph_id, part=part, content=content,
             prediction=_string(raw, "prediction") if "prediction" in raw else None,
             window_end=_instant(raw, "window_end"),
             valid_from=_instant(raw, "valid_from"), valid_to=_instant(raw, "valid_to"),
@@ -194,3 +206,11 @@ def parse_graph_operation(
         return Revise(base=_string(raw, "base"), replacement=claim) if op == "revise" else claim
     except InvalidFieldError as exc:
         return Refusal("invalid_field", str(exc))
+
+
+def _skill_content(raw: object, body: str) -> dict[str, object]:
+    """The skill's stored content; its form is judged by admission, which refuses it typed."""
+    if not isinstance(raw, Mapping) or set(raw) != set(SkillInput.__annotations__):
+        raise InvalidFieldError("skill")
+    return {"name": raw["name"], "when_to_load": raw["when_to_load"], "body": body,
+            "tools": raw["tools"]}

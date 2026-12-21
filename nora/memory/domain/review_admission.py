@@ -4,6 +4,7 @@ from collections.abc import Collection, Mapping
 from typing import Literal
 
 from nora.memory.domain.admission_proposals import CreateClaim, PassContext, Proposal, RowFacts
+from nora.memory.domain.skill_admission import LEARNED_PARTS
 
 ReviewRefusal = Literal[
     "grade_target", "grade_outside_part", "no_later_evidence", "self_assent",
@@ -13,6 +14,7 @@ ReviewRefusal = Literal[
 _OUTCOMES = {
     "guess": ("confirmed", "refuted", "expired"),
     "lesson": ("holds", "weakened"),
+    "skill": ("holds", "weakened"),
 }
 _DUE_STATES = ("live", "awaiting_weighing")
 
@@ -67,7 +69,7 @@ def _has_later_evidence(
     end = target.window_end
     if start is None:
         return False
-    if target.part == "lesson":
+    if target.part in LEARNED_PARTS:
         return any(
             row.table in ("intention_verdict", "lesson_tally")
             and row.asserted_at is not None and row.asserted_at > start for row in evidence

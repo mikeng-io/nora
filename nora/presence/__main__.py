@@ -126,9 +126,9 @@ async def _run(config_path: Path) -> None:
                 cfg.credentials.get(cfg.presence.auth_token_env, ""),
                 cfg.credentials.get(cfg.presence.directory_key_env, ""),
                 cfg.credentials.get(cfg.presence.geocode_api_key_env, ""),
-                # The HK-gov token rides the query string (the leakiest position),
-                # so the scrub safety net must cover it too.
-                cfg.credentials.get(cfg.presence.hkgov_token_env, ""),
+                # An enabled plugin's credentials too: a geocoder token rides a query string.
+                *(cfg.credentials.get(env, "") for active in cfg.active_plugins
+                  for env in active.plugin.credential_envs(active.settings)),
             )
             if value
         ],

@@ -21,8 +21,7 @@ TOOL_CLASSES: frozenset[str] = frozenset(get_args(ToolClass))
 @dataclass(frozen=True)
 class NativeTool:
     """Keep budgets, tool class and terminal status together so no tool misses an access decision.
-    Terminal defaults off to avoid truncating turns. Plugins share the guard budget but supply
-    their own descriptions only where installed."""
+    Terminal defaults off to avoid truncating turns."""
 
     budget: int
     # Every tool declares one class by its most visible effect; no default so omissions fail fast.
@@ -35,7 +34,9 @@ class NativeTool:
     # None: no time dimension; False: the answer describes this instant and decays; True: it
     # accepts a target time.
     time_shiftable: bool | None = None
-    plugin: bool = False
+    # Built per pass from that pass's inputs (the `skills` tool, from its skill catalogue), never
+    # by the registry: the registry budgets and declares it but builds no spec for it.
+    per_pass: bool = False
     # Prefer the closest available source over open web results.
     source_tier: str | None = None
     # Do not cache results whose disclosure depends on the room or person at call time.
@@ -57,6 +58,11 @@ class NativeTool:
     # Occasions add resident schemas to the common set when tool loading is deferred.
     hot_on: frozenset[str] = frozenset()
     outside: bool = False
+    # The room it ran in is its result's only disclosure boundary; any other tool records its
+    # source's gates.
+    room_disclosed: bool = False
+    # Its answer is the same from every room of a unit, so a unit's reflection binds it once.
+    same_from_any_room: bool = False
 
     def __post_init__(self) -> None:
         if self.tool_class not in TOOL_CLASSES:

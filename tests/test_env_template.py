@@ -24,14 +24,14 @@ def test_config_example_exists_and_parses():
         "content_checks",
         "platforms", "llm", "memory", "store", "media", "route", "presence",
         "analytics", "compute", "computer", "otp",
-        "search", "online", "weather", "preview", "heartbeat",
+        "search", "online", "preview", "heartbeat",
         "speech", "social",
         "lessons", "judge", "standing", "music", "image_gen", "video_gen",
         "engagement", "proactive", "reaction",
         "doctrine", "dreamer", "cognition", "subagent", "assess", "lineage",
         "documents", "external_files", "google", "google_cloud",
         "identity_file", "policy_file",
-        "obs", "evals",
+        "obs", "evals", "skills",
     }
     assert data["content_checks"] == {"enabled": False}
 

@@ -35,6 +35,7 @@ from tests.tool_view import (
     _TOOL_SOURCES,
     _func_docs,
     _helper_closure_params,
+    _per_pass_skills_tool,
     _sent_specs,
     _tool_view,
     _tuple_bound_helper,
@@ -110,7 +111,7 @@ def test_known_spec_tools_are_covered() -> None:
     docs = dict(_model_facing_docstrings())
     # A representative set must be present so a `_spec` rename or a docstring
     # that drops below the extraction floor turns this file red loudly.
-    assert {"message_send", "weather_read", "graph_commit", "media_fetch",
+    assert {"message_send", "route_search", "graph_commit", "media_fetch",
             "version_list", "version_read"} <= set(docs)
 
 
@@ -292,15 +293,14 @@ _DASHES = ("—", "–")  # em dash, en dash
 def _sent_descriptions() -> dict[str, str]:
     from nora.agent.registry import ToolRegistry
 
-    return dict(ToolRegistry()._descriptions())
+    skills = _per_pass_skills_tool()  # built per pass, not by the registry; its text is ours
+    return {**ToolRegistry()._descriptions(), skills.tool_name: skills.tool_spec["description"]}
 
 
 def _rewritten() -> list[str]:
     from nora.agent.catalog.entries import NATIVE_TOOLS
 
-    # A plugin tool (`skills`) is built and described by its plugin, not by
-    # this repo, so there is no text of ours for these rules to govern.
-    return sorted(name for name, spec in NATIVE_TOOLS.items() if not spec.plugin)
+    return sorted(NATIVE_TOOLS)
 
 
 def test_reply_send_is_held_to_the_policy_like_every_other_tool() -> None:

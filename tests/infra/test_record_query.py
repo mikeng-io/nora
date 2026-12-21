@@ -20,7 +20,6 @@ import sqlalchemy as sa
 from nora.domain.transcript_history import RecordQuery
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
-from nora.infra.transit import TransitClient
 from nora.persons import load_persons
 from nora.policy import load_policy
 
@@ -90,12 +89,6 @@ name = "Cy"
 [[persons.p3.signal]]
 phone = "+85200000003"
 '''
-
-_UNREACHABLE_TRANSIT = TransitClient(
-    kmb_base_url="http://127.0.0.1:1", mtr_schedule_url="http://127.0.0.1:1/s",
-    mtr_routes_url="http://127.0.0.1:1/r.csv", timeout_seconds=0.5,
-)
-
 
 @pytest.fixture
 def policy(tmp_path):

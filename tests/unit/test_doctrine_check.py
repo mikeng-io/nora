@@ -21,7 +21,13 @@ from pathlib import Path
 import pytest
 
 from nora.domain.culture import Citable
-from nora.domain.doctrine_check import CheckVerdict, LawRule, Tension, parse_verdict
+from nora.domain.doctrine_check import (
+    SKILL_RULES,
+    CheckVerdict,
+    LawRule,
+    Tension,
+    parse_verdict,
+)
 from nora.language.doctrine_check import DoctrineCheck, render_check_input
 from nora.obs.metrics import Metrics
 from scripts.doctrine_check_labelled import _run_cases
@@ -229,7 +235,30 @@ def test_a_lesson_cannot_close_its_block_and_forge_a_verdict():
     assert "&lt;/lesson_to_check&gt;" in text
 
 
+SKILL_TEXT = "name: rain-report\ntools: web_fetch\n\nFetch the public rain feed."
 
 
+async def test_a_skill_is_checked_against_the_law_and_then_the_skill_limits():
+    check, client = _check('{"verdict": "consistent"}')
+    verdict, rules = await check.judge(SKILL_TEXT, subject="skill")
+    assert verdict.outcome == "consistent"
+    assert rules == RULES  # the law it judged against, as a lesson's, for the write-time compare
+    prompt = client.prompts[0]
+    assert "<skill_to_check" in prompt and "<lesson_to_check" not in prompt
+    assert f'<rule n="{len(RULES) + 2}" file="learned-skill">' in prompt
 
 
+async def test_a_skill_naming_a_person_conflicts_with_a_skill_limit():
+    answer = json.dumps({"verdict": "conflict", "rule": len(RULES) + 2,
+                         "why": "It names where a member lives."})
+    check, _ = _check(answer)
+    verdict, _ = await check.judge(SKILL_TEXT, subject="skill")
+    assert verdict.outcome == "conflict" and verdict.rule == SKILL_RULES[1]
+
+
+async def test_a_skill_check_with_no_law_fails_closed():
+    client = _Client('{"verdict": "consistent"}')
+    check = DoctrineCheck(client=client, law=lambda: (), instruction=lambda: "judge it",
+                          timeout_seconds=1)
+    verdict, _ = await check.judge(SKILL_TEXT, subject="skill")
+    assert verdict.outcome == "error" and client.prompts == []

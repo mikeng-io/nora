@@ -26,17 +26,14 @@ from nora.domain.standing import Standing
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs.metrics import Metrics
 from nora.persons import Persons, load_persons
+from nora.skills.catalogue import SkillCatalogueSource
 from nora.tag import is_tagged
 from nora.testing import (
     BACKED_TOOLS,
     EVAL_CIRCLE_ID,
-    CannedParkingProvider,
     CannedPresenceReader,
     CannedRouteSource,
     CannedSearchProvider,
-    CannedStreetParkingProvider,
-    CannedTransitSource,
-    CannedWeatherProvider,
     transcript_rows,
 )
 
@@ -140,6 +137,21 @@ def load_eval_config(candidates: tuple[Path, ...]) -> Config:
     raise last_error
 
 
+def _authored_catalogue(cfg: Config, skills_dir: Path) -> SkillCatalogueSource:
+    from nora.agent.catalog.entries import NATIVE_TOOLS
+    from nora.domain.learned_skills import NullLearnedSkills
+    from nora.skills.loader import SkillStore, skill_variants_for
+
+    return SkillCatalogueSource(
+        authored=SkillStore(
+            skills_dir, strict=False,
+            variants=skill_variants_for(image_gen_provider=cfg.image_gen.provider),
+            known_tools=NATIVE_TOOLS,
+        ),
+        learned=NullLearnedSkills(), learned_cap=0,
+    )
+
+
 def build_live_runner(
     cfg: Config, *, effort: str | None = None,
     skills_dir: str | Path | None = None,
@@ -189,9 +201,8 @@ def build_live_runner(
     return LiveAgentRunner(
         models=models,
         retry=factory.build_retry_policy(timeout_seconds=tier.timeout_seconds),
-        # The runner's `skills_dir` is typed `Path | None`; accept str for the
-        # caller's convenience and normalize here.
-        skills_dir=Path(skills_dir) if skills_dir is not None else None,
+        # A directory turns on the authored half of the deployed catalogue; no learned skills.
+        skills=_authored_catalogue(cfg, Path(skills_dir)) if skills_dir is not None else None,
         agent_name=cfg.agent.name,
     )
 
@@ -204,17 +215,13 @@ def build_eval_tool_registry(
     """A `ToolRegistry` with the canned eval backends (`BACKED_TOOLS`), so no fallback noise.
 
     Presence tools clear the subset gate (the roster is the eval person). Observations are wired;
-    route and transit are cast, the registry wanting concrete clients."""
+    route is cast, the registry wanting concrete clients."""
     extra: dict[str, Any] = {}
     if clock is not None:
         extra["clock"] = clock
     return ToolRegistry(
-        weather=CannedWeatherProvider(),
-        parking=CannedParkingProvider(),
-        street_parking=CannedStreetParkingProvider(),
         search=CannedSearchProvider(),
         route=cast(Any, CannedRouteSource()),
-        transit=cast(Any, CannedTransitSource()),
         presence=CannedPresenceReader(),
         circles=(Circle(circle_id=EVAL_CIRCLE_ID, person_ids=frozenset({_EVAL_PERSON_ID})),),
         # Production-shaped object reads distinguish an empty room from a missing store.

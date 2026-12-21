@@ -135,7 +135,7 @@ def build_offline_pipeline(
     # (`[llm.budgets]`); an injected registry brings its own wiring.
     tool_registry = tool_registry if tool_registry is not None else ToolRegistry(
         display_name=cfg.doctrine.display_name,
-        transit=None, parking=None, street_parking=None, budget_overrides=cfg.llm.budgets)
+        budget_overrides=cfg.llm.budgets)
     slots = ConversationSlots(
         maxlen=cfg.engagement.queue.max_depth, spawn=background.spawn)
     engagement = EngagementPipeline(

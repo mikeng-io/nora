@@ -8,10 +8,48 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from nora.documents import wire as wire
     from nora.documents.adapters.api import (
+        documents_blob_route as documents_blob_route,
+    )
+    from nora.documents.adapters.api import (
+        documents_operations_route as documents_operations_route,
+    )
+    from nora.documents.adapters.api import (
         documents_route as documents_route,
     )
+    from nora.documents.app.changes import (
+        RestoreResult as RestoreResult,
+    )
+    from nora.documents.app.changes import (
+        StateChangeResult as StateChangeResult,
+    )
+    from nora.documents.app.changes import (
+        change_document_state as change_document_state,
+    )
+    from nora.documents.app.changes import (
+        restore_revision as restore_revision,
+    )
+    from nora.documents.app.media import (
+        encode_blob_key as encode_blob_key,
+    )
+    from nora.documents.app.media import (
+        is_full_sha as is_full_sha,
+    )
+    from nora.documents.app.media import (
+        load_document_picture as load_document_picture,
+    )
 
-_API_EXPORTS = frozenset({"documents_route"})
+_API_EXPORTS = frozenset({"documents_route", "documents_operations_route", "documents_blob_route"})
+_CHANGES_EXPORTS = frozenset({
+    "RestoreResult",
+    "StateChangeResult",
+    "change_document_state",
+    "restore_revision",
+})
+_MEDIA_EXPORTS = frozenset({
+    "encode_blob_key",
+    "is_full_sha",
+    "load_document_picture",
+})
 
 
 def __getattr__(name: str) -> Any:
@@ -26,6 +64,16 @@ def __getattr__(name: str) -> Any:
 
         api = importlib.import_module(f"{__name__}.adapters.api")
         return getattr(api, name)
+    if name in _CHANGES_EXPORTS:
+        import importlib
+
+        changes = importlib.import_module(f"{__name__}.app.changes")
+        return getattr(changes, name)
+    if name in _MEDIA_EXPORTS:
+        import importlib
+
+        media = importlib.import_module(f"{__name__}.app.media")
+        return getattr(media, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

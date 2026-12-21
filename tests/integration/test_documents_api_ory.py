@@ -16,7 +16,8 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from nora.app.api import build_public_door, public_routes
+from nora.app.api import build_public_door, public_blobs, public_routes
+from nora.documents import encode_blob_key
 from nora.domain.access_contract import (
     ANYONE,
     Action,
@@ -48,6 +49,7 @@ from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, KetoGrantStore
+from nora.testing import FakeBlobStore
 from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.integration.managed_ory import _docker, ory_stack
@@ -76,13 +78,19 @@ HEADERS_A = {"Authorization": f"Bearer {TOKEN_A}"}
 HEADERS_B = {"Authorization": f"Bearer {TOKEN_B}"}
 
 
-def _rev(title: str, *, sha: str = SHA_1, text: str | None = None) -> RevisionIn:
+def _rev(
+    title: str,
+    *,
+    sha: str = SHA_1,
+    text: str | None = None,
+    media: tuple[str, ...] = (),
+) -> RevisionIn:
     return RevisionIn(
         title=title,
         spec={"version": 1, "root": {"type": "Page", "props": {"title": title}, "children": []}},
         text=title if text is None else text,
         sha256=sha,
-        media=(),
+        media=media,
         written_by="tag:1",
     )
 
@@ -350,4 +358,194 @@ async def test_documents_reads_isolation_open_room_literal_query_and_keto_outage
                     await runner.cleanup()
     finally:
         provider.shutdown()
+        await engine.dispose()
+
+
+async def _assert_blob_reads_and_keto_outage(
+    http: aiohttp.ClientSession,
+    base: str,
+    *,
+    doc_a: UUID,
+    doc_b: UUID,
+    doc_shared: UUID,
+    sha_v1: str,
+    sha_v2: str,
+    sha_b: str,
+    png: bytes,
+    jpeg: bytes,
+    statements: SqlStatementRecord,
+    authority: AuthorityService,
+    keto_container: str,
+) -> None:
+    # Minted keys come from 4a detail payloads (current and earlier revision).
+    async with http.get(f"{base}/v1/documents/documents/{doc_a}", headers=HEADERS_A) as r_doc:
+        assert r_doc.status == 200
+        key_v2 = (await r_doc.json())["payload"]["blobs"][0]["key"]
+    async with http.get(
+        f"{base}/v1/documents/documents/{doc_a}/revisions/1", headers=HEADERS_A,
+    ) as r_rev1:
+        assert r_rev1.status == 200
+        key_v1 = (await r_rev1.json())["payload"]["blobs"][0]["key"]
+
+    # Current and earlier-revision pictures served with sniffed types and security headers.
+    for key, data, media_type, sha in (
+        (key_v2, jpeg, "image/jpeg", sha_v2),
+        (key_v1, png, "image/png", sha_v1),
+    ):
+        async with http.get(f"{base}/v1/documents/blobs/{key}", headers=HEADERS_A) as r_ok:
+            assert r_ok.status == 200
+            assert r_ok.content_type == media_type
+            assert r_ok.headers["ETag"] == f'"{sha}"'
+            assert r_ok.headers["Cache-Control"] == "private, no-store"
+            assert r_ok.headers["X-Content-Type-Options"] == "nosniff"
+            assert await r_ok.read() == data
+
+    # Matching If-None-Match -> 304 for Alice; 404 (never 304) for Bob.
+    async with http.get(
+        f"{base}/v1/documents/blobs/{key_v1}",
+        headers={**HEADERS_A, "If-None-Match": f'"{sha_v1}"'},
+    ) as r304:
+        assert r304.status == 304 and await r304.read() == b""
+    async with http.get(
+        f"{base}/v1/documents/blobs/{key_v1}",
+        headers={**HEADERS_B, "If-None-Match": f'"{sha_v1}"'},
+    ) as r_bob_inm:
+        assert r_bob_inm.status == 404
+        assert (await r_bob_inm.json())["outcome"] == "nothing_found"
+
+    # Room isolation & cross-document hash check: identical 404 envelopes.
+    baselines: list[str] = []
+    for key in (
+        encode_blob_key(doc_b, sha_b),
+        encode_blob_key(doc_a, sha_b),
+        encode_blob_key(uuid4(), sha_v1),
+        "bad-key",
+    ):
+        async with http.get(f"{base}/v1/documents/blobs/{key}", headers=HEADERS_A) as r404:
+            assert r404.status == 404
+            assert r404.headers["Cache-Control"] == "no-store"
+            body = await r404.json()
+            assert body["outcome"] == "nothing_found"
+            baselines.append(json.dumps(_strip_volatile(body), sort_keys=True))
+    assert len(set(baselines)) == 1
+
+    # Live Keto revocation hides a room-shared picture on the next read.
+    key_shared = encode_blob_key(doc_shared, sha_v1)
+    async with http.get(f"{base}/v1/documents/blobs/{key_shared}", headers=HEADERS_A) as r_pre:
+        assert r_pre.status == 200 and await r_pre.read() == png
+    out = await statements.change(
+        add=(Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.DENY, authored()),),
+        operation_id="op-revoke-alice-blob-room",
+    )
+    assert out.status is OutcomeStatus.COMPLETE
+    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
+    async with http.get(f"{base}/v1/documents/blobs/{key_shared}", headers=HEADERS_A) as r_post:
+        assert r_post.status == 404 and (await r_post.json())["outcome"] == "nothing_found"
+
+    # Keto stopped: 503 unavailable, never 404.
+    _docker("stop", keto_container)
+    async with http.get(f"{base}/v1/documents/blobs/{key_v1}", headers=HEADERS_A) as r503:
+        assert r503.status == 503
+        assert r503.headers["Cache-Control"] == "no-store"
+        body_503 = await r503.json()
+        assert body_503["outcome"] == "unavailable" and body_503["payload"] is None
+
+
+async def test_documents_blobs_isolation_earlier_revision_etag_and_keto_outage(
+    clean_pg_url: str,
+) -> None:
+    run_migrations(clean_pg_url)
+    engine = create_sql_engine(clean_pg_url)
+    png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 16
+    webp = b"RIFF\x10\x00\x00\x00WEBP" + b"\x00" * 16
+    try:
+        with ory_stack() as stack:
+            bindings = SqlBindingStore(engine)
+            statements = SqlStatementRecord(engine)
+            store = SqlDocumentStore(engine)
+            blobs = FakeBlobStore()
+            sessions = FakeSessionAuthority()
+            topology = FakeTopologySource(
+                rooms={SCOPE_A.id: (UNIT.id, False), SCOPE_B.id: (UNIT.id, False)},
+                units={UNIT.id: WS.id},
+                workspaces={WS.id},
+            )
+            await _register(
+                bindings, sessions, person_id="alice", display_name="Alice", token=TOKEN_A,
+            )
+            await _register(
+                bindings, sessions, person_id="bob", display_name="Bob", token=TOKEN_B,
+            )
+            await bindings.set_membership(
+                person_id="alice", scope=SCOPE_A, member=True, source="authored",
+            )
+            await bindings.set_membership(
+                person_id="bob", scope=SCOPE_B, member=True, source="authored",
+            )
+            async with aiohttp.ClientSession() as http:
+                keto = KetoClient(http, read_url=stack.keto_read, write_url=stack.keto_write)
+                authority = AuthorityService(bindings, statements, KetoGrantStore(keto), topology)
+                out = await statements.change(
+                    add=(
+                        Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
+                        Statement(Identity("bob"), Action.VIEW, ADDR_B, Effect.ALLOW, authored()),
+                    ),
+                    operation_id="op-seed-blob-keto",
+                )
+                assert out.status is OutcomeStatus.COMPLETE
+                assert (await authority.publish()).status is OutcomeStatus.COMPLETE
+
+                sha_v1 = await blobs.put(data=png)
+                sha_v2 = await blobs.put(data=jpeg)
+                sha_b = await blobs.put(data=webp)
+                doc_a, doc_b, doc_shared = uuid4(), uuid4(), uuid4()
+                await store.create(
+                    document_id=doc_a, platform=ROOM_A[0], conversation_id=ROOM_A[1],
+                    created_by="alice", revision=_rev("A v1", sha="1" * 64, media=(sha_v1,)),
+                )
+                await store.add_revision(
+                    document_id=doc_a, base_revision=1,
+                    revision=_rev("A v2", sha="2" * 64, media=(sha_v2,)),
+                )
+                await store.create(
+                    document_id=doc_b, platform=ROOM_B[0], conversation_id=ROOM_B[1],
+                    created_by="bob", revision=_rev("B v1", sha="3" * 64, media=(sha_b,)),
+                )
+                await store.create(
+                    document_id=doc_shared, platform=ROOM_A[0], conversation_id=ROOM_A[1],
+                    created_by="bob", revision=_rev("Shared A", sha="4" * 64, media=(sha_v1,)),
+                )
+
+                door = build_public_door(
+                    routes=public_routes(
+                        bindings=bindings,
+                        sessions=sessions,
+                        documents=store,
+                        topology=topology,
+                        authority=authority,
+                    ),
+                    blobs=public_blobs(
+                        bindings=bindings,
+                        documents=store,
+                        topology=topology,
+                        authority=authority,
+                        blobs=blobs,
+                    ),
+                    metrics=Metrics(),
+                    bindings=bindings,
+                    sessions=sessions,
+                )
+                runner = await serve(door, 0, host="127.0.0.1")
+                try:
+                    base = f"http://127.0.0.1:{runner.addresses[0][1]}"
+                    await _assert_blob_reads_and_keto_outage(
+                        http, base, doc_a=doc_a, doc_b=doc_b, doc_shared=doc_shared,
+                        sha_v1=sha_v1, sha_v2=sha_v2, sha_b=sha_b, png=png, jpeg=jpeg,
+                        statements=statements, authority=authority,
+                        keto_container=stack.containers[0],
+                    )
+                finally:
+                    await runner.cleanup()
+    finally:
         await engine.dispose()

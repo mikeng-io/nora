@@ -151,8 +151,8 @@ class WakeToolSurface:
             Use fact for an attribute that still holds and situation for a one-off event.
             To promote a guess, create the trait with a ref and retire the guess with
             confirmed_by naming that ref. Guess claims carry a prediction and window end.
-            On a wake, a lesson about Nora's practice needs an inferred about link to
-            Nora and three verdicts or a person's correction. A law check can refuse it.
+            A wake lesson (three verdicts or a correction) or skill (skill: name, when_to_load,
+            tools; content: its steps; cite its deeds) needs an about link to Nora. Law may refuse.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
             Args:

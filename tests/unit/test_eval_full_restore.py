@@ -189,8 +189,8 @@ def _built(tmp_path: Any, overrides: dict[str, object] | None) -> Any:
         database_url="postgresql://unused/x", workdir=tmp_path, overrides=overrides,
     ))
 
-#: Every geocoder credential, set as a deploy host's environment would hold it.
-_KEYED = {"GOOGLE_MAPS_API_KEY": "a-real-looking-key", "HKGOV_MAPS_TOKEN": "a-token"}
+#: Every geocoder credential core reads, set as a deploy host's environment would hold it.
+_KEYED = {"GOOGLE_MAPS_API_KEY": "a-real-looking-key"}
 
 def test_a_full_restore_preserves_the_configured_geocoder(tmp_path, monkeypatch) -> None:
     from nora.app.composition_readers import reverse_geocoder
@@ -203,38 +203,36 @@ def test_a_full_restore_preserves_the_configured_geocoder(tmp_path, monkeypatch)
     measured = reverse_geocoder(restored, _KEYED, cache_store=None)
     assert control is not None and type(measured) is type(control)
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_both_composed_geocoders_screen_the_areas_they_keep(tmp_path, monkeypatch, enabled) -> None:
-    """Both backends get the real area screen, bound to the reversible flag.
-    Clean areas survive in both modes; credentials are always withheld."""
+def assert_screens_its_areas(geo: Any, enabled: bool) -> None:
+    """A composed geocoder holds the real area screen, bound to the reversible flag: clean
+    areas survive in both modes, credentials are always withheld."""
     from nora.app.area_screen import screened_area
-    from nora.app.composition_readers import reverse_geocoder
     from nora.domain.ports import PlaceArea
+
+    assert geo is not None
+    screen = geo._area_screen
+    assert isinstance(screen, partial) and screen.func is screened_area
+    assert screen.keywords == {"content_checks": enabled}
+    clean = PlaceArea(district="Example District", city="Example City")
+    assert screen(clean) == clean
+    assert screen(None) is None
+    for name in (
+        f"+1 {202} {555} {101:04d}", str(UUID(int=7)),
+        ", ".join(f"{n + 0.125:.3f}" for n in (1, 2)),
+    ):
+        area = PlaceArea(district=name, city="Example City")
+        expected = PlaceArea(district=None, city="Example City") if enabled else area
+        assert screen(area) == expected
+    assert screen(PlaceArea(district="sk-" + "synthetic" * 4)) is None
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_the_composed_geocoder_screens_the_areas_it_keeps(tmp_path, monkeypatch, enabled) -> None:
+    from nora.app.composition_readers import reverse_geocoder
 
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     overrides = {"content_checks.enabled": True} if enabled else {}
-    google = reverse_geocoder(_built(tmp_path / "google", overrides), _KEYED, cache_store=None)
-    hkgov = reverse_geocoder(_built(tmp_path / "hkgov", {
-        **overrides,
-        "presence.geocode_provider": "hkgov",
-        "presence.hkgov_geocode_url": "https://example.invalid/reverseGeocode",
-    }), _KEYED, cache_store=None)
-    for geo in (google, hkgov):
-        assert geo is not None
-        screen = geo._area_screen  # type: ignore[attr-defined]
-        assert isinstance(screen, partial) and screen.func is screened_area
-        assert screen.keywords == {"content_checks": enabled}
-        clean = PlaceArea(district="Example District", city="Example City")
-        assert screen(clean) == clean
-        assert screen(None) is None
-        for name in (
-            f"+1 {202} {555} {101:04d}", str(UUID(int=7)),
-            ", ".join(f"{n + 0.125:.3f}" for n in (1, 2)),
-        ):
-            area = PlaceArea(district=name, city="Example City")
-            expected = PlaceArea(district=None, city="Example City") if enabled else area
-            assert screen(area) == expected
-        assert screen(PlaceArea(district="sk-" + "synthetic" * 4)) is None
+    assert_screens_its_areas(
+        reverse_geocoder(_built(tmp_path, overrides), _KEYED, cache_store=None), enabled)
 
 async def test_unrelated_environment_does_not_disable_full_restore_capabilities(seams, monkeypatch):
     monkeypatch.setenv(NO_GEOCODER_ENV, "generated-unrelated-value")
@@ -833,7 +831,7 @@ async def test_circle_public_adapter_uses_real_occasion_and_narrow_grant(
     assert '<social_post' in calls[0]['tag_message']
     assert not calls[0]['pre_fill']
     assert {tool.tool_name for tool in calls[0]['tools']} <= PUBLIC_GRANT
-    assert built[0]['skills_dir'] is None
+    assert built[0]['skills'] is None
     assert built[0]['models']._spec.tool_choice == 'auto'
     assert built[0]['models']._spec.model == 'public-model'
     assert bool(created) == different_route

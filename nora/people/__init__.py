@@ -12,6 +12,12 @@ from nora.people.adapters.management_api import RoomItem as RoomItem
 from nora.people.adapters.management_api import accounts_route as accounts_route
 from nora.people.adapters.management_api import identities_route as identities_route
 from nora.people.adapters.management_api import rooms_route as rooms_route
+from nora.people.adapters.operations_api import (
+    ManagementOperationItem as ManagementOperationItem,
+)
+from nora.people.adapters.operations_api import (
+    management_operations_route as management_operations_route,
+)
 from nora.people.adapters.operator_auth import (
     OPERATOR_TOKEN_ENV as OPERATOR_TOKEN_ENV,
 )

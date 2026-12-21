@@ -50,7 +50,7 @@ def _browse(persons, *, browser, computer=True, events=None, settings=None):
         unit_for=lambda platform, cid: cid,
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
-        room=room, transit_source=None,
+        room=room,
         blob_store=FakeBlobStore() if computer else None,
         computer=FakeSandboxRuntime() if computer else None,
         computer_events=events if events is not None else FakeComputerEventStore(),

@@ -299,6 +299,11 @@
    "register_web_routes": 382
   }
  },
+ "plugins/hk/tests/test_transit.py": {
+  "comment_blocks": 6,
+  "file_lines": 807,
+  "internal_docstrings": 1
+ },
  "scripts/affected_tests.py": {
   "comment_blocks": 1,
   "internal_docstrings": 4
@@ -874,7 +879,7 @@
   "comment_blocks": 3
  },
  "tests/test_factory.py": {
-  "comment_blocks": 5,
+  "comment_blocks": 3,
   "internal_docstrings": 2
  },
  "tests/test_geocode.py": {
@@ -929,8 +934,7 @@
   "internal_docstrings": 1
  },
  "tests/test_output_contracts.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
+  "comment_blocks": 1
  },
  "tests/test_persons.py": {
   "comment_blocks": 2
@@ -1014,11 +1018,6 @@
  },
  "tests/test_tracing.py": {
   "comment_blocks": 2
- },
- "tests/test_transit.py": {
-  "comment_blocks": 6,
-  "file_lines": 807,
-  "internal_docstrings": 1
  },
  "tests/test_turn_budget.py": {
   "comment_blocks": 1,
@@ -1361,7 +1360,7 @@
   "comment_blocks": 1
  },
  "tests/unit/test_tool_unknown_arguments.py": {
-  "comment_blocks": 2,
+  "comment_blocks": 1,
   "internal_docstrings": 2
  },
  "tests/unit/test_tool_unknown_arguments_wiring.py": {

@@ -9,6 +9,11 @@ from datetime import UTC, datetime
 from typing import Generic, TypeVar
 from uuid import UUID
 
+from nora.documents.app.media import (
+    DocumentPicture,
+    decode_blob_key,
+    load_document_picture,
+)
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     InvalidCursorError,
@@ -37,6 +42,7 @@ from nora.domain.managed import CheckResult, MembershipState, PersonLifecycle, r
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope as ManagedScope
 from nora.domain.management import ScopeKind as ManagedScopeKind
+from nora.domain.ports import BlobStore
 
 log = logging.getLogger("nora.documents.reads")
 
@@ -46,6 +52,7 @@ S = TypeVar("S")
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _DOCS_SOURCE = "documents.documents"
 _REVISIONS_SOURCE = "documents.revisions"
+_BLOBS_SOURCE = "documents.blobs"
 _MAX_REVISION = 2**31 - 1
 
 RoomLabel = Callable[[str, str], str]
@@ -159,6 +166,14 @@ class Shown(Generic[T]):
     room: str | None
 
 
+@dataclass(frozen=True)
+class RevisionView:
+    """One stored revision together with the canonical id of its document."""
+
+    document_id: UUID
+    stored: StoredRevision
+
+
 class _NotVisible(Exception):  # noqa: N818 — an answer ("nothing found"), not an error
     """The viewer may not read it, or it does not exist: one answer for both."""
 
@@ -176,12 +191,14 @@ class DocumentReads:
         store: DocumentStore,
         bindings: BindingStore,
         named_rooms: NamedRooms,
+        blobs: BlobStore | None = None,
         room_label: RoomLabel | None = None,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         self._store = store
         self._bindings = bindings
         self._named_rooms = named_rooms
+        self._blobs = blobs
         self._room_label = room_label
         self._clock = clock
 
@@ -364,15 +381,40 @@ class DocumentReads:
 
     async def get_revision(
         self, viewer: str, *, ref: str, revision_ref: str,
-    ) -> Read[StoredRevision]:
+    ) -> Read[RevisionView]:
         number = _parse_revision_number(revision_ref)
 
-        async def _one(stored: StoredDocument, _rooms: frozenset[RoomKey]) -> StoredRevision | None:
+        async def _one(
+            stored: StoredDocument, _rooms: frozenset[RoomKey],
+        ) -> RevisionView | None:
             if number is None:
                 return None
-            return await self._store.revision(document_id=stored.summary.id, revision=number)
+            rev = await self._store.revision(document_id=stored.summary.id, revision=number)
+            return RevisionView(document_id=stored.summary.id, stored=rev) if rev else None
 
-        async def _work() -> StoredRevision:
+        async def _work() -> RevisionView:
             return (await self._opened(viewer, ref, _one))[0]
 
         return await self._answer(_REVISIONS_SOURCE, _work)
+
+    async def get_blob(self, viewer: str, key: str) -> Read[DocumentPicture]:
+        """Read one picture named by a visible document, checking access again after bytes load."""
+        decoded = decode_blob_key(key)
+
+        async def _work() -> DocumentPicture:
+            if self._blobs is None:
+                raise _Unsettled
+            if decoded is None:
+                raise _NotVisible
+            doc_id, sha256 = decoded
+
+            async def _load(
+                stored: StoredDocument, _rooms: frozenset[RoomKey],
+            ) -> DocumentPicture | None:
+                return await load_document_picture(
+                    store=self._store, blobs=self._blobs, stored=stored, sha256=sha256,
+                )
+
+            return (await self._opened(viewer, str(doc_id), _load))[0]
+
+        return await self._answer(_BLOBS_SOURCE, _work)

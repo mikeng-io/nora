@@ -75,7 +75,7 @@ poller. Every other stage runs inside a pass.
 | | **perform** | code | performs the act through its [envelope](acts.md) — a delivery, an effect or a delegation — or records silence |
 | study | **verify** | code | writes each achieve intention's verdict, and each maintain intention's end, from closed-by, the clock and source health |
 | | **grade** | judge | an independent model grades claims, lessons and learned skills against later evidence |
-| | **learn** | model → code | proposes lessons from verdicts or a correction, and [learned skills](learning.md#learned-skills) from repeated achieved deeds; code admits them |
+| | **learn** | model → code | proposes lessons from verdicts or a correction, and [learned skills](learning.md#learned-skills) from requests answered the same way; code admits them |
 | | **report** | code | writes operator-exposure counts and tensions |
 
 Orient repeats prefetch → discover → link → rediscover until nothing new
