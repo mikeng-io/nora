@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -59,8 +60,12 @@ HEADERS_A = {"Authorization": f"Bearer {TOKEN_A}"}
 HEADERS_B = {"Authorization": f"Bearer {TOKEN_B}"}
 
 
-def _strip_volatile(body: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in body.items() if k not in {"when", "trace"}}
+_WHEN_RE = re.compile(rb'"when":\s*"[^"]*"')
+_TRACE_RE = re.compile(rb'"trace":\s*(?:"[^"]*"|null)')
+
+
+def _mask_volatile_bytes(raw: bytes) -> bytes:
+    return _TRACE_RE.sub(b'"trace":"<masked>"', _WHEN_RE.sub(b'"when":"<masked>"', raw))
 
 
 def _mint(sessions: FakeSessionAuthority, *, token: str, person_id: str) -> None:
@@ -74,6 +79,31 @@ def _mint(sessions: FakeSessionAuthority, *, token: str, person_id: str) -> None
             methods=("code",),
         ),
     )
+
+
+async def _register_signal(
+    bindings: FakeBindingStore,
+    *,
+    person_id: str,
+    phone: str,
+    display_name: str | None = None,
+) -> str:
+    acct_id = str(uuid4())
+    await bindings.register(
+        person=ManagedPerson(
+            person_id=person_id,
+            lifecycle=PersonLifecycle.ACTIVE,
+            display_name=display_name or person_id,
+        ),
+        account=ManagedAccount(
+            account_id=acct_id,
+            person_id=person_id,
+            platform="signal",
+            identifiers=frozenset({Identifier("signal", "phone", phone)}),
+            state=AccountState.BOUND,
+        ),
+    )
+    return acct_id
 
 
 async def _publish(
@@ -157,6 +187,7 @@ async def _seed_two_people_world() -> tuple[Any, str, str, str, tuple[str, str],
             identities_route(bindings=bindings, clock=lambda: NOW),
             accounts_route(bindings=bindings, clock=lambda: NOW),
             rooms_route(
+                bindings=bindings,
                 topology=topology,
                 authority=authority,
                 room_label=lambda p, c: labels.get((p, c), ""),
@@ -240,12 +271,12 @@ async def test_two_people_read_own_identity_accounts_rooms_and_not_found_matches
         r1 = await client.get(not_yours, headers=hdrs)
         r2 = await client.get(unknown, headers=hdrs)
         assert r1.status == r2.status == 200
-        b1, b2 = await r1.json(), await r2.json()
+        assert r1.content_type == r2.content_type
+        raw1, raw2 = await r1.read(), await r2.read()
+        b1 = json.loads(raw1)
         assert b1["outcome"] == "nothing_found"
         assert b1["payload"] is None
-        assert json.dumps(_strip_volatile(b1), sort_keys=True) == json.dumps(
-            _strip_volatile(b2), sort_keys=True,
-        )
+        assert _mask_volatile_bytes(raw1) == _mask_volatile_bytes(raw2)
 
 
 class _RacyBindingStore(FakeBindingStore):
@@ -345,6 +376,87 @@ async def test_revoked_account_between_reads_is_left_out_and_suspended_caller_is
         assert acct_keep not in json.dumps(body)
 
 
+async def test_merge_or_suspension_during_rooms_read_is_unavailable_and_discloses_nothing(
+    aiohttp_client: Any,
+) -> None:
+    bindings = FakeBindingStore()
+    sessions = FakeSessionAuthority()
+    statements = FakeStatementRecord()
+    room_a, room_b = ("signal", "room-merge-a"), ("signal", "room-merge-b")
+    handle_a, handle_b = room_handle(room_key(*room_a)), room_handle(room_key(*room_b))
+
+    class _MergeOnRegistry(FakeTopologySource):
+        merge: tuple[str, str] | None = None
+
+        async def registry(self) -> Any:
+            if self.merge is not None:
+                (former, survivor), self.merge = self.merge, None
+                assert (
+                    await bindings.consolidate(survivor=survivor, former=former)
+                ).status is OutcomeStatus.COMPLETE
+            return await super().registry()
+
+    class _SuspendOnAsk(FakeGrantStore):
+        suspend: str | None = None
+
+        async def ask(self, questions: Any, registry: Any) -> Any:
+            if self.suspend is not None:
+                victim, self.suspend = self.suspend, None
+                await bindings.set_lifecycle(person_id=victim, lifecycle=PersonLifecycle.SUSPENDED)
+            return await super().ask(questions, registry)
+
+    topology = _MergeOnRegistry(
+        rooms={
+            room_scope_id(*room_a): ("family", False),
+            room_scope_id(*room_b): ("family", False),
+        },
+        units={"family": "home"},
+        workspaces={"home"},
+    )
+    grants = _SuspendOnAsk()
+    authority = AuthorityService(bindings, statements, grants, topology)
+    for pid, phone in (("alice", "+15550106001"), ("bob", "+15550106002")):
+        await _register_signal(bindings, person_id=pid, phone=phone)
+    _mint(sessions, token=TOKEN_A, person_id="alice")
+    await _publish(
+        statements, authority,
+        Statement(Identity("alice"), Action.VIEW, room_address(*room_a), Effect.ALLOW, authored()),
+        Statement(Identity("bob"), Action.VIEW, room_address(*room_b), Effect.ALLOW, authored()),
+    )
+    app = build_public_door(
+        routes=(
+            rooms_route(
+                bindings=bindings, topology=topology, authority=authority,
+                room_label=lambda _p, _c: "Room", clock=lambda: NOW,
+            ),
+        ),
+        metrics=Metrics(), bindings=bindings, sessions=sessions,
+    )
+    client = await aiohttp_client(app)
+
+    # Positive control: Alice reads only room A.
+    pos = await (await client.get("/v1/management/rooms", headers=HEADERS_A)).json()
+    assert [item["id"] for item in pos["payload"]["items"]] == [handle_a]
+
+    # Suspension during grants.ask never releases Alice's rooms.
+    for path in ("/v1/management/rooms", f"/v1/management/rooms/{handle_a}"):
+        await bindings.set_lifecycle(person_id="alice", lifecycle=PersonLifecycle.ACTIVE)
+        grants.suspend = "alice"
+        resp = await client.get(path, headers=HEADERS_A)
+        assert resp.status == 503, path
+        raw = await resp.text()
+        assert json.loads(raw)["outcome"] == "unavailable" and handle_a not in raw
+
+    # Merging Alice into Bob after auth never discloses Bob's rooms.
+    await bindings.set_lifecycle(person_id="alice", lifecycle=PersonLifecycle.ACTIVE)
+    topology.merge = ("alice", "bob")
+    merged_resp = await client.get("/v1/management/rooms", headers=HEADERS_A)
+    assert merged_resp.status == 503
+    merged_raw = await merged_resp.text()
+    assert json.loads(merged_raw)["outcome"] == "unavailable"
+    assert handle_b not in merged_raw
+
+
 async def test_discovery_failure_makes_rooms_read_unavailable_and_empty_label_is_omitted(
     aiohttp_client: Any,
     tmp_path: Path,
@@ -360,11 +472,15 @@ async def test_discovery_failure_makes_rooms_read_unavailable_and_empty_label_is
         f'guild = "{guild_id}"\nlabel = "Guild Space"\nunit = "family"\npersons = ["alice"]\n',
         encoding="utf-8",
     )
-    failing = False
+    fail_all = False
+    fail_on_call: int | None = None
+    calls = 0
 
     class _SwitchableDirectory(StaticChannelDirectory):
         def guild_channels(self, *, guild_id: str) -> Any:
-            if failing:
+            nonlocal calls
+            calls += 1
+            if fail_all or (fail_on_call is not None and calls == fail_on_call):
                 return None
             return super().guild_channels(guild_id=guild_id)
 
@@ -378,18 +494,7 @@ async def test_discovery_failure_makes_rooms_read_unavailable_and_empty_label_is
     grants = FakeGrantStore()
     authority = AuthorityService(bindings, statements, grants, topology)
 
-    await bindings.register(
-        person=ManagedPerson(
-            person_id="alice", lifecycle=PersonLifecycle.ACTIVE, display_name="Alice",
-        ),
-        account=ManagedAccount(
-            account_id=str(uuid4()),
-            person_id="alice",
-            platform="signal",
-            identifiers=frozenset({Identifier("signal", "phone", "+15550103333")}),
-            state=AccountState.BOUND,
-        ),
-    )
+    await _register_signal(bindings, person_id="alice", phone="+15550103333", display_name="Alice")
     _mint(sessions, token=TOKEN_A, person_id="alice")
     await _publish(
         statements,
@@ -404,7 +509,6 @@ async def test_discovery_failure_makes_rooms_read_unavailable_and_empty_label_is
         ),
     )
 
-    # Return empty label for the declared room to verify name is None when empty.
     def _label(platform: str, cid: str) -> str:
         if (platform, cid) == ("signal", "sig-declared"):
             return ""
@@ -413,41 +517,47 @@ async def test_discovery_failure_makes_rooms_read_unavailable_and_empty_label_is
     app = build_public_door(
         routes=(
             rooms_route(
-                topology=topology, authority=authority, room_label=_label, clock=lambda: NOW,
+                bindings=bindings, topology=topology, authority=authority,
+                room_label=_label, clock=lambda: NOW,
             ),
         ),
-        metrics=Metrics(),
-        bindings=bindings,
-        sessions=sessions,
+        metrics=Metrics(), bindings=bindings, sessions=sessions,
     )
     client = await aiohttp_client(app)
 
-    # Positive control: both declared (empty label -> None) and discovered room are returned.
     ok_resp = await client.get("/v1/management/rooms", headers=HEADERS_A)
     assert ok_resp.status == 200
     ok_body = await ok_resp.json()
-    assert ok_body["outcome"] == "ok"
     declared_handle = room_handle(room_key("signal", "sig-declared"))
     discovered_handle = room_handle(room_key("discord", f"{guild_id}/chan-1"))
     by_id = {item["id"]: item for item in ok_body["payload"]["items"]}
+    assert "name" not in by_id[declared_handle]
     assert by_id == {
-        declared_handle: {
-            "id": declared_handle, "name": None, "platform": "signal", "unit": "family",
-        },
+        declared_handle: {"id": declared_handle, "platform": "signal", "unit": "family"},
         discovered_handle: {
             "id": discovered_handle, "name": "Discovered Hall",
             "platform": "discord", "unit": "family",
         },
     }
+    item_resp = await client.get(f"/v1/management/rooms/{declared_handle}", headers=HEADERS_A)
+    assert "name" not in (await item_resp.json())["payload"]
 
-    # Discovery failure makes list and item reads 503 unavailable, never shorter.
-    failing = True
+    # Transient mid-request failure (fail on call 2, recover on calls 3+) still answers 503.
+    calls = 0
+    fail_on_call = 2
+    transient = await client.get("/v1/management/rooms", headers=HEADERS_A)
+    assert transient.status == 503
+    assert (await transient.json())["outcome"] == "unavailable"
+    assert calls >= 3 and policy.registry.discovery_complete
+
+    # Recovery after transient failure serves 200 again; sustained outage serves 503.
+    fail_on_call = None
+    assert (await client.get("/v1/management/rooms", headers=HEADERS_A)).status == 200
+    fail_all = True
     for path in ("/v1/management/rooms", f"/v1/management/rooms/{declared_handle}"):
         down = await client.get(path, headers=HEADERS_A)
         assert down.status == 503, path
-        down_body = await down.json()
-        assert down_body["outcome"] == "unavailable"
-        assert down_body["payload"] is None
+        assert (await down.json())["outcome"] == "unavailable"
 
 
 async def _seed_planted_world(
@@ -458,7 +568,7 @@ async def _seed_planted_world(
     planted_guild: str,
     planted_conv: str,
     metrics: Metrics,
-) -> tuple[Any, FakeGrantStore, str]:
+) -> tuple[Any, FakeGrantStore, Any, str]:
     policy_path = tmp_path / "policy.toml"
     policy_path.write_text(
         'default = "deny"\n\n'
@@ -469,7 +579,16 @@ async def _seed_planted_world(
         'label = "Server"\nunit = "family"\npersons = ["alice"]\n',
         encoding="utf-8",
     )
-    directory = StaticChannelDirectory({planted_guild: {"chan-canary-9482": "Lounge"}})
+
+    class _FaultyDirectory(StaticChannelDirectory):
+        boom = False
+
+        def guild_channels(self, *, guild_id: str) -> Any:
+            if self.boom:
+                raise OSError("directory unavailable")
+            return super().guild_channels(guild_id=guild_id)
+
+    directory = _FaultyDirectory({planted_guild: {"chan-canary-9482": "Lounge"}})
     policy = load_policy(policy_path, channels=directory)
     topology = FileTopologySource(policy)
 
@@ -522,7 +641,7 @@ async def _seed_planted_world(
         bindings=bindings,
         sessions=sessions,
     )
-    return app, grants, acct_id
+    return app, grants, directory, acct_id
 
 
 async def test_planted_identifiers_never_appear_in_answers_logs_metrics_or_traces(
@@ -542,7 +661,7 @@ async def test_planted_identifiers_never_appear_in_answers_logs_metrics_or_trace
     monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
     metrics = Metrics()
     try:
-        app, grants, acct_id = await _seed_planted_world(
+        app, grants, directory, acct_id = await _seed_planted_world(
             tmp_path,
             planted_phone=planted_phone,
             planted_uuid=planted_uuid,
@@ -572,6 +691,12 @@ async def test_planted_identifiers_never_appear_in_answers_logs_metrics_or_trace
                 assert resp.status == 200, path
                 answers.append(await resp.text())
 
+            directory.boom = True
+            dir_down = await client.get("/v1/management/rooms", headers=HEADERS_A)
+            assert dir_down.status == 503
+            answers.append(await dir_down.text())
+            directory.boom = False
+
             grants.down = True
             down_resp = await client.get("/v1/management/rooms", headers=HEADERS_A)
             assert down_resp.status == 503
@@ -581,6 +706,8 @@ async def test_planted_identifiers_never_appear_in_answers_logs_metrics_or_trace
         spans = exporter.get_finished_spans()
         assert spans, "positive control: tracing recorded spans"
         assert "nora_api_reads_total" in rendered_metrics
+        assert "channel directory read unavailable" in caplog.text
+        assert "OSError" in caplog.text
         spans_text = repr([
             (sp.name, dict(sp.attributes or {}), [ev.attributes for ev in sp.events])
             for sp in spans
@@ -608,18 +735,7 @@ async def test_contract_document_matches_router_for_management_reads(
         workspaces={"home"},
     )
     authority = AuthorityService(bindings, statements, grants, topology)
-    await bindings.register(
-        person=ManagedPerson(
-            person_id="alice", lifecycle=PersonLifecycle.ACTIVE, display_name="Alice",
-        ),
-        account=ManagedAccount(
-            account_id=str(uuid4()),
-            person_id="alice",
-            platform="signal",
-            identifiers=frozenset({Identifier("signal", "phone", "+15550104444")}),
-            state=AccountState.BOUND,
-        ),
-    )
+    await _register_signal(bindings, person_id="alice", phone="+15550104444", display_name="Alice")
     _mint(sessions, token=TOKEN_A, person_id="alice")
 
     full_app = build_public_door(

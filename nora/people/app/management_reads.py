@@ -132,6 +132,7 @@ async def list_own_accounts(
 async def list_own_rooms(
     caller: Caller,
     *,
+    bindings: BindingStore,
     topology: TopologySource,
     authority: AuthorityService,
     room_label: RoomLabel,
@@ -141,8 +142,14 @@ async def list_own_rooms(
         return unavailable("non-person-caller"), None
     try:
         registry = await topology.registry()
+        failures_before = (
+            registry.discovery_failures if isinstance(registry, PolicyRegistry) else 0
+        )
         resources = registry.registered()
-        if isinstance(registry, PolicyRegistry) and not registry.discovery_complete:
+        if isinstance(registry, PolicyRegistry) and (
+            not registry.discovery_complete
+            or registry.discovery_failures != failures_before
+        ):
             return unavailable("room-discovery-unavailable"), None
         candidates: dict[Scope, tuple[RegisteredResource, str, str]] = {}
         for resource in resources:
@@ -175,10 +182,16 @@ async def list_own_rooms(
                     unit=unit,
                 )
             )
-        if isinstance(registry, PolicyRegistry) and not registry.discovery_complete:
+        if isinstance(registry, PolicyRegistry) and (
+            not registry.discovery_complete
+            or registry.discovery_failures != failures_before
+        ):
             return unavailable("room-discovery-unavailable"), None
+        verdict, _ = await active_canonical_person(bindings, caller.person_id)
     except Exception as exc:  # noqa: BLE001 — fail closed without logging room keys
         log.error("rooms read unavailable: %s", type(exc).__name__)
         return unavailable("rooms-unavailable"), None
+    if verdict is not Verdict.ALLOWED:
+        return unavailable("caller-changed"), None
     ordered = tuple(sorted(rooms, key=lambda entry: (entry.unit, entry.platform, entry.id)))
     return complete(), ordered

@@ -169,6 +169,7 @@ def public_routes(
     if topology is not None and authority is not None and room_label is not None:
         routes.append(
             rooms_route(
+                bindings=bindings,
                 topology=topology,
                 authority=authority,
                 room_label=room_label,

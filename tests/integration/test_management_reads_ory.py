@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -60,8 +61,12 @@ TOKEN_A = "synthetic-keto-rooms-token-a"  # noqa: S105 — synthetic test fixtur
 HEADERS_A = {"Authorization": f"Bearer {TOKEN_A}"}
 
 
-def _strip_volatile(body: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in body.items() if k not in {"when", "trace"}}
+_WHEN_RE = re.compile(rb'"when":\s*"[^"]*"')
+_TRACE_RE = re.compile(rb'"trace":\s*(?:"[^"]*"|null)')
+
+
+def _mask_volatile_bytes(raw: bytes) -> bytes:
+    return _TRACE_RE.sub(b'"trace":"<masked>"', _WHEN_RE.sub(b'"when":"<masked>"', raw))
 
 
 def _load_test_policy(tmp_path: Path) -> Any:
@@ -133,16 +138,17 @@ async def _assert_rooms_responses(http: aiohttp.ClientSession, base: str) -> Non
     invented = room_handle(room_key("signal", "invented-room"))
     async with http.get(f"{base}/v1/management/rooms/{invented}", headers=HEADERS_A) as r_inv:
         assert r_inv.status == 200
-        b_inv = await r_inv.json()
+        raw_inv = await r_inv.read()
+        inv_ct = r_inv.content_type
+        b_inv = json.loads(raw_inv)
         assert b_inv["outcome"] == "nothing_found"
         assert b_inv["payload"] is None
     for forbidden in (handle_b, handle_work):
         async with http.get(f"{base}/v1/management/rooms/{forbidden}", headers=HEADERS_A) as r_forb:
             assert r_forb.status == 200
-            b_forb = await r_forb.json()
-            assert json.dumps(_strip_volatile(b_forb), sort_keys=True) == json.dumps(
-                _strip_volatile(b_inv), sort_keys=True,
-            )
+            assert r_forb.content_type == inv_ct
+            raw_forb = await r_forb.read()
+            assert _mask_volatile_bytes(raw_forb) == _mask_volatile_bytes(raw_inv)
 
 
 async def test_management_rooms_on_real_keto_handles_inheritance_denies_discovery_and_outage(
@@ -227,6 +233,7 @@ async def test_management_rooms_on_real_keto_handles_inheritance_denies_discover
             door = build_public_door(
                 routes=(
                     rooms_route(
+                        bindings=bindings,
                         topology=topology,
                         authority=authority,
                         room_label=functools.partial(room_label, policy),

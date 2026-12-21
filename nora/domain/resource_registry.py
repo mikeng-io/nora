@@ -208,6 +208,7 @@ class PolicyRegistry:
         self._network_names = {name.casefold() for name in PLATFORM_NAMES.values()}
         self._refused: set[tuple[str, str]] = set()
         self._discovery_complete = not self._spaces
+        self._discovery_failures = 0
 
     def _room_parent(self, room: Conversation) -> ResourceAddress:
         for cid in room.ids:
@@ -289,9 +290,16 @@ class PolicyRegistry:
         """Whether every declared space had a live channel listing on the last read."""
         return self._discovery_complete
 
+    @property
+    def discovery_failures(self) -> int:
+        """Count of discovery reads that could not list every declared space."""
+        return self._discovery_failures
+
     def _read_rooms(self) -> list[tuple[RegisteredResource, Conversation]]:
         if self._channels is None:
             self._discovery_complete = not self._spaces
+            if self._spaces:
+                self._discovery_failures += 1
             return []
         observations: list[tuple[Conversation, ChannelObservation]] = []
         listed_guilds: set[str] = set()
@@ -300,8 +308,7 @@ class PolicyRegistry:
             try:
                 listing = self._channels.guild_channels(guild_id=guild_id)
             except Exception as exc:  # noqa: BLE001 - an adapter failure is an unavailable read.
-                log.warning("channel directory read unavailable for server %s (%s)",
-                            guild_id, type(exc).__name__)
+                log.warning("channel directory read unavailable (%s)", type(exc).__name__)
                 listing = None
             self._discovery.apply_listing(guild_id, listing)
             if listing is not None:
@@ -309,6 +316,8 @@ class PolicyRegistry:
                 listed_spaces.add((platform, guild_id))
             observations.extend((entry, row) for row in self._discovery.observed(guild_id))
         self._discovery_complete = len(listed_spaces) == len(self._spaces)
+        if not self._discovery_complete:
+            self._discovery_failures += 1
         counts = Counter(
             (entry.unit, fold_room_name(row.name))
             for entry, row in observations if not row.retired

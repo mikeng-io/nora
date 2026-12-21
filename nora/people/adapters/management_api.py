@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import TypeVar
+from typing import Any, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, SerializerFunctionWrapHandler, model_serializer
 
 from nora.domain.api import (
     CallerKind,
@@ -60,6 +60,13 @@ class RoomItem(BaseModel):
     name: str | None = None
     platform: str
     unit: str
+
+    @model_serializer(mode="wrap")
+    def _omit_missing_name(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("name") is None:
+            data.pop("name", None)
+        return data
 
 
 def _now_utc() -> datetime:
@@ -206,6 +213,7 @@ def accounts_route(
 
 def rooms_route(
     *,
+    bindings: BindingStore,
     topology: TopologySource,
     authority: AuthorityService,
     room_label: RoomLabel,
@@ -217,6 +225,7 @@ def rooms_route(
         observed_at = clock()
         outcome, found = await list_own_rooms(
             request.caller,
+            bindings=bindings,
             topology=topology,
             authority=authority,
             room_label=room_label,
@@ -236,6 +245,7 @@ def rooms_route(
         observed_at = clock()
         outcome, found = await list_own_rooms(
             request.caller,
+            bindings=bindings,
             topology=topology,
             authority=authority,
             room_label=room_label,
