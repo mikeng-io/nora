@@ -764,7 +764,7 @@ async def test_server_spans_name_the_route_template_never_the_path_or_query(
         # Set after the app is built, which initialises the instrumentation's own mode.
         monkeypatch.setattr(aiohttp_server, "_sem_conv_opt_in_mode", semconv)
         client = await aiohttp_client(app)
-        for path in ("/v1/documents/documents/planted-id", "/v1/management/rooms/planted-id"):
+        for path in ("/v1/documents/documents/planted-id", "/v1/nowhere/planted-id"):
             await client.get(f"{path}?unit=planted-query", headers=HEADERS_A)
 
         item, unmatched = exporter.get_finished_spans()
