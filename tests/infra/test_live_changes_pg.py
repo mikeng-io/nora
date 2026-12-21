@@ -60,11 +60,11 @@ from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import ChangeHub, ChangeTimings
 from nora.web.v1.changes import ChangeStream, notice_frame
-from tests.fakes import ManualClock
 
 pytestmark = pytest.mark.integration
 
-TIMINGS = ChangeTimings(keepalive=10.0, check=30.0, check_timeout=5.0, life=100.0,
+# The streams keep the loop's own time here; a 50 ms grid keeps each test short.
+TIMINGS = ChangeTimings(keepalive=10.0, decide=0.05, check=30.0, check_timeout=5.0, life=100.0,
                         per_person=3, total=5, slow_bound=2)
 ROOM_A = ("signal", "room-a")  # names alice
 ROOM_B = ("signal", "room-b")  # names bob only
@@ -166,8 +166,7 @@ async def _access() -> dict[str, Any]:
 async def _start(url: str, dsn: str | None = None, **listener: Any) -> Live:
     access = await _access()
     named = access["named"]
-    hub = ChangeHub({ContractName.DOCUMENTS: DocumentChangeAudience(named)}, TIMINGS,
-                    ManualClock())
+    hub = ChangeHub({ContractName.DOCUMENTS: DocumentChangeAudience(named)}, TIMINGS)
     heard = _Heard(hub)
     settings = {"health_interval": 0.2, "health_timeout": 1.0, "backoff": (0.05,), **listener}
     changes = ChangeListener(dsn or listen_dsn(url), heard, **settings)
@@ -367,31 +366,35 @@ async def test_a_refused_repeated_rolled_back_or_unchanged_write_publishes_nothi
 async def test_a_change_in_a_room_that_names_nobody_reaches_no_stream_even_its_maker(
     live: Live,
 ) -> None:
-    _, _, alice = await _stream(live, "alice")
-    _, _, bob = await _stream(live, "bob")
+    mine, theirs = await _create(live, ROOM_A), await _create(live, ROOM_B)
+    alice_sent: asyncio.Queue[bytes] = asyncio.Queue()
+    bob_sent: asyncio.Queue[bytes] = asyncio.Queue()
+    await _stream(live, "alice", sent=alice_sent)
+    await _stream(live, "bob", sent=bob_sent)
     await _create(live, ROOM_OPEN)  # alice made it, and the room is open to anyone
-    await _create(live, ROOM_B)
-    assert len(await live.until_marker()) == 2
-    await _create(live, ROOM_A)  # the positive control
-    await live.until_marker()
-    await asyncio.sleep(0)
-    assert b"".join(alice).count(b"data: ") == 2
-    assert b"".join(bob).count(b"data: ") == 2  # from room-b only
+    for document_id, by in ((mine, "alice"), (theirs, "bob")):  # the positive controls
+        await live.store.change_state(document_id=document_id, state="archived", set_by=by)
+    # A notice of the open room's document would add a revisions frame, merged or before.
+    documents_only = notice_frame(ContractName.DOCUMENTS, "documents")
+    assert await asyncio.wait_for(alice_sent.get(), 15) == documents_only
+    assert await asyncio.wait_for(bob_sent.get(), 15) == documents_only
 
 
 async def test_a_stalled_client_blocks_no_write_and_no_one_else_and_holds_no_pool_connection(
     live: Live,
 ) -> None:
     stall = asyncio.Event()
+    sent: asyncio.Queue[bytes] = asyncio.Queue()
     _, stalled, _ = await _stream(live, "alice", stall=stall)
-    _, flowing, frames = await _stream(live, "alice")
+    _, flowing, _ = await _stream(live, "alice", sent=sent)
     _, _, _ = await _stream(live, "bob")
+    both = b"".join(notice_frame(ContractName.DOCUMENTS, c) for c in WRITTEN_COLLECTIONS)
     for n in range(TIMINGS.slow_bound + 2):
         await asyncio.wait_for(_create(live, title=f"doc {n}"), 15)  # the write completes
-        assert len(await live.until_marker()) == 1
+        assert await asyncio.wait_for(sent.get(), 15) == both  # and the other stream is told
         assert live.engine.pool.checkedout() == 0
-    assert b"".join(frames).count(b"data: ") == 2 * (TIMINGS.slow_bound + 2)
-    assert stalled.done() and not flowing.done()
+    await asyncio.wait_for(stalled, 15)  # past its bound
+    assert not flowing.done()
     raw = await asyncpg.connect(listen_dsn(live.url))
     try:
         backends = await raw.fetchval(

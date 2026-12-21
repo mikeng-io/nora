@@ -1,10 +1,8 @@
-"""Integration: live change notices on the real public door, against real Postgres, pinned Ory
-Kratos sessions and Keto access.
+"""Live change notices on the real public door, with real Postgres, Kratos sessions and Keto.
 
-A person is told only of changes in rooms that name them: not one open to anyone, not one they
-left, not even for a document they made there. A read after a notice has the change. A session
-ended in Kratos, or Keto stopping, closes the stream at the next fixed check, and closing the door
-leaves no stream task and no listening connection.
+A person is told only of changes in rooms that name them, even for a document they made in another.
+A read after a notice has the change; an ended session or Keto stopping closes the stream at the
+next fixed check; closing the door leaves no stream task and no listening connection.
 """
 
 from __future__ import annotations
@@ -54,7 +52,7 @@ ROOM_A = ("signal", "room-live-a")  # names alice
 ROOM_B = ("signal", "room-live-b")  # names bob
 ROOM_OPEN = ("signal", "room-live-open")  # open to anyone
 ROOM_LEFT = ("signal", "room-live-left")  # alice was named, then left
-TIMINGS = ChangeTimings(keepalive=1.0, check=2.0, check_timeout=1.5, life=120.0,
+TIMINGS = ChangeTimings(keepalive=1.0, decide=0.25, check=2.0, check_timeout=1.5, life=120.0,
                         per_person=2, total=8, slow_bound=16)
 
 
@@ -200,8 +198,7 @@ async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentSto
 
     for room in (ROOM_OPEN, ROOM_LEFT):  # alice made both, and neither room names her
         await create(room, "alice", "made but not told")
-    await create(ROOM_A, "alice", "not for bob")
-    assert await alice.next_data() == {"documents", "revisions"}  # only the room-a one
+    # Each marker touches documents only, so a leaked create shows as revisions, merged or not.
     await store.change_state(document_id=a_doc, state="archived", set_by="alice")
     await store.change_state(document_id=b_doc, state="archived", set_by="bob")
     assert await alice.next_data() == {"documents"}

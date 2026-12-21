@@ -33,6 +33,7 @@ class ChangeTimings:
     """Every interval and bound of a stream, in seconds and counts; none is hidden in the code."""
 
     keepalive: float
+    decide: float
     check: float
     check_timeout: float
     life: float
@@ -41,8 +42,10 @@ class ChangeTimings:
     slow_bound: int
 
     def __post_init__(self) -> None:
-        if min(self.keepalive, self.check, self.check_timeout, self.life) <= 0:
+        if min(self.keepalive, self.decide, self.check, self.check_timeout, self.life) <= 0:
             raise ValueError("stream intervals are positive")
+        if self.decide > self.check_timeout:
+            raise ValueError("decisions come at least as often as a check may take")
         if self.check_timeout >= self.check:
             raise ValueError("a check must time out before the next one is due")
         if not 0 < self.per_person < self.total or self.slow_bound < 1:
@@ -85,16 +88,20 @@ def _detached(coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
 
 @dataclass(eq=False)
 class ChangeStream:
-    """One open stream. Pending changes are a set, so hidden ones collapse instead of piling up."""
+    """One open stream. Pending changes are a set, so hidden ones collapse instead of piling up.
+
+    Each `decide` interval, what is pending is asked about on its own, one question per contract,
+    never after an earlier question: a change is decided by the check of its own grid point."""
 
     hub: ChangeHub
     person_id: str
     session_id: str | None
     reidentify: Reidentify = field(repr=False)
     _pending: set[Change] = field(default_factory=set, repr=False)
+    _held: set[Change] = field(default_factory=set, repr=False)
+    _deciding: set[asyncio.Task[None]] = field(default_factory=set, repr=False)
     _out: set[tuple[ContractName, str]] = field(default_factory=set, repr=False)
     _undelivered: int = 0
-    _arrived: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
     _ready: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
     _done: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
     ended: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
@@ -104,7 +111,6 @@ class ChangeStream:
         """Take a published change for filtering; never waits."""
         if not self._done.is_set():
             self._pending.add(change)
-            self._arrived.set()
 
     def close(self) -> None:
         """End the stream; its handler returns and the client reconnects and reads again."""
@@ -115,16 +121,16 @@ class ChangeStream:
         clock, timings = self.hub.clock, self.hub.timings
         start = clock.time()
         tasks = [_detached(self._guard(body)) for body in (
-            self._keepalive(write, start), self._checks(start), self._filter(),
+            self._keepalive(write, start), self._checks(start), self._decide(start),
             self._sender(write), self._expire(start + timings.life),
         )]
         try:
             await self._done.wait()
         finally:
             self.close()
-            for task in tasks:
+            for task in (*tasks, *self._deciding):
                 task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.gather(*tasks, *self._deciding, return_exceptions=True)
             self.hub.release(self)
 
     async def _guard(self, body: Coroutine[Any, Any, None]) -> None:
@@ -162,23 +168,35 @@ class ChangeStream:
             views = await self._within(due + timings.check_timeout, self._session_and_views())
             if views is None:
                 return
-            await self._release(views, None)
+            held, self._held = self._held, set()
+            await self._release(views, held)
 
-    async def _filter(self) -> None:
+    async def _decide(self, start: float) -> None:
+        timings = self.hub.timings
+        tick = 1
         while True:
-            await self._arrived.wait()
-            self._arrived.clear()
+            at = start + tick * timings.decide
+            await self.hub.clock.sleep_until(at)
+            tick += 1
             batch, self._pending = self._pending, set()
-            deadline = self.hub.clock.time() + self.hub.timings.check_timeout
-            views = await self._within(deadline, self._views(c.contract for c in batch))
-            if views is None:
-                self._pending |= batch  # decided at the next fixed check
-                continue
-            await self._release(views, batch)
+            for contract in {change.contract for change in batch}:
+                part = {change for change in batch if change.contract is contract}
+                task = _detached(self._decide_part(contract, part, at + timings.check_timeout))
+                self._deciding.add(task)
+                task.add_done_callback(self._deciding.discard)
 
-    async def _release(self, views: Views, batch: set[Change] | None) -> None:
-        if batch is None:
-            batch, self._pending = self._pending, set()
+    async def _decide_part(self, contract: ContractName, part: set[Change], by: float) -> None:
+        """Release what `part` may show, or hold it for the next fixed check if unanswered."""
+        try:
+            views = await self._within(by, self._views((contract,)))
+            if views is not None:
+                await self._release(views, part)
+                return
+        except Exception as exc:  # noqa: BLE001 — never let one change end the stream
+            log.info("change decision failed: %s", type(exc).__name__)
+        self._held |= part
+
+    async def _release(self, views: Views, batch: set[Change]) -> None:
         visible = [c for c in batch if c.contract in views and views[c.contract].sees(c)]
         if not visible:
             return
@@ -220,11 +238,12 @@ class ChangeStream:
                 and caller.person_id == self.person_id and caller.session_id == self.session_id)
 
     async def _views(self, contracts: Iterable[ContractName]) -> Views | None:
+        """Each contract's view, None if any is unanswered; a contract with no rule shows none."""
         views: dict[ContractName, ChangeView] = {}
         for contract in set(contracts):
             audience = self.hub.audiences.get(contract)
             if audience is None:
-                continue  # a contract with no rule tells nobody
+                continue
             view = await audience.reach(self.person_id)
             if view is None:
                 return None

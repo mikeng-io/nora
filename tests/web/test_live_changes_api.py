@@ -53,7 +53,7 @@ from nora.web.v1.changes_route import ChangeNotice
 from tests.fakes import ManualClock
 
 TIMINGS = ChangeTimings(
-    keepalive=10.0, check=30.0, check_timeout=5.0, life=100.0,
+    keepalive=10.0, decide=1.0, check=30.0, check_timeout=5.0, life=100.0,
     per_person=2, total=3, slow_bound=3,
 )
 PERSON = "person-planted-5c1e"
@@ -124,7 +124,7 @@ async def _frame(resp: Any) -> bytes:
 async def _notice(world: dict[str, Any], at: float) -> None:
     await world["clock"].advance_to(at)
     world["hub"].received(document_change(ROOM, WRITTEN_COLLECTIONS))
-    await world["clock"].advance_to(at)
+    await world["clock"].advance_to(at + TIMINGS.decide)  # decided at the next grid point
 
 
 async def test_a_stream_carries_only_closed_notices_and_its_headers_name_nothing(
@@ -265,7 +265,7 @@ async def _stream_span(client: Any, world: dict[str, Any], exporter: InMemorySpa
     exporter.clear()
     resp = await client.get("/v1/changes", headers=HEADERS)
     for _ in range(notices):
-        await _notice(world, world["clock"].time() + 0.5)
+        await _notice(world, world["clock"].time())
     await fail(world)
     raw = await asyncio.wait_for(resp.content.read(), 5)  # returns only at the end of the stream
     assert raw.count(b"data: ") == notices * len(WRITTEN_COLLECTIONS)

@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from nora.documents import DocumentChangeAudience
+from nora.documents.domain.changes import NamedRoomsView
 from nora.domain.access_contract import (
     Action,
     Effect,
@@ -50,7 +51,7 @@ from nora.web.v1.changes import KEEPALIVE, notice_frame
 from tests.fakes import ManualClock, settle
 
 TIMINGS = ChangeTimings(
-    keepalive=10.0, check=30.0, check_timeout=5.0, life=100.0,
+    keepalive=10.0, decide=1.0, check=30.0, check_timeout=5.0, life=100.0,
     per_person=2, total=3, slow_bound=3,
 )
 ROOM_A = ("signal", "room-a")  # names alice
@@ -155,9 +156,22 @@ async def _open(world: World, *, stall: asyncio.Event | None = None) -> asyncio.
     return task
 
 
-async def _run(*, keto: str, writes: list[tuple[float, Change]]) -> World:
+class _SlowNobody:
+    """Another contract's audience: it answers after 3 s of the injected clock and shows nothing."""
+
+    def __init__(self, clock: ManualClock) -> None:
+        self.clock = clock
+
+    async def reach(self, person_id: str) -> Any:
+        await self.clock.sleep_until(self.clock.time() + 3.0)
+        return NamedRoomsView(frozenset())
+
+
+async def _run(*, keto: str, writes: list[tuple[float, Change]], other: bool = False) -> World:
     """One stream from 0 to past its life; `writes` are published at their times."""
     world = await _world()
+    if other:
+        world.hub.audiences[ContractName.GRAPH] = _SlowNobody(world.clock)
     task = await _open(world)
     world.grants.delay = 2.0 if keto == "slow" else 0.0
     world.grants.down = keto == "failing"
@@ -189,6 +203,45 @@ async def test_a_change_the_person_may_not_see_leaves_the_frames_of_a_run_with_n
         assert visible.frames != control.frames
 
 
+VISIBLE = document_change(ROOM_A, WRITTEN_COLLECTIONS)
+ORDERS = {
+    "hidden_then_visible": "HV",
+    "visible_then_hidden": "VH",
+    "interleaved": "HVHVH",
+}
+
+
+def _sequence(order: str, hidden: Change) -> list[tuple[float, Change]]:
+    """Changes 0.6 s apart from 2.5 s: closer together than slow access takes to answer."""
+    return [(2.5 + 0.6 * i, VISIBLE if kind == "V" else hidden) for i, kind in enumerate(order)]
+
+
+@pytest.mark.parametrize("keto", ["ok", "slow", "failing"])
+@pytest.mark.parametrize("order", list(ORDERS))
+@pytest.mark.parametrize("room", [ROOM_B, ROOM_OPEN, ROOM_LEFT])
+async def test_a_hidden_change_never_moves_a_visible_one(
+    room: tuple[str, str], order: str, keto: str,
+) -> None:
+    writes = _sequence(ORDERS[order], document_change(room, WRITTEN_COLLECTIONS))
+    control = await _run(keto=keto, writes=[(at, c) for at, c in writes if c == VISIBLE])
+    mixed = await _run(keto=keto, writes=writes)
+    assert mixed.frames == control.frames
+    assert mixed.closed_at == control.closed_at
+    if keto != "failing":  # the positive control: the visible ones were sent
+        assert any(frame.startswith(b"data: ") for _, frame in control.frames)
+
+
+@pytest.mark.parametrize("order", list(ORDERS))
+async def test_a_hidden_change_of_another_contract_never_moves_a_visible_one(order: str) -> None:
+    hidden = Change(ContractName.GRAPH, ("claims",), ("family",))
+    writes = _sequence(ORDERS[order], hidden)
+    control = await _run(keto="ok", other=True,
+                         writes=[(at, c) for at, c in writes if c == VISIBLE])
+    mixed = await _run(keto="ok", other=True, writes=writes)
+    assert mixed.frames == control.frames and mixed.closed_at == control.closed_at
+    assert any(frame.startswith(b"data: ") for _, frame in control.frames)
+
+
 async def test_a_visible_change_sends_one_notice_per_collection_and_keepalives_keep_time() -> None:
     world = await _world()
     task = await _open(world)
@@ -196,8 +249,8 @@ async def test_a_visible_change_sends_one_notice_per_collection_and_keepalives_k
     world.hub.received(document_change(ROOM_A, WRITTEN_COLLECTIONS))
     world.hub.received(document_change(ROOM_A, ("documents",)))
     await world.clock.advance_to(25.0)
-    assert world.frames == [
-        (3.0, notice_frame(ContractName.DOCUMENTS, "documents")
+    assert world.frames == [  # decided at the grid point after it arrived
+        (4.0, notice_frame(ContractName.DOCUMENTS, "documents")
          + notice_frame(ContractName.DOCUMENTS, "revisions")),
         (10.0, KEEPALIVE),
         (20.0, KEEPALIVE),
@@ -242,7 +295,7 @@ async def test_an_ended_session_or_lost_access_closes_the_stream_at_the_next_fix
 
 
 @pytest.mark.parametrize(("end", "closes_at"), [
-    (_end_session, 4.0), (_kratos_down, 4.0),
+    (_end_session, 5.0), (_kratos_down, 5.0),  # the grid point after it arrived at 4 s
     # Access for a suspended or held person cannot be answered, so the fixed check decides.
     (_suspend, TIMINGS.check), (_hold, TIMINGS.check),
 ])
