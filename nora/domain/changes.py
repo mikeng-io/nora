@@ -22,9 +22,10 @@ MISSED_PAYLOAD = '{"missed":true}'
 
 
 class ChangeKind(StrEnum):
-    """What a notice says changed. Access changed is the other kind the design names."""
+    """What a notice says changed: something the person may see, or what they may see at all."""
 
     CONTENT_CHANGED = "content_changed"
+    ACCESS_CHANGED = "access_changed"
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,14 @@ class ChangeView(Protocol):
 
     def sees(self, change: Change) -> bool:
         """Whether this person may be told that `change` happened."""
+        ...
+
+    def lost_since(self, earlier: ChangeView) -> bool:
+        """Whether something `earlier` reached is gone now; a view it cannot compare is a loss."""
+        ...
+
+    def gained_since(self, earlier: ChangeView) -> bool:
+        """Whether something is reached now that `earlier` did not reach."""
         ...
 
 

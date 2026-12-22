@@ -73,10 +73,11 @@ PRIVATE_API_HOST = "127.0.0.1"
 PRIVATE_API_PORT = 9110
 PRIVATE_API_BASE_URL = f"http://{PRIVATE_API_HOST}:{PRIVATE_API_PORT}"
 
-# Keep-alives inside a proxy's 60 s idle limit; a check a minute, so an ended session or lost
-# access closes a stream within one; an hour's life; a person's few devices, well under the door.
+# Keep-alives inside a proxy's 60 s idle limit; a check every 10 s answered within 5, so a lost
+# room is told, or an ended session closes the stream, within 15 s; an hour's life; a person's
+# few devices, well under the door.
 LIVE_CHANGE_TIMINGS = ChangeTimings(
-    keepalive=15.0, decide=1.0, check=60.0, check_timeout=10.0, life=3600.0,
+    keepalive=15.0, decide=1.0, check=10.0, check_timeout=5.0, life=3600.0,
     per_person=4, total=256, slow_bound=32,
 )
 

@@ -131,8 +131,9 @@ revoked caller learns nothing from a connection it already held.
 - The connection runs one way. What a caller does is an ordinary request.
 - A notice is not a delivery. One that is lost is covered by the next read: a caller
   that reconnects reads again, and one that cannot hold a connection asks at intervals.
-- A notice is published with the change that caused it, so a caller that reads again never
-  finds the state from before.
+- A content notice is published with the change that caused it, so a caller that reads
+  again never finds the state from before. A loss of access is found within seconds by
+  asking again, and a read after its notice shows only the new state.
 - A change to something the caller may not see sends no notice, so its timing reveals
   nothing.
 - **Losing access is itself a change.** When something a caller could see stops being

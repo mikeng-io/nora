@@ -15,12 +15,14 @@ import pytest
 from sqlalchemy.engine import make_url
 
 from nora.domain.api import ContractName
-from nora.domain.changes import CHANGES_CHANNEL
+from nora.domain.changes import CHANGES_CHANNEL, ChangeKind
 from nora.domain.documents import WRITTEN_COLLECTIONS
 from nora.infra.sql.changes import ChangeListener, listen_dsn
 from nora.web.v1 import ChangeHub
 from nora.web.v1.changes import notice_frame
 from tests.infra.test_live_changes_pg import ROOM_A, TIMINGS, Live, _Heard, _stream, live
+
+CONTENT = ChangeKind.CONTENT_CHANGED
 
 pytestmark = pytest.mark.integration
 __all__ = ["live"]
@@ -85,7 +87,8 @@ async def test_a_well_formed_forgery_for_a_real_room_only_makes_its_people_read_
         payload = {"contract": "documents", "collections": list(WRITTEN_COLLECTIONS),
                    "scope": list(ROOM_A)}
         await forger.execute("SELECT pg_notify($1, $2)", CHANGES_CHANNEL, json.dumps(payload))
-        both = b"".join(notice_frame(ContractName.DOCUMENTS, c) for c in WRITTEN_COLLECTIONS)
+        both = b"".join(
+            notice_frame(ContractName.DOCUMENTS, c, CONTENT) for c in WRITTEN_COLLECTIONS)
         assert await asyncio.wait_for(sent.get(), 15) == both  # the accepted case: a read
         assert not task.done()
     finally:
