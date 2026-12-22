@@ -77,7 +77,7 @@ PRIVATE_API_BASE_URL = f"http://{PRIVATE_API_HOST}:{PRIVATE_API_PORT}"
 # access closes a stream within one; an hour's life; a person's few devices, well under the door.
 LIVE_CHANGE_TIMINGS = ChangeTimings(
     keepalive=15.0, decide=1.0, check=60.0, check_timeout=10.0, life=3600.0,
-    per_person=4, total=256, slow_bound=32, pending_bound=4096,
+    per_person=4, total=256, slow_bound=32,
 )
 
 

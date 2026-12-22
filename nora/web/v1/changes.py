@@ -40,7 +40,6 @@ class ChangeTimings:
     per_person: int
     total: int
     slow_bound: int
-    pending_bound: int
 
     def __post_init__(self) -> None:
         if min(self.keepalive, self.decide, self.check, self.check_timeout, self.life) <= 0:
@@ -49,8 +48,8 @@ class ChangeTimings:
             raise ValueError("decisions come at least as often as a check may take")
         if self.check_timeout >= self.check:
             raise ValueError("a check must time out before the next one is due")
-        if not 0 < self.per_person < self.total or min(self.slow_bound, self.pending_bound) < 1:
-            raise ValueError("a person may hold fewer streams than the door, and bounds are >= 1")
+        if not 0 < self.per_person < self.total or self.slow_bound < 1:
+            raise ValueError("a person may hold fewer streams than the door, and the bound is >= 1")
 
 
 class Clock(Protocol):
@@ -93,8 +92,8 @@ class ChangeStream:
     question per contract and never after an earlier one, so a change is decided by the check of
     its own grid point and nothing hidden before it can move it."""
 
-    # Pending and held changes are the distinct ones since the last grid point or fixed check;
-    # past `pending_bound`, every stream's notices count as missed, which names nobody's change.
+    # Pending and held changes are the distinct ones since the last grid point or fixed check.
+    # No bound closes a stream on them: a hidden change would then have an effect to observe.
     hub: ChangeHub
     person_id: str
     session_id: str | None
@@ -110,14 +109,10 @@ class ChangeStream:
     ended: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
-    def offer(self, change: Change) -> bool:
-        """Take a published change for filtering; never waits. False when past the bound."""
-        if self._done.is_set() or change in self._pending:
-            return True
-        if len(self._pending) + len(self._held) >= self.hub.timings.pending_bound:
-            return False
-        self._pending.add(change)
-        return True
+    def offer(self, change: Change) -> None:
+        """Take a published change for filtering; never waits."""
+        if not self._done.is_set():
+            self._pending.add(change)
 
     def close(self) -> None:
         """End the stream; its handler returns and the client reconnects and reads again."""
@@ -295,11 +290,8 @@ class ChangeHub:
         self._closing = False
 
     def received(self, change: Change) -> None:
-        overflow = False
         for stream in tuple(self._streams):
-            overflow |= not stream.offer(change)
-        if overflow:
-            self.missed()
+            stream.offer(change)
 
     def missed(self) -> None:
         self._close_all()

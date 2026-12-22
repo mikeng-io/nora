@@ -199,18 +199,15 @@ async def test_a_check_that_resists_cancellation_moves_no_deadline() -> None:
     assert _ours() == []
 
 
-async def test_past_the_pending_bound_every_stream_closes_and_not_before() -> None:
+async def test_no_number_of_undecided_changes_closes_a_stream() -> None:
     world = await _world()
     world.grants.down = True  # nothing is decided, so everything stays pending or held
     tasks = [await _open(world) for _ in range(2)]
-    bound = TIMINGS.pending_bound
-    for n in range(bound):
+    for n in range(5_000):
         world.hub.received(document_change(("signal", f"room-{n}"), ("documents",)))
     await settle()
     assert not any(task.done() for task in tasks)
-    world.hub.received(document_change(("signal", "one-more"), ("documents",)))
-    await settle()
-    assert all(task.done() for task in tasks)
+    await world.hub.shutdown()
 
 
 async def test_a_stream_ends_when_its_finished_work_is_not_yet_forgotten() -> None:

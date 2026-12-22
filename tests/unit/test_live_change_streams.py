@@ -52,7 +52,7 @@ from tests.fakes import ManualClock, settle
 
 TIMINGS = ChangeTimings(
     keepalive=10.0, decide=1.0, check=30.0, check_timeout=5.0, life=100.0,
-    per_person=2, total=3, slow_bound=3, pending_bound=64,
+    per_person=2, total=3, slow_bound=3,
 )
 ROOM_A = ("signal", "room-a")  # names alice
 ROOM_B = ("signal", "room-b")  # names bob only
