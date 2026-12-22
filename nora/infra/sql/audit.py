@@ -26,6 +26,8 @@ from nora.domain.models import (
     TranscriptRow,
     UnattributedRow,
     parse_mentions_json,
+    parse_tags_everyone,
+    recorded_edit_raw_json,
 )
 from nora.domain.observations import (
     SourceScope,
@@ -643,11 +645,13 @@ class SqlRecordStore:
                 MESSAGES.c.person_id, MESSAGES.c.is_nora, MESSAGES.c.platform_message_id,
                 sa.case((visible, MESSAGES.c.body)).label("body"),
                 sa.case((visible, MESSAGES.c.mentions_json)).label("mentions_json"),
+                sa.case((visible, MESSAGES.c.raw_json)).label("raw_json"),
                 sa.case((visible, MESSAGES.c.media_json)).label("media_json"),
                 (~visible).label("hidden"),
                 sa.case((visible, latest.c.ts)).label("edit_ts"),
                 sa.case((visible, latest.c.body)).label("edit_body"),
                 sa.case((visible, latest.c.mentions_json)).label("edit_mentions_json"),
+                sa.case((visible, latest.c.raw_json)).label("edit_raw_json"),
                 (visible & replies_to_nora).label("replies_to_nora"),
                 sa.select(sa.func.array_agg(MESSAGE_EDIT.c.ts))
                 .where(MESSAGE_EDIT.c.message_id == MESSAGES.c.id)
@@ -674,6 +678,7 @@ class SqlRecordStore:
             platform_message_id=r.platform_message_id or "",
             replies_to_nora=bool(r.replies_to_nora),
             edited_ts=r.edit_ts,
+            tags_everyone=parse_tags_everyone(r.edit_raw_json if edited else r.raw_json),
             media_json=r.media_json,
             edit_timestamps=frozenset(int(t) for t in (r.edit_timestamps or ())),
             hidden=bool(r.hidden),
@@ -711,7 +716,7 @@ class SqlRecordStore:
             message_id=message_id,
             ts=message.timestamp,
             body=message.body,
-            raw_json=json.dumps(message.raw),
+            raw_json=recorded_edit_raw_json(message),
             mentions_json=raw_mentions,
             mention_persons_json=mentions,
         )

@@ -760,6 +760,10 @@ test('addressed: group receipts need sender grant AND deterministic addressed-ne
     assert.equal(p.addressed(g({ mentions: ['+999'] })), true);
     assert.equal(p.addressed(g({ quote: { author_id: '+999' } })), true);
     assert.equal(p.addressed(g({ body: 'hey nora whats up' })), true);
+    // Tagging everyone is addressed-ness too, for a granted sender only.
+    assert.equal(p.addressed(g({ tags_everyone: true })), true);
+    assert.equal(p.addressed(g({ tags_everyone: false })), false);
+    assert.equal(p.addressed(g({ sender_id: '+85290000106', tags_everyone: true })), false);
     // Granted sender, NOT addressed → no receipt.
     assert.equal(p.addressed(g({ body: 'unrelated' })), false);
     // DENIED sender mentioning Nora in an allowed room → captured, no receipt.
