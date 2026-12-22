@@ -1,8 +1,8 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { CatchBoundary, Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
-import { FileText, MessageCircle, Music2, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
-import { Button, SegmentedControl, TabBar } from "glisse";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CatchBoundary, Link, Navigate, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { FileText, Menu as MenuIcon, MessageCircle, Music2, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
+import { Button, Menu, SegmentedControl } from "glisse";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { newCache } from "../api/cache";
 import { SignedOut } from "../api/client";
@@ -37,6 +37,9 @@ const PLACES: Place[] = [
   { to: "/you", label: "nav.you", icon: icon(UserRound), under: [] },
   { to: "/manage", label: "nav.manage", icon: icon(SlidersHorizontal), under: [] },
 ];
+
+/** Whether a page is this place or one of those under it. */
+const isAt = (p: Place, path: string) => path === p.to || p.under.some((u) => path.startsWith(u));
 
 const WIDE = "(min-width: 1100px)";
 const PHONE = "(max-width: 639px)";
@@ -173,7 +176,7 @@ function Rail({ inert }: { inert: boolean }) {
   const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
   const wide = useMedia(WIDE);
   const mayManage = me?.may_manage ?? false;
-  if (useMedia(PHONE)) return <div className="rail" inert={inert}><Tabs path={path} /></div>;
+  if (useMedia(PHONE)) return <div className="rail" inert={inert} onTouchEnd={onlyOnce}><Places path={path} manages={mayManage} /></div>;
   return (
     <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>
       <div className="mark">
@@ -187,7 +190,7 @@ function Rail({ inert }: { inert: boolean }) {
         <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
       </button>
       {PLACES.filter((p) => p.to !== "/manage" || mayManage).map((p) => {
-        const here = path === p.to || p.under.some((u) => path.startsWith(u));
+        const here = isAt(p, path);
         return (
           <Link key={p.to} to={p.to} className={p.to === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
             {p.icon}
@@ -218,19 +221,23 @@ function Rail({ inert }: { inert: boolean }) {
   );
 }
 
-const Go = ({ href, ...rest }: { href: string } & Record<string, unknown>) => <Link to={href} viewTransition {...rest} />;
+/** The menu acts as the finger lifts and is gone; the browser's own click would then press whatever lay under it. */
+const onlyOnce = (e: TouchEvent) => { if ((e.target as Element).closest(".lg-menu-item")) e.preventDefault(); };
 
-/** On a phone the places are a bar of glass over the page. Nora is among them, and opens over whatever is there. */
-function Tabs({ path }: { path: string }) {
-  const open = talk.open.use();
-  // Six fit and no more; Threads and You lead to the graph.
-  const places = PLACES.filter((p) => p.to !== "/manage" && p.to !== "/graph");
-  const here = places.find((p) => path === p.to || p.under.some((u) => path.startsWith(u)));
+/** On a phone the places are behind one round button at the thumb. Nora is nearest to it, and opens over whatever is there. */
+function Places({ path, manages }: { path: string; manages: boolean }) {
+  const navigate = useNavigate();
+  const places = PLACES.filter((p) => p.to !== "/manage" || manages);
+  const named = (label: MessageKey, here: boolean) => <span aria-current={here ? "page" : undefined}>{t(label)}</span>;
   return (
-    <TabBar
-      aria-label={t("nav.label")} link={Go} value={open ? "nora" : here?.to ?? null}
-      onValueChange={(to) => { if (to === "nora") talk.open.set(true); }}
-      items={[...places.map((p) => ({ value: p.to, label: t(p.label), icon: p.icon, href: p.to })), { value: "nora", label: "Nora", icon: <img src={emblem} alt="" /> }]}
+    <Menu
+      aria-label={t("nav.label")} icon={<MenuIcon className="i" aria-hidden="true" />}
+      items={[
+        ...places.map((p) => ({ label: named(p.label, isAt(p, path)), icon: p.icon, onSelect: () => void navigate({ to: p.to, viewTransition: true }) })),
+        { label: named("nav.settings", path === "/settings"), icon: icon(Settings), onSelect: () => void navigate({ to: "/settings", viewTransition: true }) },
+        "separator" as const,
+        { label: "Nora", icon: <img src={emblem} alt="" />, onSelect: () => talk.open.set(true) },
+      ]}
     />
   );
 }

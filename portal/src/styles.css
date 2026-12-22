@@ -1209,10 +1209,14 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 @media (min-width: 640px) and (max-width: 1099px) and (min-height: 520px) { .rail { overflow: visible; } }
 @media (max-width: 639px) {
   .frame, .frame.solo { grid-template-columns: minmax(0, 1fr); }
-  .rail { position: fixed; inset: auto 0 calc(10px + env(safe-area-inset-bottom)); z-index: 15; height: auto; margin: 0; padding: 0; justify-content: center; flex-direction: row; pointer-events: none; view-transition-name: none; }
+  .rail { position: fixed; inset: auto 16px calc(16px + env(safe-area-inset-bottom)) auto; z-index: 15; height: auto; margin: 0; padding: 0; flex-direction: row; pointer-events: none; view-transition-name: none; }
   .rail > * { pointer-events: auto; }
-  .rail .lg-tab-bar { --lg-blur: 10px; --lg-field-glass: color-mix(in oklab, var(--raised) 74%, transparent); --lg-tab-width: min(76px, calc((100vw - 28px) / 6)); --lg-tab-height: 52px; font-size: 11px; }
-  .rail .lg-tab-bar :is(svg, img) { width: 22px; height: 22px; }
+  /* The library's button is 40px; a thumb wants more, and its rows a finger's height. */
+  .rail .lg-menu { zoom: 1.35; --lg-glass: color-mix(in oklab, var(--raised) 78%, transparent); }
+  .rail .lg-menu-surface.lg-glass { --lg-glass: color-mix(in oklab, var(--raised) 94%, transparent); }
+  .rail .lg-menu-item { min-height: 34px; }
+  .rail .lg-menu-item:has([aria-current]) { color: var(--copper); }
+  .rail .lg-menu-icon :is(svg, img) { width: 18px; height: 18px; }
   .more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
   .over { display: inline-flex; }
   .more img { width: 18px; height: 18px; }
