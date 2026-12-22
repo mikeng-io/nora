@@ -186,10 +186,14 @@ class World:
 
     def picture(self, *who: str) -> bytes:
         """A generated still showing the identities `who`, each as a new photo of theirs."""
+        return self.still(*(self.album.photo(name) for name in who))
+
+    def still(self, *vectors: tuple[float, ...]) -> bytes:
+        """A generated still in which exactly these faces are found."""
         data = b"\xff\xd8\xff" + f"still {len(self.finder.faces)}".encode()
         self.finder.faces[data] = tuple(
             FoundFace(box=(0, 0, 90, 90), score=0.95, size=120, sharpness=100.0, turn=0.0,
-                      vector=self.album.photo(name)) for name in who)
+                      vector=vector) for vector in vectors)
         return data
 
     def video(self, *frames: bytes) -> bytes:

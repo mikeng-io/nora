@@ -52,7 +52,8 @@ class FaceLook:
         return None if data is None else await self._find(data)
 
     async def item(self, item: HeldItem, *, seconds: float) -> Seen:
-        """Every medium of the item that `seconds` allow; what was measured by then is kept."""
+        """Every medium of the item that `seconds` allow, stopping at an outage of the service;
+        what was measured by then is kept."""
         stills: list[Pictured] = []
         prints: set[str] = set()
         complete, outage = bool(item.media), False
@@ -63,13 +64,21 @@ class FaceLook:
                         result = None if still is None else await self._find(still)
                         if result is None or result.status == "unavailable":
                             complete = False
-                            outage |= result is not None and result.reason in PASSING
+                            if result is not None and result.reason in PASSING:
+                                return self._seen(stills, prints, complete=False, outage=True)
                             continue
                         prints.add(result.fingerprint)
                         stills.append(Pictured(key, result.faces, result.truncated))
         except Exception as exc:  # noqa: BLE001 - a picture that cannot be read is not looked at
             log.warning("recognition: a look stopped: %s", type(exc).__name__)
-            complete, outage = False, True
+            # Out of time with some of it measured means the item is long, not the service down.
+            complete, outage = False, not (isinstance(exc, TimeoutError) and stills)
+        return self._seen(stills, prints, complete=complete, outage=outage)
+
+    @staticmethod
+    def _seen(
+        stills: list[Pictured], prints: set[str], *, complete: bool, outage: bool,
+    ) -> Seen:
         if len(prints) > 1:  # The matcher changed mid-look: its two halves never compare.
             return Seen((), "", complete=False, outage=True)
         return Seen(tuple(stills), next(iter(prints), ""), complete=complete, outage=outage)

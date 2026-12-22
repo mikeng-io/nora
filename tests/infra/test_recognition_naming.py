@@ -4,6 +4,7 @@ its own references know, and the pass that looks at the item reads the names."""
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import AsyncIterator
 
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from nora.infra.sql.engine import create_sql_engine
 from nora.media.domain.recognition import HeldItem
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, policy_of
+from tests.unit.face_fixtures import axis, unit
 
 
 @pytest.fixture
@@ -31,6 +33,43 @@ async def test_the_pass_that_looks_at_a_dinner_story_reads_who_is_in_it(world: W
     assert await world.looks("dinner") == ["found"]
     line = await world.item_line("dinner")
     assert "four people around a hotpot. Nora recognised bea and cy in this picture. At" in line
+
+
+async def test_the_names_are_kept_before_the_reading_is_recorded_and_raised(
+    world: World,
+) -> None:
+    await world.learned("ada")
+    await world.post("p1", "ada", world.picture("ada"))
+    perception, held = world.perception(), []
+    record = perception._store.record_perception
+
+    async def watched(**attempt: object) -> None:
+        held.append((await world.sighted("p1"), len(await world.stimuli())))
+        await record(**attempt)  # type: ignore[arg-type]
+
+    perception._store.record_perception = watched  # type: ignore[method-assign]
+    before = len(await world.stimuli())
+    await perception.tick()
+    assert held == [(["ada"], before)]
+    assert len(await world.stimuli()) == before + 1
+
+
+async def test_a_possible_match_claims_nothing_and_shows_nothing(world: World) -> None:
+    await world.learned("ada", "bea")
+    known = next(ref for ref in await world.references.held(FRIENDS) if ref.person_id == "bea")
+    near = known.face.vector
+    aside = unit([a - math.sumprod(near, axis(0)) * b for a, b in zip(axis(0), near, strict=True)])
+    likeness = 0.44  # Between possible (0.40) and sure (0.48).
+    face = unit([likeness * a + math.sqrt(1 - likeness**2) * b
+                 for a, b in zip(near, aside, strict=True)])
+    await world.post("p1", "cy", world.still(face))  # Only the friends hold what cy posts.
+    before = world.metrics.get("nora_recognition_faces_total", answer="not_named")
+    await world.perception().tick()
+    assert await world.looks("p1") == ["found"]
+    assert await world.sighted("p1") == []
+    assert "Nora" not in await world.item_line("p1")
+    after = world.metrics.get("nora_recognition_faces_total", answer="not_named")
+    assert after - before == 1
 
 
 async def test_two_units_name_the_same_post_from_their_own_references(world: World) -> None:

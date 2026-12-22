@@ -190,6 +190,33 @@ async def test_an_outage_is_looked_at_again_and_what_never_opens_is_given_up(
     assert world.finder.calls == []
 
 
+class _NoLearning:
+    async def run(self, unit: str) -> str:
+        return "stopped_early"
+
+    async def forget_leavers(self, unit: str) -> None: ...
+
+
+async def test_an_item_too_long_to_finish_does_not_keep_the_others_waiting(world: World) -> None:
+    await world.learned("ada")
+    world.finder.down = True
+    slow = world.picture("bea")
+    await world.post("waiting", "ada", world.picture("ada"), ago=timedelta(hours=2))
+    await world.post("long", "ada", world.picture("ada"), slow)
+    await world.perception().tick()
+    world.finder.down, world.find_seconds = False, 0.5
+    find = world.finder.find_faces
+
+    async def stuck(data: bytes) -> Any:
+        if data == slow:
+            await asyncio.Event().wait()
+        return await find(data)
+
+    world.finder.find_faces = stuck  # type: ignore[method-assign]
+    await _loop(world, _NoLearning()).tick()
+    assert (await world.looks("waiting"))[-1] == "found"
+
+
 async def test_a_run_comes_daily_or_after_enough_new_items(world: World) -> None:
     runs: list[str] = []
 
