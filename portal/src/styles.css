@@ -1119,7 +1119,7 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .one { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .one > div:first-child { flex: 1 1 92px; min-width: 0; display: grid; line-height: 1.4; }
 .one .lg-segmented { --lg-tab-width: 54px; font-size: 13px; }
-.one .lg-segmented .i { width: 16px; height: 16px; stroke-width: 2.25; }
+.one .lg-segmented .i { display: block; width: 16px; height: 16px; margin-inline: auto; stroke-width: 2.25; }
 .one .lg-segmented[data-stands=shut] .i { color: var(--bad); }
 .person1.alone { grid-template-columns: minmax(0, 1fr); }
 .where .leave, .person1 .leave { margin-top: 10px; }
@@ -1130,7 +1130,9 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 section > .kept:first-child { margin-top: 0; }
 .kept > div { flex: 1; min-width: 0; display: grid; line-height: 1.4; }
 
-.rooms > li { border-bottom: 1px solid var(--p6); }
+.rooms { padding: 4px 20px; border-radius: 22px; border: 1px solid var(--p6); background: var(--raised); }
+.rooms > li + li { border-top: 1px solid var(--p6); }
+.rooms > .server + li { border-top: 0; }
 .rooms .server { display: flex; align-items: center; gap: 10px; padding: 24px 0 8px; }
 .rooms .server .brand { width: 18px; height: 18px; }
 .rooms .server h3 { font-size: 17px; }
@@ -1179,5 +1181,6 @@ section > .kept:first-child { margin-top: 0; }
   .soul td > i { width: 12px; height: 12px; box-shadow: 0 0 0 2.5px var(--hole); }
         .soul > th > * { gap: 10px; padding: 0 4px 0 0; }
   .facts { padding-left: 0; }
+  .rooms { padding-inline: 14px; }
   .rooms .room.inside { margin-left: 0; }
 }

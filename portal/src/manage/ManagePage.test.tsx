@@ -61,7 +61,7 @@ test("everyone stands against every room with what was given there, and what was
   expect(knots("Bo", "data-over")).toEqual(Array(6).fill("shut"));
   // What stands beneath a deny is still shown, for it is still written.
   expect(knots("Bo")[1]).toBe("talk");
-  expect(row("Bo").textContent).toContain("Shut out of all of Friends");
+  expect(row("Bo").textContent).toContain("Shut out of Friends");
   expect(row("Ada").textContent).toContain("All of Crag club, topos");
   expect(knots("Anyone else")).toEqual(["none", "none", "speak", "none", "none", "none"]);
 });
@@ -98,7 +98,7 @@ test("what a member list gives cannot be taken back: that is said first, and onl
   await act(async () => void (await nora.manage("given", { kind: "allow", subject: "person-lin", actions: ["speak"], place: "room-flat" })));
   manage.mockClear();
   await press(row("Lin").querySelector("button"));
-  await press(button(at("Flat 12"), "None"));
+  await press(button(at("Flat 12"), "Not set"));
   expect(manage).not.toHaveBeenCalled();
   expect(at("Flat 12").textContent).toContain("comes from the room's member list");
   await press(button(at("Flat 12"), "Shut them out"));
@@ -111,10 +111,10 @@ test("what a member list gives cannot be taken back: that is said first, and onl
 test("where something else still allows what was taken back, that is said", async () => {
   await open();
   await press(row("Ada").querySelector("button"));
-  await press(button(at("topos"), "None"));
+  await press(button(at("topos"), "Not set"));
   await sees(() => expect(at("topos").textContent).toContain("Something else still allows it"));
   await press(row("Jonas").querySelector("button"));
-  await press(button(at("lifts"), "None"));
+  await press(button(at("lifts"), "Not set"));
   await sees(() => expect(knots("Jonas")).toEqual(NONE));
   expect(at("lifts").querySelector("[role=status]")).toBeNull();
 });
@@ -128,6 +128,7 @@ test("shutting somebody out of all of a place is asked first", async () => {
   await press(button(at("All of Friends"), "Shut them out"));
   await sees(() => expect(knots("Jonas", "data-over")).toEqual(Array(6).fill("shut")));
   expect(at("lifts").textContent).toContain("Shut out, for all of Friends");
+  expect(at("All of Friends").textContent).toContain("Shut out here");
 });
 
 test("a change that stops half way says that part of it was done", async () => {
@@ -211,4 +212,5 @@ test("a room that is gone is no column, and is said to be gone among the rooms",
   await open("rooms");
   const gone = [...box.querySelectorAll(".room")].find((r) => r.querySelector("b")?.textContent === "summer-trip")!;
   expect(gone.textContent).toContain("No longer there");
+  expect(box.querySelector(".room")!.textContent).toContain("Signal, takes in everything said");
 });

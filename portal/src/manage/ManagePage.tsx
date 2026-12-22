@@ -46,7 +46,7 @@ export function ManagePage({ view }: { view: View }) {
       </div>
       <nav className="tabs" aria-label={t("manage.title")}>
         {VIEWS.map((v) => (
-          <Link key={v} to="/manage" search={v === "people" ? {} : { view: v }} aria-current={v === view ? "page" : undefined} replace>
+          <Link key={v} to="/manage" search={v === "people" ? {} : { view: v }} activeOptions={{ exact: true }} replace>
             {t(`manage.tab.${v}`)}
             {v === "health" && ill !== undefined && <i className={ill ? "lamp bad" : "lamp"} role="img" aria-label={ill ? tn("manage.ill", ill) : t("manage.allWell")} />}
           </Link>

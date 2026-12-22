@@ -124,7 +124,7 @@ function Notes({ own, places }: { own: Statement[]; places: Place[] }) {
     <>
       {given(own) === "speak" && <span className="small">{t("manage.given.speak")}</span>}
       {denied.length === 1 && <span className="small">{t(denied[0]!.action === "speak" ? "manage.only.speak" : "manage.only.view")}</span>}
-      <span className="small soft">{t(list ? (from ? "manage.fromListOf" : "manage.fromList") : "manage.since", { when: clock(first.since), place: from?.name ?? "" })}</span>
+      <span className="small soft">{t(list ? (from ? "manage.fromListOf" : "manage.fromList") : first.effect === "deny" ? "manage.sinceShut" : "manage.since", { when: clock(first.since), place: from?.name ?? "" })}</span>
       {talk.some((s) => !s.in_force) && <span className="small soft">{t("manage.notYet")}</span>}
     </>
   );

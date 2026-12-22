@@ -29,7 +29,7 @@ function Room({ room, inside, open, onOpen }: { room: Place; inside: boolean; op
         <span className="tile"><Brand of={room.platform ?? ""} /></span>
         <span>
           <b>{room.name ?? t("room.unnamed")}</b>
-          <span className="small soft">{room.retired ? t("manage.retired") : parts([platformName(room.platform ?? ""), room.settings && t(room.settings.ambient ? "manage.hears.all" : "manage.hears.addressed")])}</span>
+          <span className="small soft">{room.retired ? t("manage.retired") : parts([platformName(room.platform ?? ""), room.settings && t(room.settings.ambient ? "manage.line.all" : "manage.line.addressed")])}</span>
         </span>
         <ChevronDown className="i turn" aria-hidden="true" />
       </button>
