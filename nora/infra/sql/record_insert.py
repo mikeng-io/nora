@@ -81,7 +81,7 @@ async def direct_line_owner(
     if resolve is not None:
         try:
             owner = await resolve(message.platform, message.conversation_id)
-        except Exception:  # noqa: BLE001 — store the line unowned; names no person or address
+        except Exception:  # noqa: BLE001 — no owner is known; names no person or address
             reason = "unavailable"
     if owner is not None and not is_nora and person_id != owner:
         owner, reason = None, "other_sender"  # never shown to the holder as their own words
