@@ -97,7 +97,7 @@ files:
     Language and register:
       bucket: seed
       reason: Audience and requested language guide register.
-      sha: cca510be6956
+      sha: b3e49b290d72
   rooms/conduct.md:
     Reading your context:
       bucket: practice
@@ -170,6 +170,10 @@ files:
       bucket: law
       reason: Only admitted intentions and confirmed outcomes.
       sha: 37dab5d5ba3d
+    Alerts about a person:
+      bucket: law
+      reason: A person owns the alerts about what they do.
+      sha: bcbce09511d4
     What you can do:
       bucket: law
       reason: No promises or completion beyond capability.

@@ -175,28 +175,28 @@ def _make_graph_commit(deps):
         operations: list[_OperationInput],
         handoff_note: str | None = None,
     ) -> dict:
-        """Commit intentions and return a result for each operation. Call this
-        when an intention needs to be opened, revised, dropped or closed.
+        """Commit intentions, with a result per operation. Call this when one needs
+        opening, revising, dropping or closing.
 
         On a call or an offered floor, commit only what your reply promises.
-        When acting on your own initiative without an intention to deliver,
-        you can record intentions for when the subject comes up and revise
-        those you recorded during this turn.
+        On your own initiative, with no intention to deliver, you can record intentions
+        for when the subject comes up and revise those you recorded this turn.
         Content says what you intend and why. A revise restates every field
         with base and takes no rooms.
         Condition, awaiting a person's answer (achieve, with a deadline):
         {form: identity_event, value: {identity_id, platform, room}}. Their
         answer is the closing_evidence.
         For choose_moment, give a trigger; with rooms, a condition's room is
-        that room. Trigger, at a time: {kind: time, at, zone}. Trigger, when a
-        person says something: that identity_event plus text, their exact message.
-        Trigger, on a recorded event: item_match, as arriving home (presence,
-        stay_began, place equals their home's handle) or a member posting (social, post).
+        that room. Trigger, at a time: {kind: time, at, zone}; when a person
+        says something: that identity_event plus text, their exact message;
+        on a recorded event: item_match, as arriving home (presence,
+        stay_began, place equals their home's handle), leaving where they are now
+        (stay_ended, no where) or a member posting (social, post).
         For recurrence, give every, optional interval, and inclusive until or count.
         A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
-        Opening or revising for a request, cite the person's ask and any message adding a detail.
-        Put message items in citations. Use rests_on only for shown claims or aggregates
-        and serves only for parent intentions.
+        For a request, cite the person's ask and any message adding a detail.
+        Put message items in citations. rests_on takes only shown claims or aggregates,
+        serves only parent intentions.
         Returns `status`: ok, refused or unavailable, with a `note`.
 
         Args:
