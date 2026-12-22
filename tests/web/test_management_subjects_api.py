@@ -340,6 +340,19 @@ async def test_a_space_in_scope_that_could_not_be_listed_makes_the_answer_partia
     north = await get(_subjects(rid[NORTH]), "wsadmin")
     assert north["outcome"] == "ok" and north["from"]["complete"] is True
     assert north["payload"]["complete"] is True
+    await world.person("quiet", "Quiet")
+    # Nobody found there is not nobody, and reads alike for a known and an unknown name.
+    nobody = [await get(_subjects(rid[FAMILY], f"&person={name}"), "wsadmin")
+              for name in ("quiet", "nobody-known")]
+    assert [(a["outcome"], a["payload"]["items"], a["payload"]["complete"], a["from"])
+            for a in nobody] == [
+        ("ok", [], False, family["from"])] * 2
+    whole = await get(_subjects(rid[NORTH], "&person=nobody-known"), "wsadmin")
+    assert (whole["outcome"], whole["payload"]) == ("nothing_found", None)
+    # An action lost while it was asked releases not even that.
+    world.grants.lose = _allow("wsadmin", Action.MANAGE_GRANTS, HOME)
+    refused = await get(_subjects(rid[FAMILY], "&person=nobody-known"), "wsadmin")
+    assert (refused["outcome"], refused["payload"]) == ("unavailable", None)
 
 
 async def test_an_action_lost_before_release_releases_nothing(
