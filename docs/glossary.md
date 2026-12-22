@@ -152,6 +152,7 @@
 | group room | a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | handoff note | what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
+| holdings | what Nora holds, her claims and intentions, as one member may see them over time: a shape without words, and the words by id |  | [design/api/contracts.md](design/api/contracts.md) |
 | home room | a unit's one designated room, through whose roster a unit-wide room-scoped read resolves |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | identifier kind |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | identity | the stable registered subject Nora recognises across every platform, room and unit, to which admitted accounts resolve; humans, agents and bots share one model |  | [design/identity/identity.md](design/identity/identity.md) |

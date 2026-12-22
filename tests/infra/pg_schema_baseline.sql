@@ -2483,6 +2483,7 @@ CREATE INDEX idx_profile_dispute_key ON public.profile_dispute USING btree (prof
 CREATE INDEX idx_profile_line_key ON public.profile_line USING btree (profile_key, written_at);
 CREATE INDEX idx_q_activity_event_graph ON public.activity_event USING btree (unit, graph_id);
 CREATE INDEX idx_q_activity_session_graph ON public.activity_session USING btree (unit, graph_id);
+CREATE INDEX idx_q_claim_holdings ON public.claim USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, id) WHERE ((state = ANY (ARRAY['live'::text, 'awaiting_weighing'::text, 'retired'::text])) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])) AND (part = ANY (ARRAY['fact'::text, 'trait'::text, 'guess'::text, 'situation'::text])));
 CREATE INDEX idx_q_claim_review ON public.claim USING btree (unit, state, valid_to, id);
 CREATE INDEX idx_q_claim_room_time ON public.claim USING btree (unit, origin_room, occurred_at, id);
 CREATE INDEX idx_q_claim_support_graph ON public.claim_support USING btree (unit, graph_id);
@@ -2497,6 +2498,7 @@ CREATE INDEX idx_q_forget_request_graph ON public.forget_request USING btree (un
 CREATE INDEX idx_q_graph_deed_graph ON public.graph_deed USING btree (unit, graph_id);
 CREATE INDEX idx_q_graph_exchange_graph ON public.graph_exchange USING btree (unit, graph_id);
 CREATE INDEX idx_q_history_graph_at ON public.row_history USING btree (table_name, ((image ->> 'unit'::text)), COALESCE((image ->> 'graph_id'::text), (image ->> 'id'::text)), recorded_at);
+CREATE INDEX idx_q_intention_holdings ON public.intention USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, id) WHERE ((state = ANY (ARRAY['open'::text, 'ended'::text])) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_intention_review ON public.intention USING btree (unit, state, review_time, id);
 CREATE INDEX idx_q_intention_room_time ON public.intention USING btree (unit, origin_room, occurred_at, id);
 CREATE INDEX idx_q_intention_verdict_graph ON public.intention_verdict USING btree (unit, graph_id);
