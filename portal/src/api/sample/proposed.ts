@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Grant, Health, Lesson, Look, MapWeek, NoraState,
+  Act, Answer, GraphRows, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Grant, Health, Lesson, Look, MapWeek, NoraState,
   Offer, Passkey, Progress, Quoted, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Card } from "../../cards/card";
@@ -193,6 +193,12 @@ export const sampleProposed = {
     announce("offers");
     announce("threads");
     announce("conversation");
+  },
+
+  /** The graph read, a page at a time. Its half a year of rows is told only when somebody asks for it. */
+  async graphRows(cursor: string | null): Promise<Read<GraphRows>> {
+    const { graphRows } = await import("./graph");
+    return read(graphRows(cursor));
   },
 
   /** The map read, for a week around today. */

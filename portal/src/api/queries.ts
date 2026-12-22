@@ -45,6 +45,8 @@ export const q = {
 
   /** How those the viewer may see chose to be drawn. */
   looks: queryOptions({ queryKey: ["looks"], queryFn: () => proposal(proposed.looks()), staleTime: Infinity }),
+  /** Every row of the last half year, page after page. */
+  graph: queryOptions({ queryKey: ["graph"], queryFn: () => every((cursor) => proposal(proposed.graphRows(cursor))), staleTime: Infinity }),
   week: queryOptions({ queryKey: ["map-week"], queryFn: () => proposal(proposed.mapWeek()), staleTime: Infinity }),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
   me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),
