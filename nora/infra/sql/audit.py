@@ -50,6 +50,7 @@ from nora.infra.sql.record_insert import (
     MentionResolver,
     direct_line_owner,
     edit_mentions_json,
+    publish_portal_line,
     record_insert_values,
     resolve_live_mentions,
 )
@@ -397,6 +398,7 @@ class SqlRecordStore:
                         conn, message, self._self_ids(message.platform)),
                 ))
             row_id = int((await conn.execute(stmt)).scalar_one())
+            await publish_portal_line(conn, message, owner)
             if unit is not None and self._exchanges is not None:
                 await write_media_items(conn, row_id, message.media_blobs)
                 await self._exchanges.refresh_message(conn, row_id)

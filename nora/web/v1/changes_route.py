@@ -10,7 +10,7 @@ from aiohttp import web
 from pydantic import BaseModel, ConfigDict
 
 from nora.domain.api import Caller, CallerKind, ContractName
-from nora.domain.changes import ChangeKind, DocumentsCollection
+from nora.domain.changes import ChangeKind, DocumentsCollection, GraphCollection
 
 from .body import CALLER_KEY, COOKIE_AUTH_KEY, REIDENTIFY_KEY, proves_same_origin
 from .changes import ChangeHub, Reidentify
@@ -34,12 +34,22 @@ Hook = Callable[[], Awaitable[None]]
 
 
 class ChangeNotice(BaseModel):
-    """The one shape a stream's `data:` line carries."""
+    """A documents notice, one of the two shapes a stream's `data:` line carries."""
 
     model_config = ConfigDict(extra="forbid")
 
     contract: ContractName
     collection: DocumentsCollection
+    kind: ChangeKind
+
+
+class LineNotice(BaseModel):
+    """A `graph` notice: a line of the caller's own direct room changed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    contract: ContractName
+    collection: GraphCollection
     kind: ChangeKind
 
 
@@ -98,9 +108,10 @@ def register_changes_route(
 
 def add_changes_path(paths: dict[str, Any], schemas: dict[str, Any], route: ChangesRoute) -> None:
     """Describe the stream in the contract document."""
-    raw = ChangeNotice.model_json_schema(ref_template=SCHEMA_REF_TEMPLATE)
-    register_schema_defs(schemas, raw)
-    schemas["changes.notice"] = raw
+    for name, model in (("changes.notice", ChangeNotice), ("changes.line_notice", LineNotice)):
+        raw = model.model_json_schema(ref_template=SCHEMA_REF_TEMPLATE)
+        register_schema_defs(schemas, raw)
+        schemas[name] = raw
     error = {"application/json": {"schema": UNIDENTIFIED_SCHEMA}}
     paths[route.path] = {
         "get": {
@@ -116,7 +127,10 @@ def add_changes_path(paths: dict[str, Any], schemas: dict[str, Any], route: Chan
                     "description": "Server-sent events: each `data:` line is one notice; "
                                    "comment lines keep the connection open.",
                     "content": {"text/event-stream": {
-                        "schema": {"$ref": "#/components/schemas/changes.notice"},
+                        "schema": {"anyOf": [
+                            {"$ref": "#/components/schemas/changes.notice"},
+                            {"$ref": "#/components/schemas/changes.line_notice"},
+                        ]},
                     }},
                 },
                 "400": {"description": "Unexpected query parameters or a body.", "content": error},
