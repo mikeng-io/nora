@@ -39,8 +39,8 @@ def _make__place_by_coordinate(deps):
             _record(metrics, "place_read", "not_found")
             return {
                 "status": "not_found",
-                "note": "There is no address for that spot. Name it only from a stay that covers "
-                "the time of the reading; a place they often go is not where they are now. "
+                "note": "I couldn't find an address for that spot. Name it only from a stay that "
+                "covers the time of the reading; a place they often go is not where they are now. "
                 "Otherwise say you don't have its name. Never write the coordinate.",
             }
         _record(metrics, "place_read", "ok")
