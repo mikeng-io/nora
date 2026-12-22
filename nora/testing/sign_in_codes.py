@@ -18,7 +18,8 @@ def _now_utc() -> datetime:
 
 
 class FakeSignInCodes:
-    """Sends a code only to a known account on its own platform; a sign-in code proves it once."""
+    """Sends a code only to a known account on its own platform, as it records the request; a
+    sign-in code proves it once."""
 
     def __init__(
         self,
@@ -47,7 +48,7 @@ class FakeSignInCodes:
             binding=binding, verified_at=self._clock(),
         )
 
-    async def deliver_request(
+    async def record_request(
         self, *, challenge_id: uuid.UUID, identifier: str, platform: str, purpose: str,
     ) -> None:
         self.deliveries.append((challenge_id, identifier, platform, purpose))
