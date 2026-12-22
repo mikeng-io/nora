@@ -37,7 +37,7 @@ is present only where policy admits her.
   [access](../identity/access.md) allows *anyone*, and it is refused a direct room
   and any login that relies on identity.
 - A direct message happens in the identity's
-  [direct room](../identity/direct-messages.md), with the scope rules in
+  [account room](../identity/direct-messages.md), with the scope rules in
   [boundaries](../cognition/boundaries.md).
 - Inside an admitted channel Nora behaves as on every platform: everything is
   recorded, she replies when addressed by a sender **speak** reaches, and the same

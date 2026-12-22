@@ -30,8 +30,8 @@ that mode every message is lost.
   through [identity](../identity/identity.md). An unresolved sender
   matches no identity; in a group room it matches only what
   [access](../identity/access.md) allows *anyone*.
-- Group rooms are Signal groups, admitted by policy; a
-  [direct room](../identity/direct-messages.md) is admitted only for an allowed
+- Group rooms are Signal groups, admitted by policy; an
+  [account room](../identity/direct-messages.md) is admitted only for an allowed
   identity. The admission projection is the shared one
   ([platform](README.md#inbound)).
 - Signal addresses a message by its author and its sent time. That pair is
