@@ -1,4 +1,4 @@
-"""Route declaration for `graph` `messages` on Nora's v1 API: the signed-in person's direct rooms."""
+"""Route declaration for `graph` `messages` on Nora's v1 API: the viewer's direct rooms."""
 
 from __future__ import annotations
 
