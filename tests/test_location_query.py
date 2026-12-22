@@ -202,7 +202,7 @@ class _FakeFixes:
 
 
 def _location_query(
-    persons, mobility, *, members, fail=False, location_trusted=False,
+    persons, mobility, *, members, fail=False, location_trusted=False, content_checks=True,
     now_ms=NOW_MS, metrics=None, with_pat=False, tagger=None, fixes=None, supplied_unit=None,
 ):
     """The built `location_query` closure via `build_tool_specs`, wired as composition wires it."""
@@ -215,7 +215,7 @@ def _location_query(
         presence_circles=(_circle(persons, with_pat=with_pat),),
         location_trusted=location_trusted,
         mobility=mobility, clock=lambda: datetime.fromtimestamp(now_ms / 1000, tz=UTC),
-        presence_source=fixes,
+        presence_source=fixes, content_checks=content_checks,
     )
     return next(s for s in specs if s.name == "location_query").call
 
@@ -464,9 +464,9 @@ async def test_an_ok_note_carries_the_rules_its_answer_needs(persons):
     assert "neighbourhood" not in day["note"]   # the in-day stay is labelled home
     unmatched = dict(DAY_STAYS[1], place_kind=None, place_label=None)
     day = await _location_query(
-        persons, _FakeMobility(stays=[unmatched]), members=(MILES,),
+        persons, _FakeMobility(stays=[unmatched]), members=(MILES,), content_checks=False,
     )("day", name="Miles", date="2026-09-04")
-    assert "neighbourhood" in day["note"]
+    assert "neighbourhood" in day["note"] and "Never write lat/lng" in day["note"]
 
 
 # ---- unlabeled survives end-to-end ------------------------------------------
