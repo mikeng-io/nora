@@ -103,7 +103,7 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
     assert added | {"access", "managed_services", "managed_session"} <= fields
     assert retired.isdisjoint(fields), retired & fields
     assert "proactive_poller" in fields
-    assert len(fields) == 72
+    assert len(fields) == 71
     assert isinstance(subject.deps.wake_poller, WakePoller)
     assert subject.deps.wake_poller._review is not None
     assert not requests

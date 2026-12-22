@@ -42,6 +42,10 @@ TURN_OFF_RECOGNITION = "turn_off_recognition"
 TURN_ON_RECOGNITION = "turn_on_recognition"
 RECOGNITION_KINDS = frozenset({TURN_OFF_RECOGNITION, TURN_ON_RECOGNITION})
 _STEP = "choice"
+#: How many links in a row may add an id to a person while they are being turned off.
+_LINKS_FOLLOWED = 3
+
+IdentityIds = Callable[[str], Awaitable[tuple[str, ...] | None]]
 
 
 @dataclass(frozen=True)
@@ -56,13 +60,30 @@ def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
+async def _turn_off(
+    person_id: str, *, identity_ids: IdentityIds, choices: RecognitionChoices,
+    erasers: Sequence[LearnedErasure],
+) -> tuple[str, ...]:
+    # A link committed while the lock was awaited saw no off, so the ids it added go off too.
+    ids = await identity_ids(person_id)
+    for _ in range(_LINKS_FOLLOWED):
+        if not ids:
+            break
+        await choices.turn_off(ids, set_by=person_id, erasers=erasers)
+        now = await identity_ids(person_id)
+        if now == ids:
+            return ids
+        ids = now
+    raise RuntimeError("the person's ids cannot be read")
+
+
 class RecognitionOff:
     """Turn a person's recognition off where they asked in chat. Sending it twice changes nothing,
     so it needs no journal."""
 
     def __init__(
         self, *, choices: RecognitionChoices, erasers: Sequence[LearnedErasure],
-        identity_ids: Callable[[str], Awaitable[tuple[str, ...] | None]],
+        identity_ids: IdentityIds,
     ) -> None:
         self._choices = choices
         self._erasers = tuple(erasers)
@@ -73,10 +94,8 @@ class RecognitionOff:
         choice then reads back as off."""
         if not self._erasers:
             raise RuntimeError("nothing is wired to erase what was learned")
-        ids = await self._identity_ids(person_id)
-        if not ids:
-            raise RuntimeError("the person's ids cannot be read")
-        await self._choices.turn_off(ids, set_by=person_id, erasers=self._erasers)
+        ids = await _turn_off(person_id, identity_ids=self._identity_ids, choices=self._choices,
+                              erasers=self._erasers)
         if all(choice.state != "off" for choice in await self._choices.choices(ids)):
             raise RuntimeError("the choice did not read back as off")
 
@@ -160,7 +179,8 @@ class RecognitionOperations:
         off = pending.kind == TURN_OFF_RECOGNITION
         try:
             if off:
-                await self._choices.turn_off(ids, set_by=actor, erasers=self._erasers)
+                ids = await _turn_off(actor, identity_ids=self._bindings.identity_ids,
+                                      choices=self._choices, erasers=self._erasers)
             else:
                 await self._choices.turn_on(ids, set_by=actor)
             stored = await self._choices.choices(ids)

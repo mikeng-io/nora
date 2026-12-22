@@ -14,7 +14,6 @@ links:
   - {to: docs/design/cognition/graph.md, rel: uses}
   - {to: docs/design/cognition/claims.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
-  - {to: docs/design/cognition/acts.md, rel: uses}
   - {to: docs/design/identity/linking.md, rel: uses}
   - {to: docs/design/identity/identity.md, rel: uses}
 ---

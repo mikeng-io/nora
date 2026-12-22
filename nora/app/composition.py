@@ -818,10 +818,10 @@ async def _compose_dependencies(
         tool_registry=tool_registry,
     )
     fire_path = _fire_path.fire_path
-    fire_room = FireRoom(access, audit, persons_view, quote_window, presence_reader, allowlist,
-                         registry.adapters, rosters, preview_source, documents_context)
     proactive_poller = build_proactive(
-        _memory_wire, engine, cfg.heartbeat, clock, slots, fire_room,
+        _memory_wire, engine, cfg.heartbeat, clock, slots,
+        FireRoom(access, audit, persons_view, quote_window, presence_reader, allowlist,
+                 registry.adapters, rosters, preview_source, documents_context),
         FireAgent(proactive_runner, tool_registry, doctrine_store, cfg.doctrine.canary,
                   cfg.doctrine.display_name, cfg.store.context_window, limits,
                   cfg.llm.defer_tools, cfg.heartbeat.timeout_seconds, metrics,

@@ -116,8 +116,8 @@ def test_only_the_tag_path_and_the_fire_path_can_send():
         "the tag path's"
     )
     assert _modules_where(sources, _is_deliver_build) == CALLERS, (
-        "the tag path (including its command stage), fire path, summons, one-time code, "
-        "recognition notice and the eval circle seed are the only callers; another caller of "
+        "the tag path (including its command stage), fire path, summons, one-time code "
+        "and the eval circle seed are the only callers; another caller of "
         "deliver.build is another way for Nora to speak unprompted"
     )
 

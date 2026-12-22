@@ -44,10 +44,13 @@ def _off(engine: AsyncEngine, *more: Any, identity_ids: Any = _ids) -> Recogniti
         erasers=(FaceReferenceErasure(), SightingErasure(), *more))
 
 
-def _tool(off: Any, *, sender: str | None = "ada", metrics: Metrics | None = None) -> Any:
+def _tool(
+    off: Any, *, sender: str | None = "ada", name: str = "Generated",
+    metrics: Metrics | None = None,
+) -> Any:
     room = Room(
         platform="signal", conversation_id="room", roster_source=None,
-        tagger=PersonRef(sender, sender.title()) if sender else None)
+        tagger=PersonRef(sender, name) if sender else None)
     built = build_tools(
         store=_NullStore(), conversation_id="room", conversation_type="group", persons=None,
         deliverer=SinkSender(), metrics=metrics or Metrics(), room=room, question="",
@@ -98,6 +101,28 @@ async def test_a_message_from_nobody_known_changes_nothing(world: World) -> None
 
     assert result["status"] == "refused" and result["note"]
     assert await _off_ids(world) == set() and await world.held() == before
+
+
+async def test_an_id_linked_while_it_turns_off_is_turned_off_too(world: World) -> None:
+    """The link commits after the ids were read: it saw no off, so it erased nothing."""
+    await world.learned("ada", "bea")
+    answers = iter([("ada",), ("ada", "bea"), ("ada", "bea")])
+
+    async def linking(person_id: str) -> tuple[str, ...]:
+        return next(answers)
+
+    result = await _call(_tool(_off(world.engine, identity_ids=linking)))
+
+    assert result["status"] == "ok" and await world.held() == {}
+
+
+async def test_an_id_never_stands_in_for_a_missing_name(world: World) -> None:
+    tool = _tool(_off(world.engine), name="ada")
+
+    result = await _call(tool)
+
+    assert result["status"] == "ok"
+    assert result["person"] == "The sender" and "ada" not in result["note"]
 
 
 class _FailingEraser:

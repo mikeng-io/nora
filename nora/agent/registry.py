@@ -193,12 +193,9 @@ class ToolRegistry:
         graph_retrieval: Any = None,
         engagement_graph_retrieval: Any = None,
         intention_admission: Any = None,
-        # The graph's dispute and forget verbs `graph_dispute` writes through;
-        # without them the registry withholds the tool from every turn.
-        memory_intake: Any = None,
-        # Turns one person's face recognition off; None, while nobody is recognised, withholds
-        # `recognition_cancel`.
-        recognition_off: Any = None,
+        # `graph_dispute` writes through the first, `recognition_cancel` through the second, which
+        # is None while nobody is recognised; None withholds its tool from every turn.
+        memory_intake: Any = None, recognition_off: Any = None,
         # Typed observation reads; None withholds them, not the message Record read.
         observations: Any = None,
         # Shared management invocation; specs supplies the verified per-turn message.
@@ -214,8 +211,7 @@ class ToolRegistry:
         self._graph_retrieval = graph_retrieval
         self._engagement_graph_retrieval = engagement_graph_retrieval
         self._intention_admission = intention_admission
-        self._memory_intake = memory_intake
-        self._recognition_off = recognition_off
+        self._memory_intake, self._recognition_off = memory_intake, recognition_off
         self._documents = documents
         self._lineage = lineage
         self._profile_reader = profile_reader
@@ -234,10 +230,9 @@ class ToolRegistry:
             | (frozenset() if documents is not None else DOCUMENT_TOOLS)
             | (frozenset() if subagent is not None else SUBAGENT_TOOLS)
             | (frozenset() if video is not None else VIDEO_TOOLS)
-            | ({"graph_dispute"} if memory_intake is None else set())
-            | ({"recognition_cancel"} if recognition_off is None else set())
             | ({"graph_search", "graph_read"} if graph_retrieval is None else set())
-            | GRAPH_PASS_TOOLS
+            | ({"recognition_cancel"} if recognition_off is None else set())
+            | GRAPH_PASS_TOOLS | ({"graph_dispute"} if memory_intake is None else set())
         )
         self._subagent = subagent
         self._video = video
