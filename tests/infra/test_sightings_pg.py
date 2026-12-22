@@ -13,10 +13,12 @@ import pytest
 import sqlalchemy as sa
 
 from nora.app.composition_recognition import recognition_erasers
+from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.memory import wire
+from nora.memory.adapters.subject_claims import readable_claims
 from nora.memory.domain.admission import Refusal, decide_admission
 from nora.memory.domain.admission_proposals import CreateClaim, ResolvedReferences, Scope
 from nora.memory.domain.pass_declarations import declaration
@@ -185,6 +187,11 @@ async def test_a_sighting_wakes_no_pass_and_stays_out_of_every_profile(world: Wo
     ).retrieve(world.reading(), RetrievalAnchors(graph_ids=(await _pointer(world, "bea"),)),
                declaration("wake").bounds(await world.clock()))
     assert claim not in {row.graph_id for row in seeds.rows}
+    # The portal's list of claims leaves sightings to the database, however many there are.
+    listed = readable_claims("bea")
+    async with world.engine.connect() as conn:
+        assert claim not in set(await conn.scalars(
+            sa.select(CLAIM.c.id).select_from(listed.source).where(listed.allowed)))
 
 
 async def _pointer(world: World, person: str) -> str:

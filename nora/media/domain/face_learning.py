@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable
+from datetime import timedelta
+from itertools import pairwise
 
 from nora.media.domain.face_grouping import average_linkage, best_assignment
 from nora.media.domain.faces import (
@@ -128,7 +130,7 @@ class _Run:
         self.confirmers: dict[FaceKey, set[str]] = defaultdict(set)
         for c in confirmed:
             self.confirmers[(c.picture, c.index)].add(c.person)
-        self.occasion = _occasion_classes(held)
+        self.occasion = _occasion_classes(held, settings.occasion_gap)
         self.people = sorted(
             {f.poster for f in held} | {p for ps in self.confirmers.values() for p in ps}
         )
@@ -232,8 +234,9 @@ def _spread(newest_first: list[Face], limit: int) -> list[Face]:
     return newest_first[:recent] + [older[(i * len(older)) // rest] for i in range(rest)]
 
 
-def _occasion_classes(held: list[Face]) -> dict[str, str]:
-    """Each occasion's class: occasions that share a picture, such as a repost, count once."""
+def _occasion_classes(held: list[Face], gap: timedelta) -> dict[str, str]:
+    """Each occasion's class: occasions that share a picture, such as a repost, count once, and so
+    do one poster's posts that follow each other within `gap`, such as an evening's stories."""
     parent: dict[str, str] = {}
 
     def root(x: str) -> str:
@@ -242,12 +245,18 @@ def _occasion_classes(held: list[Face]) -> dict[str, str]:
             x = parent[x]
         return x
 
-    first_seen: dict[str, str] = {}
-    for face in held:
-        a = root(face.occasion)
-        b = root(first_seen.setdefault(face.picture, face.occasion))
+    def join(x: str, y: str) -> None:
+        a, b = root(x), root(y)
         if a != b:
             parent[max(a, b)] = min(a, b)
+
+    first_seen: dict[str, str] = {}
+    for face in held:
+        join(face.occasion, first_seen.setdefault(face.picture, face.occasion))
+    in_time = sorted(held, key=lambda f: (f.poster, f.at, f.order))
+    for before, after in pairwise(in_time):
+        if before.poster == after.poster and after.at - before.at <= gap:
+            join(before.occasion, after.occasion)
     return {occasion: root(occasion) for occasion in list(parent)}
 
 

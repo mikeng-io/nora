@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 from nora.media.app.face_learning_run import LearningRun
+from nora.media.app.face_look import IN_A_ROW
 from nora.media.app.face_naming import FaceNaming, Turns
 from nora.media.domain.recognition import HeldItems, RunLock
 from nora.obs.metrics import Metrics
@@ -66,15 +67,20 @@ class RecognitionLoop:
 
     async def _look_again(self) -> None:
         """Look again at items nobody could look at, while their bytes are held."""
+        in_a_row = 0
         waiting = await self._items.unlooked(limit=SECOND_LOOKS, without=self._given_up)
         for item in waiting:
             await self._turns.free()
             named = await self._naming.name(item)
             if named.outage:
                 return
-            if named.result == "unavailable":  # No outage, so nothing about it will change.
+            if named.result == "unavailable":  # The item, not the service: give up on it.
+                in_a_row += 1
                 self._given_up.add(item.occasion)
+                if in_a_row >= IN_A_ROW:
+                    return
             else:
+                in_a_row = 0
                 await self._items.record_look(item, named.result)
 
     async def _due(self, unit: str) -> bool:

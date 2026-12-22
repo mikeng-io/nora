@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 Verdict = Literal["sure", "possible", "unknown"]
@@ -114,11 +114,13 @@ class MatcherSettings:
     # From the SFace trial over 410 real faces: own occasions + own occasions alone
     # - against_weight x occasions in others' posts, with at least 3 own occasions of the face.
     min_occasions: int = 3
+    # One poster's posts closer together than this are one occasion; 3 to 20 hours learn alike.
+    occasion_gap: timedelta = timedelta(hours=6)
     alone_weight: float = 1.0
 
-    # These five were set on real labelled faces, right/wrong over 200 random subsets each: 8-15
-    # posts per person 399/3, half the members never posting 188/0; 15-30 posts 899/0, half
-    # silent 421/1; all posts, half silent 435/0; all posts, everyone 5/0.
+    # These five were set on real labelled faces, right/wrong over 400 random subsets each: 8-15
+    # posts per person 575/2, half the members never posting 269/1; 15-30 posts 1378/0, half
+    # silent 620/1; all posts, half silent 653/0; all posts, everyone 4/0.
     against_weight: float = 0.25
     group_distance: float = 0.62
     min_face_occasions: int = 12

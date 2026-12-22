@@ -98,7 +98,7 @@ class SqlHeldItems:
         m = self._media()
         latest = sa.select(_P.outcome, _P.faces).where(
             _P.network == m.c.network, _P.item_id == m.c.item_id,
-        ).order_by(_P.recorded_at.desc(), _P.id.desc()).limit(1).lateral()
+        ).order_by(_P.recorded_at.desc(), _P.id.desc()).limit(1).correlate(m).lateral()
         waiting = sa.exists(sa.select(1).select_from(latest).where(
             latest.c.faces == "unavailable", latest.c.outcome.in_(_SETTLED)))
         occasion = m.c.network + ":" + m.c.item_id

@@ -134,7 +134,7 @@ async def test_a_better_reference_taking_a_place_retires_nothing(world: World) -
     await world.post("p1", "ada", world.picture("ada"))
     await world.perception().tick()
     for n in range(30):
-        await world.post(f"new-{n}", "ada", world.picture("ada"), ago=timedelta(minutes=n + 1))
+        await world.post(f"new-{n}", "ada", world.picture("ada"), ago=timedelta(hours=7 * n + 7))
     assert await world.learning().run(FRIENDS) == "complete"
     assert await world.held() == {"ada": 20}
     assert await world.sighted("p1") == ["ada"]
@@ -238,6 +238,10 @@ async def test_an_outage_is_looked_at_again_and_what_never_opens_is_given_up(
     world.finder.down = True
     await world.post("outage", "ada", world.picture("ada"))
     await world.perception().tick()
+    world.finder.down = False
+    await world.post("later", "ada", world.picture("ada"))
+    await world.perception().tick()
+    world.finder.down = True
     loop = _loop(world)
     await loop.tick()
     assert await world.looks("outage") == ["unavailable"], "still down: nothing new to record"
@@ -250,6 +254,22 @@ async def test_an_outage_is_looked_at_again_and_what_never_opens_is_given_up(
     await loop.tick()
     await loop.tick()
     assert world.finder.calls == []
+
+
+async def test_a_picture_that_cannot_be_measured_stops_neither_learning_nor_the_others(
+    world: World,
+) -> None:
+    await world.history("ada", "bea")
+    poison = world.picture("ada")
+    await world.post("poison", "ada", poison, ago=timedelta(minutes=5))
+    find = world.finder.find_faces
+
+    async def failing(data: bytes) -> FaceResult:
+        return FaceResult("unavailable", reason="failed") if data == poison else await find(data)
+
+    world.finder.find_faces = failing  # type: ignore[method-assign]
+    assert await world.learning().run(FRIENDS) == "complete"
+    assert await world.held() == {"ada": 14, "bea": 14}
 
 
 class _ForgetOnly:

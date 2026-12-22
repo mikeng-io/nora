@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import random
+from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 
@@ -182,6 +184,16 @@ def test_a_face_seen_alone_counts_for_more_than_one_in_a_crowd() -> None:
     album.posts("a", 5, "a")
 
     assert _identities(album, learn(album.faces, SETTINGS)) == {"a": {"a"}}
+
+
+def test_an_evening_of_stories_is_one_occasion_and_teaches_nobody_the_friend_in_them() -> None:
+    album = Album()
+    for n in range(12):
+        album.post("a", "friend", occasion=f"frame-{n}", day=0)
+        face = album.faces[-1]
+        album.faces[-1] = replace(face, at=face.at + timedelta(minutes=20 * n))
+    learning = learn(album.faces, SETTINGS)
+    assert learning.references == {} and learning.not_learned == {"too_few_posts": 1}
 
 
 def test_ten_pictures_of_one_occasion_count_as_one_occasion() -> None:

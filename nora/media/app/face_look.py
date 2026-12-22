@@ -16,6 +16,10 @@ log = logging.getLogger("nora.media.recognition")
 _RETRY_WAIT_SECONDS = 1.0
 #: Answers a second try may change; the others say something lasting about the picture.
 PASSING = frozenset({"unreachable", "timeout", "busy", "failed", "bad_response"})
+#: Of those, the ones one picture can cause by itself; the others are the service's.
+ONE_PICTURE = frozenset({"timeout", "failed"})
+#: Pictures or items in a row that could not be measured before the service is taken to be down.
+IN_A_ROW = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +34,7 @@ class Pictured:
 @dataclass(frozen=True, slots=True)
 class Seen:
     """What a look at one item measured. `complete` is false when any of it was not looked at,
-    `outage` when the face service was the reason."""
+    `outage` when the reason was the face service and not this item."""
 
     stills: tuple[Pictured, ...]
     fingerprint: str
@@ -64,7 +68,7 @@ class FaceLook:
                         result = None if still is None else await self._find(still)
                         if result is None or result.status == "unavailable":
                             complete = False
-                            if result is not None and result.reason in PASSING:
+                            if result is not None and result.reason in PASSING - ONE_PICTURE:
                                 return self._seen(stills, prints, complete=False, outage=True)
                             continue
                         prints.add(result.fingerprint)

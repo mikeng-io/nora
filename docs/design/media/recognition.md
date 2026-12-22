@@ -76,8 +76,8 @@ tags anyone for her to begin. She already holds the evidence:
 
 - **She learns everyone together, not one by one.** A face belongs to at most one person and a
   person to one face, so each face goes to whoever it fits best.
-- **Too little evidence learns nothing.** A person needs enough separate occasions, where copies
-  and pictures of one occasion count once, and a clear lead over the next face. Someone who
+- **Too little evidence learns nothing.** A person needs enough separate occasions, where copies,
+  pictures of one occasion and posts made within hours of each other count once, and a clear lead over the next face. Someone who
   posts little stays unknown until there is more.
 - **She never learns from her own answers.** Learning weighs the evidence above, never a name
   she gave, so one mistake does not teach the next.
@@ -100,8 +100,9 @@ tags anyone for her to begin. She already holds the evidence:
   objects of the same make can look identical; a match that fits both is only possible.
 
 **People are told, not asked.** Nora says that she recognises people in pictures, and where to
-turn it off, as a [deterministic notification](../cognition/acts.md) in each room of the unit
-where she may speak unprompted, when recognition starts there and again when someone joins. **Nobody is
+turn it off, as a [deterministic notification](../cognition/acts.md) in the rooms of the unit
+where she may speak unprompted, when recognition starts there and again when someone joins. A room
+where everyone was already told elsewhere in the unit gets none. **Nobody is
 learned or named until that notice has been delivered in a room they may view, after they could
 first view it.** A person no
 such room reaches stays unknown.

@@ -10,7 +10,7 @@ from time import monotonic
 from typing import Literal
 
 from nora.domain.sightings import SightingBook
-from nora.media.app.face_look import PASSING, FaceLook, measured
+from nora.media.app.face_look import IN_A_ROW, ONE_PICTURE, PASSING, FaceLook, measured
 from nora.media.app.face_naming import FaceNaming, Turns
 from nora.media.domain.face_decision import decide
 from nora.media.domain.face_references import FaceReference, as_learned, as_reference
@@ -57,7 +57,8 @@ class _Gathered:
     """The faces of the pictures that could be read, in memory for this run only."""
 
     fingerprint: str = ""
-    #: A listed picture had no bytes, so what a person seems to lose may be only unseen.
+    #: A listed picture had no bytes or could not be measured now, so what a person seems to
+    #: lose may be only unseen.
     missing: bool = False
     pictures: set[str] = field(default_factory=set)
     faces: list[tuple[HeldItem, str, tuple, bool]] = field(default_factory=list)
@@ -160,8 +161,12 @@ class LearningRun:
         until = self._clock() + self._limits.seconds
         out = _Gathered()
         found: dict[str, tuple[tuple, bool]] = {}
+        unmeasured: set[str] = set()
+        in_a_row = 0
         for item in items:
             for medium in item.media:
+                if medium.sha256 in unmeasured:
+                    continue
                 if medium.sha256 not in found:
                     await self._turns.free()
                     if self._clock() >= until:
@@ -171,9 +176,14 @@ class LearningRun:
                         out.missing = True
                         continue
                     if result.status == "unavailable":
+                        unmeasured.add(medium.sha256)
                         if result.reason in PASSING:
-                            raise _StoppedError("unavailable")
-                        continue  # Nothing can ever be measured in it.
+                            in_a_row += 1
+                            if result.reason not in ONE_PICTURE or in_a_row >= IN_A_ROW:
+                                raise _StoppedError("unavailable")
+                            out.missing = True
+                        continue
+                    in_a_row = 0
                     if out.fingerprint not in ("", result.fingerprint):
                         raise _StoppedError("unavailable")
                     out.fingerprint = result.fingerprint
