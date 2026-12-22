@@ -51,7 +51,6 @@ TOOLS = {
     "social_fetch": NativeTool(
         sum(row[0] for row in NETWORK_READ_POLICY.values()),
         tool_class="look",
-        same_from_any_room=True,
         outside=True,
         time_shiftable=False,
         source_tier="web",

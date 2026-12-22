@@ -24,6 +24,7 @@ from nora.domain.external_files import (
     resolve_file_code,
 )
 from nora.domain.external_files import recognise as _recognise_file_link
+from nora.domain.instagram_links import matches_story_url
 from nora.domain.media import (
     HANDLE_CHARS,
     Sighting,
@@ -89,6 +90,7 @@ def _make_media_fetch(deps):
             vision_cache=deps.vision_cache,
             vision_source=deps.vision_source,
             _instagram_story_urls=deps._instagram_story_urls,
+            is_instagram_story=matches_story_url(url, deps._instagram_story_urls),
             _keep_fetched_media=deps._keep_fetched_media,
             _media_window=deps._media_window,
             _now_ms=deps._now_ms,
@@ -98,7 +100,7 @@ def _make_media_fetch(deps):
             bound_conversation_id=deps.bound_conversation_id,
         )
         def _finish(result: dict) -> dict:
-            if c.url and c.url.strip() in c._instagram_story_urls and isinstance(result, dict):
+            if c.is_instagram_story and isinstance(result, dict):
                 return {**result, "source_kind": "instagram_story"}
             return result
 
@@ -265,7 +267,7 @@ async def _media_fetch__scan_url(c):
     if (
         (c.media_type in _KEEPABLE_IMAGE_TYPES or _modality_of(c.media_type) == "video")
         and c.persist_look
-        and (c.url not in c._instagram_story_urls)
+        and not c.is_instagram_story
     ):
         # Persisted looks keep verified custody, so follow-up uses a code rather than
         # re-downloading or re-typing the expiring source URL.
@@ -725,7 +727,7 @@ async def _media_fetch__answer(c):
             ),
         )
     c._caller, c.persist = _MEDIA_READ.get()
-    c.persist = c.persist and (not (c.url and c.url in c._instagram_story_urls))
+    c.persist = c.persist and not c.is_instagram_story
     if c.video_key is not None and c.video_read_whole and c.persist:
         try:
             await c.video_readings.put(key=c.video_key, reading=c.description)

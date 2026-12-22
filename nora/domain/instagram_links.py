@@ -6,10 +6,12 @@ fragments.
 
 from __future__ import annotations
 
+import posixpath
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Literal
-from urllib.parse import SplitResult, parse_qsl, urlsplit
+from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
 
 from .url_origin import origin_ok
 
@@ -210,3 +212,47 @@ def instagram_handle_in(text: str) -> str | None:
         return None
     parsed = parse_link(text)
     return parsed.key.casefold() if parsed is not None and parsed.kind == "profile" else None
+
+
+def _canonical_media_url(
+    url: str,
+) -> tuple[str, str, int | None, str, tuple[tuple[str, str], ...]] | None:
+    """Canonical identity of a media URL with fragments dropped and origin/path/query normalized."""
+    raw = url.strip()
+    if not raw:
+        return None
+    try:
+        parts = urlsplit(raw)
+        port = parts.port
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").rstrip(".").lower()
+    if not scheme or not host:
+        return None
+    if (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
+        port = None
+    raw_path = re.sub(r"/+", "/", unquote(parts.path) or "/")
+    norm_path = posixpath.normpath(raw_path)
+    if raw_path.endswith("/") and norm_path != "/":
+        norm_path += "/"
+    query = tuple(sorted(parse_qsl(parts.query, keep_blank_values=True)))
+    return (scheme, host, port, norm_path, query)
+
+
+def matches_story_url(url: str, story_urls: Collection[str]) -> bool:
+    """True when a media URL refers to any recorded story frame under equivalent spellings."""
+    if not url or not story_urls:
+        return False
+    raw = url.strip()
+    if raw in story_urls:
+        return True
+    target = _canonical_media_url(raw)
+    if target is None:
+        return False
+    t_base, t_query = target[:4], set(target[4])
+    for recorded in story_urls:
+        rec = _canonical_media_url(recorded)
+        if rec is not None and rec[:4] == t_base and set(rec[4]) <= t_query:
+            return True
+    return False

@@ -164,3 +164,119 @@ def test_wired_social_descriptions_name_only_connected_networks_within_ceilings(
             assert label in opening, (name, opening)
         assert len(enc.encode(f"- {name} — {opening}")) <= 40, (name, opening)
         assert len(enc.encode(all_three[name])) <= 320, name
+
+
+async def test_unit_wake_routes_social_fetch_by_room_with_shared_budget(tmp_path):
+    import asyncio
+    import json
+
+    from nora.agent.dreamer import RegistryToolSource
+    from nora.app.composition_readers import scope_home_rooms
+    from nora.app.wake_lookups import WakeLookups, same_from_any_room
+    from nora.domain.identity import room_handle
+    from nora.infra.social.policy import NETWORK_READ_POLICY
+    from nora.infra.social.router import EXCEPTION_ROUTES, SocialRouter
+    from nora.infra.social.subjects import PersonsSubjectIndex
+    from nora.memory import PassScope, ReadingRoom
+    from nora.obs.metrics import Metrics
+    from nora.persons import load_persons
+    from nora.policy import Conversation, Policy
+    from nora.testing.fakes import FakeRecordStore, FakeRosterSource, FakeSocialProvider
+
+    assert "social_fetch" not in same_from_any_room()
+    assert "social_search" in same_from_any_room()
+
+    u_first = "11111111-1111-4111-8111-111111111111"
+    u_second = "22222222-2222-4222-8222-222222222222"
+    identity = tmp_path / "identity.toml"
+    identity.write_text(
+        f"""
+[persons.p_first]
+name = "First"
+[[persons.p_first.signal]]
+uuid = "{u_first}"
+[[persons.p_first.instagram]]
+username = "first.user"
+igid = "9000001"
+
+[persons.p_second]
+name = "Second"
+[[persons.p_second.signal]]
+uuid = "{u_second}"
+[[persons.p_second.instagram]]
+username = "second.user"
+igid = "9000002"
+""",
+        encoding="utf-8",
+    )
+    persons = load_persons(identity)
+    first_room = Conversation(
+        platform="signal", ids=frozenset({"room-a"}), primary_id="room-a", label="room-a",
+        unit="u1", persons=frozenset({"p_first"}),
+    )
+    second_room = Conversation(
+        platform="signal", ids=frozenset({"room-b"}), primary_id="room-b", label="room-b",
+        unit="u1", persons=frozenset({"p_second"}),
+    )
+    policy = Policy(conversations=(first_room, second_room))
+    provider = FakeSocialProvider(
+        answers={("instagram", "profile"): {"status": "ok", "text": "generated profile"}},
+        serves=frozenset(EXCEPTION_ROUTES),
+    )
+    router = SocialRouter(
+        default=provider,
+        exceptions=dict.fromkeys(EXCEPTION_ROUTES, provider),
+        subjects=PersonsSubjectIndex(persons, policy),
+        accounts=provider,
+    )
+    registry = ToolRegistry(social=router)
+
+    source = RegistryToolSource(
+        registry=registry, store=FakeRecordStore(), persons=persons, metrics=Metrics(),
+        scope_rooms=scope_home_rooms(policy),
+        rosters={"signal": FakeRosterSource(groups={
+            "room-a": (frozenset({u_first}),),
+            "room-b": (frozenset({u_second}),),
+        })},
+    )
+    label_a = room_handle("signal:room-a")
+    label_b = room_handle("signal:room-b")
+    rooms = {label_a: first_room, label_b: second_room}
+    bound = {
+        tool.tool_name: tool
+        for tool in await WakeLookups(
+            source, lambda _unit: asyncio.sleep(0, dict(sorted(rooms.items()))),
+        ).bind(PassScope(ReadingRoom("", "", expected_unit="u1", whole_unit=True), "u1"),
+               datetime(2026, 6, 1, tzinfo=UTC))
+    }
+    schema = bound["social_fetch"].tool_spec["inputSchema"]["json"]
+    assert schema["properties"]["room"]["enum"] == sorted((label_a, label_b))
+    assert "room" in schema["required"]
+
+    async def call(room_label: str, person_name: str) -> dict:
+        use = {
+            "toolUseId": f"u-{room_label}-{person_name}",
+            "name": "social_fetch",
+            "input": {
+                "platform": "instagram", "person": person_name, "what": "profile",
+                "room": room_label,
+            },
+        }
+        events = [event async for event in bound["social_fetch"].stream(use, {})]
+        result = events[-1].get("toolResult") or events[-1]["tool_result"]
+        return json.loads(result["content"][0]["text"])
+
+    first_ok = await call(label_a, "First")
+    second_ok = await call(label_b, "Second")
+    cross_room = await call(label_a, "Second")
+    assert first_ok["status"] == "ok" and first_ok["person"] == "First"
+    assert second_ok["status"] == "ok" and second_ok["person"] == "Second"
+    assert cross_room["status"] == "nothing_found"
+
+    # Shared aggregate cap holds across rooms (already spent 3 calls above).
+    ig_cap = NETWORK_READ_POLICY["instagram"][0]
+    for _ in range(ig_cap - 3):
+        res = await call(label_a, "First")
+        assert res["status"] == "ok"
+    over = await call(label_b, "Second")
+    assert over["status"] == "unavailable" and "limit" in over["note"].lower()

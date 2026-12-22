@@ -76,25 +76,36 @@ async def test_two_batched_calls_share_one_turns_four_slots(world):
 
 
 async def test_a_story_frame_the_model_opens_itself_is_not_persisted_either(world):
-    """The story result points her at `media_fetch(url=...)` on a frame. That
-    call is the MODEL's own (`caller=model`), and it must not persist the
-    frame either: this turn's story links are remembered and read without
-    writing. The positive control is the same turn's `media_fetch` on a link
-    that is not a story frame, which does write."""
+    """Story frame URLs and equivalent spellings never write durable descriptions or retained media;
+    an unrelated URL in the same turn writes both."""
+    kept = FakeMediaObjectStore()
+    world.reconfigure(media_store=kept)
     tools = world.tools()
     story = await tools["social_fetch"](platform="instagram", person="Quinn", what="story")
     frame = story["items"][0]["url"]
     assert world.descriptions.remembered == []
+    assert kept.saved == []
 
-    out = await tools["media_fetch"](url=frame)
-    assert out["status"] == "ok"
-    assert out.get("source_kind") == "instagram_story"
+    variants = (
+        frame,
+        f"{frame}#followup",
+        frame.replace("https://scontent.cdninstagram.com", "https://SCONTENT.CDNINSTAGRAM.COM:443"),
+        f"{frame}&followup=1",
+        frame.replace("?oh=00_A&oe=0", "?oe=0&oh=00_A"),
+    )
+    for variant in variants:
+        out = await tools["media_fetch"](url=variant)
+        assert out["status"] == "ok", variant
+        assert out.get("source_kind") == "instagram_story", variant
+        assert out.get("code") is None, variant
     assert world.descriptions.remembered == []
-    assert world.metrics.get("nora_media_fetch_total", caller="model") == 1
+    assert kept.saved == []
+    assert world.metrics.get("nora_media_fetch_total", caller="model") == len(variants)
 
     other = await tools["media_fetch"](url="https://scontent.cdninstagram.com/v/t51/elsewhere.jpg")
     assert "source_kind" not in other
     assert len(world.descriptions.remembered) == 1
+    assert len(kept.saved) == 1
 
 
 async def test_shorter_windows_do_not_shrink_the_automatic_read_limit(world):
