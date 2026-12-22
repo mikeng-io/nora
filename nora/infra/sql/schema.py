@@ -83,6 +83,9 @@ from nora.infra.sql.schema_managed import (
 from nora.infra.sql.schema_managed import (
     MANAGED_LINK_REQUEST as MANAGED_LINK_REQUEST,
 )
+from nora.infra.sql.schema_memory_operation import (
+    MEMORY_OPERATION as MEMORY_OPERATION,
+)
 
 #: Qwen3-VL-Embedding-2B's width, and the leading slice the HNSW index holds
 #: (migration 0106 spells both).
