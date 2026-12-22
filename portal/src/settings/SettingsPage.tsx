@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { Bell, Languages, Map as MapIcon, MapPinOff, RadioTower, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { demo, sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { t } from "../i18n";
 import { ThemeSwitch } from "../shell/Frame";
+import { Pane, Row } from "../shell/panes";
+import { Select } from "../shell/Select";
 
 /** What this device does: its look, its language and whether it is told when Nora writes. */
 export function SettingsPage() {
@@ -15,40 +18,21 @@ export function SettingsPage() {
           <p className="soft">{t("settings.lede")}</p>
         </div>
       </div>
-      <div className="slim">
-        <ul className="list">
-          <li>
-            <div className="li">
-              <div><b>{t("settings.theme")}</b><div className="small soft">{t("settings.themeNote")}</div></div>
-              <div style={{ flex: "none", width: 220 }}><ThemeSwitch /></div>
-            </div>
-          </li>
-          <li>
-            <div className="li">
-              <div><b id="lang">{t("settings.language")}</b><div className="small soft">{t("settings.languageNote")}</div></div>
-              <select className="input" style={{ width: 180, flex: "none" }} aria-labelledby="lang" defaultValue="en">
-                <option value="en">English</option>
-              </select>
-            </div>
-          </li>
-          <li>
-            <div className="li">
-              <div><b id="notify">{t("settings.notify")}</b><div className="small soft">{t("settings.notifyNote")}</div></div>
-              <button className="sw" role="switch" aria-checked={notify} aria-labelledby="notify" onClick={() => setNotify(!notify)} />
-            </div>
-          </li>
-          <li>
-            <div className="li"><div><b>{t("settings.motion")}</b><div className="small soft">{t("settings.motionNote")}</div></div></div>
-          </li>
-          <li>
-            <div className="li">
-              <div>
-                <b>{t("settings.map")}</b>
-                <div className="small soft"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">{t("settings.mapNote")}</a></div>
-              </div>
-            </div>
-          </li>
-        </ul>
+      <div className="panes one">
+        <Pane>
+          <Row mark={<SunMoon className="i" aria-hidden="true" />} name={t("settings.theme")} line={t("settings.themeNote")}><ThemeSwitch /></Row>
+          <Row mark={<Languages className="i" aria-hidden="true" />} id="lang" name={t("settings.language")} line={t("settings.languageNote")}>
+            <Select aria-labelledby="lang" defaultValue="en"><option value="en">English</option></Select>
+          </Row>
+          <Row mark={<Bell className="i" aria-hidden="true" />} id="notify" name={t("settings.notify")} line={t("settings.notifyNote")}>
+            <button className="sw" role="switch" aria-checked={notify} aria-labelledby="notify" onClick={() => setNotify(!notify)} />
+          </Row>
+          <Row mark={<Wind className="i" aria-hidden="true" />} name={t("settings.motion")} line={t("settings.motionNote")} />
+          <Row
+            mark={<MapIcon className="i" aria-hidden="true" />} name={t("settings.map")}
+            line={<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">{t("settings.mapNote")}</a>}
+          />
+        </Pane>
         {sampled && <SampleControls />}
       </div>
     </div>
@@ -61,29 +45,19 @@ function SampleControls() {
   const down = demo.locationDown.use();
   const offline = demo.offline.use();
   const [theo, setTheo] = useState(false);
-  const row = (label: string, note: string, on: boolean, flip: () => void, id: string) => (
-    <li>
-      <div className="li">
-        <div><b id={id}>{label}</b><div className="small soft">{note}</div></div>
-        <button className="sw" role="switch" aria-checked={on} aria-labelledby={id} onClick={flip} />
-      </div>
-    </li>
+  const flip = (mark: ReactNode, name: string, line: string, on: boolean, turn: () => void, id: string) => (
+    <Row mark={mark} id={id} name={name} line={line}>
+      <button className="sw" role="switch" aria-checked={on} aria-labelledby={id} onClick={turn} />
+    </Row>
   );
   return (
-    <div className="blk">
-      <h2>{t("sample.title")}</h2>
-      <p className="small soft">{t("sample.lede")}</p>
-      <ul className="list">
-        <li>
-          <div className="li">
-            <div><b>{t("sample.theo")}</b><div className="small soft">{t("sample.theoNote")}</div></div>
-            <button className="b sm" disabled={theo} onClick={() => (proposed.theoPicks(), setTheo(true))}>{theo ? t("sample.done") : t("sample.do")}</button>
-          </div>
-        </li>
-        {row(t("sample.signal"), t("sample.signalNote"), lost, () => demo.signalLost.set(!lost), "s-sig")}
-        {row(t("sample.location"), t("sample.locationNote"), down, () => demo.locationDown.set(!down), "s-loc")}
-        {row(t("sample.offline"), t("sample.offlineNote"), offline, () => demo.offline.set(!offline), "s-off")}
-      </ul>
-    </div>
+    <Pane title={t("sample.title")} note={t("sample.lede")}>
+      <Row mark={<Utensils className="i" aria-hidden="true" />} name={t("sample.theo")} line={t("sample.theoNote")}>
+        <button className="b sm" disabled={theo} onClick={() => (proposed.theoPicks(), setTheo(true))}>{theo ? t("sample.done") : t("sample.do")}</button>
+      </Row>
+      {flip(<RadioTower className="i" aria-hidden="true" />, t("sample.signal"), t("sample.signalNote"), lost, () => demo.signalLost.set(!lost), "s-sig")}
+      {flip(<MapPinOff className="i" aria-hidden="true" />, t("sample.location"), t("sample.locationNote"), down, () => demo.locationDown.set(!down), "s-loc")}
+      {flip(<WifiOff className="i" aria-hidden="true" />, t("sample.offline"), t("sample.offlineNote"), offline, () => demo.offline.set(!offline), "s-off")}
+    </Pane>
   );
 }

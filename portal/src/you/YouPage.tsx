@@ -12,6 +12,7 @@ import { Brand } from "../gate/Brand";
 import { t, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
 import { Spool } from "../shell/icons";
+import { Pane, Row } from "../shell/panes";
 import { Avatar, platformName } from "../shell/people";
 import { signedOut, useMe } from "../shell/session";
 import { unitsOf } from "../threads/data";
@@ -127,28 +128,6 @@ function Belief({ claim }: { claim: Claim }) {
         )}
       </div>
     </li>
-  );
-}
-
-/** One matter that is yours to control. */
-function Pane({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
-  return (
-    <section className="pane">
-      <h2>{title}</h2>
-      {note && <p className="small soft">{note}</p>}
-      {children}
-    </section>
-  );
-}
-
-/** One thing in a pane: its mark, what it is, and what can be done with it. */
-function Row({ mark, name, id, line, here = false, children }: { mark: ReactNode; name: string; id?: string; line: string; here?: boolean; children?: ReactNode }) {
-  return (
-    <div className="row1">
-      <span className="tile" data-here={here || undefined}>{mark}</span>
-      <div><b id={id}>{name}</b><div className="small soft">{line}</div></div>
-      {children}
-    </div>
   );
 }
 

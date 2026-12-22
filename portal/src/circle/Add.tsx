@@ -4,6 +4,7 @@ import { proposed, type MapPlace } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { useAct } from "../shell/act";
+import { Select } from "../shell/Select";
 import { Avatar, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
 import { weekdayOf } from "../time";
@@ -78,9 +79,9 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
       {rooms.length > 1 && (
         <div className="field">
           <label htmlFor="add-room">{t("add.room")}</label>
-          <select id="add-room" className="input" value={room?.id} onChange={(e) => setChosen(e.target.value)}>
+          <Select id="add-room" value={room?.id} onChange={(e) => setChosen(e.target.value)}>
             {rooms.map((r) => <option key={r.id} value={r.id}>{r.name ?? t("room.unnamed")}</option>)}
-          </select>
+          </Select>
         </div>
       )}
       {kind === "place" ? (
@@ -93,9 +94,9 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
           <div className="field two">
             <label htmlFor="add-day">{t("add.day")}</label>
             <label htmlFor="add-time">{t("add.time")}</label>
-            <select id="add-day" className="input" value={day} onChange={(e) => setDay(Number(e.target.value))}>
+            <Select id="add-day" value={day} onChange={(e) => setDay(Number(e.target.value))}>
               {[0, 1, 2, 3].map((d) => <option key={d} value={d}>{d ? weekdayOf(startOf(d), true) : t("circle.today")}</option>)}
-            </select>
+            </Select>
             <input id="add-time" className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} required />
           </div>
           <div className="field" role="group" aria-labelledby="add-who">
