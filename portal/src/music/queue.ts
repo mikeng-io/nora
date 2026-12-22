@@ -32,7 +32,8 @@ export type Do =
   | { do: "add"; id: string; found: Found }
   /** Goes on from this song, because it ended or somebody skipped it. Two people who skip at once skip one song. */
   | { do: "past"; song: string }
-  | { do: "pause" } | { do: "resume" }
+  /** `device` when it was done on the device that plays: told late, it is nothing to the one that plays by then. */
+  | { do: "pause"; device?: string } | { do: "resume"; device?: string }
   | { do: "sooner"; song: string } | { do: "remove"; song: string }
   | { do: "play_here"; device: string } | { do: "stop_here"; device: string }
   /** The device that plays says where it is, every few seconds. */
@@ -74,6 +75,7 @@ const begin = (song: Song, now: number) => ({ song, at: 0, as_of: now, paused: f
 export function step(was: Held, d: Do, who: Person, now: number): Held {
   const s: Held = { ...was, turn: later(was, now) };
   const known = (id: string) => s.now?.song.id === id || [...s.next, ...s.before].some((x) => x.id === id);
+  if ((d.do === "pause" || d.do === "resume") && d.device && d.device !== s.player?.device) return was;
   switch (d.do) {
     case "add": {
       if (known(d.id)) return was;

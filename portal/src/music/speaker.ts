@@ -79,8 +79,8 @@ function make(): HTMLAudioElement {
   on("loadedmetadata", () => { if (start > 1) a.currentTime = start; });
   on("ended", onward);
   // Paused or resumed from the lock screen, a headset or a phone call: the others are told.
-  on("pause", () => { if (here.get() && playing && !a.ended && !still) { still = true; void owe({ do: "pause" }); } });
-  on("play", () => { if (here.get() && playing && still) { still = false; void owe({ do: "resume" }); } });
+  on("pause", () => { if (here.get() && playing && a.paused && !a.ended && !still) { still = true; void owe({ do: "pause", device }); } });
+  on("play", () => { if (here.get() && playing && !a.paused && still) { still = false; void owe({ do: "resume", device }); } });
   on("error", () => void failed());
   return a;
 }
@@ -199,8 +199,8 @@ export async function playHere(m: Music | undefined): Promise<boolean> {
     keys?.setActionHandler("nexttrack", onward);
   }
   whose = session.get().person;
-  spare!.src = NOTHING;
-  void spare!.play().catch(() => {});
+  // While it plays already, the second element holds the next song.
+  if (!here.get()) { spare!.src = NOTHING; void spare!.play().catch(() => {}); }
   if (m?.now) load(m.now.song, m.now.at);
   else { audio.src = NOTHING; void audio.play().catch(() => {}); }
   const { payload } = await proposed.musicTell({ do: "play_here", device });

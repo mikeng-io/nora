@@ -162,7 +162,31 @@ test("a pause on this device is told once, also when it is told late, and one ma
   await later();
   one.dispatchEvent(new Event("pause"));
   await settle();
-  expect(said.filter((d) => d.do === "pause" || d.do === "resume")).toEqual([{ do: "pause" }]);
+  expect(said.filter((d) => d.do === "pause" || d.do === "resume")).toEqual([{ do: "pause", device: expect.any(String) }]);
+  // A song that arrives paused starts and stops at once here, which nobody did.
+  one.dispatchEvent(new Event("play"));
+  await settle();
+  expect(said.some((d) => d.do === "resume")).toBe(false);
+});
+
+test("pressing Play here again on the device that plays keeps the next song it holds", async () => {
+  fetching();
+  const speaker = await started();
+  await settle();
+  await speaker.playHere(view(held, Date.now()));
+  Sound.all[0]!.end();
+  expect(Sound.all[1]).toMatchObject({ src: "blob:/b", paused: false });
+});
+
+test("a download of the next song that is cut off is tried again after a while", async () => {
+  let tries = 0;
+  vi.stubGlobal("fetch", async (url: string) => Object.assign(new Response(url), { blob: async () => { if (++tries === 1) throw new TypeError("cut off"); return url; } }));
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (url: unknown) => `blob:${url as string}`, revokeObjectURL: () => {} }));
+  await started();
+  await settle();
+  vi.setSystemTime(Date.now() + 10_000);
+  await later();
+  expect([tries, Sound.all[1]!.src]).toEqual([2, "blob:/b"]);
 });
 
 test("an answer older than the last one is not followed", async () => {

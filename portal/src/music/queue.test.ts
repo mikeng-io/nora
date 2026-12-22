@@ -55,6 +55,13 @@ test("a song moves only while a device plays it, and goes on from there on anoth
   expect(step(moved, { do: "heard", device: "one", song: "a", at: 99 }, mei, T + 96_000)).toBe(moved);
 });
 
+test("a pause told late by a device that no longer plays does not stop the one that does", () => {
+  const s = after([add("a")], [{ do: "play_here", device: "one" }], [{ do: "play_here", device: "two" }]);
+  expect(step(s, { do: "pause", device: "one" }, mei, T)).toBe(s);
+  expect(step(s, { do: "pause", device: "two" }, mei, T).now!.paused).toBe(true);
+  expect(step(s, { do: "pause" }, mei, T).now!.paused).toBe(true);
+});
+
 test("a device that left before any song was added does not stay the one that plays", () => {
   const s = after([{ do: "play_here", device: "one" }]);
   expect([view(s, T + 5_000).player!.quiet, view(s, T + 20_000).player!.quiet]).toEqual([false, true]);
