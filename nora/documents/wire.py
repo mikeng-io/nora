@@ -7,6 +7,7 @@ from nora.app.startup import StartupError
 from nora.documents.adapters.tools import build as _build
 from nora.documents.adapters.tools import room_document_read as room_document_read
 from nora.domain.documents import DocumentStore
+from nora.domain.lineage import PORTAL
 from nora.infra.sql.documents import SqlDocumentStore
 
 """Compose this area's tool adapters from shared dependencies."""
@@ -53,6 +54,8 @@ def shared_document_room(
             # Known-person containment needs the selected backend's async read; this is a
             # sync surface, so managed mode refuses rather than trusting a stale file roster.
             return False
+        if platform == PORTAL:
+            return False  # its person's alone, never shared
         c = allowlist.conversation(platform, cid)
         return bool(c is not None and c.unit == unit and c.persons
                     and c.persons <= persons.by_person.keys())

@@ -15,6 +15,7 @@ from nora.domain.access_contract import (
     ResourceRegistry,
 )
 from nora.domain.identity import BoundAccount, Identifier
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import (
     AccountState,
     IdentifierConflictError,
@@ -594,6 +595,8 @@ class _FakeRegistry:
         self._primary = primary
 
     def lookup(self, address: ResourceAddress) -> RegisteredResource | None:
+        if address.kind is ResourceKind.DIRECT_ROOM and self._primary is not None:
+            return self._resources.get(address, RegisteredResource(address, self._primary))
         return self._resources.get(address)
 
     def registered(self) -> tuple[RegisteredResource, ...]:
@@ -606,7 +609,7 @@ class _FakeRegistry:
         return self._primary
 
     def direct_room_identity(self, address: ResourceAddress) -> Identity | None:
-        if address.kind is ResourceKind.DIRECT_ROOM and address in self._resources:
+        if address.kind is ResourceKind.DIRECT_ROOM and self.lookup(address) is not None:
             return Identity(address.key)
         return None
 
@@ -681,6 +684,10 @@ class FakeTopologySource(TopologySource):
             return unit_address(scope.id) if scope.id in self.units else None
         if scope.kind is ScopeKind.SPACE:
             return _fake_space_address(scope.id) if scope.id in self.spaces else None
+        platform, _, person = scope.id.partition("/")
+        if platform == PORTAL:
+            held = bool(person) and person == person.strip() and self.primary_unit in self.units
+            return ResourceAddress(ResourceKind.DIRECT_ROOM, person) if held else None
         canonical = self.room_aliases.get(scope.id, scope.id)
         return _fake_room_address(canonical) if canonical in self.rooms else None
 
@@ -692,6 +699,8 @@ class FakeTopologySource(TopologySource):
             raise RuntimeError("fake topology is down")
         if scope.kind is ScopeKind.ROOM:
             unit = self._room_unit(scope.id)
+            if unit is None and await self.address_of(scope) is not None:
+                unit = self.primary_unit
             return Scope(ScopeKind.UNIT, unit) if unit is not None else None
         if scope.kind is ScopeKind.SPACE:
             unit = self.spaces.get(scope.id)

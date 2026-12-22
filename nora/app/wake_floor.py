@@ -20,7 +20,7 @@ from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
 from nora.domain.documents import DocumentAuthority
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.identity import room_handle
-from nora.domain.lineage import LiveRoom, room_key, split_room
+from nora.domain.lineage import PORTAL, LiveRoom, room_key, split_room
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
@@ -32,7 +32,7 @@ from nora.domain.self_presence import KnownRoom, UnitRooms
 from nora.domain.transcript_history import RecordQuery
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.self_presence import PresenceReader
-from nora.engagement.slot_keys import resolve_slot_room
+from nora.engagement.slot_keys import resolve_room
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
@@ -87,6 +87,9 @@ class WakeRoomFloor:
         scope, direct = await self.scope_for(claim.group.unit, claim.group.room)
         if claim.group.room is not None and not direct:
             raise LookupError("Direct wake room unavailable")
+        # A wake reads a portal room only while its holder is allowed `direct`.
+        if scope.room.platform == PORTAL and (await self.direct_rooms(scope))[0] is None:
+            raise LookupError("Direct wake room not allowed")
         return scope, direct
 
     async def room_keys(self, unit: str) -> tuple[dict[str, str], frozenset[str]]:
@@ -143,7 +146,7 @@ class WakeRoomFloor:
                 ReadingRoom("", "", expected_unit=unit, whole_unit=True), unit,
                 nora_name=self._display_name,
             ), False
-        room = resolve_slot_room(self._policy.rooms(), reading_room, unit=unit)
+        room = resolve_room(self._policy, reading_room, unit=unit)
         if room is None or not room.absorbed:
             raise LookupError("Wake reading room unavailable in claim unit")
         platform, id_ = room.platform, room.primary_id

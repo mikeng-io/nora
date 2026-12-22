@@ -200,7 +200,7 @@ PORTAL = "portal"
 #: The platforms a room key may start with. A reference whose prefix is not one
 #: of these is a bare conversation id.
 PLATFORMS: frozenset[str] = frozenset({
-    "signal", "discord", "whatsapp", "instagram", "telegram",
+    "signal", "discord", "whatsapp", "instagram", "telegram", PORTAL,
 })
 
 
@@ -275,7 +275,8 @@ class RoomFacts:
         if ref is None:
             return False
         platform, conversation_id = split_room(ref)
-        if platform is not None and platform != self.platform:
+        if platform != self.platform and (platform is not None or self.platform == PORTAL):
+            # A bare id never names a portal room: it would be a person's id.
             return False
         return conversation_id in self.ids
 
