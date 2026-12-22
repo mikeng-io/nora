@@ -193,6 +193,9 @@ class Lineage:
         return cls.of(sections)
 
 
+#: The platform of what is said on Nora's own surface, whichever client says it.
+PORTAL = "portal"
+
 #: The platforms a room key may start with. A reference whose prefix is not one
 #: of these is a bare conversation id.
 PLATFORMS: frozenset[str] = frozenset({

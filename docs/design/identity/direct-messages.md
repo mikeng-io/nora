@@ -90,7 +90,8 @@ identity alone, with no account.
 - **It is a conversation of its own.** Its transcript, its turn slot and its DM scope
   are apart from the room on the accounts. Neither transcript is shown, fed or delivered
   into the other, so nothing said on a chat account is replicated to the portal, and
-  nothing said in the portal is sent to a chat account.
+  nothing said in the portal is sent to a chat account. Its person reads either through
+  the [API](../api/README.md) by naming it, never both as one.
 - **What Nora understands is the holder's in both.** What either room contributes reaches
   the other as it reaches its holder ([boundaries](../cognition/boundaries.md#scope)).
 - It has its own computer workspace. Its documents follow

@@ -39,10 +39,12 @@ class FakeTranscriptRows:
         self.hits, self.more, self.unowned = hits, more, unowned
         self.error, self.block = error, block
         self.owners: list[frozenset[str]] = []
+        self.portal: list[bool] = []
 
-    async def direct_rows(self, owners: frozenset[str], *, end_ms: int, as_of_ms: int,
-                          limit: int):
+    async def direct_rows(self, owners: frozenset[str], *, portal: bool, end_ms: int,
+                          as_of_ms: int, limit: int):
         self.owners.append(owners)
+        self.portal.append(portal)
         if self.block is not None:
             await self.block.wait()
         if self.error is not None:
@@ -84,7 +86,7 @@ def _reads(rows: FakeTranscriptRows, access: FakeDirectAccess | None = None,
 async def test_the_read_asks_direct_on_the_primary_unit_and_reads_by_every_id_of_the_viewer():
     rows, access = FakeTranscriptRows((hit(1, "hello"),)), FakeDirectAccess(former=("old",))
 
-    read = await _reads(rows, access).list_messages("alice")
+    read = await _reads(rows, access).list_messages("alice", room="accounts")
 
     assert read.outcome is ReadOutcome.OK
     assert rows.owners == [frozenset({"alice", "old"})]
@@ -96,13 +98,14 @@ async def test_the_read_asks_direct_on_the_primary_unit_and_reads_by_every_id_of
 ], ids=["denied", "lost-before-release"])
 async def test_without_direct_nothing_is_shown(verdicts) -> None:
     read = await _reads(FakeTranscriptRows((hit(1, "hello"),)),
-                        FakeDirectAccess(*verdicts)).list_messages("alice")
+                        FakeDirectAccess(*verdicts)).list_messages("alice", room="accounts")
 
     assert read.outcome is ReadOutcome.NOTHING_FOUND and read.payload is None
 
 
 async def test_without_a_primary_unit_nothing_is_shown() -> None:
-    read = await _reads(FakeTranscriptRows((hit(1, "hello"),)), primary=None).list_messages("a")
+    read = await _reads(FakeTranscriptRows((hit(1, "hello"),)), primary=None).list_messages(
+        "a", room="accounts")
 
     assert read.outcome is ReadOutcome.NOTHING_FOUND
 
@@ -114,14 +117,16 @@ async def test_without_a_primary_unit_nothing_is_shown() -> None:
     FakeDirectAccess(error=ConnectionError("access store down")),
 ], ids=["unavailable", "unknown-scope", "unavailable-before-release", "raises"])
 async def test_access_that_cannot_be_read_is_unavailable(access) -> None:
-    read = await _reads(FakeTranscriptRows((hit(1, "hello"),)), access).list_messages("alice")
+    read = await _reads(FakeTranscriptRows((hit(1, "hello"),)), access).list_messages(
+        "alice", room="accounts")
 
     assert read.outcome is ReadOutcome.UNAVAILABLE and read.payload is None
 
 
 @pytest.mark.parametrize("hits", [(), (hit(1, "hello"),)], ids=["only-line", "beside-others"])
 async def test_an_unowned_line_of_the_viewers_makes_the_answer_incomplete(hits) -> None:
-    read = await _reads(FakeTranscriptRows(hits, unowned=True)).list_messages("alice")
+    read = await _reads(FakeTranscriptRows(hits, unowned=True)).list_messages(
+        "alice", room="accounts")
 
     assert read.outcome is ReadOutcome.OK and read.complete is False
     assert read.payload is not None and read.payload.complete
@@ -137,14 +142,15 @@ async def test_an_unowned_line_of_the_viewers_makes_the_answer_incomplete(hits) 
 async def test_a_nora_line_shows_only_once_delivered(status: DeliveryStatus, shown: bool) -> None:
     rows = FakeTranscriptRows((hit(1, "hello"), hit(2, "reply", nora=True, status=status)))
 
-    read = await _reads(rows).list_messages("alice")
+    read = await _reads(rows).list_messages("alice", room="accounts")
 
     assert read.payload is not None
     assert [m.text for m in read.payload.items] == (["reply", "hello"] if shown else ["hello"])
 
 
 async def test_a_line_with_only_an_attachment_carries_its_key() -> None:
-    read = await _reads(FakeTranscriptRows((hit(1, "", media_json=PNG),))).list_messages("alice")
+    read = await _reads(FakeTranscriptRows((hit(1, "", media_json=PNG),))).list_messages(
+        "alice", room="accounts")
 
     assert read.payload is not None
     [line] = read.payload.items
@@ -152,7 +158,7 @@ async def test_a_line_with_only_an_attachment_carries_its_key() -> None:
 
 
 async def test_a_walk_that_cannot_advance_is_unavailable_not_an_empty_page() -> None:
-    read = await _reads(FakeTranscriptRows((), more=True)).list_messages("alice")
+    read = await _reads(FakeTranscriptRows((), more=True)).list_messages("alice", room="accounts")
 
     assert read.outcome is ReadOutcome.UNAVAILABLE
 
@@ -160,7 +166,7 @@ async def test_a_walk_that_cannot_advance_is_unavailable_not_an_empty_page() -> 
 async def test_a_reader_error_is_unavailable() -> None:
     rows = FakeTranscriptRows((), error=ConnectionError("database down"))
 
-    read = await _reads(rows).list_messages("alice")
+    read = await _reads(rows).list_messages("alice", room="accounts")
 
     assert read.outcome is ReadOutcome.UNAVAILABLE and not read.complete
 
@@ -169,7 +175,7 @@ async def test_a_failed_read_logs_no_person_address_or_text(caplog) -> None:
     rows = FakeTranscriptRows((hit(1, "private words"),), error=ConnectionError("+85200000001"))
     caplog.set_level("DEBUG")
 
-    await _reads(rows, FakeDirectAccess(former=("old-id",))).list_messages("alice")
+    await _reads(rows, FakeDirectAccess(former=("old-id",))).list_messages("alice", room="accounts")
 
     logged = " ".join(r.getMessage() for r in caplog.records)
     assert logged and not any(
@@ -179,7 +185,7 @@ async def test_a_failed_read_logs_no_person_address_or_text(caplog) -> None:
 async def test_a_read_past_its_timeout_is_unavailable() -> None:
     rows = FakeTranscriptRows((hit(1, "hello"),), block=asyncio.Event())
 
-    read = await _reads(rows, read_timeout=0.01).list_messages("alice")
+    read = await _reads(rows, read_timeout=0.01).list_messages("alice", room="accounts")
 
     assert read.outcome is ReadOutcome.UNAVAILABLE
 
@@ -192,16 +198,25 @@ async def test_a_read_past_its_timeout_is_unavailable() -> None:
 ])
 async def test_a_cursor_naming_anything_but_a_place_is_refused(payload: dict) -> None:
     with pytest.raises(InvalidCursorError):
-        await _reads(FakeTranscriptRows(())).list_messages("alice", cursor=encode_cursor(payload))
+        await _reads(FakeTranscriptRows(())).list_messages(
+            "alice", room="accounts", cursor=encode_cursor(payload))
 
 
 async def test_a_cursor_from_this_read_round_trips() -> None:
     rows = FakeTranscriptRows(tuple(hit(n, f"line {n}") for n in range(1, 4)))
     reads = _reads(rows)
 
-    first = await reads.list_messages("alice", limit=2)
+    first = await reads.list_messages("alice", room="accounts", limit=2)
     assert first.payload is not None and first.payload.next_cursor is not None
-    rest = await reads.list_messages("alice", cursor=first.payload.next_cursor, limit=2)
+    rest = await reads.list_messages(
+        "alice", room="accounts", cursor=first.payload.next_cursor, limit=2)
 
     assert rest.payload is not None
     assert [m.text for m in rest.payload.items] == ["line 1"]
+
+
+@pytest.mark.parametrize(("room", "portal"), [("portal", True), ("accounts", False)])
+async def test_the_read_asks_for_the_room_that_was_named(room, portal: bool) -> None:
+    rows = FakeTranscriptRows((hit(1, "hello"),))
+    await _reads(rows).list_messages("alice", room=room)
+    assert rows.portal == [portal]
