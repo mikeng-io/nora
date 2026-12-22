@@ -6,7 +6,7 @@ invariants: the reviewer is its own session, separate from the builder, kept
 across the brief's re-checks, whose vendor differs from every
 author's (an orchestrator that commits is an author), and a fallback meets the
 same bar as the lane it replaces. The one exception is the same-vendor last
-resort below, for routine review only.
+resort below, for routine review only, and wider while «Claude only» holds.
 
 ## Lanes
 
@@ -23,6 +23,14 @@ resort below, for routine review only.
 | devil's advocate on a brief, design or architecture verdict (advisory; may share an author's vendor) | Claude Sonnet 5.5 high (fresh session) | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
 | adversarial review of a prompt or doctrine | DeepSeek V4.1 Flash (Nora's production model) | — |
 
+- **Claude only, until Mike lifts it.** Antigravity's quota is nearly gone and is shared by
+  every session. Launch nothing on it, and fill every role in this table with Claude Sonnet or
+  Claude Opus, except the adversarial review, which needs Nora's production model. While this
+  holds, no other vendor's lane counts as available, so the same-vendor last resort applies to
+  every other review, security included, except a circuit breaker's architecture review, which goes
+  straight to Mike. This overrides the table's lanes, their fallbacks and the spend split
+  below. A review runs in a fresh Claude session that authored nothing, on the other model where
+  there is one, and its reviewer row and the tally say "same vendor".
 - **Spend by plan.** Claude carries the most work, Antigravity less than
   Claude and Kimi light work. Codex fills no lane, as builder, reviewer or
   fallback: its quota is kept for Nora's image generation and Mike's own use.
