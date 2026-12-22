@@ -86,6 +86,7 @@ async def _bob_gains_a(world: World) -> None:
 
 
 async def _b_opened_to_anyone(world: World) -> None:
+    """Published whole before the next check. In flight it is DEC-338's named exception."""
     await _publish(world, add=(_allow(ANYONE, ROOM_B),))
 
 
