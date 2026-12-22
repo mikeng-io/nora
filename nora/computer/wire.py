@@ -27,6 +27,7 @@ from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.computer_leases import ComputerLeases
 from nora.domain.computer_sessions import ComputerSessionStore
 from nora.domain.computer_vms import FileScopeEndpoints, ScopedEndpoint
+from nora.domain.lineage import PORTAL
 from nora.domain.ports import SandboxRuntime
 from nora.engagement.computer_context import ComputerContextReader
 from nora.infra.computer.probe import ComputerdProbe
@@ -430,6 +431,8 @@ def _computer_scope_resolver(allowlist: Any, eval_computer: ScopedEndpoint | Non
     ) -> str:
         if eval_computer is not None:
             return eval_computer.scope
+        if platform == PORTAL:
+            return ""  # its own workspace comes with its messages, not before
         if conversation_type == "group":
             unit = supplied_unit or unit_for(platform, conversation_id)
             return computer_unit_scope(unit) if unit else ""

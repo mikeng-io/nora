@@ -15,10 +15,10 @@ from nora.domain.api import ReadOutcome
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, REGISTRY
 from nora.memory.app.threads import THREAD_BUDGET
 from nora.memory.domain.threads import thread_address
-from tests.infra.test_graph_threads import DM_A, DM_B, GROUP_KEY, A, _Graph, _reads
+from tests.infra.test_graph_threads import DM_A, DM_B, GROUP_KEY, A, B, _Graph, _reads
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
-from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
+from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT
 from tests.infra.test_situation_staleness import intention
 
 
@@ -78,3 +78,16 @@ async def test_a_viewer_without_direct_never_has_their_own_direct_room_crowd_the
     graph.scopes[A] = replace(graph.scopes[A], direct_units=frozenset())
     page = (await _reads(graph).list_threads(A, unit=UNIT)).payload
     assert [t.id for t in page.items] == [thread_address(UNIT, mine)] and page.complete
+
+
+async def test_a_thread_names_its_room_only_to_who_may_view_it(world, scenario):
+    said = await world.message("msg-hidden", "Hidden plans", room=OTHER_ROOM, person=B)
+    await world.situation("Hidden plans", OTHER_ROOM, (said,))
+    await world.situation("Open plans", ROOM, (await world.message("msg-open", "Open plans"),))
+    mine = await world.message("msg-direct", "My plans", room=DM_A)
+    await world.situation("My plans", DM_A, (mine,))
+    reads = _reads(_Graph(scenario))
+    seen = {who: {t.text: t.room for t in (await reads.list_threads(who, unit=UNIT)).payload.items}
+            for who in (A, B)}
+    assert seen[A]["Open plans"] == "Friday crew" and seen[A]["My plans"] is None
+    assert seen[B]["Hidden plans"] == "Hidden room" and "Hidden plans" not in seen[A]

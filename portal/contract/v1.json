@@ -969,7 +969,7 @@
     "type": "object"
    },
    "MessageItem": {
-    "description": "One line of the viewer's direct room with Nora, on whichever account it was said.",
+    "description": "One line of the direct room that was read: the viewer's or Nora's.",
     "properties": {
      "attachments": {
       "items": {
@@ -1730,6 +1730,10 @@
       "default": null,
       "title": "Ending"
      },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
      "kind": {
       "const": "closed",
       "default": "closed",
@@ -1749,6 +1753,9 @@
       "title": "Text"
      }
     },
+    "required": [
+     "id"
+    ],
     "title": "ThreadClosed",
     "type": "object"
    },
@@ -1810,7 +1817,7 @@
     "type": "object"
    },
    "ThreadDetail": {
-    "description": "A thread with what it rests on, what comes next and what happened.",
+    "description": "A thread with what it rests on and what happened.",
     "properties": {
      "asserted_at": {
       "anyOf": [
@@ -1939,6 +1946,18 @@
       "title": "Rests On",
       "type": "array"
      },
+     "room": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Room"
+     },
      "state": {
       "enum": [
        "open",
@@ -1970,9 +1989,9 @@
      "kind",
      "state",
      "people",
+     "next",
      "changed_at",
      "rests_on",
-     "next",
      "happened"
     ],
     "title": "ThreadDetail",
@@ -2048,6 +2067,13 @@
       "title": "Kind",
       "type": "string"
      },
+     "next": {
+      "items": {
+       "$ref": "#/components/schemas/ThreadNext"
+      },
+      "title": "Next",
+      "type": "array"
+     },
      "next_delivery_at": {
       "anyOf": [
        {
@@ -2080,6 +2106,18 @@
       "default": null,
       "title": "Reasoning"
      },
+     "room": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Room"
+     },
      "state": {
       "enum": [
        "open",
@@ -2111,6 +2149,7 @@
      "kind",
      "state",
      "people",
+     "next",
      "changed_at"
     ],
     "title": "ThreadItem",
@@ -2119,6 +2158,10 @@
    "ThreadNext": {
     "description": "An open intention that serves the thread: what comes next.",
     "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
      "next_delivery_at": {
       "anyOf": [
        {
@@ -2153,6 +2196,7 @@
      }
     },
     "required": [
+     "id",
      "people"
     ],
     "title": "ThreadNext",
@@ -2203,6 +2247,10 @@
        }
       ],
       "default": null
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
      },
      "items_since": {
       "anyOf": [
@@ -2270,6 +2318,9 @@
       "title": "Text"
      }
     },
+    "required": [
+     "id"
+    ],
     "title": "ThreadRow",
     "type": "object"
    },
@@ -5658,6 +5709,19 @@
    "get": {
     "operationId": "list_messages",
     "parameters": [
+     {
+      "in": "query",
+      "name": "room",
+      "required": true,
+      "schema": {
+       "enum": [
+        "portal",
+        "accounts"
+       ],
+       "title": "Room",
+       "type": "string"
+      }
+     },
      {
       "in": "query",
       "name": "cursor",

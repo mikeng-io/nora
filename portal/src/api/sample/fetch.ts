@@ -36,7 +36,7 @@ const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/graph\/threads$/, () => {
     const items = sampleThreads()
       .filter((t) => t.state === "open")
-      .map(({ rests_on: _r, next: _n, happened: _h, ...item }) => item);
+      .map(({ rests_on: _r, happened: _h, ...item }) => item);
     return json(ok(page(items, "owed_soonest")));
   }],
   ["GET", /^\/v1\/graph\/threads\/([^/]+)$/, (m) => {

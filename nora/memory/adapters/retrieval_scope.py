@@ -11,6 +11,7 @@ from nora.agent.lineage import LineagePolicy, entry_permits, section_permits
 from nora.domain.lineage import (
     MESSAGE,
     PLAY,
+    PORTAL,
     UNRESOLVED,
     Lineage,
     LineageEntry,
@@ -27,7 +28,9 @@ from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope, RetrievalU
 
 
 def _rooms(room: RoomFacts) -> frozenset[str]:
-    return room.ids | {room_key(room.platform, ref) for ref in room.ids}
+    full = frozenset(room_key(room.platform, ref) for ref in room.ids)
+    # A bare id of a portal room is a person's id, never a reference to the room.
+    return full if room.platform == PORTAL else room.ids | full
 
 
 class RetrievalAccess:
@@ -57,8 +60,27 @@ class RetrievalAccess:
                 refs[alias].add(key)
             if room.ids & addresses[room.platform]:
                 direct.add(key)
+        portals = await self._portal_rooms(unit)
+        for room in portals:
+            key = room_key(PORTAL, room.primary_id)
+            refs.update({alias: {key} for alias in _rooms(room)})
+            direct.add(key)
+        rooms = (*rooms, *portals)
         keys = {ref: next(iter(options)) for ref, options in refs.items() if len(options) == 1}
         return rooms, keys, frozenset(ref for ref, key in keys.items() if key in direct)
+
+    async def _portal_rooms(self, unit: str) -> tuple[RoomFacts, ...]:
+        """Every known person's portal room in the primary unit, former ids as its other ids."""
+        # Any id names a room of the primary unit, so this asks which unit that is. The former
+        # ids are read from what `person_refs` cached: no question per person.
+        held = self._lineage.portal_room(unit)
+        if held is None or held.unit != unit:
+            return ()
+        return tuple(
+            replace(room, ids=room.ids | frozenset(self.access.former_ids_for(person.person_id)))
+            for person in await self.access.person_refs()
+            if (room := self._lineage.portal_room(person.person_id)) is not None
+        )
 
     async def _unit_play_audience(
         self, rooms: Iterable[RoomFacts], dm_rooms: frozenset[str], target: RenderRoom,
@@ -123,12 +145,15 @@ class RetrievalAccess:
                 or (here.persons is None and (rendered.live is None or not rendered.live.available))
             ):
                 raise RetrievalUnavailableError("reading_room_unavailable")
-            rooms = tuple(r for r in rendered.rooms if r.unit == here.unit)
+            rooms = tuple(r for r in rendered.rooms if r.unit == here.unit and r.platform != PORTAL)
             direct = {platform: await self.access.direct_addresses(platform)
                       for platform in {r.platform for r in rooms}}
             dm_rooms = frozenset(
                 alias for r in rooms if r.ids & direct[r.platform] for alias in _rooms(r)
             )
+            if here.platform == PORTAL:
+                # The room it was asked for, and no other person's: a portal room is direct.
+                rooms, dm_rooms = (*rooms, here), dm_rooms | _rooms(here)
             live = rendered.live
             people = concerns | here.in_room
             if live is not None:

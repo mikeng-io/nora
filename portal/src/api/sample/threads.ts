@@ -1,11 +1,12 @@
-import type { ThreadDetail, ThreadRow } from "../client";
-import { ago, at, HOUR, nextWeekday, people, UNIT } from "./common";
+import type { Schemas, ThreadDetail, ThreadRow } from "../client";
+import { ago, at, HOUR, nextWeekday, people, rooms, UNIT } from "./common";
 import { sampleState } from "./state";
 import { now as clockNow } from "../../now";
 
 const { you, theo, mei, ravi } = people;
 
-const row = (r: Partial<ThreadRow> & { text: string }): ThreadRow => ({
+type Row = Omit<ThreadRow, "id">;
+const row = (r: Partial<Row> & { text: string }): Row => ({
   text: r.text,
   by: r.by ?? null,
   at: r.at ?? null,
@@ -15,18 +16,23 @@ const row = (r: Partial<ThreadRow> & { text: string }): ThreadRow => ({
   items_since: r.items_since ?? null,
 });
 
-/** A thread is owed next when its soonest open step is. */
-function owedNext(thread: Open): ThreadDetail {
+/** A thread is owed next when its soonest open step is, and names the room its matter is talked about in. */
+function whole(thread: Open): ThreadDetail {
   const due = thread.next.map((n) => n.next_delivery_at).filter((d): d is string => !!d).sort()[0] ?? null;
-  return { ending: null, ended_at: null, ...thread, next_delivery_at: due };
+  const named = <T extends { text: string | null }>(rows: T[]) => rows.map((r) => ({ ...r, id: `${thread.id}/${r.text}` }));
+  const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id])?.name ?? null;
+  return { ending: null, ended_at: null, ...thread, rests_on: named(thread.rests_on), next: named(thread.next), room, next_delivery_at: due };
 }
 
 export function sampleThreads(now = clockNow()): ThreadDetail[] {
   const soonest = (th: ThreadDetail) => th.next_delivery_at ?? "9";
-  return threads(now).map(owedNext).sort((a, b) => soonest(a).localeCompare(soonest(b)));
+  return threads(now).map(whole).sort((a, b) => soonest(a).localeCompare(soonest(b)));
 }
 
-type Open = Omit<ThreadDetail, "ending" | "ended_at"> & Partial<ThreadDetail>;
+type Open = Omit<ThreadDetail, "ending" | "ended_at" | "room" | "rests_on" | "next"> & Partial<Pick<ThreadDetail, "ending" | "ended_at">> & {
+  rests_on: Row[];
+  next: Omit<Schemas["ThreadNext"], "id">[];
+};
 
 function threads(now: Date): Open[] {
   const evening = now.getHours() < 17 ? at(0, 18, 0, now) : new Date(now.getTime() + 2 * HOUR).toISOString();

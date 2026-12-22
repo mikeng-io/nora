@@ -363,7 +363,8 @@ async def test_a_room_user_is_not_allowed_direct(tmp_path):
     assert (await authority.check(scope=SCOPE, person_id=MEMBER.id, permit=Action.SPEAK)).allowed
     assert (await authority.check(scope=PRIMARY, person_id=MEMBER.id, permit=Action.DIRECT)
             ).verdict is CheckVerdict.DENIED
-    assert policy.registry.lookup(direct_room(MEMBER)) is None
+    question = ask(MEMBER, Action.SPEAK, direct_room(MEMBER))
+    assert file_verdict(policy.registry, policy.statements, question) is Verdict.DENIED
 
 
 async def test_an_unresolved_sender_needs_anyone(tmp_path):

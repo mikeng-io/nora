@@ -23,7 +23,7 @@ from nora.domain.managed import (
     unknown_scope,
 )
 from nora.domain.management import Scope, ScopeKind
-from nora.domain.resource_registry import room_address, unit_address, workspace_address
+from nora.domain.resource_registry import unit_address, workspace_address
 
 if TYPE_CHECKING:
     from nora.policy import Policy
@@ -51,10 +51,9 @@ def check_file_room(
     policy: Policy, platform: str, conversation_id: str, person_id: str | None,
     permit: str, *, suspended: bool = False,
 ) -> CheckResult:
-    convo = policy.conversation(platform, conversation_id)
-    if convo is None:
+    resource = policy.registry.room_resource(platform, conversation_id)
+    if resource is None:
         return unknown_scope("scope-not-in-topology")
-    resource = room_address(platform, convo.primary_id or min(convo.ids, default=""))
     return _check_question(policy, resource, person_id, permit, suspended=suspended)
 
 

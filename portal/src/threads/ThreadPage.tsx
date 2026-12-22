@@ -120,7 +120,7 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
         <section className="blk">
           <h2>{t("thread.restsOn")}</h2>
           <ol className="line">
-            {thread.rests_on.map((r, i) => <Rests key={i} row={r} />)}
+            {thread.rests_on.map((r) => <Rests key={r.id} row={r} />)}
           </ol>
         </section>
       )}
@@ -134,7 +134,7 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
             </li>
           )}
           {thread.next.map((n) => (
-            <li key={n.text ?? n.next_delivery_at} className={`swap${n.next_delivery_at ? " will" : ""}`} style={step}>
+            <li key={n.id} className={`swap${n.next_delivery_at ? " will" : ""}`} style={step}>
               <div className="ev">
                 <div>
                   {n.next_delivery_at && <span className="will-t">{clock(n.next_delivery_at)}</span>}
