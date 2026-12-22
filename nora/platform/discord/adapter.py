@@ -155,6 +155,7 @@ class DiscordAdapter(DegradeLatch):
                     voice_guild_ids=frozenset(self._voice_guild_ids),
                     resolve_music_channel=self._resolve_music_channel,
                     client_getter=self.current_client,
+                    admission=self._outside_private_threads,
                     command_acts=self._command_acts,
                 )
                 # Safe to run on every on_ready, not just a genuine boot
@@ -187,6 +188,8 @@ class DiscordAdapter(DegradeLatch):
             return channel_locks.setdefault(key, asyncio.Lock())
 
         async def _on_discord_message(raw_message: Any) -> None:
+            if (await self._channels.place_message(raw_message)).refused is not None:
+                return
             message = parse_discord_message(raw_message, own_id=self._own_id)
             if message is not None:
                 async with _lock_for(raw_message):
@@ -196,6 +199,8 @@ class DiscordAdapter(DegradeLatch):
         # `NormalizedMessage` with `edit_of` set, and ingest routes it
         # as it does for every other network.
         async def _on_discord_edit(raw_message: Any) -> None:
+            if (await self._channels.place_message(raw_message)).refused is not None:
+                return
             message = parse_discord_edit(raw_message, own_id=self._own_id)
             if message is not None:
                 async with _lock_for(raw_message):
@@ -205,11 +210,12 @@ class DiscordAdapter(DegradeLatch):
         # `NormalizedMessage` with `touch` set,
         # under the channel's lock so it cannot race the message it touches.
         async def _on_discord_touch(kind: str, payload: Any) -> None:
-            # Resolve thread parents through the policy cache because raw events name only their own
-            # channel.
-            channel_id = getattr(payload, "channel_id", None)
-            parent = (self._channels.parent_channel(channel_id=str(channel_id))
-                      if channel_id is not None else None)
+            # Raw events name only their own channel, so a thread is placed through the cache or
+            # Discord itself; a private thread, or one that cannot be read, is dropped here.
+            place = await self._channels.place(channel_id=str(getattr(payload, "channel_id", "")))
+            if place.refused is not None:
+                return
+            parent = place.parent
             message = (parse_discord_delete(payload, room_channel_id=parent)
                        if kind == "delete"
                        else parse_discord_reaction(
@@ -254,6 +260,18 @@ class DiscordAdapter(DegradeLatch):
 
         return dispatch
 
+    async def _outside_private_threads(self, interaction: Any) -> bool:
+        """Refuse a command from a private thread without an answer; others run as before."""
+        channel_id = str(getattr(interaction, "channel_id", "") or "")
+        place = await self._channels.place(
+            channel_id=channel_id, channel=getattr(interaction, "channel", None))
+        return place.refused is None
+
+    async def _thread_refused(self, target: ConversationTarget) -> bool:
+        """An effect aimed at a private thread, or one that cannot be read, is refused first."""
+        return bool(target.thread) and (
+            await self._channels.place(channel_id=target.thread)).refused is not None
+
     def current_client(self) -> discord.Client | None:
         """Return None with no live connection attempt; a tool must read that as unavailable."""
         return self._current_client
@@ -273,6 +291,8 @@ class DiscordAdapter(DegradeLatch):
         attachments: tuple[OutboundAttachment, ...] = (),
         quote: OutboundQuote | None = None,
     ) -> SendResult:
+        if await self._thread_refused(target):
+            return SendResult(ok=False)
         # Require both synthesis and controller playback for spoken replies. Route on the turn, not
         # the room: a typed question in a voice room still gets text.
         if target.voice:
@@ -335,6 +355,8 @@ class DiscordAdapter(DegradeLatch):
     ) -> ReactionResult:
         """Require the original snowflake because author and timestamp cannot reconstruct a Discord
         message ID."""
+        if await self._thread_refused(target):
+            return ReactionResult(ok=False)
         return await self._reactor.react(
             target=target, emoji=emoji, to_message_id=to_message_id, remove=remove,
         )

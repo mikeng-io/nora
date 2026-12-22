@@ -7,6 +7,7 @@ export const talk = {
   about: store<AskedAbout | null>(null),
 };
 
+/** Only a page that `refers` may offer to ask about something: its name is Nora's, and never becomes the person's own words. */
 export function askAbout(about: AskedAbout | null) {
   talk.about.set(about);
   talk.open.set(true);

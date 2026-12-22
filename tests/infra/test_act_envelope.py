@@ -188,7 +188,8 @@ async def test_unscoped_discord_writes_still_go_out_through_the_envelope(acts, k
         wire = AsyncMock()
         interaction = SimpleNamespace(
             id=100000000000000001, guild_id=100000000000000002,
-            channel_id=100000000000000003, channel=SimpleNamespace(id=100000000000000003),
+            channel_id=100000000000000003,
+            channel=SimpleNamespace(id=100000000000000003, type=SimpleNamespace(value=0)),
             user=SimpleNamespace(id=100000000000000004),
             response=SimpleNamespace(send_message=wire),
         )

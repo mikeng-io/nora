@@ -279,7 +279,7 @@ func synthStoryJSON() string {
     {"pk": "` + synthPK(1) + `", "taken_at": 1700000000, "expiring_at": 1700086400, "media_type": 1,
      ` + synthStoryWords + `
      "image_versions2": {"candidates": [{"width": 1080, "height": 1920, "url": "https://scontent.cdninstagram.com/v/t51/synthetic-1.jpg?oh=00_A&oe=0"}]}},
-    {"pk": "` + synthPK(2) + `", "taken_at": 1700003600, "expiring_at": 1700086400, "media_type": 2, "caption": null,
+    {"pk": "` + synthPK(2) + `", "taken_at": 1700003600, "expiring_at": 1700086400, "media_type": 2, "caption": null, "usertags": {"in": []},
      "image_versions2": {"candidates": [{"width": 1080, "height": 1920, "url": "https://scontent.cdninstagram.com/v/t51/synthetic-2-cover.jpg?oh=00_B&oe=0"}]},
      "video_versions": [{"width": 1080, "url": "https://instagram.fxxx1-1.fbcdn.net/v/t50/synthetic-2.mp4?oh=00_C&oe=0"}]},
     ` + synthStoryNoPK + `
@@ -290,7 +290,9 @@ func synthStoryJSON() string {
 // forwards both; the Python client must not (a story result is a reference,
 // never content), and these are the values it asserts against.
 const synthStoryWords = `"caption": {"text": "synthetic caption text"}, "accessibility_caption": "synthetic alt text",
-     "story_locations": [{"location": {"pk": "3001", "name": "Placeholder Harbour"}}],`
+     "story_locations": [{"location": {"pk": "3001", "name": "Placeholder Harbour"}}],
+     "usertags": {"in": [{"user": {"username": "synth.tagged"}}]},
+     "reel_mentions": [{"user": {"username": "synth_mentioned"}}],`
 
 // A frame with NO `pk`. `storyFrame` then falls back to `id`, which Instagram
 // shapes as `<pk>_<owner igid>`, so the frame's `id` carries the story
@@ -314,7 +316,7 @@ func synthTimelineJSON(more bool) string {
 	}
 	return `{"data":{"xdt_api__v1__feed__user_timeline_graphql_connection":{"edges":[
   {"node": {"code": "SynthReel01", "pk": "2001", "id": "2001_` + synthIGID + `", "user": {"pk": "` + synthIGID + `"}, "taken_at": 1700000300,
-    "caption": {"text": "synthetic reel caption"}, "media_type": 2, "product_type": "clips",
+    "caption": {"text": "synthetic reel caption"}, "media_type": 2, "product_type": "clips", "usertags": {"in": []},
     "like_count": 31, "comment_count": 4, "media_repost_count": 2, "like_and_view_counts_disabled": false,
     "video_duration": 7.5, "video_versions": [{"width": 720, "height": 1280, "url": "https://instagram.fxxx1-1.fbcdn.net/v/t50/synthetic-r.mp4"}],
     "image_versions2": {"candidates": [{"width": 720, "height": 1280, "url": "https://scontent.cdninstagram.com/v/t51/synthetic-r.jpg"}]}}},
@@ -324,8 +326,9 @@ func synthTimelineJSON(more bool) string {
     "accessibility_caption": "a photo of a plate",
     "location": {"pk": "3002", "name": "Placeholder Square", "lat": 0.0, "lng": 0.0},
     "carousel_media": [
-      {"media_type": 1, "image_versions2": {"candidates": [{"width": 1080, "height": 1080, "url": "https://scontent.cdninstagram.com/v/t51/synthetic-c1.jpg"}]}},
-      {"media_type": 2, "image_versions2": {"candidates": [{"width": 1080, "height": 1080, "url": "https://scontent.cdninstagram.com/v/t51/synthetic-c2.jpg"}]},
+      {"media_type": 1, "usertags": {"in": [{"user": {"username": "synth.tagged"}}]}, "image_versions2": {"candidates": [{"width": 1080, "height": 1080, "url": "https://scontent.cdninstagram.com/v/t51/synthetic-c1.jpg"}]}},
+      {"media_type": 2, "usertags": {"in": [{"user": {"username": "Synth.Tagged"}}, {"user": {"username": "synth_other"}}]},
+       "image_versions2": {"candidates": [{"width": 1080, "height": 1080, "url": "https://scontent.cdninstagram.com/v/t51/synthetic-c2.jpg"}]},
        "video_versions": [{"width": 1080, "height": 1080, "url": "https://instagram.fxxx1-1.fbcdn.net/v/t50/synthetic-c2.mp4"}]}]}}
 ], "page_info": ` + pageInfo + `}}}`
 }

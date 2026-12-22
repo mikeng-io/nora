@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+
+	"instagram-bridge/internal/domain"
 )
 
 // Metrics is a tiny counter registry exposed at GET /metrics.
@@ -31,6 +33,13 @@ func NewMetrics() *Metrics {
 		"action_confirmed", "action_rejected", "action_uncertain", "action_unsupported",
 	} {
 		m.counters[name] = &atomic.Int64{}
+	}
+	// Every one exists from the start, so a zero reads as zero and a read
+	// handler never writes the map.
+	for _, of := range []string{"tags_post", "tags_reel", "tags_story_frame", "mentions_story_frame"} {
+		for _, state := range domain.TagStates {
+			m.counters["item_"+of+"_"+string(state)] = &atomic.Int64{}
+		}
 	}
 	return m
 }

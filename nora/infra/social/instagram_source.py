@@ -15,7 +15,7 @@ from typing import Any, TypeVar
 
 import aiohttp
 
-from ...domain.instagram_links import SHORTCODE_RE
+from ...domain.instagram_links import SHORTCODE_RE, is_handle
 from ...domain.social_stream import (
     STORY_LIFETIME_SECONDS,
     Account,
@@ -32,6 +32,7 @@ from ...domain.social_stream import (
     StorySnapshot,
     published_location,
 )
+from ...persons import instagram_username_key
 from ..trace_propagation import propagation_headers
 from .instagram_client import _IGID_RE, _USERNAME_RE, _error_code, _is_cdn_url
 
@@ -45,6 +46,9 @@ _UNAVAILABLE = Failed(FailureKind.UNAVAILABLE)
 _AUTHENTICATED = "authenticated"
 
 _T = TypeVar("_T")
+
+#: The most tagged, and the most mentioned, handles kept for one item.
+_MAX_HANDLES = 50
 
 
 class InstagramSocialSource:
@@ -207,6 +211,7 @@ class InstagramSocialSource:
             taken_at=taken, expires_at=None, caption=caption or None,
             alt_text=_text(row.get("alt_text")), media=media, collab=collab,
             counts=_counts(row.get("counts")), **_place(row),
+            tagged=_handles(row.get("tagged")),
         )
 
     async def _get(self, path: str) -> tuple[int, Any]:
@@ -281,6 +286,13 @@ def _place(row: dict[str, Any]) -> dict[str, Any]:
     return {"location": published_location(row.get("location")), "location_known": True}
 
 
+def _handles(raw: Any) -> tuple[str, ...]:
+    """Handles as identity records compare them, once each; what is not a handle is dropped."""
+    rows = raw if isinstance(raw, list) else []
+    keys = dict.fromkeys(instagram_username_key(row) for row in rows if isinstance(row, str))
+    return tuple(key for key in keys if is_handle(key))[:_MAX_HANDLES]
+
+
 def _counts(raw: Any) -> ItemCounts:
     """Keep missing counts unknown and suppress hidden likes even if supplied."""
     if not isinstance(raw, dict):
@@ -311,6 +323,7 @@ def _frame(row: Any) -> StoryFrame | None:
         item_id=item_id, taken_at=taken, expires_at=expires, kind=kind, url=url,
         thumbnail_url=thumbnail if _is_cdn_url(thumbnail) else None,
         caption=_text(row.get("caption")), alt_text=_text(row.get("alt_text")),
+        tagged=_handles(row.get("tagged")), mentioned=_handles(row.get("mentioned")),
         **_place(row),
     )
 

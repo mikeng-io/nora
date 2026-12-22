@@ -167,6 +167,8 @@ type timelineMedia struct {
 	} `json:"image_versions2"`
 	VideoVersions []mediaCandidate `json:"video_versions"`
 	VideoDuration float64          `json:"video_duration"`
+	// Usertags are the people tagged in this picture, read leniently (usertagsOf).
+	Usertags json.RawMessage `json:"usertags"`
 }
 
 // item reduces the renditions to one fetchable image or video.
@@ -197,6 +199,25 @@ func (n *timelineNode) items(ctx context.Context) []domain.PostItem {
 		out = append(out, pi)
 	}
 	return out
+}
+
+// tagged is who the node tags: its own picture's, or every carousel child's.
+// A carousel parent that carries no field of its own adds nothing.
+func (n *timelineNode) tagged() domain.Tags {
+	own := usertagsOf(n.Usertags)
+	if len(n.CarouselMedia) == 0 {
+		return own
+	}
+	var pictures []domain.Tags
+	if own.State != domain.TagsNotCarried {
+		pictures = append(pictures, own)
+	}
+	for _, child := range n.CarouselMedia {
+		if child != nil {
+			pictures = append(pictures, usertagsOf(child.Usertags))
+		}
+	}
+	return acrossPictures(pictures)
 }
 
 // coauthoredBy says whether igid is one of the node's co-authors.
@@ -330,6 +351,7 @@ func parseTimeline(ctx context.Context, raw []byte, igid domain.IGID) (domain.Ti
 			Collab:        collab,
 			Items:         n.items(ctx),
 			AltText:       n.AccessibilityCaption,
+			Tagged:        n.tagged(),
 		}
 		item.Location, item.LocationKnown = placeOf(n.Location)
 		item.Counts = domain.ItemCounts{

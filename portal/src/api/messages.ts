@@ -1,0 +1,54 @@
+// The person's portal room, read and written through Nora's API.
+import { acted, api, read, type Schemas } from "./client";
+import { sampled } from "./demo";
+import type { Act, AskedAbout, Read } from "./proposed";
+
+/** What a line carries that Nora does not serve yet, so only the sample has it. */
+export type Extras = { about: AskedAbout | null; card: unknown };
+/** Whether a message may name what it is about, apart from its words. */
+export const refers = sampled;
+/** The longest message Nora takes, in characters. */
+export const LONGEST = 4_000;
+
+/** The line of hers that a message answers, and the words picked out of it; none are all of it, or are no longer there. */
+export type Answered = { line: string; part: string | null };
+/** The same before it is sent: from where to where the picked words stand in her line. */
+export type Answering = { line: string; part: [from: number, to: number] | null };
+
+/** One line of the room. A card is read by its own checker (cards/card.ts), so it is carried unread. */
+export type PortalLine = Extras & { id: string; from: "person" | "nora"; text: string; at: string; files: number; answers: Answered | null };
+/** Lines in the order they were said, and what to ask with for those before them. */
+export type PortalLines = { lines: PortalLine[]; before: string | null };
+
+export type SaidLine = Schemas["MessageItem"] & Partial<Extras>;
+const asLine = ({ id, said_by, said_at, text, attachments, reply_to: to, about = null, card = null }: SaidLine): PortalLine =>
+  ({ id, from: said_by, at: said_at, text: text ?? "", files: attachments.length, answers: to ? { line: to.message_id, part: to.part ?? null } : null, about, card });
+
+/** The latest lines, or those before a place that an earlier read gave. */
+export async function portalLines(cursor: string | null): Promise<Read<PortalLines>> {
+  const { outcome, when, payload } = await read(api.GET("/v1/graph/messages", { params: { query: { room: "portal", ...(cursor && { cursor }) } } }));
+  return { outcome, when, payload: payload && { lines: payload.items.map(asLine).reverse(), before: payload.next_cursor ?? null } };
+}
+
+/** The words that were picked, out of her line again: the device keeps only where they stand, and a message sent twice must be the same to the letter. */
+export async function pickedAgain({ line, part }: Answering, atHand: PortalLine[]): Promise<Answered> {
+  let hers = atHand.find((l) => l.id === line);
+  for (let from: string | null | undefined = null; part && !hers && from !== undefined;) {
+    const { payload } = await portalLines(from);
+    hers = payload?.lines.find((l) => l.id === line);
+    from = payload?.before ?? undefined;
+  }
+  return { line, part: (part && hers?.text.slice(...part)) || null };
+}
+
+/** Says it to Nora in this person's name. The same id sent again is the same message; `line` is what the room calls it. */
+export async function send(person: string, { id, text, about, answers }: { id: string; text: string } & Pick<PortalLine, "about" | "answers">): Promise<Act & { line?: string }> {
+  const answer = await api.POST("/v1/intake/operations", {
+    params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, reply_to: answers && { message_id: answers.line, part: answers.part }, ...(refers && { about }) },
+  });
+  const act = await acted(Promise.resolve(answer));
+  // She may have it from an earlier try whose answer was lost: once her line is gone, its words cannot be sent again as they were.
+  const had = act.outcome === "rejected" && answers ? await read(api.GET("/v1/intake/operations/{id}", { params: { path: { id } } })) : null;
+  const said = had ? had.payload : answer.data?.payload;
+  return { ...(had?.payload ? { outcome: "complete" } : act), ...(said && "message_id" in said && { line: said.message_id }) };
+}

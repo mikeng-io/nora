@@ -201,6 +201,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'urllib.request',
  'uuid',
  'wave',  # The WAV container around Vertex TTS PCM; no I/O of its own.
+ 'weakref',
  'xml',
  'yaml',
  'yarl',
