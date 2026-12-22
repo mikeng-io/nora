@@ -140,7 +140,8 @@ async def test_a_story_names_every_frame_by_a_turn_code_and_never_by_its_link(wo
     assert len(world.downloads.urls) == downloads
     assert world.descriptions.remembered == [] and world.videos.puts == [] and kept.saved == []
 
-    other = await tools["media_fetch"](url="https://scontent.cdninstagram.com/v/t51/elsewhere.jpg")
+    other = await tools["media_fetch"](
+        url="https://scontent.cdninstagram.com/v/t51/igstory-elsewhere.jpg")
     assert other["status"] == "ok" and "source_kind" not in other
     assert len(world.descriptions.remembered) == 1
     assert len(kept.saved) == 1

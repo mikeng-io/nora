@@ -187,16 +187,23 @@ async def test_interactive_story_caption_is_never_searchable(scenario):
     {"platform": "instagram", "person": "generatedsubject", "what": "story"},
     {"link": "https://www.instagram.com/stories/generatedsubject/"},
     {"url": "https://www.instagram.com/stories/generatedsubject/101/"},
+    {"link": " instagram.com/stories/generatedsubject/"},
+    {"tool": "media_fetch", "code": "[image igstory-0a1b2c3d4e]",
+     "question": "is it generatedsubject?"},
 ])
 async def test_a_story_read_without_a_story_result_keeps_no_subject(scenario, asked):
+    asked = dict(asked)
+    tool = asked.pop("tool", "social_fetch")
     w, acts = wiring(scenario, clock=lambda: AT)
     hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",
                        tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None, metrics=w.metrics)
     failed = {"status": "unavailable", "note": "I couldn't open generatedsubject just now."}
     profile = {"platform": "instagram", "person": "generatedcontrol", "what": "profile"}
     with act_pass(AUTHORITY, ActEnvelope(acts)):
-        for key, arguments in (("story", asked), ("profile", profile)):
-            call = event(tool_use("social_fetch", key=f"use-{key}", **arguments), failed)
+        for key, name, arguments in (
+            ("story", tool, asked), ("profile", "social_fetch", profile),
+        ):
+            call = event(tool_use(name, key=f"use-{key}", **arguments), failed)
             hook._before_pass_tool(call)
             await hook._record_pass_tool(call)
 

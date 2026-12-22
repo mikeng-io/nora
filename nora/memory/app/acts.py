@@ -89,8 +89,13 @@ def _asks_for_story(name: str, arguments: object) -> bool:
         return False
     if name == "media_fetch":
         return any(is_story_frame_code(arguments.get(key)) for key in ("code", "url"))
-    return arguments.get("what") == "story" or any(
-        link_shape(arguments.get(key)) == "story" for key in ("link", "url")
+    if arguments.get("what") == "story":
+        return True
+    links = [arguments.get(key) for key in ("link", "url")]
+    # social_fetch opens a link pasted without its scheme, so its shape is read with one.
+    return any(
+        link_shape(link if "://" in link else f"https://{link.strip()}") == "story"
+        for link in links if isinstance(link, str)
     )
 
 
