@@ -27,7 +27,7 @@ resort below, for routine review only, and wider while «Claude only» holds.
   every session. Launch nothing on it, and fill every role in this table with Claude Sonnet or
   Claude Opus, except the adversarial review, which needs Nora's production model. While this
   holds, no other vendor's lane counts as available, so the same-vendor last resort applies to
-  every review, security included, except a circuit breaker's architecture review, which goes
+  every other review, security included, except a circuit breaker's architecture review, which goes
   straight to Mike. This overrides the table's lanes, their fallbacks and the spend split
   below. A review runs in a fresh Claude session that authored nothing, on the other model where
   there is one, and its reviewer row and the tally say "same vendor".
