@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Protocol, TypeVar
 
+from nora.domain.lineage import room_key
 from nora.domain.models import ConversationTarget, TagContext
 from nora.memory import (
     ActAuthority,
@@ -56,8 +57,9 @@ class DeliveryActs:
             yield
             return
         revisions = self._revisions()
+        room = room_key(message.platform, message.conversation_id)
         context = PassContext(
-            unit, message.conversation_id, message.conversation_type == "dm",
+            unit, room, message.conversation_type == "dm",
             occasion, "engagement", ctx.tag_id, current_trace_id() or "", model,
             revisions.get("rev_code") or "", doctrine, "",
             revisions.get("rev_config") or "", revisions.get("rev_identity") or "",
@@ -65,8 +67,7 @@ class DeliveryActs:
         )
         with act_pass(
             ActAuthority(
-                unit, ctx.tagger.person_id if ctx.tagger else None, intention,
-                message.conversation_id, context,
+                unit, ctx.tagger.person_id if ctx.tagger else None, intention, room, context,
             ),
             self._envelope,
         ):
@@ -87,9 +88,10 @@ class DeliveryActs:
     ) -> _Result | None:
         unit = self._scope.room_unit(target.platform, target.conversation_id)
         person = await self._scope.person_id(target.platform, author)
+        room = room_key(target.platform, target.conversation_id)
         act = declare_act(
-            executor, f"{target.platform}:{target.conversation_id}", event=event, ordinal=ordinal,
-            authority=ActAuthority(unit, person, room=target.conversation_id),
+            executor, room, event=event, ordinal=ordinal,
+            authority=ActAuthority(unit, person, room=room),
             from_pass=from_pass, fulfils=fulfils,
         )
         return await self._envelope.perform(

@@ -35,6 +35,8 @@ class TurnActionContext:
     mentions_others: bool = False
     #: The platform says the message mentions Nora's own account.
     mentions_nora: bool = False
+    #: The room's platform; an act records its room only when it is known.
+    platform: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

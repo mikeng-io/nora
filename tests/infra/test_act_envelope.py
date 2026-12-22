@@ -39,7 +39,7 @@ from nora.testing import FakeStreamRedis
 from tests.contract.test_computer_event_store_contract import _event
 
 PASS = PassContext(
-    "unit-1", "room-1", False, "called", "engagement", "pass-1", "trace-1", "model-1",
+    "unit-1", "signal:room-1", False, "called", "engagement", "pass-1", "trace-1", "model-1",
     "code-1", "instruction-1", "skill-1", "config-1", "identity-1", "policy-1",
 )
 
@@ -66,7 +66,7 @@ def _act(guarantee="unknown", *, context=PASS):
     return Act(
         ActIdentity("fixture", context.pass_id if context else "event-1", 0),
         "delivery", "test-destination",
-        ActAuthority("unit-1", "person-1", None, "room-1", context), guarantee,
+        ActAuthority("unit-1", "person-1", None, "signal:room-1", context), guarantee,
         "generated-key" if guarantee == "idempotent_effect" else None,
     )
 

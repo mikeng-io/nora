@@ -29,6 +29,7 @@ from nora.domain.documents import (
     is_handle,
     may_read,
 )
+from nora.domain.lineage import room_key
 from nora.domain.ports import MediaObjectStore, RecordStore
 from nora.memory import ActAuthority, EffectRecorder, Outcome
 from nora.policy import Policy
@@ -383,7 +384,7 @@ class DocumentService:
         unit = self._room_unit(platform, room) if self._room_unit is not None else None
         return await self._writes.invoke(
             "document.write", f"document:{document_id}", str(uuid4()),
-            ActAuthority(unit, person_id, room=room), call,
+            ActAuthority(unit, person_id, room=room_key(platform, room)), call,
             judge=lambda result: Outcome("done" if succeeded(result) else "failed"),
         )
 

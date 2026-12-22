@@ -14,7 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from nora.domain.blocks import plain_speaker_label
 from nora.domain.graph_registration import aggregate_graph_id
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_EXCHANGE, REGISTRY
-from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
+from nora.infra.sql.cognitive_graph_store import (
+    SqlCognitiveGraph,
+    followed_room_hub,
+    pointer_id,
+)
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import epoch_ms
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
@@ -243,8 +247,8 @@ class SqlExchanges:
         ))
         targets = [("cites", member) for member in row["members"]]
         targets.extend(("about", pointer_id(unit, "identity", person)) for person in sorted(people))
-        if origin:
-            targets.append(("about", pointer_id(unit, "room", origin)))
+        if hub := await followed_room_hub(conn, unit, origin, row["members"]):
+            targets.append(("about", hub))
         await _write_edges(conn, unit, graph_id, row, targets, historical=historical)
         return graph_id
 

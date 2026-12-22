@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass
 from typing import Literal, get_args
 
+from nora.domain.lineage import split_room
 from nora.memory.domain.admission_proposals import PassContext
 
 ActKind = Literal["delivery", "effect", "delegation"]
@@ -42,6 +43,13 @@ class ActAuthority:
         context = self.pass_context
         if self.unit == "" or (context is not None and context.unit != self.unit):
             raise ValueError("act authority must name the unit of its pass")
+
+
+def require_full_room(authority: ActAuthority) -> None:
+    """A new act names its room with its platform. A stored act may predate that, so the
+    authority itself accepts either form."""
+    if authority.room is not None and split_room(authority.room)[0] is None:
+        raise ValueError("an act names its room with its platform")
 
 
 @dataclass(frozen=True, slots=True)

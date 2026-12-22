@@ -586,8 +586,8 @@ async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> Non
     spent_act = declare_act(
         "social.action", "instagram:post:1", event="p1",
         authority=ActAuthority(
-            UNIT, None, "int-1", "room-1",
-            PassContext(UNIT, "room-1", False, "proactive", "engagement", "p1", "", "", "",
+            UNIT, None, "int-1", "signal:room-1",
+            PassContext(UNIT, "signal:room-1", False, "proactive", "engagement", "p1", "", "", "",
                         "", "", "", "", ""),
         ),
         from_pass=False,

@@ -27,6 +27,8 @@ class FetchedPage:
     #: `truncated` (the provider's own cut, not a serve-side clamp) and
     #: `images` (links only, for `media_fetch`).
     provenance: dict[str, Any]
+    #: The conversation's platform. Without it the copy names no room and joins no unit.
+    platform: str | None = None
 
 
 class FetchedPageStore(Protocol):

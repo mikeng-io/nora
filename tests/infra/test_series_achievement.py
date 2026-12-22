@@ -44,9 +44,9 @@ _TEXT = "I accept the generated option."
 
 def _delivery(index: int, ordinal: int = 0, fulfils: bool = True) -> Act:
     """A send by the pass that claimed occurrence `index`, stamped with that pass."""
-    context = replace(PASS, unit=_UNIT, pass_id=f"series-pass-{index}")
+    context = replace(PASS, unit=_UNIT, pass_id=f"series-pass-{index}", room=f"signal:{_ROOM}")
     return Act(ActIdentity("platform.reply", context.pass_id, ordinal), "delivery",
-               f"signal:{_ROOM}", ActAuthority(_UNIT, _PERSON, "series", _ROOM, context),
+               f"signal:{_ROOM}", ActAuthority(_UNIT, _PERSON, "series", context.room, context),
                "unknown", fulfils=fulfils)
 
 

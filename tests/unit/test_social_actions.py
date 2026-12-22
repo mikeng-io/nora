@@ -30,7 +30,7 @@ from nora.memory.domain.retrieval import RetrievedRow
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.social.app.action_commands import commands
-from nora.social.app.action_policy import ResolvedTarget
+from nora.social.app.action_policy import ResolvedTarget, TurnActionContext
 from nora.social.app.actions import SocialActionExecutor
 from nora.testing import (
     FakeInstagramAccountLookup,
@@ -107,8 +107,9 @@ class _Turn:
         roster = FakeRosterSource(groups={
             room: tuple(frozenset({f"account-{pid}"}) for pid in (*_PEOPLE, "unknown")),
         })
-        self.authority = ActAuthority(_UNIT, caller, None, room, PassContext(
-            _UNIT, room, False, "proactive" if proactive else "called", "engagement", pass_id,
+        full = f"signal:{room}"
+        self.authority = ActAuthority(_UNIT, caller, None, full, PassContext(
+            _UNIT, full, False, "proactive" if proactive else "called", "engagement", pass_id,
             "trace", "model", "code", "instruction", "skill", "config", "identity", "policy",
         ))
         self.surface = world.registry.surface(
@@ -155,6 +156,25 @@ async def test_a_whole_message_command_acts_on_exactly_its_target(text: str) -> 
     done = await world.turn(text, mentions=frozenset({_SELF})).engage("like", link=_LINK)
     assert done["status"] == "ok"
     assert [(call[0], call[1]) for call in world.adapter.calls] == [(WriteCap.LIKE, "post:ALICE1")]
+
+
+@pytest.mark.parametrize(("platform", "recorded"), [
+    ("signal", (_UNIT, f"signal:{_ROOM}")), (None, (None, None)),
+])
+async def test_an_act_outside_a_pass_names_its_full_room_or_neither_room_nor_unit(
+    platform: str | None, recorded: tuple[str | None, str | None],
+) -> None:
+    world = _World()
+    ctx = TurnActionContext(
+        caller_id="casey", unit_id=_UNIT, room_id=_ROOM, occasion="called",
+        pass_id="message-1",  # noqa: S106
+        user_message_text=f"like {_LINK}", mentions_nora=True, platform=platform,
+    )
+    done = await world.executor.engage(network="instagram", verb=WriteCap.LIKE, ctx=ctx,
+                                       link=_LINK)
+    assert done.status == "ok"
+    (act,) = world.acts.acts.values()
+    assert (act.authority.unit, act.authority.room) == recorded
 
 
 @pytest.mark.parametrize("text", [

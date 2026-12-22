@@ -47,6 +47,7 @@ def _build_turn_context(deps: Any) -> TurnActionContext:
         caller_id=tagger.person_id if tagger is not None else "",
         unit_id=deps._unit(),
         room_id=deps.bound_conversation_id,
+        platform=room.platform if room is not None else None,
         occasion=_turn_occasion(deps),
         pass_id=_turn_identity(deps),
         user_message_text=deps.question or "",

@@ -33,8 +33,11 @@ from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.unit.test_engagement_pipeline import _msg
 
-CONTEXT = replace(PASS, unit=UNIT, room=ROOM, occasion="called", pass_id="finished-pass")  # noqa: S106
-AUTHORITY = ActAuthority(UNIT, room=ROOM, pass_context=CONTEXT)
+CONTEXT = replace(
+    PASS, unit=UNIT, room=f"signal:{ROOM}", occasion="called",
+    pass_id="finished-pass",  # noqa: S106
+)
+AUTHORITY = ActAuthority(UNIT, room=CONTEXT.room, pass_context=CONTEXT)
 MESSAGE = replace(_msg(ROOM), admitted_unit=UNIT)
 WALL = datetime.now(UTC)
 

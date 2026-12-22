@@ -155,7 +155,7 @@ class SqlAdmissionRows:
     async def _facts(self, table: str, row: sa.RowMapping) -> RowFacts:
         origin, unit = row["origin_room"], row["unit"]
         platform = row.get("source_platform")
-        room = await self._identity.room(origin, unit, platform=platform) if origin else None
+        room = await self._identity.stored_room(origin, unit, platform=platform) if origin else None
         author: IdentityAuthor | Literal["nora"] | None = None
         if row.get("document_write") or table == "graph_deed" or (
             table == "nora_pass_output"
