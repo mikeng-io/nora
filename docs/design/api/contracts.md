@@ -24,7 +24,7 @@ name has no route to it, whatever network it is on.
 | `graph` | what Nora holds, read only | the app | people, MCP, the operator for lessons |
 | `intake` | what happened, for Nora to take in | the app | people, MCP where allowed, bridges, collectors, the wake gate, the operator for corrections and for [naming](../media/recognition.md#where-references-come-from) |
 | `presence` | where people are and have been, and what they are doing online | the app | people |
-| `documents` | documents, their revisions, exports and media | the app | people, MCP |
+| `files` | documents, their revisions, exports and media | the app | people, MCP |
 | `management` | identities, accounts, sessions, rooms and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/access.md#roster-synchronisation) and their own [admission projection](../platform/README.md#inbound), the operator at installation level |
 | `system` | a process's health, tools, skills and doctrine; its queues, reload and pause | every process of Nora's | people; the operator for anything that changes a process |
 | `platform` | [sends, reactions, reads and custody](../platform/README.md) on one platform account | each bridge | the app |
@@ -55,7 +55,7 @@ of several owners; a collection is never shared by two.
 | | unplaced events | an event, a woken utterance, a roster observation or a reading from a source | the source's area |
 | `presence` | positions, stays, trips, places, time together | none | location |
 | | activity | none | people |
-| `documents` | documents, revisions | publish, revise, restore, archive, delete | documents |
+| `files` | documents, revisions | publish, revise, restore, archive, delete | documents |
 | | exports, what the computer made | none | computer |
 | | media, with the marks on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from), read by them alone | none | media |
 | `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, statements | register, profile, link, unlink, grant, retract, suspend, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
