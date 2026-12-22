@@ -31,7 +31,10 @@ _RECENT = 50
 
 
 def _backoff(attempts: int) -> float:
-    return min(15.0, 3.0 * 2 ** max(0, attempts - 1))
+    """Quick for about a minute, then ever slower, to one attempt each five minutes."""
+    if attempts <= MOST_ATTEMPTS:
+        return min(15.0, 3.0 * 2 ** max(0, attempts - 1))
+    return min(300.0, 15.0 * 2 ** min(attempts - MOST_ATTEMPTS, 5))
 
 
 def _wanted(music: GroupMusic) -> set[str]:

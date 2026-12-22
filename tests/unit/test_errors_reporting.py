@@ -115,6 +115,10 @@ def test_it_reports_errors_without_starting_a_second_tracing_pipeline(monkeypatc
         "send_default_pii would put broader request/user PII on a "
         "third-party wire — the same class R-18 keeps off every other exit"
     )
+    crumb = captured["before_breadcrumb"]({  # type: ignore[operator]
+        "category": "httplib", "data": {"url": "https://a.example/watch", "http.query": "v=x"},
+    }, {})
+    assert "a.example" not in str(crumb), "a breadcrumb would carry an address that was fetched"
     assert captured["environment"] == "test-env"
     assert captured["auto_enabling_integrations"] is False, (
         "the SDK will scan for installed packages and wire a framework "

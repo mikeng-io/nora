@@ -127,6 +127,23 @@ async def test_while_the_source_gives_nothing_every_song_waits_for_it(
     assert got.status == 200
 
 
+async def test_work_that_keeps_failing_is_tried_ever_less_often(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await aiohttp_client(world.door())
+    world.maker.away = True
+    await _add(client, 1)
+    waits = []
+    for _ in range(MOST_ATTEMPTS + 6):
+        await _at_once(world)
+        await _drain(world)
+        waits.append((await _sql(world, sa.select(sa.func.max(
+            sa.extract("epoch", MUSIC_WORK.c.not_before - sa.func.clock_timestamp()))
+        ).where(MUSIC_WORK.c.kind == "sound")))[0][0])
+    assert waits[MOST_ATTEMPTS - 1] <= 15 < waits[MOST_ATTEMPTS] < waits[-1] <= 300
+    assert waits[-1] > 250
+
+
 async def test_a_song_that_does_not_come_while_another_does_is_gone_past_and_was_not_played(
     aiohttp_client: Any, world: World,
 ) -> None:
