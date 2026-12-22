@@ -101,7 +101,7 @@ class _World:
         )
 
     async def texts(self, viewer: str) -> list[str]:
-        read = await self.reads().list_messages(viewer)
+        read = await self.reads().list_messages(viewer, room="accounts")
         assert read.outcome is ReadOutcome.OK and read.complete, read
         return [m.text for m in read.payload.items]
 
@@ -174,7 +174,7 @@ BEN_SEES = ["nora to ben", "ben one"]
 async def test_a_person_sees_both_sides_of_their_chats_across_two_accounts_in_one_order(world):
     await _chat(world)
 
-    read = await world.reads().list_messages("p1")
+    read = await world.reads().list_messages("p1", room="accounts")
 
     assert [(m.text, m.platform, m.said_by) for m in read.payload.items] == [
         ("nora to ada again", "whatsapp", "nora"), ("ada two", "whatsapp", "person"),
@@ -247,17 +247,18 @@ async def test_direct_lost_between_the_read_and_its_release_shows_nothing(world)
     await _chat(world)
     world.grants.armed = True
 
-    read = await world.reads().list_messages("p1")
+    read = await world.reads().list_messages("p1", room="accounts")
 
     assert world.grants.asks >= 2
     assert read.outcome is ReadOutcome.NOTHING_FOUND and read.payload is None
-    assert (await world.reads().list_messages("p1")).outcome is ReadOutcome.NOTHING_FOUND
+    assert (await world.reads().list_messages(
+        "p1", room="accounts")).outcome is ReadOutcome.NOTHING_FOUND
 
 
 async def test_direct_never_granted_shows_nothing(world):
     await _chat(world)
 
-    read = await world.reads().list_messages("p9")
+    read = await world.reads().list_messages("p9", room="accounts")
 
     assert read.outcome is ReadOutcome.NOTHING_FOUND and read.payload is None
 
@@ -273,6 +274,6 @@ async def test_keto_that_cannot_be_reached_is_unavailable(world):
             topology=world.topology, registry=FakeIdentityRegistry(),
         )
 
-        read = await world.reads(access).list_messages("p1")
+        read = await world.reads(access).list_messages("p1", room="accounts")
 
     assert read.outcome is ReadOutcome.UNAVAILABLE and read.payload is None

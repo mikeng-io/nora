@@ -969,7 +969,7 @@
     "type": "object"
    },
    "MessageItem": {
-    "description": "One line of the viewer's direct room with Nora, on whichever account it was said.",
+    "description": "One line of the direct room that was read: the viewer's or Nora's.",
     "properties": {
      "attachments": {
       "items": {
@@ -5658,6 +5658,19 @@
    "get": {
     "operationId": "list_messages",
     "parameters": [
+     {
+      "in": "query",
+      "name": "room",
+      "required": true,
+      "schema": {
+       "enum": [
+        "portal",
+        "accounts"
+       ],
+       "title": "Room",
+       "type": "string"
+      }
+     },
      {
       "in": "query",
       "name": "cursor",
