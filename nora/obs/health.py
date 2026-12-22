@@ -363,9 +363,11 @@ async def serve(
     except BaseException:
         # A start that fails or is cancelled midway leaves nothing open: when startup ran only in
         # part, the runner skips the shutdown hooks that undo it, so they run here.
-        if runner.server is None:
-            app.on_shutdown.freeze()
-            await app.shutdown()
-        await runner.cleanup()
+        try:
+            if runner.server is None:
+                app.on_shutdown.freeze()
+                await app.shutdown()
+        finally:
+            await runner.cleanup()
         raise
     return runner

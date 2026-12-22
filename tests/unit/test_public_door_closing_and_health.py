@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
@@ -19,6 +20,7 @@ from nora.app.public_door_process import (
     Readiness,
     with_health,
 )
+from nora.obs.health import serve
 
 
 async def test_a_close_that_fails_does_not_skip_the_others_and_raises_fixed_words(
@@ -124,3 +126,26 @@ async def test_stopping_ends_though_a_connection_never_closes(
         await process.shutdown()
 
     assert probing.ended == "interrupted"
+
+
+async def test_a_start_that_fails_cleans_its_runner_up_though_undoing_the_start_fails() -> None:
+    cleaned: list[str] = []
+    app = web.Application()
+
+    async def _starting(_app: web.Application) -> None:
+        raise RuntimeError("generated start failure")
+
+    async def _undoing(_app: web.Application) -> None:
+        raise OSError("generated shutdown failure")
+
+    async def _held(_app: web.Application) -> AsyncIterator[None]:
+        yield  # opened before the start fails, as the change listener is
+        cleaned.append("cleaned")
+
+    app.cleanup_ctx.append(_held)
+    app.on_startup.append(_starting)
+    app.on_shutdown.append(_undoing)
+    with pytest.raises(OSError, match="generated shutdown failure"):
+        await serve(app, 0, host="127.0.0.1")
+    assert cleaned == ["cleaned"]
+
