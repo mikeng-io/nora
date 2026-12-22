@@ -39,7 +39,7 @@ from nora.memory.app.member_reads import (
 )
 from nora.memory.app.threads import thread_of
 from nora.memory.domain.holdings import (
-    LINES_EXAMINED_PER_ROW,
+    LINES_PER_ROW,
     MAX_HOLDINGS_PAGE,
     HoldingCursor,
     HoldingState,
@@ -60,11 +60,11 @@ from nora.memory.domain.threads import due_at, is_open_intention
 
 _SOURCE = "graph.holdings"
 _PAGE = MAX_HOLDINGS_PAGE + 1
-#: One read's work: a page and the one row after it, each row's examined edges and both their
-#: ends, within the usual time limit.
+#: One read's work: a page and the one row after it, the ends of each row's lines, within the
+#: usual time limit.
 HOLDING_BUDGET = GraphReadBudget(
     anchors=_PAGE, candidates=_PAGE, revision_hops=8,
-    edges=2 * LINES_EXAMINED_PER_ROW * _PAGE, rows=_PAGE, seconds=5.0,
+    edges=2 * LINES_PER_ROW * _PAGE, rows=_PAGE, seconds=5.0,
 )
 _CONFIDENCE = frozenset({"low", "medium", "high"})
 _FORMS = frozenset({"achieve", "maintain"})
@@ -201,7 +201,9 @@ class HoldingReads:
         return await self._guard.answer(_answer)
 
     async def get_holding(self, viewer: str, *, holding_id: str) -> Read[ShownHolding]:
-        """One row's shape, words and thread, found in whichever unit the viewer may read."""
+        """One row's shape, words and thread, found in whichever unit the viewer may read. An id
+        is one row in one unit, so a unit that could not be read leaves the answer unavailable
+        only when no other unit holds it."""
         shown: list[_Found] = []
 
         async def _work(read: MemberRead) -> _Found:
@@ -219,14 +221,18 @@ class HoldingReads:
             access = await self._viewer_access(viewer)
             if isinstance(access, CheckResult):
                 raise Unsettled
+            unread = False
             for unit in sorted(access.units):
                 try:
                     found, people = await self._read(viewer, unit, _work)
                 except NotVisible:
                     continue
+                except Exception:  # noqa: BLE001 — a unit not read leaves it unknown, not absent
+                    unread = True
+                    continue
                 shown.append(found)
                 return self._render(found, people, words=True)[0]
-            raise NotVisible
+            raise Unsettled if unread else NotVisible
 
         return await self._guard.answer(_answer, complete=lambda: all(f.complete for f in shown))
 

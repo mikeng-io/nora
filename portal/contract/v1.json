@@ -6424,6 +6424,7 @@
   },
   "/v1/graph/holdings": {
    "get": {
+    "description": "What Nora holds, her claims and intentions, as the signed-in person may see them: a window of time newest first (90 days before `until` by default, a year at most), or every open row with `open=true`, or the words of `ids`. A page that is not complete and has no `next_cursor` stopped where many rows not shown to this person follow; there is more further back: ask again with an earlier `until`.",
     "operationId": "list_holdings",
     "parameters": [
      {

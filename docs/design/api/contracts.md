@@ -5,6 +5,7 @@ owns:
   - API contracts
   - API collection: "one named set of resources in a contract, with one owner, which alone decides what a resource in it says"
   - operation kind: "one named change a contract offers, with one owner, which alone carries it out"
+  - holdings: "what Nora holds, her claims and intentions, as one member may see them over time: a shape without words, and the words by id"
 area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}

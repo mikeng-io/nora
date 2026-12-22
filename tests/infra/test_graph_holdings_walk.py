@@ -11,6 +11,7 @@ from sqlalchemy import event
 
 from nora.domain.lineage import ROW, Lineage, message
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, REGISTRY
+from nora.memory.domain.holdings import HoldingCursor, Window
 from tests.infra.test_graph_holdings import (
     NOW,
     _iso,
@@ -144,3 +145,27 @@ async def test_a_page_of_1000_costs_the_statements_of_a_page_of_100(door, scenar
     finally:
         event.remove(scenario.engine.sync_engine, "before_cursor_execute", count)
     assert costs[1000] <= costs[100] + 2, costs
+
+
+async def test_a_cursor_keeps_a_time_to_the_microsecond(door, scenario):
+    """Rows a microsecond apart, two of them at the same instant, walk one at a time once."""
+    base = ago(hours=2)
+    times = (base + timedelta(microseconds=123457), base + timedelta(microseconds=123456),
+             base + timedelta(microseconds=123456))
+    keys = [await claim(scenario, f"claim:micro-{n}", at=at) for n, at in enumerate(times)]
+    walked, cursor = [], None
+    while True:
+        query = {"limit": 1, "until": _iso(NOW), **({"cursor": cursor} if cursor else {})}
+        page = await door.payload(**query)
+        walked += [item["id"] for item in page["items"]]
+        cursor = page["next_cursor"]
+        if cursor is None:
+            break
+    assert walked == [keys[0], keys[1], keys[2]]
+
+
+async def test_a_cursor_carrying_a_window_no_request_may_ask_is_a_bad_request(door, scenario):
+    for since, until in ((ago(days=3650), NOW), (NOW, ago(days=1))):
+        token = HoldingCursor(UNIT, Window(since, until), ago(hours=1), "claim:any").token()
+        status, _ = await door.get(cursor=token)
+        assert status == 400, (since, until)

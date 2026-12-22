@@ -25,9 +25,11 @@ MAX_HOLDINGS_PAGE = 1000
 MAX_HOLDING_IDS = 50
 #: The lines a row's shape carries: the edges leaving it, of these types.
 LINE_TYPES: tuple[EdgeType, ...] = ("cites", "draws_on", "rests_on", "serves", "closed_by")
-#: Edges examined leaving one row, and lines one page may carry once admitted.
-LINES_EXAMINED_PER_ROW = 64
+#: Lines one row may carry and one page may carry, both counted once admitted; and the edges
+#: examined leaving one row, far above any real row, so the work stays bounded.
+LINES_PER_ROW = 64
 LINES_PER_PAGE = 8000
+LINES_EXAMINED_PER_ROW = 1024
 
 HoldingState = Literal["current", "disputed", "settled", "open", "ended"]
 _SENT_PARTS = frozenset({"fact", "trait", "guess", "situation"})
@@ -124,5 +126,8 @@ class HoldingCursor:
             return cls(unit, None, None, row)
         since, until, at = (aware_instant(data.get(key)) for key in ("s", "e", "t"))
         if set(data) != {"q", "s", "e", "t", "i"} or since is None or until is None or at is None:
+            raise InvalidCursorError("invalid cursor")
+        if until <= since or until - since > MAX_WINDOW:
+            # A cursor carries no window a request could not ask for.
             raise InvalidCursorError("invalid cursor")
         return cls(unit, Window(since, until), at, row)

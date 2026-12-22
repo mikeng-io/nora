@@ -173,6 +173,8 @@ class CollectionRoute(Generic[ItemT]):
     sub_collection: SubCollectionRoute[Any] | None = None
     #: The largest page a caller may ask of this collection: 50 unless the route says more.
     max_limit: int = MAX_PAGE_LIMIT
+    #: What a caller should know to read the list, said in the contract document.
+    description: str | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.max_limit, bool) or not isinstance(self.max_limit, int) or not (

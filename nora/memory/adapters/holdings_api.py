@@ -31,6 +31,15 @@ from nora.memory.domain.holdings import MAX_HOLDING_IDS, MAX_HOLDINGS_PAGE, MAX_
 from nora.web.v1 import CollectionRoute
 
 
+HOLDINGS_DESCRIPTION = (
+    "What Nora holds, her claims and intentions, as the signed-in person may see them: a window "
+    "of time newest first (90 days before `until` by default, a year at most), or every open "
+    "row with `open=true`, or the words of `ids`. A page that is not complete and has no "
+    "`next_cursor` stopped where many rows not shown to this person follow; there is more "
+    "further back: ask again with an earlier `until`."
+)
+
+
 class HoldingListParams(ClaimListParams):
     """Typed query parameters for `GET /v1/graph/holdings`: a window of the unit's time, by
     default the 90 days before now; or `open=true` for every open row, however old; or `ids`,
@@ -152,7 +161,9 @@ def holdings_route(
         params = request.params
         if not isinstance(params, HoldingListParams):
             raise TypeError("list_holdings requires HoldingListParams")
-        viewer, limit = _viewer_id(request), request.limit or MAX_HOLDINGS_PAGE
+        viewer, limit = _viewer_id(request), request.limit
+        if limit is None:
+            raise TypeError("list_holdings requires a page limit")
         if params.ids is not None:
             if request.cursor is not None:
                 raise InvalidQueryError("ids take no cursor")
@@ -186,4 +197,5 @@ def holdings_route(
         query_type=HoldingListParams,
         paged=True,
         max_limit=MAX_HOLDINGS_PAGE,
+        description=HOLDINGS_DESCRIPTION,
     )

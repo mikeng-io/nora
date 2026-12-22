@@ -8,7 +8,7 @@ and only B views the other room. Rows are written as live passes write them, wit
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -99,8 +99,8 @@ async def forget(scenario: Any, target: str) -> None:
 class Door:
     """The public door serving holdings, with the member engine reading real Postgres."""
 
-    def __init__(self, client: Any, graph: _Graph) -> None:
-        self.client, self.graph = client, graph
+    def __init__(self, client: Any, graph: _Graph, metrics: Metrics) -> None:
+        self.client, self.graph, self.metrics = client, graph, metrics
 
     async def get(self, path: str = "", viewer: str = A, **query: Any) -> tuple[int, Any]:
         query = {"unit": UNIT, **query} if not path else query
@@ -122,19 +122,29 @@ class Door:
                                                  if k not in ("when", "trace")}})
 
 
-@pytest.fixture
-async def door(scenario: Any, aiohttp_client: Any) -> AsyncIterator[Door]:
+async def make_door(
+    scenario: Any, aiohttp_client: Any, *, names: Any = None,
+    engine: Callable[[Any], Any] | None = None,
+) -> Door:
+    """The door over `scenario`; `names` answers who people are, `engine` wraps the engine."""
     graph = _Graph(scenario)
     sessions = FakeSessionAuthority()
     for person, token in TOKENS.items():
         sessions.mint(token, PersonSession(
             session_id=f"sess-{person}", external_id=person, authenticated_at=NOW,
             expires_at=NOW + timedelta(days=1), methods=("code",)))
-    route = holdings_route(graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask,
-                           screen=_screen(), room_label=_label)
-    app = build_public_door(routes=(route,), metrics=Metrics(), bindings=graph.bindings,
+    metrics = Metrics()
+    route = holdings_route(
+        graph=engine(graph.engine) if engine else graph.engine, bindings=names or _Bindings(),
+        viewer_access=graph.ask, screen=_screen(), room_label=_label)
+    app = build_public_door(routes=(route,), metrics=metrics, bindings=graph.bindings,
                             sessions=sessions)
-    yield Door(await aiohttp_client(app), graph)
+    return Door(await aiohttp_client(app), graph, metrics)
+
+
+@pytest.fixture
+async def door(scenario: Any, aiohttp_client: Any) -> Door:
+    return await make_door(scenario, aiohttp_client)
 
 
 def _rows(page: Mapping[str, Any]) -> list[tuple[str, str, str | None]]:
@@ -371,6 +381,7 @@ async def test_no_log_span_or_metric_names_a_row_a_person_a_room_or_words(
     # The test server logs each request line; the public door is served without that log.
     logged = [record.getMessage() for record in caplog.records if record.name != "aiohttp.access"]
     spans = [span.to_json() for span in exported_spans.get_finished_spans()]
-    told = json.dumps([logged, spans])
+    told = json.dumps([logged, spans, door.metrics.render()])
+    assert "holdings" in told  # the metrics were read: the door counts each read by collection
     for secret in (*keys.values(), A, B, ROOM, SENTENCE, "Friday crew"):
         assert secret not in told

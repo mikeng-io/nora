@@ -346,6 +346,8 @@ def build_contract_document(
             "x-nora-outcomes": list(READ_OUTCOMES),
             "responses": _read_responses(list_ref),
         }
+        if route.description:
+            list_op["description"] = route.description
         list_params = _query_parameters(
             schemas, query_type=route.query_type, paged=route.paged, max_limit=route.max_limit,
         )
