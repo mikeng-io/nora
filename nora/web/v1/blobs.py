@@ -133,8 +133,7 @@ def _etag_matches(values: Sequence[str], etag: str) -> bool:
 
 
 def _part(request: web.Request, etag: str, size: int) -> tuple[int, int] | None:
-    """The one part asked for as `[start, stop)`, or None for the whole. `start >= size` is past
-    the end. A range Nora cannot read, or one kept for other bytes, is answered whole."""
+    """The one part asked for as `[start, stop)`; None is the whole, as for an unreadable range."""
     if "Range" not in request.headers or request.headers.get("If-Range", etag) != etag:
         return None
     try:
