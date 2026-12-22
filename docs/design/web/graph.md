@@ -133,7 +133,7 @@ two steps, because only one of them decides what the picture looks like:
   said only of what was read: where a part was not, the place says so instead.
 - **What was read is kept while the person stays signed in**, in the page's memory and nowhere
   else. What is shown becomes true again by itself: when the place is looked at again, when notices
-  come again after a break, and on a notice, the shape that is loaded is read again and replaces what
+  come again after a break, on a notice, and now and then for what no notice tells of, the shape that is loaded is read again and replaces what
   is held, without anything moving, and however many notices come it is not read without a pause, a longer one the longer a reading takes. A
   row that is opened is always read again, and so is all that was said in a room once something there was
   changed or taken back. When less may be seen than before, all of it is let go at

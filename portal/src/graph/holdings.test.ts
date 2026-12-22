@@ -371,7 +371,7 @@ test("a reading in part takes nothing away, and is made again though nobody give
   await pass(120_000);
   expect([held.graph.get().whole, ids(of("aim")!.before.map((l) => l.from)), of("talk")!.before]).toEqual([true, ["belief"], []]);
   const count = readings();
-  await pass(600_000);
+  await pass(400_000);
   expect(readings()).toBe(count);
 });
 
@@ -390,7 +390,7 @@ test("however many notices come it is read about once a minute, never twice at o
   await pass(61_000);
   expect(held.graph.get().of("belief")).toBeUndefined();
   const count = readings();
-  await pass(600_000);
+  await pass(200_000);
   expect(readings()).toBe(count);
   // One that takes longer than that, page after page, is not begun anew, and what was said meanwhile is read after it.
   Object.assign(nora, { page: 2, takes: 70_000 });
@@ -440,7 +440,7 @@ test("a row with more lines than one may have keeps those it had, and nothing el
   held.say([long, of("m-3")!]);
   await pass(100);
   const count = readings(), words = nora.words.length;
-  await pass(600_000);
+  await pass(400_000);
   expect([readings(), nora.words.length, long.read]).toEqual([count, words, true]);
 });
 
@@ -518,6 +518,20 @@ test("that rows were stepped over, with none to show, does not say that there is
   nora.whole = false;
   const { held } = await look();
   expect([held.graph.get().since, held.graph.get().whole]).toEqual([-WINDOW, false]);
+});
+
+test("what no notice tells of comes by itself in ten minutes, but only while somebody looks", async () => {
+  nora.begin(matter());
+  const { held, leave } = await look();
+  nora.rows = [...nora.rows, said("just now", 0)];
+  await pass(500_000);
+  expect(held.graph.get().of("just now")).toBeUndefined();
+  await pass(110_000);
+  expect(held.graph.get().of("just now")).toBeDefined();
+  leave();
+  const count = readings();
+  await pass(3_600_000);
+  expect(readings()).toBe(count);
 });
 
 test("a question that Nora refuses is not asked again", async () => {

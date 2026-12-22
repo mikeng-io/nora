@@ -277,4 +277,6 @@ export const graphQuery = (me: string) => queryOptions({
     return held ?? begin(client, me);
   },
   staleTime: 0, gcTime: Infinity, structuralSharing: false, retry: false,
+  // No notice tells of what was only said or counted.
+  refetchInterval: FAR_APART,
 });
