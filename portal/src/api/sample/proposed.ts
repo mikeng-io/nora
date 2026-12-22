@@ -210,14 +210,14 @@ export const sampleProposed = {
     return { ...complete, id };
   },
   /** Adding an event is a message to Nora. She takes it, sets it up a moment later and says so. */
-  async addEvent(e: { text: string; title: string; from: string; at: LngLat; spot: string; room: string; place: string | null; invited: string[] }): Promise<Act> {
+  async addEvent(e: { text: string; title: string; from: string; to: string; at: LngLat; spot: string; room: string; place: string | null; invited: string[] }): Promise<Act> {
     await pause(250);
     lines = [...lines, line(`l${seq++}`, "person", clockNow().toISOString(), e.text)];
     announce("conversation");
     void pause(2500).then(() => {
       const id = `thread-added-${seq++}`;
       if (!e.place) sampleState.places.push({ id: `place-${id}`, name: e.spot, kind: "public", use: null, by: [], note: null, circle: null, at: e.at, radius_m: null });
-      sampleState.events.push({ thread: id, title: e.title, room: e.room, from: e.from, place: e.place ?? `place-${id}`, invited: e.invited });
+      sampleState.events.push({ thread: id, title: e.title, room: e.room, from: e.from, to: e.to, place: e.place ?? `place-${id}`, invited: e.invited });
       threadRoom[id] = e.room;
       lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), e.invited.length ? "It is on the map, and I have asked them." : "It is on the map.", { card: card({ type: "Open", props: { kind: "thread", id } }) })];
       announce("map");

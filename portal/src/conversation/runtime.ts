@@ -2,11 +2,12 @@
 // device. It draws, scrolls, points and quotes; what is said and kept stays with ./unsent.
 import { useExternalStoreRuntime, type AppendMessage, type ThreadMessageLike } from "@assistant-ui/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { proposed, type Act, type AskedAbout, type PortalLine } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { dayLabel, hourMinute } from "../time";
+import { stir } from "../thread/mood";
 import { shown } from "./lines";
 import { talk } from "./state";
 import { drop, refuse, say, took, type, unsent, type Waiting } from "./unsent";
@@ -52,6 +53,14 @@ export function useConversation(waits: boolean) {
     if (done.length) drop(...done);
   }, [written, recorded, latest.dataUpdatedAt]);
 
+  // Her rosette answers with her: a line that arrives while the page is open, not those it opened with.
+  const hers = latest.data?.payload?.lines.findLast((l) => l.from === "nora")?.id;
+  const heard = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (heard.current && hers && heard.current !== hers) stir("spoke");
+    heard.current = hers ?? heard.current;
+  }, [hers]);
+
   const entries = useMemo(() => {
     const ids = new Set(recorded.map((l) => l.id));
     let last: string | null = null;
@@ -80,7 +89,11 @@ export function useConversation(waits: boolean) {
   useEffect(() => {
     const box = runtime.thread.composer;
     const show = () => { if (box.getState().text !== unsent.get().draft) box.setText(unsent.get().draft); };
-    const keep = () => { if (box.getState().text !== unsent.get().draft) type(box.getState().text); };
+    const keep = () => {
+      if (box.getState().text === unsent.get().draft) return;
+      type(box.getState().text);
+      stir("typed");
+    };
     show();
     const off = [unsent.subscribe(show), box.subscribe(keep)];
     return () => off.forEach((stop) => stop());

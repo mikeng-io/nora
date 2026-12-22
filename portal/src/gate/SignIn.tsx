@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { KeyRound, MessageCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { api } from "../api/client";
 import { demo } from "../api/demo";
@@ -50,9 +50,9 @@ export function SignIn() {
   return (
     <div className="gate split">
       <section className="story">
-        <h1>{t("signin.story")}</h1>
+        <h1 aria-label={t("signin.story")}>{t("signin.story").split(" ").map((w, i) => <span key={i} aria-hidden="true"><span style={{ animationDelay: `${i * 70}ms` }}>{w}</span> </span>)}</h1>
         <ol>
-          {STORY.map((k, i) => <li key={k} className={i > 1 ? "will" : undefined}>{t(k)}</li>)}
+          {STORY.map((k, i) => <li key={k} className={i > 1 ? "will" : undefined} style={{ "--at": `${480 + i * 170}ms` } as CSSProperties}>{t(k)}</li>)}
         </ol>
       </section>
       <div className="box">

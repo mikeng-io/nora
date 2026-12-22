@@ -20,6 +20,7 @@ import { useLiveChanges } from "./live";
 import { useOffline } from "./online";
 import { Avatar, useLooks } from "./people";
 import { setTheme, theme, type Theme } from "./theme";
+import { Rosette } from "../thread/Rosette";
 
 type Place = { to: "/" | "/circle" | "/documents" | "/you" | "/manage"; label: MessageKey; icon: ReactNode; under: string[] };
 
@@ -216,7 +217,7 @@ function NoraStatus() {
   const s = nora.data?.payload;
   return (
     <Link to="/nora" className="nstat">
-      <img src={emblem} alt="" />
+      <Rosette size={40} />
       <div>
         <b>{s ? t(`nora.state.${s.state}`) : t("nora.state.unknown")}</b>
         <span className="soft">{s && (s.next_step_at ? t("nora.nextAt", { time: clock(s.next_step_at) }) : t("nora.nothingNext"))}</span>

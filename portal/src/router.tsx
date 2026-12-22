@@ -1,5 +1,4 @@
-import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
-import { lazy } from "react";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet } from "@tanstack/react-router";
 import { CirclePage, type CircleSearch } from "./circle/CirclePage";
 import { Approve } from "./gate/Approve";
 import { Legal } from "./gate/Legal";
@@ -13,13 +12,15 @@ import { Frame } from "./shell/Frame";
 import { Broken, NoPage } from "./shell/Lost";
 import { ThreadPage } from "./threads/ThreadPage";
 import { ThreadsPage } from "./threads/ThreadsPage";
+import { Weave } from "./thread/Weave";
 import { YouPage } from "./you/YouPage";
 
-/** Drawing documents takes a good part of the code, so it comes when one is opened. */
-const DocumentsPage = lazy(() => import("./documents/DocumentsPage"));
-const DocumentPage = lazy(() => import("./documents/DocumentPage"));
+/** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
+const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
+const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
 
-const root = createRootRoute({ component: Outlet });
+/** One ribbon of thread lies behind every page, and moves to where the next one wants it. */
+const root = createRootRoute({ component: () => <><Weave /><Outlet /></> });
 
 /* Without signing in: sign-in, approving a client, and the fixed legal text. */
 const signIn = createRoute({ getParentRoute: () => root, path: "/sign-in", component: SignIn });
@@ -75,6 +76,7 @@ const nora = createRoute({ getParentRoute: () => frame, path: "/nora", component
 const documents = createRoute({
   getParentRoute: () => frame,
   path: "/documents",
+  loader: () => DocumentsPage.preload?.(),
   validateSearch: (s: Record<string, unknown>): { tab?: "files" } => (s.tab === "files" ? { tab: "files" } : {}),
   component: function Documents() {
     return <DocumentsPage tab={documents.useSearch().tab ?? "documents"} />;
@@ -83,6 +85,7 @@ const documents = createRoute({
 const document_ = createRoute({
   getParentRoute: () => frame,
   path: "/documents/$id",
+  loader: () => DocumentPage.preload?.(),
   component: function Document() {
     const { id } = document_.useParams();
     return <DocumentPage key={id} id={id} />;

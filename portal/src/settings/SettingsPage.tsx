@@ -6,10 +6,12 @@ import { t } from "../i18n";
 import { ThemeSwitch } from "../shell/Frame";
 import { Pane, Row } from "../shell/panes";
 import { Select } from "../shell/Select";
+import { moving, setMoving } from "../thread/pace";
 
 /** What this device does: its look, its language and whether it is told when Nora writes. */
 export function SettingsPage() {
   const [notify, setNotify] = useState(false);
+  const drifts = moving.use();
   return (
     <div className="in wide">
       <div className="top">
@@ -27,7 +29,9 @@ export function SettingsPage() {
           <Row mark={<Bell className="i" aria-hidden="true" />} id="notify" name={t("settings.notify")} line={t("settings.notifyNote")}>
             <button className="sw" role="switch" aria-checked={notify} aria-labelledby="notify" onClick={() => setNotify(!notify)} />
           </Row>
-          <Row mark={<Wind className="i" aria-hidden="true" />} name={t("settings.motion")} line={t("settings.motionNote")} />
+          <Row mark={<Wind className="i" aria-hidden="true" />} id="moving" name={t("settings.motion")} line={t("settings.motionNote")}>
+            <button className="sw" role="switch" aria-checked={drifts} aria-labelledby="moving" onClick={() => setMoving(!drifts)} />
+          </Row>
           <Row
             mark={<MapIcon className="i" aria-hidden="true" />} name={t("settings.map")}
             line={<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">{t("settings.mapNote")}</a>}

@@ -1,6 +1,6 @@
 ---
 class: design
-subject: motion, how the desk confirms and the stage lives
+subject: motion, how the desk confirms and its one thread lives, and how the stage lives
 owns:
   - scroll is the timeline: "each stage scene is scrubbed by scroll position, plays backwards on scroll up, and never traps the wheel, the keyboard or find-in-page"
 area: appearance
@@ -10,13 +10,27 @@ links:
 
 # Motion
 
-## Desk: motion confirms
+## Desk: motion confirms, and one thread lives
 
 - Durations: 100ms under the pointer, 160ms by default, 240ms for popovers and
   sheets, 320ms for route changes.
 - Easing `cubic-bezier(0.2, 0, 0, 1)` in and `cubic-bezier(0.4, 0, 1, 1)` out.
-- `transform` and `opacity` only. Only live state loops: a presence pulse,
-  Nora's speaking indicator, an open-ended spinner.
+- `transform` and `opacity` only. Only live state and the thread loop: a presence
+  pulse, Nora's rosette, an open-ended spinner, the ribbon behind the page.
+- **One ribbon of thread lies behind the pages.** It drifts, parts around the
+  pointer and moves to a new lie when the page changes, so going somewhere is
+  following the thread. On the sign-in page it leaves the last knot of the story
+  and opens out; on Nora's own page it leaves her clasp. It is always behind the
+  words and faint where there are many, it says nothing the page does not say, and
+  it is put away on the map, which is a world of its own.
+- **Nora's rosette is her live state.** Her thread is wound about the clasp in five
+  petals. It turns slowly while she is awake, opens as someone types to her, winds
+  round while she works, ripples when her words arrive, and lies grey and still
+  when her state cannot be read. Words beside it say the same.
+- **What is touched answers.** The thread beside a row leans to the hand and springs
+  back, a length of time is pulled between two knots, a tool on her thread swings, a
+  figure rolls to its value, a document grows out of its sheet. An answer ends when
+  the hand leaves or within a second, and nothing waits for it.
 - No shimmer skeletons: a static fill sized to the content, cross-faded out.
 
 ## Stage: the world moves, Nora lives
@@ -44,7 +58,9 @@ links:
 
 With reduced motion, no script, a data saver or no WebGL2, every scene shows
 its key frame as a still with its full text, and scenes cross-fade. Live state
-keeps going; everything else stops. The whole story reads without the world.
+keeps going; everything else stops. The whole story reads without the world. On the
+desk the ribbon and the rosette lie still where the page wants them, and a person can
+ask for that on their device whatever its own setting is.
 
 ## Performance
 
@@ -53,3 +69,7 @@ a mid-range phone over 4G, later assets loaded as the visitor approaches them,
 60 fps on desktop with no long frames on a mid-range phone, and the renderer
 paused while hidden. A scene that misses its budget is cut down, not shipped
 slow.
+
+The desk never makes a person wait for what it draws. When frames come late it draws
+fewer dots, then holds still, and while nobody touches it, it draws only as often as a
+drift needs.

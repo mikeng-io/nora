@@ -9,6 +9,7 @@ import { AnswerChips, useInvite } from "../circle/Events";
 import { OfferChips } from "../cards/OfferChips";
 import { t } from "../i18n";
 import { Avatars, useNames } from "../shell/people";
+import { Pull } from "../thread/Pull";
 import { clock } from "../time";
 import { Ahead } from "./Ahead";
 import { threadsQuery, titleName, unitsOf, type Unit } from "./data";
@@ -84,7 +85,7 @@ function UnitThreads({ unit }: { unit: Unit }) {
       {threads.data && items.length === 0 && <p className="soft">{t("threads.none")}</p>}
       {items.length > 0 && <h2 className="going">{t("threads.goingOn")}</h2>}
       <ol className="line threads">
-        {items.map((th) => <ThreadRow key={th.id} thread={th} />)}
+        {items.map((th, i) => <ThreadRow key={th.id} thread={th} first={!i} last={i === items.length - 1} />)}
       </ol>
       {threads.hasNextPage && (
         <button className="b" style={{ marginTop: 16 }} onClick={() => threads.fetchNextPage()} disabled={threads.isFetchingNextPage}>
@@ -95,7 +96,7 @@ function UnitThreads({ unit }: { unit: Unit }) {
   );
 }
 
-function ThreadRow({ thread: th }: { thread: ThreadItem }) {
+function ThreadRow({ thread: th, first, last }: { thread: ThreadItem; first: boolean; last: boolean }) {
   const beside = useQuery(q.threadExtra(th.id));
   const extra = beside.data?.payload;
   const offer = useQuery({ ...q.offer(extra?.offer ?? ""), enabled: !!extra?.offer }).data?.payload;
@@ -105,6 +106,7 @@ function ThreadRow({ thread: th }: { thread: ThreadItem }) {
   const step = extra?.ahead.find((s) => s.at === th.next_delivery_at);
   return (
     <li className={`row${th.next_delivery_at ? " will" : ""}`} style={{ viewTransitionName: `row-${titleName(th.id)}` }}>
+      <Pull first={first} last={last} />
       <div className="threadr">
         <Link className="open" to="/threads/$id" params={{ id: th.id }} viewTransition>
           <h3 style={{ viewTransitionName: titleName(th.id) }}>{th.text ?? t("threads.untitled")}</h3>

@@ -34,6 +34,8 @@ radius, 16 to 24px padding, no eyebrow labels.
   It is beside the wordmark, the favicon, the app icon and her avatar.
 - Among other people's round avatars (a transcript, a member list) it sits on a
   petal-wash disc, with a 2px petal ring while she is active.
+- Where the interface speaks of her alone (the rail, the head of the conversation, her
+  own page) the emblem stands in [her rosette](motion.md), which shows what she is doing.
 - Her words sit on petal wash; everyone else's on surface. Her presence dot is
   petal; other people's are their person hue.
 

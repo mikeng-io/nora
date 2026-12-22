@@ -54,7 +54,7 @@ export type MapEvent = {
   /** `room` is where the matter is, and so who sees each answer. */
   thread: string; title: string; room: string; use: "food" | "sport" | "repair" | "gathering";
   /** Each place by its id; one the viewer may not see by its name alone. */
-  from: string | null; part: "morning" | null; places: string[];
+  from: string | null; to: string | null; part: "morning" | null; places: string[];
   /** Who made it, and what each person invited has answered. */
   by: Person; people: { person: Person; answer: Answer | null }[];
 };
