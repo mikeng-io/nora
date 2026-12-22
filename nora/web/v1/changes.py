@@ -2,7 +2,8 @@
 
 A change they may not see leaves no trace on their stream: visibility is decided before anything
 enters it, keep-alives and checks keep their own fixed schedules, and only the loss of the
-listener, which says nothing about whose change it was, closes every stream at once.
+listener, which says nothing about whose change it was, closes every stream at once. What they
+may see at all is compared at each fixed check, and nothing else moves that comparison.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar
 
 from nora.domain.api import Caller, CallerKind, ContractName
-from nora.domain.changes import Change, ChangeAudience, ChangeKind, ChangeView
+from nora.domain.changes import CHANGE_SHAPES, Change, ChangeAudience, ChangeKind, ChangeView
 
 log = logging.getLogger("nora.web.v1.changes")
 
@@ -26,6 +27,7 @@ KEEPALIVE = b":\n\n"
 Write = Callable[[bytes], Awaitable[None]]
 Reidentify = Callable[[], Awaitable[Caller | None] | Caller | None]
 Views = Mapping[ContractName, ChangeView]
+OutKey = tuple[ContractName, str]
 
 
 @dataclass(frozen=True)
@@ -74,14 +76,13 @@ class LoopClock:
         await asyncio.sleep(max(0.0, when - self.time()))
 
 
-def notice_frame(contract: ContractName, collection: str) -> bytes:
+def notice_frame(contract: ContractName, collection: str, kind: ChangeKind) -> bytes:
     """One server-sent event: the contract, the collection and the kind, and nothing else."""
-    body = {"contract": contract.value, "collection": collection,
-            "kind": ChangeKind.CONTENT_CHANGED.value}
+    body = {"contract": contract.value, "collection": collection, "kind": kind.value}
     return b"data: " + json.dumps(body, separators=(",", ":")).encode() + b"\n\n"
 
 
-def _detached(coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
+def _detached(coro: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
     """Run outside the request's context, so its span gains nothing per notice or check."""
     return asyncio.get_running_loop().create_task(coro, context=contextvars.Context())
 
@@ -89,8 +90,8 @@ def _detached(coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
 @dataclass(eq=False)
 class ChangeStream:
     """One open stream. Each `decide` interval, what is pending is asked about on its own, one
-    question per contract and never after an earlier one, so a change is decided by the check of
-    its own grid point and nothing hidden before it can move it."""
+    question per contract and never after an earlier one; a change is sent only if that answer
+    and the baseline, which only the fixed checks replace, both show it."""
 
     # Pending and held changes are the distinct ones since the last grid point or fixed check.
     # No bound closes a stream on them: a hidden change would then have an effect to observe.
@@ -102,7 +103,9 @@ class ChangeStream:
     _held: set[Change] = field(default_factory=set, repr=False)
     _spawned: set[asyncio.Future[Any]] = field(default_factory=set, repr=False)
     started: bool = False
-    _out: set[tuple[ContractName, str]] = field(default_factory=set, repr=False)
+    opening: bool = False
+    _baseline: Views = field(default_factory=dict, repr=False)
+    _out: dict[OutKey, ChangeKind] = field(default_factory=dict, repr=False)
     _undelivered: int = 0
     _ready: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
     _done: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
@@ -117,6 +120,25 @@ class ChangeStream:
     def close(self) -> None:
         """End the stream; its handler returns and the client reconnects and reads again."""
         self._done.set()
+
+    async def settle(self) -> bool:
+        """Ask the first answer, the baseline the fixed checks compare; False if it is not given."""
+        deadline = self.hub.clock.time() + self.hub.timings.check_timeout
+        views = await self._within(deadline, _detached(self._views(self.hub.audiences)))
+        if views is None or self._done.is_set():
+            return False
+        self._baseline = views
+        return True
+
+    async def stop(self) -> None:
+        """Close, then cancel and await every task the stream started."""
+        self.close()
+        while self._spawned:  # what is awaited leaves here, never by a callback still queued
+            spawned = tuple(self._spawned)
+            self._spawned.difference_update(spawned)
+            for future in spawned:
+                future.cancel()
+            await asyncio.gather(*spawned, return_exceptions=True)
 
     async def run(self, write: Write) -> None:
         """Serve until closed, then stop every task the stream started; a closed one returns."""
@@ -133,13 +155,7 @@ class ChangeStream:
                 self._keep(_detached(self._guard(body)))
             await self._done.wait()
         finally:
-            self.close()
-            while self._spawned:  # what is awaited leaves here, never by a callback still queued
-                spawned = tuple(self._spawned)
-                self._spawned.difference_update(spawned)
-                for future in spawned:
-                    future.cancel()
-                await asyncio.gather(*spawned, return_exceptions=True)
+            await self.stop()
             self.hub.release(self)
 
     def _keep(self, future: asyncio.Future[T]) -> asyncio.Future[T]:
@@ -184,7 +200,24 @@ class ChangeStream:
             if views is None:
                 return
             held, self._held = self._held, set()
-            await self._release(views, held)
+            self._compare(views)
+            self._admit(views, held)  # the session was just asked: all due here goes together
+
+    def _compare(self, views: Views) -> None:
+        """Replace the baseline: anything gone is access changed, else anything new is content."""
+        earlier, self._baseline = self._baseline, views
+        for contract, view in views.items():
+            shape = CHANGE_SHAPES.get(contract)
+            before = earlier.get(contract)
+            if shape is None:
+                continue
+            if before is None or view.lost_since(before):
+                kind = ChangeKind.ACCESS_CHANGED
+            elif view.gained_since(before):
+                kind = ChangeKind.CONTENT_CHANGED
+            else:
+                continue
+            self._queue([(contract, name) for name in shape.collections], kind, 1)
 
     async def _decide(self, start: float) -> None:
         timings = self.hub.timings
@@ -210,17 +243,32 @@ class ChangeStream:
         self._held |= part
 
     async def _release(self, views: Views, batch: set[Change]) -> None:
-        visible = [c for c in batch if c.contract in views and views[c.contract].sees(c)]
-        if not visible:
+        """Queue what `views` and the baseline both show, once the session is found to hold."""
+        if not any(_shows(views, c) and _shows(self._baseline, c) for c in batch):
             return
         deadline = self.hub.clock.time() + self.hub.timings.check_timeout
         if not await self._within(deadline, self._session_holds()):
             self.close()
             return
-        self._out.update((c.contract, name) for c in visible for name in c.collections)
-        self._undelivered += len(visible)
+        self._admit(views, batch)  # a check may have replaced the baseline meanwhile
+
+    def _admit(self, views: Views, batch: Iterable[Change]) -> None:
+        """Queue each change both answers show; nothing awaits between this test and the queue."""
+        shown = [c for c in batch if _shows(views, c) and _shows(self._baseline, c)]
+        if shown:
+            keys = [(c.contract, name) for c in shown for name in c.collections]
+            self._queue(keys, ChangeKind.CONTENT_CHANGED, len(shown))
+
+    def _queue(self, keys: Iterable[OutKey], kind: ChangeKind, count: int) -> None:
+        """Wait to be sent; access changed replaces content changed, never the reverse."""
+        for key in keys:
+            if kind is ChangeKind.ACCESS_CHANGED:
+                self._out[key] = kind
+            else:
+                self._out.setdefault(key, kind)
+        self._undelivered += count
         if self._undelivered > self.hub.timings.slow_bound:
-            self.close()
+            self.close()  # past the bound nothing waiting is dropped: the stream ends instead
             return
         self._ready.set()
 
@@ -228,23 +276,25 @@ class ChangeStream:
         while True:
             await self._ready.wait()
             self._ready.clear()
-            frames, self._out, self._undelivered = sorted(self._out), set(), 0
-            await self._send(write, b"".join(notice_frame(c, name) for c, name in frames))
+            frames, self._out, self._undelivered = sorted(self._out.items()), {}, 0
+            await self._send(write, b"".join(
+                notice_frame(contract, name, kind) for (contract, name), kind in frames))
 
     async def _within(self, deadline: float, work: Awaitable[T]) -> T | None:
-        """`work`'s answer, or None when it fails or is not answered by `deadline`."""
+        """`work`'s answer, or None if it fails, misses `deadline` or the stream closes first."""
         # What is cancelled here is awaited when the stream ends, so it cannot move a deadline.
         job = self._keep(asyncio.ensure_future(work))
         timer = self._keep(asyncio.ensure_future(self.hub.clock.sleep_until(deadline)))
-        racing: set[asyncio.Future[Any]] = {job, timer}
+        closed = self._keep(asyncio.ensure_future(self._done.wait()))
+        racing: set[asyncio.Future[Any]] = {job, timer, closed}
         try:
             await asyncio.wait(racing, return_when=asyncio.FIRST_COMPLETED)
             if not job.done() or job.cancelled() or job.exception() is not None:
                 return None
             return job.result()
         finally:
-            job.cancel()
-            timer.cancel()
+            for future in racing:
+                future.cancel()
 
     async def _session_holds(self) -> bool:
         answer = self.reidentify()
@@ -269,6 +319,10 @@ class ChangeStream:
         if not await self._session_holds():
             return None
         return await self._views(self.hub.audiences)
+
+
+def _shows(views: Views, change: Change) -> bool:
+    return change.contract in views and views[change.contract].sees(change)
 
 
 class ChangeHub:
@@ -301,7 +355,25 @@ class ChangeHub:
         if not on:
             self._close_all()
 
-    def open(self, caller: Caller, reidentify: Reidentify) -> ChangeStream | None:
+    async def open(self, caller: Caller, reidentify: Reidentify) -> ChangeStream | None:
+        """Claim a slot, then set the stream's baseline; None if refused or the baseline is not
+        answered in time, and then the slot is free again before this returns."""
+        stream = self.claim(caller, reidentify)
+        if stream is None:
+            return None
+        stream.opening, settled = True, False
+        try:
+            settled = await stream.settle()
+        finally:
+            stream.opening = False
+            if not settled:
+                try:
+                    await stream.stop()
+                finally:
+                    self.release(stream)
+        return stream if settled else None
+
+    def claim(self, caller: Caller, reidentify: Reidentify) -> ChangeStream | None:
         """A new stream, or None while not listening or at a limit. Every refusal looks alike and
         does the same constant work: both counts are kept, and every condition is evaluated."""
         person = caller.person_id or ""
@@ -334,7 +406,7 @@ class ChangeHub:
     async def shutdown(self) -> None:
         """Close every stream and wait until each running one has stopped its tasks."""
         self._closing = True
-        running = [stream for stream in self._streams if stream.started]
+        running = [stream for stream in self._streams if stream.started or stream.opening]
         self._close_all()
         await asyncio.gather(*(stream.ended.wait() for stream in running))
 
@@ -342,5 +414,5 @@ class ChangeHub:
         """Close every stream; one that never ran frees its slot now, and returns if it runs."""
         for stream in tuple(self._streams):
             stream.close()
-            if not stream.started:
+            if not stream.started and not stream.opening:
                 self.release(stream)

@@ -50,7 +50,7 @@ def _hub(others: int, *, total: int) -> ChangeHub:
     hub = ChangeHub({}, timings, ManualClock())
     hub.listening(True)
     for n in range(others):
-        stream = hub.open(_person(n), lambda: None)
+        stream = hub.claim(_person(n), lambda: None)
         assert stream is not None
         stream.started = True  # running, as a served stream is, so a close keeps its slot a while
     return hub
@@ -63,10 +63,10 @@ def test_a_refusal_does_the_same_work_with_two_or_255_other_streams(reason: str)
         hub = _hub(others, total=others + 2 if reason != "total" else others)
         asker = _person(999)
         if reason == "per_person":
-            assert hub.open(asker, lambda: None) is not None
+            assert hub.claim(asker, lambda: None) is not None
         if reason == "not_listening":
             hub.listening(False)
-        work.append(_lines(lambda hub=hub, asker=asker: hub.open(asker, lambda: None)))
+        work.append(_lines(lambda hub=hub, asker=asker: hub.claim(asker, lambda: None)))
     assert work[0] == work[1] > 0
 
 
@@ -127,7 +127,7 @@ async def test_every_way_a_stream_ends_frees_its_slot(end: Ending) -> None:
 async def test_a_stream_that_never_ran_frees_its_slot_and_holds_up_no_shutdown() -> None:
     world = await _world()
     caller = Caller(kind=CallerKind.PERSON, person_id="alice", session_id="sess-alice")
-    stream = world.hub.open(caller, lambda: caller)
+    stream = world.hub.claim(caller, lambda: caller)
     assert stream is not None and world.hub._total == 1
     await asyncio.wait_for(world.hub.shutdown(), 1)  # its response never got as far as run()
     assert world.hub._total == 0 and world.hub._per_person == {}
@@ -156,8 +156,8 @@ class _Lingering:
 
 async def test_nothing_the_stream_started_is_alive_after_shutdown_with_a_check_in_flight() -> None:
     world = await _world()
-    world.hub.audiences[ContractName.DOCUMENTS] = _Lingering()
     await _open(world)
+    world.hub.audiences[ContractName.DOCUMENTS] = _Lingering()  # after the baseline is set
     world.hub.received(document_change(ROOM_A, WRITTEN_COLLECTIONS))
     await world.clock.advance_to(1.5)  # a decision's question is now in flight
     assert _ours()
@@ -183,8 +183,8 @@ class _Stubborn:
 async def test_a_check_that_resists_cancellation_moves_no_deadline() -> None:
     world = await _world()
     stubborn = _Stubborn()
-    world.hub.audiences[ContractName.DOCUMENTS] = stubborn
     task = await _open(world)
+    world.hub.audiences[ContractName.DOCUMENTS] = stubborn  # after the baseline is set
     stream = next(iter(world.hub._streams))
     try:
         await world.clock.advance_to(TIMINGS.check + TIMINGS.check_timeout - 0.01)
@@ -201,8 +201,8 @@ async def test_a_check_that_resists_cancellation_moves_no_deadline() -> None:
 
 async def test_no_number_of_undecided_changes_closes_a_stream() -> None:
     world = await _world()
-    world.grants.down = True  # nothing is decided, so everything stays pending or held
     tasks = [await _open(world) for _ in range(2)]
+    world.grants.down = True  # nothing is decided, so everything stays pending or held
     for n in range(5_000):
         world.hub.received(document_change(("signal", f"room-{n}"), ("documents",)))
     await settle()
@@ -213,7 +213,7 @@ async def test_no_number_of_undecided_changes_closes_a_stream() -> None:
 async def test_a_stream_ends_when_its_finished_work_is_not_yet_forgotten() -> None:
     world = await _world()
     caller = Caller(kind=CallerKind.PERSON, person_id="alice", session_id="sess-alice")
-    stream = world.hub.open(caller, lambda: caller)
+    stream = world.hub.claim(caller, lambda: caller)
     assert stream is not None
     finished = stream._keep(asyncio.get_running_loop().create_future())
     finished.set_result(None)  # done, while the callback that forgets it is still queued

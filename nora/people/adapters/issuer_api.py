@@ -10,24 +10,23 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, TypeVar
 
 from aiohttp import web
 from aiohttp.typedefs import Middleware
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from nora.domain.api import SESSION_COOKIE_NAME, Caller
+from nora.domain.api import Caller
 from nora.domain.managed import OutcomeStatus
 from nora.people.app.client_sign_in import (
-    FRESH_PROOF_WINDOW,
     HandOff,
     answer_login,
     decide_consent,
     describe_consent,
     take_code,
 )
-from nora.people.domain.sessions import Issuer, SessionAuthority
+from nora.people.app.fresh_proof import FreshProof
+from nora.people.domain.sessions import Issuer
 from nora.web.v1 import CALLER_KEY, COOKIE_AUTH_KEY, read_bounded_body
 
 log = logging.getLogger("nora.people.issuer")
@@ -79,9 +78,9 @@ def _answer(hand_off: HandOff) -> web.Response:
         }, headers=_NO_STORE)
     if status is OutcomeStatus.COMPLETE and hand_off.redirect_to is not None:
         return web.json_response({"redirect_to": hand_off.redirect_to}, headers=_NO_STORE)
-    if status is OutcomeStatus.DENIED and hand_off.outcome.detail == "fresh-proof-needed":
+    if hand_off.step is not None:
         return web.json_response(
-            {"error": "fresh_proof_needed", "step": "sign_in_again"}, status=403,
+            {"error": "fresh_proof_required", "step": hand_off.step.value}, status=403,
             headers=_NO_STORE)
     if status is OutcomeStatus.DENIED:
         return web.json_response({"error": "refused"}, status=403, headers=_NO_STORE)
@@ -90,7 +89,7 @@ def _answer(hand_off: HandOff) -> web.Response:
 
 def _view(
     model: type[_B], portal_origin: str,
-    act: Callable[[Caller, _B, str], Awaitable[HandOff]],
+    act: Callable[[Caller, _B], Awaitable[HandOff]],
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
     async def _handle(request: web.Request) -> web.Response:
         if request.get(COOKIE_AUTH_KEY) is not True:
@@ -108,8 +107,7 @@ def _view(
         except (UnicodeDecodeError, json.JSONDecodeError, ValidationError):
             return web.json_response({"error": "bad_request"}, status=400, headers=_NO_STORE)
         try:
-            hand_off = await act(request[CALLER_KEY], body,
-                                 request.cookies.get(SESSION_COOKIE_NAME, ""))
+            hand_off = await act(request[CALLER_KEY], body)
         except Exception as exc:  # noqa: BLE001 — fail closed without logging inputs
             log.error("issuer hand-off failed: %s", type(exc).__name__)
             return web.json_response({"error": "unavailable"}, status=503, headers=_NO_STORE)
@@ -119,27 +117,25 @@ def _view(
 
 
 def register_issuer_hand_offs(
-    app: web.Application, *, issuer: Issuer, sessions: SessionAuthority, portal_origin: str,
-    audience: str, fresh_proof_window: timedelta = FRESH_PROOF_WINDOW,
-    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    app: web.Application, *, issuer: Issuer, fresh_proof: FreshProof, portal_origin: str,
+    audience: str,
 ) -> None:
     """Serve the issuer's hand-offs behind the door's own check of the browser's session."""
 
-    async def _code(caller: Caller, body: CodeHandOff, _token: str) -> HandOff:
+    async def _code(caller: Caller, body: CodeHandOff) -> HandOff:
         return await take_code(caller, challenge=body.challenge, user_code=body.user_code,
                                issuer=issuer)
 
-    async def _login(caller: Caller, body: LoginHandOff, _token: str) -> HandOff:
+    async def _login(caller: Caller, body: LoginHandOff) -> HandOff:
         return await answer_login(caller, challenge=body.challenge, issuer=issuer)
 
-    async def _consent(caller: Caller, body: ConsentHandOff, _token: str) -> HandOff:
+    async def _consent(caller: Caller, body: ConsentHandOff) -> HandOff:
         return await describe_consent(caller, challenge=body.challenge, issuer=issuer)
 
-    async def _decision(caller: Caller, body: ConsentDecision, token: str) -> HandOff:
+    async def _decision(caller: Caller, body: ConsentDecision) -> HandOff:
         return await decide_consent(
             caller, challenge=body.challenge, client_id=body.client_id, approve=body.approve,
-            session_token=token, sessions=sessions, issuer=issuer, audience=audience,
-            now=clock(), window=fresh_proof_window,
+            issuer=issuer, audience=audience, missing_step=fresh_proof.missing_step,
         )
 
     app.router.add_post(f"{HAND_OFF_PREFIX}/code", _view(CodeHandOff, portal_origin, _code))
