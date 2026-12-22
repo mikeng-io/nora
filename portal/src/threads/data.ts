@@ -1,6 +1,5 @@
 import { infiniteQueryOptions, queryOptions, useQueries, useQuery, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { api, every, read } from "../api/client";
-import type { ThreadItem, ThreadsListEnvelope } from "../api/pending";
+import { api, every, read, type Schemas, type ThreadItem } from "../api/client";
 import { q } from "../api/queries";
 
 export type Unit = { id: string; rooms: string[] };
@@ -35,7 +34,7 @@ const allThreads = (unit: string) =>
     queryFn: () => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, ...(cursor && { cursor }) } } }))),
   });
 
-const together = (reads: UseQueryResult<ThreadsListEnvelope>[]) => ({
+const together = (reads: UseQueryResult<Schemas["threads.list"]>[]) => ({
   items: reads.flatMap((r) => r.data?.payload?.items ?? []),
   error: reads.find((r) => r.error)?.error ?? null,
   all: reads.every((r) => r.data),
@@ -60,6 +59,14 @@ export function listedThread(client: QueryClient, id: string): ThreadItem | unde
   return client.getQueriesData<Page | { pages: Page[] }>({ queryKey: ["threads"] })
     .flatMap(([, data]) => (!data ? [] : "pages" in data ? data.pages : [data]))
     .flatMap((page) => page.payload?.items ?? []).find((th) => th.id === id);
+}
+
+/** What Nora will still do, soonest first, across these threads. */
+export function stepsAhead(threads: ThreadItem[], now: number) {
+  return threads
+    .flatMap((thread) => thread.next.map((step) => ({ id: step.id, text: step.text, thread, ms: step.next_delivery_at ? Date.parse(step.next_delivery_at) : NaN })))
+    .filter((s) => s.ms > now)
+    .sort((a, b) => a.ms - b.ms);
 }
 
 /** A view-transition name for one thread's title, shared by the list and the thread. */

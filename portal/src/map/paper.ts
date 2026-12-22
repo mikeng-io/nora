@@ -34,6 +34,7 @@ const dem = (reach: Extent) => ({
   tileSize: 256, minzoom: 9, maxzoom: 13, bounds: reach, attribution: HILLS,
 });
 
+
 export type StyleOptions = { dark: boolean; words: boolean; reach: Extent };
 
 /** The whole map style, from tiles, terrain and fonts the portal serves itself. */
@@ -69,6 +70,7 @@ export function cityStyle({ dark, words, reach }: StyleOptions): StyleSpecificat
         paint: { "hillshade-exaggeration": dark ? 0.5 : 0.42, "hillshade-shadow-color": c.slope, "hillshade-highlight-color": c.crest, "hillshade-accent-color": c.slope, "hillshade-illumination-direction": 300 },
       },
       { id: "water", type: "fill", source: "city", "source-layer": "water", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": c.sea } },
+      { id: "borders", type: "line", source: "city", "source-layer": "boundaries", maxzoom: 11, paint: { "line-color": c.rail, "line-width": 1, "line-dasharray": [3, 2] } },
       {
         id: "lanes", type: "line", source: "city", "source-layer": "roads", minzoom: 13,
         filter: ["in", ["get", "kind"], ["literal", ["minor_road", "path", "other"]]],
@@ -101,6 +103,7 @@ export function cityStyle({ dark, words, reach }: StyleOptions): StyleSpecificat
         { id: "street-names", type: "symbol" as const, source: "city", "source-layer": "roads", minzoom: 15, filter: ["==", ["get", "kind"], "major_road"] as never, layout: { "symbol-placement": "line" as const, "text-field": EN, ...label(11) }, paint: ink },
         { id: "water-names", type: "symbol" as const, source: "city", "source-layer": "water", minzoom: 11, filter: ["in", ["get", "kind"], ["literal", ["ocean", "sea", "bay", "strait", "fjord", "reservoir"]]] as never, layout: { "text-field": BOTH, ...label(12), "text-font": ["Noto Sans Italic"] }, paint: { ...ink, "text-color": c.sea2, "text-halo-width": 0 } },
         { id: "places", type: "symbol" as const, source: "city", "source-layer": "places", minzoom: 12, filter: ["in", ["get", "kind"], ["literal", ["neighbourhood", "macrohood"]]] as never, layout: { "text-field": BOTH, ...label(12) }, paint: ink },
+        { id: "towns", type: "symbol" as const, source: "city", "source-layer": "places", maxzoom: 12.5, filter: ["any", ["in", ["get", "kind"], ["literal", ["country", "region"]]], ["in", ["get", "kind_detail"], ["literal", ["city", "town"]]]] as never, layout: { "text-field": EN, ...label(12), "symbol-sort-key": ["-", 0, ["coalesce", ["get", "population_rank"], 0]] as never }, paint: ink },
         { id: "stations", type: "circle" as const, source: "stations", paint: { "circle-radius": 6, "circle-color": c.tunnel, "circle-stroke-color": c.word, "circle-stroke-width": 2, "circle-opacity": 0, "circle-stroke-opacity": 0 } },
         { id: "station-names", type: "symbol" as const, source: "stations", layout: { "text-field": ["get", "name"] as never, ...label(13), "text-offset": [0, 1.2] as [number, number], "text-anchor": "top" as const }, paint: { ...ink, "text-opacity": 0 } },
       ] : []),

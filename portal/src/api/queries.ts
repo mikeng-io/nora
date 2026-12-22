@@ -1,7 +1,8 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, every, read, Unavailable } from "./client";
+import { sampled } from "./demo";
 import { join } from "../conversation/lines";
-import { proposed, type PortalLines, type Read } from "./proposed";
+import { proposed, type Me, type PortalLines, type Read } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
 async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
@@ -10,9 +11,18 @@ async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
   return answer;
 }
 
+/** Who is signed in. Nora names one person, the one who asks; anything else says nobody. */
+async function own(): Promise<Read<Me>> {
+  const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
+  const [person, ...others] = payload?.items ?? [];
+  if (!person || others.length) throw new Unavailable(when);
+  // No route says yet whether Manage is theirs, and the operator never signs in here: only the sample shows both.
+  return { outcome, when, payload: { person: { id: person.id, name: person.display_name }, may_manage: sampled, operator: sampled } };
+}
+
 export const q = {
   rooms: queryOptions({ queryKey: ["rooms"], queryFn: () => read(api.GET("/v1/management/rooms")) }),
-  identities: queryOptions({ queryKey: ["identities"], queryFn: () => read(api.GET("/v1/management/identities")) }),
+  people: queryOptions({ queryKey: ["people"], queryFn: () => proposal(proposed.people()) }),
   accounts: queryOptions({ queryKey: ["accounts"], queryFn: () => read(api.GET("/v1/management/accounts")) }),
   sessions: queryOptions({ queryKey: ["sessions"], queryFn: () => read(api.GET("/v1/management/sessions")) }),
   positions: queryOptions({ queryKey: ["positions"], queryFn: () => read(api.GET("/v1/presence/positions")) }),
@@ -32,9 +42,11 @@ export const q = {
       queryFn: () => read(api.GET("/v1/documents/documents/{id}/revisions", { params: { path: { id } } })),
     }),
 
+  /** How those the viewer may see chose to be drawn. */
+  looks: queryOptions({ queryKey: ["looks"], queryFn: () => proposal(proposed.looks()), staleTime: Infinity }),
   week: queryOptions({ queryKey: ["map-week"], queryFn: () => proposal(proposed.mapWeek()), staleTime: Infinity }),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
-  me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: () => proposal(proposed.me()), networkMode: "always", staleTime: 0, gcTime: 0 }),
+  me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),
   portalLines: queryOptions({
     queryKey: ["portal-lines"],
     queryFn: () => proposal(proposed.portalLines(null)),

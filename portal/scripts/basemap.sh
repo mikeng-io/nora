@@ -3,10 +3,12 @@
 # OpenStreetMap, the heights of its hills, and the letters its names are set in. The portal
 # serves all of it from its own origin, so no map provider sees who looks where.
 #   scripts/basemap.sh [west,south,east,north]
+# Inside the box there is everything down to each building; outside it, the outline of the world.
 # Another city is another box. Needs the go-pmtiles command (`pmtiles`) on PATH, or Docker.
 set -euo pipefail
 
-BOX=${1:-114.04,22.18,114.30,22.39}
+BOX=${1:-113.80,22.12,114.52,22.60}
+OUTLINE=5
 BUILD=20261221
 ASSETS=028c18f713baecad011301ff7a69acc39bcc2ae7
 HILLS=https://s3.amazonaws.com/elevation-tiles-prod/terrarium
@@ -14,13 +16,19 @@ HILLS=https://s3.amazonaws.com/elevation-tiles-prod/terrarium
 cd "$(dirname "$0")/.."
 out=public/basemap
 mkdir -p "$out/fonts"
+work=$(mktemp -d)
 
-city="https://build.protomaps.com/$BUILD.pmtiles"
 if command -v pmtiles >/dev/null; then
-  pmtiles extract "$city" "$out/city.pmtiles" --bbox="$BOX" --maxzoom=15
+  tiles() { (cd "$work" && pmtiles "$@"); }
 else
-  docker run --rm -v "$PWD/$out:/out" protomaps/go-pmtiles extract "$city" /out/city.pmtiles --bbox="$BOX" --maxzoom=15
+  tiles() { docker run --rm -v "$work:/work" -w /work protomaps/go-pmtiles "$@"; }
 fi
+planet="https://build.protomaps.com/$BUILD.pmtiles"
+tiles extract "$planet" world.pmtiles --maxzoom="$OUTLINE"
+tiles extract "$planet" detail.pmtiles --bbox="$BOX" --minzoom=$((OUTLINE + 1)) --maxzoom=15
+tiles merge world.pmtiles detail.pmtiles city.pmtiles
+mv "$work/city.pmtiles" "$out/city.pmtiles"
+echo "{ \"detail\": [$BOX] }" >"$out/area.json"
 
 awk -v box="$BOX" 'BEGIN {
   split(box, b, ","); pi = atan2(0, -1)
@@ -33,9 +41,9 @@ awk -v box="$BOX" 'BEGIN {
 function row(lat, r) { r = lat * pi / 180; return int((1 - log(sin(r) / cos(r) + 1 / cos(r)) / pi) / 2 * n) }' |
   xargs -P 8 -I '{}' curl -fsS --retry 3 --create-dirs -o "$out/terrain/{}" "$HILLS/{}"
 
-work=$(mktemp -d)
-git clone --quiet --filter=blob:none --no-checkout https://github.com/protomaps/basemaps-assets.git "$work"
-git -C "$work" sparse-checkout set "fonts/Noto Sans Medium" "fonts/Noto Sans Italic"
-git -C "$work" checkout --quiet "$ASSETS"
-cp -R "$work/fonts/." "$out/fonts/"
+letters="$work/letters"
+git clone --quiet --filter=blob:none --no-checkout https://github.com/protomaps/basemaps-assets.git "$letters"
+git -C "$letters" sparse-checkout set "fonts/Noto Sans Medium" "fonts/Noto Sans Italic"
+git -C "$letters" checkout --quiet "$ASSETS"
+cp -R "$letters/fonts/." "$out/fonts/"
 echo "the map is ready in $out"

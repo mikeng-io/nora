@@ -23,6 +23,7 @@ export function CirclePage({ search }: { search: CircleSearch }) {
   const key = JSON.stringify(search);
   useEffect(() => {
     if (key === mine.current) return;
+    mine.current = key;
     const at = search.at ? Date.parse(search.at) : NaN;
     if (Number.isNaN(at)) change({ day: 0, live: true, playing: false });
     else seek(at);
@@ -35,6 +36,8 @@ export function CirclePage({ search }: { search: CircleSearch }) {
       if (view.get().playing) return;
       timer = window.setTimeout(() => {
         const next = written(view.get());
+        // What is hidden is not in the address. Going to the address one is at would fade the whole page, and the map in it.
+        if (JSON.stringify(next) === mine.current) return;
         mine.current = JSON.stringify(next);
         void navigate({ to: "/circle", search: next, replace: true, resetScroll: false, viewTransition: false });
       }, 400);

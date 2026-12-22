@@ -11,7 +11,7 @@ type S = components["schemas"];
 const { you, theo, mei, ravi } = people;
 
 export function identities(): S["identities.list"] {
-  return ok(page([you, theo, mei, ravi].map((p) => ({ id: p.id, display_name: p.name })), "name"));
+  return ok(page([{ id: you.id, display_name: you.name }], "id"));
 }
 
 export function accounts(): S["accounts.list"] {
