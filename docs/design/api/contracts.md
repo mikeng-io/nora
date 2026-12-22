@@ -94,6 +94,11 @@ one's exact name and shape.
 - **The unit bounds the whole answer.** What someone wrote or owns is found in the unit
   it belongs to, and is not a way to see it from another.
 - A coordinate is returned by one read only, the [map read](../location/README.md#the-map-read).
+- In `system`, a person's *health* is what Nora [recorded of each of her
+  parts](../web/status.md) that is switched on: whether it works, since when it does not, and
+  what was interrupted before. Whoever holds a management action anywhere in the installation
+  reads it, and each of them reads the same; anyone else finds nothing. The operator's is
+  measured in the process that is asked, at the moment it is asked.
 - In `management`, *rooms* are the group rooms the caller may view. *Resources* are
   those within the caller's [management reach](../identity/access.md#reading-access):
   whoever is allowed a management action there reads them. *Statements* are those
