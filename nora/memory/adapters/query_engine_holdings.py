@@ -1,0 +1,214 @@
+"""The member's range over holdings: candidates by an indexed path, confirmed, then admitted.
+
+Candidates come newest first from one ordered read per room the viewer could be shown a row
+from, and one for roomless rows, merged in one statement; never a list of rooms that sorts a
+room's history. Each batch is admitted under the member rule, so a row the viewer may not see
+never takes a place on the page (cognition/query-engine.md «Cost»).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable, Collection
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
+from nora.infra.sql.graph_time_schema import holding_rows, row_time
+from nora.memory.adapters.query_engine_rows import GraphReadError
+from nora.memory.domain.holdings import (
+    LINE_TYPES,
+    LINES_EXAMINED_PER_ROW,
+    LINES_PER_PAGE,
+    Window,
+)
+from nora.memory.domain.member_scope import stored_room_refs
+from nora.memory.domain.query_engine import GraphEdge, GraphReadResult, GraphRow, GraphStop
+
+if TYPE_CHECKING:
+    from nora.memory.adapters.query_engine_member import _MemberSession
+
+#: A batch of candidates examined at once, however small the page, and the batches one page
+#: may examine: a page short of its limit is partial only past this many hidden candidates.
+MIN_BATCH = 251
+ROUNDS = 4
+
+Key = tuple[datetime, str]
+
+
+def _rooms(table: sa.Table, refs: tuple[str, ...], roomless: bool) -> list[Any]:
+    rooms: list[Any] = [table.c.origin_room == ref for ref in refs]
+    return [*rooms, table.c.origin_room.is_(None)] if roomless else rooms
+
+
+async def holding_candidates(
+    conn: AsyncConnection, unit: str, refs: tuple[str, ...], roomless: bool,
+    viewer_ids: Collection[str], span: Window, after: Key | None, cap: int,
+) -> tuple[Key, ...]:
+    """Up to `cap` claims and intentions a member could be sent, by (time desc, id), after
+    `after`: one ordered read per room and one for roomless rows, merged."""
+    paths = []
+    for table in (CLAIM, INTENTION):
+        at, shown = row_time(table), holding_rows(table)
+        extra: list[Any] = []
+        if table is CLAIM:
+            c = CLAIM.c
+            # A retired fact, trait or guess is never sent, nor another person's.
+            extra = [sa.or_(c.part == "situation", c.state != "retired"),
+                     sa.or_(c.part == "situation", c.identities.contained_by(sorted(viewer_ids)))]
+        if after is not None:
+            extra += [at <= after[0], sa.or_(at < after[0], table.c.id > after[1])]
+        for room in _rooms(table, refs, roomless):
+            paths.append(
+                sa.select(table.c.id.label("id"), at.label("at"))
+                .where(table.c.unit == unit, room, shown, at > span.since, at <= span.until,
+                       *extra)
+                # The room is one value here; naming it keeps a roomless read in key order too.
+                .order_by(table.c.origin_room, at.desc(), table.c.id).limit(cap)
+            )
+    if not paths:
+        return ()
+    union = sa.union_all(*paths).subquery()
+    statement = sa.select(union.c.id, union.c.at).order_by(union.c.at.desc(), union.c.id)
+    return tuple((at, key) for key, at in await conn.execute(statement.limit(cap)))
+
+
+async def open_holding_ids(
+    conn: AsyncConnection, unit: str, refs: tuple[str, ...], roomless: bool, clock: datetime,
+    after: str | None, cap: int,
+) -> tuple[str, ...]:
+    """Up to `cap` open intentions and open situations a member could be sent, by id, however
+    old: what is still open is few, and each kind is read from its own index of open rows."""
+    i, c = INTENTION.c, CLAIM.c
+    shown = ("external", "location")
+    later = (lambda column: column > after) if after is not None else (lambda column: sa.true())
+    intentions = sa.select(i.id).where(
+        i.unit == unit, i.state == "open", i.exposure.in_(shown), sa.or_(*_rooms(
+            INTENTION, refs, roomless)), later(i.id),
+    ).order_by(i.id).limit(cap)
+    situations = sa.select(c.id).where(
+        c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
+        c.valid_to.is_(None) | (c.valid_to > clock), sa.or_(*_rooms(CLAIM, refs, roomless)),
+        later(c.id),
+    ).order_by(c.id).limit(cap)
+    if not refs and not roomless:
+        return ()
+    union = sa.union_all(intentions, situations).subquery()
+    return tuple(await conn.scalars(sa.select(union.c.id).order_by(union.c.id).limit(cap)))
+
+
+async def outbound_edge_ids(
+    conn: AsyncConnection, unit: str, sources: tuple[str, ...], cap: int,
+) -> tuple[tuple[str, str], ...]:
+    """Each source's live edges of the line types, at most `cap + 1` a source, by id."""
+    if not sources:
+        return ()
+    keys = sa.values(sa.column("src", sa.Text), name="holding_sources").data(
+        [(key,) for key in sources])
+    e = EDGE.c
+    leaving = sa.select(e.id).where(
+        e.unit == unit, e.src_id == keys.c.src, e.type.in_(LINE_TYPES), e.state == "live",
+    ).order_by(e.id).limit(cap + 1).correlate(keys).lateral()
+    statement = sa.select(keys.c.src, leaving.c.id).select_from(keys.join(leaving, sa.true()))
+    return tuple((src, key) for src, key in await conn.execute(statement))
+
+
+async def range_rows(
+    session: _MemberSession, limit: int, keep: Callable[[GraphRow], bool],
+    next_batch: Callable[[Any, int], Any], last: Callable[[Any], Any],
+) -> GraphReadResult[GraphRow]:
+    """Admit batches of candidates in their order until `limit + 1` rows are kept, the
+    candidates run out, or the page's rounds are spent (partial)."""
+    batch, after = max(limit + 1, MIN_BATCH), None
+    kept: list[GraphRow] = []
+    for _ in range(ROUNDS):
+        try:
+            async with asyncio.timeout_at(session._deadline):
+                found = await next_batch(after, batch)
+        except (sa.exc.SQLAlchemyError, TimeoutError):
+            return GraphReadResult("unavailable", cause="statement_failed")
+        if not found:
+            return GraphReadResult("ok", tuple(kept))
+        opened = await session.open_rows(tuple(last(key) for key in found))
+        if opened.status != "ok":
+            return GraphReadResult("unavailable", cause=opened.cause or "range_admission")
+        rows = {row.graph_id: row for row in opened.values}
+        for key in found:
+            row = rows.get(last(key))
+            if row is not None and keep(row):
+                kept.append(row)
+                if len(kept) > limit:
+                    return GraphReadResult("ok", tuple(kept))
+        if len(found) < batch:
+            return GraphReadResult("ok", tuple(kept))
+        after = found[-1]
+    return GraphReadResult("partial", tuple(kept), GraphStop("range", "candidates"))
+
+
+async def window_rows(
+    session: _MemberSession, span: Window, after: Key | None, limit: int,
+    keep: Callable[[GraphRow], bool],
+) -> GraphReadResult[GraphRow]:
+    scope = session.scope
+    refs, roomless = stored_room_refs(scope), bool(scope.rooms) or scope.direct
+
+    async def batch(examined: Key | None, cap: int) -> tuple[Key, ...]:
+        return await holding_candidates(
+            session._conn, scope.unit, refs, roomless, scope.viewer_ids, span,
+            examined or after, cap)
+
+    return await range_rows(session, limit, keep, batch, lambda key: key[1])
+
+
+async def open_rows_range(
+    session: _MemberSession, after: str | None, limit: int, keep: Callable[[GraphRow], bool],
+) -> GraphReadResult[GraphRow]:
+    scope = session.scope
+    refs, roomless = stored_room_refs(scope), bool(scope.rooms) or scope.direct
+
+    async def batch(examined: str | None, cap: int) -> tuple[str, ...]:
+        return await open_holding_ids(
+            session._conn, scope.unit, refs, roomless, session._time.clock,
+            examined or after, cap)
+
+    return await range_rows(session, limit, keep, batch, lambda key: key)
+
+
+async def holding_lines(
+    session: _MemberSession, sources: tuple[str, ...],
+) -> GraphReadResult[GraphEdge]:
+    """The lines leaving `sources` whose both ends the member may see, in source order. A row
+    with more edges than are examined, or a page past its lines, makes the answer partial."""
+    if session._closed:
+        return GraphReadResult("unavailable", cause="snapshot_closed")
+    try:
+        async with asyncio.timeout_at(session._deadline):
+            found = await outbound_edge_ids(
+                session._conn, session.unit, sources, LINES_EXAMINED_PER_ROW)
+            by_source: dict[str, list[str]] = {}
+            for source, key in found:
+                by_source.setdefault(source, []).append(key)
+            over = any(len(keys) > LINES_EXAMINED_PER_ROW for keys in by_source.values())
+            examined = tuple(key for keys in by_source.values()
+                             for key in keys[:LINES_EXAMINED_PER_ROW])
+            admitted, ends = await session._admit_with_endpoints(examined)
+    except GraphReadError as exc:
+        return GraphReadResult("unavailable", cause=str(exc))
+    except (sa.exc.SQLAlchemyError, TimeoutError):
+        return GraphReadResult("unavailable", cause="statement_failed")
+    # A deleted source's tombstone says no more where it was said: a line to it is not drawn.
+    gone = {key for key, (route, _, _) in ends.items() if route.tombstoned}
+    edges = [row.edge for row in session._structural_rows(admitted).values()
+             if row.edge is not None and row.state == "live" and row.edge.target not in gone]
+    order = {key: index for index, key in enumerate(sources)}
+    lines = sorted(edges, key=lambda edge: (order.get(edge.source, len(order)), edge.type,
+                                            edge.target))
+    if len(lines) > LINES_PER_PAGE:
+        return GraphReadResult("partial", tuple(lines[:LINES_PER_PAGE]),
+                               GraphStop("edges", "edges"))
+    if over:
+        return GraphReadResult("partial", tuple(lines), GraphStop("edges", "candidates"))
+    return GraphReadResult("ok", tuple(lines))

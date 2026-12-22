@@ -6,12 +6,15 @@ from collections.abc import Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Generic, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.memory.domain.graph import EdgeType, Kind, PointerKind
 from nora.memory.domain.member_scope import MemberScope
 from nora.memory.domain.retrieval import ReadingRoom
+
+if TYPE_CHECKING:
+    from nora.memory.domain.holdings import Window
 
 ReadAuthority = Literal["audience", "subject", "member", "mechanical", "operator"]
 ReadStatus = Literal["ok", "partial", "unavailable"]
@@ -267,6 +270,14 @@ class MemberGraphRead(Protocol):
     async def items_since(
         self, room: str, since: tuple[datetime, ...],
     ) -> GraphReadResult[int | None]: ...
+
+    async def holdings(
+        self, span: Window, after: tuple[datetime, str] | None, limit: int,
+    ) -> GraphReadResult[GraphRow]: ...
+
+    async def open_holdings(self, after: str | None, limit: int) -> GraphReadResult[GraphRow]: ...
+
+    async def holding_lines(self, sources: tuple[str, ...]) -> GraphReadResult[GraphEdge]: ...
 
     def from_direct_room(self, row: GraphRow) -> bool: ...
 
