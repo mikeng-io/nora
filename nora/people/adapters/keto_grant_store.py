@@ -47,6 +47,7 @@ _ASK_RETRY_PAUSE_SECONDS = 0.02
 #: The write counter every question reads: a write moves it when its change reaches everyone.
 _EVERYONE: str | None = None
 _Plan = list[tuple[int] | tuple[int, int, int] | None]
+_CONTAINMENT = frozenset(kind.value for kinds in PARENT_KINDS.values() for kind in kinds)
 
 _RESOURCE_NAMESPACE: dict[ResourceKind, str] = {
     ResourceKind.WORKSPACE: "Workspace",
@@ -111,13 +112,15 @@ def _desired_tuples(
 
 
 def _reach(rows: Iterable[RelationTuple]) -> frozenset[str | None]:
-    """The counters a write moves: an identity's own statements, or everyone for any other."""
-    # Every permit reads only tuples naming its asker, plus containment; anyone reaches all.
+    """The counters a write moves: everyone's for `anyone` and containment, else its subject's."""
+    # In strict mode a permit matches only the asker's own id in a statement relation, so an
+    # entry Nora never wrote reaches the id it names, and one naming a set reaches nobody.
     reached: set[str | None] = set()
     for row in rows:
-        sid = row.subject_id
-        own = row.subject_set is None and sid is not None and sid.startswith(_IDENTITY_PREFIX)
-        reached.add(sid if own else _EVERYONE)
+        if row.relation in _CONTAINMENT or row.subject_id == ANYONE_SUBJECT_ID:
+            reached.add(_EVERYONE)
+        elif row.subject_id is not None:
+            reached.add(row.subject_id)
     return frozenset(reached)
 
 

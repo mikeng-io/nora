@@ -472,6 +472,46 @@ async def test_a_write_makes_unavailable_only_the_answers_it_reaches(
         assert answer[0].verdict is Verdict.UNAVAILABLE
 
 
+# Entries Nora never wrote: one naming a stray id, one naming whoever may speak in another room.
+_STRAY: dict[str, RelationTuple] = {
+    "id": RelationTuple("Room", "r", "grant_speak", subject_id="legacy-external"),
+    "set": RelationTuple("Room", "r", "grant_speak", subject_set=("Room", "r-extra"),
+                         subject_set_relation="grant_speak"),
+}
+
+
+@pytest.mark.parametrize("stray", list(_STRAY))
+async def test_clearing_an_entry_nora_never_wrote_leaves_other_answers_available(
+    keto_module: tuple[str, str], stray: str,
+) -> None:
+    read_url, write_url = keto_module
+    patching, released = asyncio.Event(), asyncio.Event()
+
+    class _Holding(KetoClient):
+        async def patch_tuples(self, *, inserts=(), deletes=()):
+            patching.set()
+            await released.wait()
+            return await super().patch_tuples(inserts=inserts, deletes=deletes)
+
+    statements = (allow(ID_A, Action.SPEAK, R), allow(ID_B, Action.SPEAK, _EXTRA_ROOM))
+    asked = [ask(ID_A, Action.SPEAK, R), ask(ID_B, Action.SPEAK, R)]
+    async with aiohttp.ClientSession() as session:
+        client = KetoClient(session=session, read_url=read_url, write_url=write_url)
+        assert (await KetoGrantStore(client).rebuild(_WIDER, statements)
+                ).status is OutcomeStatus.COMPLETE
+        assert (await client.patch_tuples(inserts=[_STRAY[stray]])).status is OutcomeStatus.COMPLETE
+        store = KetoGrantStore(_Holding(session=session, read_url=read_url, write_url=write_url))
+        clearing = asyncio.create_task(store.rebuild(_WIDER, statements))
+        await patching.wait()
+        # The stray set names id-b, and still lets nobody speak in R.
+        during = await asyncio.wait_for(store.ask(asked, _WIDER), 5)
+        released.set()
+        assert (await clearing).status is OutcomeStatus.COMPLETE
+        after = await store.ask(asked, _WIDER)
+    assert [a.verdict for a in during] == [Verdict.ALLOWED, Verdict.DENIED]
+    assert [a.verdict for a in after] == [Verdict.ALLOWED, Verdict.DENIED]
+
+
 async def test_keto_patch_applies_as_one_transaction(keto_module: tuple[str, str]) -> None:
     read_url, write_url = keto_module
     async with aiohttp.ClientSession() as session:
