@@ -10,11 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from nora.access import IdentityAccess
 from nora.domain.models import NormalizedMessage
 from nora.ingest.stages import scope
 from nora.obs.metrics import Metrics
-from nora.persons import Persons
 from nora.policy import load_policy
 
 ALLOWED = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
@@ -32,13 +30,6 @@ def policy(tmp_path):
     return load_policy(Path(p))
 
 
-PERSONS = Persons(by_person={}, index={("whatsapp", "+852111"): "miles"})
-
-
-def _access(persons, policy):
-    return IdentityAccess.for_files(persons=persons, policy=policy)
-
-
 def _msg(conversation_id, platform="signal", conversation_type="group", sender="+852111"):
     return NormalizedMessage(
         platform, conversation_id, conversation_type, sender, "Miles", 1, "hi", {}
@@ -48,7 +39,7 @@ def _msg(conversation_id, platform="signal", conversation_type="group", sender="
 async def test_an_allowlisted_conversation_continues(policy):
     metrics = Metrics()
     admitted = await scope.run(
-        message=_msg(ALLOWED), policy=policy, access=_access(PERSONS, policy), metrics=metrics,
+        message=_msg(ALLOWED), policy=policy, metrics=metrics,
     )
     assert admitted is True
     assert metrics.get("nora_denied_conversations_total", platform="signal") == 0
@@ -59,7 +50,7 @@ async def test_an_unlisted_conversation_is_refused_and_counted(policy):
     answerable without attaching a debugger (R-5)."""
     metrics = Metrics()
     admitted = await scope.run(
-        message=_msg("some-other"), policy=policy, access=_access(PERSONS, policy), metrics=metrics,
+        message=_msg("some-other"), policy=policy, metrics=metrics,
     )
     assert admitted is False
     assert metrics.get("nora_denied_conversations_total", platform="signal") == 1
@@ -68,19 +59,22 @@ async def test_an_unlisted_conversation_is_refused_and_counted(policy):
 async def test_the_same_id_on_another_platform_is_a_different_room(policy):
     metrics = Metrics()
     refused = await scope.run(
-        message=_msg(ALLOWED, platform="telegram"), policy=policy,
-        access=_access(PERSONS, policy), metrics=metrics
+        message=_msg(ALLOWED, platform="telegram"), policy=policy, metrics=metrics,
     )
     assert refused is False
 
 
-async def test_a_direct_message_from_somebody_not_in_identity_toml_is_never_recorded(policy):
-    """Operator rule: Nora never receives a message from a person
-    who is not in identity.toml. Refused before the audit write, whatever
-    policy.toml lists, and counted."""
+@pytest.mark.parametrize(("platform", "room"), [
+    ("signal", ALLOWED), ("signal", "+85200000001"), ("whatsapp", "85200000011@s.whatsapp.net"),
+    ("telegram", "424242"),
+])
+async def test_a_private_message_is_never_recorded_even_in_a_listed_room(
+    policy, platform, room, caplog,
+):
+    """A listed room may be viewed by others in its unit, so nothing private goes into one,
+    also where the address form is one policy.toml's own check does not know."""
     metrics = Metrics()
-    dm = _msg("85299999999@s.whatsapp.net", platform="whatsapp",
-              conversation_type="dm", sender="+85299999999")
-    assert await scope.run(
-        message=dm, policy=policy, access=_access(PERSONS, policy), metrics=metrics) is False
-    assert metrics.get("nora_denied_conversations_total", platform="whatsapp") == 1
+    dm = _msg(room, platform=platform, conversation_type="dm", sender="+85200000001")
+    assert await scope.run(message=dm, policy=policy, metrics=metrics) is False
+    assert metrics.get("nora_denied_conversations_total", platform=platform) == 1
+    assert room not in caplog.text and "+85200000001" not in caplog.text

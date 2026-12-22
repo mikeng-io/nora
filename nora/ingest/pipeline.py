@@ -189,7 +189,7 @@ class IngestPipeline:
         # operator has not allowlisted is not recorded at all.
         with span("ingest.scope"):
             admitted = await scope_stage.run(
-                message=message, policy=self._allowlist, access=self._access, metrics=m,
+                message=message, policy=self._allowlist, metrics=m,
             )
         if not admitted:
             # Ends here, and ENDS VISIBLY: without the attribute an unallowlisted

@@ -176,8 +176,8 @@ To tell "quiet" from "broken":
    ```
 
    - `nora_denied_conversations_total` rising → the conversation is not in `policy.toml`,
-     or a direct message came from somebody who is not in `identity.toml` (R-101; the log
-     line says which, and never carries the number).
+     or the message was private: none is recorded or answered yet (the log line says
+     which, and never carries the number).
      Nothing from it is recorded either (the room gate runs before the audit write), so
      the audit DB will show no trace of it at all. Run `nora groups` to see the group's
      name beside the id you need to add.
@@ -364,8 +364,8 @@ DB or the bridge's logs, add a `[[conversations]]` entry with
 `platform = "whatsapp"` to policy.toml through
 [nora-deploy step 3](../../.agents/skills/nora-deploy/SKILL.md#3-config-change)
 (a validated copy in place, then the hot-reload readback). Confirm `/health`'s
-`config.policy.disk_mtime` matches the edited file. 1:1 chats stay
-deny-by-default until the DM study lands.
+`config.policy.disk_mtime` matches the edited file. A private chat
+cannot be listed; the file is refused.
 
 | Failure | Symptom | Action |
 |---|---|---|

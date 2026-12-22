@@ -45,6 +45,7 @@ from nora.domain.resource_registry import (
     fold_room_name as _fold,
 )
 from nora.domain.self_presence import PLATFORM_NAMES
+from nora.persons import names_private_chat
 
 log = logging.getLogger("nora.policy")
 
@@ -476,6 +477,13 @@ def _conversation_entries(
                 "guild id"
             )
         ids = frozenset([entry.id, *entry.also_ids])
+        if any(names_private_chat(entry.platform, cid) for cid in ids):
+            # The id is somebody's number, so the message never repeats it.
+            raise PolicyError(
+                f"a {entry.platform} [[conversations]] entry names a private chat. "
+                "An entry is a room, which others in its unit may be allowed to "
+                "view; a private chat is only ever its person's. Remove the entry."
+            )
         convo = Conversation(
             platform=entry.platform, ids=ids, persons=persons, label=entry.label,
             tools=frozenset(entry.tools), location=entry.location,

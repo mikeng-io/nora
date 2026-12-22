@@ -48,35 +48,6 @@ primary = true
 
 [[conversations]]
 platform = "signal"
-id = "+85200000001"
-label = "Ada on Signal"
-persons = ["p1"]
-unit = "u1"
-
-[[conversations]]
-platform = "whatsapp"
-id = "85200000011@s.whatsapp.net"
-also_ids = ["100000000011@lid"]
-label = "Ada on WhatsApp"
-persons = ["p1"]
-unit = "u1"
-
-[[conversations]]
-platform = "signal"
-id = "+85200000002"
-label = "Ben on Signal"
-persons = ["p2"]
-unit = "u1"
-
-[[conversations]]
-platform = "whatsapp"
-id = "85200000012@s.whatsapp.net"
-label = "Ben on WhatsApp"
-persons = ["p2"]
-unit = "u1"
-
-[[conversations]]
-platform = "signal"
 id = "GROUP-1"
 label = "Both of them"
 persons = ["p1", "p2"]
