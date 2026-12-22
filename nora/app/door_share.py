@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import contextvars
 import functools
 import inspect
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -26,12 +25,11 @@ PERMITS = 3
 #: Portal messages the door writes at once through her record store, apart from the permits:
 #: one waits on her room's lock as long as a turn there writes.
 MESSAGE_WRITES = 1
+#: File reads the door runs in her media store at once, on a share of their own: each holds one
+#: of her default thread pool's threads, and her S3 client, until its read has ended.
+FILE_READS = 2
 #: What a part hands out that is a value, not a way into her.
 _PLAIN = (str, bytes, int, float, bool, type(None), Enum, tuple, list, dict, set, frozenset)
-#: The share whose permit this task holds: a call made inside a gated call runs on that permit,
-#: so none ever waits for a second one while holding the first.
-_HELD: contextvars.ContextVar[Share | None] = contextvars.ContextVar(
-    "nora_door_share_held", default=None)
 
 
 class Unavailable(Exception):  # noqa: N818 — the door answers it as unavailable
@@ -44,28 +42,56 @@ class Share:
     def __init__(self, *, permits: int, wait_seconds: float) -> None:
         self._slots = asyncio.Semaphore(permits)
         self._wait = wait_seconds
+        #: The tasks holding a permit: a call such a task makes inside a gated call runs on it,
+        #: so none waits for a second while holding one; a task it starts asks for its own.
+        self._holders: set[asyncio.Task[Any] | None] = set()
 
     @contextlib.asynccontextmanager
     async def held(self) -> AsyncIterator[None]:
-        if _HELD.get() is self:
+        task = asyncio.current_task()
+        if task in self._holders:
             yield
             return
+        await self._acquire()
+        self._holders.add(task)
+        try:
+            yield
+        finally:
+            self._holders.discard(task)
+            self._slots.release()
+
+    async def _acquire(self) -> None:
         try:
             async with asyncio.timeout(self._wait):
                 await self._slots.acquire()
         except TimeoutError:
             raise Unavailable from None
-        token = _HELD.set(self)
-        try:
-            yield
-        finally:
-            _HELD.reset(token)
-            self._slots.release()
 
     def gated(self, inner: T) -> T:
         """`inner`, one of her parts, whose every call into her holds a permit while it runs;
         a part it hands out, such as `ManagedServices.access`, is gated the same way."""
         return cast(T, _Gated(inner, self))
+
+    def until_ended(self, inner: T) -> T:
+        """`inner`, whose coroutines are all the door reaches: each runs in a task of its own
+        holding a permit until that task ends, so a caller cancelled while a thread still
+        reads stops waiting, and the permit is freed only when the read is over."""
+        return cast(T, _UntilEnded(inner, self))
+
+    async def run_until_ended(self, call: Awaitable[Any]) -> Any:
+        try:
+            await self._acquire()
+        except BaseException:
+            _close(call)
+            raise
+        task = asyncio.ensure_future(call)
+        task.add_done_callback(self._ended)
+        return await asyncio.shield(task)
+
+    def _ended(self, task: asyncio.Future[Any]) -> None:
+        self._slots.release()
+        if not task.cancelled():
+            task.exception()  # its caller may be gone: the failure is not left unretrieved
 
 
 @web.middleware
@@ -114,6 +140,30 @@ def _gate(found: Any, share: Share) -> Any:
 
         return _handed
     return _Gated(found, share)
+
+
+class _UntilEnded:
+    """One of her parts reached only through coroutines that each hold a permit to the end."""
+
+    def __init__(self, inner: Any, share: Share) -> None:
+        self._inner, self._share = inner, share
+
+    def __getattr__(self, name: str) -> Any:
+        found = getattr(self._inner, name)
+        if not inspect.iscoroutinefunction(found):
+            raise AttributeError(f"{name} is not reached through the door")
+        share = self._share
+
+        @functools.wraps(found)
+        async def _held(*args: Any, **kwargs: Any) -> Any:
+            return await share.run_until_ended(found(*args, **kwargs))
+
+        return _held
+
+
+def _close(call: Awaitable[Any]) -> None:
+    if inspect.iscoroutine(call):
+        call.close()  # never begun, so never awaited
 
 
 async def _awaited(given: Awaitable[Any], share: Share) -> Any:

@@ -143,7 +143,8 @@ backend = "managed"`, `portal_origin` and the four `[identity.managed]` URLs, an
 the variable `[store] database_url_env` names. `nora public-door` refuses to start,
 and opens no port, when `served_by` names anything else or a setting is missing;
 the refusal names the setting. Nora opens no door when `served_by` names anything
-else.
+else. A configuration that still sets the old `enabled` key is refused, as any key
+`[api.public]` does not have is.
 
 | key | default | meaning |
 |---|---|---|
@@ -169,9 +170,10 @@ written with its turn through her own record store, one at a time, and her work
 runner answers it. Whatever its callers do, the door holds at most five of her
 database connections, a third of her pool, and three of her Ory connections at once,
 each only while one call into her runs; a request whose call cannot have one within
-`statement_timeout_seconds` is unavailable. Opening the door delays her start by
-three seconds at most. A setting that is missing, a
-part that cannot be built or a port that is taken leaves the door closed and Nora
+`statement_timeout_seconds` is unavailable. It reads files through her media store
+two at a time, apart from those, each until its read has ended, and a file that
+cannot start within that time is unavailable too. Opening the door delays her start
+by three seconds at most. A setting that is missing, a part that cannot be built or a port that is taken leaves the door closed and Nora
 running, and she says why in one log line. Her health listener speaks for her:
 the door serves no `/live` or `/ready`. Stopping her ends the door's streams
 first, waiting at most five seconds. A driven or replayed Nora never opens it.

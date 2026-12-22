@@ -10,6 +10,7 @@ import functools
 import json
 import logging
 import socket
+import threading
 import time
 import types
 import uuid
@@ -21,16 +22,19 @@ from pathlib import Path
 from typing import Any
 
 import aiohttp
+import boto3
 import pytest
 import sqlalchemy as sa
+from botocore.client import BaseClient
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.__main__ import App
 from nora.app import door_share
-from nora.app.door_share import PERMITS
+from nora.app.door_share import FILE_READS, PERMITS
 from nora.app.public_door_nora import FINISH_SECONDS, OPEN_SECONDS, NoraDoor, open_public_door
 from nora.config_reload import LivePolicy
+from nora.documents.app.media import encode_blob_key
 from nora.domain.access_contract import Action, Effect
 from nora.domain.api import SESSION_COOKIE_NAME
 from nora.domain.lineage import PORTAL
@@ -38,7 +42,10 @@ from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import NormalizedMessage
 from nora.domain.resource_registry import room_address
+from nora.infra.blobs.cipher import BlobCipher
+from nora.infra.blobs.rustfs import RustfsBlobStore
 from nora.infra.sql.changes import LISTENER_NAME
+from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_otp import OTP_CHALLENGE
@@ -541,6 +548,8 @@ async def test_a_cancel_while_opening_leaves_nothing_open(
                     await asyncio.sleep(0)
                 opening.cancel()
                 done = await asyncio.gather(opening, return_exceptions=True)
+                # The cancel comes out, unless the door had opened before it came.
+                assert isinstance(done[0], (asyncio.CancelledError, NoraDoor)), (steps, done)
                 if isinstance(done[0], NoraDoor):
                     await done[0].aclose()
                 await asyncio.sleep(0.6)  # a listener left behind would have connected by now
@@ -720,7 +729,8 @@ def _ungated(root: object, own: set[int]) -> list[str]:
         if id(held) in seen or id(held) in own or isinstance(held, _OPAQUE):
             continue
         seen.add(id(held))
-        if isinstance(held, (AsyncEngine, sa.Engine, aiohttp.ClientSession)):
+        if isinstance(held, (AsyncEngine, sa.Engine, aiohttp.ClientSession, BaseClient,
+                             RustfsBlobStore)):
             found.append(path)
         elif not _a_gate(held):
             stack.extend(_parts_of(held, path))
@@ -763,13 +773,103 @@ def _parts_of(held: object, path: str) -> list[tuple[object, str]]:
 async def test_every_route_operation_and_blob_reaches_her_through_the_share(
     nora: Opened,
 ) -> None:
-    async with nora() as world:
-        door = world.app._public_door
-        assert door is not None
+    # Her media store over an S3 client that is never dialled.
+    s3 = boto3.client("s3", endpoint_url="http://127.0.0.1:9", region_name="us-east-1",
+                      aws_access_key_id="generated", aws_secret_access_key="generated")  # noqa: S106
+    media = RustfsBlobStore(s3_client=s3, bucket="generated",
+                            cipher=BlobCipher.from_base64("A" * 43 + "="))
+    async with nora() as world, _door_over(world, media) as door:
         own = {id(door.engine), id(door.engine.sync_engine), id(door.parts.kratos_public.session)}
         ungated = _ungated(door.runner.app, own)
         # The walk found her, which a gate ends: the census is not empty by construction.
-        reached = _ungated(door.parts.shared.managed, own)
+        reached = _ungated(door.parts.shared.managed, own), _ungated(media, own)
     assert ungated == [], "\n".join(ungated)
-    assert reached
+    assert all(reached)
+
+
+@asynccontextmanager
+async def _door_over(world: Nora, blobs: Any) -> AsyncIterator[NoraDoor]:
+    """A second door of hers, on a port of its own, reading files from `blobs`."""
+    deps = dataclasses.replace(world.app.deps, blobs=blobs)
+    opened = await open_public_door(world.app.cfg, deps, driven=False)
+    assert opened is not None
+    try:
+        yield opened
+    finally:
+        await opened.aclose()
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+
+
+class _HeldFiles:
+    """Her media store, whose reads each wait in a thread until released; it counts how many
+    are in it at once. `FREE` is read at once, as her own reads are."""
+
+    FREE = "f" * 64
+
+    def __init__(self) -> None:
+        self.release, self._lock = threading.Event(), threading.Lock()
+        self.inside = self.most = 0
+
+    async def get(self, *, key: str) -> bytes:
+        return await asyncio.to_thread(self._read, key)
+
+    def _read(self, key: str) -> bytes:
+        if key == self.FREE:
+            return PNG
+        with self._lock:
+            self.inside += 1
+            self.most = max(self.most, self.inside)
+        try:
+            self.release.wait()
+            return PNG
+        finally:
+            with self._lock:
+                self.inside -= 1
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+async def test_file_reads_beyond_the_doors_permits_wait_then_are_unavailable(
+    nora: Opened, cancelled: bool,
+) -> None:
+    files = _HeldFiles()
+    async with nora() as world, _door_over(world, files) as door:
+        token = await sign_in(world)
+        sha = "b" * 64
+        document = uuid.uuid4()
+        await SqlDocumentStore(world.app.deps.audit._engine).create(
+            document_id=document, platform=GROUP[0], conversation_id=GROUP[1],
+            created_by=world.person.person_id,
+            revision=dataclasses.replace(titled("Fixture"), media=(sha,)))
+        path = f"http://127.0.0.1:{door.port}/v1/files/blobs/{encode_blob_key(document, sha)}"
+
+        async def _read(n: int) -> int:
+            ranged = {"Range": "bytes=0-1"} if n % 2 else {}
+            async with world.http.get(path, headers={"Authorization": f"Bearer {token}",
+                                                     **ranged}) as resp:
+                await resp.read()
+                return resp.status
+
+        try:
+            first = [asyncio.ensure_future(_read(n)) for n in range(FILE_READS)]
+
+            async def _in_the_store() -> bool:
+                return files.inside == FILE_READS
+
+            await until(_in_the_store)
+            if cancelled:
+                for read in first:
+                    read.cancel()
+                await asyncio.gather(*first, return_exceptions=True)
+            # Her own read goes on meanwhile.
+            assert await files.get(key=files.FREE) == PNG
+            rest = await asyncio.gather(*(_read(n) for n in range(4)))
+            held = files.inside
+        finally:
+            files.release.set()
+        done = [] if cancelled else await asyncio.gather(*first)
+    assert (files.most, held) == (FILE_READS, FILE_READS)
+    assert rest == [503] * 4
+    assert sorted(done) == ([] if cancelled else [200, 206])
 

@@ -38,7 +38,7 @@ from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations
 from nora.app.documents_service import room_label
-from nora.app.door_share import BoundedLines, Share, answer_unavailable
+from nora.app.door_share import FILE_READS, BoundedLines, Share, answer_unavailable
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
 from nora.conversation import PortalLines, SqlOwedTurns, SqlPortalLines
@@ -197,6 +197,8 @@ class DoorParts:
     roster_services: Mapping[str, frozenset[str]]
     portal_lines: PortalLines
     recognition: RecognitionOperations
+    #: Her media store as the door reads it: with a `share`, behind a gate of its own.
+    blobs: BlobStore | None
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -392,6 +394,9 @@ def _parts(
         recognition=recognition(
             engine=engine, bindings=managed.bindings,
             running=cfg.media.recognition.enabled),
+        # Its reads run on her S3 client and threads, so the other reads' permits are not theirs.
+        blobs=shared.blobs if share is None or shared.blobs is None else Share(
+            permits=FILE_READS, wait_seconds=wait).until_ended(shared.blobs),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
@@ -443,7 +448,7 @@ def public_door(parts: DoorParts, *, portal_answered: bool = False) -> web.Appli
         transcript=parts.transcript, screen=parts.screen, recognition=parts.recognition,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
-                         authority=authority, blobs=parts.shared.blobs, exports=parts.exports)
+                         authority=authority, blobs=parts.blobs, exports=parts.exports)
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
                            thread_graph=parts.thread_graph)
