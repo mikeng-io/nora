@@ -338,6 +338,14 @@ async def test_a_space_in_scope_that_could_not_be_listed_makes_the_answer_partia
                               "failed": ["people.discovery"]}
     north = await get(_subjects(rid[NORTH]), "wsadmin")
     assert north["outcome"] == "ok" and north["from"]["complete"] is True
+    await world.person("quiet", "Quiet")
+    # Nobody found there is not nobody, and reads alike for a known and an unknown name.
+    nobody = [await get(_subjects(rid[FAMILY], f"&person={name}"), "wsadmin")
+              for name in ("quiet", "nobody-known")]
+    assert [(a["outcome"], a["payload"]["items"], a["from"]) for a in nobody] == [
+        ("ok", [], family["from"])] * 2
+    whole = await get(_subjects(rid[NORTH], "&person=nobody-known"), "wsadmin")
+    assert (whole["outcome"], whole["payload"]) == ("nothing_found", None)
 
 
 async def test_an_action_lost_before_release_releases_nothing(

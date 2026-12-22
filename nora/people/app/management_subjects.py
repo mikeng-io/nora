@@ -104,8 +104,8 @@ async def list_subjects(
     bound: int = STATEMENT_BOUND,
 ) -> tuple[Outcome, SubjectsPage | None]:
     """One page of subjects holding a statement the caller may read within `asked.within`.
-    Complete with None is nothing found: an id outside reach, or nobody to show. A cursor
-    whose holder this same question no longer finds raises `InvalidCursorError`."""
+    None when complete: an id outside reach, or nobody in a scope wholly listed. A cursor whose
+    holder the question no longer finds raises `InvalidCursorError`."""
     outcome, reach = await read_reach(caller, topology=topology, authority=authority)
     if reach is None:
         return outcome, None
@@ -115,8 +115,11 @@ async def list_subjects(
     scope = below(top, reach)
     readable = {place: readable_actions(place, reach) for place in scope}
     opened = tuple(place for place, actions in readable.items() if actions)
+    partial = any(not place.listed for place in scope)
+    # Nobody found where a space could not be listed is not nobody.
+    nobody = SubjectsPage(subjects=(), after=None, partial=True) if partial else None
     if not opened:
-        return complete(), None
+        return complete(), nobody
     pending = await pending_on(
         record, bindings, topology, frozenset(place.address for place in opened))
     if pending is None:
@@ -133,7 +136,7 @@ async def list_subjects(
         raise InvalidCursorError("invalid subjects cursor")
     page = _cut(found, limit, bound)
     if not page:
-        return complete(), None
+        return complete(), nobody
     rows = await reads.statements_of(question, tuple(item.holder for item in page))
     held = _gathered(opened, rows, reach, services, pending)
     subjects = tuple(
@@ -143,8 +146,9 @@ async def list_subjects(
     if not await still_held(reach, authority=authority):
         return unavailable("reach-changed"), None
     if not subjects:
-        return complete(), None
+        return complete(), nobody
     more = len(page) < len(found)
     return complete(), SubjectsPage(
         subjects=subjects, after=page[-1].holder if more else None,
-        partial=any(not place.listed for place in scope))
+        partial=partial,
+    )

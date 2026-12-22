@@ -130,6 +130,8 @@ class _Found:
     now: datetime
     complete: bool = True
     more: bool = False
+    #: The walk spent its bound before its end, or an id asked for was not read.
+    stopped: bool = False
     threads: Mapping[str, str | None] = field(default_factory=dict)
     #: Of each message the rows name: whether it is Nora's, and whether it stands removed.
     messages: Mapping[int, tuple[bool, bool]] = field(default_factory=dict)
@@ -215,7 +217,7 @@ class HoldingReads:
         async def _answer() -> Page[ShownHolding]:
             found, people = await self._read(viewer, unit, _work)
             return Page(items=self._render(found, people, words=True), order="ids",
-                        complete=found.complete)
+                        complete=found.complete and not found.stopped)
 
         return await self._guard.answer(_answer)
 
@@ -265,8 +267,11 @@ class HoldingReads:
         async def _answer() -> Page[ShownHolding]:
             found, people = await self._read(viewer, unit, work)
             last = found.rows[-1] if found.rows else None
-            follows = last is not None and (found.more or not found.complete)
-            return Page(items=self._render(found, people), order=order, complete=found.complete,
+            follows = last is not None and (
+                found.more or found.stopped or not found.complete)
+            # A walk that stopped is not a gap where the cursor goes on from its last row.
+            return Page(items=self._render(found, people), order=order,
+                        complete=found.complete and (follows or not found.stopped),
                         next_cursor=place(last).token() if follows and last else None)
 
         return await self._guard.answer(_answer)
@@ -301,8 +306,8 @@ class HoldingReads:
         return _Found(
             rows=rows, lines={key: tuple(edges) for key, edges in by_row.items()},
             rooms=self._rooms(read, rows), now=self._guard.read_clock(),
-            complete=result.status == "ok" and lines.status == "ok",
-            more=len(result.values) > limit,
+            complete=lines.status == "ok",
+            more=len(result.values) > limit, stopped=result.status != "ok",
             messages={key: (nora, gone) for key, nora, gone in
                       (messages.values if messages else ())},
             direct=frozenset(row.graph_id for row in rows if read.from_direct_room(row)),
