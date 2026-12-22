@@ -40,7 +40,8 @@ export function Avatars({ people }: { people: Person[] }) {
   );
 }
 
-const list = inLanguage((l) => new Intl.ListFormat(l, { style: "long", type: "conjunction" }));
+/** Several names in one sentence: "Theo, Mei and Ravi". */
+export const list = inLanguage((l) => new Intl.ListFormat(l, { style: "long", type: "conjunction" }));
 
 /** Names in a row, the signed-in person as "you": "You, Theo and Mei", or "you" inside a sentence. */
 export function useNames(): (people: Person[], inside?: boolean) => string {

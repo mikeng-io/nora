@@ -824,7 +824,7 @@
     "type": "object"
    },
    "Holding": {
-    "description": "One of Nora's claims or intentions, as the signed-in person may see it.",
+    "description": "One row of what Nora holds, as the signed-in person may see it: an item (what was said,\nshared or seen), an aggregate (what code counted or put together), a claim or an\nintention.",
     "properties": {
      "at": {
       "anyOf": [
@@ -839,6 +839,19 @@
       "default": null,
       "description": "When it happened: what the list orders by.",
       "title": "At"
+     },
+     "by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Who said or did an item: the id of a person in `people`, `nora` for her own, `unnamed` for a person who can no longer be named, and null for no named person: what came from outside, a platform's report, or Nora's own reaction or removal, which the store does not mark. Always null for an aggregate, a claim and an intention.",
+      "title": "By"
      },
      "confidence": {
       "anyOf": [
@@ -906,7 +919,7 @@
        }
       ],
       "default": null,
-      "description": "A claim's part, or an intention's form.",
+      "description": "One word for what the row is. An item: message, media, reaction, edit, removal, page, post or change. An aggregate: exchange, count or object. A claim's part, or an intention's form.",
       "title": "Form"
      },
      "id": {
@@ -915,6 +928,8 @@
      },
      "kind": {
       "enum": [
+       "item",
+       "aggregate",
        "claim",
        "intention"
       ],
@@ -959,15 +974,24 @@
       "default": null
      },
      "state": {
-      "enum": [
-       "current",
-       "disputed",
-       "settled",
-       "open",
-       "ended"
+      "anyOf": [
+       {
+        "enum": [
+         "current",
+         "disputed",
+         "settled",
+         "open",
+         "ended"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
       ],
-      "title": "State",
-      "type": "string"
+      "default": null,
+      "description": "A claim's or an intention's state; null for an item or an aggregate.",
+      "title": "State"
      },
      "text": {
       "anyOf": [
@@ -979,15 +1003,26 @@
        }
       ],
       "default": null,
-      "description": "Nora's own sentence. Not sent here in a window or with open=true: read it with ids or by id.",
+      "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives no words: its `cites` lines name its messages, read by id.",
       "title": "Text"
+     },
+     "words": {
+      "default": "not_sent",
+      "description": "What `text` holds: `sent`, the words; `not_sent`, words not sent in this answer (a window or open=true), read them with ids or by id; `direct_room`, what was said in the reader's own direct room, whose words stay there; `none`, no words to give.",
+      "enum": [
+       "sent",
+       "not_sent",
+       "direct_room",
+       "none"
+      ],
+      "title": "Words",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "kind",
      "people",
-     "state",
      "lines"
     ],
     "title": "Holding",
@@ -1010,6 +1045,19 @@
       "description": "When it happened: what the list orders by.",
       "title": "At"
      },
+     "by": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Who said or did an item: the id of a person in `people`, `nora` for her own, `unnamed` for a person who can no longer be named, and null for no named person: what came from outside, a platform's report, or Nora's own reaction or removal, which the store does not mark. Always null for an aggregate, a claim and an intention.",
+      "title": "By"
+     },
      "confidence": {
       "anyOf": [
        {
@@ -1076,7 +1124,7 @@
        }
       ],
       "default": null,
-      "description": "A claim's part, or an intention's form.",
+      "description": "One word for what the row is. An item: message, media, reaction, edit, removal, page, post or change. An aggregate: exchange, count or object. A claim's part, or an intention's form.",
       "title": "Form"
      },
      "id": {
@@ -1085,6 +1133,8 @@
      },
      "kind": {
       "enum": [
+       "item",
+       "aggregate",
        "claim",
        "intention"
       ],
@@ -1129,15 +1179,24 @@
       "default": null
      },
      "state": {
-      "enum": [
-       "current",
-       "disputed",
-       "settled",
-       "open",
-       "ended"
+      "anyOf": [
+       {
+        "enum": [
+         "current",
+         "disputed",
+         "settled",
+         "open",
+         "ended"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
       ],
-      "title": "State",
-      "type": "string"
+      "default": null,
+      "description": "A claim's or an intention's state; null for an item or an aggregate.",
+      "title": "State"
      },
      "text": {
       "anyOf": [
@@ -1149,7 +1208,7 @@
        }
       ],
       "default": null,
-      "description": "Nora's own sentence. Not sent here in a window or with open=true: read it with ids or by id.",
+      "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives no words: its `cites` lines name its messages, read by id.",
       "title": "Text"
      },
      "thread": {
@@ -1167,13 +1226,24 @@
      "unit": {
       "title": "Unit",
       "type": "string"
+     },
+     "words": {
+      "default": "not_sent",
+      "description": "What `text` holds: `sent`, the words; `not_sent`, words not sent in this answer (a window or open=true), read them with ids or by id; `direct_room`, what was said in the reader's own direct room, whose words stay there; `none`, no words to give.",
+      "enum": [
+       "sent",
+       "not_sent",
+       "direct_room",
+       "none"
+      ],
+      "title": "Words",
+      "type": "string"
      }
     },
     "required": [
      "id",
      "kind",
      "people",
-     "state",
      "lines",
      "unit"
     ],
@@ -1641,6 +1711,7 @@
    "PagePayload_AccountItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1679,6 +1750,7 @@
    "PagePayload_ClaimItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1717,6 +1789,7 @@
    "PagePayload_DocumentItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1755,6 +1828,7 @@
    "PagePayload_DocumentRevisionItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1793,6 +1867,7 @@
    "PagePayload_ExportItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1831,6 +1906,7 @@
    "PagePayload_Holding_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1869,6 +1945,7 @@
    "PagePayload_HoldingsItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1907,6 +1984,7 @@
    "PagePayload_IdentityItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1945,6 +2023,7 @@
    "PagePayload_MessageItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -1983,6 +2062,7 @@
    "PagePayload_PositionItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2021,6 +2101,7 @@
    "PagePayload_ResourceItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2059,6 +2140,7 @@
    "PagePayload_RoomItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2097,6 +2179,7 @@
    "PagePayload_SessionItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2135,6 +2218,7 @@
    "PagePayload_StatementItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2173,6 +2257,7 @@
    "PagePayload_ThreadItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2383,7 +2468,7 @@
     "type": "object"
    },
    "RecognitionItem": {
-    "description": "The holder's own recognition: off, on, or not started (never chose and never told).",
+    "description": "The holder's own recognition: off, on, or not started (this deployment\nrecognises nobody).",
     "properties": {
      "since": {
       "anyOf": [
@@ -7713,7 +7798,7 @@
   },
   "/v1/graph/holdings": {
    "get": {
-    "description": "What Nora holds, her claims and intentions, as the signed-in person may see them: a window of time newest first (90 days before `until` by default, a year at most), or every open row with `open=true`, or the words of `ids`. A page that is not complete and has no `next_cursor` stopped after many rows not shown to this person; older rows may follow, and in a window an earlier `until` reads past them. A row carries at most 64 lines and a page 8,000; past either the page is not complete, and past the page's its later rows may carry fewer or none.",
+    "description": "What Nora holds, as the signed-in person may see it: what happened and what was counted, her claims and her intentions; a window of time newest first (90 days before `until` by default, a year at most), or every open row with `open=true`, or the words of `ids`. A page that is not complete and has no `next_cursor` stopped after many rows not shown to this person; older rows may follow, and in a window an earlier `until` reads past them. A row carries at most 64 lines and a page 8,000; past either the page is not complete, and past the page's its later rows may carry fewer or none.",
     "operationId": "list_holdings",
     "parameters": [
      {

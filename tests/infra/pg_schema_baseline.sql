@@ -386,7 +386,6 @@ $_$;
 );
 );
 );
-);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -722,7 +721,6 @@ ADD CONSTRAINT profile_dispute_pkey PRIMARY KEY (id);
 ADD CONSTRAINT profile_line_pkey PRIMARY KEY (id);
 ADD CONSTRAINT profile_pkey PRIMARY KEY (key);
 ADD CONSTRAINT reasoning_strip_log_pkey PRIMARY KEY (id);
-ADD CONSTRAINT recognition_notice_pkey PRIMARY KEY (id);
 ADD CONSTRAINT relation_evidence_entity_id_fkey FOREIGN KEY (entity_id) REFERENCES public.legacy_entity(id);
 ADD CONSTRAINT relation_evidence_pkey PRIMARY KEY (id);
 ADD CONSTRAINT relation_evidence_relation_id_fkey FOREIGN KEY (relation_id) REFERENCES public.legacy_relation(id);
@@ -1175,7 +1173,6 @@ ALTER TABLE ONLY public.profile
 ALTER TABLE ONLY public.profile_dispute
 ALTER TABLE ONLY public.profile_line
 ALTER TABLE ONLY public.reasoning_strip_log
-ALTER TABLE ONLY public.recognition_notice
 ALTER TABLE ONLY public.registry
 ALTER TABLE ONLY public.registry
 ALTER TABLE ONLY public.reminders
@@ -2029,9 +2026,6 @@ CONSTRAINT ck_profile_line_verdict_part CHECK (((part = 'guesses'::text) = (verd
 CONSTRAINT ck_profile_revision CHECK ((revision >= 0))
 CONSTRAINT ck_reasoning_strip_log_counts CHECK (((continuation_calls >= 1) AND (continuation_calls <= model_calls) AND (strip_calls >= 0) AND (strip_calls <= continuation_calls) AND (stripped_blocks >= 0) AND ((strip_calls = 0) = (stripped_blocks = 0)))),
 CONSTRAINT ck_reasoning_strip_log_tag_id_not_empty CHECK (((tag_id IS NULL) OR (tag_id <> ''::text)))
-CONSTRAINT ck_recognition_notice_ids CHECK (((length(unit) > 0) AND (length(platform) > 0) AND (length(conversation_id) > 0) AND (cardinality(viewers) > 0))),
-CONSTRAINT ck_recognition_notice_state CHECK ((state = ANY (ARRAY['open'::text, 'told'::text, 'not_sent'::text]))),
-CONSTRAINT ck_recognition_notice_told CHECK ((((state = 'told'::text) = (told_at IS NOT NULL)) AND ((told_at IS NULL) OR ((message_id IS NOT NULL) AND (told_at >= read_at)))))
 CONSTRAINT ck_registry_kind CHECK ((kind = ANY (ARRAY['entity'::text, 'item'::text, 'aggregate'::text, 'claim'::text, 'intention'::text, 'edge'::text]))),
 CONSTRAINT ck_registry_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
 CONSTRAINT ck_registry_tombstone_at CHECK (((state = 'tombstoned'::text) = (tombstoned_at IS NOT NULL))),
@@ -2520,9 +2514,11 @@ CREATE INDEX idx_q_edge_dst_id_time ON public.edge USING btree (unit, dst_id, ty
 CREATE INDEX idx_q_edge_src_id_time ON public.edge USING btree (unit, src_id, type, occurred_at, id);
 CREATE INDEX idx_q_entity_pointer ON public.entity USING btree (unit, pointer_kind, pointer_ref);
 CREATE INDEX idx_q_fetched_pages_graph ON public.fetched_pages USING btree (unit, graph_id);
+CREATE INDEX idx_q_fetched_pages_holdings ON public.fetched_pages USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_forget_request_graph ON public.forget_request USING btree (unit, graph_id);
 CREATE INDEX idx_q_graph_deed_graph ON public.graph_deed USING btree (unit, graph_id);
 CREATE INDEX idx_q_graph_exchange_graph ON public.graph_exchange USING btree (unit, graph_id);
+CREATE INDEX idx_q_graph_exchange_holdings ON public.graph_exchange USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_history_graph_at ON public.row_history USING btree (table_name, ((image ->> 'unit'::text)), COALESCE((image ->> 'graph_id'::text), (image ->> 'id'::text)), recorded_at);
 CREATE INDEX idx_q_intention_holdings ON public.intention USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, id) WHERE ((state = ANY (ARRAY['open'::text, 'ended'::text])) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_intention_review ON public.intention USING btree (unit, state, review_time, id);
@@ -2532,9 +2528,13 @@ CREATE INDEX idx_q_lesson_tally_graph ON public.lesson_tally USING btree (unit, 
 CREATE INDEX idx_q_live_situation ON public.claim USING btree (unit, id, valid_to) WHERE ((part = 'situation'::text) AND (state = 'live'::text));
 CREATE INDEX idx_q_live_skill ON public.claim USING btree (unit, asserted_at DESC, id) WHERE ((part = 'skill'::text) AND (state = 'live'::text));
 CREATE INDEX idx_q_media_item_graph ON public.media_item USING btree (unit, graph_id);
+CREATE INDEX idx_q_media_item_holdings ON public.media_item USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_message_delete_graph ON public.message_delete USING btree (unit, graph_id);
+CREATE INDEX idx_q_message_delete_holdings ON public.message_delete USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_message_edit_graph ON public.message_edit USING btree (unit, graph_id);
+CREATE INDEX idx_q_message_edit_holdings ON public.message_edit USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_message_reaction_graph ON public.message_reaction USING btree (unit, graph_id);
+CREATE INDEX idx_q_message_reaction_holdings ON public.message_reaction USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_messages_graph ON public.messages USING btree (unit, graph_id);
 CREATE INDEX idx_q_messages_room_time ON public.messages USING btree (unit, origin_room, occurred_at, graph_id);
 CREATE INDEX idx_q_messages_subjects ON public.messages USING gin (identities);
@@ -2543,7 +2543,9 @@ CREATE INDEX idx_q_nora_act_outcome_graph ON public.nora_act_outcome USING btree
 CREATE INDEX idx_q_nora_pass_output_graph ON public.nora_pass_output USING btree (unit, graph_id);
 CREATE INDEX idx_q_nora_pass_output_room_time ON public.nora_pass_output USING btree (unit, origin_room, occurred_at, graph_id);
 CREATE INDEX idx_q_platform_object_state_graph ON public.platform_object_state USING btree (unit, graph_id);
+CREATE INDEX idx_q_platform_object_state_holdings ON public.platform_object_state USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_platform_observation_graph ON public.platform_observation USING btree (unit, graph_id);
+CREATE INDEX idx_q_platform_observation_holdings ON public.platform_observation USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_presence_corridors_graph ON public.presence_corridors USING btree (unit, graph_id);
 CREATE INDEX idx_q_presence_derived_places_graph ON public.presence_derived_places USING btree (unit, graph_id);
 CREATE INDEX idx_q_presence_event_graph ON public.presence_event USING btree (unit, graph_id);
@@ -2558,16 +2560,17 @@ CREATE INDEX idx_q_rollup_coplay_graph ON public.rollup_coplay USING btree (unit
 CREATE INDEX idx_q_rollup_daybook_graph ON public.rollup_daybook USING btree (unit, graph_id);
 CREATE INDEX idx_q_rollup_outing_graph ON public.rollup_outing USING btree (unit, graph_id);
 CREATE INDEX idx_q_rollup_response_graph ON public.rollup_response USING btree (unit, graph_id);
+CREATE INDEX idx_q_rollup_response_holdings ON public.rollup_response USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_rollup_tie_graph ON public.rollup_tie USING btree (unit, graph_id);
 CREATE INDEX idx_q_social_item_count_graph ON public.social_item_count USING btree (unit, graph_id);
 CREATE INDEX idx_q_social_item_graph ON public.social_item USING btree (unit, graph_id);
+CREATE INDEX idx_q_social_item_holdings ON public.social_item USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_social_item_state_graph ON public.social_item_state USING btree (unit, graph_id);
 CREATE INDEX idx_q_social_poll_graph ON public.social_poll USING btree (unit, graph_id);
 CREATE INDEX idx_q_tool_call_log_graph ON public.tool_call_log USING btree (unit, graph_id);
 CREATE INDEX idx_q_watch_result_graph ON public.watch_result USING btree (unit, graph_id);
 CREATE INDEX idx_q_watch_result_room_time ON public.watch_result USING btree (unit, origin_room, occurred_at, graph_id);
 CREATE INDEX idx_reasoning_strip_log_path_ts ON public.reasoning_strip_log USING btree (path, created_at);
-CREATE INDEX idx_recognition_notice_unit ON public.recognition_notice USING btree (unit, read_at);
 CREATE INDEX idx_relation_dst_walk ON public.legacy_relation USING btree (dst_kind, dst_id, rel) INCLUDE (unit);
 CREATE INDEX idx_relation_evidence_entity ON public.legacy_relation_evidence USING btree (entity_id, attribute);
 CREATE INDEX idx_relation_evidence_relation ON public.legacy_relation_evidence USING btree (relation_id);
@@ -2764,7 +2767,6 @@ CREATE TABLE public.profile (
 CREATE TABLE public.profile_dispute (
 CREATE TABLE public.profile_line (
 CREATE TABLE public.reasoning_strip_log (
-CREATE TABLE public.recognition_notice (
 CREATE TABLE public.registry (
 CREATE TABLE public.reminders (
 CREATE TABLE public.rendered_claim (
@@ -4493,7 +4495,6 @@ conversation_id text NOT NULL,
 conversation_id text NOT NULL,
 conversation_id text NOT NULL,
 conversation_id text NOT NULL,
-conversation_id text NOT NULL,
 conversation_id text,
 conversation_type text NOT NULL,
 conversation_type text NOT NULL,
@@ -5044,7 +5045,6 @@ id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
-id uuid NOT NULL,
 idempotency_key text,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -5385,7 +5385,6 @@ mentions_json text,
 merged_into text
 message_id bigint CONSTRAINT graph_arrival_message_id_not_null NOT NULL,
 message_id bigint NOT NULL,
-message_id bigint,
 message_id bigint,
 message_id integer NOT NULL,
 message_id integer NOT NULL,
@@ -5934,7 +5933,6 @@ platform text NOT NULL,
 platform text NOT NULL,
 platform text NOT NULL,
 platform text NOT NULL,
-platform text NOT NULL,
 platform text,
 platform text,
 platform_message_id text,
@@ -5988,7 +5986,6 @@ reactions integer,
 reactions integer,
 reactions_ab integer,
 reactions_ba integer,
-read_at timestamp with time zone NOT NULL,
 read_id uuid,
 read_id uuid,
 reading text NOT NULL,
@@ -6769,7 +6766,6 @@ state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'live'::text NOT NULL,
 state text DEFAULT 'open'::text NOT NULL,
-state text DEFAULT 'open'::text NOT NULL,
 state text DEFAULT 'pending'::text CONSTRAINT memory_work_item_state_not_null NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
@@ -6935,7 +6931,6 @@ title text NOT NULL,
 title text NOT NULL,
 title text NOT NULL,
 title text,
-told_at timestamp with time zone,
 told_by text,
 tombstoned_at timestamp with time zone,
 tool text NOT NULL,
@@ -7021,7 +7016,6 @@ unit text CONSTRAINT memory_work_item_unit_not_null NOT NULL,
 unit text CONSTRAINT relation_unit_not_null NOT NULL,
 unit text CONSTRAINT signal_unit_not_null NOT NULL,
 unit text DEFAULT ''::text NOT NULL,
-unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
@@ -7295,7 +7289,6 @@ version_id := nextval('row_history_id_seq');
 version_id bigint;
 version_num character varying(32) NOT NULL
 via text DEFAULT 'task'::text NOT NULL,
-viewers text[] NOT NULL,
 visibility text NOT NULL,
 visible := image IS NOT NULL
 visible boolean;

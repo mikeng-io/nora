@@ -270,7 +270,8 @@ class Scope:
 
 @dataclass(frozen=True)
 class Page(Generic[T]):
-    """Ordered slice of items with an opaque cursor and walk completeness."""
+    """Ordered slice of items with an opaque cursor; `complete` is false only when something is
+    missing that following `next_cursor` will not bring."""
 
     items: tuple[T, ...]
     order: str

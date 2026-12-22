@@ -1,125 +1,128 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, CircleAlert, Plus } from "lucide-react";
-import { useState, type CSSProperties } from "react";
-import { proposed } from "../api/proposed";
+import { SegmentedControl } from "glisse";
+import { Search, Slash, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { readable, type Managed, type Place, type Statement } from "../api/proposed";
 import { q } from "../api/queries";
-import { t } from "../i18n";
-import { useAct } from "../shell/act";
-import { Avatar, platformName } from "../shell/people";
-import { ReadNotice } from "../threads/ReadNotice";
-import { age } from "../time";
+import { listed, t, tn } from "../i18n";
+import { useNames } from "../shell/people";
+import { ProofAsked } from "../shell/proof";
+import { useMe } from "../shell/session";
+import { Held, ReadNotice } from "../threads/ReadNotice";
+import { above, denied, given, inTree, looksAfter, reader, type Stands, type Who } from "./access";
+import { Board, called } from "./Board";
+import { Opened } from "./Opened";
+import { ToSay } from "./parts";
+import { Rooms } from "./Rooms";
+import { Lamp, Status } from "./Status";
+import { VIEWS, type View } from "./views";
 
-/** For those allowed a management act: people, rooms and access within their reach, and Nora's health. */
-export function ManagePage() {
-  const people = useQuery(q.people);
-  const grants = useQuery(q.grants);
-  const rooms = useQuery(q.rooms);
-  const health = useQuery(q.health);
+/** With more people than this there is a box to find one, and so many more are drawn at a time. */
+const MANY = 12, PAGE = 50;
+const NONE: never[] = [];
+
+/** For those who look after a unit: what was given to whom in it, its rooms, and whether Nora's parts work. */
+export function ManagePage({ view }: { view: View }) {
+  const managed = useQuery(q.managed), health = useQuery(q.health);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const names = useNames();
+  const { places = NONE, statements = NONE } = managed.data?.payload ?? {};
+  // Somebody may look after a server or a room alone; then that is the top of what they see.
+  const tops = places.filter((p) => p.kind === "unit" || (p.parent === null && p.kind !== "workspace"));
+  const top = tops.find((u) => u.id === chosen) ?? tops[0];
+  const people = useQuery({ ...q.managedPeople(top?.id ?? ""), enabled: !!top });
+  // What lies above it, as far as it is theirs too, says something about it and is shown beside it.
+  const mine = useMemo(() => (top ? [...above(places, top), top, ...inTree(places, top.id).map(({ place }) => place)] : NONE), [places, top]);
+  const stands = useMemo(() => reader(statements), [statements]);
+  const everyone = useMemo(() => { const ids = new Set(mine.map((p) => p.id)); return known(people.data?.payload ?? NONE, statements.filter((s) => ids.has(s.place))); }, [people.data, statements, mine]);
+  const keepers = top ? everyone.filter((m) => looksAfter(stands, m.person.id, mine, top)).map((m) => m.person) : [];
   return (
-    <div className="in wide">
+    <div className="in wide manage-page">
       <div className="top">
         <div>
-          <h1>{t("manage.title")}</h1>
-          <p className="soft">{t("manage.lede")}</p>
+          <h1>{top?.name ?? t("manage.title")}</h1>
+          <p className="soft">{keepers.length ? t("manage.keptBy", { names: names(keepers, true) }) : t("manage.lede")}</p>
         </div>
+        {tops.length > 1 && <SegmentedControl aria-label={t("manage.unit")} value={top!.id} onValueChange={setChosen} items={tops.map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") }))} />}
       </div>
-
-      <div className="cols first" style={{ "--side": "304px" } as CSSProperties}>
-        <div>
-          <section className="blk">
-            <h2>{t("manage.people")}</h2>
-            <ReadNotice error={people.error} what={t("read.people")} />
-            <ReadNotice error={grants.error} what={t("read.grants")} />
-            <ul className="list">
-              {people.data?.payload?.map((p) => {
-                const theirs = grants.data?.payload?.filter((g) => g.person.id === p.id) ?? [];
-                return (
-                  <li key={p.id}>
-                    <Link className="li" to="/people/$id" params={{ id: p.id }}>
-                      <Avatar person={p} />
-                      <div>
-                        <b>{p.name}</b>
-                        <div className="small soft">{theirs.map((g) => `${g.action}: ${g.where}`).join(" · ")}</div>
-                      </div>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-            <Admit />
-          </section>
-          <section className="blk">
-            <h2>{t("circle.rooms")}</h2>
-            <ReadNotice error={rooms.error} what={t("read.rooms")} />
-            <ul className="list">
-              {rooms.data?.payload?.items.map((r) => (
-                <li key={r.id}>
-                  <Link className="li" to="/rooms/$id" params={{ id: r.id }}>
-                    <div><b>{r.name ?? t("room.unnamed")}</b><div className="small soft">{platformName(r.platform)}</div></div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
-        <div className="side">
-          <section className="blk">
-            <h2>{t("manage.health")}</h2>
-            <ReadNotice error={health.error} what={t("read.health")} />
-            <ul className="list">
-              {health.data?.payload?.map((h) => (
-                <li key={h.part}>
-                  <div className="li">
-                    <div>
-                      <b>{h.part}</b>
-                      <div className="small soft">{h.since ? `${h.detail} · ${age(h.since)}` : h.detail}</div>
-                    </div>
-                    {h.state === "working" ? (
-                      <span className="st swap" style={{ color: "var(--ok)" }}><Check className="i" aria-hidden="true" />{t("manage.working")}</span>
-                    ) : (
-                      <span className="st swap soft"><CircleAlert className="i" aria-hidden="true" />{t(h.state === "down" ? "manage.down" : "manage.unknown")}</span>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
-      </div>
+      <nav className="tabs" aria-label={t("manage.title")}>
+        {VIEWS.map((v) => (
+          <Link key={v} to="/manage" search={v === "people" ? {} : { view: v }} activeOptions={{ exact: true }} replace>
+            {t(`manage.tab.${v}`)}
+            {v === "status" && health.data && <Lamp read={health.data} />}
+          </Link>
+        ))}
+      </nav>
+      {view === "status"
+        ? <Held read={health} what={t("read.health")} none={t("status.nothing")}>{() => <Status read={health.data!} />}</Held>
+        : (
+          <Held read={managed} what={t("read.managed")} none={t("manage.nothing")}>{() => (!top ? <p className="soft">{t("manage.nothing")}</p> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : (
+            <>
+              <ReadNotice error={people.error} what={t("read.people")} />
+              <People key={top.id} people={everyone} unit={top} places={mine} stands={stands} />
+            </>
+          ))}</Held>
+        )}
+      <ProofAsked />
     </div>
   );
 }
 
-function Admit() {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [done, setDone] = useState(false);
-  const { act, busy, failure } = useAct();
-  if (!open) {
-    return (
-      <button className="b" style={{ marginTop: 8 }} onClick={() => setOpen(true)}>
-        <Plus className="i" aria-hidden="true" />
-        {t("manage.admit")}
-      </button>
-    );
-  }
+/** Everybody in reach: those Nora names, and those a statement names while she cannot be asked who is there. Of these no more is known, and maybe not even the name. */
+function known(people: Managed[], statements: Statement[]): Managed[] {
+  const all = new Map(people.map((m) => [m.person.id, m]));
+  for (const { subject } of statements) if (subject !== "anyone" && !all.has(subject.id)) all.set(subject.id, { person: { id: subject.id, name: subject.name ?? t("manage.unnamed") }, suspended: null, ready: null, accounts: [] });
+  return [...all.values()];
+}
+
+function People({ people, unit, places, stands }: { people: Managed[]; unit: Place; places: Place[]; stands: Stands }) {
+  const me = useMe()?.person.id;
+  const [open, setOpen] = useState<Who | null>(null);
+  const [find, setFind] = useState("");
+  const [many, setMany] = useState(PAGE);
+  const wanted = find.trim().toLocaleLowerCase();
+  // Whoever asks, then those who look after it with them, then the rest by name.
+  const rank = (m: Managed) => (m.person.id === me ? 0 : looksAfter(stands, m.person.id, places, unit) ? 1 : 2);
+  const shown = people.filter((m) => !wanted || [m.person.name, ...m.accounts.map((a) => a.label ?? "")].some((n) => n.toLocaleLowerCase().includes(wanted)))
+    .sort((a, b) => rank(a) - rank(b) || a.person.name.localeCompare(b.person.name));
+  const { rooms, closed, marks } = useMemo(() => {
+    const there = places.filter((p) => !p.retired), all = there.flatMap((p) => [...people.map((m) => m.person.id), "anyone"].map((who) => stands(who, p.id)));
+    return {
+      rooms: there.filter((p) => p.kind === "room" && readable(p)), closed: there.filter((p) => !readable(p)),
+      // What is seldom is explained only where it is to be seen.
+      marks: { speak: all.some((own) => given(own) === "speak"), part: all.some((own) => denied(own).length === 1), waits: all.some((own) => own.some((s) => !s.in_force)) },
+    };
+  }, [places, people, stands]);
   return (
-    <form
-      className="card"
-      style={{ marginTop: 8 }}
-      onSubmit={async (e) => {
-        e.preventDefault();
-        setDone(await act(() => proposed.admit(name)));
-      }}
-    >
-      <div className="field">
-        <label htmlFor="admit-name">{t("manage.admitName")}</label>
-        <input id="admit-name" className="input" value={name} onChange={(e) => setName(e.target.value)} />
-      </div>
-      <p className="small soft">{t("manage.admitNote")}</p>
-      {failure}
-      {done ? <p className="swap">{t("manage.admitted", { name })}</p> : <button className="b pri" disabled={busy}>{t("manage.admitGo")}</button>}
-    </form>
+    <>
+      <section className="blk">
+        <div className="manage-legend">
+          <h2>{t("manage.people")}</h2>
+          <ul>
+            <li><i data-given="talk" aria-hidden="true" />{t("manage.given.talk")}</li>
+            <li><i data-given="look" aria-hidden="true" />{t("manage.given.look")}</li>
+            {marks.speak && <li><i data-given="speak" aria-hidden="true" />{t("manage.given.speak")}</li>}
+            <li><u aria-hidden="true" />{t("manage.legend.all")}</li>
+            <li><X className="i" aria-hidden="true" />{t("manage.legend.shut")}</li>
+            {marks.part && <li><Slash className="i" aria-hidden="true" />{t("manage.legend.part")}</li>}
+            {marks.waits && <li><i data-given="talk" data-pending aria-hidden="true" />{t("manage.notYet")}</li>}
+          </ul>
+        </div>
+        {people.length > MANY && (
+          <div className="search">
+            <Search className="i" aria-hidden="true" />
+            <input className="input" type="search" aria-label={t("manage.find")} placeholder={t("manage.find")} value={find} onChange={(e) => setFind(e.target.value)} />
+          </div>
+        )}
+        {places.filter((p) => p.listing === "unavailable").map((p) => <p className="note bad" role="status" key={p.id}>{t("manage.notListedOf", { place: p.name ?? "" })}</p>)}
+        {closed.length > 0 && <p className="note" role="status">{t("manage.closed", { places: listed(rooms.length ? closed.map(called) : [called(unit)]) })}</p>}
+        <Board stands={stands} people={shown.slice(0, many)} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
+          {(who) => <Opened key={who} who={who} member={people.find((m) => m.person.id === who)} unit={unit} places={places} stands={stands} />}
+        </Board>
+        {shown.length > many && <button type="button" className="b q" onClick={() => setMany(many + PAGE)}>{tn("manage.more", shown.length - many)}</button>}
+      </section>
+      {unit.actions.includes("manage_members") && <ToSay title={t("manage.addPerson")} note={t("manage.addPersonNote")} words={t("manage.addPersonWords")} />}
+    </>
   );
 }

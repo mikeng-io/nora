@@ -1,7 +1,7 @@
-"""List PRs the workflow cannot trace: real code with no Linear issue, a missing reviewer,
+"""List PRs the workflow cannot trace: real code with no work issue, a missing reviewer,
 security reviewer or breaker tally, or workflow rules inside product code. Read-only; it
-applies the PR content check's rules. Run at each handoff: `--days 7`. The Linear side
-(In Progress issues whose PRs all merged) is read by the orchestrator in Linear.
+applies the PR content check's rules. Run at each handoff: `--days 7`. The other side
+(work issues In progress whose PRs all merged) is read by the orchestrator in the tracker.
 """
 
 from __future__ import annotations

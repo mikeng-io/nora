@@ -50,6 +50,7 @@ _KEY_ORDER = [
     "member_list",
     "member_search",
     "member_update",
+    "recognition_cancel",
     "graph_read",
     "graph_search",
     "graph_commit",

@@ -43,7 +43,7 @@ async def test_a_run_learns_members_and_keeps_nothing_of_anyone_else(world: Worl
     await world.history("ada", "bea")
     await world.post("party", "ada", world.picture("ada", "stranger"))
     await world.history("cy", posts=3)
-    world.told.untold.add("bea")
+    await world.choices.turn_off(("bea",), set_by="bea", erasers=())
     assert await world.learning().run(FRIENDS) == "complete"
 
     assert await world.held() == {"ada": 15}

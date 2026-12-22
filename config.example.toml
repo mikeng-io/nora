@@ -264,10 +264,8 @@ access_key_env = "RUSTFS_ROOT_USER"      # RustFS root credentials, by env var n
 secret_key_env = "RUSTFS_ROOT_PASSWORD"
 
 [media.recognition]
-enabled = false            # learns the unit's members and names them in social posts
-notice_enabled = false     # tells everyone once per unit; nobody is learned untold. Keep it
-                           # false until people can turn recognition off themselves
-# notice_quiet_seconds = 600   # wait this long after the last newcomer before a notice
+enabled = false            # learns the unit's members and names them in social posts, without
+                           # telling them; anyone can ask Nora in chat to stop recognising them
 url = "http://face-recogniser:8000"   # compose profile `face-recogniser`
 timeout_seconds = 15
 

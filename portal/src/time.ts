@@ -33,6 +33,14 @@ export function age(iso: string, now = clockNow()): string {
   return t("time.justNow");
 }
 
+const lengths = { minute: 60_000, hour: 3_600_000, day: DAY } as const;
+const spans = inLanguage((l) => Object.fromEntries(Object.keys(lengths).map((unit) => [unit, new Intl.NumberFormat(l, { style: "unit", unit, unitDisplay: "long" })])) as Record<keyof typeof lengths, Intl.NumberFormat>);
+/** How long something went on, in the one unit that says it best: "47 minutes", "3 days". */
+export function lasted(ms: number): string {
+  const unit = ms >= 2 * DAY ? "day" : ms >= 1.5 * lengths.hour ? "hour" : "minute";
+  return spans()[unit].format(Math.max(1, Math.round(ms / lengths[unit])));
+}
+
 /** Only the time of day, for a list that already says which day it is. */
 export const hourMinute = (ms: number) => hm().format(ms);
 

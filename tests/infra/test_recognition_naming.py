@@ -178,13 +178,16 @@ async def test_nothing_is_looked_at_while_recognition_is_off(world: World) -> No
     assert "Nora" not in await world.item_line("p1")
 
 
-async def test_who_left_or_was_never_told_is_not_matched_at_once(world: World) -> None:
+async def test_who_left_or_turned_it_off_is_not_matched_at_once(world: World) -> None:
     await world.learned("ada", "bea", "cy")
-    world.told.untold.add("cy")
+    await world.choices.turn_off(("cy",), set_by="cy", erasers=())  # Their references stay.
     left = world.access
     world.access = type(left)(
         file_persons=left.persons_view(),
         file_policy=policy_of({FRIENDS: ("ada", "cy"), FAMILY: ("ada", "dee")}))
+    # Neither face reaches the comparison, whatever the later check would refuse.
+    matched = await world.references.for_matching(FRIENDS)
+    assert {reference.person_id for reference in matched} == {"ada"}
     await world.post("p1", "ada", world.picture("ada", "bea", "cy"))
     await world.perception().tick()
     assert await world.sighted("p1") == ["ada"]

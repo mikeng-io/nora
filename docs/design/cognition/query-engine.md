@@ -79,12 +79,14 @@ chooses or widens its authority.
 - Member passes only external and location rows. A [deed](observation.md#deeds)
   stays internal: its account, its sentence, outcome and time, is read apart under
   the same room limits, and the deed row never leaves the read.
-- A member's **range** is one operation: the claims and intentions of the rooms
-  they may view and the roomless rows, newest first, within a window of time.
-  Each candidate is confirmed under the member rule before it is admitted, so a
-  row they may not see never takes a place on their page. The window has a
-  maximum and each request a page, so the range never needs an unbounded slice
-  of the unit's history ([cost](#cost)).
+- A member's **range** is one operation: the items, aggregates, claims and
+  intentions of the rooms they may view and the roomless rows, newest first,
+  within a window of time. It walks one ordered path per room and per source
+  table, merged, and never sorts a room's history. Each candidate is confirmed
+  under the member rule before it is admitted, so a row they may not see never
+  takes a place on their page. The window has a maximum and each request a
+  page, so the range never needs an unbounded slice of the unit's history
+  ([cost](#cost)).
 - The viewer is their identity and each retired id now an
   [alias](../identity/linking.md#after-a-link) of it.
 - No authority receives content that a forget request, a hide or retention
