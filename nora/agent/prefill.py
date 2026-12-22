@@ -242,7 +242,7 @@ def _portal_quote_block(ctx: TagContext, now: datetime) -> ContextBlock:
                             body=compose_body(""), when_empty="self_close")
     whole = escape(render_file_links(line.body or ""))
     if part is not None and contains_source_span(part, mask_coordinates(line.body or "")):
-        whole = "\n".join((render_group("picked", (), escape(part)),
+        whole = "\n".join((render_group("picked", (), escape(render_file_links(part))),
                            render_group("whole", (), whole)))
     return ContextBlock(
         name="quoted_message", attrs=(("author", "nora"), ("at", event_time(line.ts, now))),

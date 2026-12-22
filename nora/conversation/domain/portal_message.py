@@ -15,13 +15,15 @@ from nora.domain.models import NormalizedMessage
 #: The most characters one message holds once trimmed.
 MESSAGE_MAX_CHARS = 4000
 
-#: A line's id as `GET /v1/graph/messages` gives it: a positive 64-bit number, no other spelling.
-_ROW_ID = re.compile(r"[1-9][0-9]{0,18}")
+#: A line's id as `GET /v1/graph/messages` gives it: a positive number, no other spelling.
+_ROW_ID = re.compile(r"[1-9][0-9]{0,9}")
+#: The largest id `messages.id` can hold: a larger one names no line, and the database refuses it.
+_ROW_ID_MAX = 2**31 - 1
 
 
 def row_id_of(message_id: str) -> int | None:
     """The row id a client's `message_id` names, or None when it names none."""
-    if not _ROW_ID.fullmatch(message_id) or int(message_id) >= 2**63:
+    if not _ROW_ID.fullmatch(message_id) or int(message_id) > _ROW_ID_MAX:
         return None
     return int(message_id)
 

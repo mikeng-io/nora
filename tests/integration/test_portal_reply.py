@@ -22,10 +22,12 @@ from nora.app.api import build_public_door, public_operations, public_routes
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.conversation import SqlPortalLines
 from nora.domain.blocks import engagement_order
+from nora.domain.external_files import render_file_links
 from nora.domain.framing import TAG_HEADER
 from nora.domain.lineage import PORTAL
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
 from nora.domain.ports import EngageDecision, EngagementRequest
+from nora.domain.prompt import escape
 from nora.engagement.context import TranscriptInjection
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.sql.audit import SqlRecordStore
@@ -309,6 +311,18 @@ async def test_a_part_her_line_says_is_shown_apart_from_the_whole(world, door):
     assert mine["reply_to"] == {"message_id": str(hers), "part": PART}
 
 
+async def test_a_picked_file_link_is_its_handle_in_the_prompt_as_in_the_whole(world, door):
+    link = "https://docs.google.com/document/d/1FixtureFixtureFixtureFixtureFixtureFixture/edit"
+    hers = await her_line(world, f"Fixture see {link} first")
+
+    await door.send(message_id=str(hers), part=link)
+    quoted = _quoted(await turn(world))
+
+    handle = escape(render_file_links(link))
+    assert link not in quoted and handle != link
+    assert f"<picked>\n{handle}\n</picked>\n<whole>\nFixture see {handle} first" in quoted
+
+
 async def test_a_part_her_line_does_not_say_is_dropped_and_the_message_is_taken(world, door):
     hers = await her_line(world)
     unsaid = "Fixture words she never wrote"
@@ -379,12 +393,12 @@ async def _rejected_id(world: World, door: Door, case: str) -> str:
         await hide(world, hers)
         return str(hers)
     return {"absent": str(FIRST_ROW + 900), "no number": "fixture",
-            "over 64 bits": str(2**63)}[case]
+            "over any row id": str(2**31), "over 64 bits": str(2**63)}[case]
 
 
 @pytest.mark.parametrize("case", [
     "her own line", "Ben's room", "an account", "a group", "hidden", "screened", "unsent",
-    "absent", "no number", "over 64 bits"])
+    "absent", "no number", "over any row id", "over 64 bits"])
 async def test_a_reference_that_is_not_her_shown_line_in_the_room_is_rejected_alike(
     world, door, case,
 ):
