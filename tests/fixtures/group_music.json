@@ -5,6 +5,7 @@
     {"name": "the same press sent twice adds one song", "steps": [[0, "add", "a"], [0, "add", "b"], [0, "add", "b"]], "at": 0, "expect": {"order": ["a", "b"]}},
     {"name": "two people who skip the same song at once skip one song", "steps": [[0, "add", "a"], [0, "add", "b"], [0, "add", "c"], [1, "past", "a"], [1, "past", "a"]], "at": 1, "expect": {"order": ["b", "c"], "before": ["a"]}},
     {"name": "what a person adds goes before what was picked", "steps": [[0, "add", "a"], [0, "pick", "p"], [1, "add", "b"], [2, "add", "c"]], "at": 2, "expect": {"order": ["a", "b", "c", "p"]}},
+    {"name": "a song added goes after the last one a person added, even when a pick was moved up", "steps": [[0, "add", "a"], [0, "pick", "p"], [1, "add", "b"], [1, "add", "c"], [2, "sooner", "p"], [3, "add", "d"]], "at": 3, "expect": {"order": ["a", "p", "b", "c", "d"]}},
     {"name": "a pick nobody needs any more is dropped", "steps": [[0, "add", "a"], [0, "add", "b"], [1, "pick", "p"]], "at": 1, "expect": {"order": ["a", "b"]}},
     {"name": "the last song leaves nothing playing", "steps": [[0, "add", "a"], [5, "past", "a"]], "at": 5, "expect": {"order": [null], "before": ["a"]}},
     {"name": "a song put next goes first, and one removed is gone", "steps": [[0, "add", "a"], [0, "add", "b"], [0, "add", "c"], [0, "add", "d"], [1, "sooner", "d"], [1, "remove", "b"]], "at": 1, "expect": {"order": ["a", "d", "c"]}},

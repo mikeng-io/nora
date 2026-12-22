@@ -93,12 +93,14 @@ class GroupMusic:
         return any(s.id == song_id for s in (*current, *self.next, *self.before))
 
     def add(self, song: Song, now: datetime) -> GroupMusic:
-        """What a person chose goes before what was picked for them."""
+        """What a person chose goes after every song a person chose: before what was picked for
+        them, unless somebody moved a pick up."""
         if self._known(song.id):
             return self
         if self.now is None:
             return replace(self._next_turn(), now=Sounding(song, 0.0, now))
-        at = next((i for i, s in enumerate(self.next) if s.added_by is None), len(self.next))
+        chosen = [i for i, s in enumerate(self.next) if s.added_by is not None]
+        at = chosen[-1] + 1 if chosen else 0
         return replace(self._next_turn(), next=(*self.next[:at], song, *self.next[at:]))
 
     def pick(self, song: Song) -> GroupMusic:
