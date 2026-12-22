@@ -13,6 +13,10 @@ export function partOf(line: string, picked: string): Answering["part"] {
   return [found.index, found.index + found[0].length];
 }
 
+/** What a message answers, as this device may keep it: which line, and where the picked words stand in it. */
+export const answering = ({ line, part }: Answered, lines: PortalLine[]): Answering =>
+  ({ line, part: part === null ? null : partOf(lines.find((l) => l.id === line)?.text ?? "", part) });
+
 /** The words of hers that a message answers, as far as they can be read here. */
 export function answered({ line, part }: Answered | Answering, lines: PortalLine[]): string {
   if (typeof part === "string") return part;

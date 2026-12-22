@@ -233,6 +233,8 @@ async def test_a_held_poll_never_reaches_the_bridge(doctrine):
     ("discord", "poll_vote", {"object": "poll:abc", "options": ["Yes"]}),
     ("whatsapp", "poll_vote", {"object": "poll:abc", "options": ["Yes"]}),
     ("instagram", "poll_vote", {"object": "poll:abc", "options": ["Yes"]}),
+    ("telegram", "poll_create", {"question": "Hike?", "options": ["Yes", "No"]}),
+    ("telegram", "poll_vote", {"object": "poll:abc", "options": ["Yes"]}),
 ])
 async def test_an_unsupported_platform_refuses_before_any_effect(doctrine, platform, tool, args):
     bridge = _Bridge()
