@@ -1,0 +1,111 @@
+import { ChevronDown } from "lucide-react";
+import { Children, use, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { remaining } from "../../../app/src/components/documents/countdown-time";
+import { inLanguage, parts as together, t, tn } from "../i18n";
+import { nowMs } from "../now";
+import { Digits } from "../shell/Digits";
+import { writtenDay } from "../time";
+import type { Props } from "./blocks";
+import { Inside, Level, Marked, Photo, Words } from "./shared";
+
+type Held<N extends "Page" | "Section" | "Grid"> = { props: Props<N>; children?: ReactNode };
+
+export const Page = ({ props: { title, subtitle, cover }, children }: Held<"Page">) => (
+  <article className="doc">
+    <header className={cover ? "bk-head covered" : "bk-head"}>
+      {cover && <Photo of={cover} near />}
+      <h1>{title}</h1>
+      {subtitle && <p>{subtitle}</p>}
+    </header>
+    {children}
+  </article>
+);
+
+export function Section({ props: { title, number, text }, children }: Held<"Section">) {
+  const level = use(Level);
+  const Heading = `h${Math.min(level, 6)}` as "h2";
+  return (
+    <section className="bk-section">
+      {(title || number) && <Heading tabIndex={-1}>{number && <span className="soft">{number}. </span>}{title}</Heading>}
+      {text && <p className="soft">{text}</p>}
+      <Level value={level + 1}>{children}</Level>
+    </section>
+  );
+}
+
+/** Gives each block inside it a panel, unless it stands on one itself. */
+export function Grid({ props: { columns }, children }: Held<"Grid">) {
+  const inside = use(Inside);
+  return (
+    <div className="bk-grid" style={{ "--cols": columns } as CSSProperties}>
+      <Inside value={true}>{Children.map(children, (child) => <div className={inside ? "bk-cell" : "bk-panel"}>{child}</div>)}</Inside>
+    </div>
+  );
+}
+
+export const Text = ({ props }: { props: Props<"Text"> }) => <Words text={props.text} />;
+
+export function Facts({ props: { items } }: { props: Props<"Facts"> }) {
+  if (items.every((it) => !it.label)) return <ul className="bk-tags">{items.map((it, i) => <li key={i} className="tag"><Marked mark={it.mark} />{it.value}</li>)}</ul>;
+  return <dl className="bk-facts">{items.map((it, i) => <div key={i}><dt>{it.label}</dt><dd><Marked mark={it.mark} />{it.value}</dd></div>)}</dl>;
+}
+
+/** A number as it was written, to its last digit. */
+export const number = inLanguage((l) => new Intl.NumberFormat(l, { maximumFractionDigits: 20 }));
+
+export function Figure({ props }: { props: Props<"Figure"> }) {
+  const { label, detail, mark } = props;
+  return (
+    <div className="bk-figure">
+      <span className="soft">{!detail && <Marked mark={mark} />}{label}</span>
+      {"date" in props ? <Until {...props} /> : <b><Digits text={"target" in props ? t("block.of", { value: number().format(props.value), max: number().format(props.target) }) : props.value} /></b>}
+      {"target" in props && (
+        <div className="bk-meter" data-mark={mark} role="progressbar" aria-label={label} aria-valuenow={Math.min(props.value, props.target)} aria-valuemin={0} aria-valuemax={props.target}>
+          <i style={{ transform: `scaleX(${Math.min(1, props.value / props.target)})` }} />
+        </div>
+      )}
+      {detail && <span className="soft"><Marked mark={mark} />{detail}</span>}
+    </div>
+  );
+}
+
+/** The time left, counted on this device to the event's own day in Hong Kong. */
+function Until({ date, time }: { date: string; time?: string | undefined }) {
+  const [now, setNow] = useState(nowMs);
+  useEffect(() => {
+    const beat = setInterval(() => setNow(nowMs()), 30_000);
+    return () => clearInterval(beat);
+  }, []);
+  const left = remaining(date, time, now);
+  const words = !left ? null
+    : left.kind === "days" ? tn("block.days", left.days)
+    : left.kind === "hours" ? t("block.hours", { hours: left.hours, minutes: left.minutes })
+    : t(left.kind === "today" ? "block.today" : "block.passed");
+  return <>{words && <b><Digits text={words} /></b>}<time className="soft" dateTime={time ? `${date}T${time}` : date}>{together([writtenDay(date, true), time])}</time></>;
+}
+
+export const Note = ({ props: { title, text, mark } }: { props: Props<"Note"> }) => (
+  <div className="bk-note" data-mark={mark} role="note"><Marked mark={mark} /><div><b>{title}</b>{text && <p>{text}</p>}</div></div>
+);
+
+export const More = ({ props: { items } }: { props: Props<"More"> }) => (
+  <div className="bk-more">
+    {items.map((it, i) => <details key={i}><summary>{it.title}<ChevronDown className="i" aria-hidden="true" /></summary><Words text={it.text} /></details>)}
+  </div>
+);
+
+/** As wide as its widest row, so that a cell past the last heading is there too. It scrolls by itself. */
+export function Table({ props: { caption, columns, rows, align, footer } }: { props: Props<"Table"> }) {
+  const wide = Math.max(columns.length, footer?.length ?? 0, ...rows.map((r) => r.length));
+  const cells = (row: string[], Cell: "td" | "th" = "td") => Array.from({ length: wide }, (_, i) => <Cell key={i} scope={Cell === "th" ? "col" : undefined} className={align?.[i]}>{row[i]}</Cell>);
+  return (
+    <div className="bk-table" role="region" tabIndex={0} aria-label={caption ?? t("block.table")}>
+      <table>
+        {caption && <caption>{caption}</caption>}
+        {columns.some(Boolean) && <thead><tr>{cells(columns, "th")}</tr></thead>}
+        <tbody>{rows.map((r, i) => <tr key={i}>{cells(r)}</tr>)}</tbody>
+        {footer && <tfoot><tr>{cells(footer)}</tr></tfoot>}
+      </table>
+    </div>
+  );
+}

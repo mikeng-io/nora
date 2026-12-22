@@ -24,6 +24,7 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/files\/documents$/, () => json(merged.documents())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)$/, (m) => json(merged.documentItem(m[1]!) ?? nothing())],
   ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions$/, (m) => json(merged.revisions(m[1]!))],
+  ["GET", /^\/v1\/files\/documents\/([^/]+)\/revisions\/([^/]+)$/, (m) => json(merged.revision(m[1]!, Number(m[2])) ?? nothing())],
   ["POST", /^\/v1\/files\/queries$/, async (_m, r) => {
     const body = (await r.json()) as { query: string };
     return json(merged.documentSearch(body.query));

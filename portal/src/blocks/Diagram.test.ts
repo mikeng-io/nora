@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { passive } from "./mermaid";
+import { passive } from "./Diagram";
 
 const svg = (inside: string) => `<svg xmlns="http://www.w3.org/2000/svg">${inside}</svg>`;
 

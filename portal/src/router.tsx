@@ -3,6 +3,7 @@ import { CirclePage, type CircleSearch } from "./circle/CirclePage";
 import { Approve } from "./gate/Approve";
 import { Legal } from "./gate/Legal";
 import { SignIn } from "./gate/SignIn";
+import { readingOf } from "./documents/address";
 import { ManagePage } from "./manage/ManagePage";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
@@ -99,9 +100,11 @@ const document_ = createRoute({
   getParentRoute: () => frame,
   path: "/documents/$id",
   loader: () => DocumentPage.preload?.(),
+  validateSearch: readingOf,
   component: function Document() {
     const { id } = document_.useParams();
-    return <DocumentPage key={id} id={id} />;
+    const { version, slide } = document_.useSearch();
+    return <DocumentPage key={id} id={id} version={version} slide={slide} />;
   },
 });
 const you = createRoute({ getParentRoute: () => frame, path: "/you", component: YouPage });
@@ -123,13 +126,15 @@ export const router = createRouter({
 // Each page reopens where it was left. The router's own way of doing this also moves the
 // conversation and the menu, which stay on screen from page to page.
 const left = new Map<string, number>();
+/** An older version of a document is another page to read, with a place of its own. */
+const pageOf = ({ pathname, search }: { pathname: string; search: object }) => `${pathname} ${(search as { version?: number }).version ?? ""}`;
 history.scrollRestoration = "manual";
 router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
   if (!fromLocation) return;
-  left.set(fromLocation.pathname, scrollY);
+  left.set(pageOf(fromLocation), scrollY);
   if (toLocation.pathname === "/graph" && fromLocation.pathname !== "/graph") before = fromLocation.pathname;
 });
-router.subscribe("onRendered", ({ toLocation }) => scrollTo(0, left.get(toLocation.pathname) ?? 0));
+router.subscribe("onRendered", ({ toLocation }) => scrollTo(0, left.get(pageOf(toLocation)) ?? 0));
 
 declare module "@tanstack/react-router" {
   interface Register {

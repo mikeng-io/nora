@@ -41,6 +41,11 @@ export const q = {
       queryKey: ["documents", id, "revisions"],
       queryFn: () => read(api.GET("/v1/files/documents/{id}/revisions", { params: { path: { id } } })),
     }),
+  revision: (id: string, n: number) =>
+    queryOptions({
+      queryKey: ["documents", id, "revisions", n],
+      queryFn: () => read(api.GET("/v1/files/documents/{id}/revisions/{n}", { params: { path: { id, n: String(n) } } })),
+    }),
 
   /** How those the viewer may see chose to be drawn. */
   looks: queryOptions({ queryKey: ["looks"], queryFn: () => proposal(proposed.looks()), staleTime: Infinity }),
