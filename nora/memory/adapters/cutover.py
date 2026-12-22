@@ -316,7 +316,18 @@ def main(argv: list[str] | None = None) -> int:
                         help="The operator's instants, accounts and rulings")
     parser.add_argument("--channel-directory", type=Path, metavar="JSON",
                         help="Offline Discord room-channel snapshot, as register_stored takes it")
-    report = asyncio.run(_run(parser.parse_args(argv)))
+    args = parser.parse_args(argv)
+    try:
+        report = asyncio.run(_run(args))
+    except sa.exc.StatementError as exc:
+        # The error's own text quotes the row it failed on, and a row holds people's messages.
+        cause = getattr(exc.orig, "__cause__", None)
+        where = [str(value) for source, name in (
+            (exc.orig, "sqlstate"), (cause, "table_name"), (cause, "constraint_name"),
+        ) if (value := getattr(source, name, None))]
+        raise SystemExit(
+            f"failed: {args.step}: a database error: {' '.join([type(exc.orig).__name__, *where])}",
+        ) from None
     print(json.dumps(asdict(report), indent=2, sort_keys=True))
     return 0 if report.ok else 1
 

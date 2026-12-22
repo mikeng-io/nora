@@ -4,7 +4,9 @@ from __future__ import annotations
 
 # ruff: noqa: F811 - pytest resolves the imported two-database fixture.
 import argparse
+import asyncio
 import json
+import traceback
 from datetime import timedelta
 from uuid import UUID
 
@@ -14,6 +16,7 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.domain.reminders import Reminder, ReminderState
 from nora.infra.sql.cognitive_graph_schema import INTENTION
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.schema import METADATA
 from nora.memory.adapters import cutover, cutover_settle
@@ -289,3 +292,35 @@ def test_the_exit_code_says_whether_the_window_may_go_on(monkeypatch, tmp_path, 
     argv = ["--cutover", str(tmp_path / "cutover.json")]
     assert [cutover.main([name, *argv]) for name in ("plan", "check")] == [0, 1]
     assert '"n": 1' in capsys.readouterr().out
+
+
+async def test_a_database_error_names_the_place_and_never_the_row(
+    cutover_dbs, monkeypatch, capsys,
+) -> None:
+    _, target, _ = cutover_dbs
+    private = "generated private words"
+    async with target.begin() as conn:
+        await conn.execute(sa.text(
+            "CREATE TABLE generated_probe"
+            " (words text CONSTRAINT generated_rule CHECK (words = ''))",
+        ))
+    url = target.url.render_as_string(hide_password=False)
+
+    async def step(_args):
+        engine = create_sql_engine(url)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(
+                    sa.text("INSERT INTO generated_probe VALUES (:w)"), {"w": private},
+                )
+        finally:
+            await engine.dispose()
+
+    monkeypatch.setattr(cutover, "_run", step)
+    with pytest.raises(SystemExit) as stopped:
+        await asyncio.to_thread(cutover.main, ["import", "--cutover", "unused.json"])
+    assert str(stopped.value) == (
+        "failed: import: a database error: CheckViolationError 23514 generated_probe generated_rule"
+    )
+    shown = "".join(traceback.format_exception(stopped.value)) + "".join(capsys.readouterr())
+    assert private not in shown
