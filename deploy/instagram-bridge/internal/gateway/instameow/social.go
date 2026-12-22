@@ -295,6 +295,11 @@ type storyItemWire struct {
 	// (storyLocation), so a frame with another shape never fails the story;
 	// it carries an UNKNOWN place, never "no tag".
 	StoryLocations json.RawMessage `json:"story_locations"`
+	// The people tagged on the frame and its mention stickers, kept raw and
+	// read leniently (tags.go): their shape on this document is not confirmed.
+	Usertags      json.RawMessage `json:"usertags"`
+	ReelMentions  json.RawMessage `json:"reel_mentions"`
+	BloksStickers json.RawMessage `json:"story_bloks_stickers"`
 }
 
 // placeOf is a tagged place out of Instagram's location object
@@ -475,6 +480,8 @@ func storyFrame(item *storyItemWire) domain.StoryItem {
 		AltText:    item.AccessibilityCaption,
 	}
 	out.Location, out.LocationKnown = storyLocation(item.StoryLocations)
+	out.Tagged = usertagsOf(item.Usertags)
+	out.Mentioned = acrossStickers(reelMentionsOf(item.ReelMentions), bloksMentionsOf(item.BloksStickers))
 	if item.Caption != nil {
 		out.Caption = item.Caption.Text
 	}

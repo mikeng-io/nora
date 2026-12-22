@@ -297,6 +297,19 @@ type storyItem struct {
 	// not read: its place is unknown, and `location` is "" without meaning
 	// "no tag".
 	LocationKnown bool `json:"location_known"`
+	// Tagged and Mentioned are the handles the frame's tags and mention
+	// stickers name, never null.
+	Tagged []string `json:"tagged"`
+	// TaggedKnown is false when the tags were not carried or could not be read:
+	// an empty `tagged` then does not mean nobody.
+	TaggedKnown    bool     `json:"tagged_known"`
+	Mentioned      []string `json:"mentioned"`
+	MentionedKnown bool     `json:"mentioned_known"`
+}
+
+// tagsOf is one Tags as the two keys a body carries.
+func tagsOf(t domain.Tags) ([]string, bool) {
+	return append([]string{}, t.Handles...), t.State == domain.TagsSome || t.State == domain.TagsNone
 }
 
 // storyBody is the 200 shape.
@@ -324,7 +337,15 @@ type storyBody struct {
 func storyOf(s domain.Story) storyBody {
 	items := make([]storyItem, 0, len(s.Items))
 	for _, it := range s.Items {
-		items = append(items, storyItem(it))
+		tagged, taggedKnown := tagsOf(it.Tagged)
+		mentioned, mentionedKnown := tagsOf(it.Mentioned)
+		items = append(items, storyItem{
+			ID: it.ID, Kind: it.Kind, URL: it.URL, ThumbnailURL: it.ThumbnailURL,
+			TakenAt: it.TakenAt, ExpiringAt: it.ExpiringAt, Caption: it.Caption,
+			AltText: it.AltText, Location: it.Location, LocationKnown: it.LocationKnown,
+			Tagged: tagged, TaggedKnown: taggedKnown,
+			Mentioned: mentioned, MentionedKnown: mentionedKnown,
+		})
 	}
 	return storyBody{
 		IGID: s.IGID, Found: s.Found, Username: s.Username,
@@ -364,6 +385,11 @@ type timelineItem struct {
 	// Counts is what the item's audience did; each field null when the
 	// timeline did not carry it readably (unknown, never 0).
 	Counts itemCounts `json:"counts"`
+	// Tagged is the handles the item tags, never null.
+	Tagged []string `json:"tagged"`
+	// TaggedKnown is false when the tags were not carried or could not be read:
+	// an empty `tagged` then does not mean nobody.
+	TaggedKnown bool `json:"tagged_known"`
 }
 
 // itemCounts is one item's likes, comments and reposts, and whether its
@@ -385,12 +411,14 @@ type itemsBody struct {
 func itemsOf(p domain.TimelinePage) itemsBody {
 	items := make([]timelineItem, 0, len(p.Items))
 	for _, it := range p.Items {
+		tagged, taggedKnown := tagsOf(it.Tagged)
 		items = append(items, timelineItem{
 			Code: it.Code, PK: it.PK, TakenAt: it.TakenAt, Kind: it.Kind,
 			MediaType: it.MediaType, Caption: it.Caption,
 			CarouselCount: it.CarouselCount, Collab: it.Collab,
 			Items: postItemsOf(it.Items), AltText: it.AltText, Location: it.Location,
 			LocationKnown: it.LocationKnown, Counts: itemCounts(it.Counts),
+			Tagged: tagged, TaggedKnown: taggedKnown,
 		})
 	}
 	return itemsBody{Items: items, NextCursor: p.NextCursor}
