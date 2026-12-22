@@ -42,6 +42,9 @@ from nora.people.adapters.sign_in_api import SignInCodeResponse as SignInCodeRes
 from nora.people.adapters.sign_in_api import SignInSessionRequest as SignInSessionRequest
 from nora.people.adapters.sign_in_api import SignInSessionResponse as SignInSessionResponse
 from nora.people.adapters.sign_in_api import sign_in_steps as sign_in_steps
+from nora.people.adapters.sign_in_api import (
+    unavailable_sign_in_steps as unavailable_sign_in_steps,
+)
 from nora.people.adapters.statement_reads import SqlStatementReads as SqlStatementReads
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.authentication import (
@@ -65,6 +68,7 @@ from nora.people.app.holder_link import (
     LinkActionResult as LinkActionResult,
 )
 from nora.people.app.identity_resolution import IdentityResolver as IdentityResolver
+from nora.people.app.managed import ManagedServices as ManagedServices
 from nora.people.app.managed_authority import AuthorityService as AuthorityService
 from nora.people.app.managed_profile import ProfileService as ProfileService
 from nora.people.app.management_invocation import HumanManagement as HumanManagement
