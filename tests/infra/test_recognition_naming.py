@@ -185,6 +185,9 @@ async def test_who_left_or_turned_it_off_is_not_matched_at_once(world: World) ->
     world.access = type(left)(
         file_persons=left.persons_view(),
         file_policy=policy_of({FRIENDS: ("ada", "cy"), FAMILY: ("ada", "dee")}))
+    # Neither face reaches the comparison, whatever the later check would refuse.
+    matched = await world.references.for_matching(FRIENDS)
+    assert {reference.person_id for reference in matched} == {"ada"}
     await world.post("p1", "ada", world.picture("ada", "bea", "cy"))
     await world.perception().tick()
     assert await world.sighted("p1") == ["ada"]
