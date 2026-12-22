@@ -29,6 +29,11 @@ test("outside of a condition no plain name is laid out twice, for every page sha
   expect(shared(css)).toEqual([]);
 });
 
+test("what says that a part was not ready for paper is hidden on the screen, and nowhere else", () => {
+  expect(css).toMatch(/@media screen \{ \.late \{ display: none; \} \}/);
+  expect(rules(css).filter(({ of }) => of.some((s) => s.includes(".late")))).toEqual([]);
+});
+
 test("a name that a script gives something for a while is not laid out as if it were a thing of its own", () => {
   const given = [...code.matchAll(/classList\.(?:add|toggle)\("([\w-]+)"/g)].map((m) => `.${m[1]}`);
   expect(given).toContain(".under");

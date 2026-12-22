@@ -938,6 +938,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 @media (min-width: 1500px) and (min-height: 800px) { .slide > div { zoom: 1.25; } .slide > .doc, .opening { min-height: 80%; } }
 @media (min-width: 2100px) and (min-height: 1100px) { .slide > div { zoom: 1.7; } }
 
+/* What says that a part was not ready is for the paper alone: on the screen that part is still to come. */
+@media screen { .late { display: none; } }
 /* On paper: the sheet alone, light, everything open and nothing cut off. */
 @media print {
   @page { margin: 14mm; }
