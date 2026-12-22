@@ -22,6 +22,7 @@ from nora.memory.adapters.api import ClaimListParams, _map_page_read, _viewer_id
 from nora.memory.app.api_reads import (
     DEFAULT_READ_TIMEOUT_SECONDS,
     ActivePerson,
+    RoomLabel,
     TextScreen,
     now_utc,
 )
@@ -54,6 +55,7 @@ class ThreadPerson(BaseModel):
 class ThreadRow(BaseModel):
     """A row a thread rests on: what was said, seen or counted, with who and when."""
 
+    id: str
     text: str | None = None
     at: datetime | None = None
     by: ThreadPerson | None = None
@@ -66,6 +68,7 @@ class ThreadRow(BaseModel):
 class ThreadNext(BaseModel):
     """An open intention that serves the thread: what comes next."""
 
+    id: str
     text: str | None = None
     people: list[ThreadPerson]
     next_delivery_at: datetime | None = None
@@ -75,6 +78,7 @@ class ThreadClosed(BaseModel):
     """A closed child: how it ended and what closed it."""
 
     kind: Literal["closed"] = "closed"
+    id: str
     text: str | None = None
     ending: str | None = None
     ended_at: datetime | None = None
@@ -96,6 +100,7 @@ class ThreadItem(BaseModel):
 
     id: str
     unit: str
+    room: str | None = None
     kind: ThreadKind
     text: str | None = None
     state: ThreadState
@@ -104,16 +109,16 @@ class ThreadItem(BaseModel):
     items_since: int | None = None
     people: list[ThreadPerson]
     next_delivery_at: datetime | None = None
+    next: list[ThreadNext]
     changed_at: datetime
     ending: str | None = None
     ended_at: datetime | None = None
 
 
 class ThreadDetail(ThreadItem):
-    """A thread with what it rests on, what comes next and what happened."""
+    """A thread with what it rests on and what happened."""
 
     rests_on: list[ThreadRow]
-    next: list[ThreadNext]
     happened: list[ThreadClosed | ThreadDeed]
 
 
@@ -123,17 +128,20 @@ def _person(person: ActivePerson) -> ThreadPerson:
 
 def _row(row: ShownRow) -> ThreadRow:
     return ThreadRow(
-        text=row.text, at=row.at, by=_person(row.by) if row.by else None, part=row.part,
+        id=row.id, text=row.text, at=row.at, by=_person(row.by) if row.by else None, part=row.part,
         reasoning=row.reasoning, state=row.state, items_since=row.items_since,
     )
 
 
 def _header(shown: ShownThread) -> dict[str, Any]:
     return {
-        "id": shown.id, "unit": shown.unit, "kind": shown.kind, "text": shown.text,
-        "state": shown.state, "reasoning": shown.reasoning, "asserted_at": shown.asserted_at,
-        "items_since": shown.items_since, "people": [_person(p) for p in shown.people],
+        "id": shown.id, "unit": shown.unit, "room": shown.room, "kind": shown.kind,
+        "text": shown.text, "state": shown.state, "reasoning": shown.reasoning,
+        "asserted_at": shown.asserted_at, "items_since": shown.items_since,
+        "people": [_person(p) for p in shown.people],
         "next_delivery_at": shown.next_delivery_at, "changed_at": shown.changed_at,
+        "next": [ThreadNext(id=n.id, text=n.text, people=[_person(p) for p in n.people],
+                            next_delivery_at=n.next_delivery_at) for n in shown.next],
         "ending": shown.ending, "ended_at": shown.ended_at,
     }
 
@@ -147,7 +155,7 @@ def _happened(event: ShownClosed | ShownDeed) -> ThreadClosed | ThreadDeed:
         return ThreadDeed(text=event.text, outcome=event.outcome,
                           incomplete=event.incomplete, at=event.at)
     return ThreadClosed(
-        text=event.text, ending=event.ending, ended_at=event.ended_at,
+        id=event.id, text=event.text, ending=event.ending, ended_at=event.ended_at,
         closed_by=_row(event.closed_by) if event.closed_by else None,
     )
 
@@ -156,8 +164,6 @@ def _to_detail(shown: ShownThread) -> ThreadDetail:
     return ThreadDetail(
         **_header(shown),
         rests_on=[_row(row) for row in shown.rests_on],
-        next=[ThreadNext(text=n.text, people=[_person(p) for p in n.people],
-                         next_delivery_at=n.next_delivery_at) for n in shown.next],
         happened=[_happened(event) for event in shown.happened],
     )
 
@@ -168,13 +174,14 @@ def threads_route(
     bindings: BindingStore,
     viewer_access: MemberAccess,
     screen: TextScreen,
+    room_label: RoomLabel | None = None,
     clock: Callable[[], datetime] = now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> CollectionRoute[ThreadItem]:
     """Declare the `graph` `threads` collection route for a signed-in person."""
     reads = ThreadReads(
         graph=graph, bindings=bindings, viewer_access=viewer_access, screen=screen,
-        clock=clock, read_timeout=read_timeout,
+        room_label=room_label, clock=clock, read_timeout=read_timeout,
     )
 
     async def _list(request: ReadRequest) -> Read[Page[ThreadItem]]:
