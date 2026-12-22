@@ -657,7 +657,9 @@ class SqlDocumentStore:
             top = (
                 sa.select(_R.document_id, sa.func.max(_R.revision).label("top"))
                 .where(_R.document_id.in_(sa.select(_D.id).where(in_room)),
-                       _R.recorded_at <= datetime.fromtimestamp(person_id.as_of_ms / 1000, UTC))
+                       # The clock's whole millisecond: the stamp also has microseconds.
+                       _R.recorded_at < datetime.fromtimestamp(
+                           (person_id.as_of_ms + 1) / 1000, UTC))
                 .group_by(_R.document_id).subquery()
             )
         stmt = (

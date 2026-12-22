@@ -676,6 +676,8 @@ sa.Index(
 )
 sa.Index("idx_q_live_skill", CLAIM.c.unit, CLAIM.c.asserted_at.desc(), CLAIM.c.id,
          postgresql_where=sa.text("part = 'skill' AND state = 'live'"))
+sa.Index("idx_q_live_situation", CLAIM.c.unit, CLAIM.c.id, CLAIM.c.valid_to,
+         postgresql_where=sa.text("part = 'situation' AND state = 'live'"))
 sa.Index("idx_q_intention_review", INTENTION.c.unit, INTENTION.c.state,
          INTENTION.c.review_time, INTENTION.c.id)
 sa.Index("idx_q_entity_pointer", ENTITY.c.unit, ENTITY.c.pointer_kind, ENTITY.c.pointer_ref)
@@ -794,7 +796,5 @@ for _table_name, _columns in _TOMBSTONE_NULLABLE.items():
     )
 
 
-sa.Index(
-    "idx_intention_settled", INTENTION.c.unit, INTENTION.c.ended_at.desc(), INTENTION.c.id,
-    postgresql_where=INTENTION.c.state == "ended",
-)
+sa.Index("idx_intention_settled", INTENTION.c.unit, INTENTION.c.ended_at.desc(), INTENTION.c.id,
+         postgresql_where=INTENTION.c.state == "ended")
