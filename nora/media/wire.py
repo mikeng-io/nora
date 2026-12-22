@@ -291,3 +291,34 @@ def video(cfg, clock, compute_backends, compute_jobs, metrics) -> VideoWiring:
                 "video_create is withheld",
             )
     return VideoWiring(video_desk=video_desk)
+
+
+def recognition(cfg, engine, *, references, blobs, metrics, opted_out, sightings):
+    """Naming beside social perception, and the loop that learns: `cfg` is `[media.recognition]`."""
+    from nora.media.adapters.face_finder import HttpFaceFinder
+    from nora.media.adapters.held_items import SqlHeldItems
+    from nora.media.adapters.learning_lock import LearningLock
+    from nora.media.adapters.learning_process import LearnApart
+    from nora.media.adapters.video_frames import FfmpegFrames
+    from nora.media.app.face_learning_run import LearningRun
+    from nora.media.app.face_look import FaceLook
+    from nora.media.app.face_naming import FaceNaming, Turns
+    from nora.media.app.recognition_loop import RecognitionLoop
+
+    items, turns = SqlHeldItems(engine, opted_out=opted_out), Turns()
+    look = FaceLook(
+        finder=HttpFaceFinder(cfg.url, timeout_seconds=cfg.timeout_seconds), blobs=blobs,
+        frames=FfmpegFrames(),
+    )
+    naming = FaceNaming(
+        look=look, items=items, references=references, sightings=sightings, metrics=metrics,
+        turns=turns,
+    )
+    learning = LearningRun(
+        look=look, items=items, references=references, sightings=sightings, naming=naming,
+        learner=LearnApart(timeout_seconds=600), metrics=metrics, turns=turns,
+    )
+    return naming, RecognitionLoop(
+        items=items, naming=naming, learning=learning, lock=LearningLock(engine),
+        last_learned=references.last_learned, metrics=metrics, turns=turns,
+    )

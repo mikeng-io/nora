@@ -6,6 +6,10 @@ ENGINE_SQL_OWNERS = (
         ("nora.memory.adapters.query_engine_load", "_document_entries"),
         ("nora.memory.adapters.query_engine_load", "_deed_details"),
     }
+    # Whom the selected items show, opened again through the same audience.
+    | {("nora.memory.adapters.query_engine_sightings", "sighted_people"),
+       ("nora.memory.adapters.sighting_limits", "sighting_revoked"),
+       ("nora.memory.adapters.sighting_limits", "not_about_sighting")}
     | {
         ("nora.memory.adapters.query_engine_rows", name)
         for name in (
@@ -265,6 +269,22 @@ WRITE_SQL_OWNERS = {
     ("nora.subject.window_run", "_proactive_state"),
     ("nora.subject.window_run", "_recorded_wakes"),
     ("nora.subject.window_run", "owning_wake_passes"),
+} | {
+    # Recognition's inputs: which social items a unit still holds bytes for, whether a person may
+    # be named in one, and which sightings to hide or end. No row goes to a model.
+    ("nora.media.adapters.held_items", f"SqlHeldItems.{name}")
+    for name in (
+        "_readable", "_media", "_items", "item", "pictures", "recent", "unlooked", "_newest",
+        "new_since", "units",
+    )
+} | {
+    ("nora.media.adapters.face_references", "SqlFaceReferences.nameable"),
+    ("nora.memory.adapters.sightings", "_of_item"),
+    ("nora.memory.adapters.sightings", "hold_nameable"),
+    ("nora.memory.adapters.sightings", "SightingErasure.erase_reference"),
+    ("nora.memory.adapters.sightings", "SightingErasure._hide"),
+    ("nora.memory.adapters.sightings", "SqlSightings.of"),
+    ("nora.memory.adapters.sightings", "SqlSightings.people"),
 }
 
 # Unit scope and capture binding changed sibling code; these reads are unchanged.

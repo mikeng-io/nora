@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import importlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
@@ -12,6 +11,7 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.app.composition_recognition import recognition_erasers
 from nora.app.queues_api import queues_route
 from nora.computer import (
     computer_exports_blob_route,
@@ -250,12 +250,10 @@ def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> st
 def recognition(
     *, engine: Any, bindings: BindingStore, notice: RecognitionNotice | None = None,
 ) -> RecognitionOperations:
-    """People's recognition choice, erasing what media learned: where the two owners meet.
-    Media is reached by name: its root imports this module's importers."""
-    media = importlib.import_module("nora.media")
+    """People's recognition choice, erasing what the other areas learned."""
     return RecognitionOperations(
         bindings=bindings, choices=SqlRecognitionChoice(engine),
-        erasers=(media.FaceReferenceErasure(),), notice=notice or SqlRecognitionNotice(engine),
+        erasers=recognition_erasers(), notice=notice or SqlRecognitionNotice(engine),
     )
 
 

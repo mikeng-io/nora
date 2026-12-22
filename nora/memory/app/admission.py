@@ -265,7 +265,7 @@ class AdmissionService:
         if ids & unknown:
             return Unavailable(data.id, commit_uncertain=False), ()
         if isinstance(proposal, CloseIntention):
-            if context.occasion in {"operator", "review"}:
+            if context.occasion in {"operator", "review", "recognition"}:
                 return Refusal("occasion_basis", "basis"), ()
             return await self._close(proposal, context, shown), ()
         if isinstance(proposal, AnswerDeed):

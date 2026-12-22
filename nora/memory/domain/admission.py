@@ -47,6 +47,7 @@ from nora.memory.domain.review_admission import (
     claim_evidence_refusal,
     review_operation,
 )
+from nora.memory.domain.sightings import SightingRefusal, misplaced_sighting
 
 FormRefusal = Literal[
     "unknown_kind", "unknown_edge_type", "illegal_endpoints", "illegal_basis",
@@ -66,7 +67,7 @@ WriteRefusal = Literal[
     "not_this_delivery", "passive_commit_only", "citation_outside_pass",
     "not_a_commit", "room_busy", "occasion_part", "no_answer_due", "not_written_here",
     LessonInventoryRefusal, "loosens_law", "check_unavailable", "already_graded",
-    skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal,
+    skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal, SightingRefusal,
 ]
 RefusalReason = Literal[FormRefusal, WriteRefusal]
 
@@ -111,6 +112,7 @@ _OCCASIONS = {
     "wake": ("committed", "inferred"),
     "operator": ("inferred",),
     "review": ("inferred",),
+    "recognition": ("inferred",),
 }
 _OCCASION_PARTS = {
     "operator": frozenset(skills.LEARNED_PARTS), "review": frozenset({"grade"}),
@@ -273,9 +275,9 @@ class _Admission:
             if isinstance(data, AddEdge) and data.basis not in get_args(graph.GraphBasis):
                 raise _RefusalError("illegal_basis", "basis")
             raise _RefusalError("occasion_basis", "basis")
-        allowed_parts = _OCCASION_PARTS.get(self.context.occasion)
-        if (isinstance(data, CreateClaim) and allowed_parts is not None
-                and data.part not in allowed_parts):
+        parts = _OCCASION_PARTS.get(self.context.occasion)
+        if (isinstance(data, CreateClaim) and parts is not None
+                and data.part not in parts) or misplaced_sighting(proposal, self.context, base):
             raise _RefusalError("occasion_part", "part")
         evidence = self._citations(data, base.kind if survivor and base else kind)
         if echo_id := self_act_citation_refusal(data, evidence, base, self.rows):

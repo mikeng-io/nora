@@ -8,6 +8,7 @@ from nora.agent.egress import LeakGuard
 from nora.agent.shared_state import shared_reader
 from nora.app.assembler import build_assembler
 from nora.app.composition_lesson_check import build_graph_lesson_check
+from nora.app.composition_recognition import face_references
 from nora.app.composition_skills import learned_skill_rules
 from nora.app.dispatch import Dispatcher
 from nora.app.wake_rooms import WakeRoomSlots
@@ -126,7 +127,7 @@ def build_graph_admission(
             cfg, doctrine_store, objective, model_client_for, metrics,
         ),
         skill_rules=learned_skill_rules(cfg, skills),
-        metrics=metrics,
+        metrics=metrics, consent=face_references(cfg, engine, access),
     )
 
 

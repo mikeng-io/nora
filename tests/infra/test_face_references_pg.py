@@ -14,15 +14,19 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.app.composition_recognition import recognition_erasers
 from nora.domain.api import Caller, CallerKind, OperationOutcome
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
+from nora.infra.sql.cognitive_graph_schema import CLAIM
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.schema import FACE_REFERENCE, FACE_REFUSAL, PERSON_CONSENT
 from nora.infra.sql.schema_managed import MANAGED_ALIAS, MANAGED_PERSON
 from nora.media import FaceReferenceErasure, SqlFaceReferences
 from nora.media.domain.face_references import LearnedFace
+from nora.memory.wire import SightingErasure
 from nora.people import RecognitionOperations, SqlRecognitionChoice
 from nora.people.adapters.recognition_leave import LeaveUnitErasure
 from nora.testing.managed import FakeTopologySource
@@ -79,8 +83,30 @@ def _face(n: int) -> LearnedFace:
 def _references(engine: AsyncEngine) -> SqlFaceReferences:
     return SqlFaceReferences(
         engine, choices=SqlRecognitionChoice(engine), notice=_Told(),
-        identity_ids=SqlBindingStore(engine).identity_ids,
+        identity_ids=SqlBindingStore(engine).identity_ids, member_units=_in_both,
+        sightings=SightingErasure(),
     )
+
+
+async def _in_both(person_id: str) -> tuple[str, ...]:
+    return (UNIT, ELSEWHERE)
+
+
+async def _sighting(engine: AsyncEngine, unit: str, person: str) -> None:
+    """A standing sighting of the person, as recognition leaves one."""
+    await SqlCognitiveGraph(engine).create(CLAIM, {
+        "id": f"sighting-{unit}-{person}", "unit": unit, "kind": "claim", "basis": "inferred",
+        "part": "sighting", "reasoning": "abduced", "confidence": "high", "state": "live",
+        "exposure": "external", "writer": "recognition", "occasion": "recognition",
+        "identities": [person], "content": "generated",
+    })
+
+
+async def _seen(engine: AsyncEngine) -> set[tuple[str, str]]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(sa.select(CLAIM.c.unit, CLAIM.c.identities).where(
+            CLAIM.c.part == "sighting", CLAIM.c.state == "live"))
+        return {(row.unit, row.identities[0]) for row in rows}
 
 
 def _off(engine: AsyncEngine, *erasers: Any) -> Any:
@@ -219,10 +245,12 @@ async def test_an_unknown_person_is_never_matched(engine: AsyncEngine) -> None:
 def _membership(engine: AsyncEngine) -> SqlBindingStore:
     topology = FakeTopologySource(rooms={ROOM_1: UNIT, ROOM_2: UNIT, ROOM_3: ELSEWHERE})
     return SqlBindingStore(
-        engine, membership_left=LeaveUnitErasure(topology, (FaceReferenceErasure(),)))
+        engine, membership_left=LeaveUnitErasure(topology, recognition_erasers()))
 
 
-async def test_leaving_a_unit_erases_its_references_and_no_other(engine: AsyncEngine) -> None:
+async def test_leaving_a_unit_erases_what_was_learned_there_and_no_other(
+    engine: AsyncEngine,
+) -> None:
     refs, bindings = _references(engine), _membership(engine)
     for person, room in ((PERSON, ROOM_1), (PERSON, ROOM_2), (PERSON, ROOM_3), (OTHER, ROOM_3)):
         await bindings.set_membership(person_id=person, scope=Scope(ScopeKind.ROOM, room),
@@ -230,18 +258,23 @@ async def test_leaving_a_unit_erases_its_references_and_no_other(engine: AsyncEn
     await refs.replace(UNIT, PERSON, [_face(1)])
     await refs.replace(ELSEWHERE, PERSON, [_face(2)])
     await refs.replace(ELSEWHERE, OTHER, [_face(3)])
+    for unit, person in ((UNIT, PERSON), (ELSEWHERE, PERSON), (ELSEWHERE, OTHER)):
+        await _sighting(engine, unit, person)
 
     # An operator removal: still in the unit through another room, so nothing goes.
     await bindings.set_membership(person_id=PERSON, scope=Scope(ScopeKind.ROOM, ROOM_1),
                                   member=False, source="operator")
     assert await _held(engine) == [(UNIT, PERSON), (ELSEWHERE, PERSON), (ELSEWHERE, OTHER)]
+    assert await _seen(engine) == {(UNIT, PERSON), (ELSEWHERE, PERSON), (ELSEWHERE, OTHER)}
 
     # The roster loses the last room of the unit.
     await bindings.drop_membership_support(
         person_id=PERSON, scope=Scope(ScopeKind.ROOM, ROOM_2), source="roster")
     assert await _held(engine) == [(ELSEWHERE, PERSON), (ELSEWHERE, OTHER)]
+    assert await _seen(engine) == {(ELSEWHERE, PERSON), (ELSEWHERE, OTHER)}
 
     # An operator removal of the last room of the other unit.
     await bindings.set_membership(person_id=OTHER, scope=Scope(ScopeKind.ROOM, ROOM_3),
                                   member=False, source="operator")
     assert await _held(engine) == [(ELSEWHERE, PERSON)]
+    assert await _seen(engine) == {(ELSEWHERE, PERSON)}

@@ -1113,6 +1113,14 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "and occasion.",
         ("network", "verb", "status", "occasion"),
     ),
+    *(_CounterSpec(f"nora_recognition_{name}_total", text, (label,)) for name, label, text in (
+        ("looks", "outcome", "Looks for faces in a social item: found, nothing_found, or "
+         "unavailable where any of it could not be looked at."),
+        ("faces", "answer", "Faces found in social items, and per unit those surely someone's "
+         "(sure) and all others (not_named, possible and unknown together)."),
+        ("people", "outcome", "People a learning run learned, or why it did not."),
+        ("runs", "outcome", "Learning runs: complete, stopped_early, unavailable or failed."),
+    )),
     _CounterSpec(
         "nora_perception_total",
         "Items whose media a perception pass took up, by source ("

@@ -270,9 +270,9 @@ class Dependencies:
     # `nora/__main__.py` starts it; the eval subject, which composes the same
     # graph, does not.
     social_poller: SocialPoller | None = None
-    # Its perception pass: `None` whenever the poller is. `nora/__main__.py`
-    # starts it beside the poller.
+    # Its perception pass and recognition's learning, started beside the poller when wired.
     social_perception: SocialPerception | None = None
+    recognition_loop: Any = None
     # None unless story expiry and media custody are enabled. App.run
     # starts expiry even with the poller disabled.
     story_expiry: StoryMediaExpiry | None = None
@@ -873,7 +873,7 @@ async def _compose_dependencies(
         engine=engine,
         media_objects=media_objects,
         media_sources=media_sources,
-        metrics=metrics,
+        metrics=metrics, access=access, admission=graph_admission,
         persons=persons_view,
         social_subjects=social_subjects,
     )
@@ -1027,7 +1027,7 @@ async def _compose_dependencies(
         otp_api_token=otp_api_token,
         oauth_keepalive=oauth_keepalive,
         social_poller=social_poller,
-        social_perception=social_perception,
+        social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
         story_expiry=story_expiry,
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
