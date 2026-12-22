@@ -77,7 +77,8 @@ A read ends in one of three outcomes:
 - An operation has a closed kind per contract and the typed payload of that kind. It
   names its subject; Nora stamps the actor and the scope.
 - One that changes stored state names the revision it observed, and is rejected with
-  the current one if that has moved.
+  the current one if that has moved. The current one is named only to a caller who could
+  read both; an owner that cannot tell says there is no such thing, as claims always do.
 - A caller whose answer was lost reads the record back. A record is read only by the
   actor it was recorded for.
 - The operation, what it changed and who asked are recorded together, by the area that
@@ -131,10 +132,15 @@ revoked caller learns nothing from a connection it already held.
 - The connection runs one way. What a caller does is an ordinary request.
 - A notice is not a delivery. One that is lost is covered by the next read: a caller
   that reconnects reads again, and one that cannot hold a connection asks at intervals.
-- A notice is published with the change that caused it, so a caller that reads again never
-  finds the state from before.
+- A content notice is published with the change that caused it, so a caller that reads
+  again never finds the state from before. A loss of access is found within seconds by
+  asking again, and a read after its notice shows only the new state.
 - A change to something the caller may not see sends no notice, so its timing reveals
-  nothing.
+  nothing. **One exception, by choice:** while a room is being opened or closed to
+  everyone, or the tree of rooms is changing, nobody's access can be answered, so a
+  connection may be refused or closed and the caller connects again. It can learn that
+  such a change happened, never which. These changes are the operator's and rare; answering
+  through them would mean reading access from somewhere other than its live evaluator.
 - **Losing access is itself a change.** When something a caller could see stops being
   visible to them, because someone stopped sharing, a roster changed or access ended, the
   caller is sent an *access changed* notice for that collection. It hides what it shows

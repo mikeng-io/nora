@@ -634,6 +634,12 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
         "subject": _uuid("doc", n), "digest": f"{n:064x}", "outcome": "complete",
         "reason": None, "revision": 1, "state": "archived",
     },
+    # 0178_memory_operation: one append-only record per `intake` dispute or forget.
+    "memory_operation": lambda n: {
+        "actor": "ken", "id": _uuid("memory-op", n), "kind": "dispute", "unit": "friends",
+        "subject": f"claim-{n}", "digest": f"{n:064x}", "outcome": "complete",
+        "reason": None,
+    },
     # 0097_otp: a one-time code, and one check of it.
     "otp_challenge": lambda n: {
         "challenge_id": _uuid("otp", n), "person_id": "ken", "purpose": "sign_in",

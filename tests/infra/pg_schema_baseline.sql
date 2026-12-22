@@ -49,6 +49,7 @@ $$;
 $$;
 $$;
 $$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -107,10 +108,13 @@ $_$;
 )
 )
 )
+)
+)
 ) AS item WHERE item->>'sha256' ~ '^[0-9a-f]{64}$'
 ) AS reading
 ) INTO image USING p_unit, p_id;
 ) LOOP
+) OR EXISTS (
 ) OR EXISTS (
 ) OR EXISTS (
 ) OR EXISTS (
@@ -124,6 +128,7 @@ $_$;
 ), 'unlabelled place')
 ), family(id) AS (
 ), touches(room, ts) AS (
+);
 );
 );
 );
@@ -688,6 +693,7 @@ ADD CONSTRAINT pk_managed_link_delivery PRIMARY KEY (request_id, side);
 ADD CONSTRAINT pk_managed_membership PRIMARY KEY (person_id, scope_kind, scope_id);
 ADD CONSTRAINT pk_managed_scoped_name PRIMARY KEY (person_id, scope_kind, scope_id);
 ADD CONSTRAINT pk_media_item PRIMARY KEY (message_id, sha256);
+ADD CONSTRAINT pk_memory_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_registry PRIMARY KEY (id, unit);
 ADD CONSTRAINT platform_object_state_pkey PRIMARY KEY (id);
 ADD CONSTRAINT platform_observation_delivered_fkey FOREIGN KEY (delivered_message_id) REFERENCES public.messages(id) ON DELETE SET NULL;
@@ -1045,6 +1051,7 @@ ALTER TABLE ONLY public.memory_edge
 ALTER TABLE ONLY public.memory_index_state
 ALTER TABLE ONLY public.memory_node
 ALTER TABLE ONLY public.memory_node
+ALTER TABLE ONLY public.memory_operation
 ALTER TABLE ONLY public.memory_projection_queue
 ALTER TABLE ONLY public.message_delete
 ALTER TABLE ONLY public.message_delete
@@ -1377,6 +1384,7 @@ AND superseded_at IS NULL;
 AND superseded_at IS NULL;
 AND table_name IS NULL) THEN
 AND text IS DISTINCT FROM candidate.text;
+AS $$
 AS $$
 AS $$
 AS $$
@@ -1810,6 +1818,12 @@ CONSTRAINT ck_memory_node_embed_input CHECK (((embed_input IS NULL) OR (embed_in
 CONSTRAINT ck_memory_node_has_a_scope CHECK (((kind = ANY (ARRAY['person'::text, 'room'::text, 'unit'::text, 'nora'::text, 'place'::text])) OR (unit IS NOT NULL) OR (origin_room IS NOT NULL) OR (cardinality(persons) > 0))),
 CONSTRAINT ck_memory_node_kind CHECK ((kind = ANY (ARRAY['message'::text, 'media'::text, 'note'::text, 'memo'::text, 'event'::text, 'lesson'::text, 'character'::text, 'outing'::text, 'stay'::text, 'trip'::text, 'person'::text, 'room'::text, 'unit'::text, 'nora'::text, 'place'::text, 'social'::text, 'social_media'::text, 'social_location'::text, 'profile_line'::text]))),
 CONSTRAINT ck_memory_node_state CHECK ((state = ANY (ARRAY['live'::text, 'retired'::text, 'superseded'::text])))
+CONSTRAINT ck_memory_operation_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+CONSTRAINT ck_memory_operation_ids CHECK (((length(actor) > 0) AND (length(unit) > 0) AND (length(subject) > 0))),
+CONSTRAINT ck_memory_operation_kind CHECK ((kind = ANY (ARRAY['dispute'::text, 'forget'::text]))),
+CONSTRAINT ck_memory_operation_outcome CHECK ((outcome = ANY (ARRAY['complete'::text, 'rejected'::text]))),
+CONSTRAINT ck_memory_operation_outcome_reason CHECK ((((outcome = 'complete'::text) AND (reason IS NULL)) OR ((outcome = 'rejected'::text) AND (reason IS NOT NULL)))),
+CONSTRAINT ck_memory_operation_reason CHECK (((reason IS NULL) OR (reason = 'no_such_claim'::text)))
 CONSTRAINT ck_message_delete_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_message_delete_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_message_delete_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2300,6 +2314,7 @@ CREATE FUNCTION public.nora_episode_search_sync_build(p_build bigint) RETURNS vo
 CREATE FUNCTION public.nora_exchange_revoked(p_unit text, p_members jsonb) RETURNS boolean
 CREATE FUNCTION public.nora_forgotten_message_media(p_unit text, p_targets text[]) RETURNS SETOF text
 CREATE FUNCTION public.nora_graph_claim_family(p_unit text, p_id text) RETURNS SETOF text
+CREATE FUNCTION public.nora_graph_claim_forgotten(p_unit text, p_id text) RETURNS boolean
 CREATE FUNCTION public.nora_graph_episode_image(p_source text, p_unit text, p_id text) RETURNS jsonb
 CREATE FUNCTION public.nora_graph_inherit_claim_hide() RETURNS trigger
 CREATE FUNCTION public.nora_graph_lineage_room(lineage jsonb) RETURNS text
@@ -2670,6 +2685,7 @@ CREATE TABLE public.memo_revision (
 CREATE TABLE public.memory_edge (
 CREATE TABLE public.memory_index_state (
 CREATE TABLE public.memory_node (
+CREATE TABLE public.memory_operation (
 CREATE TABLE public.memory_projection_queue (
 CREATE TABLE public.message_delete (
 CREATE TABLE public.message_edit (
@@ -3199,6 +3215,7 @@ FROM media_item mi
 FROM nora_act_outcome o JOIN nora_act a ON o.act_id = a.id
 FROM nora_attachment_digests(NEW.media_json) AS digest
 FROM nora_forgotten_message_media(NEW.unit, NEW.targets) AS digest
+FROM nora_graph_claim_family(p_unit, p_id) AS member(graph_id)
 FROM nora_graph_claim_family(p_unit, p_id) AS member(graph_id);
 FROM parent
 FROM presence_corridors a JOIN rollup_build b ON b.id = a.build_id
@@ -3415,6 +3432,7 @@ LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
+LANGUAGE sql STABLE STRICT
 LANGUAGE sql STABLE STRICT
 LANGUAGE sql STRICT
 LIMIT 1
@@ -3658,19 +3676,23 @@ SELECT DISTINCT item->>'sha256' FROM decoded
 SELECT DISTINCT substr(ref, pos, 64)
 SELECT EXISTS (
 SELECT EXISTS (
+SELECT EXISTS (
 SELECT EXISTS (SELECT FROM graph_aggregate_revocation r
 SELECT EXISTS (SELECT FROM graph_media_revocation r
 SELECT FROM claim c WHERE c.unit = p_unit AND c.id = p_id
 SELECT FROM forget_request f
+SELECT FROM forget_request f, family
 SELECT FROM graph_claim_revocation r
 SELECT FROM graph_restore_revocation o
 SELECT FROM graph_restore_revocation o WHERE
+SELECT FROM graph_restore_revocation o, family
 SELECT FROM jsonb_array_elements_text(p_members) member(id)
 SELECT FROM messages m WHERE m.unit = p_unit AND m.graph_id = p_id AND (
 SELECT NEW.unit, digest, 'forget', NEW.id::text
 SELECT NEW.unit, digest, 'hide', NEW.id::text
 SELECT NEW.unit, key, NEW.pass_id FROM jsonb_object_keys(NEW.inputs) key
 SELECT array_agg(graph_id) INTO members
+SELECT array_agg(member.graph_id) AS ids
 SELECT array_agg(route) INTO candidates FROM (SELECT 'claim' AS route WHERE NEW.kind = 'claim' AND EXISTS (SELECT FROM claim WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'edge' AS route WHERE NEW.kind = 'edge' AND EXISTS (SELECT FROM edge WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'entity' AS route WHERE NEW.kind = 'entity' AND EXISTS (SELECT FROM entity WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'intention' AS route WHERE NEW.kind = 'intention' AND EXISTS (SELECT FROM intention WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'messages' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM messages WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'message_edit' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM message_edit WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'message_reaction' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM message_reaction WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'message_delete' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM message_delete WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'fetched_pages' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM fetched_pages WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_item' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_item WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_item_count' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_item_count WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_item_state' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_item_state WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_poll' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_poll WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'platform_observation' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM platform_observation WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'watch_result' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM watch_result WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'nora_act' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM nora_act WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'nora_act_outcome' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM nora_act_outcome WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'nora_pass_output' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM nora_pass_output WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'computer_events' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM computer_events WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'tool_call_log' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM tool_call_log WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'forget_request' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM forget_request WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'dispute' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM dispute WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_stays' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_stays WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_trips' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_trips WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_derived_places' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_derived_places WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_occupancy' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_occupancy WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_place_rhythm' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_place_rhythm WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_corridors' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_corridors WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_colocation' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_colocation WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_outing' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_outing WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_response' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_response WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_tie' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_tie WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_daybook' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_daybook WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_places' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_places WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'platform_object_state' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM platform_object_state WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'claim_support' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM claim_support WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'intention_verdict' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM intention_verdict WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'lesson_tally' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM lesson_tally WHERE unit = NEW.unit AND graph_id = NEW.id)) possible;
 SELECT c.id FROM claim c JOIN family f ON c.replaces = f.id
 SELECT c.replaces FROM claim c JOIN preceding p ON c.id = p.id
@@ -3938,6 +3960,7 @@ WHERE e.unit = p_unit AND e.src_id = p_intention
 WHERE e.unit = p_unit AND e.src_id = p_intention AND e.state = 'live'
 WHERE extraction_id = ANY(retired) AND retired_at IS NULL;
 WHERE extraction_id = ANY(retired);
+WHERE f.unit = p_unit AND f.state = 'live' AND f.targets && family.ids
 WHERE f.unit = p_unit AND f.state = 'live' AND f.targets @> ARRAY[p_id]
 WHERE h.table_name = 'messages' AND h.image->>'unit' = p_unit
 WHERE h.table_name = source AND h.image->>'unit' = p_unit
@@ -3949,6 +3972,7 @@ WHERE mi.unit = p_unit AND mi.graph_id = p_id AND mi.state = 'live';
 WHERE nora_graph_revoked(p_unit, item.id))
 WHERE nora_graph_revoked(p_unit, member.id)
 WHERE o.unit = p_unit AND o.graph_id = p_id AND a.executor = 'document.write'
+WHERE o.unit = p_unit AND o.key_kind = 'graph' AND o.key_value = ANY(family.ids)
 WHERE owner_kind = 'forget' AND owner_id = OLD.id::text;
 WHERE owner_kind = 'hide' AND owner_id = NEW.id::text;
 WHERE place.id = s.place_id AND place.unit = s.unit
@@ -3978,6 +4002,7 @@ WITH ORDINALITY AS headings(node, ord)),
 WITH RECURSIVE preceding(id) AS (
 WITH changed AS (
 WITH decoded AS (
+WITH family AS (
 WITH parent AS (
 ]) LOOP
 account text NOT NULL,
@@ -4006,6 +4031,7 @@ activity text NOT NULL,
 activity_key text NOT NULL,
 activity_key text NOT NULL,
 activity_key text NOT NULL,
+actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
@@ -4524,6 +4550,7 @@ detail text DEFAULT ''::text NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
 digest text NOT NULL,
+digest text NOT NULL,
 digest.digest AS sha256,
 digest.digest AS sha256,
 direct_owner text,
@@ -4965,6 +4992,7 @@ id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
+id uuid NOT NULL,
 idempotency_key text,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -5108,6 +5136,7 @@ kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'miss'::text NOT NULL,
 kind text DEFAULT 'reminder'::text NOT NULL,
+kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
@@ -5640,6 +5669,7 @@ outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
+outcome text NOT NULL,
 outcome text,
 outcome text,
 outcome text,
@@ -5911,6 +5941,7 @@ reason text NOT NULL,
 reason text,
 reason text,
 reason text,
+reason text,
 reasoning text,
 reasoning text,
 reasoning text,
@@ -5986,6 +6017,7 @@ recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
@@ -6734,6 +6766,7 @@ subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
+subject text NOT NULL,
 subject uuid NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,
@@ -6917,6 +6950,7 @@ unit text CONSTRAINT memory_work_item_unit_not_null NOT NULL,
 unit text CONSTRAINT relation_unit_not_null NOT NULL,
 unit text CONSTRAINT signal_unit_not_null NOT NULL,
 unit text DEFAULT ''::text NOT NULL,
+unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,

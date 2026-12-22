@@ -210,8 +210,13 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'zoneinfo'])
 
 ORY_OWN_RECORDS = {
-    # Keto and Kratos hold Nora's identity and access records in her own deployment.
+    # Keto, Kratos and Hydra hold Nora's identity, access and client sign-in records in her
+    # own deployment.
     "infra/ory/http.py": {"request session.request method": 1},
+    "infra/ory/hydra.py": {
+        "HydraClient.introspect request": 1, "HydraClient._put request": 1,
+        "HydraClient.consent_request request": 1,
+    },
     "infra/ory/keto.py": {
         "KetoClient.batch_check request": 1,
         "KetoClient.patch_tuples request": 1, "KetoClient.all_tuples request": 1,

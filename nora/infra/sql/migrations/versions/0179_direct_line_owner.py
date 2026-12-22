@@ -7,8 +7,8 @@ reads an unowned line.
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0180_direct_line_owner"
-down_revision = "0177_learned_skills"
+revision = "0179_direct_line_owner"
+down_revision = "0178_memory_operation"
 branch_labels = None
 depends_on = None
 
