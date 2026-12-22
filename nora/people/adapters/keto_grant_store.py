@@ -4,6 +4,7 @@ rebuilds containment and statements in force via atomic `PATCH /admin/relation-t
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import Iterable, Sequence
 
 from nora.domain.access_contract import (
@@ -40,10 +41,14 @@ from nora.people.domain.grant_store import GrantStore
 ANYONE_SUBJECT_ID = "anyone"
 _IDENTITY_PREFIX = "identity:"
 
-#: How often one answer is asked before writes that keep overtaking it make it unavailable,
-#: and the pause between tries that lets a short write land.
-_ASK_TRIES = 3
+#: How many rounds of checks one answer asks at most before writes that keep overtaking it make
+#: it unavailable, and the pause after an overtaken round that lets a short write land.
+_ASK_ROUNDS = 4
 _ASK_RETRY_PAUSE_SECONDS = 0.02
+#: The stamp: one entry every publish that changes grants replaces in the same transaction. No
+#: permit reads the `Identity` namespace, so it confers nothing on anyone.
+_STAMP = ("Identity", "grants", "stamp")
+_STAMP_FILTER = dict(zip(("namespace", "object", "relation"), _STAMP, strict=True))
 #: The write counter every question reads: a write moves it when its change reaches everyone.
 _EVERYONE: str | None = None
 _Plan = list[tuple[int] | tuple[int, int, int] | None]
@@ -130,6 +135,25 @@ def _reach(rows: Iterable[RelationTuple]) -> frozenset[str | None]:
     return frozenset(reached)
 
 
+def is_stamp(row: RelationTuple) -> bool:
+    return (row.namespace, row.object, row.relation) == _STAMP
+
+
+def _agreed(
+    first: Sequence[CheckResult], second: Sequence[CheckResult]
+) -> tuple[CheckResult, ...] | None:
+    """Two rounds' checks as one, or None when a check available in both changed between them."""
+    merged: list[CheckResult] = []
+    for earlier, later in zip(first, second, strict=True):
+        if Verdict.UNAVAILABLE in (earlier.verdict, later.verdict):
+            merged.append(earlier if earlier.verdict is Verdict.UNAVAILABLE else later)
+        elif earlier.verdict is not later.verdict:
+            return None
+        else:
+            merged.append(later)
+    return tuple(merged)
+
+
 def _combine_anyone(
     own: CheckResult, everyone: CheckResult, blocked: CheckResult
 ) -> CheckResult:
@@ -139,6 +163,19 @@ def _combine_anyone(
     if own.allowed or (everyone.allowed and not blocked.allowed):
         return allowed()
     return check_denied()
+
+
+def _answers(checked: Sequence[CheckResult], plan: _Plan) -> tuple[CheckResult, ...]:
+    results: list[CheckResult] = []
+    for entry in plan:
+        if entry is None:
+            results.append(check_denied())
+        elif len(entry) == 1:
+            results.append(checked[entry[0]])
+        else:
+            own, everyone, blocked = (checked[index] for index in entry)
+            results.append(_combine_anyone(own, everyone, blocked))
+    return tuple(results)
 
 
 class KetoGrantStore(GrantStore):
@@ -157,22 +194,40 @@ class KetoGrantStore(GrantStore):
         questions: Sequence[Question],
         registry: ResourceRegistry,
     ) -> tuple[CheckResult, ...]:
-        # An answer is kept only if no write reaching it (for an identity it asks about, or for
-        # everyone) was in flight or began meanwhile; overtaken again and again, it fails closed.
-        # ponytail: sees this process's writes only; share a revision if a second process writes.
+        # Kept when the stamp held across the checks, so no publish landed between, or when the
+        # checks equal the round before on everything asked; and no write of this process reached
+        # them meanwhile. An unreadable stamp is unavailable; none before and after is equal.
         if not questions:
             return ()
         pending, plan, asked = self._plan(questions, registry)
+        if not pending:
+            return _answers((), plan)
         keys = (_EVERYONE, *sorted(asked))
-        for attempt in range(_ASK_TRIES):
-            if attempt:
+        stamp = await self._client.all_tuples(**_STAMP_FILTER)
+        earlier: tuple[CheckResult, ...] | None = None
+        overtaken = False
+        for _ in range(_ASK_ROUNDS):
+            if overtaken:
                 await asyncio.sleep(_ASK_RETRY_PAUSE_SECONDS)
-            before = tuple(self._writes.get(key, 0) for key in keys)
-            if any(count % 2 for count in before):
+            start = self._counts(keys)
+            if any(count % 2 for count in start):
+                overtaken, earlier = True, None
                 continue
-            answers = await self._answer(pending, plan)
-            if tuple(self._writes.get(key, 0) for key in keys) == before:
-                return answers
+            if isinstance(stamp, CheckResult):
+                break
+            checked = await self._check(pending)
+            before, stamp = stamp, await self._client.all_tuples(**_STAMP_FILTER)
+            if isinstance(stamp, CheckResult):
+                break
+            if self._counts(keys) != start:
+                overtaken, earlier = True, None
+                continue
+            agreed = checked if stamp == before else earlier and _agreed(earlier, checked)
+            if agreed:
+                return _answers(agreed, plan)
+            overtaken, earlier = earlier is not None, checked
+        if isinstance(stamp, CheckResult):
+            return _answers(tuple(stamp for _ in pending), plan)
         return tuple(check_unavailable("grants-changing") for _ in questions)
 
     def _plan(
@@ -220,27 +275,12 @@ class KetoGrantStore(GrantStore):
                 plan.append((_slot(RelationTuple(namespace, obj, permit, subject_id=sid)),))
         return pending, plan, asked
 
-    async def _answer(
-        self, pending: list[RelationTuple], plan: _Plan
-    ) -> tuple[CheckResult, ...]:
+    async def _check(self, pending: list[RelationTuple]) -> tuple[CheckResult, ...]:
+        """One round: every pending tuple checked once, in order."""
         checked = await self._client.batch_check(pending) if pending else ()
         if len(checked) != len(pending):
-            return tuple(
-                check_denied() if entry is None else check_unavailable("batch-length-mismatch")
-                for entry in plan
-            )
-
-        results: list[CheckResult] = []
-        for entry in plan:
-            if entry is None:
-                results.append(check_denied())
-            elif len(entry) == 1:
-                results.append(checked[entry[0]])
-            else:
-                results.append(
-                    _combine_anyone(checked[entry[0]], checked[entry[1]], checked[entry[2]])
-                )
-        return tuple(results)
+            return tuple(check_unavailable("batch-length-mismatch") for _ in pending)
+        return checked
 
     async def rebuild(
         self,
@@ -256,17 +296,20 @@ class KetoGrantStore(GrantStore):
         current = await self._client.all_tuples()
         if isinstance(current, CheckResult):
             return unavailable(current.detail)
-        to_delete = current - desired
+        stamps = frozenset(row for row in current if is_stamp(row))
+        to_delete = current - stamps - desired
         to_insert = desired - current
-        if not to_delete and not to_insert:
+        if not to_delete and not to_insert and len(stamps) <= 1:
             return complete()
         reached = _reach(to_insert | to_delete)
+        stamp = RelationTuple(*_STAMP, subject_id=f"stamp:{uuid.uuid4().hex}")
+        desired |= {stamp}
         async with self._writing:
             self._moved(reached)
             try:
                 applied = await self._client.patch_tuples(
-                    inserts=sorted(to_insert, key=_tuple_sort_key),
-                    deletes=sorted(to_delete, key=_tuple_sort_key),
+                    inserts=[*sorted(to_insert, key=_tuple_sort_key), stamp],
+                    deletes=sorted(to_delete | stamps, key=_tuple_sort_key),
                 )
             finally:
                 self._moved(reached)
@@ -279,6 +322,9 @@ class KetoGrantStore(GrantStore):
         if after != desired:
             return incomplete("readback-mismatch")
         return complete()
+
+    def _counts(self, keys: Sequence[str | None]) -> tuple[int, ...]:
+        return tuple(self._writes.get(key, 0) for key in keys)
 
     def _moved(self, reached: frozenset[str | None]) -> None:
         for key in reached:

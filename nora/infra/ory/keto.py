@@ -201,13 +201,14 @@ class KetoClient:
             return complete()
         return unavailable(result.detail)
 
-    async def all_tuples(self) -> CheckResult | frozenset[RelationTuple]:
-        """Read every tuple across all namespaces, following all pages fail-closed."""
+    async def all_tuples(self, **match: str) -> CheckResult | frozenset[RelationTuple]:
+        """Read every tuple across all namespaces, or those matching Keto's list filters such as
+        `namespace`, `object` and `relation`, following all pages fail-closed."""
         out: set[RelationTuple] = set()
         page_token: str | None = None
         seen_tokens: set[str] = set()
         for _ in range(_ALL_TUPLES_MAX_PAGES):
-            params: dict[str, str] = {"page_size": _ALL_TUPLES_PAGE_SIZE}
+            params: dict[str, str] = {"page_size": _ALL_TUPLES_PAGE_SIZE, **match}
             if page_token:
                 params["page_token"] = page_token
             result = await request(
