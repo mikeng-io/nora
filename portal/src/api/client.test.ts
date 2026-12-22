@@ -38,13 +38,14 @@ describe("read", () => {
 
 describe("acted", () => {
   const ended = (status: number, answer: { outcome?: "complete" | "denied" | "uncertain" | "pending"; error?: string }) =>
-    acted(Promise.resolve({ data: answer.outcome && { payload: { outcome: answer.outcome } }, error: answer.error && { error: answer.error }, response: new Response(null, { status }) }));
+    acted(Promise.resolve({ data: answer.outcome && { outcome: answer.outcome }, error: answer.error && { error: answer.error }, response: new Response(null, { status }) }));
 
   it("tells done from refused, and says neither when Nora did not say so herself", async () => {
     await expect(ended(200, { outcome: "complete" })).resolves.toEqual({ outcome: "complete" });
     await expect(ended(200, { outcome: "denied" })).resolves.toEqual({ outcome: "denied" });
     for (const outcome of ["uncertain", "pending"] as const) await expect(ended(200, { outcome })).resolves.toEqual({ outcome: "unavailable" });
     await expect(ended(403, { error: "forbidden" })).resolves.toEqual({ outcome: "unavailable" });
+    for (const status of [400, 413]) await expect(ended(status, { error: "bad_request" })).resolves.toEqual({ outcome: "rejected" });
   });
 
   it("stops when the person it was for is not the one signed in", async () => {

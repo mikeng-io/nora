@@ -6,8 +6,8 @@ import { attempt, store } from "../shell/store";
 /** Something said that no read has shown yet. Its id makes sending it twice the same as once. */
 export type Waiting = {
   id: string; text: string; about: AskedAbout | null; quote: Quoted | null; at: number;
-  /** When she took it: it leaves once a read shows it. One she would not take stays until its writer decides. */
-  sent?: number; refused?: boolean;
+  /** When she took it, and what the room calls it: it leaves once a read shows it. One she would not take stays until its writer decides. */
+  sent?: number; line?: string; refused?: boolean;
 };
 /** Nothing is written while it is not known who writes, so every word has an owner from its first letter. */
 type Unsent = { who: string | null; draft: string; waiting: Waiting[] };
@@ -22,10 +22,13 @@ function keep(name: string, value: string | null) {
   attempt(() => (value ? localStorage.setItem(under(who) + name, value) : localStorage.removeItem(under(who) + name)), undefined);
 }
 
+/** The same in every page, also for two that were written in the same instant. */
+const inOrder = (a: Waiting, b: Waiting) => a.at - b.at || (a.id < b.id ? -1 : 1);
+
 function kept(who: string): Unsent {
   const held = attempt(() => Object.entries({ ...localStorage }) as [string, string][], []);
   const waiting = held.flatMap(([key, value]) => (key.startsWith(`${under(who)}said/`) ? attempt(() => [JSON.parse(value) as Waiting], []) : []));
-  return { who, draft: attempt(() => localStorage.getItem(`${under(who)}draft`), null) ?? "", waiting: waiting.sort((a, b) => a.at - b.at) };
+  return { who, draft: attempt(() => localStorage.getItem(`${under(who)}draft`), null) ?? "", waiting: waiting.sort(inOrder) };
 }
 
 /** A label is a title or a belief that Nora holds, and a quote is her words, so only which record or line it was stays on the device. */
@@ -34,6 +37,12 @@ const bare = (w: Waiting): Waiting => ({ ...w, about: w.about && { ...w.about, l
 const NOBODY: Unsent = { who: null, draft: "", waiting: [] };
 export const unsent = store(NOBODY);
 const put = (waiting: Waiting[]) => unsent.set({ ...unsent.get(), waiting });
+/** One queue for all open pages of a person: what the device keeps, whichever page wrote it, with what only this one knows. A refusal seen by any of them stands. */
+function joined(who: string): Waiting[] {
+  const all = new Map(unsent.get().waiting.map((w) => [w.id, w]));
+  for (const w of kept(who).waiting) all.set(w.id, { ...w, ...all.get(w.id), ...(w.refused && { refused: true }) });
+  return [...all.values()].sort(inOrder);
+}
 const change = (id: string, to: Partial<Waiting>) => put(unsent.get().waiting.map((w) => (w.id === id ? { ...w, ...to } : w)));
 
 export const holdsText = (u: Unsent) => u.draft.trim() !== "" || u.waiting.some((w) => !w.sent);
@@ -45,14 +54,24 @@ export function type(draft: string) {
 }
 
 export function say(text: string, about: AskedAbout | null, quote: Quoted | null = null) {
-  if (unsent.get().who === null) return;
-  const said: Waiting = { id: crypto.randomUUID(), text, about, quote, at: Date.now() };
-  put([...unsent.get().waiting, said]);
+  const { who } = unsent.get();
+  if (who === null) return;
+  const waiting = joined(who);
+  // Said after the last one of any page, whatever the device's clock did in between.
+  const said: Waiting = { id: crypto.randomUUID(), text, about, quote, at: Math.max(Date.now(), (waiting.at(-1)?.at ?? 0) + 1) };
+  put([...waiting, said]);
   keep(`said/${said.id}`, JSON.stringify(bare(said)));
 }
 
-export function took(id: string) {
-  change(id, { sent: Date.now() });
+/** The oldest message this person has still to send, in whichever open page it was written. This page holds it from now on, so what becomes of it is kept. */
+export function oldest(who: string): Waiting | undefined {
+  if (who !== unsent.get().who) return;
+  put(joined(who));
+  return unsent.get().waiting.find((w) => !w.sent && !w.refused);
+}
+
+export function took(id: string, line?: string) {
+  change(id, { sent: Date.now(), ...(line && { line }) });
   keep(`said/${id}`, null);
 }
 
@@ -92,7 +111,6 @@ export const ownStorage = {
 addEventListener("storage", (e) => {
   const { who } = unsent.get();
   if (who === null || (e.key !== null && !e.key.startsWith(under(who)))) return;
-  const now = kept(who);
-  const here = new Map(unsent.get().waiting.map((w) => [w.id, w]));
-  unsent.set({ ...now, waiting: [...now.waiting.map((w) => (here.has(w.id) ? { ...here.get(w.id)!, ...(w.refused && { refused: true }) } : w)), ...unsent.get().waiting.filter((w) => w.sent)] });
+  const now = kept(who), still = new Set(now.waiting.map((w) => w.id));
+  unsent.set({ ...now, waiting: joined(who).filter((w) => w.sent || still.has(w.id)) });
 });

@@ -4,6 +4,7 @@ import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, 
 import { Switch } from "glisse";
 import { useMemo, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
+import { refers } from "../api/messages";
 import { acted, api, type Schemas } from "../api/client";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
@@ -107,10 +108,10 @@ function Belief({ claim }: { claim: Claim }) {
               </li>
             ))}
           </ul>
-          <button className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: claim.text ?? "" })}>
+          {refers && <button className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: claim.text ?? "" })}>
             <MessageCircle className="i" aria-hidden="true" />
             {t("you.askWhy")}
-          </button>
+          </button>}
         </div>
       </div>
       {forgetting && <p className="small soft">{t("you.forgetNote")}</p>}

@@ -76,6 +76,35 @@ describe("what is written and not sent", () => {
     expect(texts(one)).toEqual([]);
   });
 
+  it("is sent in the order it was written, whichever page it was written in and whatever the clock does", async () => {
+    vi.useFakeTimers({ now: 5_000 });
+    const one = await page();
+    one.writtenBy("a");
+    const two = await page();
+    two.writtenBy("a");
+    one.say("first", null);
+    vi.setSystemTime(5_010);
+    two.say("second", null);
+    vi.setSystemTime(1_000);
+    one.say("third", null);
+    vi.useRealTimers();
+    const order = [];
+    for (let next = two.oldest("a"); next; next = two.oldest("a")) { order.push(next.text); two.took(next.id); }
+    expect(order).toEqual(["first", "second", "third"]);
+    expect(two.oldest("b")).toBeUndefined();
+  });
+
+  it("is not sent again once refused, also by a page that had not heard of it yet", async () => {
+    const one = await page();
+    one.writtenBy("a");
+    const two = await page();
+    two.writtenBy("a");
+    one.say("no", null);
+    two.refuse(two.oldest("a")!.id);
+    expect([two.oldest("a"), one.oldest("a")]).toEqual([undefined, undefined]);
+    expect(one.unsent.get().waiting).toMatchObject([{ text: "no", refused: true }]);
+  });
+
   it("cannot be written while it is not known who writes", async () => {
     const p = await page();
     p.type("hello");

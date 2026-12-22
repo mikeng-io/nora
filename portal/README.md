@@ -11,6 +11,9 @@ npm run check    # types from the contract, type check, tests
 npm run build    # static files in dist/
 ```
 
+It runs in Chrome 116, Safari 17.4, Firefox 124 and newer, over https or on this machine:
+one page at a time sends what a person wrote, which needs the browser's locks.
+
 ## Types from the contract
 
 `contract/v1.json` is the public door's contract document. After a change to a
@@ -74,7 +77,9 @@ imports at this folder's packages until then.
 
 The conversation is `src/conversation/`: assistant-ui's unstyled parts for behaviour
 ([ADR 0047](../docs/adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md)),
-given its lines by `runtime.ts`. Diagrams, the conversation and documents load when first needed.
+given its lines by `runtime.ts`. `src/api/messages.ts` reads and writes the person's portal room, and
+`src/api/changes.ts` listens for Nora's notices while the page is looked at. What a message cannot carry
+yet, such as what it is about, is offered on the sample only (`refers`). Diagrams, the conversation and documents load when first needed.
 
 ## On the device
 

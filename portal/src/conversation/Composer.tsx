@@ -3,9 +3,9 @@ import { useRouterState } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, AtSign, CornerDownRight, Reply, X } from "lucide-react";
 import { useMemo, type CSSProperties } from "react";
 import { sampled } from "../api/demo";
+import { refers } from "../api/messages";
 import type { AskedAbout } from "../api/proposed";
 import { t, type MessageKey } from "../i18n";
-import { Glaze } from "../shell/Glaze";
 import { matching, useRecord, useRecords } from "../shell/records";
 import { useMe } from "../shell/session";
 import { talk } from "./state";
@@ -48,7 +48,7 @@ export function Composer() {
         <ThreadPrimitive.ScrollToBottom className="ib toend" aria-label={t("talk.toEnd")}>
           <ArrowDown className="i" aria-hidden="true" />
         </ThreadPrimitive.ScrollToBottom>
-        <Pointing />
+        {refers && <Pointing />}
         {me && (
           <div className="sug">
             {suggestions(path).map((key) => <ThreadPrimitive.Suggestion key={key} prompt={t(key)} send clearComposer={false}>{t(key)}</ThreadPrimitive.Suggestion>)}
@@ -70,9 +70,9 @@ export function Composer() {
           </div>
         )}
         <div className="say">
-          <button type="button" className="ib" onClick={point} aria-label={t("talk.point")} title={t("talk.pointHint")}>
+          {refers && <button type="button" className="ib" onClick={point} aria-label={t("talk.point")} title={t("talk.pointHint")}>
             <AtSign className="i" aria-hidden="true" />
-          </button>
+          </button>}
           <label className="sr" htmlFor="say">{t("talk.placeholder")}</label>
           <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} unstable_insertNewlineOnTouchEnter />
           <ComposerPrimitive.Send className="b pri" aria-label={t("talk.send")}>
@@ -113,7 +113,7 @@ function Pointing() {
         onExecute={(item) => talk.about.set({ kind: item.type as AskedAbout["kind"], id: item.id, label: item.label })}
       />
       <ComposerPrimitive.TriggerPopoverItems>
-        {(items) => <><Glaze className="sheen" aria-hidden="true" />{items.length ? items.map((item, index) => {
+        {(items) => (items.length ? items.map((item, index) => {
           const record = known.find((r) => r.id === item.id && r.kind === item.type);
           return (
             <ComposerPrimitive.TriggerPopoverItem key={item.type + item.id} item={item} index={index} data-kind={item.type} data-first={items[index - 1]?.type !== item.type || undefined} style={{ "--n": items.length - 1 - index } as CSSProperties}>
@@ -122,7 +122,7 @@ function Pointing() {
               <span className="soft small">{record?.note}</span>
             </ComposerPrimitive.TriggerPopoverItem>
           );
-        }) : <p className="small soft">{t("talk.pointNone")}</p>}</>}
+        }) : <p className="small soft">{t("talk.pointNone")}</p>)}
       </ComposerPrimitive.TriggerPopoverItems>
     </ComposerPrimitive.TriggerPopover>
   );
