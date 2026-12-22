@@ -463,7 +463,7 @@ async def test_a_read_as_of_a_millisecond_holds_what_was_received_within_it(stor
             "INSERT INTO message_edit (message_id, ts, body) VALUES (:id, :ts, 'edited')"),
             {"id": row, "ts": at})
 
-    async def read(micros):
+    async def read(micros, *, message=None):
         async with store._engine.begin() as conn:
             for table, column in (("messages", "created_at"), ("message_reaction", "created_at"),
                                   ("message_edit", "recorded_at")):
@@ -471,12 +471,14 @@ async def test_a_read_as_of_a_millisecond_holds_what_was_received_within_it(stor
                 await conn.execute(sa.text(
                     f"UPDATE {table} SET {column} = "  # noqa: S608
                     f"(to_timestamp(:s) + :us * interval '1 microsecond')::{kind}"),
-                    {"s": at // 1000, "us": micros})
+                    {"s": at // 1000,
+                     "us": micros if table != "messages" or message is None else message})
         rows = await store.recent(conversation_id="g1", limit=10, as_of_ms=at)
         seen = await store.room_activity(conversation_id="g1", since_ts=at, as_of_ms=at)
         return [(r.body, bool(r.reactions and r.reactions.label)) for r in rows], seen.count
 
     assert await read(999) == ([("edited", True)], 1)
+    assert await read(1_000, message=999) == ([("first", False)], 1)
     assert await read(1_000) == ([], 0)
 
 

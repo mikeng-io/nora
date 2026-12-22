@@ -67,7 +67,7 @@ class FakeDocumentStore:
         known = [
             (i, r, at)
             for i, (r, at) in enumerate(self._revisions[document_id], 1)
-            if before_ms is None or at.timestamp() * 1000 <= before_ms
+            if before_ms is None or int(at.timestamp() * 1000) <= before_ms
         ]
         if not known:
             return None
