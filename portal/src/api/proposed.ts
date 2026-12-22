@@ -4,7 +4,6 @@
 import { demo, sampled } from "./demo";
 import { sampleProposed } from "./sample/proposed";
 
-export { soundOf } from "./sample/music";
 
 export type Outcome = "ok" | "nothing_found" | "unavailable";
 export type Read<T> = { outcome: Outcome; when: string; payload: T | null };

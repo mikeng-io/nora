@@ -6,6 +6,8 @@ import { attempt, store } from "../shell/store";
 const READS: Record<string, string[][]> = {
   "graph/messages": [["portal-lines"]],
   "files/documents": [["documents"]],
+  "music/lists": [["music"]],
+  "music/songs": [["music-songs"], ["music-loudness"]],
 };
 
 /** An install may serve no notices at all, so a page that is refused soon asks for them only now and then. */

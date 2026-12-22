@@ -1,12 +1,12 @@
 // This device as the one that plays. The sound is a plain audio element that belongs to no page,
 // so it goes on while the person looks at something else or locks the screen.
-import { proposed, soundOf } from "../api/proposed";
-import { session } from "../shell/session";
+import { SignedOut } from "../api/client";
+import { askAgain, session } from "../shell/session";
 import { store } from "../shell/store";
-import type { Do, Music, Song } from "./queue";
+import { change, loudnessOf, soundOf, type Do, type Entry, type Music } from "./data";
 
-/** Whether this device plays. */
-export const here = store(false);
+/** The unit whose music this device plays. */
+export const here = store<string | null>(null);
 /** This page of this device, for as long as it is open. */
 export const device = crypto.randomUUID();
 
@@ -17,19 +17,21 @@ const NOTHING = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfA
 let audio: HTMLAudioElement | null = null;
 /** A second element that holds the next song ready. An iPhone takes seconds to open even a song it already has. */
 let spare: HTMLAudioElement | null = null;
-let playing: Song | null = null;
-let after: Song | null = null;
+let playing: Entry | null = null;
+let after: Entry | null = null;
 /** What this device did by itself and Nora has not answered yet, in order. Until she has, her list is behind this device. */
 let owed: Do[] = [];
 let telling = false;
 /** The next song, whole on this device before its turn, so that it follows without a silence. `again` is when it may be asked for once more. */
-type Whole = { track: string; url: string | null; again: number };
+type Whole = { song: string; url: string | null; again: number };
 let ahead: Whole | null = null;
 /** Between which seconds a song is heard. The silence at its two ends is not played. */
 const heard = new Map<string, { from: number; to: number }>();
 /** The whole song that sounds now, if it was held before its turn. */
 let sounding: Whole | null = null;
-let turn = 0, start = 0, spoke = 0, timer: ReturnType<typeof setInterval> | undefined, whose: string | null = null;
+/** What this device began by playing here, named in what it says of itself, and how often it has said where it is. */
+let begun = "", number = 0;
+let revision = 0, start = 0, spoke = 0, timer: ReturnType<typeof setInterval> | undefined, whose: string | null = null;
 /** Whether the list has the song paused, so that only what a person does on this device is told. */
 let still = false;
 let told: (m: Music) => void = () => {};
@@ -43,33 +45,39 @@ export function onTold(l: (m: Music) => void) {
 export const position = () => (audio && playing ? audio.currentTime : 0);
 
 /** Asks for a change, and does here what the answer says. */
-export async function tell(d: Do): Promise<Music | null> {
-  const { payload } = await proposed.musicTell(d);
-  if (payload) { told(payload); follow(payload); }
-  return payload;
+export async function tell(unit: string, d: Do) {
+  const answer = await change(unit, d);
+  if (answer.list) { told(answer.list); follow(answer.list); }
+  // The group's music is no longer theirs.
+  else if (answer.outcome !== "unavailable" && here.get() === unit) quiet();
+  return answer;
 }
+/** Nobody is there to be told that an answer never came. That they are signed out has to be asked. */
+const lost = (e: unknown) => { if (e instanceof SignedOut) askAgain(); return null; };
 
 /** Tells what this device did by itself, again and again until Nora has answered. */
 async function owe(d?: Do) {
   if (d) owed.push(d);
   if (telling) return;
   telling = true;
-  for (let first = owed[0]; first; first = owed[0]) {
-    const { payload } = await proposed.musicTell(first).catch(() => ({ payload: null }));
-    if (!payload || owed[0] !== first) break;
+  for (let first = owed[0], unit = here.get(); first && unit; first = owed[0], unit = here.get()) {
+    const answer = await change(unit, first).catch(lost);
+    if (!answer || answer.outcome === "unavailable" || owed[0] !== first) break;
+    if (!answer.list) { quiet(); break; }
     owed.shift();
-    told(payload);
-    follow(payload);
+    told(answer.list);
+    follow(answer.list);
   }
   telling = false;
 }
 
 /** Says where it is, and hears in the answer what the others did. It is said from the sound's own clock, which a locked phone keeps running. */
 function speak() {
-  if (!here.get() || Date.now() - spoke < EVERY - 100) return;
+  const unit = here.get();
+  if (!unit || Date.now() - spoke < EVERY - 100) return;
   spoke = Date.now();
   if (owed.length) void owe();
-  else void tell({ do: "heard", device, song: playing?.id ?? "", at: position() });
+  else void tell(unit, { id: crypto.randomUUID(), kind: "report", playing: begun, number: ++number, entry: playing?.id ?? null, at: position() }).catch(lost);
 }
 
 function make(): HTMLAudioElement {
@@ -77,33 +85,33 @@ function make(): HTMLAudioElement {
   a.preload = "auto";
   // The two change places, so each listens only while it is the one that sounds.
   const on = (what: string, then: () => void) => a.addEventListener(what, () => { if (a === audio) then(); });
-  on("timeupdate", () => { if (playing && a.currentTime >= (heard.get(playing.track)?.to ?? Infinity)) onward(); else speak(); });
+  on("timeupdate", () => { if (playing && a.currentTime >= (heard.get(playing.song)?.to ?? Infinity)) onward(); else speak(); });
   a.addEventListener("loadedmetadata", () => {
-    const from = a === audio ? start : heard.get(ahead?.track ?? "")?.from ?? 0;
+    const from = a === audio ? start : heard.get(ahead?.song ?? "")?.from ?? 0;
     if (from > 0) a.currentTime = from;
   });
   on("ended", onward);
   // Paused or resumed from the lock screen, a headset or a phone call: the others are told.
-  on("pause", () => { if (here.get() && playing && a.paused && !a.ended && !still) { still = true; void owe({ do: "pause", device }); } });
-  on("play", () => { if (here.get() && playing && !a.paused && still) { still = false; void owe({ do: "resume", device }); } });
+  on("pause", () => { if (here.get() && playing && a.paused && !a.ended && !still) { still = true; void owe({ id: crypto.randomUUID(), kind: "pause", playing: begun }); } });
+  on("play", () => { if (here.get() && playing && !a.paused && still) { still = false; void owe({ id: crypto.randomUUID(), kind: "resume", playing: begun }); } });
   on("error", () => void failed());
   return a;
 }
 
-async function listen(track: string) {
-  if (heard.has(track)) return;
-  const { payload } = await proposed.musicLevels(track).catch(() => ({ payload: null }));
-  if (payload) heard.set(track, { from: payload.from, to: payload.to });
+async function listen(song: string) {
+  if (heard.has(song)) return;
+  const loud = await loudnessOf(song).then((r) => r.payload, () => null);
+  if (loud) heard.set(song, { from: loud.from, to: loud.to });
 }
 
 /** Fetches the next song. One that cannot be fetched is asked for again after a while, and when its turn comes. */
-async function fetchAhead(track: string) {
-  if (ahead?.track === track && Date.now() < ahead.again) return;
+async function fetchAhead(song: string) {
+  if (ahead?.song === song && Date.now() < ahead.again) return;
   drop(ahead);
-  const mine: Whole = (ahead = { track, url: null, again: Infinity });
-  const [whole] = await Promise.all([fetch(soundOf(track)).then((r) => (r.ok ? r.blob() : null)).catch(() => null), listen(track)]);
+  const mine: Whole = (ahead = { song, url: null, again: Infinity });
+  const [whole] = await Promise.all([fetch(soundOf(song)).then((r) => (r.ok ? r.blob() : null)).catch(() => null), listen(song)]);
   if (ahead !== mine) return;
-  if (!whole) { mine.again = Date.now() + 10_000; return; }
+  if (!whole) { mine.again = Date.now() + 5_000; return; }
   mine.url = URL.createObjectURL(whole);
   hold();
 }
@@ -116,24 +124,25 @@ function drop(one: Whole | null) {
   if (one?.url) URL.revokeObjectURL(one.url);
 }
 
-function load(song: Song, at: number) {
-  playing = song;
+function load(entry: Entry, at: number) {
+  const { song, title, by } = entry;
+  playing = entry;
   after = null;
-  const from = heard.get(song.track)?.from ?? 0;
+  const from = heard.get(song)?.from ?? 0;
   start = at > 1 ? Math.max(at, from) : from;
-  void listen(song.track);
+  void listen(song);
   still = false;
   const was = sounding;
-  sounding = ahead?.track === song.track && ahead.url ? ahead : null;
+  sounding = ahead?.song === song && ahead.url ? ahead : null;
   if (sounding) {
     ahead = null;
     [audio, spare] = [spare, audio];
     spare!.pause();
     if (Math.abs(audio!.currentTime - start) > 0.05) audio!.currentTime = start;
-  } else audio!.src = soundOf(song.track);
+  } else audio!.src = soundOf(song);
   drop(was);
   sound(!!sounding);
-  if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.by ?? "" });
+  if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title, artist: by ?? "" });
 }
 
 /** `changed` when the other element has just taken over. A phone that refuses that one may let the first go on. */
@@ -156,23 +165,23 @@ function onward() {
   const { id } = playing;
   if (after) load(after, 0);
   else { playing = null; audio!.pause(); }
-  void owe({ do: "past", song: id });
+  void owe({ id: crypto.randomUUID(), kind: "go_past", entry: id });
 }
 
 /** Only a song Nora says is not there is passed over. Anything else is tried again from where it was. */
 async function failed() {
-  const song = playing, at = Math.max(position(), start);
-  if (!song || !here.get()) return;
-  const gone = await fetch(soundOf(song.track), { headers: { Range: "bytes=0-1" } }).then((r) => r.status === 404, () => false);
-  if (playing !== song) return;
+  const entry = playing, at = Math.max(position(), start);
+  if (!entry || !here.get()) return;
+  const gone = await fetch(soundOf(entry.song), { headers: { Range: "bytes=0-1" } }).then((r) => r.status === 404, () => false);
+  if (playing !== entry) return;
   if (gone) return onward();
-  setTimeout(() => { if (playing === song && here.get()) load(song, at); }, 3_000);
+  setTimeout(() => { if (playing === entry && here.get()) load(entry, at); }, 3_000);
 }
 
 /** Does what the group's music says, where this device plays it. */
 export function follow(m: Music) {
-  if (!here.get() || !audio || m.turn < turn) return;
-  turn = m.turn;
+  if (here.get() !== m.unit || !audio || m.revision < revision) return;
+  revision = m.revision;
   if (m.player?.device !== device) return quiet();
   if (owed.length) return;
   if (!m.now) {
@@ -182,7 +191,7 @@ export function follow(m: Music) {
   const { song, at, paused } = m.now;
   if (song.id !== playing?.id) load(song, at);
   after = m.next[0] ?? null;
-  if (after) void fetchAhead(after.track);
+  if (after) void fetchAhead(after.song);
   still = paused;
   if (paused && !audio.paused) audio.pause();
   else if (!paused && audio.paused) sound();
@@ -190,7 +199,7 @@ export function follow(m: Music) {
 
 /** Lets go of every sound, so that no key on a lock screen or a headset brings one back. */
 function quiet() {
-  here.set(false);
+  here.set(null);
   playing = after = null;
   owed = [];
   clearInterval(timer);
@@ -202,7 +211,8 @@ function quiet() {
 }
 
 /** Makes this the device that plays. It must be called by the touch itself, or an iPhone allows no sound. */
-export async function playHere(m: Music | undefined): Promise<boolean> {
+export async function playHere(unit: string, m: Music | null): Promise<boolean> {
+  if (here.get() && here.get() !== unit) stopHere();
   if (!audio) {
     audio = make();
     spare = make();
@@ -216,22 +226,26 @@ export async function playHere(m: Music | undefined): Promise<boolean> {
   if (!here.get()) { spare!.src = NOTHING; void spare!.play().catch(() => {}); }
   if (m?.now) load(m.now.song, m.now.at);
   else { audio.src = NOTHING; void audio.play().catch(() => {}); }
-  const { payload } = await proposed.musicTell({ do: "play_here", device });
+  const id = crypto.randomUUID();
+  const list = (await change(unit, { id, kind: "play_on", device }).catch(lost))?.list;
   // Who pressed may have signed out before the answer came.
-  if (!payload || session.get().person !== whose) return quiet(), false;
-  here.set(true);
-  turn = payload.turn;
+  if (!list || session.get().person !== whose) return quiet(), false;
+  here.set(unit);
+  begun = id;
+  number = 0;
+  revision = list.revision;
   clearInterval(timer);
   timer = setInterval(speak, EVERY);
-  told(payload);
-  follow(payload);
+  told(list);
+  follow(list);
   return true;
 }
 
 export function stopHere() {
-  if (!here.get()) return;
+  const unit = here.get();
+  if (!unit) return;
   quiet();
-  void tell({ do: "stop_here", device });
+  void tell(unit, { id: crypto.randomUUID(), kind: "stop_on", device }).catch(lost);
 }
 
 // Nobody else's music goes on in the hands of whoever signs in next.

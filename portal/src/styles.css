@@ -179,8 +179,8 @@ p { text-wrap: pretty; }
 @media (max-width: 639px) { .dance { width: min(100%, 40svh); } }
 @media (max-width: 639px) and (max-height: 600px) { .dance { width: 26svh; } }
 @container (min-width: 760px) {
-  .mus { grid-template: "top add" auto "now list" 1fr / minmax(0, 1fr) minmax(0, 1fr); column-gap: 56px; }
-  .mus-top { grid-area: top; } .mus-add { grid-area: add; margin: 0; } .mus-list { grid-area: list; }
+  .mus { grid-template: "top add" auto "said said" auto "now list" 1fr / minmax(0, 1fr) minmax(0, 1fr); column-gap: 56px; }
+  .mus-top { grid-area: top; } .mus-said { grid-area: said; } .mus-add { grid-area: add; margin: 0; } .mus-list { grid-area: list; }
   .mus-now { grid-area: now; position: sticky; top: 32px; align-self: start; }
 }
 

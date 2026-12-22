@@ -32,10 +32,12 @@ const terms = createRoute({ getParentRoute: () => root, path: "/terms", componen
 /* Signed in: every place inside the frame. */
 const frame = createRoute({ getParentRoute: () => root, id: "frame", component: Frame });
 
+/** Which of their groups a page shows. */
+const ofUnit = (s: Record<string, unknown>): { unit?: string } => (typeof s.unit === "string" ? { unit: s.unit } : {});
 const threads = createRoute({
   getParentRoute: () => frame,
   path: "/",
-  validateSearch: (s: Record<string, unknown>): { unit?: string } => (typeof s.unit === "string" ? { unit: s.unit } : {}),
+  validateSearch: ofUnit,
   component: function Threads() {
     return <ThreadsPage unit={threads.useSearch().unit} />;
   },
@@ -74,7 +76,7 @@ const room = createRoute({
   },
 });
 const nora = createRoute({ getParentRoute: () => frame, path: "/nora", component: NoraPage });
-const music = createRoute({ getParentRoute: () => frame, path: "/music", loader: () => MusicPage.preload?.(), component: () => <MusicPage /> });
+const music = createRoute({ getParentRoute: () => frame, path: "/music", validateSearch: ofUnit, loader: () => MusicPage.preload?.(), component: function Playing() { return <MusicPage unit={music.useSearch().unit} />; } });
 const documents = createRoute({
   getParentRoute: () => frame,
   path: "/documents",

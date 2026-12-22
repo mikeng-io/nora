@@ -2,7 +2,6 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, every, read, Unavailable } from "./client";
 import { sampled } from "./demo";
 import { portalLines } from "./messages";
-import { liveMusic } from "./sample/music";
 import { proposed, type Me, type Read } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
@@ -71,11 +70,6 @@ export const q = {
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
-  /** The development server sends no notices, so with it the music is asked for again and again. */
-  music: queryOptions({ queryKey: ["music"], queryFn: () => proposal(proposed.music()), refetchInterval: liveMusic ? 2_000 : false }),
-  musicFind: (text: string) => queryOptions({ queryKey: ["music-find", text], queryFn: () => proposal(proposed.musicFind(text)), staleTime: 300_000 }),
-  /** They are worked out while the song is fetched, so a new one may take a moment. */
-  musicLevels: (track: string) => queryOptions({ queryKey: ["music-levels", track], queryFn: () => proposal(proposed.musicLevels(track)), staleTime: Infinity }),
   health: queryOptions({ queryKey: ["health"], queryFn: () => proposal(proposed.health()) }),
   grants: queryOptions({ queryKey: ["grants"], queryFn: () => proposal(proposed.grants()) }),
 };

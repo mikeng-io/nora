@@ -1,4 +1,4 @@
-// How loud a song is from low to high, all along it. It is worked out before the song is played:
+// How loud a song is from low to high, all along it, worked out before the song is played:
 // a phone that passes the sound itself through an analyser may fall silent when its screen locks.
 
 /** The middle of each band, in hertz. */
