@@ -188,12 +188,9 @@ async def open_rows_range(
 async def holding_lines(
     session: _MemberSession, sources: tuple[str, ...],
 ) -> GraphReadResult[GraphEdge]:
-    """The lines leaving `sources` whose both ends the member may see, in source order.
-
-    A row's edges are read on until it has one more admitted line than it may carry or its
-    edges run out, so an edge to a row the member may not see never counts. A row past its
-    lines, a row whose examined edges reach the ceiling first, or a page past its lines makes
-    the answer partial."""
+    """The lines leaving `sources` whose both ends the member may see, in source order, read on
+    until a row has one more than it may carry, so a hidden end never counts. A row past its
+    lines or its examined edges, or a page past its lines, makes the answer partial."""
     if session._closed:
         return GraphReadResult("unavailable", cause="snapshot_closed")
     kept: dict[str, list[GraphEdge]] = {source: [] for source in sources}
