@@ -39,7 +39,7 @@ def _explicit_event_environment(monkeypatch):
             {"python", "portal", "codeql-javascript"},
             {"go"},
         ),
-        *(([path], set(ci_plan.JOBS) - {"graph-reader-pins"}, {"graph-reader-pins"})
+        *(([path], set(ci_plan.JOBS), set())
           for path in (".github/codeql/config.yml", ".github/workflows/ci.yml",
                        ".github/actions/setup-python-env/install.md", "unknown.xyz")),
     ],
@@ -53,13 +53,13 @@ def test_components(paths, selected, absent):
 @pytest.mark.parametrize(("path", "job"), [
     ("app/src/page.tsx", "portal"),
     ("deploy/whatsapp-bridge/bridge.test.mjs", "whatsapp-bridge"),
-    ("docs/operations/runbook.md", "graph-reader-pins"),
+    ("nora/app.py", "graph-reader-pins"),
 ])
 @pytest.mark.parametrize(
     "damage", ["failure", "cancelled", "skipped", "missing", "selection-error"]
 )
 def test_selected_work_cannot_be_green_when_it_did_not_succeed(damage, path, job):
-    plan = ci_plan.classify([path], pull_request=True)
+    plan = ci_plan.classify([path])
     assert plan[job]
     needs = {job: {"result": "success" if chosen else "skipped"} for job, chosen in plan.items()}
     needs["classify"] = {"result": "success"}
@@ -101,6 +101,8 @@ def test_full_git_diff_includes_deleted_and_both_renamed_paths_without_file_cap(
     )
     paths = ci_plan.changed_paths(event, tmp_path)
     assert len(paths) == 353
+    # Without the base, the selector would report every edit as an import-time change.
+    assert (paths.base, paths.removed) == (base, {"nora/old.py", "deleted.py"})
     assert {"nora/old.py", "ordinary.md", "deleted.py"} <= set(paths)
     assert ci_plan.classify(paths)["python"]
 
@@ -231,7 +233,7 @@ def test_agent_skill_link_ci_uses_the_same_document_classification(
     assert values["docs_only"] == str(canonical).lower()
     selected = {job for job, chosen in json.loads(values["plan"]).items() if chosen}
     assert selected == (
-        {"contracts", "graph-reader-pins", "ory", "ory-journey", "portal-browser"}
+        {"contracts"}
         if canonical else set(ci_plan.JOBS) - {"codeql-python"})
     if canonical:
         assert "tests/architecture/test_agent_skills.py" in json.loads(values["readers"])
@@ -416,7 +418,7 @@ def test_automatic_join_uses_the_classifier_for_each_automatic_event(
     assert ci_plan.main() == 0
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
     plan = json.loads(values["plan"])
-    expected = ({"contracts", "graph-reader-pins", "ory", "ory-journey", "portal-browser", "python"}
+    expected = ({"contracts", "graph-reader-pins", "python"}
                 if kind == "pull_request"
                 else set(ci_plan.JOBS) - {"codeql-python", "graph-reader-pins"})
     assert {job for job, enabled in plan.items() if enabled} == expected
@@ -499,56 +501,38 @@ def test_python_codeql_is_on_demand_but_other_scans_stay_automatic(
         assert not ci_plan.verify(plan, needs)
 
 
-def test_pull_requests_always_run_the_ory_item1_gate(tmp_path, monkeypatch):
-    # NOR-1 item 1: an unrelated docs diff can never leave the named Ory job
-    # skipped on a PR head — the plan selects it and the join holds it.
-    event = tmp_path / "event.json"
-    event.write_text(json.dumps({"pull_request": {}}))
-    output = tmp_path / "output"
-    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    monkeypatch.setattr("sys.argv", ["ci_plan"])
-    monkeypatch.setattr(ci_plan, "changed_paths", lambda *_: ["docs/operations/runbook.md"])
-    monkeypatch.setattr(ci_plan.affected_tests, "select", lambda paths, repo, **_: [])
-    assert ci_plan.main() == 0
-    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    plan = json.loads(values["plan"])
-    assert plan["ory"] and plan["ory-journey"]
-    needs = {"classify": {"result": "success"}}
-    needs.update({job: {"result": "success" if chosen else "skipped"}
-                  for job, chosen in plan.items()})
+_SERVICE_JOBS = {"ory", "ory-journey", "portal-browser", "graph-reader-pins"}
+
+
+@pytest.mark.parametrize(("path", "selected"), [
+    ("docs/operations/runbook.md", set()),
+    ("deploy/ory/README.md", set()),
+    ("portal/src/main.tsx", set()),
+    ("tests/unit/test_blocks.py", set()),
+    ("nora/agent/guards.py", {"graph-reader-pins"}),
+    ("evals/run.py", {"graph-reader-pins"}),
+    ("tests/architecture/graph_reader_scan.py", {"graph-reader-pins"}),
+    ("app/src/page.tsx", {"portal-browser"}),
+    ("tests/integration/test_managed_portal_browser.py", _SERVICE_JOBS - {"graph-reader-pins"}),
+    ("tests/integration/test_web_browse_journey.py", {"portal-browser"}),
+    ("nora/infra/computer/browser.py", {"portal-browser", "graph-reader-pins"}),
+    ("nora/domain/management.py", _SERVICE_JOBS - {"portal-browser"}),
+    ("nora/app/computer_dispatch.py", {"portal-browser", "graph-reader-pins"}),
+    ("nora/infra/sql/otp.py", _SERVICE_JOBS),
+    ("nora/policy.py", _SERVICE_JOBS),
+    ("nora/web/otp.py", _SERVICE_JOBS),
+    ("nora/people/app/holder_link.py", _SERVICE_JOBS),
+    ("deploy/ory/compose.yaml", _SERVICE_JOBS),
+    ("uv.lock", _SERVICE_JOBS - {"graph-reader-pins"}),
+])
+def test_a_service_job_runs_when_the_diff_hits_its_paths(path, selected):
+    plan = ci_plan.classify([path])
+    assert {job for job in _SERVICE_JOBS if plan[job]} == selected
+    needs = {job: {"result": "success" if chosen else "skipped"} for job, chosen in plan.items()}
+    needs["classify"] = {"result": "success"}
     assert ci_plan.verify(plan, needs)
-    needs["ory-journey"]["result"] = "skipped"
-    assert not ci_plan.verify(plan, needs)
-    needs["ory-journey"]["result"] = "success"
-    needs["ory"]["result"] = "skipped"
-    assert not ci_plan.verify(plan, needs)
-
-
-def test_pull_requests_always_run_the_portal_browser_item5_gate(tmp_path, monkeypatch):
-    # NOR-1 item 5: test_managed_portal_browser is met only when its tests
-    # pass in a job on every PR head — a docs-only diff can never leave the
-    # named job skipped, and the join treats its skip as failure.
-    event = tmp_path / "event.json"
-    event.write_text(json.dumps({"pull_request": {}}))
-    output = tmp_path / "output"
-    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    monkeypatch.setattr("sys.argv", ["ci_plan"])
-    monkeypatch.setattr(ci_plan, "changed_paths", lambda *_: ["docs/operations/runbook.md"])
-    monkeypatch.setattr(ci_plan.affected_tests, "select", lambda paths, repo, **_: [])
-    assert ci_plan.main() == 0
-    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    plan = json.loads(values["plan"])
-    assert plan["portal-browser"]
-    assert not plan["whatsapp-bridge"]
-    needs = {"classify": {"result": "success"}}
-    needs.update({job: {"result": "success" if chosen else "skipped"}
-                  for job, chosen in plan.items()})
-    assert ci_plan.verify(plan, needs)
-    needs["portal-browser"]["result"] = "skipped"
-    assert not ci_plan.verify(plan, needs)
-
+    for job in selected:  # once hit, its skip fails the join
+        assert not ci_plan.verify(plan, needs | {job: {"result": "skipped"}})
 
 
 SUITE = [f"tests/unit/test_{index:02d}.py" for index in range(12)]
