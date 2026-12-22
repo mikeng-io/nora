@@ -470,7 +470,7 @@ def live_changes(
     is given, and its one listening connection, which opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ContractName, ChangeAudience] = {
-        ContractName.DOCUMENTS: DocumentChangeAudience(named_rooms)}
+        ContractName.FILES: DocumentChangeAudience(named_rooms)}
     if (direct_access is None) != (primary_unit is None):
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:
@@ -484,7 +484,7 @@ def live_changes(
 
 
 def _documents_blobs(documents: BlobRoute, exports: BlobRoute) -> BlobRoute:
-    """One `documents` blob route for two owners, chosen by key shape; each checks access."""
+    """One `files` blob route for two owners, chosen by key shape; each checks access."""
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
         owner = exports if is_export_blob_key(key) else documents

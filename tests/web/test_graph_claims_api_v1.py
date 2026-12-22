@@ -244,7 +244,7 @@ async def test_contract_document_matches_router_and_rejects_malformed_queries(
     }
     assert doc_pairs == router_pairs
     assert ("get", "/v1/graph/claims") in doc_pairs
-    assert ("get", "/v1/documents/documents") in doc_pairs
+    assert ("get", "/v1/files/documents") in doc_pairs
 
     claims_op = doc["paths"]["/v1/graph/claims"]["get"]
     params = {p["name"]: p for p in claims_op["parameters"]}

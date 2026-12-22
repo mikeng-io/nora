@@ -241,6 +241,11 @@ def test_an_admitted_series_uses_its_end_bound(
                  id="recurrence-of-none"),
     pytest.param(_operation(trigger=_every(interval=0)), "trigger.recurrence.interval",
                  id="recurrence-interval-zero"),
+    pytest.param(_operation(trigger=_every(stop_after_delivery="yes")),
+                 "trigger.recurrence.stop_after_delivery", id="stop-after-delivery-not-a-flag"),
+    pytest.param(_operation(trigger=_every(stop_after_delivery=True), deadline=_WHEN, condition={
+        "form": "untyped", "value": "The game is discounted."}), "condition",
+                 id="a-look-that-stops-needs-a-condition-code-can-check"),
     pytest.param(_operation(trigger=_every()), "condition",
                  id="recurring-series-ends-on-an-answer"),
     pytest.param(_operation(trigger=_every(), condition={
