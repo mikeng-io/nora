@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+from nora.agent.egress import scan_reply
+from nora.agent.markdown import render_markdown
 from nora.app.recognition_notice import build_recognition_notifier, notice_text
 from nora.config import RecognitionConfig
 from nora.domain.models import DeliveryStatus
@@ -28,6 +30,8 @@ def test_the_words_follow_the_deployments_language_and_name_the_page(
     assert text.endswith(f"{PORTAL}/you")
     sentences = [s for s in re.split(r"[.。]\s*", text.removesuffix(f"{PORTAL}/you")) if s]
     assert len(sentences) == 5
+    # The guards every message passes leave the words as they are.
+    assert render_markdown(text).text == text and scan_reply(text) is None
 
 
 def _build(**over: Any) -> Any:
