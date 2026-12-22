@@ -85,6 +85,21 @@ async def test_past_the_examined_bound_a_page_is_partial_and_names_no_hidden_row
     assert whole["complete"] is True
 
 
+async def test_the_cursor_of_a_stopped_walk_brings_the_row_it_had_not_reached(door, scenario):
+    await _bulk_claims(scenario, [f"claim:early-{n:04}" for n in range(600)],
+                       newest=timedelta(minutes=1), mixed=True)
+    await claim(scenario, "claim:seen-first", at=ago(hours=1))
+    await _bulk_claims(scenario, [f"claim:late-{n:04}" for n in range(600)],
+                       newest=timedelta(hours=2), mixed=True)
+    await claim(scenario, "claim:seen-last", at=ago(hours=5))
+    page = await door.payload(limit=2, until=_iso(NOW))
+    assert [item["id"] for item in page["items"]] == ["claim:seen-first"]
+    assert page["complete"] is True
+    following = await door.payload(limit=2, until=_iso(NOW), cursor=page["next_cursor"])
+    assert [item["id"] for item in following["items"]] == ["claim:seen-last"]
+    assert following["complete"] is True and following["next_cursor"] is None
+
+
 async def test_a_cursor_walk_returns_each_row_once_across_rooms_and_equal_times(
     door, scenario,
 ):

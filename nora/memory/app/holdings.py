@@ -271,7 +271,7 @@ class HoldingReads:
                 found.more or found.stopped or not found.complete)
             # A walk that stopped is not a gap where the cursor goes on from its last row.
             return Page(items=self._render(found, people), order=order,
-                        complete=found.complete and (follows or not found.stopped),
+                        complete=found.complete and not (found.stopped and last is None),
                         next_cursor=place(last).token() if follows and last else None)
 
         return await self._guard.answer(_answer)
