@@ -29,6 +29,7 @@ from nora.memory import (
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.memory.domain.threads import thread_address
+from tests.infra.test_full_rooms import _bare_rooms
 from tests.infra.test_graph_threads import A, _Graph, _reads
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_pass_leftovers import opening, wiring
@@ -81,6 +82,8 @@ async def test_a_live_conversation_shows_as_a_thread_with_its_ending_and_account
         await record_pass_handoff_note("Ask who else comes")
         await settle_pass()
     await wire.condition_matcher(scenario.engine).run_once()
+    # No writer on this path left a room without its platform.
+    assert await _bare_rooms(scenario.engine) == {}
 
     read = await _reads(_Graph(scenario)).get_thread(A, thread_id=thread_address(UNIT, outcome.id))
     assert read.outcome is ReadOutcome.OK, read
