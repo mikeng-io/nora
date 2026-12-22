@@ -68,10 +68,9 @@ def full_room_refs(rooms: Iterable[RoomFacts]) -> dict[str, str]:
 
 
 def decide_rooms(scope: MemberScope, recorded: Mapping[str, frozenset[str]]) -> MemberScope:
-    """What a room is comes from its recorded lines, who holds it from access. A room held now
-    or recorded `dm` is direct; one recorded `group` and never `dm` is shared; one with no
-    recorded line is neither, so no member is shown its rows. `recorded` gives each room key
-    the kinds its lines say, hidden and deleted lines too."""
+    """What a room is comes from its recorded lines (`recorded`, by room key), who holds it from
+    access: held now or recorded `dm` is direct; recorded `group` and never `dm` is shared; a
+    room with no recorded line is neither, so no member is shown its rows."""
     direct = scope.direct_rooms | frozenset(
         key for key, kinds in recorded.items() if "dm" in kinds)
     shared = frozenset(key for key, kinds in recorded.items() if "group" in kinds) - direct
