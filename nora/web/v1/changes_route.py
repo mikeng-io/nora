@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 
 from aiohttp import web
 from pydantic import BaseModel, ConfigDict
 
 from nora.domain.api import Caller, CallerKind, ContractName
-from nora.domain.changes import DocumentsCollection
+from nora.domain.changes import ChangeKind, DocumentsCollection
 
 from .body import CALLER_KEY, COOKIE_AUTH_KEY, REIDENTIFY_KEY, proves_same_origin
 from .changes import ChangeHub, Reidentify
@@ -40,7 +40,7 @@ class ChangeNotice(BaseModel):
 
     contract: ContractName
     collection: DocumentsCollection
-    kind: Literal["content_changed"]
+    kind: ChangeKind
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,7 @@ def register_changes_route(
         if request[COOKIE_AUTH_KEY] and not proves_same_origin(request, portal_origin):
             return web.json_response({"error": "forbidden"}, status=403)
         reidentify: Reidentify = request[REIDENTIFY_KEY]
-        stream = route.hub.open(caller, reidentify)
+        stream = await route.hub.open(caller, reidentify)  # headers only after its baseline
         if stream is None:
             return unavailable_auth()
         try:
@@ -108,6 +108,9 @@ def add_changes_path(paths: dict[str, Any], schemas: dict[str, Any], route: Chan
             "x-nora-name": route.stable_name,
             "x-nora-callers": sorted(caller.value for caller in route.callers),
             "x-nora-kind": "changes",
+            "description": "Open the stream first, then read: a change after that read is "
+                           "noticed. `access_changed` means what you may see changed: hide "
+                           "that collection now and show only what the next read returns.",
             "responses": {
                 "200": {
                     "description": "Server-sent events: each `data:` line is one notice; "
@@ -120,7 +123,8 @@ def add_changes_path(paths: dict[str, Any], schemas: dict[str, Any], route: Chan
                 "401": UNAUTHORIZED_RESPONSE,
                 "403": {"description": "A browser session whose request does not prove it comes "
                                        "from the portal's own origin.", "content": error},
-                "503": {"description": "Not listening, at a limit, or the caller check failed.",
+                "503": {"description": "Not listening, at a limit, or the caller or access "
+                                       "check failed.",
                         "content": error},
             },
         },

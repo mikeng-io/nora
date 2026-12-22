@@ -129,6 +129,10 @@ async def test_every_reference_in_the_contract_document_resolves(aiohttp_client:
     assert [r for r in refs if r.removeprefix("#/components/schemas/") not in schemas] == []
     notice = schemas["changes.notice"]["properties"]
     assert notice["collection"]["enum"] == ["documents", "revisions"]
+    kind = schemas[notice["kind"]["$ref"].removeprefix("#/components/schemas/")]
+    assert kind["enum"] == ["content_changed", "access_changed"]
+    get = doc["paths"]["/v1/changes"]["get"]
+    assert get["description"].startswith("Open the stream first, then read")
 
 
 async def test_a_stream_route_no_caller_may_use_is_not_found_for_every_method(
