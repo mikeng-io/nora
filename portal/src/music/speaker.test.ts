@@ -12,10 +12,12 @@ let down = false;
 /** What a lock screen or a headset can press. */
 const keys: Record<string, () => void> = {};
 const freed: string[] = [];
+/** Between which seconds a song is heard, where Nora has said so. */
+let ends: Record<string, { from: number; to: number }> = {};
 
 vi.mock("../api/proposed", () => ({
   soundOf: (track: string) => `/${track}`,
-  proposed: { musicTell: async (d: Do) => { if (down) return { outcome: "unavailable", when: "", payload: null }; said.push(d); held = step(held, d, you, Date.now()); const payload = view(held, Date.now()); await slow; return { outcome: "ok", when: "", payload }; } },
+  proposed: { musicLevels: async (track: string) => ({ payload: ends[track] ? { levels: new Uint8Array(), ...ends[track] } : null }), musicTell: async (d: Do) => { if (down) return { outcome: "unavailable", when: "", payload: null }; said.push(d); held = step(held, d, you, Date.now()); const payload = view(held, Date.now()); await slow; return { outcome: "ok", when: "", payload }; } },
 }));
 
 /** An audio element as far as the speaker knows one. */
@@ -23,7 +25,7 @@ class Sound extends EventTarget {
   static all: Sound[] = [];
   src = ""; paused = true; ended = false; currentTime = 0; preload = "";
   constructor() { super(); Sound.all.push(this); }
-  load() {}
+  load() { this.paused = true; }
   removeAttribute() { this.src = ""; }
   async play() { this.paused = false; this.ended = false; }
   pause() { this.paused = true; }
@@ -35,7 +37,7 @@ const add = (id: string) => { held = step(held, { do: "add", id, found: { track:
 beforeEach(() => {
   Object.defineProperty(navigator, "mediaSession", { configurable: true, value: { metadata: null, setActionHandler: (k: string, f: () => void) => { keys[k] = f; } } });
   vi.stubGlobal("MediaMetadata", class {});
-  vi.useFakeTimers(); vi.resetModules(); vi.stubGlobal("Audio", Sound); vi.stubGlobal("fetch", async () => { throw new TypeError("no network"); }); said.length = Sound.all.length = 0; slow = null; down = false; freed.length = 0; held = silent(Date.now()); add("a"); add("b"); add("c"); });
+  vi.useFakeTimers(); vi.resetModules(); vi.stubGlobal("Audio", Sound); vi.stubGlobal("fetch", async () => { throw new TypeError("no network"); }); said.length = Sound.all.length = 0; slow = null; down = false; freed.length = 0; ends = {}; held = silent(Date.now()); add("a"); add("b"); add("c"); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 async function started() {
@@ -176,6 +178,24 @@ test("pressing Play here again on the device that plays keeps the next song it h
   await speaker.playHere(view(held, Date.now()));
   Sound.all[0]!.end();
   expect(Sound.all[1]).toMatchObject({ src: "blob:/b", paused: false });
+});
+
+test("the silence at the end of a song and at the start of the next is not played", async () => {
+  fetching();
+  ends = { a: { from: 0, to: 34 }, b: { from: 1.5, to: 200 } };
+  await started();
+  await settle();
+  const [one, other] = Sound.all as [Sound, Sound];
+  other.dispatchEvent(new Event("loadedmetadata"));
+  expect(other.currentTime).toBe(1.5);
+  one.currentTime = 33.9;
+  one.dispatchEvent(new Event("timeupdate"));
+  expect(other.paused).toBe(true);
+  one.currentTime = 34.1;
+  one.dispatchEvent(new Event("timeupdate"));
+  expect([one.paused, other.paused, other.currentTime]).toEqual([true, false, 1.5]);
+  await settle();
+  expect(held.now!.song.id).toBe("b");
 });
 
 test("a download of the next song that is cut off is tried again after a while", async () => {

@@ -25,6 +25,8 @@ let telling = false;
 /** The next song, whole on this device before its turn, so that it follows without a silence. `again` is when it may be asked for once more. */
 type Whole = { track: string; url: string | null; again: number };
 let ahead: Whole | null = null;
+/** Between which seconds a song is heard. The silence at its two ends is not played. */
+const heard = new Map<string, { from: number; to: number }>();
 /** The whole song that sounds now, if it was held before its turn. */
 let sounding: Whole | null = null;
 let turn = 0, start = 0, spoke = 0, timer: ReturnType<typeof setInterval> | undefined, whose: string | null = null;
@@ -75,8 +77,11 @@ function make(): HTMLAudioElement {
   a.preload = "auto";
   // The two change places, so each listens only while it is the one that sounds.
   const on = (what: string, then: () => void) => a.addEventListener(what, () => { if (a === audio) then(); });
-  on("timeupdate", speak);
-  on("loadedmetadata", () => { if (start > 1) a.currentTime = start; });
+  on("timeupdate", () => { if (playing && a.currentTime >= (heard.get(playing.track)?.to ?? Infinity)) onward(); else speak(); });
+  a.addEventListener("loadedmetadata", () => {
+    const from = a === audio ? start : heard.get(ahead?.track ?? "")?.from ?? 0;
+    if (from > 0) a.currentTime = from;
+  });
   on("ended", onward);
   // Paused or resumed from the lock screen, a headset or a phone call: the others are told.
   on("pause", () => { if (here.get() && playing && a.paused && !a.ended && !still) { still = true; void owe({ do: "pause", device }); } });
@@ -85,12 +90,18 @@ function make(): HTMLAudioElement {
   return a;
 }
 
+async function listen(track: string) {
+  if (heard.has(track)) return;
+  const { payload } = await proposed.musicLevels(track).catch(() => ({ payload: null }));
+  if (payload) heard.set(track, { from: payload.from, to: payload.to });
+}
+
 /** Fetches the next song. One that cannot be fetched is asked for again after a while, and when its turn comes. */
 async function fetchAhead(track: string) {
   if (ahead?.track === track && Date.now() < ahead.again) return;
   drop(ahead);
   const mine: Whole = (ahead = { track, url: null, again: Infinity });
-  const whole = await fetch(soundOf(track)).then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+  const [whole] = await Promise.all([fetch(soundOf(track)).then((r) => (r.ok ? r.blob() : null)).catch(() => null), listen(track)]);
   if (ahead !== mine) return;
   if (!whole) { mine.again = Date.now() + 10_000; return; }
   mine.url = URL.createObjectURL(whole);
@@ -108,7 +119,9 @@ function drop(one: Whole | null) {
 function load(song: Song, at: number) {
   playing = song;
   after = null;
-  start = at;
+  const from = heard.get(song.track)?.from ?? 0;
+  start = at > 1 ? Math.max(at, from) : from;
+  void listen(song.track);
   still = false;
   const was = sounding;
   sounding = ahead?.track === song.track && ahead.url ? ahead : null;
@@ -116,7 +129,7 @@ function load(song: Song, at: number) {
     ahead = null;
     [audio, spare] = [spare, audio];
     spare!.pause();
-    if (at > 1) audio!.currentTime = at;
+    if (Math.abs(audio!.currentTime - start) > 0.05) audio!.currentTime = start;
   } else audio!.src = soundOf(song.track);
   drop(was);
   sound(!!sounding);

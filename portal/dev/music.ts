@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Connect, Plugin } from "vite";
-import { levels } from "../src/music/levels.ts";
+import { loudness, type Loudness } from "../src/music/levels.ts";
 import { pick, silent, step, view, wantsMore, type Do, type Found } from "../src/music/queue.ts";
 
 const run = promisify(execFile);
@@ -59,11 +59,11 @@ export function music(): Plugin {
     }
     return file;
   };
-  const measured = new Map<string, Promise<Uint8Array>>();
+  const measured = new Map<string, Promise<Loudness>>();
   const measure = (track: string) => {
     let all = measured.get(track);
     if (!all) {
-      all = fetched(track).then((path) => new Promise<Uint8Array>((done, failed) => {
+      all = fetched(track).then((path) => new Promise<Loudness>((done, failed) => {
         const parts: Buffer[] = [];
         const ffmpeg = spawn("ffmpeg", ["-v", "error", "-i", path, "-ac", "1", "-ar", `${PER_SECOND}`, "-f", "f32le", "-"], { stdio: ["ignore", "pipe", "inherit"] });
         ffmpeg.stdout.on("data", (b: Buffer) => parts.push(b));
@@ -71,7 +71,7 @@ export function music(): Plugin {
         ffmpeg.on("close", (code) => {
           if (code) return failed(new Error("ffmpeg"));
           const raw = Buffer.concat(parts);
-          done(levels(new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + (raw.length & ~3))), PER_SECOND));
+          done(loudness(new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + (raw.length & ~3))), PER_SECOND));
         });
       }));
       all.catch(() => measured.delete(track));
@@ -115,7 +115,7 @@ export function music(): Plugin {
       held = step(held, d, WHO, Date.now());
       const screen = url.searchParams.get("screen");
       if (d.do === "heard") say("heard", `${d.at.toFixed(1)}s`, `screen ${screen}`);
-      else say(held === was ? "(nothing)" : "->", d.do, `screen ${screen}`, "| now:", held.now?.song.title ?? "nothing", "| next:", held.next[0]?.title ?? "nothing");
+      else say(held === was ? "(nothing)" : "->", d.do, `screen ${screen}`, ...(d.do === "play_here" ? [url.searchParams.get("page")] : []), "| now:", held.now?.song.title ?? "nothing", "| next:", held.next[0]?.title ?? "nothing");
       ready();
       void fill();
       return json(res, view(held, Date.now()));
@@ -131,7 +131,10 @@ export function music(): Plugin {
       return json(res, songs);
     }
     if (!TRACK.test(track)) return json(res, {}, 404);
-    if (what === "levels") return void res.writeHead(200, { "Content-Type": "application/octet-stream" }).end(await measure(track));
+    if (what === "levels") {
+      const { levels, from, to } = await measure(track);
+      return void res.writeHead(200, { "Content-Type": "application/octet-stream", "X-Heard": `${from} ${to}` }).end(levels);
+    }
     if (what !== "audio") return json(res, {}, 404);
     // Tried three times: then it cannot be had, which is all that lets a device pass it over.
     const path = await fetched(track).catch(() => null);
