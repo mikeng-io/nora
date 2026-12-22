@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, MessageCircle, Paperclip } from "lucide-react";
 import type { CSSProperties } from "react";
+import { refers } from "../api/messages";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
@@ -29,10 +30,10 @@ export default function DocumentPage({ id }: { id: string }) {
           <div className="meta" style={{ marginTop: 0, marginBottom: 16 }}>
             {d.room && <span className="tag">{d.room}</span>}
             <span>{t("documents.updated", { time: clock(d.updated_at) })}</span>
-            <button className="b sm" style={{ marginLeft: "auto" }} onClick={() => askAbout({ kind: "document", id, label: d.title })}>
+            {refers && <button className="b sm" style={{ marginLeft: "auto" }} onClick={() => askAbout({ kind: "document", id, label: d.title })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("document.ask")}
-            </button>
+            </button>}
           </div>
           <div className="reading">
             <div className="docsheet" style={{ viewTransitionName: sheetName(id) }}><DocumentView of={d} /></div>

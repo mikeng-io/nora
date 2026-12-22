@@ -1,9 +1,8 @@
 import { useEffect, useRef } from "react";
-import type { Progress } from "../api/proposed";
 import { t } from "../i18n";
 import { reduced } from "../thread/pace";
+import type { Step } from "./progress";
 
-type Step = NonNullable<Progress>["step"];
 const [WIDE, HIGH, STRANDS] = [232, 40, 6];
 
 /** Where a strand is at one point of its way: it runs as she reads, swells where she is looking, and loops as she writes. */
@@ -15,6 +14,8 @@ function lie(step: Step, u: number, i: number, s: number): [number, number] {
     const near = Math.exp(-(((u - 0.5 - 0.4 * Math.sin(s * 1.7)) / 0.13) ** 2));
     return [x, mid + 17 * near * Math.sin(turn + s * 2.4) + held * 1.6 * Math.sin(u * 20 - s * 5 + i)];
   }
+  if (step === "taken") return [x, mid + held * 7 * Math.sin(u * 7 - s * 2.6 + turn)];
+  if (step === "working") return [x, mid + held * 12 * Math.sin(u * 9 - s * 4.4 + turn) * Math.cos(turn * 0.5 + s * 0.9)];
   const loop = u * 6.283 * 8;
   return [x + 9 * Math.sin(loop), mid + held * (6 + 7 * Math.abs(Math.sin(u * 9.1))) * Math.cos(loop)];
 }

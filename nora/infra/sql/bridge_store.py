@@ -17,7 +17,9 @@ from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.changes import line_change
 from nora.domain.lineage import PORTAL
+from nora.infra.sql.changes import publish
 from nora.infra.sql.engine import sql_clock
 
 from .schema import (
@@ -281,7 +283,8 @@ class SqlBridgeStore:
                           generation: int, state: str,
                           result: dict[str, Any] | None = None) -> bool:
         """Fenced completion — a stale generation writes nothing and answers
-        False so the caller knows ownership was lost rather than completed."""
+        False so the caller knows ownership was lost rather than completed. A portal turn's end
+        tells its person's open streams, as a new line does, in the same transaction."""
         # "retryable_failure" is a named non-terminal state (claimable again
         # after `due_at`), "pending" the plain re-park; both leave
         # `completed_at` unset, which is what non-terminal means on the row.
@@ -298,8 +301,15 @@ class SqlBridgeStore:
             .concat(sa.cast(result or {}, pg.JSONB)),
             lease_owner=None, leased_until=None,
             updated_at=sql_clock(conn, sa.func.now()),
-            completed_at=sql_clock(conn, sa.func.now()) if state in WORK_TERMINAL else None))
-        return res.rowcount == 1
+            completed_at=sql_clock(conn, sa.func.now()) if state in WORK_TERMINAL else None)
+            .returning(BRIDGE_WORK.c.kind, BRIDGE_WORK.c.platform, BRIDGE_WORK.c.conversation_id))
+        ended = res.one_or_none()
+        if ended is None:
+            return False
+        # An end that wrote no line would otherwise reach an open portal only at its next read.
+        if state in WORK_TERMINAL and ended.kind == "turn" and ended.platform == PORTAL:
+            await publish(conn, line_change(ended.conversation_id))
+        return True
 
     async def record_admission(self, conn: AsyncConnection, work_id: int, *,
                                generation: int, admission: dict[str, Any]) -> bool:

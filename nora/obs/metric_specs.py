@@ -1165,6 +1165,12 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         ("platform", "result"),
     ),
     _CounterSpec(
+        "nora_discord_thread_refusals_total",
+        "Discord thread events, commands and effects refused, by reason: private, or unknown when "
+        "the thread's privacy could not be read. It carries no thread id, name or content.",
+        ("reason",),
+    ),
+    _CounterSpec(
         "nora_api_reads_total",
         "API reads by declared contract ("
         + "/".join(CONTRACT_NAMES)

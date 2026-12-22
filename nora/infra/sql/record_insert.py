@@ -11,7 +11,13 @@ from nora.domain.changes import line_change
 from nora.domain.external_files import external_files_json
 from nora.domain.lineage import PORTAL
 from nora.domain.media import media_json
-from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef, mentions_json
+from nora.domain.models import (
+    DeliveryStatus,
+    NormalizedMessage,
+    PersonRef,
+    mentions_json,
+    recorded_raw_json,
+)
 from nora.infra.sql.changes import publish
 
 MentionResolver = Callable[[str, str], Awaitable[PersonRef | None]]
@@ -36,7 +42,7 @@ def record_insert_values(
         "body": message.body,
         "is_nora": int(is_nora),
         "delivery_status": delivery_status.value,
-        "raw_json": json.dumps(message.raw),
+        "raw_json": recorded_raw_json(message),
         "quoted_ts": message.quote.quoted_ts if message.quote else None,
         "media_json": media_json(message.media_blobs),
         "external_files_json": external_files_json(message.external_files),

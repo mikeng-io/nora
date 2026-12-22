@@ -39,6 +39,7 @@ from nora.infra.sql.item_registration import item_graph_id
 from nora.memory.adapters.admission_rows import GRAPH_TABLES, SqlAdmissionRows
 from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.condition_matcher import SqlIntentionBatch
+from nora.memory.adapters.condition_sources import ConditionSources
 from nora.memory.adapters.delivery_arbitration import (
     DeliveryReadError,
     check_deliveries,
@@ -66,6 +67,7 @@ from nora.memory.domain.admission_proposals import (
     Revise,
     RowFacts,
 )
+from nora.memory.domain.conditions import ItemMatch
 from nora.memory.domain.lesson_admission import LessonInventory, lesson_inventory_refusal
 from nora.memory.domain.skill_admission import (
     LEARNED_PARTS,
@@ -117,6 +119,15 @@ class SqlAdmissionStore:
         try:
             async with self._engine.connect() as conn:
                 return await skill_deeds(conn, unit, ids, now)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def recorded(self, unit: str, intention: str, condition: ItemMatch) -> bool:
+        """Whether any source records what this item match waits for, as the matcher reads it."""
+        try:
+            async with self._engine.connect() as conn:
+                return bool(await ConditionSources(conn).items(
+                    {"unit": unit, "id": intention}, condition))
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 

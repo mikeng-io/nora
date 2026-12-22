@@ -949,6 +949,27 @@
     "title": "ManagementOperationItem",
     "type": "object"
    },
+   "MessageAnswer": {
+    "description": "Where the answer a person's portal line is owed stands; never why it ended.",
+    "properties": {
+     "state": {
+      "enum": [
+       "waiting",
+       "working",
+       "answered",
+       "ended",
+       "unknown"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "state"
+    ],
+    "title": "MessageAnswer",
+    "type": "object"
+   },
    "MessageAttachment": {
     "description": "A file held for a line, by content key; the bytes are the `media` contract's.",
     "properties": {
@@ -971,6 +992,17 @@
    "MessageItem": {
     "description": "One line of the direct room that was read: the viewer's or Nora's.",
     "properties": {
+     "answer": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MessageAnswer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "attachments": {
       "items": {
        "$ref": "#/components/schemas/MessageAttachment"

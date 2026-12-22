@@ -51,9 +51,9 @@ class DiscordReactor:
             log.debug("no discord message id to react to; skipping")
             return ReactionResult(ok=False, supported=False)
 
-        # conversation_id is "<guild_id>/<channel_id>"; the endpoint addresses
-        # the channel alone, exactly as `DiscordSender.send` does.
-        channel_id = target.conversation_id.rsplit("/", 1)[-1]
+        # conversation_id is "<guild_id>/<channel_id>"; the endpoint addresses the channel alone, or
+        # the thread that holds the message, exactly as `DiscordSender.send` does.
+        channel_id = target.thread or target.conversation_id.rsplit("/", 1)[-1]
         url = (
             f"{self._base_url}/channels/{channel_id}/messages/{to_message_id}"
             f"/reactions/{quote(emoji, safe='')}/@me"

@@ -1,16 +1,16 @@
 import { useState, type CSSProperties, type PointerEvent } from "react";
-import { locale, t } from "../i18n";
+import { inLanguage, t } from "../i18n";
 import type { Props } from "./catalog";
 import { curve } from "./curve";
 
 type Data = Props<"Chart">["data"];
-const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
-const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
+const number = inLanguage((l) => new Intl.NumberFormat(l, { maximumFractionDigits: 1 }));
+const percent = inLanguage((l) => new Intl.NumberFormat(l, { style: "percent", maximumFractionDigits: 0 }));
 
 /** One measure on one axis, in one colour; the numbers themselves are always there as a table. */
 export function Chart({ kind, title, unit, caption, data }: Props<"Chart">) {
   // A currency leads its number; any other unit follows it.
-  const say = (v: number) => (!unit ? number.format(v) : /\p{Sc}$/u.test(unit) ? `${unit}${number.format(v)}` : `${number.format(v)} ${unit}`);
+  const say = (v: number) => (!unit ? number().format(v) : /\p{Sc}$/u.test(unit) ? `${unit}${number().format(v)}` : `${number().format(v)} ${unit}`);
   return (
     <figure className="fig">
       {title && <b>{title}</b>}
@@ -36,7 +36,7 @@ function Bars({ data, say, share }: { data: Data; say: (v: number) => string; sh
       {data.map((d, i) => (
         <li key={i} style={{ "--from": `${((Math.min(0, d.value) - low) / span) * 100}%`, "--long": `${(Math.abs(d.value) / span) * 100}%` } as CSSProperties}>
           <span>{d.label}</span>
-          <span className="right">{say(d.value)}{share && <span className="soft"> · {percent.format(Math.max(0, d.value) / total)}</span>}</span>
+          <span className="right">{say(d.value)}{share && <span className="soft"> · {percent().format(Math.max(0, d.value) / total)}</span>}</span>
           <i aria-hidden="true" />
         </li>
       ))}

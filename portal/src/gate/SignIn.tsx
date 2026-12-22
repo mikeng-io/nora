@@ -5,13 +5,21 @@ import { useEffect, useState, type CSSProperties } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { api } from "../api/client";
 import { demo } from "../api/demo";
-import { t } from "../i18n";
+import { inLanguage, t } from "../i18n";
 import { signedOut } from "../shell/session";
 import { Brand } from "./Brand";
 
 type Step = { at: "choose" } | { at: "account" } | { at: "code"; challenge: string; platform: "signal" | "whatsapp" };
 
 const STORY = ["signin.story.1", "signin.story.2", "signin.story.3", "signin.story.4"] as const;
+
+const words = inLanguage((l) => new Intl.Segmenter(l, { granularity: "word" }));
+/** A sentence in the pieces it may break between: its words, each with what follows it. */
+function pieces(text: string): string[] {
+  const all: string[] = [];
+  for (const { segment, isWordLike } of words().segment(text)) isWordLike || !all.length ? all.push(segment) : all.push(all.pop() + segment);
+  return all;
+}
 
 /** Only people Nora already knows sign in; nobody registers here. */
 export function SignIn() {
@@ -51,7 +59,7 @@ export function SignIn() {
   return (
     <div className="gate split">
       <section className="story">
-        <h1 aria-label={t("signin.story")}>{t("signin.story").split(" ").map((w, i) => <span key={i} aria-hidden="true"><span style={{ animationDelay: `${i * 70}ms` }}>{w}</span> </span>)}</h1>
+        <h1 aria-label={t("signin.story")}>{pieces(t("signin.story")).map((w, i) => <span key={i} aria-hidden="true"><span style={{ animationDelay: `${i * 70}ms` }}>{w.trimEnd()}</span>{w.endsWith(" ") && " "}</span>)}</h1>
         <ol>
           {STORY.map((k, i) => <li key={k} className={i > 1 ? "will" : undefined} style={{ "--at": `${480 + i * 170}ms` } as CSSProperties}>{t(k)}</li>)}
         </ol>

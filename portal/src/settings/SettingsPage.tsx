@@ -1,13 +1,24 @@
 import { Bell, Languages, Map as MapIcon, MapPinOff, RadioTower, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
 import { Switch } from "glisse";
 import { useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { demo, sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
-import { t } from "../i18n";
+import { language, LANGUAGES, setLanguage, t, type Language } from "../i18n";
 import { ThemeSwitch } from "../shell/Frame";
 import { Pane, Row } from "../shell/panes";
 import { Select } from "../shell/Select";
 import { moving, setMoving } from "../thread/pace";
+
+/** The page is said anew at once, and the hand stays on the choice. */
+function speak(next: Language) {
+  const change = () => {
+    flushSync(() => setLanguage(next));
+    document.getElementById("language")?.focus();
+  };
+  if (document.startViewTransition) document.startViewTransition(change);
+  else change();
+}
 
 /** What this device does: its look, its language and whether it is told when Nora writes. */
 export function SettingsPage() {
@@ -25,7 +36,9 @@ export function SettingsPage() {
         <Pane>
           <Row mark={<SunMoon className="i" aria-hidden="true" />} name={t("settings.theme")} line={t("settings.themeNote")}><ThemeSwitch /></Row>
           <Row mark={<Languages className="i" aria-hidden="true" />} id="lang" name={t("settings.language")} line={t("settings.languageNote")}>
-            <Select aria-labelledby="lang" defaultValue="en"><option value="en">English</option></Select>
+            <Select id="language" aria-labelledby="lang" value={language.get()} onChange={(e) => speak(e.target.value as Language)}>
+              {Object.entries(LANGUAGES).map(([tag, name]) => <option key={tag} value={tag} lang={tag}>{name}</option>)}
+            </Select>
           </Row>
           <Row mark={<Bell className="i" aria-hidden="true" />} id="notify" name={t("settings.notify")} line={t("settings.notifyNote")}>
             <Switch aria-labelledby="notify" checked={notify} onCheckedChange={setNotify} />

@@ -3,7 +3,7 @@
 # ruff: noqa: F811 - pytest resolves imported fixture names.
 
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
@@ -190,15 +190,16 @@ async def world(engine):
     await _health(engine, "presence", "up", scope=_CIRCLE, at=_AT - timedelta(minutes=1))
     await _health(engine, "social.x", "up", at=_AT - timedelta(minutes=1))
     async with engine.begin() as conn:
-        # The subject's circle, as the presence collector records it.
-        ms = int((_AT - timedelta(minutes=1)).timestamp() * 1000)
+        # The subject is still recorded: the matcher reads that on the real clock.
+        recorded = datetime.now(UTC)
+        ms = int(recorded.timestamp() * 1000)
         await conn.execute(sa.insert(PRESENCE_FIXES).values(
             circle_id=_CIRCLE, person_id=_PERSON, unit=_UNIT, ts=ms, lat=0.0, lng=0.0,
             wire_state="live", recorded_at=ms))
         await _register(conn, SOCIAL_POLL, "item:generated-poll")
         await conn.execute(sa.insert(SOCIAL_POLL).values(
             network="x", person=_PERSON, stage="probe", outcome="unchanged", unit=_UNIT,
-            graph_id="item:generated-poll", asserted_at=_AT - timedelta(minutes=1)))
+            graph_id="item:generated-poll", asserted_at=recorded))
     return _World(engine, _Rooms())
 
 
