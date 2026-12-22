@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronLeft, MapPin, MessageCircle } from "lucide-react";
 import type { CSSProperties } from "react";
+import { refers } from "../api/messages";
 import type { ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/client";
 import { proposed, type Offer } from "../api/proposed";
 import { q } from "../api/queries";
@@ -9,7 +10,7 @@ import { CityPicture } from "../circle/CityPicture";
 import { AnswerChips, EventPeople, eventTime, useInvite } from "../circle/Events";
 import { closed, Missing } from "../cards/OfferChips";
 import { askAbout } from "../conversation/state";
-import { t, tn, type MessageKey } from "../i18n";
+import { parts, t, tn, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
 import { Arches } from "../shell/icons";
 import { Avatars, useNames } from "../shell/people";
@@ -57,7 +58,7 @@ export function ThreadPage({ id }: { id: string }) {
               <span>{names(head.people)}</span>
               {head.room && <span className="tag">{head.room}</span>}
               {head.state === "settled" && <span className="tag">{t("tag.settled")}</span>}
-              {head.ending && <span>{[ended(head.ending), head.ended_at && clock(head.ended_at)].filter(Boolean).join(", ")}</span>}
+              {head.ending && <span>{parts([ended(head.ending), head.ended_at && clock(head.ended_at)])}</span>}
               {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
             </div>
           )}
@@ -68,10 +69,10 @@ export function ThreadPage({ id }: { id: string }) {
               <div>
                 <Sections thread={detail} offerId={extra?.offer ?? null} />
                 <div className="acts">
-                  <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}>
+                  {refers && <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}>
                     <MessageCircle className="i" aria-hidden="true" />
                     {t("thread.askToChange")}
-                  </button>
+                  </button>}
                   <Link className="b" to="/graph" search={{ tell: id }} viewTransition>
                     <Arches />
                     {t("graph.how")}
@@ -209,7 +210,7 @@ function Rests({ row }: { row: ThreadRow }) {
           <div className={row.state === "retired" ? "gone" : undefined}>
             {guess && <span className="tag">{t("tag.guess")}</span>} {row.state === "disputed" && <span className="tag">{t("tag.disputed")}</span>} {row.text}
           </div>
-          <div className="small soft">{[row.by?.name, when, since].filter(Boolean).join(", ")}</div>
+          <div className="small soft">{parts([row.by?.name, when, since])}</div>
         </div>
       </div>
     </li>

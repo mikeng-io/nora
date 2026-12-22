@@ -14,7 +14,7 @@ import { legAt } from "../circle/movement";
 import { knownUntil, whereAt } from "../circle/signal";
 import { legName } from "../circle/words";
 import { parts } from "../documents/parts";
-import { t } from "../i18n";
+import { listed, t } from "../i18n";
 import { useAct } from "../shell/act";
 import { useRecord } from "../shell/records";
 import { clock } from "../time";
@@ -30,7 +30,7 @@ function Places({ props: { ids } }: Named<"Places">) {
   const places = ids.map(week.placeOf).filter((p): p is MapPlace => !!p);
   if (!places.length) return <Missing error={null} answered what="" />;
   return (
-    <div className="bleed" role="img" aria-label={places.map((p) => p.name).join(", ")}>
+    <div className="bleed" role="img" aria-label={listed(places.map((p) => p.name))}>
       <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} margin={36} />
     </div>
   );

@@ -1,6 +1,6 @@
 // A row in words: who or what it is from, how sure she is of it and what became of it.
 import type { GraphRow } from "../api/proposed";
-import { t, type MessageKey } from "../i18n";
+import { parts, t, type MessageKey } from "../i18n";
 import { useNames } from "../shell/people";
 import { clock } from "../time";
 import { NORA } from "./model";
@@ -27,7 +27,7 @@ export function useRowWords() {
     /** What kind of thing it is and whose: "Mei said", "Nora believes". */
     what: (r: GraphRow) => (r.form === "sent" ? t("graph.what.noraSaid") : r.kind === "intention" && r.state !== "open" ? t("graph.what.meant") : t(WHAT[r.form], r.by ? { name: names([r.by]) } : { name: "" })),
     when: (r: GraphRow) => [r.at && clock(r.at), r.room?.name].filter(Boolean).join(" · "),
-    how: (r: GraphRow) => [r.reasoning && t(HOW[r.reasoning]), r.confidence && t(SURE[r.confidence])].filter(Boolean).join(" "),
-    ended: (r: GraphRow) => (r.ending ? [t(ENDED[r.ending]), r.ended_at && clock(r.ended_at)].filter(Boolean).join(", ") : r.state === "open" && r.due_at ? t("graph.due", { time: clock(r.due_at) }) : null),
+    how: (r: GraphRow) => [r.reasoning && t(HOW[r.reasoning]), r.confidence && t(SURE[r.confidence])].filter(Boolean).join(t("join.sentences")),
+    ended: (r: GraphRow) => (r.ending ? parts([t(ENDED[r.ending]), r.ended_at && clock(r.ended_at)]) : r.state === "open" && r.due_at ? t("graph.due", { time: clock(r.due_at) }) : null),
   };
 }

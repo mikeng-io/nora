@@ -76,7 +76,7 @@ The conversation is `src/conversation/`: assistant-ui's unstyled parts for behav
 ([ADR 0047](../docs/adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md)),
 given its lines by `runtime.ts`. `src/api/messages.ts` reads and writes the person's portal room, and
 `src/api/changes.ts` listens for Nora's notices while the page is looked at. What a message cannot carry
-yet, such as what it is about, goes into its words where its writer sees it. Diagrams, the conversation and documents load when first needed.
+yet, such as what it is about, is offered on the sample only (`refers`). Diagrams, the conversation and documents load when first needed.
 
 ## On the device
 
@@ -91,8 +91,12 @@ so that every open page of the device asks again.
 
 ## Language
 
-Every word the portal shows is in `src/i18n/en.ts`, read through `t()`. Another
-language is a second catalogue with the same keys.
+Every word the portal shows is in `src/i18n/en.ts`, read through `t()`, and again in `zh-Hant.ts` and
+`zh-Hans.ts`; a key missing from either fails the type check. A new sentence is one message with blanks and no typed gaps around them in Chinese,
+never pieces put together, because each language orders them its own way. What writes dates, numbers or
+lists is made with `inLanguage()`, so it follows the choice in Settings. Traditional is written Chinese
+in Hong Kong's words; Simplified has its own words and is no conversion of it. The map's names follow
+the language too.
 
 ## The graph
 

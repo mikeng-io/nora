@@ -96,6 +96,13 @@ The portal is one page that changes, never a series of pages that load.
 
 How it moves is [desk motion](../appearance/motion.md).
 
+## What language it speaks
+
+The portal's own words are in English, Traditional Chinese as Hong Kong writes it, and
+Simplified Chinese. The device's own language decides until somebody chooses another, and that
+choice belongs to the device. What people and Nora wrote is shown in the language it was written
+in: the portal translates nobody.
+
 ## What stays on the device
 
 The device keeps the app itself, what the person has typed but not sent, what they
@@ -105,6 +112,10 @@ only by its author: what someone typed is held under their identity, and is neit
 shown nor sent while anyone else is signed in. One she would not take stays with its
 writer, who sends it again or lets it go. Signing out discards all of it, after saying so
 when something was not sent.
+
+How the portal looks on that device is the device's and nobody's: its language, light or dark,
+the map flat or standing, and whether the thread behind the pages moves. It says nothing about who chose it, so it
+stays when they sign out.
 
 **Nothing opens before Nora has said who is signed in.** No page is drawn and nothing is
 read until then, and what she answers one person is never held where the next could see it.

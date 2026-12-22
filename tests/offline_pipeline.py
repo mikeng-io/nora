@@ -57,7 +57,8 @@ def build_offline_pipeline(
     quote_window: QuoteWindow | None = None,
     extra_engage_policies: tuple[EngagePolicy, ...] = (),
     room_policy: Policy | None = None,
-    extra_adapters: Mapping[str, Any] | None = None, room_commands: Any = None,
+    extra_adapters: Mapping[str, Any] | None = None,
+    room_commands: Any = None, portal_lines: Any = None,
 ) -> tuple[Dispatcher, EngagementPipeline, BackgroundTasks]:
     """Wire both pipelines around the explicitly selected identity/access backend.
 
@@ -72,7 +73,6 @@ def build_offline_pipeline(
 
     def room_allowlist() -> Policy:
         return permissive_policy() if room_policy is None else room_policy
-
     debounce = Debounce(cfg.engagement.trigger.min_interval_seconds)
     policy: Any = TriggerTextPolicy(cfg.engagement.trigger.text)
     if extra_engage_policies:
@@ -113,7 +113,7 @@ def build_offline_pipeline(
         # (docs/design/platform/observations.md); a case passes its own `FakeObservationStore`.
         observations=observations,
         # The wall clock, as the rest of this harness reads it, so the history read is unbounded.
-        clock=None, as_of=None,
+        clock=None, as_of=None, portal_lines=portal_lines,
     )
 
     def _spawn(coro: Coroutine[Any, Any, None]) -> None:

@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Film, MessageCircle, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { refers } from "../api/messages";
 import type { GraphRow } from "../api/proposed";
 import { askAbout } from "../conversation/state";
 import { t, tn, type MessageKey } from "../i18n";
@@ -39,7 +40,7 @@ export function Opened({ knot, open, tell, close }: { knot: Knot; open: (k: Knot
           <div className="gacts">
             {r.page && <PageLink page={r.page} />}
             {tell && storyOf(knot).length > 3 && <button className="b sm" onClick={() => tell(knot)}><Film className="i" aria-hidden="true" />{t("graph.tellThis")}</button>}
-            <button className="b sm" onClick={() => askAbout({ kind: "row", id: r.id, label: r.text ?? "" })}><MessageCircle className="i" aria-hidden="true" />{t("graph.ask")}</button>
+            {refers && <button className="b sm" onClick={() => askAbout({ kind: "row", id: r.id, label: r.text ?? "" })}><MessageCircle className="i" aria-hidden="true" />{t("graph.ask")}</button>}
           </div>
         </div>
         <Side key={`a${r.id}`} name={r.form === "person" || r.form === "nora" ? "graph.didAndSaid" : r.kind === "entity" ? "graph.concerns" : "graph.cameOfIt"} none={r.state === "open" ? "graph.notYet" : "graph.cameNothing"} rows={after} open={open} />

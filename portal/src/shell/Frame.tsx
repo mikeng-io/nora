@@ -10,7 +10,7 @@ import { q } from "../api/queries";
 import { NowMap } from "../circle/Now";
 import { useSignalRead } from "../circle/signal";
 import { talk } from "../conversation/state";
-import { t, type MessageKey } from "../i18n";
+import { language, t, type MessageKey } from "../i18n";
 import { Glaze } from "./Glaze";
 import { clock } from "../time";
 import { unitsOf } from "../threads/data";
@@ -57,6 +57,7 @@ const Conversation = lazy(() => import("../conversation/Conversation"));
 export function Frame() {
   const offline = useOffline();
   const { person, sure, asking } = session.use();
+  const spoken = language.use();
   const { data, dataUpdatedAt, error, errorUpdateCount, refetch } = useQuery({ ...q.me(asking), refetchInterval: sure ? false : 5_000 });
   useEffect(onOthers, []);
   // The way to Nora went or came back: what she said before is no longer enough to send anything on.
@@ -70,7 +71,7 @@ export function Frame() {
     else if (data?.payload) present(data.payload);
   }, [data, dataUpdatedAt, error]);
   if (error instanceof SignedOut) return <Navigate to="/sign-in" />;
-  return person === null ? <Asking away={offline || errorUpdateCount > 0} /> : <Own key={person} ended={() => (doubt(), void refetch())}><Inside away={offline || !!error} /></Own>;
+  return person === null ? <Asking away={offline || errorUpdateCount > 0} /> : <Own key={person} ended={() => (doubt(), void refetch())}>{/* Said anew in another language; what was read stays. */}<Inside key={spoken} away={offline || !!error} /></Own>;
 }
 
 /** One person's portal, with what Nora answers them and no one else. */

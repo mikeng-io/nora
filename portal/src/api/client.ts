@@ -12,10 +12,14 @@ export type ThreadRow = Schemas["ThreadRow"];
 export type ThreadClosed = Schemas["ThreadClosed"];
 export type ThreadDeed = Schemas["ThreadDeed"];
 
+/** How long an answer may take. One that never comes must not hold up what waits behind it. */
+const PATIENCE = 20_000;
+const patient = (request: Request) => fetch(request, { signal: AbortSignal.any([request.signal, AbortSignal.timeout(PATIENCE)]) });
+
 export const api = createClient<paths>({
   baseUrl: location.origin,
   credentials: "same-origin",
-  ...(sampled ? { fetch: sampleFetch } : {}),
+  fetch: sampled ? sampleFetch : patient,
 });
 
 /** The person is not signed in, their session ended, or somebody else is signed in by now. */

@@ -29,7 +29,8 @@ from nora.domain.blocks import ContextBlock
 from nora.domain.decision_log import DecisionLogRecorder
 from nora.domain.external_files import render_file_links
 from nora.domain.framing import TAG_HEADER
-from nora.domain.models import TagContext
+from nora.domain.lineage import PORTAL
+from nora.domain.models import NormalizedMessage, TagContext
 from nora.domain.ports import (
     EngagementRequest,
     LinkPreviewSource,
@@ -116,6 +117,21 @@ def _outcome_label(trace: TagTrace | None) -> str:
         )
     return label
 
+
+
+def _room_attributes(message: NormalizedMessage) -> dict[str, str]:
+    """A direct room's address names its person: a `dm` turn's spans carry no room."""
+    if message.conversation_type == "dm":
+        return {}
+    return {"nora.conversation_id": message.conversation_id}
+
+
+def _turn_ids(message: NormalizedMessage, ctx: TagContext) -> tuple[str | None, ...]:
+    """The room, sender and person a turn's start names in its log line; none for a `dm`."""
+    if message.conversation_type == "dm":
+        return ("-", "-", "-")
+    return (message.conversation_id, message.sender_id,
+            ctx.tagger.person_id if ctx.tagger else None)
 
 
 def _nothing_answered(handle: Any) -> bool:
@@ -236,7 +252,7 @@ class EngagementPipeline:
             **{TRACE_KIND: "generation", "nora.loop": "engagement",
                "nora.pass_kind": "tag",
                "nora.tag_id": request.tag_id, "nora.platform": message.platform,
-               "nora.conversation_id": message.conversation_id},
+               **_room_attributes(message)},
         ):
             with span("engagement.admission"):
                 verdict = admission.run(
@@ -282,8 +298,7 @@ class EngagementPipeline:
             **{TRACE_KIND: "generation", "nora.loop": "engagement",
                "nora.pass_kind": "tag",
                "nora.tag_id": request.tag_id, "nora.platform": message.platform,
-               "nora.conversation_id": message.conversation_id,
-               **link_fields["attributes"]},
+               **_room_attributes(message), **link_fields["attributes"]},
         ):
             if persisted_admission is None:
                 with span("engagement.admission"):
@@ -313,8 +328,8 @@ class EngagementPipeline:
 
     def _begin_indicator(self, request: EngagementRequest,
                          adapter: Any = None) -> Indicator | None:
-        """Start progress feedback only when reactions are enabled."""
-        if not self._reactions:
+        """Start progress feedback only when reactions are enabled: never on the portal."""
+        if not self._reactions or request.message.platform == PORTAL:
             return None
         return indicate.begin(
             adapter=adapter or self._adapter_for(request.message.platform),
@@ -343,8 +358,7 @@ class EngagementPipeline:
             "engagement.turn",
             **{"nora.tag_id": request.tag_id,
                "nora.platform": request.message.platform,
-               "nora.occasion": request.occasion,
-               "nora.conversation_id": request.message.conversation_id},
+               "nora.occasion": request.occasion, **_room_attributes(request.message)},
         ):
             if request.occasion == "room_command":
                 await self._run_room_command(request, identity, indicator,
@@ -415,9 +429,7 @@ class EngagementPipeline:
             log.info(
                 "tag start (tag_id=%s conversation_id=%s sender_id=%s person_id=%s "
                 "doctrine_sha256=%s doctrine_versions=%s)",
-                request.tag_id, msg.conversation_id, msg.sender_id,
-                ctx.tagger.person_id if ctx.tagger else None,
-                doctrine.sha256, doctrine.versions(),
+                request.tag_id, *_turn_ids(msg, ctx), doctrine.sha256, doctrine.versions(),
             )
 
             # The guard and tool surface use the same allowlist to keep MCP names private.

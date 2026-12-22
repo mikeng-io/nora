@@ -4,13 +4,14 @@ import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, 
 import { Switch } from "glisse";
 import { useMemo, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
+import { refers } from "../api/messages";
 import { acted, api, type Schemas } from "../api/client";
 import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { discard, holdsText, unsent } from "../conversation/unsent";
 import { Brand } from "../gate/Brand";
-import { t, type MessageKey } from "../i18n";
+import { listed, parts, t, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
 import { Arches, Spool } from "../shell/icons";
 import { Pane, Row } from "../shell/panes";
@@ -103,15 +104,15 @@ function Belief({ claim }: { claim: Claim }) {
                 {s.said_by && <Avatar person={s.said_by} />}
                 <div>
                   <p>{s.text}</p>
-                  <span className="small soft">{[s.said_by?.name, clock(s.said_at)].filter(Boolean).join(", ")}</span>
+                  <span className="small soft">{parts([s.said_by?.name, clock(s.said_at)])}</span>
                 </div>
               </li>
             ))}
           </ul>
-          <button className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: claim.text ?? "" })}>
+          {refers && <button className="b sm" onClick={() => askAbout({ kind: "row", id: claim.id, label: claim.text ?? "" })}>
             <MessageCircle className="i" aria-hidden="true" />
             {t("you.askWhy")}
-          </button>
+          </button>}
         </div>
       </div>
       {forgetting && <p className="small soft">{t("you.forgetNote")}</p>}
@@ -222,7 +223,7 @@ function Clients() {
       <Held read={clients} what={t("read.clients")} none={t("you.noClients")}>{(all) => all.map((c) => (
         <Row
           key={c.id} mark={<SquareTerminal className="i" aria-hidden="true" />} name={c.client}
-          line={[t("you.clientKinds", { kinds: c.kinds.map((k) => (KINDS[k] ? t(KINDS[k]) : k)).join(", ") }), c.last_used ? t("you.lastUsed", { age: age(c.last_used) }) : null].filter(Boolean).join(" · ")}
+          line={[t("you.clientKinds", { kinds: listed(c.kinds.map((k) => (KINDS[k] ? t(KINDS[k]) : k))) }), c.last_used ? t("you.lastUsed", { age: age(c.last_used) }) : null].filter(Boolean).join(" · ")}
         >
           <button className="b sm" disabled={busy} onClick={() => void act(() => proposed.endClient(c.id))}>{t("you.endClient")}</button>
         </Row>

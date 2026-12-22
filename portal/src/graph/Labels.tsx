@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { locale, t } from "../i18n";
+import { inLanguage, t } from "../i18n";
 import { Avatar } from "../shell/people";
 import { clock } from "../time";
 import emblem from "../../../assets/nora-emblem.svg";
@@ -11,8 +11,9 @@ import { quoted, wordsOf } from "./words";
 const TICKS = 14, TAGS = 22;
 /** The height of one flag with the air over it. */
 const FLAG = 44;
-const month = new Intl.DateTimeFormat(locale, { month: "long" }), date = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
-const weekday = new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric" }), hour = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const written = (as: Intl.DateTimeFormatOptions) => inLanguage((l) => new Intl.DateTimeFormat(l, as));
+const month = written({ month: "long" }), date = written({ day: "numeric", month: "short" });
+const weekday = written({ weekday: "short", day: "numeric" }), hour = written({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 const put = (el: HTMLElement, x: number, y: number) => { el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`; };
 const shown = (el: HTMLElement, on: boolean) => { if ((el.dataset.on === "") !== on) (on ? el.setAttribute("data-on", "") : el.removeAttribute("data-on")); };
@@ -86,7 +87,7 @@ function placer(g: Graph, root: { current: HTMLDivElement | null }, said: (Knot 
       if (x > right - 30 || day > g.last + 3) break;
       if (x > left && x - from > 74 && y < height - room.bottom + 30) {
         const el = ticks[used++]!;
-        const text = step === 30 ? month.format(d) : step === 7 ? date.format(d) : step === 1 || !d.getHours() ? weekday.format(d) : hour.format(d);
+        const text = (step === 30 ? month : step === 7 ? date : step === 1 || !d.getHours() ? weekday : hour)().format(d);
         if (el.textContent !== text) el.textContent = text;
         put(el, x, y);
         dated.push({ el, x, y });

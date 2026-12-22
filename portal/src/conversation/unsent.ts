@@ -46,9 +46,18 @@ export function type(draft: string) {
 
 export function say(text: string, about: AskedAbout | null, quote: Quoted | null = null) {
   if (unsent.get().who === null) return;
-  const said: Waiting = { id: crypto.randomUUID(), text, about, quote, at: Date.now() };
-  put([...unsent.get().waiting, said]);
+  const { waiting } = unsent.get();
+  // Said after the last one, whatever the device's clock did in between.
+  const said: Waiting = { id: crypto.randomUUID(), text, about, quote, at: Math.max(Date.now(), (waiting.at(-1)?.at ?? 0) + 1) };
+  put([...waiting, said]);
   keep(`said/${said.id}`, JSON.stringify(bare(said)));
+}
+
+/** The oldest message still to be sent, in whichever open page of this person it was written. */
+export function oldest(): Waiting | undefined {
+  const { who, waiting } = unsent.get();
+  const all = new Map([...(who === null ? [] : kept(who).waiting), ...waiting].map((w) => [w.id, w]));
+  return [...all.values()].filter((w) => !w.sent && !w.refused).sort((a, b) => a.at - b.at)[0];
 }
 
 export function took(id: string, line?: string) {

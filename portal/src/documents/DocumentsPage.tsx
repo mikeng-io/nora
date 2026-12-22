@@ -4,7 +4,7 @@ import { Paperclip, Search } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
-import { locale, t } from "../i18n";
+import { language, t } from "../i18n";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { DocumentView } from "./render";
@@ -61,7 +61,7 @@ function Sheet({ item: d }: { item: Schemas["DocumentItem"] }) {
   );
 }
 
-const measured = (unit: "kilobyte" | "megabyte") => new Intl.NumberFormat(locale, { style: "unit", unit, maximumFractionDigits: 1 });
+const measured = (unit: "kilobyte" | "megabyte") => new Intl.NumberFormat(language.get(), { style: "unit", unit, maximumFractionDigits: 1 });
 const size = (bytes: number) => (bytes < 1_000_000 ? measured("kilobyte").format(bytes / 1000) : measured("megabyte").format(bytes / 1_000_000));
 
 function Files() {
