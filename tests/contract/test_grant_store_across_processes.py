@@ -26,7 +26,12 @@ from nora.domain.access_contract import (
 from nora.domain.access_contract import Verdict as ContractVerdict
 from nora.domain.managed import OutcomeStatus, Verdict, allowed
 from nora.infra.ory.keto import KetoClient, RelationTuple
-from nora.people.adapters.keto_grant_store import ANYONE_SUBJECT_ID, KetoGrantStore, is_stamp
+from nora.people.adapters.keto_grant_store import (
+    ANYONE_SUBJECT_ID,
+    KetoGrantStore,
+    _desired_tuples,
+    is_stamp,
+)
 from nora.testing.access_conformance import (
     ID_A,
     ID_B,
@@ -426,6 +431,58 @@ async def test_a_publish_that_finds_no_stamp_says_it_replaced_none(
                 ).status is OutcomeStatus.COMPLETE
         assert (await store.rebuild(TREE, _SPEAK_GRANT)).status is OutcomeStatus.COMPLETE
         assert _parts(await _stamps(store))[1:] == ({"none"}, {"subject:identity:id-a"})
+
+
+async def _publish_as_older(store: KetoGrantStore, version: _Version) -> None:
+    """What a version that knows no stamp publishes: the difference, the stamp gone as foreign."""
+    held = await store._client.all_tuples()
+    assert isinstance(held, frozenset)
+    desired = _desired_tuples(*version)
+    applied = await store._client.patch_tuples(
+        inserts=tuple(desired - held), deletes=tuple(held - desired))
+    assert applied.status is OutcomeStatus.COMPLETE
+    assert await store._client.all_tuples() == desired
+
+
+@pytest.mark.parametrize("change", list(_MIXED))
+async def test_after_a_rollback_and_a_new_start_no_answer_opens(
+    keto_module: tuple[str, str], change: str,
+) -> None:
+    """Newer, then older, then newer again: each start holds new stores on the same Keto."""
+    old, new = _MIXED[change]
+    allowing = (TREE, _SPEAK_GRANT)
+    async with _stores(keto_module) as (first, _):
+        assert (await first.rebuild(*allowing)).status is OutcomeStatus.COMPLETE
+        assert await _stamps(first)
+        assert [a.verdict for a in await first.ask(_SPEAK, TREE)] == [Verdict.ALLOWED]
+        await _publish_as_older(first, old)
+
+    between, written = asyncio.Event(), asyncio.Event()
+    pausing = False
+
+    class _PausedBeforeLast(KetoClient):
+        async def batch_check(self, tuples):
+            if not pausing or between.is_set():
+                return await super().batch_check(tuples)
+            head = await super().batch_check(tuples[:-1])
+            between.set()
+            await written.wait()
+            return (*head, *await super().batch_check(tuples[-1:]))
+
+    async with _stores(keto_module, _PausedBeforeLast) as (asker, writer):
+        # The older one's rights hold, and its withdrawal of what the newer one granted.
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.DENIED]
+        assert (await writer.rebuild(*old)).status is OutcomeStatus.COMPLETE
+        assert await _stamps(writer) == frozenset()  # nothing to change, so still no stamp
+        assert [a.verdict for a in await asker.ask(_SPEAK, TREE)] == [Verdict.DENIED]
+        pausing = True
+        asking = asyncio.create_task(asker.ask(_SPEAK, TREE))
+        await between.wait()
+        assert (await writer.rebuild(*new)).status is OutcomeStatus.COMPLETE
+        written.set()
+        answer = await asyncio.wait_for(asking, 5)
+        assert [a.verdict for a in answer] == [Verdict.DENIED]
+        assert _parts(await _stamps(writer))[1] == {"none"}
 
 
 @pytest.mark.parametrize("case", VERDICT_CASES, ids=lambda case: f"{case.group.name}:{case.name}")
