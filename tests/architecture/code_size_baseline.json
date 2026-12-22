@@ -219,7 +219,7 @@
   }
  },
  "nora/infra/sql/audit.py": {
-  "file_lines": 940,
+  "file_lines": 945,
   "functions": {
    "reaction_states": 154
   }
@@ -291,7 +291,7 @@
   }
  },
  "nora/testing/fakes.py": {
-  "file_lines": 2141
+  "file_lines": 2146
  },
  "nora/web/api.py": {
   "functions": {
