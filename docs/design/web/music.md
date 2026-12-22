@@ -46,7 +46,7 @@ the track source and no list.
   as an echo.
 - It starts by a touch on that device. Nothing else may make a person's phone sound.
 - **It is expected to be locked, in a pocket.** So it knows the next song before the current one
-  ends and starts it in the same moment, without waiting for an answer; and it hears of changes
+  ends, holds it whole, and starts it in the same moment, without waiting for an answer; and it hears of changes
   in the answer to its own report of where it is, because a page that is not looked at is sent no
   [notices](../api/conventions.md#live-changes).
 - A device that should be playing and is not heard from is said to be quiet, and the song goes no
@@ -62,8 +62,8 @@ Nothing is kept once it is played.
 
 ## How it is drawn
 
-Nora's [clasp](../appearance/identity.md#the-clasp-emblem) stands in her thread with pollen
-scattered about it, moved by the song: low notes push what lies near her, high ones shake the
+Nora's [clasp](../appearance/identity.md#the-clasp-emblem) stands in her thread in a loose cloud of
+its pollen, moved by the song and never turned: low notes push what lies near her, high ones shake the
 rim, and each band bends the thread. How loud the song is from low to high is worked out from
 its sound beforehand and sent beside it. The device's own sound is never passed through an
 analyser, which can silence a locked phone; and so a remote, which has no sound, shows the same.

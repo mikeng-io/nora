@@ -70,7 +70,7 @@ export function Dance({ heard }: { heard: () => { levels: Uint8Array; at: number
       if (clasp.current) clasp.current.style.transform = `scale(${1 + swell * 0.2}) rotate(${Math.sin(turned) * 5}deg)`;
 
       const style = getComputedStyle(el);
-      const petal = style.color, copper = style.getPropertyValue("--copper");
+      const petal = style.color;
       const half = (size * ratio) / 2;
       pen.setTransform(half, 0, 0, half, half, half);
       pen.clearRect(-1, -1, 2, 2);
@@ -91,25 +91,22 @@ export function Dance({ heard }: { heard: () => { levels: Uint8Array; at: number
       }
 
       const { count, angle, home, off, speed, loose } = grains;
-      for (let copperish = 0; copperish < 2; copperish++) {
-        pen.fillStyle = copperish ? copper : petal;
-        for (let i = 0; i < count; i++) {
-          if ((i % 9 === 4) !== !!copperish) continue;
-          const u = home[i]!, b = Math.min(N - 1, Math.floor(u * N)), l = loose[i]!;
-          if (!held) {
-            speed[i]! += (beat[b]! * (0.62 - 0.36 * u) * l - 74 * l * (off[i]! - band[b]! * 0.09) - 7.5 * speed[i]!) * dt;
-            off[i]! += speed[i]! * dt;
-          }
-          const a = angle[i]! + turned * (1.15 - u * 0.5);
-          // Five petals, as on the clasp.
-          const r = (0.36 + 0.42 * u) * (1 + 0.1 * Math.cos(5 * (a - turned))) + off[i]!;
-          const lit = band[b]!, s = ((1.1 + 2.1 * lit * l) * (size > 420 ? 1.25 : 1)) / size;
-          // What is flung far thins out before it meets the edge.
-          pen.globalAlpha = Math.max(0, Math.min(1, (0.28 + 0.4 * (1 - u) + 0.6 * lit) * Math.min(1, (1 - r) * 7)));
-          pen.beginPath();
-          pen.arc(Math.cos(a) * r, Math.sin(a) * r, s, 0, 6.2832);
-          pen.fill();
+      pen.fillStyle = petal;
+      for (let i = 0; i < count; i++) {
+        const u = home[i]!, b = Math.min(N - 1, Math.floor(u * N)), l = loose[i]!;
+        if (!held) {
+          speed[i]! += (beat[b]! * (0.62 - 0.36 * u) * l - 74 * l * (off[i]! - band[b]! * 0.09) - 7.5 * speed[i]!) * dt;
+          off[i]! += speed[i]! * dt;
         }
+        const a = angle[i]! + turned * (1.15 - u * 0.5);
+        // A loose round cloud: the flower is the clasp's alone, and equal petals that turn would be a pinwheel.
+        const r = 0.36 + 0.44 * u + 0.03 * Math.sin(2 * a + turned) + off[i]!;
+        const lit = band[b]!, s = ((1.1 + 2.1 * lit * l) * (size > 420 ? 1.25 : 1)) / size;
+        // What is flung far thins out before it meets the edge.
+        pen.globalAlpha = Math.max(0, Math.min(1, (0.28 + 0.4 * (1 - u) + 0.6 * lit) * Math.min(1, (1 - r) * 7)));
+        pen.beginPath();
+        pen.arc(Math.cos(a) * r, Math.sin(a) * r, s, 0, 6.2832);
+        pen.fill();
       }
       if (!held) ask();
       else last = 0;

@@ -19,6 +19,11 @@ let playing: Song | null = null;
 let after: Song | null = null;
 /** The song this device went on from by itself. An answer sent before Nora heard of it still names it. */
 let past: string | null = null;
+/** The next song, whole on this device before its turn, so that it follows without a silence. */
+type Whole = { track: string; url: string | null };
+let ahead: Whole | null = null;
+/** The whole song that sounds now, if it was held before its turn. */
+let sounding: Whole | null = null;
 let turn = 0, start = 0, spoke = 0, timer: ReturnType<typeof setInterval> | undefined, whose: string | null = null;
 let told: (m: Music) => void = () => {};
 
@@ -61,11 +66,29 @@ function make(): HTMLAudioElement {
   return a;
 }
 
+/** Fetches the next song. One that cannot be fetched is asked for again when its turn comes. */
+async function fetchAhead(track: string) {
+  if (ahead?.track === track) return;
+  drop(ahead);
+  const mine: Whole = (ahead = { track, url: null });
+  const whole = await fetch(soundOf(track)).then((r) => (r.ok ? r.blob() : null), () => null);
+  if (ahead !== mine) return;
+  if (whole) mine.url = URL.createObjectURL(whole);
+  else ahead = null;
+}
+function drop(one: Whole | null) {
+  if (one?.url) URL.revokeObjectURL(one.url);
+}
+
 function load(song: Song, at: number) {
   playing = song;
   after = null;
   start = at;
-  audio!.src = soundOf(song.track);
+  const was = sounding;
+  sounding = ahead?.track === song.track && ahead.url ? ahead : null;
+  if (sounding) ahead = null;
+  audio!.src = sounding?.url ?? soundOf(song.track);
+  drop(was);
   sound();
   if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.by ?? "" });
 }
@@ -89,7 +112,7 @@ function onward() {
 async function failed() {
   const song = playing, at = Math.max(position(), start);
   if (!song || !here.get()) return;
-  const refused = await fetch(audio!.src, { method: "HEAD" }).then((r) => !r.ok, () => false);
+  const refused = await fetch(soundOf(song.track), { method: "HEAD" }).then((r) => !r.ok, () => false);
   if (playing !== song) return;
   if (refused) return onward();
   setTimeout(() => { if (playing === song && here.get()) load(song, at); }, 3_000);
@@ -108,6 +131,7 @@ export function follow(m: Music) {
   if (song.id === past) return;
   if (song.id !== playing?.id) load(song, at);
   after = m.next[0] ?? null;
+  if (after) void fetchAhead(after.track);
   if (paused && !audio.paused) audio.pause();
   else if (!paused && audio.paused) sound();
 }
@@ -117,6 +141,8 @@ function quiet() {
   playing = after = null;
   clearInterval(timer);
   audio?.pause();
+  drop(ahead);
+  ahead = null;
 }
 
 /** Makes this the device that plays. It must be called by the touch itself, or an iPhone allows no sound. */

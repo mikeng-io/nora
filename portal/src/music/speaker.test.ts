@@ -25,7 +25,7 @@ class Sound extends EventTarget {
 const settle = () => vi.advanceTimersByTimeAsync(1);
 const add = (id: string) => { held = step(held, { do: "add", id, found: { track: id, title: id, by: null, seconds: 200 } }, you, Date.now()); };
 
-beforeEach(() => { vi.useFakeTimers(); vi.resetModules(); vi.stubGlobal("Audio", Sound); said.length = 0; slow = null; held = silent(Date.now()); add("a"); add("b"); add("c"); });
+beforeEach(() => { vi.useFakeTimers(); vi.resetModules(); vi.stubGlobal("Audio", Sound); vi.stubGlobal("fetch", async () => { throw new TypeError("no network"); }); said.length = 0; slow = null; held = silent(Date.now()); add("a"); add("b"); add("c"); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 async function started() {
@@ -50,6 +50,19 @@ test("the next song starts in the moment one ends, without waiting for an answer
   await settle();
   expect(said.at(-1)).toEqual({ do: "past", song: "a" });
   expect([Sound.last.src, held.now!.song.id]).toEqual(["/b", "b"]);
+});
+
+test("the next song is held whole before its turn, and is played from there", async () => {
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => (asked.push(url), new Response(url)));
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => `blob:${asked.at(-1)}`, revokeObjectURL: () => {} }));
+  await started();
+  await settle();
+  expect(asked).toEqual(["/b"]);
+  Sound.last.end();
+  expect(Sound.last).toMatchObject({ src: "blob:/b", paused: false });
+  await settle();
+  expect(asked).toEqual(["/b", "/c"]);
 });
 
 test("a skip and a pause made on another phone are heard from the sound's own clock", async () => {
