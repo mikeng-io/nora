@@ -42,6 +42,17 @@ def test_a_partner_who_posts_and_is_most_seen_is_not_learned_as_the_poster() -> 
     assert _identities(album, learning) == {"a": {"a"}, "b": {"b"}}
 
 
+def test_a_friend_in_other_peoples_posts_counts_against_being_the_posters_face() -> None:
+    album = Album()
+    album.posts("a", 8, "a")
+    album.posts("a", 6, "friend")
+    assert learn(album.faces, SETTINGS).not_learned == {"no_clear_lead": 1}
+
+    for other in ("c", "d", "e", "f"):
+        album.posts(other, 2, "friend")
+    assert _identities(album, learn(album.faces, SETTINGS)) == {"a": {"a"}}
+
+
 def test_a_partner_who_never_posts_but_is_in_most_posts_is_not_learned() -> None:
     album = Album()
     album.posts("a", 7, "a", "b")
@@ -75,7 +86,7 @@ def test_a_partner_seen_as_often_as_the_poster_leaves_both_unlearned() -> None:
     assert learning.not_learned == {"no_clear_lead": 1}
 
 
-def test_a_runner_up_scoring_over_seven_tenths_of_the_winner_leaves_them_unlearned() -> None:
+def test_a_lead_under_three_tenths_of_the_score_leaves_them_unlearned() -> None:
     album = Album()
     album.posts("a", 10, "a", "b")
     album.posts("a", 5, "a")
@@ -89,8 +100,8 @@ def test_a_runner_up_scoring_over_seven_tenths_of_the_winner_leaves_them_unlearn
     assert _identities(clear, learn(clear.faces, SETTINGS)) == {"a": {"a"}}
 
 
-def test_a_lead_under_two_leaves_them_unlearned_whatever_the_runner_up_share() -> None:
-    any_share = MatcherSettings(matcher=SETTINGS.matcher, max_runner_up_share=1.0)
+def test_a_lead_under_two_leaves_them_unlearned_whatever_its_share() -> None:
+    any_share = MatcherSettings(matcher=SETTINGS.matcher, min_lead_share=0.0)
     album = Album()
     album.posts("a", 8, "a", "b")
     album.posts("a", 3, "a")
@@ -102,45 +113,31 @@ def test_a_lead_under_two_leaves_them_unlearned_whatever_the_runner_up_share() -
     assert learn(album.faces, any_share).not_learned == {"no_clear_lead": 1}
 
 
-def _halves() -> Album:
-    """Noisy photos: one face in two halves and two people both at 0.66, two people at 0.45."""
-    album = Album(seed=5, noise=0.08)
-    album.alike("a-right", "a-left", 0.66)
-    album.alike("twin", "b", 0.66)
-    album.alike("cousin", "c", 0.45)
-    return album
-
-
-def test_one_face_split_into_two_groups_is_joined_and_learned_in_any_order() -> None:
-    album = _halves()
-    album.posts("a", 12, "a-left")
-    album.posts("a", 12, "a-right")
+def test_a_couple_posting_each_other_is_learned_though_each_is_the_others_runner_up() -> None:
+    album = Album()
+    for me, other in (("a", "b"), ("b", "a")):
+        album.posts(me, 7, me)
+        album.posts(me, 6, other)
+        album.post(me, me, other)
 
     learning = learn(album.faces, SETTINGS)
 
-    assert _identities(album, learning) == {"a": {"a-left", "a-right"}}
-    for seed in range(3):
-        shuffled = list(album.faces)
-        random.Random(seed).shuffle(shuffled)
-        assert learn(shuffled, SETTINGS) == learning
+    assert _identities(album, learning) == {"a": {"a"}, "b": {"b"}}
 
 
-def test_two_alike_people_who_appear_together_stay_two() -> None:
-    album = _halves()
-    album.posts("b", 12, "b")
-    album.posts("b", 3, "b", "twin")
-    album.posts("twin", 12, "twin")
-    album.posts("twin", 3, "twin", "b")
+def test_the_joint_lead_refuses_a_couple_when_swapping_them_costs_little() -> None:
+    album = Album()
+    album.posts("a", 7, "a")
+    album.posts("a", 7, "b")
+    album.post("a", "a", "b")
+    album.posts("b", 8, "b")
+    album.posts("b", 7, "a")
+    album.post("b", "a", "b")
 
-    assert _identities(album, learn(album.faces, SETTINGS)) == {"b": {"b"}, "twin": {"twin"}}
+    learning = learn(album.faces, SETTINGS)
 
-
-def test_two_people_below_the_same_face_cut_stay_two() -> None:
-    album = _halves()
-    album.posts("c", 12, "c")
-    album.posts("cousin", 12, "cousin")
-
-    assert _identities(album, learn(album.faces, SETTINGS)) == {"c": {"c"}, "cousin": {"cousin"}}
+    assert learning.references == {}
+    assert learning.not_learned == {"no_clear_lead": 2}
 
 
 def test_two_people_often_in_each_others_posts_are_each_learned_as_themselves() -> None:
