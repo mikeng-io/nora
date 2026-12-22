@@ -68,7 +68,8 @@ jobs:
         run: |
           bash scripts/install-redis.sh
           npm ci --prefix app
-          npm exec --prefix app -- playwright install --with-deps chromium
+          # The runner image has Chromium's libraries; --with-deps only re-fetches them through a slow mirror.
+          npm exec --prefix app -- playwright install chromium
       - name: Start disposable pinned Ory services
         run: docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90
       - name: Run planned test files

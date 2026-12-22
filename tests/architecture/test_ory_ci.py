@@ -1,60 +1,25 @@
 """The selected Ory jobs cannot disappear behind a successful aggregate."""
 
 import re
+import shutil
 from pathlib import Path
 
 import pytest
 import yaml
 
-from scripts import ci_plan
+from scripts import ci_ory, ci_plan
+
+ROOT = Path(__file__).resolve().parents[2]
+HALVES = {"ory": "gate", "ory-journey": "journey"}
 
 
 @pytest.mark.parametrize("path", [
     "deploy/ory/keto/namespaces.ts", "deploy/ory/kratos/identity.schema.json",
     "nora/infra/ory/kratos.py", "nora/people/app/identity_resolution.py",
     "nora/domain/management.py", "scripts/check_ory_clients.py", "uv.lock",
-    "tests/contract/test_statement_record_contract.py",
-    "tests/contract/test_grant_store_contract.py",
-    "tests/contract/test_admission_identity_contract.py",
-    "tests/contract/test_admission_probe_contract.py",
-    "tests/contract/test_binding_store_contract.py",
-    "tests/infra/test_managed_admission_sql.py",
-    "tests/infra/test_account_link_requests.py",
-    "tests/infra/test_roster_provisioning_sql.py",
-    "tests/integration/test_managed_admission_ory.py",
-    "tests/integration/test_statement_record_ory.py",
-    "tests/integration/test_managed_identity_journey.py",
-    "tests/integration/test_managed_identity_restore.py",
-    "tests/integration/test_managed_runtime_recovery.py",
-    "tests/integration/test_managed_community_cost.py",
-    "tests/integration/test_managed_analytics.py",
-    "tests/integration/test_managed_circle_cost.py",
-    "tests/integration/test_person_caller_ory.py",
-    "tests/integration/test_sign_in_code_ory.py",
-    "tests/integration/test_documents_api_ory.py",
-    "tests/integration/test_presence_positions_ory.py",
-    "tests/integration/test_documents_operations_ory.py",
-    "tests/integration/test_graph_claims_api_ory.py",
-    "tests/integration/test_management_reads_ory.py",
-    "tests/integration/test_client_sign_in_ory.py",
-    "tests/integration/test_fresh_proof_ory.py",
-    "tests/web/test_fresh_proof_v1.py",
-    "tests/contract/test_session_authority_contract.py",
-    "tests/contract/test_session_opener_contract.py",
-    "tests/integration/test_managed_ingest_authority.py",
-    "tests/integration/test_managed_lineage.py",
-    "tests/integration/test_managed_presence.py",
-    "tests/integration/test_managed_routes.py",
-    "tests/integration/test_platform_observation_ingest.py",
-    "tests/integration/managed_ory.py",
-    "tests/unit/test_account_linking_state.py",
-    "tests/unit/test_grouped_account_observation.py",
-    "tests/unit/test_holder_link.py",
-    "tests/unit/test_link_publication.py",
-    "tests/web/test_holder_links.py",
-    "tests/web/test_roster_provisioning.py",
-    "tests/web/test_managed_ory_credentials.py",
-    "tests/contract/test_binding_store_scoped_contract.py",
+    "scripts/ci_ory.py",
+    "tests/integration/managed_ory.py", "tests/integration/test_a_new_api_ory.py",
+    *ci_ory.modules("gate"), *ci_ory.modules("journey"),
 ])
 def test_managed_identity_changes_require_the_real_ory_job(path):
     plan = ci_plan.classify([path])
@@ -70,92 +35,56 @@ def test_managed_identity_changes_require_the_real_ory_job(path):
     assert not ci_plan.verify(plan, needs)
 
 
-# The two Ory jobs partition the managed-identity contract list: every module
-# that ran before the split still runs, on exactly one of them. A dropped or
-# duplicated module fails here, not silently at the join.
-EXPECTED_ORY_MODULES = frozenset({
-    "tests/contract/test_binding_store_contract.py",
-    "tests/contract/test_statement_record_contract.py",
-    "tests/contract/test_grant_store_contract.py",
-    "tests/contract/test_admission_identity_contract.py",
-    "tests/contract/test_admission_probe_contract.py",
-    "tests/infra/test_managed_admission_sql.py",
-    "tests/integration/test_managed_admission_ory.py",
-    "tests/integration/test_statement_record_ory.py",
-    "tests/integration/test_managed_operator_bootstrap_ory.py",
-    "tests/integration/test_managed_identity_journey.py",
-    "tests/integration/test_managed_identity_restore.py",
-    "tests/integration/test_managed_runtime_recovery.py",
-    "tests/integration/test_managed_community_cost.py",
-    "tests/integration/test_managed_analytics.py",
-    "tests/integration/test_managed_circle_cost.py",
-    "tests/integration/test_person_caller_ory.py",
-    "tests/integration/test_sign_in_code_ory.py",
-    "tests/integration/test_documents_api_ory.py",
-    "tests/integration/test_presence_positions_ory.py",
-    "tests/integration/test_documents_operations_ory.py",
-    "tests/integration/test_graph_claims_api_ory.py",
-    "tests/integration/test_management_reads_ory.py",
-    "tests/integration/test_client_sign_in_ory.py",
-    "tests/integration/test_fresh_proof_ory.py",
-    "tests/contract/test_session_authority_contract.py",
-    "tests/contract/test_session_opener_contract.py",
-    "tests/integration/test_managed_ingest_authority.py",
-    "tests/integration/test_managed_lineage.py",
-    "tests/integration/test_managed_presence.py",
-    "tests/integration/test_managed_routes.py",
-    "tests/integration/test_platform_observation_ingest.py",
-    "tests/contract/test_binding_store_scoped_contract.py",
-    "tests/infra/test_account_link_requests.py",
-    "tests/infra/test_link_publication_sql.py",
-    "tests/infra/test_managed_otp.py",
-    "tests/infra/test_managed_mutation_gate.py",
-    "tests/infra/test_kratos_identity_contract.py",
-    "tests/web/test_management_bootstrap.py",
-    "tests/web/test_management_auth_bootstrap.py",
-    "tests/web/test_management_sessions.py",
-    "tests/web/test_management_operator.py",
-    "tests/web/test_managed_viewer.py",
-    "tests/web/test_managed_otp_flow.py",
-    "tests/web/test_managed_ory_credentials.py",
-    "tests/web/test_roster_provisioning.py",
-    "tests/web/test_holder_links.py",
-    "tests/infra/test_roster_provisioning_sql.py",
-    "tests/unit/test_roster_sources.py",
-    "tests/infra/test_otp.py",
-    "tests/web/test_otp.py",
-    "tests/web/test_management_api.py",
-    "tests/unit/test_managed_authority.py",
-    "tests/unit/test_managed_identity_handoff.py",
-    "tests/unit/test_managed_registration.py",
-    "tests/unit/test_account_linking_state.py",
-    "tests/unit/test_holder_link.py",
-    "tests/unit/test_grouped_account_observation.py",
-    "tests/unit/test_link_publication.py",
-    "tests/domain/test_management.py",
-    "tests/unit/test_management_request.py",
-    "tests/unit/test_management_authentication.py",
-    "tests/architecture/test_port_fakes_live_in_nora_testing.py",
-    "tests/architecture/test_ory_ci.py",
-})
-
-
 def _ory_jobs() -> dict:
-    return yaml.safe_load((Path(__file__).resolve().parents[2]
-                          / ".github/workflows/ci.yml").read_text())["jobs"]
+    return yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
 
 
-def _contract_modules(job: dict) -> set[str]:
-    step = next(s for s in job["steps"]
-                if s.get("name") == "Managed identity contracts")
-    return set(re.findall(r"tests/\S+\.py", step["run"]))
+def _contract_step(job: dict) -> str:
+    return next(s for s in job["steps"] if s.get("name") == "Managed identity contracts")["run"]
 
 
-def test_the_two_ory_jobs_partition_the_managed_identity_list():
+def test_each_ory_job_runs_its_own_half():
     jobs = _ory_jobs()
-    first, second = (_contract_modules(jobs[name]) for name in ("ory", "ory-journey"))
-    assert not first & second
-    assert first | second == EXPECTED_ORY_MODULES
+    for name, half in HALVES.items():
+        assert _contract_step(jobs[name]) == f"uv run python -m scripts.ci_ory {half}"
+
+
+def test_the_halves_are_existing_files_that_never_overlap():
+    gate, journey = ci_ory.modules("gate"), ci_ory.modules("journey")
+    both = gate + journey
+    assert len(both) == len(set(both))
+    assert [path for path in both if not (ROOT / path).is_file()] == []
+
+
+def test_every_module_that_starts_real_ory_runs_in_an_ory_job():
+    """The portal browser journey is the one exception: it has a job of its own."""
+    uses = {
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "tests").rglob("test_*.py")
+        if re.search(r"^\s*(?:from|import) .*\bmanaged_ory\b", path.read_text(), re.MULTILINE)
+    }
+    assert uses, "no test imports managed_ory; this check reads the wrong name"
+    run = {*ci_ory.modules("gate"), *ci_ory.modules("journey")}
+    assert uses - run == {"tests/integration/test_managed_portal_browser.py"}
+
+
+def test_a_new_ory_test_joins_the_journey_job_by_its_name(tmp_path):
+    new = "tests/integration/test_a_new_api_ory.py"
+    (tmp_path / new).parent.mkdir(parents=True)
+    shutil.copy(ROOT / "tests/integration/test_person_caller_ory.py", tmp_path / new)
+    assert new in ci_ory.modules("journey", tmp_path)
+    assert new not in ci_ory.modules("gate", tmp_path)
+
+
+def test_an_empty_or_unknown_half_never_starts_the_test_runner(monkeypatch):
+    started = []
+    monkeypatch.setattr(ci_ory.os, "execv", lambda *args: started.append(args))
+    monkeypatch.setattr(ci_ory, "GATE", ())
+    with pytest.raises(SystemExit, match="no Ory test modules for gate"):
+        ci_ory.main(["gate"])
+    with pytest.raises(ValueError, match="unknown Ory job"):
+        ci_ory.main(["both"])
+    assert started == []
 
 
 def test_the_journey_job_mirrors_the_ory_gate_wiring():
@@ -179,8 +108,7 @@ def test_the_journey_job_mirrors_the_ory_gate_wiring():
 
 
 def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
-    jobs = yaml.safe_load((Path(__file__).resolve().parents[2]
-                          / ".github/workflows/ci.yml").read_text())["jobs"]
+    jobs = _ory_jobs()
     job = jobs["ory"]
     assert "github.event_name == 'workflow_dispatch'" in job["if"]
     steps = job["steps"]

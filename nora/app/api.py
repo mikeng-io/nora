@@ -11,6 +11,7 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.app.queues_api import queues_route
 from nora.computer import (
     computer_exports_blob_route,
     computer_exports_route,
@@ -18,16 +19,18 @@ from nora.computer import (
 )
 from nora.conversation import DirectScopeSource, TranscriptRows, messages_route
 from nora.documents import (
+    DocumentChangeAudience,
     documents_blob_route,
     documents_operations_route,
     documents_route,
 )
-from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, Read
+from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, ContractName, Read
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
+from nora.infra.sql.changes import ChangeListener, listen_dsn
 from nora.location import positions_route
 from nora.memory import SubjectClaimsRead, claims_route
 from nora.obs.health import serve
@@ -57,13 +60,30 @@ from nora.people import (
     viewer_scopes,
 )
 from nora.policy import Policy
-from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, OperationRoute, build_door
+from nora.web.v1 import (
+    BlobPayload,
+    BlobRoute,
+    ChangeHub,
+    ChangesRoute,
+    ChangeTimings,
+    CollectionRoute,
+    OperationRoute,
+    build_door,
+)
+from nora.web.v1.changes import Clock
 
 log = logging.getLogger("nora.app.api")
 
 PRIVATE_API_HOST = "127.0.0.1"
 PRIVATE_API_PORT = 9110
 PRIVATE_API_BASE_URL = f"http://{PRIVATE_API_HOST}:{PRIVATE_API_PORT}"
+
+# Keep-alives inside a proxy's 60 s idle limit; a check a minute, so an ended session or lost
+# access closes a stream within one; an hour's life; a person's few devices, well under the door.
+LIVE_CHANGE_TIMINGS = ChangeTimings(
+    keepalive=15.0, decide=1.0, check=60.0, check_timeout=10.0, life=3600.0,
+    per_person=4, total=256, slow_bound=32,
+)
 
 
 def _make_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
@@ -122,6 +142,7 @@ def build_public_door(
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
+    changes: ChangesRoute | None = None,
     issuer: Issuer | None = None,
     issuer_url: str | None = None,
     resource_url: str | None = None,
@@ -137,20 +158,11 @@ def build_public_door(
         raise ValueError("issuer_url and resource_url must not be empty")
     if issuer is not None and portal_origin is None:
         raise ValueError("the issuer's hand-offs need a configured portal_origin")
-    for route in routes:
-        if CallerKind.PERSON not in route.callers:
+    stream = (changes,) if changes is not None else ()
+    for declared in (*routes, *operations, *blobs, *stream):
+        if CallerKind.PERSON not in declared.callers:
             raise ValueError(
-                f"public door serves only person routes; refusing {route.stable_name!r}"
-            )
-    for op_route in operations:
-        if CallerKind.PERSON not in op_route.callers:
-            raise ValueError(
-                f"public door serves only person routes; refusing {op_route.stable_name!r}"
-            )
-    for blob in blobs:
-        if CallerKind.PERSON not in blob.callers:
-            raise ValueError(
-                f"public door serves only person routes; refusing {blob.stable_name!r}"
+                f"public door serves only person routes; refusing {declared.stable_name!r}"
             )
 
     async def _identify(authorization: str | None) -> Caller | None:
@@ -186,6 +198,7 @@ def build_public_door(
         operations=operations,
         record_operation=_make_operation_recorder(metrics),
         blobs=blobs,
+        changes=changes,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
@@ -211,14 +224,18 @@ def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> st
 
 def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     """Every route the private door serves, gathered from its owners."""
-    return (
+    routes: list[CollectionRoute[Any]] = [
         health_route(
             adapters=deps.registry.adapters,
             registry=deps.registry,
             store=deps.audit,
             doctrine_store=deps.doctrine_store,
         ),
-    )
+    ]
+    bridge_runtime = getattr(deps, "bridge_runtime", None)
+    if bridge_runtime is not None:
+        routes.append(queues_route(runtime=bridge_runtime))
+    return tuple(routes)
 
 
 def public_routes(
@@ -361,6 +378,28 @@ def public_operations(
             )
         )
     return tuple(routes)
+
+
+def live_changes(
+    *,
+    database_url: str,
+    topology: TopologySource,
+    authority: AuthorityService,
+    timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
+    clock: Clock | None = None,
+    health_interval: float = 15.0,
+    health_timeout: float = 5.0,
+    backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
+) -> ChangesRoute:
+    """The change stream, its documents audience and its one listening connection, which
+    opens and closes with the door that serves it."""
+    named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
+    hub = ChangeHub({ContractName.DOCUMENTS: DocumentChangeAudience(named_rooms)}, timings, clock)
+    listener = ChangeListener(
+        listen_dsn(database_url), hub, health_interval=health_interval,
+        health_timeout=health_timeout, backoff=backoff,
+    )
+    return ChangesRoute(hub=hub, start=listener.start, stop=listener.close)
 
 
 def _documents_blobs(documents: BlobRoute, exports: BlobRoute) -> BlobRoute:
