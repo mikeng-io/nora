@@ -93,8 +93,8 @@ async def test_an_owed_portal_turn_answers_once_in_its_room_and_nowhere_else(wor
     row = await turn_row(world, turn_id)
     assert row["state"] == "done" and row["attempts"] == 1
     assert await reply_acts(world, row["payload"]["tag_id"]) == ["done"]
-    # An answered turn owes nothing: no deed of it reads as failed or still to answer.
-    assert all(outcome == "answered" and not owed for outcome, owed in deeds)
+    # A turn that only answered leaves no deed; one whose reply failed always leaves one.
+    assert deeds == []
 
 
 def _said(lines: list[dict]) -> list[tuple[str, str]]:
@@ -111,6 +111,19 @@ class _DiesObserving(SqlActStore):
             self.reached.set()
             await asyncio.Event().wait()
         await super().observe(act, outcome)
+
+
+class _DiesReserved(SqlActStore):
+    """Its process stops once the reply's act is reserved, before her line is written."""
+
+    reached: asyncio.Event
+
+    async def reserve(self, act) -> bool:
+        reserved = await super().reserve(act)
+        if act.identity.executor == "platform.reply":
+            self.reached.set()
+            await asyncio.Event().wait()
+        return reserved
 
 
 class _DiesClosing(SqlBridgeStore):
@@ -142,6 +155,30 @@ async def test_a_turn_whose_process_died_before_the_model_call_is_reclaimed_and_
         ("Fixture question", "sent"), ("reply-to-Fixture question", "sent")]
     assert (dead.model.invocations, nora.model.invocations) == (0, 1)
     assert (await turn_row(world, turn_id))["state"] == "done"
+
+
+async def test_a_turn_whose_process_died_between_the_act_and_her_line_still_answers_once(world):
+    turn_id = await owe(world, "Fixture question", at_ms=MS)
+    reached = asyncio.Event()
+    dead = process(world, Echo(), acts=type("Dies", (_DiesReserved,), {"reached": reached}))
+    running = asyncio.create_task(dead.run_next())
+    nora = process(world, Echo())
+    try:
+        await asyncio.wait_for(reached.wait(), timeout=30)
+        await died(world, dead, turn_id)
+        assert _said(await portal_lines(world)) == [("Fixture question", "sent")]
+        assert (await nora.run_next()).id == turn_id
+        lines = await portal_lines(world)
+        row = await turn_row(world, turn_id)
+        acts = await reply_acts(world, row["payload"]["tag_id"])
+    finally:
+        running.cancel()
+        with contextlib.suppress(BaseException):
+            await running
+        await dead.close()
+        await nora.close()
+    assert _said(lines) == [("Fixture question", "sent"), ("reply-to-Fixture question", "sent")]
+    assert acts == ["done"] and row["state"] == "done"
 
 
 @pytest.mark.parametrize("dies", ["after her line", "after the act's outcome"])
