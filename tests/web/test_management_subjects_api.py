@@ -75,7 +75,7 @@ async def _walk(client: Any, person: str, path: str) -> list[dict[str, Any]]:
         page = body["payload"]
         found += page["items"]
         cursor = page["next_cursor"]
-        assert page["complete"] is (cursor is None)
+        assert page["complete"] is True
         if cursor is None:
             return found
 

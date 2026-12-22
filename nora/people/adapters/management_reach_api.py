@@ -321,7 +321,7 @@ def _page(
     taken = tuple(items[start:start + limit])
     more = start + limit < len(items)
     cursor = encode_cursor({**bound, "after": keys[start + limit - 1]}) if more else None
-    return Page(items=taken, order=order, next_cursor=cursor, complete=not more)
+    return Page(items=taken, order=order, next_cursor=cursor)
 
 
 def resources_route(
@@ -442,7 +442,7 @@ def subjects_route(
             cursor = encode_cursor({"v": 1, "f": digest, "after": place})
         payload: Page[HoldingsItem] = Page(
             items=tuple(_project_holdings(item) for item in page.subjects),
-            order="anyone,name,id", next_cursor=cursor, complete=cursor is None)
+            order="anyone,name,id", next_cursor=cursor)
         return _ok(_SUBJECTS_SOURCE, observed_at, payload, partial=page.partial)
 
     return CollectionRoute(

@@ -701,10 +701,9 @@ async def test_answers_page_and_a_cursor_minted_for_another_resource_is_refused(
         while True:
             page = (await get(path, "spaceadmin"))["payload"]
             walked += page["items"]
+            assert page["complete"] is True
             if page["next_cursor"] is None:
-                assert page["complete"] is True
                 break
-            assert page["complete"] is False
             path = f"{first_path}&cursor={page['next_cursor']}"
         assert walked == whole
     page = (await get(_statements(rid[HALL]) + "&limit=1", "spaceadmin"))["payload"]
