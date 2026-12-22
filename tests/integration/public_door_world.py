@@ -166,8 +166,7 @@ async def _person(
 async def _rows(
     process: PublicDoorProcess, database_url: str, person: str, direct: str,
 ) -> uuid.UUID:
-    """A document in the room, an open errand there, a line each way in the direct chat, and a
-    portal line whose answer is owed."""
+    """A document and an open errand in the room, direct lines, and an owed portal line."""
     engine = create_sql_engine(database_url)
     try:
         document = uuid.uuid4()
