@@ -91,8 +91,9 @@ statements.
   somebody it is denied or who is suspended.
 - To let somebody look and no more leaves a deny of talking, and of private messages, as it is:
   something around the place may allow what the deny holds back.
-- Letting somebody back in brings back what was given before, for that was never removed. Private
-  messages end with a shut-out from the primary unit and come back once they may talk again.
+- Letting somebody back in brings back what was given before, for that was never removed.
+- A shut-out from the primary unit ends private messages too. They come back when it is ended with
+  *Talk* or *Not set*. After *Look* they stay denied, and their own switch gives them back.
 - Every act needs [fresh proof](sign-in.md#fresh-proof). The page asks when the proof is missing
   or too old, and then goes on with the act.
 - An act of several steps that stops on the way says that part of it was done.

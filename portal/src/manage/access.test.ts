@@ -40,7 +40,7 @@ test("from anything that may stand, every choice ends as chosen or says what a l
     // What was given stays beneath a shut-out, and a list's hold stays whatever is chosen.
     if (choice === "shut") expect(end.filter((s) => s.effect === "allow"), of).toEqual(start.filter((s) => s.effect === "allow"));
     expect(end.filter((s) => s.effect === "allow" && s.sources.some((f) => f.kind === "member_list")).length, of).toBe(start.filter((s) => s.effect === "allow" && s.sources.some((f) => f.kind === "member_list")).length);
-    // Private messages go with a shut-out and come back once they may talk again, and with nothing else.
+    // Private messages go with a shut-out and come back when it is ended with Talk or Not set, and not with Look.
     const noDirect = !!states(start, "direct", "deny"), ends = given(start) === "shut" && given(end) !== "shut" && choice !== "look";
     expect(!!states(end, "direct", "deny"), of).toBe(place.primary && choice === "shut" ? true : noDirect && !ends);
     for (const step of steps) expect(allowed(step).filter((a) => !was.includes(a) && !is.includes(a)), of).toEqual([]);
