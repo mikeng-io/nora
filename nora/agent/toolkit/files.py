@@ -6,8 +6,6 @@ from collections.abc import Mapping
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from nora.agent.link_owners import LinkClaim, LinkOwner
-from nora.agent.link_owners import owner_of as _owner_of
 from nora.agent.toolkit.transcript import _INBOX_SUFFIX
 from nora.domain.external_files import (
     DELETED,
@@ -90,18 +88,6 @@ def _shared_page_link(body: str) -> str:
         if parsed is not None and parsed.kind == kind:
             return parsed.url
     return ""
-
-
-def _other_link_owner(
-    text: str,
-    this_tool: str,
-    unwired: frozenset[str] = frozenset(),
-) -> tuple[LinkOwner, LinkClaim] | None:
-    """Return a link claim only when a different tool owns it."""
-    found = _owner_of(text, unwired=unwired)
-    if found is None or found[0].tool == this_tool:
-        return None
-    return found
 
 
 _OFFICE_SUFFIXES: Mapping[str, str] = {

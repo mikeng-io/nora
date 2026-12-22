@@ -347,7 +347,10 @@ class InstagramSocialClient(SocialProvider):
         """Inspect media per item only for posts and stories, then render the validated view."""
         if look is not None and isinstance(view, (PostView, StoryView)):
             view = await read_view(view, look)
-        return render(Result("ok", view=view), max_chars=self._content_max_chars)
+        return render(
+            Result("ok", view=view), max_chars=self._content_max_chars,
+            frame_code=look.frame_code if look is not None else None,
+        )
 
     async def _get(self, path: str) -> tuple[int, Any]:
         """Parse error bodies too because route and account failures can both return 404."""

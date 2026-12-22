@@ -1,18 +1,8 @@
 """A cancelled media read leaves no process and no scratch file behind.
-
-`_run` and `_run_video` are the two ffmpeg runners. Both must handle a TIMEOUT
-and a CANCELLATION: `asyncio.wait_for` abandons `communicate()` and re-raises,
-so the child would keep running, and `_run_video` would also leave its scratch
-copy of the clip (up to 64 MiB). A read is
-cancelled whenever the turn's own `wait_for` fires, and `instagram_read`
-cancels its per-item looks on the same path, so this is the ordinary way a
-slow read ends.
-
-The child here is the test's own Python interpreter sleeping, not ffmpeg:
-what is under test is the runner's cleanup, and it must be a process that
-would genuinely keep running. `asyncio.create_subprocess_exec` is wrapped
-only to KEEP the process handle so its state can be read back.
-"""
+`_run` and `_run_video` are the two ffmpeg runners.
+Both must handle a TIMEOUT and a CANCELLATION: `asyncio.wait_for` abandons `communicate()`
+and re-raises, so the child would keep running, and `_run_video` would also leave its
+scratch copy of the clip (up to 64 MiB)."""
 
 from __future__ import annotations
 

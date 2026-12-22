@@ -402,10 +402,8 @@ async def test_a_key_kept_verbatim_in_a_memo_is_still_refused_in_a_reply(store, 
 
 
 async def test_a_reply_naming_a_model_is_delivered_after_the_veto_was_disabled(store, doctrine):
-    """The model-name veto is OFF (see `egress.py`): a reply that names a model
-    — including relaying what an `x_read` post said about one — must reach
-    the group. The identifier floor is covered by the three tests above; this
-    asserts a reply quoting "Opus 5" is not refused."""
+    """The model-name veto is OFF (see `egress.py`): a reply that names a model — including
+    relaying what an `social_fetch` post said about one — must reach the group."""
     ok, sink, m = await _deliver_text("個 post 話 Opus 5 好差", store, doctrine)
     assert ok is True
     assert len(sink.sent) == 1, "a reply naming a model is deliverable now"
