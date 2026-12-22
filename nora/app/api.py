@@ -39,8 +39,9 @@ from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
-from nora.domain.recognition import NoticeNotWired, RecognitionNotice
+from nora.domain.recognition import RecognitionNotice
 from nora.infra.sql.changes import ChangeListener, listen_dsn
+from nora.infra.sql.recognition_notice import SqlRecognitionNotice
 from nora.location import positions_route
 from nora.memory import (
     ClaimActing,
@@ -254,7 +255,7 @@ def recognition(
     media = importlib.import_module("nora.media")
     return RecognitionOperations(
         bindings=bindings, choices=SqlRecognitionChoice(engine),
-        erasers=(media.FaceReferenceErasure(),), notice=notice or NoticeNotWired(),
+        erasers=(media.FaceReferenceErasure(),), notice=notice or SqlRecognitionNotice(engine),
     )
 
 
