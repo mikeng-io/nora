@@ -399,7 +399,7 @@ async def test_only_the_intake_path_takes_the_larger_body(world: World) -> None:
     big = {"id": str(uuid4()), "kind": "noop", "pad": "x" * 5000}
     other = await world.client.post("/v1/management/operations", json=big, headers=headers())
     huge = await world.client.post(
-        PATH, json={**big, "kind": "message", "pad": "x" * 25_000}, headers=headers())
+        PATH, json={**big, "kind": "message", "pad": "x" * 41_000}, headers=headers())
 
     assert other.status == 413 and huge.status == 413
 

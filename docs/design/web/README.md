@@ -41,8 +41,8 @@ what a person does in it is that person's own recorded act. Its look is
 | place | shows |
 |---|---|
 | **Threads**, the home | what is going on for you and the people you share rooms with, and what Nora will do about it ([threads](threads.md)) |
-| **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
-| **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading, your signed-in devices and the outside clients you allowed; and your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
+| **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
+| **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading and [recognition](../media/recognition.md), your signed-in devices and the outside clients you allowed; and your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
 | **Manage** | for those allowed a management action, the people, rooms and access within their reach, and whether Nora's parts are healthy |
 
 A document and a file keep the address Nora gave for them, for as long as they are held: links
@@ -160,5 +160,6 @@ forget who that was, and a change on one open page reaches the others.
 | [chat](chat.md) | the conversation in the portal, asking about what is on screen, progress, notifications |
 | [cards](cards.md) | the interactive part of a message: cards, offers, picks and drafts |
 | [map](map.md) | where people are now, a past day's stays and trips, what is coming, live movement, who sees whom |
+| [gallery](gallery.md) | the pictures a person may see, who and what is named in them, and putting a name right |
 | [sign-in](sign-in.md) | ways in, the session, fresh proof, what happens when sign-in is down |
 | [world](world.md), [venue](venue.md) | the shared 3D place and its first building |

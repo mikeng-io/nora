@@ -256,7 +256,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "by_ids",
         "describe", "enqueue", "get", "history", "lookup", "mark", "put", "read",
         "finish",  # RawSpanRecorder and the store both declare this verb.
-        "recent", "record", "resolve", "save", "search",
+        "recent", "recent_before", "record", "resolve", "save", "search",
         "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
         # The change listener opens and closes with the door, like every other lifecycle.
         "start", "close",

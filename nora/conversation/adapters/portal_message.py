@@ -8,15 +8,17 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.conversation.app.direct_transcript import TextScreen
 from nora.conversation.app.portal_message import PortalMessages
-from nora.conversation.domain.direct_transcript import DirectAccess
+from nora.conversation.domain.direct_transcript import DirectAccess, TranscriptRows
 from nora.conversation.domain.portal_message import (
     MESSAGE_MAX_CHARS,
     PortalLine,
     PortalMessageRecord,
+    read_envelope,
 )
 from nora.domain.api import (
     CallerKind,
@@ -26,14 +28,33 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
+from nora.domain.lineage import PORTAL
 from nora.domain.models import EditTarget, NormalizedMessage
 from nora.web.v1 import OperationKindSpec, OperationRoute
 
-#: Room for `MESSAGE_MAX_CHARS` four-byte characters and the rest of the body.
-MESSAGE_BODY_BYTES = 24_576
+#: Room for a text and a picked part of `MESSAGE_MAX_CHARS` four-byte characters each, and the
+#: rest of the body.
+MESSAGE_BODY_BYTES = 40_960
 
 #: Writes the owed turn in the line's transaction: `(conn, message, row_id)`.
 OweTurn = Callable[[AsyncConnection, NormalizedMessage, int], Awaitable[None]]
+
+
+class ReplyTo(BaseModel):
+    """The line of hers a message answers, by the id `GET /v1/graph/messages` gives it, and the
+    part of it that was picked, kept as sent: never trimmed."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    message_id: str = Field(max_length=20)
+    part: str | None = Field(default=None, min_length=1, max_length=MESSAGE_MAX_CHARS)
+
+    @field_validator("part")
+    @classmethod
+    def _valid_part(cls, value: str | None) -> str | None:
+        if value is not None and (not value.strip() or "\x00" in value):
+            raise ValueError("part must not be blank or hold a NUL")
+        return value
 
 
 class SendMessageOperation(BaseModel):
@@ -45,6 +66,7 @@ class SendMessageOperation(BaseModel):
     id: UUID
     kind: Literal["message"]
     text: str
+    reply_to: ReplyTo | None = None
 
     @field_validator("text")
     @classmethod
@@ -91,8 +113,12 @@ class SqlPortalLines:
                 conversation_id=owner, target=handle, sender_id=owner)
             # The lookup asks no platform; only a portal room's holder sends from its own id.
             if found is not None and not found.is_nora and found.sender_id == owner:
+                rows, _ = await self._records.by_ids(
+                    platform=PORTAL, conversation_id=owner, ids=(found.id,))
+                held = rows.get(found.id)
                 return PortalLine(message_id=found.id, body=found.first_body,
-                                  recorded_at=datetime.fromtimestamp(found.ts / 1000, tz=UTC))
+                                  recorded_at=datetime.fromtimestamp(found.ts / 1000, tz=UTC),
+                                  digest=read_envelope(held.raw_json)[0] if held else None)
         return None
 
     async def record(self, message: NormalizedMessage, *, person_id: str) -> int:
@@ -110,19 +136,23 @@ def message_operations_route(
     access: DirectAccess,
     primary_unit: Callable[[], str | None],
     answered: bool,
+    transcript: TranscriptRows | None = None,
+    screen: TextScreen | None = None,
 ) -> OperationRoute:
     """Declare `message` on `POST /v1/intake/operations` and its read-back, beside memory's
     kinds. `answered` says whether a runner answers portal turns; until one does, every
-    message is unavailable."""
+    message is unavailable. A reply needs `transcript` and the messages read's `screen`."""
     messages = PortalMessages(lines=lines, access=access, primary_unit=primary_unit,
-                              answered=answered)
+                              answered=answered, transcript=transcript, screen=screen)
 
     async def _submit(request: OperationRequest) -> OperationAnswer[MessageOperationItem]:
         body = request.payload
         if not isinstance(body, SendMessageOperation):
             raise TypeError("unexpected message operation payload")
+        reply = body.reply_to
         answer = await messages.take(
-            actor=_person(request.caller), operation_id=body.id, text=body.text)
+            actor=_person(request.caller), operation_id=body.id, text=body.text,
+            reply_to=None if reply is None else (reply.message_id, reply.part))
         payload = _to_item(answer.payload) if answer.payload is not None else None
         return OperationAnswer(
             outcome=answer.outcome, payload=payload, observed_at=answer.observed_at,

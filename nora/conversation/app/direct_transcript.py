@@ -11,6 +11,7 @@ from typing import Literal
 
 from nora.agent.egress import mask_coordinates
 from nora.conversation.domain.direct_transcript import DirectAccess, DirectRoomName, TranscriptRows
+from nora.conversation.domain.portal_message import read_envelope
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -23,11 +24,13 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind
 from nora.domain.media import blobs_from_media_json
 from nora.domain.models import DeliveryStatus
+from nora.domain.prompt import contains_source_span
 from nora.domain.transcript_history import RecordHit
 
 log = logging.getLogger("nora.conversation.direct_transcript")
@@ -51,6 +54,15 @@ class Attachment:
 
 
 @dataclass(frozen=True)
+class ShownReply:
+    """The line a person's portal line answers, by id, and the part it kept while that line is
+    still shown and still says it."""
+
+    message_id: str
+    part: str | None
+
+
+@dataclass(frozen=True)
 class ShownMessage:
     """One line of the viewer's direct room, shaped for release on Nora's v1 API."""
 
@@ -61,6 +73,22 @@ class ShownMessage:
     person_id: str | None
     platform: str
     attachments: tuple[Attachment, ...]
+    reply_to: ShownReply | None = None
+
+
+def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
+    """What the API shows of a line's text: "" for none, None when the line is not shown."""
+    row = hit.row
+    # Nora's line is shown once it was delivered; a pending or uncertain send is not yet said.
+    if hit.deleted or (row.is_nora and row.delivery_status is not DeliveryStatus.SENT):
+        return None
+    text = mask_coordinates(row.body) if row.body else ""
+    return None if text and screen(text) else text
+
+
+def _kept(part: str | None, said: str | None) -> str | None:
+    """`part` while the line is shown and still says it, else None."""
+    return part if part is not None and said and contains_source_span(part, said) else None
 
 
 @dataclass(frozen=True)
@@ -140,29 +168,40 @@ class DirectTranscriptReads:
         if result.verdict is not Verdict.ALLOWED:
             raise _Unsettled
 
-    def _shown(self, viewer: str, hit: RecordHit) -> ShownMessage | None:
+    def _shown(self, viewer: str, hit: RecordHit,
+               replies: dict[int, ShownReply]) -> ShownMessage | None:
         row = hit.row
-        # Nora's line is shown once it was delivered; a pending or uncertain send is not yet said.
-        if hit.deleted or (row.is_nora and row.delivery_status is not DeliveryStatus.SENT):
-            return None
-        text = mask_coordinates(row.body) if row.body else None
-        if text is not None and self._screen(text):
+        if (text := shown_text(hit, self._screen)) is None:
             return None
         attachments = tuple(
             Attachment(key=blob.sha256, media_type=blob.media_type)
             for blob in blobs_from_media_json(row.media_json)
         )
-        if text is None and not attachments:
+        if not text and not attachments:
             return None
         return ShownMessage(
             id=str(row.id),
-            text=text,
+            text=text or None,
             said_at=datetime.fromtimestamp(row.ts / 1000, tz=UTC),
             said_by="nora" if row.is_nora else "person",
             person_id=None if row.is_nora else viewer,
             platform=hit.platform,
             attachments=attachments,
+            reply_to=replies.get(row.id),
         )
+
+    async def _replies(
+        self, owners: frozenset[str], hits: list[RecordHit], as_of: int,
+    ) -> dict[int, ShownReply]:
+        """The person's portal lines' references; one read by ids, only when a part was kept."""
+        refs = {h.row.id: ref for h in hits if h.platform == PORTAL and not h.row.is_nora
+                and (ref := read_envelope(h.row.raw_json)[1]) is not None}
+        parted = frozenset(ref.row_id for ref in refs.values() if ref.part is not None)
+        lines = {h.row.id: shown_text(h, self._screen)
+                 for h in (await self._rows.direct_lines(owners, parted, as_of_ms=as_of)
+                           if parted else ())}
+        return {row_id: ShownReply(str(ref.row_id), _kept(ref.part, lines.get(ref.row_id)))
+                for row_id, ref in refs.items()}
 
     async def list_messages(
         self, viewer: str, *, room: DirectRoomName, cursor: str | None = None,
@@ -194,10 +233,12 @@ class DirectTranscriptReads:
             has_more = more or len(older) > limit
             if has_more and not taken:
                 raise _Unsettled
+            replies = await self._replies(owners, taken, as_of)
             await self._allowed(viewer)
             last = taken[-1].row if taken else None
             return Page(
-                items=tuple(s for h in taken if (s := self._shown(viewer, h)) is not None),
+                items=tuple(s for h in taken
+                            if (s := self._shown(viewer, h, replies)) is not None),
                 order=_ORDER,
                 next_cursor=(encode_message_cursor(_Place(last.ts, last.id))
                              if has_more and last is not None else None),

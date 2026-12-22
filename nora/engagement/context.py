@@ -24,6 +24,7 @@ from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import (
+    DeliveryStatus,
     NormalizedMessage,
     PersonRef,
     TagContext,
@@ -49,6 +50,7 @@ from nora.domain.self_presence import Presence
 from nora.domain.subagents_context import SubagentsView
 from nora.engagement.computer_context import ComputerContextReader
 from nora.engagement.documents_context import DocumentsContextReader
+from nora.engagement.portal_records import portal_owners
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.subagents_context import SubagentsContextReader
 from nora.obs.tracing import traced_read
@@ -173,10 +175,11 @@ class TranscriptInjection:
         ref = await self._access.resolve_ref(
             msg.platform, msg.sender_id, scope=self._room_scope(msg))
 
-        transcript, presence, computer, documents, subagents, observations = await asyncio.gather(
+        reads, quoted = await asyncio.gather(asyncio.gather(
             self._recent(msg), self._presence(msg), self._computer(msg),
             self._documents(msg, ref), self._subagents(msg, ref), self._observation_reads(msg),
-        )
+        ), self._portal_quoted(msg))
+        transcript, presence, computer, documents, subagents, observations = reads
         if self._as_of is not None:
             transcript = _trigger_once(transcript, msg)
         transcript = await self._access.name_transcript(
@@ -194,7 +197,7 @@ class TranscriptInjection:
             started_at=time.perf_counter(), presence=presence,
             computer=computer, documents=documents, subagents=subagents,
             source_events=events, source_reads_failed=failed, source_events_more=more,
-            room_members=await self._room_members(msg),
+            room_members=await self._room_members(msg), quoted=quoted,
         )
 
     async def _room_members(self, msg: NormalizedMessage) -> tuple[PersonRef, ...]:
@@ -220,7 +223,8 @@ class TranscriptInjection:
         if self._prompt_window is None or len(rows) <= self._prompt_window:
             return rows
         start = len(rows) - self._prompt_window
-        if msg.quote is not None:
+        # A portal message's line is carried beside the transcript: the window keeps its rows.
+        if msg.quote is not None and msg.quote.row_id is None:
             parent = next(
                 (i for i, row in enumerate(rows) if row.ts == msg.quote.quoted_ts),
                 None,
@@ -308,12 +312,7 @@ class TranscriptInjection:
     ) -> tuple[TranscriptRow, ...]:
         """Its person's portal lines, under any of their ids; no other room's, whatever its id."""
         try:
-            if self._portal_lines is None:
-                raise LookupError("portal lines unwired")
-            person = await self._access.canonical_person(msg.conversation_id)
-            person = person or msg.conversation_id
-            owners = frozenset({person, *await self._access.former_persons(person)})
-            now_ms = as_of_ms if as_of_ms is not None else int(time.time() * 1000)
+            owners, now_ms = await self._portal_owners(msg, as_of_ms)
             hits, _, _ = await traced_read("record", "portal", self._portal_lines.direct_rows(
                 owners, portal=True, end_ms=now_ms + 1, as_of_ms=now_ms,
                 limit=self._context_window,
@@ -324,6 +323,40 @@ class TranscriptInjection:
             self._metrics.inc("nora_errors_total", stage="context", platform=msg.platform)
             return ()
         return tuple(hit.row for hit in hits)
+
+    async def _portal_owners(
+        self, msg: NormalizedMessage, as_of_ms: int | None,
+    ) -> tuple[frozenset[str], int]:
+        """The portal room's person under every id of theirs, and the instant of its reads."""
+        if self._portal_lines is None:
+            raise LookupError("portal lines unwired")
+        owners = await portal_owners(self._access, msg.conversation_id)
+        return owners, as_of_ms if as_of_ms is not None else int(time.time() * 1000)
+
+    async def _portal_quoted(self, msg: NormalizedMessage) -> TranscriptRow | None:
+        """Her line a portal message answers, read again by row id; None when gone or unread."""
+        if msg.platform != PORTAL or msg.quote is None or msg.quote.row_id is None:
+            return None
+        as_of_ms = None if self._as_of is None else int(self._as_of().timestamp() * 1000)
+        row_id = msg.quote.row_id
+
+        async def _read() -> Any:
+            try:
+                owners, now_ms = await self._portal_owners(msg, as_of_ms)
+                return await self._portal_lines.direct_lines(
+                    owners, frozenset({row_id}), as_of_ms=now_ms)
+            except Exception as error:  # noqa: BLE001 — a span records the message, which can name the person
+                log.warning("portal quoted line read failed (%s)", type(error).__name__)
+                raise LookupError(type(error).__name__) from None
+
+        try:
+            hits = await traced_read("record", "portal_quoted", _read())
+        except LookupError:
+            self._metrics.inc("nora_errors_total", stage="context", platform=msg.platform)
+            return None
+        return next((hit.row for hit in hits if hit.row.id == row_id
+                     and hit.row.body and hit.row.is_nora and not hit.deleted
+                     and hit.row.delivery_status is DeliveryStatus.SENT), None)
 
     async def _observation_reads(
         self, msg: NormalizedMessage,
