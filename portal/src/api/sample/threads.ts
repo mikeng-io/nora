@@ -1,11 +1,12 @@
-import type { ThreadDetail, ThreadRow } from "../pending";
-import { ago, at, HOUR, nextWeekday, people, UNIT } from "./common";
+import type { Schemas, ThreadDetail, ThreadRow } from "../client";
+import { ago, at, HOUR, nextWeekday, people, rooms, UNIT } from "./common";
 import { sampleState } from "./state";
 import { now as clockNow } from "../../now";
 
 const { you, theo, mei, ravi } = people;
 
-const row = (r: Partial<ThreadRow> & { text: string }): ThreadRow => ({
+type Row = Omit<ThreadRow, "id">;
+const row = (r: Partial<Row> & { text: string }): Row => ({
   text: r.text,
   by: r.by ?? null,
   at: r.at ?? null,
@@ -15,18 +16,25 @@ const row = (r: Partial<ThreadRow> & { text: string }): ThreadRow => ({
   items_since: r.items_since ?? null,
 });
 
-/** A thread is owed next when its soonest open step is. */
-function owedNext(thread: ThreadDetail): ThreadDetail {
+/** A thread is owed next when its soonest open step is, and names the room its matter is talked about in. */
+function whole(thread: Open): ThreadDetail {
   const due = thread.next.map((n) => n.next_delivery_at).filter((d): d is string => !!d).sort()[0] ?? null;
-  return { ...thread, next_delivery_at: due };
+  const named = <T extends { text: string | null }>(rows: T[]) => rows.map((r) => ({ ...r, id: `${thread.id}/${r.text}` }));
+  const room = Object.values(rooms).find((r) => r.id === threadRoom[thread.id])?.name ?? null;
+  return { ending: null, ended_at: null, ...thread, rests_on: named(thread.rests_on), next: named(thread.next), room, next_delivery_at: due };
 }
 
 export function sampleThreads(now = clockNow()): ThreadDetail[] {
   const soonest = (th: ThreadDetail) => th.next_delivery_at ?? "9";
-  return threads(now).map(owedNext).sort((a, b) => soonest(a).localeCompare(soonest(b)));
+  return threads(now).map(whole).sort((a, b) => soonest(a).localeCompare(soonest(b)));
 }
 
-function threads(now: Date): ThreadDetail[] {
+type Open = Omit<ThreadDetail, "ending" | "ended_at" | "room" | "rests_on" | "next"> & Partial<Pick<ThreadDetail, "ending" | "ended_at">> & {
+  rests_on: Row[];
+  next: Omit<Schemas["ThreadNext"], "id">[];
+};
+
+function threads(now: Date): Open[] {
   const evening = now.getHours() < 17 ? at(0, 18, 0, now) : new Date(now.getTime() + 2 * HOUR).toISOString();
   const monday = nextWeekday(1, now);
   const tuesday = nextWeekday(2, now);
@@ -56,7 +64,7 @@ function threads(now: Date): ThreadDetail[] {
         { text: "Send everyone the way there", people: [you, theo, mei, ravi], next_delivery_at: at(wednesday, 17, 0, now) },
       ],
       happened: [
-        { kind: "deed", text: "Looked up quiet places that seat eight", outcome: "done", at: ago(29, now), incomplete: false },
+        { kind: "deed", text: "Looked up quiet places that seat eight", outcome: "answered", at: ago(29, now), incomplete: false },
       ],
     },
     {
@@ -95,7 +103,7 @@ function threads(now: Date): ThreadDetail[] {
       next: [{ text: "Remind everyone about the broken bell", people: [you, theo], next_delivery_at: at(monday, 17, 30, now) }],
       happened: [],
     },
-    ...sampleState.events.map((e): ThreadDetail => ({
+    ...sampleState.events.map((e): Open => ({
       id: e.thread,
       unit: UNIT,
       kind: "situation",
@@ -131,9 +139,8 @@ function threads(now: Date): ThreadDetail[] {
         { text: "Remind you, with the form", people: [you], next_delivery_at: at(monday, 9, 0, now) },
         { text: "Ask whether it has arrived", people: [you], next_delivery_at: at(monday + 14, 9, 0, now) },
       ],
-      happened: passportStopped
-        ? [{ kind: "closed", text: "Remind you to renew your passport before Kyoto", ending: "dropped", ended_at: now.toISOString(), closed_by: row({ text: "You stopped this.", by: you, at: now.toISOString() }) }]
-        : [],
+      happened: [],
+      ...(passportStopped && { ending: "dropped", ended_at: now.toISOString() }),
     },
     {
       id: "thread-boiler",

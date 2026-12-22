@@ -32,11 +32,11 @@ pulls them forward.
   Nora alive inside it. Award-level ambition: big type, a world you move
   through, an interaction that teaches.
 - **Desk** (the portal and the docs): quiet and legible. A place you look
-  things up in; motion only confirms.
+  things up in; motion confirms, and one living thread runs behind the words.
 
 Both share every token, the type families and the rules of [colour](colour.md)
-and [typography](typography.md). The stage may do what the desk may not; the
-desk never borrows the stage's motion.
+and [typography](typography.md). The stage may do what the desk may not: the desk
+has its [one thread](motion.md), and never the stage's camera, scroll or figure.
 
 ## What the system rejects
 
@@ -52,7 +52,7 @@ herself.
 | [identity](identity.md) | one Nora in two forms, her recognition anchors, the canonical image, the clasp emblem |
 | [colour](colour.md) | the palette, its roles and the rules that keep copper and petal apart |
 | [typography](typography.md) | the families, the type rules, shape and depth |
-| [motion](motion.md) | how the desk confirms and the stage lives; reduced motion; performance |
+| [motion](motion.md) | how the desk confirms and its one thread lives; how the stage lives; reduced motion; performance |
 | [components](components.md) | buttons, inputs, navigation, how Nora appears in the interface, maps, data and states |
 | [stage](stage.md) | the world and its motifs: the Cognitive Graph made visible |
 | [modeling](modeling.md) | evidence levels for modeled and animated forms |

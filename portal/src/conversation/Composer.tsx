@@ -1,24 +1,29 @@
 import { ComposerPrimitive, ThreadPrimitive, type TriggerAdapter } from "@assistant-ui/react";
 import { useRouterState } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, AtSign, CornerDownRight, Reply, X } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, type CSSProperties } from "react";
+import { sampled } from "../api/demo";
 import type { AskedAbout } from "../api/proposed";
 import { t, type MessageKey } from "../i18n";
-import { matching, useRecords } from "../shell/records";
+import { Glaze } from "../shell/Glaze";
+import { matching, useRecord, useRecords } from "../shell/records";
 import { useMe } from "../shell/session";
 import { talk } from "./state";
 
 /** Suggestions follow the place the conversation was opened over. */
 function suggestions(path: string): MessageKey[] {
+  // They ask about the sample's own people and places.
+  if (!sampled) return [];
   if (path.startsWith("/circle") || path.startsWith("/people")) return ["talk.suggest.nearest", "talk.suggest.leftHill"];
   if (path.startsWith("/you")) return ["talk.suggest.mornings"];
   return ["talk.suggest.whyHarbour", "talk.suggest.late"];
 }
 
 export function About({ about }: { about: AskedAbout }) {
+  const { record } = useRecord(about.kind === "row" ? "thread" : about.kind, about.id);
   return (
     <span className="about">
-      <CornerDownRight className="i" aria-hidden="true" />
+      {record?.mark ?? <CornerDownRight className="i" aria-hidden="true" />}
       <span>{about.label || t("talk.aboutKept")}</span>
     </span>
   );
@@ -57,7 +62,7 @@ export function Composer() {
           </ComposerPrimitive.QuoteDismiss>
         </ComposerPrimitive.Quote>
         {about && (
-          <div className="ctx">
+          <div className="ctx picked" key={about.kind + about.id}>
             <About about={about} />
             <button type="button" className="ib" onClick={() => talk.about.set(null)} aria-label={t("talk.aboutClear")}>
               <X className="i" aria-hidden="true" />
@@ -79,6 +84,18 @@ export function Composer() {
   );
 }
 
+const KINDS = ["person", "thread", "place", "document"] as const;
+/** A hand of what matches, some of each kind and kind by kind. */
+function deal<T extends { kind: string }>(all: T[], most = 7): T[] {
+  const piles = KINDS.map((k) => all.filter((r) => r.kind === k));
+  const taken = piles.map(() => 0);
+  for (let left = most, was = -1; left && left !== was;) {
+    was = left;
+    piles.forEach((pile, i) => { if (left && taken[i]! < pile.length) { taken[i]!++; left--; } });
+  }
+  return piles.flatMap((pile, i) => pile.slice(0, taken[i]));
+}
+
 /** Typing @ names what the message is about, out of what this person may see. */
 function Pointing() {
   const records = useRecords();
@@ -87,7 +104,7 @@ function Pointing() {
   const adapter = useMemo((): TriggerAdapter => ({
     categories: () => [],
     categoryItems: () => [],
-    search: (typed) => matching(known, typed).slice(0, 6).map((r) => ({ id: r.id, type: r.kind, label: r.name })),
+    search: (typed) => deal(matching(known, typed)).map((r) => ({ id: r.id, type: r.kind, label: r.name })),
   }), [known]);
   return (
     <ComposerPrimitive.TriggerPopover char="@" adapter={adapter} className="points" aria-label={t("talk.point")}>
@@ -96,16 +113,16 @@ function Pointing() {
         onExecute={(item) => talk.about.set({ kind: item.type as AskedAbout["kind"], id: item.id, label: item.label })}
       />
       <ComposerPrimitive.TriggerPopoverItems>
-        {(items) => (items.length ? items.map((item, index) => {
+        {(items) => <><Glaze className="sheen" aria-hidden="true" />{items.length ? items.map((item, index) => {
           const record = known.find((r) => r.id === item.id && r.kind === item.type);
           return (
-            <ComposerPrimitive.TriggerPopoverItem key={item.type + item.id} item={item} index={index}>
+            <ComposerPrimitive.TriggerPopoverItem key={item.type + item.id} item={item} index={index} data-kind={item.type} data-first={items[index - 1]?.type !== item.type || undefined} style={{ "--n": items.length - 1 - index } as CSSProperties}>
               <span className="jm">{record?.mark}</span>
               <span className="jn">{item.label}</span>
               <span className="soft small">{record?.note}</span>
             </ComposerPrimitive.TriggerPopoverItem>
           );
-        }) : <p className="small soft">{t("talk.pointNone")}</p>)}
+        }) : <p className="small soft">{t("talk.pointNone")}</p>}</>}
       </ComposerPrimitive.TriggerPopoverItems>
     </ComposerPrimitive.TriggerPopover>
   );

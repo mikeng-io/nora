@@ -9,8 +9,10 @@ from typing import Protocol, TypeVar
 from nora.domain.lineage import room_key
 from nora.domain.models import ConversationTarget, TagContext
 from nora.memory import (
+    Act,
     ActAuthority,
     ActEnvelope,
+    ActInvocation,
     Occasion,
     Outcome,
     PassContext,
@@ -84,19 +86,47 @@ class DeliveryActs:
     async def run(
         self, executor: str, target: ConversationTarget, event: str, ordinal: int,
         invoke: Callable[[], Awaitable[_Result]], *, author: str | None = None,
-        from_pass: bool = True, fulfils: bool = False,
+        from_pass: bool = True, fulfils: bool = False, identity_key: str | None = None,
     ) -> _Result | None:
+        act = await self._declare(
+            executor, target, event, ordinal, author=author, from_pass=from_pass,
+            fulfils=fulfils, identity_key=identity_key,
+        )
+        result: _Result | None = None
+
+        async def attempt(_key: str | None) -> ActInvocation[_Result]:
+            nonlocal result
+            result = await invoke()
+            return ActInvocation(result, Outcome(
+                "done" if result.ok else "uncertain" if getattr(result, "uncertain", False)
+                else "failed"
+            ))
+
+        if await self._envelope.invoke(act, attempt) is None and identity_key is not None:
+            # Reserved by a process that died before it said how the act ended.
+            await self._envelope.settle(act, replay=attempt)
+        return result
+
+    async def settle_done(self, target: ConversationTarget, event: str, identity_key: str) -> None:
+        """Record as done a reply whose line is certain: a turn reclaimed after writing it ends
+        here, so its act is never left open. Recorded once; a settled act keeps its outcome."""
+        act = await self._declare(
+            "platform.reply", target, event, 0, from_pass=False, identity_key=identity_key,
+        )
+        await self._envelope.record_act_outcome(act, Outcome("done"))
+
+    async def _declare(
+        self, executor: str, target: ConversationTarget, event: str, ordinal: int, *,
+        author: str | None = None, from_pass: bool = True, fulfils: bool = False,
+        identity_key: str | None = None,
+    ) -> Act:
+        """Its destination holds an `identity_key` once: repeating the act has no second effect."""
         unit = self._scope.room_unit(target.platform, target.conversation_id)
         person = await self._scope.person_id(target.platform, author)
         room = room_key(target.platform, target.conversation_id)
-        act = declare_act(
+        return declare_act(
             executor, room, event=event, ordinal=ordinal,
             authority=ActAuthority(unit, person, room=room),
-            from_pass=from_pass, fulfils=fulfils,
-        )
-        return await self._envelope.perform(
-            act, invoke, lambda result: Outcome(
-                "done" if result.ok else "uncertain" if getattr(result, "uncertain", False)
-                else "failed"
-            ),
+            from_pass=from_pass, fulfils=fulfils, identity_key=identity_key, key=identity_key,
+            guarantee="idempotent_effect" if identity_key is not None else None,
         )

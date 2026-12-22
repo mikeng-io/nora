@@ -21,12 +21,11 @@ NORA_WRITE_PORTAL_CONTRACT=1 uv run pytest tests/web/test_portal_contract.py
 ```
 
 `npm run contract` turns it into `src/api/contract.gen.ts`, which is not
-committed. Routes still in review are typed in `src/api/pending.ts`, each
-under its pull request, and move to the generated types when it merges.
+committed.
 
 ## Data
 
-Until sign-in is wired, every screen reads sample data: invented people and places
+Every screen reads sample data by default: invented people and places
 (`src/api/sample/`), answered through the same client in the contract's exact shape.
 `VITE_NORA_DATA=api` sends the reads to the door instead; with `NORA_API` naming a door
 on this machine, the dev server forwards `/v1` to it, so the browser still talks only to
@@ -34,11 +33,35 @@ its own origin.
 
 What a screen needs that no route serves yet is typed in `src/api/proposed.ts`: a
 proposal for the API, answered from the sample. When a route merges, the screen moves
-to the generated types and its entry there goes.
+to the generated types and its entry there goes. With `VITE_NORA_DATA=api` none of these is
+answered, so a screen says it could not be read and never shows an invented answer.
 
 Settings has switches for the sample: another person answering an offer, a phone losing
 signal, location stopping, and going offline, so each state a screen must show can be
 seen. In the sample, the sign-in code is 246810.
+
+## Faces
+
+`src/shell/looks.ts` draws a face for each person with DiceBear's «Moods» (public domain), on the
+device and in the page's colours. A person's id decides it until they choose another under You.
+
+## Thread
+
+`src/thread/` is everything that moves by itself or answers a hand, by the rules in
+[motion](../docs/design/appearance/motion.md). `Weave.tsx` draws the one ribbon behind every page and
+`poses.ts` says how it lies on each; `Rosette.tsx` winds Nora's thread about her clasp and `mood.ts`
+says what she is doing; `Pull.tsx` is the line beside a row and `Length.tsx` a length of time between
+two knots. `../conversation/Working.tsx` is her thread at work, one way for each step, while an answer
+is on its way. `pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
+one still picture when it says so.
+
+## Glass
+
+The menu, the conversation, what lies on the map and the phone's bar are Glisse's glass
+([ADR 0048](../docs/adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md)), coloured by the
+`--lg-` tokens at the top of `styles.css`. A large pane is `src/shell/Glaze.tsx`, which is frosted and does
+not bend; an element with a `view-transition-name` hides what is behind it from glass inside it, so
+the pane itself is the glass. `pace.ts` turns all of it solid on a device that falls behind.
 
 ## Documents, cards and the conversation
 
@@ -84,5 +107,6 @@ scripts/basemap.sh
 ```
 
 (it needs the go-pmtiles command or Docker; give it a `west,south,east,north` box for another
-city). Without them the page says the map could not be drawn, and the list beside it still
+city). Inside the box, all of Hong Kong unless told otherwise, is everything down to each building;
+outside it is the outline of the world. Without them the page says the map could not be drawn, and the list beside it still
 says where everyone is.

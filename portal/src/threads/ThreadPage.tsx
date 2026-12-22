@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronLeft, MapPin, MessageCircle } from "lucide-react";
 import type { CSSProperties } from "react";
-import type { ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/pending";
+import type { ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/client";
 import { proposed, type Offer } from "../api/proposed";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
@@ -19,10 +19,12 @@ import { ReadNotice } from "./ReadNotice";
 
 const step = { "--k": "14px" } as CSSProperties;
 
-/** How a step ended, in words; an ending this list does not know is shown as it came. */
+/** How a thread, a step or a deed ended, in words; an ending this list does not know is shown as it came. */
 const OUTCOME: Record<string, MessageKey> = {
-  done: "outcome.done", achieved: "outcome.achieved", dropped: "outcome.dropped", failed: "outcome.failed",
+  achieved: "outcome.achieved", dropped: "outcome.dropped", leaked: "outcome.leaked", ceased: "outcome.ceased", unknown: "outcome.unknown",
+  answered: "outcome.answered", silent: "outcome.silent", failed: "outcome.failed", cut_off: "outcome.cut_off",
 };
+const ended = (how: string) => (OUTCOME[how] ? t(OUTCOME[how]) : how);
 
 export function ThreadPage({ id }: { id: string }) {
   const client = useQueryClient();
@@ -52,8 +54,9 @@ export function ThreadPage({ id }: { id: string }) {
             <div className="meta" style={{ margin: "12px 0 28px" }}>
               <Avatars people={head.people} />
               <span>{names(head.people)}</span>
-              {extra?.room && <span className="tag">{extra.room}</span>}
+              {head.room && <span className="tag">{head.room}</span>}
               {head.state === "settled" && <span className="tag">{t("tag.settled")}</span>}
+              {head.ending && <span>{[ended(head.ending), head.ended_at && clock(head.ended_at)].filter(Boolean).join(", ")}</span>}
               {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
             </div>
           )}
@@ -117,7 +120,7 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
         <section className="blk">
           <h2>{t("thread.restsOn")}</h2>
           <ol className="line">
-            {thread.rests_on.map((r, i) => <Rests key={i} row={r} />)}
+            {thread.rests_on.map((r) => <Rests key={r.id} row={r} />)}
           </ol>
         </section>
       )}
@@ -131,7 +134,7 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
             </li>
           )}
           {thread.next.map((n) => (
-            <li key={n.text ?? n.next_delivery_at} className={`swap${n.next_delivery_at ? " will" : ""}`} style={step}>
+            <li key={n.id} className={`swap${n.next_delivery_at ? " will" : ""}`} style={step}>
               <div className="ev">
                 <div>
                   {n.next_delivery_at && <span className="will-t">{clock(n.next_delivery_at)}</span>}
@@ -218,7 +221,7 @@ function Happened({ event }: { event: ThreadClosed | ThreadDeed }) {
         <div>
           <div>{event.text ?? t("thread.aStepTaken")}</div>
           <div className="small soft">
-            {[how && (OUTCOME[how] ? t(OUTCOME[how]) : how), when && clock(when), by, event.kind === "deed" && event.incomplete ? t("thread.incomplete") : null]
+            {[how && ended(how), when && clock(when), by, event.kind === "deed" && event.incomplete ? t("thread.incomplete") : null]
               .filter(Boolean)
               .join(" · ")}
           </div>

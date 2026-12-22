@@ -1,0 +1,31 @@
+import { afterEach, expect, test, vi } from "vitest";
+
+const person = (id: string) => ({ id, display_name: id.toUpperCase() });
+/** The portal with Nora herself asked, answering with these people. */
+async function asked(items: ReturnType<typeof person>[] | null) {
+  vi.resetModules();
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  const body = { outcome: items ? "ok" : "unavailable", when: "2026-12-22T10:00:00Z", from: { source: "people.identities", complete: true }, payload: items && { items, order: "id", complete: true } };
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } }));
+  const [{ q }, client, { proposed }] = [await import("./queries"), await import("./client"), await import("./proposed")];
+  return { me: () => (q.me(0).queryFn as () => Promise<unknown>)(), Unavailable: client.Unavailable, proposed };
+}
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+test("the one identity Nora names is who is signed in, and Manage is not offered until she says so", async () => {
+  await expect((await asked([person("a")])).me()).resolves.toMatchObject({ payload: { person: { id: "a", name: "A" }, may_manage: false, operator: false } });
+});
+
+test("nobody, several people or no answer is never taken for somebody", async () => {
+  for (const items of [[], [person("a"), person("b")], null]) {
+    const { me, Unavailable } = await asked(items);
+    await expect(me()).rejects.toBeInstanceOf(Unavailable);
+  }
+});
+
+test("with Nora herself asked, what she does not serve yet is unavailable and never the sample", async () => {
+  const { proposed } = await asked([person("a")]);
+  await expect(proposed.people()).resolves.toMatchObject({ outcome: "unavailable", payload: null });
+  await expect(proposed.lessons()).resolves.toMatchObject({ outcome: "unavailable", payload: null });
+  await expect(proposed.stop("thread-passport")).resolves.toMatchObject({ outcome: "unavailable" });
+});
