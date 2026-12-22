@@ -56,9 +56,10 @@ export function toMake(own: Statement[], subject: Who, place: string, wants: [Ac
 
 /** The same for talking and seeing together. */
 export function toChoose(own: Statement[], who: Who, { id, primary }: Pick<Place, "id" | "primary">, choice: Choice) {
-  const wants: [Action, Want][] = TALK.map((action) => [action, choice === "shut" ? "deny" : ALLOWS[choice].includes(action) ? "allow" : "unset"]);
-  // Shut out of the unit where private messages are allowed, somebody has none of those either, and has them back with the rest.
-  const back = given(own) === "shut" && !TALK.every((action) => !ALLOWS[choice].includes(action) && listed(own, action));
+  // To let somebody look and no more keeps a deny of talking, for something around the place may allow that.
+  const wants: [Action, Want][] = TALK.map((action) => [action, choice === "shut" || (choice === "look" && action === "speak" && states(own, action, "deny")) ? "deny" : ALLOWS[choice].includes(action) ? "allow" : "unset"]);
+  // Shut out of the unit where private messages are allowed, somebody has none of those either, and has them back once they may talk again.
+  const back = given(own) === "shut" && choice !== "look" && !TALK.every((action) => !ALLOWS[choice].includes(action) && listed(own, action));
   if (primary && (choice === "shut" || back)) wants.push(["direct", choice === "shut" ? "deny" : "lift"]);
   return toMake(own, who, id, wants);
 }

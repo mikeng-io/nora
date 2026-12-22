@@ -33,17 +33,25 @@ test("from anything that may stand, every choice ends as chosen or says what a l
     const listed = (a: Action) => !!states(start, a)?.sources.some((f) => f.kind === "member_list"), was = allowed(start), is = allowed(end), of = JSON.stringify({ start, choice });
     expect(is.filter((a) => a !== "direct"), of).toEqual(BOTH.filter((a) => ALLOWS[choice].includes(a)));
     for (const a of BOTH) {
-      // Denied is what was chosen to be, or what a list holds and was to end.
-      expect(!!states(end, a, "deny"), of).toBe(choice === "shut" || (listed(a) && !ALLOWS[choice].includes(a)));
+      // Denied is what was chosen to be, what a list holds and was to end, and talking that was denied to somebody who is to look and no more.
+      expect(!!states(end, a, "deny"), of).toBe(choice === "shut" || (!ALLOWS[choice].includes(a) && (listed(a) || (choice === "look" && !!states(start, a, "deny")))));
       expect(blocks.includes(a), of).toBe(choice !== "shut" && !ALLOWS[choice].includes(a) && listed(a) && !states(start, a, "deny"));
     }
     // What was given stays beneath a shut-out, and a list's hold stays whatever is chosen.
     if (choice === "shut") expect(end.filter((s) => s.effect === "allow"), of).toEqual(start.filter((s) => s.effect === "allow"));
     expect(end.filter((s) => s.effect === "allow" && s.sources.some((f) => f.kind === "member_list")).length, of).toBe(start.filter((s) => s.effect === "allow" && s.sources.some((f) => f.kind === "member_list")).length);
-    // Private messages go with a shut-out and come back with its end, and with nothing else.
-    const noDirect = !!states(start, "direct", "deny"), ends = given(start) === "shut" && given(end) !== "shut";
+    // Private messages go with a shut-out and come back once they may talk again, and with nothing else.
+    const noDirect = !!states(start, "direct", "deny"), ends = given(start) === "shut" && given(end) !== "shut" && choice !== "look";
     expect(!!states(end, "direct", "deny"), of).toBe(place.primary && choice === "shut" ? true : noDirect && !ends);
     for (const step of steps) expect(allowed(step).filter((a) => !was.includes(a) && !is.includes(a)), of).toEqual([]);
+  }
+});
+
+test("to let somebody look and no more never lets them talk where something around the place allows it", () => {
+  const around = stands([...BOTH, "direct"], { place: "server" }), may = (own: Statement[]) => allowed([...own, ...around]);
+  for (const see of starts("view")) for (const talk of starts("speak")) for (const direct of starts("direct")) {
+    const start = [...see, ...talk, ...direct], end = toChoose(start, "theo", unit, "look").ops.reduce(after, start);
+    expect(may(end).filter((a) => a !== "view" && !may(start).includes(a)), JSON.stringify(start)).toEqual([]);
   }
 });
 

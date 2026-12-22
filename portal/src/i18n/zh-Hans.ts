@@ -516,7 +516,7 @@ export const hans: Catalogue = {
   "manage.given.look": "查看",
   "manage.given.none": "没有获准",
   "manage.given.shut": "禁止",
-  "manage.given.speak": "会得到回复，但看不到内容",
+  "manage.given.speak": "可以对话，但看不到内容",
   "manage.legend.all": "整个都获准",
   "manage.legend.shut": "禁止，优先于一切",
   "manage.legend.part": "只禁止其中一项",

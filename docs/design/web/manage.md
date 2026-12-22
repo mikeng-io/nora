@@ -42,7 +42,7 @@ What stands on a place and on each place it is in is drawn together, so what fol
 | a dashed ring or line | what is written and not in force yet |
 
 Talking and seeing are two statements, and most people think of one thing. So a place says
-**talk** for speak with view, **look** for view alone, **gets answers, but sees nothing** for
+**talk** for speak with view, **look** for view alone, **talks, but sees nothing** for
 speak alone, and **shut out** for a deny of both. What is stored and sent stays the single
 statements.
 
@@ -87,9 +87,12 @@ statements.
   how a large server is opened, and not person by person.
 - To let *anyone* look is a choice of its own and never comes with talking: it shows a room's
   pictures, documents and threads to everybody Nora knows, and the page says so first.
-- What *anyone* may do in a place is said in each person's row, for it holds for them as well.
+- What *anyone* may do in a place is said in the row of each person it holds for, and not of
+  somebody it is denied or who is suspended.
+- To let somebody look and no more leaves a deny of talking, and of private messages, as it is:
+  something around the place may allow what the deny holds back.
 - Letting somebody back in brings back what was given before, for that was never removed. Private
-  messages end with a shut-out from the primary unit and come back with it, and with nothing else.
+  messages end with a shut-out from the primary unit and come back once they may talk again.
 - Every act needs [fresh proof](sign-in.md#fresh-proof). The page asks when the proof is missing
   or too old, and then goes on with the act.
 - An act of several steps that stops on the way says that part of it was done.

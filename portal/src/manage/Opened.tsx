@@ -1,6 +1,6 @@
 import { SegmentedControl, Switch } from "glisse";
-import { X } from "lucide-react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { Ban, Eye, MessageCircle, Minus, type LucideIcon } from "lucide-react";
+import { useState, type KeyboardEvent } from "react";
 import { readable, type Action, type Managed, type ManageOp, type Place, type Statement } from "../api/proposed";
 import { Brand } from "../gate/Brand";
 import { parts, t, type MessageKey } from "../i18n";
@@ -18,6 +18,9 @@ const KEEPS: Record<(typeof LOOKS_AFTER)[number], { name: MessageKey; note: Mess
 };
 /** What is asked where a member list holds what is to end, by the one action that would be denied for it. */
 const BLOCKS: Partial<Record<Action, MessageKey>> = { speak: "manage.sure.listed.speak", view: "manage.sure.listed.view", direct: "manage.sure.listed.direct" };
+const CHOICES: { value: Choice; Icon: LucideIcon; name: MessageKey }[] = [
+  { value: "none", Icon: Minus, name: "manage.choice.none" }, { value: "look", Icon: Eye, name: "manage.choice.look" }, { value: "talk", Icon: MessageCircle, name: "manage.choice.talk" }, { value: "shut", Icon: Ban, name: "manage.given.shut" },
+];
 type Act = { ops: ManageOp[]; wanted: readonly Action[] };
 type Asked = Act & { at: string; text: string; go: string | null; from: Element | null };
 
@@ -65,9 +68,10 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
     const own = stands(who, place.id).filter((s) => s.action === action), wide = above(places, place).map((by) => ({ by, own: stands(who, by.id).filter((s) => s.action === action) })).filter((w) => w.own.length);
     const all = [...own, ...wide.flatMap((w) => w.own)], on = !!states(all, action) && !states(all, action, "deny"), at = `${action}-${place.id}`;
     const keeps = LOOKS_AFTER.find((a) => a === action);
-    // What stands on a place around this one is not changed here.
-    const fixed = suspended || wide.length > 0 || !may(place, keeps ? "delegate" : "manage_grants");
+    // What stands on a place around this one is not changed here, and what is denied there cannot be given here.
+    const fixed = suspended || wide.some((w) => states(w.own, action, "deny")) || (wide.length > 0 && !own.length) || !may(place, keeps ? "delegate" : "manage_grants");
     const turn = (to: boolean) => {
+      if (busy) return;
       const { ops, blocks } = toMake(own, who, place.id, [[action, to ? "allow" : "unset"]]), act = { ops, wanted: to ? [action] : [] };
       if (blocks.length) return blocked(at, act, blocks);
       if (keeps && to) return ask(at, act, t(`manage.sure.${keeps}`, { name, unit: place.name ?? "" }), t("manage.keeps.give"));
@@ -83,7 +87,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
             <Since own={own} places={places} />
             {wide.map((w) => <span className="small soft" key={w.by.id}>{t("manage.over", { what: t(states(w.own, action, "deny") ? "manage.no" : "manage.yes"), place: w.by.name ?? "" })}</span>)}
           </div>
-          {fixed ? <span className="st">{t(on ? "manage.yes" : "manage.no")}</span> : <Switch aria-labelledby={`k-${at}`} checked={on} disabled={busy || (!!keeps && !on && member?.ready === false)} onCheckedChange={turn} />}
+          {fixed ? <span className="st">{t(on ? "manage.yes" : "manage.no")}</span> : <Switch aria-labelledby={`k-${at}`} checked={on} aria-busy={busy} disabled={!!keeps && !on && member?.ready === false} onCheckedChange={turn} />}
         </div>
         {sure(at)}
       </div>
@@ -93,36 +97,43 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
   const own = unit.actions.includes("delegate"), within = places.filter((p) => !p.retired && p.actions.includes("delegate") && above(places, p).includes(unit))
     .flatMap((p) => LOOKS_AFTER.filter((a) => stands(who, p.id).some((s) => s.action === a)).map((a) => kept(a, p, t(KEEPS[a].name), called(p))));
   const all = inTree(places, unit.parent).filter(({ place }) => !place.retired);
+  // Anyone at all can be let in and never shut out, and to let them look is a choice of its own.
+  const choices = CHOICES.filter(({ value }) => !anyone || value === "none" || value === "talk"), items = choices.map(({ value, Icon, name }) => ({ value, label: <span title={t(name)}><Icon className="i" aria-hidden="true" /><span className="sr">{t(name)}</span></span> }));
+  const changes = !suspended && all.some(({ place }) => may(place, "manage_grants"));
   return (
     <div className="person1 swap">
       <div>
-        <h3>{t("manage.where")}</h3>
+        <div className="key">
+          <h3>{t("manage.where")}</h3>
+          {changes && <ul aria-hidden="true">{choices.map(({ value, Icon, name }) => <li key={value} data-choice={value}><Icon className="i" />{t(name)}</li>)}</ul>}
+        </div>
         <ul className="where">
           {all.map(({ place, depth }) => {
-            const own = stands(who, place.id), is = given(own), open = anyone ? [] : [place, ...above(places, place)].flatMap((p) => stands("anyone", p.id));
-            const choices: { value: Choice; label: ReactNode }[] = [{ value: "none", label: t("manage.choice.none") }, { value: "talk", label: t("manage.choice.talk") }];
-            // Anyone at all can be let in and never shut out.
-            if (!anyone) choices.splice(1, 0, { value: "look", label: t("manage.choice.look") });
-            if (!anyone) choices.push({ value: "shut", label: <><X className="i" aria-hidden="true" /><span className="sr">{t("manage.given.shut")}</span></> });
+            const own = stands(who, place.id), is = given(own), about = [place, ...above(places, place)];
+            // What anyone may do holds for this person as well, unless it is denied them or they are suspended.
+            const open = anyone || suspended ? [] : about.flatMap((p) => stands("anyone", p.id)), mine = about.flatMap((p) => stands(who, p.id));
+            const too = ([["speak", "manage.anyoneTalks"], ["view", "manage.anyoneLooks"]] as const).flatMap(([action, says]) => {
+              const some = open.filter((s) => s.action === action && !states(mine, action, "deny"));
+              return some.length ? [parts([t(says), !some.some((s) => s.in_force) && t("manage.notYet")])] : [];
+            });
             const value = anyone ? (states(own, "speak") ? "talk" : "none") : choices.find((c) => c.value === is)?.value ?? null, choice = may(place, "manage_grants") && !suspended;
-            // What the choice beside it has no word for.
-            const beside = parts([choice && !value && t(GIVEN[is]), partly(own)]);
+            // The choice is told by a mark alone, so what stands is said in words beside it. Of a shut-out the line about since when says it.
+            const said = parts([choice && is !== "none" && is !== "shut" && t(GIVEN[is]), partly(own)]);
             return (
               <li key={place.id} style={{ paddingLeft: depth * 16 }}>
                 <div className="one">
                   <div>
                     <b>{called(place)}</b>
-                    {beside && <span className="small">{beside}</span>}
+                    {said && <span className="small">{said}</span>}
                     <Since own={own.filter((s) => s.action === "speak" || (s.action === "view" && !anyone))} places={places} />
                     {around(stands, who, places, place).map((line) => <span className="small soft" key={line}>{line}</span>)}
-                    {states(open, "speak") && <span className="small soft">{t("manage.anyoneTalks")}</span>}
-                    {states(open, "view") && <span className="small soft">{t("manage.anyoneLooks")}</span>}
+                    {too.map((line) => <span className="small soft" key={line}>{line}</span>)}
                   </div>
                   {!readable(place) ? <span className="st soft">{t("manage.notShown")}</span> : choice ? (
                     <div onKeyDownCapture={along}>
                       <SegmentedControl
                         aria-label={t("manage.givenAt", { name, place: place.name ?? "" })} aria-busy={busy} data-stands={is}
-                        value={value} onValueChange={(v) => { if (!busy && v !== value) choose(place, v as Choice); }} items={choices}
+                        value={value} onValueChange={(v) => { if (!busy && v !== value) choose(place, v as Choice); }} items={items}
                       />
                     </div>
                   ) : <span className={is === "shut" ? "st refused" : "st"}>{t(GIVEN[is])}</span>}

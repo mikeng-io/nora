@@ -524,7 +524,7 @@ export const en = {
   "manage.given.look": "Look",
   "manage.given.none": "Nothing given",
   "manage.given.shut": "Shut out",
-  "manage.given.speak": "Gets answers, but sees nothing",
+  "manage.given.speak": "Talks, but sees nothing",
   "manage.legend.all": "Given for all of it",
   "manage.legend.shut": "Shut out, which always wins",
   "manage.legend.part": "Shut out of one of the two",

@@ -231,6 +231,16 @@ test("many people are drawn a page at a time, and one can be found among all of 
   expect([...box.querySelectorAll(".soul:not(.any) b")].map((b) => b.textContent)).toEqual(["Person 119"]);
 });
 
+test("somebody shut out of a room who is let look there still may not talk, though they may in the rest of the server", async () => {
+  const { manage } = await open();
+  await press(row("Tobias").querySelector("button"));
+  await press(button(at("general"), "Look"));
+  await sees(() => expect(knots("Tobias")[2]).toBe("look"));
+  expect(manage.mock.calls.map(([, op]) => [op.kind, op.actions])).toEqual([["allow", ["view"]], ["retract_deny", ["view"]]]);
+  expect(at("general").textContent).toContain("Look, Shut out of talking only");
+  expect(knots("Tobias", "data-partly")).toEqual([null, null, "true", null, null, null]);
+});
+
 test("the more that was given around a room is what its line shows, and a deny of one thing cuts it", async () => {
   await open("people", { statements: only({ "place-friends": [says("Jonas", "view"), ...both("Lin")], "place-crag": [...both("Jonas"), says("Lin", "speak", { effect: "deny" })], "room-crag-lifts": both("Lin") }) });
   expect(knots("Jonas", "data-over")).toEqual(["look", "look", "talk", "talk", "talk", "look"]);
@@ -304,7 +314,9 @@ test("a management action is given only after it was said what it means, and one
 test("arrows move along the choices and change nothing, and the place is not lost once a question is answered", async () => {
   const { manage } = await open();
   await press(row("Jonas").querySelector("button"));
-  const all = () => [...at("All of Friends").querySelectorAll<HTMLElement>("[role=radio]")];
+  // In a room nothing is asked first, so a choice made on the way would be done at once.
+  let where = "topos";
+  const all = () => [...at(where).querySelectorAll<HTMLElement>("[role=radio]")];
   const key = (k: string) => act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
   await act(async () => all()[0]!.focus());
   await key("ArrowLeft");
@@ -312,6 +324,9 @@ test("arrows move along the choices and change nothing, and the place is not los
   await key("ArrowRight");
   expect(document.activeElement).toBe(all()[0]);
   await key("End");
+  expect(manage).not.toHaveBeenCalled();
+  where = "All of Friends";
+  await act(async () => all()[3]!.focus());
   await press(all()[3]);
   expect(manage).not.toHaveBeenCalled();
   await act(async () => button(at("All of Friends"), "Shut them out")!.focus());
@@ -429,6 +444,42 @@ test("what anyone may do in a room is said beside what stands for each person", 
   expect(at("topos").textContent).not.toContain("Anyone may talk here");
   expect(at("topos").textContent).toContain("Everybody Nora knows may look here");
   expect(at("Flat 12").textContent).not.toContain("may look here");
+  await press(row("Anyone else").querySelector("button"));
+  expect(at("general").textContent).not.toContain("Anyone may talk here");
+});
+
+test("what anyone may do is not said of somebody it is denied or who is suspended, and is said not to be in force yet", async () => {
+  const anyone = (action: Action, more: Partial<StatementItem> = {}): StatementItem => ({ ...says("x", action, more), subject: "anyone" });
+  await open("people", {
+    people: (all) => all.map((m) => ({ ...m, suspended: m.person.name === "Lin" })),
+    statements: only({ "place-friends": [anyone("speak")], "room-flat": [anyone("view", { in_force: false })], "room-kyoto": both("Jonas", { effect: "deny" }) }),
+  });
+  await press(row("Jonas").querySelector("button"));
+  expect(at("Kyoto in March").textContent).not.toContain("Anyone may talk here");
+  expect(at("Flat 12").textContent).toContain("Anyone may talk hereEverybody Nora knows may look here, Not in force yet");
+  await press(row("Lin").querySelector("button"));
+  expect(box.querySelector(".where")!.textContent).not.toContain("Anyone may");
+});
+
+test("what everybody may look at is ended there too, said of a wider place, and changed only by whoever may", async () => {
+  const anyone: StatementItem = { ...says("x", "view"), subject: "anyone" }, shown = (place: string) => box.querySelector(`#k-view-${place}`)!.closest(".kept")!;
+  const { manage } = await open("people", { statements: only({ "place-crag": [anyone], "room-flat": [anyone] }), places: (all) => all.map((p) => (p.id === "room-kyoto" ? { ...p, actions: ["delegate"] } : p.id === "room-crag-topos" ? { ...p, actions: ["manage_members"] } : p)) });
+  await press(row("Anyone else").querySelector("button"));
+  expect(shown("room-crag-lifts").textContent).toContain("Yes in all of Crag clubYes");
+  expect([shown("room-crag-lifts"), shown("room-kyoto")].map((k) => k.querySelector("[role=switch]"))).toEqual([null, null]);
+  expect(box.querySelector("#k-view-room-crag-topos")).toBeNull();
+  await press(shown("room-flat").querySelector("[role=switch]"));
+  expect(manage.mock.calls.map(([, op]) => op)).toEqual([{ kind: "retract_allow", subject: "anyone", actions: ["view"], place: "room-flat" }]);
+});
+
+test("what stands on the unit itself can be taken back though the workspace gives it too, and keeps its place while that is done", async () => {
+  const { manage } = await open("people", { places: under, statements: only({ "place-work": [says("Theo", "manage_grants")], "place-friends": [says("Theo", "manage_grants")] }) });
+  await press(row("Theo").querySelector("button"));
+  const toggle = box.querySelector<HTMLButtonElement>("[role=switch][aria-labelledby^=k-manage_grants]")!;
+  await act(async () => toggle.focus());
+  await press(toggle);
+  expect(manage.mock.calls[0]![1]).toMatchObject({ kind: "retract_allow", actions: ["manage_grants"], place: "place-friends" });
+  expect([toggle.disabled, document.activeElement === toggle]).toEqual([false, true]);
 });
 
 test("those a statement names are there though nobody can say who else is", async () => {
