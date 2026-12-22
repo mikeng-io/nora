@@ -197,7 +197,7 @@ async def test_the_survivor_reads_what_a_former_ids_portal_room_holds(scenario):
         screen=lambda _text: None, clock=_Clock(),
     )
 
-    read = await reads.list_messages(OTHER)
+    read = await reads.list_messages(OTHER, room="portal")
 
     assert read.outcome is ReadOutcome.OK
     assert [m.text for m in read.payload.items] == ["Generated words before the merge"]
