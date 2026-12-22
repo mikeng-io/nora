@@ -445,6 +445,26 @@ func TestV1EditUnsupported(t *testing.T) {
 	}
 }
 
+// Instagram messaging carries no polls: create and vote are rejected as unsupported.
+func TestV1PollAndVoteUnsupported(t *testing.T) {
+	for i, op := range []string{"poll", "vote"} {
+		store := newFakeActionStore()
+		store.gens["w-1"] = 7
+		ts := v1Server(t, store, &fakeMessaging{}, nil)
+		body := map[string]any{
+			"action_id": fmt.Sprintf("w-1:%s:%d", op, i),
+			"owner":     map[string]any{"kind": "work", "id": "w-1", "generation": 7},
+			"op":        op,
+			"request": map[string]any{"target": map[string]any{"kind": "group", "id": "100000000000042"},
+				"question": "q", "options": []string{"a", "b"}, "poll": "poll:1"},
+		}
+		code, out := postAction(t, ts, body)
+		if code != 200 || out["state"] != "rejected" || out["outcome"] != "unsupported" {
+			t.Fatalf("%s must answer rejected/unsupported: %d %v", op, code, out)
+		}
+	}
+}
+
 func TestV1ActionsUnavailableWithoutStore(t *testing.T) {
 	ts := v1Server(t, nil, &fakeMessaging{}, nil)
 	code, out := postAction(t, ts, sendAction("w-1:send:0", nil))
@@ -668,5 +688,22 @@ func TestV1ActionInvalidTraceparentIsNoLinkNotAFailure(t *testing.T) {
 		if s.Name() == "queue.deliver" && len(s.Links()) != 0 {
 			t.Fatalf("invalid/absent traceparent must carry no link, got %v", s.Links())
 		}
+	}
+}
+
+// An otp_challenge send is reserved under the hash of its redacted request,
+// the form the row keeps, so the stored hash cannot give its code back.
+func TestV1OTPSendIsReservedUnderItsRedactedHash(t *testing.T) {
+	store := newFakeActionStore()
+	ts := v1Server(t, store, &fakeMessaging{}, nil)
+	target := map[string]any{"kind": "dm", "id": "100000000000042"}
+	postAction(t, ts, map[string]any{
+		"action_id": "otp-generated:send:0", "op": "send",
+		"owner":   map[string]any{"kind": "otp_challenge", "id": "00000001-0002-0003-0004-000000000005"},
+		"request": map[string]any{"target": target, "text": "314159 is your Nora sign-in code."},
+	})
+	want, _, _ := bridge.RequestHash(map[string]any{"target": target, "text": "[redacted]"})
+	if got := store.rows["otp-generated:send:0"].RequestHash; got != want {
+		t.Fatalf("otp reservation hash = %s, want the redacted request's %s", got, want)
 	}
 }

@@ -16,11 +16,27 @@ const LONGEST_WAIT = 10 * 60_000;
 /** Whether notices are coming. While they are not, what must not be missed is asked for at intervals. */
 export const live = store(false);
 
-function told(client: QueryClient, data: string) {
+/** Reads again, and once more if something changed meanwhile: were each notice to begin the read anew, it might never end. */
+function rereading(client: QueryClient) {
+  const going = new Map<string, boolean>();
+  return async (queryKey: string[]) => {
+    const key = queryKey.join(), busy = going.has(key);
+    going.set(key, busy);
+    if (busy) return;
+    do {
+      // A read that is going on already may have been answered before the change. One that nobody watches is not waited for, so counting it would go round without end.
+      going.set(key, client.isFetching({ queryKey, type: "active" }) > 0);
+      await client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+    } while (going.get(key));
+    going.delete(key);
+  };
+}
+
+function told(client: QueryClient, again: (queryKey: string[]) => Promise<void>, data: string) {
   const notice = attempt(() => JSON.parse(data) as { contract?: string; collection?: string; kind?: string }, {});
   for (const queryKey of READS[`${notice.contract}/${notice.collection}`] ?? []) {
     // What may no longer be seen goes at once; what only changed stays until the new answer is there.
-    void (notice.kind === "access_changed" ? client.resetQueries({ queryKey }) : client.invalidateQueries({ queryKey }));
+    void (notice.kind === "access_changed" ? client.resetQueries({ queryKey }) : again(queryKey));
   }
 }
 
@@ -29,6 +45,7 @@ export function listen(client: QueryClient): () => void {
   let source: EventSource | null = null;
   let again: ReturnType<typeof setTimeout> | undefined;
   let wait = 1_000;
+  const reread = rereading(client);
   const open = () => {
     if (source || document.hidden) return;
     const mine = (source = new EventSource("/v1/changes"));
@@ -37,7 +54,7 @@ export function listen(client: QueryClient): () => void {
       live.set(true);
       for (const queryKey of Object.values(READS).flat()) void client.invalidateQueries({ queryKey });
     };
-    mine.onmessage = (e: MessageEvent<string>) => told(client, e.data);
+    mine.onmessage = (e: MessageEvent<string>) => told(client, reread, e.data);
     mine.onerror = () => {
       live.set(false);
       // The browser tries again by itself unless it was refused.

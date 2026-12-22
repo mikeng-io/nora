@@ -21,6 +21,7 @@ from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.managed import CheckResult
 from nora.domain.whatsapp_jid import direct_identifier
 from nora.memory.adapters.query_engine_edges import advance_revisions
+from nora.memory.adapters.query_engine_holdings import holding_lines, open_rows_range, window_rows
 from nora.memory.adapters.query_engine_ranges import (
     deed_ids_serving,
     newest_room_items,
@@ -31,6 +32,7 @@ from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_scope import opted_out_rows
 from nora.memory.domain.graph import EdgeType
+from nora.memory.domain.holdings import Window, is_open_holding, sent_as
 from nora.memory.domain.member_scope import (
     MemberScope,
     Place,
@@ -45,6 +47,7 @@ from nora.memory.domain.member_scope import (
 )
 from nora.memory.domain.query_engine import (
     DeedAccount,
+    GraphEdge,
     GraphReadBudget,
     GraphReadResult,
     GraphReadTime,
@@ -273,6 +276,22 @@ class _MemberSession(SqlGraphRead):
         over = len(dict.fromkeys(graph_ids)) > len(keys)
         return _capped(GraphReadResult("ok", pairs), over, "revisions")
 
+    async def holdings(
+        self, span: Window, after: tuple[datetime, str] | None, limit: int,
+    ) -> GraphReadResult[GraphRow]:
+        """The claims and intentions the member may be sent in `span`, newest first, after
+        `after`: at most `limit + 1`, so a caller knows whether more follow."""
+        return await window_rows(self, span, after, limit, lambda row: sent_as(row) is not None)
+
+    async def open_holdings(
+        self, after: str | None, limit: int,
+    ) -> GraphReadResult[GraphRow]:
+        """The open intentions and open situations the member may be sent, by id, however old."""
+        return await open_rows_range(self, after, limit, is_open_holding)
+
+    async def holding_lines(self, sources: tuple[str, ...]) -> GraphReadResult[GraphEdge]:
+        return await holding_lines(self, sources)
+
     async def items_since(
         self, ref: str, since: tuple[datetime, ...],
     ) -> GraphReadResult[int | None]:
@@ -310,8 +329,8 @@ class _MemberSession(SqlGraphRead):
 
 
 class SqlMemberRead:
-    """A member read's whole surface: no search, key, range or page operation reaches it,
-    so nothing can call one outside the member rule's reads."""
+    """A member read's whole surface: no search, key or page operation reaches it, and its one
+    range is the holdings range, so nothing can call one outside the member rule's reads."""
 
     def __init__(self, session: _MemberSession) -> None:
         self._session = session
@@ -343,6 +362,17 @@ class SqlMemberRead:
         self, ref: str, since: tuple[datetime, ...],
     ) -> GraphReadResult[int | None]:
         return await self._session.items_since(ref, since)
+
+    async def holdings(
+        self, span: Window, after: tuple[datetime, str] | None, limit: int,
+    ) -> GraphReadResult[GraphRow]:
+        return await self._session.holdings(span, after, limit)
+
+    async def open_holdings(self, after: str | None, limit: int) -> GraphReadResult[GraphRow]:
+        return await self._session.open_holdings(after, limit)
+
+    async def holding_lines(self, sources: tuple[str, ...]) -> GraphReadResult[GraphEdge]:
+        return await self._session.holding_lines(sources)
 
     def from_direct_room(self, row: GraphRow) -> bool:
         return self._session.from_direct_room(row)

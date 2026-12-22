@@ -57,6 +57,7 @@ pytestmark = pytest.mark.integration
 PORTAL_ORIGIN = "https://portal.example"
 ORIGIN_HEADERS = {"Origin": PORTAL_ORIGIN}
 _CODE_RE = re.compile(r"\b(\d{6})\b")
+SEND_INTERVAL = 0.05
 
 
 class _EventFakeAdapter(FakeAdapter):
@@ -248,6 +249,8 @@ async def live_world(
             portal_origin=PORTAL_ORIGIN,
         )
         runner = await serve(door, 0, host="127.0.0.1")
+        # The process holding the platforms sends what the door records.
+        sender = asyncio.create_task(otp.send_forever(interval_seconds=SEND_INTERVAL))
         try:
             yield {
                 "base": f"http://127.0.0.1:{runner.addresses[0][1]}",
@@ -261,8 +264,11 @@ async def live_world(
                 "records": records,
                 "metrics": metrics,
                 "runner": runner,
+                "sender": sender,
             }
         finally:
+            sender.cancel()
+            await asyncio.gather(sender, return_exceptions=True)
             await runner.cleanup()
             await engine.dispose()
 
@@ -512,8 +518,9 @@ async def test_hanging_unknown_and_rate_limited_requests_answer_alike_without_wa
         assert uuid.UUID(body["challenge_id"])
 
     await asyncio.wait_for(adapter.blocked_entered.wait(), timeout=2.0)
-    # Closing the door cancels the hanging send task cleanly.
-    await live_world["runner"].cleanup()
+    # Stopping the sender cancels the hanging send cleanly.
+    live_world["sender"].cancel()
+    await asyncio.gather(live_world["sender"], return_exceptions=True)
     assert adapter.cancelled == 1
 
 
@@ -567,6 +574,7 @@ async def test_stopped_kratos_answers_503_and_no_secret_leaks_to_logs_metrics_or
                 portal_origin=PORTAL_ORIGIN,
             )
             runner = await serve(door, 0, host="127.0.0.1")
+            sender = asyncio.create_task(otp.send_forever(interval_seconds=SEND_INTERVAL))
             try:
                 base = f"http://127.0.0.1:{runner.addresses[0][1]}"
                 with caplog.at_level(logging.DEBUG):
@@ -609,6 +617,8 @@ async def test_stopped_kratos_answers_503_and_no_secret_leaks_to_logs_metrics_or
                     assert secret not in ok_text
                     assert secret not in json.dumps(down_body)
             finally:
+                sender.cancel()
+                await asyncio.gather(sender, return_exceptions=True)
                 await runner.cleanup()
                 await engine.dispose()
                 provider.shutdown()

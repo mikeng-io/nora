@@ -211,7 +211,13 @@ func (v *V1) handleActions(w http.ResponseWriter, r *http.Request) {
 		invalidRequest(w, "request must be JSON")
 		return
 	}
-	hash, canon, err := bridge.RequestHash(reqObj)
+	_, canon, err := bridge.RequestHash(reqObj)
+	if err != nil {
+		invalidRequest(w, "request must be JSON")
+		return
+	}
+	// The hash covers what is stored: an OTP send's text is redacted from both.
+	hash, err := bridge.StoredRequestHash(req.Owner.Kind, canon)
 	if err != nil {
 		invalidRequest(w, "request must be JSON")
 		return
@@ -447,6 +453,8 @@ func (v *V1) runOp(ctx context.Context, req ActionRequest) (string, string, []st
 
 	case "edit":
 		return reject("unsupported", "instagram has no outbound edit")
+	case "poll", "vote":
+		return reject("unsupported", "instagram messaging carries no polls")
 	}
 	return reject("invalid", "unknown op")
 }

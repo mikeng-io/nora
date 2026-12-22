@@ -43,6 +43,8 @@ DEBOUNCE_SWEEP_INTERVAL_SECONDS = 300.0
 DEBOUNCE_SWEEP_TTL_SECONDS = 3600.0
 # Match the 30 s scrape interval. An absent scope exercises authentication without reading data.
 COMPUTER_PROBE_INTERVAL_SECONDS = 30.0
+# How long a recorded code request waits for this process to make and send its code.
+OTP_SEND_INTERVAL_SECONDS = 1.0
 ADOPTION_START_DELAY_SECONDS = adoption.DEFAULT_START_DELAY_SECONDS
 
 log = logging.getLogger("nora.__main__")
@@ -337,6 +339,11 @@ class App:
             deps.background.spawn(deps.proactive_poller.run())
         if deps.graph_observe is not None and not self.driven:
             deps.background.spawn(deps.graph_observe.run())
+        # Codes are made and sent here, where the accounts' platforms are held; any process
+        # sharing the database may record the request.
+        if deps.otp is not None and not self.driven:
+            deps.background.spawn(deps.otp.send_forever(
+                interval_seconds=OTP_SEND_INTERVAL_SECONDS))
 
     async def _adopt_pending(self) -> None:
         """Discard counts to satisfy the background task's None return contract."""

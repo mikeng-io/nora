@@ -33,7 +33,7 @@ from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_stores import build_doctrine, circle_observations
 from nora.app.documents_service import room_label
 from nora.app.startup import StartupError
-from nora.conversation import SqlPortalLines
+from nora.conversation import SqlOwedTurns, SqlPortalLines
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blobs.cipher import BlobCipher
@@ -50,7 +50,7 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
-from nora.people import KratosSessionAuthority, managed_services
+from nora.people import KratosSessionAuthority, SqlStatementReads, managed_services
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -99,6 +99,10 @@ class DoorParts:
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
     screen: Callable[[str], str | None]
     transcript: SqlTranscriptHistory
+    owed_turns: SqlOwedTurns
+    statement_reads: SqlStatementReads
+    #: Each roster sync service with the platforms it stands for.
+    roster_services: Mapping[str, frozenset[str]]
     portal_lines: SqlPortalLines
     database_url: str
     portal_origin: str
@@ -247,6 +251,10 @@ def _parts(
             content_checks=cfg.content_checks.enabled, doctrine_store=lambda: doctrine,
             canary=cfg.doctrine.canary),
         transcript=SqlTranscriptHistory(engine),
+        owed_turns=SqlOwedTurns(engine),
+        statement_reads=SqlStatementReads(engine),
+        roster_services={
+            name: service.sources for name, service in cfg.identity.provisioning.items()},
         # Until a runner answers, a message is never recorded here: the read-back's two reads
         # use the engine alone, so the store gets nothing the audit store's writes need.
         portal_lines=SqlPortalLines(
@@ -286,7 +294,9 @@ def public_door(parts: DoorParts) -> web.Application:
         location_unit=functools.partial(location_unit_for, parts.policy),
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,
         direct_access=access, primary_unit=unit, transcript=parts.transcript,
-        thread_graph=parts.thread_graph, music=parts.music,
+        owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
+        statement_reads=parts.statement_reads, statements=managed.statements,
+        roster_services=parts.roster_services, music=parts.music,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,

@@ -36,7 +36,7 @@ _PLATFORM_METHODS: dict[str, AuthenticationMethod] = {
 
 
 class CodeSignIn:
-    """Coordinate sign-in code requests (background, bounded) and code redemption
+    """Coordinate sign-in code requests (recorded in the background, bounded) and code redemption
     (verify code -> open Kratos session -> record account binding, or end the session)."""
 
     def __init__(
@@ -59,28 +59,28 @@ class CodeSignIn:
         self._closed = False
 
     def request_code(self, *, platform: str, account: str) -> str:
-        """Mint a challenge id immediately and schedule delivery on a bounded background task."""
+        """Mint a challenge id immediately and record the request on a bounded background task."""
         if platform not in _PLATFORM_METHODS:
             raise ValueError(f"unsupported sign-in platform: {platform!r}")
         if not account or not account.strip():
             raise ValueError("sign-in account must not be blank")
         challenge_id = uuid.uuid4()
         if self._closed or len(self._tasks) >= self._max_in_flight:
-            log.warning("sign-in code delivery skipped: capacity or shutdown")
+            log.warning("sign-in code request skipped: capacity or shutdown")
             return str(challenge_id)
         task: asyncio.Task[None] = asyncio.create_task(
-            self._deliver(challenge_id=challenge_id, identifier=account, platform=platform),
+            self._record(challenge_id=challenge_id, identifier=account, platform=platform),
             context=contextvars.Context(),
         )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return str(challenge_id)
 
-    async def _deliver(
+    async def _record(
         self, *, challenge_id: uuid.UUID, identifier: str, platform: str,
     ) -> None:
         try:
-            await self._codes.deliver_request(
+            await self._codes.record_request(
                 challenge_id=challenge_id,
                 identifier=identifier,
                 platform=platform,
@@ -89,10 +89,10 @@ class CodeSignIn:
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 — never leak account, challenge or code
-            log.error("sign-in code delivery failed: %s", type(exc).__name__)
+            log.error("sign-in code request failed: %s", type(exc).__name__)
 
     async def close(self) -> None:
-        """Stop accepting new deliveries and cancel any tasks still running."""
+        """Stop accepting new requests and cancel any tasks still running."""
         self._closed = True
         pending = tuple(self._tasks)
         for task in pending:

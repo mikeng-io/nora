@@ -44,7 +44,7 @@ NOT_LOOKUPS: frozenset[str] = frozenset({
 #: Held by nobody on a worker, whatever the registry grows: every send path, every
 #: note and memory write, and the document state change.
 NEVER: frozenset[str] = frozenset({
-    "message_send",
+    "message_send", "poll_create", "poll_vote",
     "image_create", "video_create",
     "document_set_status",
     "music_play", "music_cancel", "music_update",
