@@ -513,6 +513,42 @@ test("the words of what was said in a room are read again once something there w
   expect(asked()).toHaveLength(3);
 });
 
+test("words that were on their way when they were taken back do not stay", async () => {
+  nora.begin([said("regretted", 2), ...matter()]);
+  const { held } = await look();
+  nora.takes = 5_000;
+  held.say(held.graph.get().knots);
+  const opened = held.one("regretted");
+  await pass(100);
+  nora.takes = 0;
+  nora.rows = [...nora.rows.map((r): Holding => (r.id === "regretted" ? { ...r, text: null, words: "none" } : r)), row("sorry", "item", "removal", -0.01)];
+  await held.renew();
+  const { of } = held.graph.get(), seen = new Set<string | null>();
+  held.came.subscribe(() => seen.add(of("regretted")!.row.text));
+  await pass(5_000);
+  // Not even for a moment.
+  expect([...seen]).toEqual([null]);
+  expect([of("regretted")!.read, of("regretted")!.row.text, of("agreed")!.row.text, (await opened)!.row.text]).toEqual([true, null, "words of agreed", null]);
+  // Each of them twice and no more.
+  const count = [nora.words.length, nora.ones.length];
+  await pass(120_000);
+  expect([asked().filter((id) => id === "regretted").length, nora.ones, [nora.words.length, nora.ones.length]]).toEqual([2, ["regretted", "regretted"], count]);
+});
+
+test("older months that are refused are asked for about once a minute, however many notices come", async () => {
+  nora.begin([said("spring", 200)]);
+  nora.shut = day(91);
+  const { client, held } = await look();
+  const older = () => nora.shapes.filter((a) => "until" in a && a.limit > 1 && a.until! <= hours(-nora.shut)).length, count = older();
+  for (let s = 0; s < 55; s++) { void client.invalidateQueries({ queryKey: ["graph"] }); await pass(1_000); }
+  expect([count > 0, older()]).toEqual([true, count]);
+  nora.shut = Infinity;
+  await pass(10_000);
+  void client.invalidateQueries({ queryKey: ["graph"] });
+  await pass(100);
+  expect(ids(held.graph.get().knots)).toEqual(["spring"]);
+});
+
 test("that rows were stepped over, with none to show, does not say that there is nothing before", async () => {
   nora.begin([said("today", 0.1)]);
   nora.whole = false;
