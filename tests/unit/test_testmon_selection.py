@@ -15,7 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from scripts.affected_tests import ALL, _import_graph, select
+from scripts.affected_imports import shows_at_import
+from scripts.affected_tests import ALL, _import_graph, git_changed_paths, select
 from scripts.fixture_record import RECORD_NAME, FixtureUsage, conftest_hashes, file_hash
 from scripts.testmon_record import dep_hash
 
@@ -77,18 +78,62 @@ def recorded(tmp_path: Path) -> Path:
     return repo
 
 
-def test_a_function_body_edit_selects_the_modules_tests(recorded):
-    (recorded / "pkg/core.py").write_text(
-        "def helper(x):\n    return x + 2\n\ndef other(y):\n    return y * 2\n"
-    )
-    selected = select(["pkg/core.py"], recorded)
-    assert selected != ALL
-    assert "tests/test_core.py" in selected
-    # pkg.core's other importer is selected too — the union answers at module
-    # granularity; only modules nothing touches stay out
-    assert "tests/test_other.py" in selected
-    assert "tests/test_settings.py" not in selected
+def _select_edit(repo: Path, path: str, source: str) -> list[str] | str:
+    """Commit the recorded tree, then edit one file as a pull request would."""
+    for args in (["init", "-q"], ["add", "."],
+                 ["-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                  "-c", "commit.gpgsign=false", "commit", "-qm", "recorded"]):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)  # noqa: S603
+    (repo / path).write_text(source)
+    changed = git_changed_paths(repo, "HEAD", include_worktree=True)
+    assert path in changed
+    changed[:] = [path]
+    return select(changed, repo)
+
+
+_OTHER = "\ndef other(y):\n    return y * 2\n"
+
+
+def test_a_function_body_edit_selects_only_the_tests_that_ran_it(recorded):
+    source = "def helper(x):\n    return x + 2\n" + _OTHER
+    assert _select_edit(recorded, "pkg/core.py", source) == ["tests/test_core.py"]
+
+
+def test_a_docstring_edit_selects_tests_that_never_call_the_function(recorded):
+    """A tool's docstring is prompt text: tests read it without a call."""
+    source = 'def helper(x):\n    """Add one."""\n    return x + 1\n' + _OTHER
+    selected = _select_edit(recorded, "pkg/core.py", source)
+    assert {"tests/test_core.py", "tests/test_other.py"} <= set(selected)
     assert "tests/test_unrelated.py" not in selected
+
+
+@pytest.mark.parametrize(("body", "importer", "seen"), [
+    ("def make(): return 2\n", "", False),
+    ("class R:\n    def __init_subclass__(cls): cls.n = 2\n", "", True),
+    ("def make(): return 2\nclass R:\n    def __set_name__(self, *_): make()\n", "", True),
+    ("def make(): return 2\nTABLE = make()\n", "", True),
+    ("def make(): return 2\ndef build(): return make()\nTABLE = build()\n", "", True),
+    ("class R:\n    def make(self): return 2\nTABLE = R()\n", "", True),
+    ("def make(): return 2\n", "from m import make\n@make\ndef run(): pass\n", True),
+    ("def make(): return 2\n", "import m\ndef run(x=m.make()): pass\n", True),
+    ("def make(): return 2\n", "from m import make\ndef run(): return make()\n", False),
+    ("def make(): return 2\n", "from m import make\nLATER = lambda: make()\n", False),
+    ("def make(): return 2\n", "from m import make\nTABLE = {'a': make}\n", False),
+], ids=["uncalled", "class-hook", "through-a-class-hook", "constant", "through-helper", "class",
+        "decorator", "default", "called-later", "lambda", "table"])
+def test_a_function_that_runs_while_a_module_loads_counts_as_import_time(body, importer, seen):
+    assert shows_at_import(body.replace("2", "1"), body, [importer]) is seen
+
+
+@pytest.mark.parametrize("source", [
+    'def tool():\n    """New."""\n',
+    'class Tools:\n    def tool(self):\n        """New."""\n',
+    'def make(deps):\n    async def tool():\n        """New."""\n    return tool\n',
+], ids=["function", "method", "tool-inside-its-factory"])
+def test_a_docstring_counts_wherever_its_function_is_defined(source):
+    assert shows_at_import(source.replace("New", "Old"), source, [])
+    assert not shows_at_import(source, source, [])
+    assert not shows_at_import("", source, [])
 
 
 def test_a_module_level_constant_edit_selects_the_importing_test(recorded):
@@ -386,7 +431,7 @@ def _record_inputs(repo: Path, version: str = "1.0.0") -> None:
     )
 
 
-def test_merged_record_selects_a_red_test_for_unrelated_python_changes(tmp_path):
+def test_merged_record_keeps_a_red_test_that_only_its_own_code_selects(tmp_path):
     from scripts import testmon_record
 
     repo = _mini(tmp_path / "repo")
@@ -413,9 +458,10 @@ def test_merged_record_selects_a_red_test_for_unrelated_python_changes(tmp_path)
     assert nodes["tests/test_settings.py::test_limit"] == 0
     (repo / "pkg/settings.py").write_text("LIMIT = 11\n")
     selected = select(["pkg/settings.py"], repo)
-    assert selected != ALL
-    assert {"tests/test_core.py", "tests/test_settings.py"} <= set(selected)
-    assert "tests/test_unrelated.py" not in selected
+    assert "tests/test_settings.py" in selected
+    assert not {"tests/test_core.py", "tests/test_unrelated.py"} & set(selected)
+    (repo / "pkg/core.py").write_text("def helper(x):\n    return x + 2\n")
+    assert "tests/test_core.py" in select(["pkg/core.py"], repo)
 
 
 @pytest.mark.parametrize("changed_input", [None, "uv.lock", "pyproject.toml", "python"])

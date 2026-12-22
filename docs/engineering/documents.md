@@ -24,7 +24,7 @@ documents link to that document; they never restate it.
 | engineering | how a change to Nora is made and checked: conventions, code standards, orchestration, review, testing, evaluation, lessons, documents | source of engineering process | `docs/engineering/` |
 | instruction | what an agent loads | source of agent procedure | `AGENTS.md`, `.agents/` |
 | runtime | what Nora herself reads | product code | `nora/doctrine/`, `nora/skills/` |
-| log | what happened and when | record | git, PRs, `CHANGELOG.md` (generated), Linear, GitHub Project, GitHub Issues |
+| log | what happened and when | record | git, PRs, `CHANGELOG.md` (generated), work issues, GitHub Project, GitHub Issues |
 
 The repository root holds only what a tool or convention requires there: `README.md`, `AGENTS.md`,
 `CLAUDE.md`, `CONTRIBUTING.md`, `SECURITY.md`, the licence, `CODE_OF_CONDUCT.md`,
@@ -78,7 +78,7 @@ owns: [ … ]              # the terms and rules this file is the only source fo
 area: …                  # design only: the code area, nora/<area>/
 links:                   # outbound only; inbound links are computed
   - {to: <path>, rel: uses | why | governs | derives}
-tracked_by: …            # optional: the Linear project or issue building it; never a status
+tracked_by: …            # optional: the work issue building it; never a status
 plain: {term: word}      # guide only: the plain word the guide uses for an owned term
 ---
 ```

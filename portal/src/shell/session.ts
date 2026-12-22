@@ -1,7 +1,8 @@
 // Who the page is shown to. No private page opens before that is known, and nothing is read or sent
 // while it is in doubt. When it changes, nothing the last person saw, chose or wrote stays.
-import { focusManager, onlineManager } from "@tanstack/react-query";
+import { focusManager, onlineManager, useQuery } from "@tanstack/react-query";
 import type { Me } from "../api/proposed";
+import { q } from "../api/queries";
 import { startView, view } from "../circle/moment";
 import { talk } from "../conversation/state";
 import { writtenBy } from "../conversation/unsent";
@@ -19,6 +20,8 @@ type Session = {
 };
 export const session = store<Session>({ person: null, me: null, sure: false, asking: 0 });
 export const useMe = (): Me | null => session.use().me;
+/** Whether they look after anything. Manage is open to them then, and not named to anybody else. */
+export const useManages = () => !!useQuery(q.places).data?.payload?.items.length;
 
 /** Who was signed in here last. Signing out forgets it, and so does the page where one signs in. */
 const LAST = "nora/last";
