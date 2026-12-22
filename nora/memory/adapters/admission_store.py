@@ -176,14 +176,15 @@ class SqlAdmissionStore:
         committing = False
         try:
             async with self._engine.begin() as conn:
-                covers = sorted({
-                    required for key, required
+                owed = {
+                    required for _key, required
                     in await owed_deed_revisions(conn, context.unit, context.pass_id, deed_id)
-                    if required <= revision
-                })
+                }
+                covers = sorted(required for required in owed if required <= revision)
                 if not covers:
                     # Only a wake that claimed the deed was shown what it owes.
-                    return Refusal("invalid_field", "deed")
+                    return (Refusal("invalid_field", "revision") if owed
+                            else Refusal("no_answer_due", "deed"))
                 payload = {
                     "deed_id": deed_id,
                     "revision": revision,

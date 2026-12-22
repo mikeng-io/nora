@@ -194,9 +194,9 @@ class WakeToolSurface:
                 operations: Intention operations in order. For owner and owed_to use nora,
                     a member ID or a person profile's exact handle or full entity ID.
                     Use exact shown handles or full graph IDs for references.
-                    Answer a deed that needs one with op answer_deed: deed, revision, and
-                    either written, naming the rows you wrote or revised for it, or a
-                    dismissal_reason.
+                    Answer only a deed marked "Needs answer", with op answer_deed: deed,
+                    revision, and either written, naming rows you wrote or revised for it
+                    in this pass, or a dismissal_reason.
             """
             return await submit_operations(
                 operations, self._admission, self._metrics, "graph_commit", _parse_wake_commit,
