@@ -63,7 +63,7 @@ from tests.infra.test_retrieval_scope import scenario as scenario
 
 PASS = PassContext(
     "u",
-    "room-1",
+    "signal:room-1",
     False,
     "wake",
     "admission",
@@ -199,6 +199,8 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
     from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry
     from nora.persons import Life360Membership
 
+    # A proposal names a room with its platform; a bare id names none.
+    destination = f"signal:{destination}" if destination else None
     persons, policy, guard = _authority()
     people = frozenset({PERSON.person_id})
     other = PersonRef("fixture-second-person", "Fixture Second Person")
@@ -215,7 +217,7 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
                                        ("room-denied", people | {other.person_id})))
     service = admission(
         engine, persons, Policy((*existing, *rooms)), guard,
-        content_checks=destination != ACCOUNT, room_slots=FakeRoomSlots({}),
+        content_checks=destination != f"signal:{ACCOUNT}", room_slots=FakeRoomSlots({}),
     )
     at = datetime(2026, 11, 1, tzinfo=UTC)
     async with engine.begin() as conn:
@@ -262,7 +264,8 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
         return
     assert result.outcomes == (Stored(proposal.id),)
     moved = Revise(base=proposal.id, replacement=replace(
-        proposal, id="moved", citations=(), scope=Scope(PASS.unit, origin_room="room-also-allowed"),
+        proposal, id="moved", citations=(),
+        scope=Scope(PASS.unit, origin_room="signal:room-also-allowed"),
     ))
     result = await service.admit((moved,), context, (proposal.id,))
     assert result.outcomes == (Refusal("scope_widening", "origin_room"),)
@@ -273,8 +276,8 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
     result = await service.admit((revision,), context, (proposal.id,))
     assert result.outcomes == (Stored("revision", proposal.id),)
     rows = await _rows(engine, INTENTION)
-    assert rows["delivery"]["origin_room"] == f"signal:{destination}"
-    assert rows["revision"]["origin_room"] == f"signal:{destination}"
+    assert rows["delivery"]["origin_room"] == destination
+    assert rows["revision"]["origin_room"] == destination
 
 
 async def _admit_trigger(engine, *, location: bool, about: str):
@@ -723,7 +726,7 @@ async def test_reads_registered_edit_and_reaction_authors_and_preserves_dm_origi
     other = replace(edit, id="affiliate", scope=Scope("affiliate"))
     result = await service.admit(
         (other,),
-        replace(PASS, unit="affiliate", room="room-2"),
+        replace(PASS, unit="affiliate", room="signal:room-2"),
         ("edit",),
     )
     assert result.outcomes == (Refusal("citation_not_shown", "citations"),)

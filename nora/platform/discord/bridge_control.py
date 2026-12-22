@@ -16,6 +16,7 @@ import aiohttp
 from nora.domain.actions import ActionOwner
 from nora.domain.identity import PlatformIdentity
 from nora.domain.latch import DegradeLatch
+from nora.domain.lineage import room_ref
 from nora.domain.models import ConversationTarget, NormalizedMessage
 from nora.domain.ports import (
     AdapterHealth,
@@ -72,7 +73,7 @@ class BridgeControlClient:
         room = body.get("conversation_id")
         return await self._effects.invoke(
             "bridge.music", f"discord-music:{room}", str(uuid4()),
-            ActAuthority(None, room=room), lambda: self._music(op, body),
+            ActAuthority(None, room=room_ref("discord", room)), lambda: self._music(op, body),
             judge=lambda result: Outcome(
                 "uncertain" if result is None or result.get("status") == "unavailable"
                 else "done" if result.get("status") == "ok" else "failed"

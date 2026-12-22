@@ -107,8 +107,9 @@ class _Turn:
         roster = FakeRosterSource(groups={
             room: tuple(frozenset({f"account-{pid}"}) for pid in (*_PEOPLE, "unknown")),
         })
-        self.authority = ActAuthority(_UNIT, caller, None, room, PassContext(
-            _UNIT, room, False, "proactive" if proactive else "called", "engagement", pass_id,
+        full = f"signal:{room}"
+        self.authority = ActAuthority(_UNIT, caller, None, full, PassContext(
+            _UNIT, full, False, "proactive" if proactive else "called", "engagement", pass_id,
             "trace", "model", "code", "instruction", "skill", "config", "identity", "policy",
         ))
         self.surface = world.registry.surface(

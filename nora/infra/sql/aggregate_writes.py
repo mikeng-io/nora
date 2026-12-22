@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.graph_registration import InputScope, aggregate_minimum_exposure, stay_identity
-from nora.domain.lineage import ROW, Lineage, split_room
+from nora.domain.lineage import ROW, Lineage, room_ref, split_room
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.item_registration import SqlItemRegistration, epoch_ms, item_graph_id
@@ -132,7 +132,7 @@ class AggregateWrites:
             identity_interval=identity_interval,
             occurred_at=occurred_at,
             asserted_at=recorded_at,
-            room=row.get("conversation_id"),
+            room=room_ref(row.get("platform"), row.get("conversation_id")),
             identities=_participants(row),
             minimum=aggregate_minimum_exposure(table.name, build_lineage),
             build_lineage=row.get("build_lineage"),

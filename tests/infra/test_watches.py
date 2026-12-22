@@ -54,7 +54,7 @@ _URL = "https://public.example/notice"
 _AT = datetime(2026, 1, 1, tzinfo=UTC)
 _PASS = PassContext(
     "unit-a",
-    "room-a",
+    "signal:room-a",
     False,
     "wake",
     "fixture",
@@ -78,7 +78,9 @@ class _World:
 
     async def fetch_item(self, url: str = _URL, *, room: str = "room-a") -> str:
         store = SqlFetchedPageStore(self.engine, registration=self.registration)
-        await store.put(page=FetchedPage(room, url, "fixture", _AT, _AT + timedelta(days=1), {}))
+        await store.put(page=FetchedPage(
+            room, url, "fixture", _AT, _AT + timedelta(days=1), {}, platform="signal",
+        ))
         async with self.engine.connect() as conn:
             return (
                 await conn.scalars(

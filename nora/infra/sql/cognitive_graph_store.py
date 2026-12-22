@@ -249,7 +249,8 @@ class GraphWriteError(Exception):
 
 def pointer_id(unit: str, kind: str, ref: str) -> str:
     # Room refs may be phone numbers or account UUIDs. Graph ids reach the model.
-    key = hashlib.sha256(ref.encode()).hexdigest() if kind == "room" else ref
+    # A room hub is keyed by the room's bare id, so a row naming `signal:1` meets the hub of `1`.
+    key = hashlib.sha256(split_room(ref)[1].encode()).hexdigest() if kind == "room" else ref
     return f"{unit}:{kind}:{key}"
 
 

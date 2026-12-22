@@ -152,7 +152,9 @@ async def test_window_mark_strong_cue_new_item_excludes_own_and_is_idempotent(
     # Failed act outcome keeps the failed_act exception; done act outcome raises nothing.
     acts = SqlActStore(engine, reg)
     done_act = _act(context=None)
-    done_act = replace(done_act, authority=replace(done_act.authority, unit=_UNIT, room=_ROOM))
+    done_act = replace(done_act, authority=replace(
+        done_act.authority, unit=_UNIT, room=f"signal:{_ROOM}",
+    ))
     assert await acts.reserve(done_act)
     await acts.observe(done_act, Outcome("done"))
     fail_act = replace(done_act, identity=replace(done_act.identity, ordinal=2))

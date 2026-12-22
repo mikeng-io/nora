@@ -34,10 +34,10 @@ TARGET = ConversationTarget("signal", "room", "group")
 
 def _authority(occasion):
     context = PassContext(
-        "unit", "room", False, occasion, "fixture", "pass-1", "", "model",
+        "unit", "signal:room", False, occasion, "fixture", "pass-1", "", "model",
         "", "", "", "", "", "",
     )
-    return ActAuthority("unit", "person", room="room", pass_context=context)
+    return ActAuthority("unit", "person", room=context.room, pass_context=context)
 
 
 def _declare(executor, *, from_pass=True):

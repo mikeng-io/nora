@@ -5,6 +5,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.lineage import room_key
 from nora.infra.sql.aggregate_writes import AggregateWrites, rollup_key, span_key
 from nora.infra.sql.cognitive_graph_store import RowData
 from nora.infra.sql.item_registration import RegistrationScope, epoch_ms
@@ -64,7 +65,8 @@ class AggregatePlanes:
             ))
             return await self.writes.graph.aggregate_planes(
                 conn, table, unit=unit, key=(*key, unit), occurred_at=epoch_ms(row["observed_ms"]),
-                asserted_at=row["updated_at"], room=row["conversation_id"], inputs=inputs,
+                asserted_at=row["updated_at"], inputs=inputs,
+                room=room_key(row["platform"], row["conversation_id"]),
                 identities={person for source in inputs for person in source["identities"]},
                 register=False,
             )

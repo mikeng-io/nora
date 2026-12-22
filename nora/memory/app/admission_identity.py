@@ -52,6 +52,19 @@ class AdmissionIdentity:
     async def room(
         self, ref: str, unit: str, *, platform: str | None = None,
     ) -> RoomReference | None:
+        """A room a new row is written into: a bare id without its platform names none."""
+        return await self._room(ref, unit, platform=platform, bare=False)
+
+    async def stored_room(
+        self, ref: str, unit: str, *, platform: str | None = None,
+    ) -> RoomReference | None:
+        """A stored row's room. A row recorded before rooms carried their platform may name a
+        bare id, placed by the listed room that has it."""
+        return await self._room(ref, unit, platform=platform, bare=True)
+
+    async def _room(
+        self, ref: str, unit: str, *, platform: str | None, bare: bool,
+    ) -> RoomReference | None:
         named_platform, room_id = split_room(ref)
         platform = named_platform or platform
         if ref.startswith("room:"):
@@ -60,6 +73,8 @@ class AdmissionIdentity:
                        and room_handle(room_key(room.platform, room.primary_id)) == ref]
             if len(matches) != 1:
                 return None
+        elif platform is None and not bare:
+            matches = []
         else:
             matches = [room for room in self._rooms if room_id in room.ids
                        and (platform is None or room.platform == platform)]
@@ -91,7 +106,7 @@ class AdmissionIdentity:
     async def audience(self, unit: str, room: str) -> ReadingRoom | None:
         """The delivery room read as admission reads it: its configured roster, for a
         background read; delivery reads the live room again."""
-        destination = await self.room(room, unit)
+        destination = await self.stored_room(room, unit)
         if destination is None:
             return None
         platform, room_id = split_room(destination.id)

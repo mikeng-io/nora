@@ -22,6 +22,7 @@ from sqlalchemy.sql.dml import Insert
 from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.identity import listed_units
+from nora.domain.lineage import room_key, room_ref, split_room
 from nora.domain.managed import MembershipState, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
@@ -297,14 +298,17 @@ class RegistrationScope:
     ) -> None:
         if not keys:
             return
-        rooms = {(c.unit, key) for c in self._policy.rooms() for key in c.ids}
+        # A full ref must name the listed room itself: an unlisted `discord:1` never joins the
+        # hub of a listed `signal:1`. A bare ref comes only from a row recorded before that.
+        rooms = {(c.unit, ref) for c in self._policy.rooms() for key in c.ids
+                 for ref in (key, room_key(c.platform, key))}
         canonical: dict[str, str | None] = {}
         pointers: set[tuple[str, str, str]] = set()
         targets = []
         for unit, kind, ref in keys:
             if kind == "room" and (unit, ref) not in rooms:
                 continue
-            resolved = ref
+            resolved = split_room(ref)[1] if kind == "room" else ref
             if kind == "identity":
                 if ref not in canonical:
                     canonical[ref] = await self._canonical_person(ref)
@@ -537,6 +541,7 @@ class SqlItemRegistration:
     ) -> dict[str, Any]:
         if asserted_at is None:
             asserted_at = self.semantic_now()
+        room = room_ref(platform, room)
         people = tuple(person for person in identities if person)
         values: dict[str, Any] = {
             "unit": unit, "identities": sorted(set(people)),
@@ -605,12 +610,13 @@ async def touch_planes(
 ) -> dict[str, Any]:
     if registration is None:
         return {}
-    origin_room = (await conn.execute(sa.select(
-        MESSAGES.c.conversation_id,
-    ).where(MESSAGES.c.id == message_id))).scalar_one()
+    parent = (await conn.execute(sa.select(
+        MESSAGES.c.platform, MESSAGES.c.conversation_id,
+    ).where(MESSAGES.c.id == message_id))).one()
     return await registration.planes(
         conn, table, unit=registration.scope.message_unit(message), platform=message.platform,
-        room=origin_room, occurred_at=epoch_ms(message.timestamp), identities=(person_id,),
+        room=room_key(parent.platform, parent.conversation_id),
+        occurred_at=epoch_ms(message.timestamp), identities=(person_id,),
         cues=graph_item_cues(None, addressed=message.conversation_type == "dm"), own=own,
     )
 

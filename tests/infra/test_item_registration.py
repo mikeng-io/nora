@@ -102,7 +102,8 @@ _NON_PASS_SOURCES = (
 )
 _FORWARD_SOURCES = tuple(source for source in ITEM_SOURCES if source not in _NON_PASS_SOURCES)
 _PASS = PassContext(
-    _UNIT, _ROOM, False, "called", "engagement", "test-pass", "test-trace", "test-model",
+    _UNIT, f"signal:{_ROOM}", False, "called", "engagement", "test-pass", "test-trace",
+    "test-model",
     rev_instruction="test-instruction", rev_skill="test-skill", **_REVISIONS,
 )
 
@@ -184,7 +185,7 @@ class _Writer:
             await store.record_counts(network=item.network, items=[item], read_id=None)
 
     async def _executor_evidence(self, table: str) -> None:
-        authority = ActAuthority(_UNIT, _PERSON, room=_ROOM, pass_context=_PASS)
+        authority = ActAuthority(_UNIT, _PERSON, room=_PASS.room, pass_context=_PASS)
         if table in {"nora_act", "nora_act_outcome", "nora_pass_output"}:
             store = SqlActStore(self.engine, self.registration)
             if table == "nora_pass_output":
@@ -262,7 +263,7 @@ class _Writer:
             await SqlFetchedPageStore(self.engine, registration=self.registration).put(
                 page=FetchedPage(
                     self.room, "https://example.invalid/page", "test-blob",
-                    _AT, _AT + timedelta(days=1), {},
+                    _AT, _AT + timedelta(days=1), {}, platform="signal",
                 ),
             )
         elif table == "platform_observation":
@@ -351,7 +352,7 @@ async def test_item_writer_registers_with_its_planes(engine: AsyncEngine, name: 
         "social_item_count", "social_item_state", "social_poll",
     } else _AT
     assert row["occurred_at"] == row["valid_from"] == expected_at
-    assert row["origin_room"] == (_ROOM if name in _ROOM_SOURCES else None)
+    assert row["origin_room"] == (f"signal:{_ROOM}" if name in _ROOM_SOURCES else None)
     assert row["identities"] == ([_PERSON] if source.identity_columns else [])
     assert before <= row["asserted_at"] <= datetime.now(UTC)
     # A media item names its room and a presence event its person; the rest keep the default.
@@ -381,7 +382,7 @@ async def test_executor_writer_registers_with_its_pass_planes(
             REGISTRY.c.id == row["graph_id"], REGISTRY.c.unit == _UNIT,
         ))).mappings().one()
 
-    assert (row["unit"], row["origin_room"], row["identities"]) == (_UNIT, _ROOM, [_PERSON])
+    assert (row["unit"], row["origin_room"], row["identities"]) == (_UNIT, _PASS.room, [_PERSON])
     assert registered["kind"] == row["kind"] == "item"
     assert registered["table_name"] == name
     assert registered["state"] == row["state"] == "live"

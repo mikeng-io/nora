@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import ClassVar, Literal
 
 from nora.domain.graph_registration import EXPOSURE_ORDER, SourceKind
-from nora.domain.lineage import Lineage
+from nora.domain.lineage import Lineage, split_room
 from nora.memory.domain.graph import Kind
 
 ExposureOrder = EXPOSURE_ORDER
@@ -41,6 +41,10 @@ class PassContext:
     rev_policy: str
     clock: datetime | None = None  # a history pass writes at this time
     ceiling: datetime | None = None  # reads show nothing that happened after this
+
+    def __post_init__(self) -> None:
+        if self.room is not None and split_room(self.room)[0] is None:
+            raise ValueError("a pass names its room with its platform")
 
     def provenance(self) -> dict[str, str]:
         return {

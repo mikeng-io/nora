@@ -15,7 +15,13 @@ from typing import Any, Protocol
 from nora.domain.identity import room_handle
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.domain.act_executors import EXECUTORS
-from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Guarantee
+from nora.memory.domain.acts import (
+    Act,
+    ActAuthority,
+    ActIdentity,
+    Guarantee,
+    require_full_room,
+)
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import AdmissionResult, Stored, Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
@@ -434,5 +440,6 @@ def declare_act(
     if identity_key is not None:
         ordinal = _ordinal_of(identity_key)
     effective_guarantee = spec.guarantee if guarantee is None else guarantee
+    require_full_room(authority)
     return Act(ActIdentity(executor, event, ordinal), spec.kind, destination, authority,
                effective_guarantee, key, fulfils)

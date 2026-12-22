@@ -9,6 +9,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.lineage import room_key
 from nora.domain.observations import (
     ObservationHead,
     SourceScope,
@@ -191,7 +192,7 @@ class SqlObservationHeadWriter:
                 ),
                 occurred_at=epoch_ms(head.observed_ms),
                 asserted_at=asserted,
-                room=scope.conversation_id,
+                room=room_key(scope.platform, scope.conversation_id),
                 inputs=inputs,
                 identities={p for source in inputs for p in source["identities"]},
                 revisions=reg.revisions(),
