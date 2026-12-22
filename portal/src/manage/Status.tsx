@@ -4,13 +4,13 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { HealthPart, Interruption, PartState, Read } from "../api/proposed";
 import { q } from "../api/queries";
 import { Brand } from "../gate/Brand";
-import { listed, parts as joined, t, tn } from "../i18n";
+import { parts as joined, t, tn } from "../i18n";
 import { useNow } from "../now";
-import { platformName } from "../shell/people";
+import { list, platformName } from "../shell/people";
 import { Rosette } from "../thread/Rosette";
 import { ReadNotice } from "../threads/ReadNotice";
 import { age, dayLabel, hourMinute, lasted } from "../time";
-import { atPresent, days, DAYS, faults, grouped, knownFrom, type Day, type Past } from "./vitals";
+import { atPresent, days, DAYS, faults, grouped, old, type Day, type Past } from "./vitals";
 
 const KNOWN = { voice: Mic, transcription: AudioLines, model: MessageCircle, reflection: Moon, positions: MapPin, activity: Headphones, social: Image, files: FileText, computer: Monitor, sign_in: KeyRound } satisfies Record<string, LucideIcon>;
 type Known = keyof typeof KNOWN;
@@ -29,15 +29,18 @@ function meaning(part: HealthPart): string {
 }
 
 const sentences = (all: (string | number | null | false | undefined)[]) => all.filter(Boolean).join(t("join.sentences"));
+/** Several parts in one sentence. After the first, one that is no platform is no name and begins small. */
+const named = (all: HealthPart[]) => list().format(all.map((p, i) => (i && !platformOf(p.id) ? nameOf(p).replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase()) : nameOf(p))));
 /** What is wrong, one sentence for each kind of trouble, the worst first; or that nothing is. */
 function saying(parts: HealthPart[]): [first: string, ...string[]] {
-  const [first, ...more] = faults(parts).map((f) => tn(`status.head.${f.state}`, f.parts.length, { names: listed(f.parts.map(nameOf)) }));
+  const [first, ...more] = faults(parts).map((f) => (f.parts.length === parts.length && parts.length > 1 ? t(`status.head.all.${f.state}`) : tn(`status.head.${f.state}`, f.parts.length, { names: named(f.parts) })));
   return first === undefined ? [t("status.head.ok")] : [first, ...more];
 }
 
-/** The same in one mark, for whoever is not on this page. */
+/** The same in one mark, for whoever is not on this page. Where there is no part, nothing was checked and there is nothing to say. */
 export function Lamp({ read }: { read: Read<HealthPart[]> }) {
   const parts = atPresent(read, useNow());
+  if (!parts.length) return null;
   return <i className="lamp" data-state={faults(parts)[0]?.state} role="img" aria-label={saying(parts)[0]} />;
 }
 
@@ -66,7 +69,7 @@ export function Status({ read }: { read: Read<HealthPart[]> }) {
 
 function Part({ part, now }: { part: HealthPart; now: number }) {
   const read = useQuery(q.interruptions(part.id)), on = platformOf(part.id), Icon = known(part.id) ? KNOWN[part.id] : Wrench;
-  const past = read.data?.payload ?? { items: [], complete: false }, from = read.data ? knownFrom(part, past) : null;
+  const past = read.data?.payload ?? { items: [], complete: false };
   return (
     <li data-part={part.id} data-state={part.state}>
       <details>
@@ -75,10 +78,10 @@ function Part({ part, now }: { part: HealthPart; now: number }) {
           <span className="says"><b>{nameOf(part)}</b><span className="small soft">{meaning(part)}</span></span>
           <span className="how small">{part.since && part.state !== "ok" ? t("status.for", { state: t(`status.is.${part.state}`), time: lasted(now - Date.parse(part.since)) }) : t(`status.is.${part.state}`)}</span>
           <ChevronDown className="i turn" aria-hidden="true" />
-          <Seam days={read.data ? days(part, past, now) : []} />
+          <Seam days={read.data ? days(part, past, now, Date.parse(read.data.when)) : []} />
         </summary>
-        <ReadNotice error={read.error} what={t("read.past")} />
-        {read.data?.payload && <Interrupted all={past} from={from} now={now} />}
+        <ReadNotice error={read.error} what={t("read.past")} shownAt={read.data && read.dataUpdatedAt} />
+        {read.data?.payload && <Interrupted part={part} all={past} now={now} stale={old(read.data.when, now)} />}
       </details>
     </li>
   );
@@ -102,12 +105,14 @@ function Seam({ days: all }: { days: Day[] }) {
       <svg viewBox={`0 0 ${DAYS * 5} 20`} preserveAspectRatio="none">
         {(["none", "ok", "degraded", "unavailable"] as const).map((s) => <path key={s} data-state={s} d={all.map((d, i) => ((d.state ?? "none") === s ? STITCH[s](i * 5) : "")).join("")} />)}
       </svg>
-      {day && <span className="small" style={{ left: `${((at! + 0.5) / DAYS) * 100}%` }}>{joined([dayLabel(day.at), day.state ? t(`status.is.${day.state}`) : t("status.notMeasured")])}</span>}
+      {day && <span className="small" style={{ "--at": `${((at! + 0.5) / DAYS) * 100}%` } as CSSProperties}>{joined([dayLabel(day.at), day.state ? t(`status.is.${day.state}`) : t("status.notMeasured")])}</span>}
     </span>
   );
 }
 
-function Interrupted({ all, from, now }: { all: Past; from: number | null; now: number }) {
+/** What is recorded of the days before. That nothing was interrupted is said only of a part that works, by an answer that is whole and new. */
+function Interrupted({ part, all, now, stale }: { part: HealthPart; all: Past; now: number; stale: boolean }) {
+  const quiet = all.complete && !all.items.length && part.state === "ok" && !stale;
   const span = ({ from: a, until }: Interruption) => {
     const begins = Date.parse(a), ends = until ? Date.parse(until) : null, on = (ms: number) => joined([dayLabel(ms), hourMinute(ms)]);
     return ends === null ? t("status.sinceThen", { from: on(begins) }) : t("status.span", { from: on(begins), until: dayLabel(ends) === dayLabel(begins) ? hourMinute(ends) : on(ends) });
@@ -119,13 +124,13 @@ function Interrupted({ all, from, now }: { all: Past; from: number | null; now: 
           {all.items.map((gap) => (
             <li key={gap.from} data-state={gap.state}>
               <b>{span(gap)}</b>
-              <span className="small soft">{joined([t(`status.is.${gap.state}`), lasted((gap.until ? Date.parse(gap.until) : now) - Date.parse(gap.from)), gap.reason && t(`status.why.${gap.reason}`)])}</span>
+              <span className="small soft">{joined([t(`status.is.${gap.state}`), (gap.until || !stale) && lasted((gap.until ? Date.parse(gap.until) : now) - Date.parse(gap.from)), gap.reason && t(`status.why.${gap.reason}`)])}</span>
             </li>
           ))}
         </ol>
       )}
       {!all.complete && <p className="small soft">{t("read.partly")}</p>}
-      <p className="small soft">{from === null ? t("status.neverMeasured") : t(all.items.length ? "status.measuredFrom" : "status.nothingSince", { day: dayLabel(from) })}</p>
+      <p className="small soft">{part.recorded_since ? t(quiet ? "status.nothingSince" : "status.measuredFrom", { day: dayLabel(Date.parse(part.recorded_since)) }) : t("status.neverMeasured")}</p>
     </div>
   );
 }
@@ -159,7 +164,7 @@ function Weft({ parts }: { parts: HealthPart[] }) {
         const falls = `M${from} ${top + 34}C${from} ${top + 84} ${lane} ${top + 70} ${lane} ${down}`, turns = `Q${lane} ${y} ${lane - BEND} ${y}H4`;
         if (state === "unavailable") {
           const end = y - 66, stub = lane - BEND - 10;
-          return <g key={i} data-state={state}><path d={`${falls}V${end}c0 9 -2 15 -8 19M${lane} ${end - 2}q0 11 5 16M${lane - 0.6} ${end + 6}q0 8 -2 15`} /><path d={`M4 ${y}H${stub}q8 0 11 -8M${stub - 4} ${y}q9 1 13 6M${stub} ${y}q6 0 12 -2`} /></g>;
+          return <g key={i} data-state={state}><path d={`${falls}V${end}c0 9 -1 15 -3 19M${lane} ${end - 2}q0 11 3 16M${lane - 0.6} ${end + 6}q0 8 -.5 15`} /><path d={`M4 ${y}H${stub}q8 0 11 -8M${stub - 4} ${y}q9 1 13 6M${stub} ${y}q6 0 12 -2`} /></g>;
         }
         // Slack hangs in waves, as far as its row is.
         const waves = Math.max(1, Math.round((y - BEND - down) / 44)), deep = (y - BEND - down) / waves;

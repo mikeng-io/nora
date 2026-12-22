@@ -1213,8 +1213,8 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 .manage-page .tabs a { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .manage-page .tabs a:hover { color: var(--ink); }
 .lamp { width: 8px; height: 8px; border-radius: 99px; background: var(--ok); }
-.lamp[data-state=unavailable] { background: var(--bad); }
-.lamp[data-state=degraded] { background: var(--copper); }
+.lamp[data-state=unavailable] { border-radius: 1px; rotate: 45deg; background: var(--bad); }
+.lamp[data-state=degraded] { border: 1.5px solid var(--copper); background: linear-gradient(to top, var(--copper) 50%, transparent 50%); }
 .lamp[data-state=unknown] { background: none; border: 2px solid var(--p8); }
 .legend { --hole: var(--canvas); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px; margin-bottom: 4px; }
 .legend h2 { flex: 1 1 auto; }
@@ -1360,7 +1360,7 @@ section > .kept:first-child { margin-top: 0; }
 .weft .seam [data-state=degraded] { stroke: var(--copper-t); }
 .weft .seam [data-state=unavailable] { stroke: var(--bad); stroke-width: 2; }
 .weft .seam [data-state=none] { stroke: var(--p8); stroke-width: 2.25; }
-.weft .seam > span { position: absolute; bottom: 100%; translate: -50% -2px; padding: 3px 10px; border-radius: 99px; background: var(--ink); color: var(--canvas); white-space: nowrap; pointer-events: none; }
+.weft .seam > span { position: absolute; left: clamp(92px, var(--at), 100% - 92px); bottom: 100%; translate: -50% -2px; padding: 3px 10px; border-radius: 99px; background: var(--ink); color: var(--canvas); white-space: nowrap; pointer-events: none; }
 .weft .gaps { display: grid; gap: 10px; margin-left: 36px; padding-bottom: 16px; }
 .weft .gaps li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; padding: 8px 0; }
 .weft .gaps li + li { border-top: 1px solid var(--p6); }

@@ -23,9 +23,11 @@ export function grouped(parts: HealthPart[]): [Group, HealthPart[]][] {
   return (Object.keys(GROUPS) as Group[]).map((group): [Group, HealthPart[]] => [group, parts.filter((p) => place(p.id)[0] === group).sort((a, b) => place(a.id)[1] - place(b.id)[1] || a.id.localeCompare(b.id))]).filter(([, all]) => all.length);
 }
 
-/** What is so now. An answer that grew old while the page was open says nothing of now. */
+/** Whether an answer is too old to say anything of now. */
+export const old = (when: string, now: number) => now - Date.parse(when) > OLD;
+/** What is so now, which an answer that grew old while the page was open does not say. */
 export const atPresent = ({ when, payload }: Read<HealthPart[]>, now: number): HealthPart[] =>
-  now - Date.parse(when) > OLD ? (payload ?? []).map((p) => ({ ...p, state: "unknown", reason: null, since: when })) : payload ?? [];
+  old(when, now) ? (payload ?? []).map((p) => ({ ...p, state: "unknown", reason: null, since: when })) : payload ?? [];
 
 /** What is wrong, by how much it weighs: every state that some part is in, but the good one. */
 export const faults = (parts: HealthPart[]) =>
@@ -42,14 +44,15 @@ export function knownFrom({ recorded_since }: HealthPart, { items, complete }: P
   return Math.max(Date.parse(recorded_since), complete ? 0 : Date.parse(oldest!));
 }
 
-/** The last days, oldest first, each by what it was for more than a few minutes. */
-export function days(part: HealthPart, past: Past, now: number): Day[] {
+/** The last days, oldest first, each by what it was for more than a few minutes. `told` is when Nora said so: of what came after it nothing is known. A day works only if most of it was measured, today as far as it has come. */
+export function days(part: HealthPart, past: Past, now: number, told: number): Day[] {
   const from = knownFrom(part, past) ?? Infinity, today = new Date(now);
   const day = (n: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - n).getTime();
   return Array.from({ length: DAYS }, (_, i) => {
-    const at = day(DAYS - 1 - i), begins = Math.max(at, from), ends = Math.min(day(DAYS - 2 - i), now);
-    const lasted = (...states: PartState[]) => past.items.filter((s) => states.includes(s.state)).reduce((sum, s) => sum + Math.max(0, Math.min(ends, s.until ? Date.parse(s.until) : now) - Math.max(begins, Date.parse(s.from))), 0);
-    if (ends <= begins || lasted("unknown") * 2 > ends - begins) return { at, state: null };
-    return { at, state: lasted("unavailable") >= COUNTS ? "unavailable" : lasted("unavailable", "degraded") >= COUNTS ? "degraded" : "ok" };
+    const at = day(DAYS - 1 - i), over = Math.min(day(DAYS - 2 - i), now), begins = Math.max(at, from), ends = Math.min(over, told);
+    const lasted = (...states: PartState[]) => past.items.filter((s) => states.includes(s.state)).reduce((sum, s) => sum + Math.max(0, Math.min(ends, s.until ? Date.parse(s.until) : ends) - Math.max(begins, Date.parse(s.from))), 0);
+    if (lasted("unavailable") >= COUNTS) return { at, state: "unavailable" };
+    if (lasted("unavailable", "degraded") >= COUNTS) return { at, state: "degraded" };
+    return { at, state: (ends - begins - lasted("unknown")) * 2 > over - at ? "ok" : null };
   });
 }

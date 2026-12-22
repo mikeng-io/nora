@@ -72,7 +72,7 @@ export const q = {
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
   health: queryOptions({ queryKey: ["health", "parts"], queryFn: () => proposal(proposed.health()), refetchInterval: () => 60_000 / pace() }),
-  interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => proposal(proposed.interruptions(id)), refetchInterval: 5 * 60_000 }),
+  interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => proposal(proposed.interruptions(id)), refetchInterval: () => (4 * 60_000) / pace() }),
   /** What the one who asks manages, with every statement on it that they may read: a place at a time, and shown only once all of it is there. Statements do not say where they stand, so the page keeps it with them. */
   managed: queryOptions({
     queryKey: ["managed", "places"],

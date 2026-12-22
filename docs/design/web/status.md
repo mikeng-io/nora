@@ -64,8 +64,10 @@ database is not there either: without it there is no answer to show, and the pag
 
 Each part has a strip of the last ninety days, sewn like a seam: a stitch for a day on which it
 worked, a loose one for a day on which it was slow or away for more than a few minutes, a cross where
-it was cut that long, and a pinprick for a day that nobody measured. What lies before its first record
-is not measured, and the page says from when on it is. Opened, a part lists its interruptions: from
+it was cut that long, and a pinprick for a day that nobody measured. A fault that was recorded is shown
+however little of that day was measured; that a part worked is claimed only of a day most of which was.
+What lies before its first record is not measured, and neither is what came after her last answer.
+The page says from when on there is a record. Opened, a part lists its interruptions: from
 when to when, how long, and why if that is known.
 
 There is no percentage. One would have to count the days that were not measured either as working
