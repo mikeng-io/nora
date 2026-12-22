@@ -17,8 +17,8 @@ links:
 
 # Platform
 
-A platform is where people talk to Nora: Signal, Discord, WhatsApp and
-Instagram messaging. Each has a **bridge**, an independent process that owns the
+A platform is where people talk to Nora: Signal, Discord, WhatsApp, Telegram
+and Instagram messaging. Each has a **bridge**, an independent process that owns the
 platform account and session. Nora's app never speaks a native protocol. One
 platform failing, restarting or logging out cannot take the others, or the app,
 with it.
@@ -161,6 +161,7 @@ recovery.
 | [discord](discord.md) | Discord |
 | [whatsapp](whatsapp.md) | WhatsApp |
 | [instagram](instagram.md) | Instagram messaging |
+| [telegram](telegram.md) | Telegram |
 
 [Observations](observations.md) defines native events beyond speech;
 [liveness](liveness.md) defines degraded and recovered platforms.

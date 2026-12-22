@@ -355,7 +355,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                'PresenceStore.prune sa.delete PRESENCE_FIXES': 1},
  # A portal line's change notice is queued on the line's own transaction, part of that act.
  'infra/sql/record_insert.py': {'publish_portal_line publish': 1},
- 'infra/sql/bridge_store.py': {'SqlBridgeStore.finish_work publish': 1},
+ 'infra/sql/bridge_store.py': {'_tell_of_turns publish': 1},
  'infra/sql/snapshot_at.py': {'_copy_history src.stream': 1},
  'infra/sql/stimuli.py': {'SqlStimulusStore.record_outcome sa.delete STIMULUS_PENDING': 1,
                           'SqlStimulusStore.record_wake sa.delete STIMULUS_PENDING': 1,
@@ -423,6 +423,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'platform/signal/self_id.py': {'_rpc_batch session.post url': 1},
  'platform/signal/send.py': {"SignalSender._rpc session.post f'{self._base_url}/api/v1/rpc'": 1,
                              'SignalSender.send self.send': 1},
+ 'platform/telegram/bot_api.py': {'BotApi.call session.post url': 1},
  'platform/whatsapp/adapter.py': {'WhatsAppAdapter.react self._reactor.react': 1,
                                   'WhatsAppAdapter.send self._sender.send': 1},
  'platform/whatsapp/react.py': {"WhatsAppReactor._post session.post f'{self._base_url}/react'": 1},
