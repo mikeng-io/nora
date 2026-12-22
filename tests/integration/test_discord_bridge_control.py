@@ -605,11 +605,11 @@ async def test_speech_is_bounded_and_actions_use_the_real_sender(bridge, mime, f
     assert resp.status == 413
     assert controller["stream_calls"] == []
 
-    # A real send: through custody, through the action route, through the
-    # REAL DiscordSender to the fake REST — thread override honoured.
-    # The owner gate is the REAL `validate_owner`: a `live_invocation`
-    # must name a committed pending outbound audit row for this
-    # platform/account/target.
+    # A real send through custody, the action route and the REAL DiscordSender into an open thread
+    # of the room; the owner gate is the REAL `validate_owner` over a pending outbound audit row.
+    thread = FakeDiscordChannel(999888, "a-thread", world["guild"], 11)
+    thread.parent_id = int(TEXT_CHANNEL)
+    world["guild"].threads.append(thread)
     key = "out-test-1"
     payload = b"generated-media" * 100_000
     put = await http.put(f"/v1/attachments/{key}", data=payload, headers=auth)
