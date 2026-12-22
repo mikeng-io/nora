@@ -302,17 +302,23 @@ async def test_the_notice_logs_metrics_and_spans_name_no_person_room_line_or_tex
     provider.shutdown()
 
 
-# --- a turn's end ------------------------------------------------------------
+# --- a turn taken up, put back and ended ---------------------------------------
 
 
-async def _claimed_turn(scenario: Scenario, holder: str, platform: str = PORTAL) -> BridgeWork:
+async def _claim(scenario: Scenario, holder: str, platform: str = PORTAL) -> BridgeWork | None:
+    return await SqlBridgeStore(scenario.engine).claim_next(
+        owner="fixture-runner", platform=platform, conversation_id=holder)
+
+
+async def _claimed_turn(
+    scenario: Scenario, holder: str, platform: str = PORTAL, kind: str = "turn",
+) -> BridgeWork:
     """A turn owed in `holder`'s room on `platform`, claimed as a runner claims it."""
-    bridge = SqlBridgeStore(scenario.engine)
     async with scenario.engine.begin() as conn:
-        await bridge.enqueue_work(conn, event_id=None, kind="turn", ordinal=0, platform=platform,
-                                  account_key=platform, conversation_id=holder, payload={})
-    work = await bridge.claim_next(owner="fixture-runner", platform=platform,
-                                   conversation_id=holder)
+        await SqlBridgeStore(scenario.engine).enqueue_work(
+            conn, event_id=None, kind=kind, ordinal=0, platform=platform, account_key=platform,
+            conversation_id=holder, payload={})
+    work = await _claim(scenario, holder, platform)
     assert work is not None
     return work
 
@@ -323,26 +329,62 @@ async def _end(scenario: Scenario, work: BridgeWork, state: str, *, stale: bool 
             conn, work.id, generation=work.generation - stale, state=state)
 
 
-async def test_a_portal_turn_that_ends_without_a_line_tells_its_person_once(live: Live) -> None:
+async def _put_back(scenario: Scenario, work: BridgeWork, *, stale: bool = False) -> None:
+    await SqlBridgeStore(scenario.engine).repark_work(
+        work.id, generation=work.generation - stale, seconds=0)
+
+
+async def _lease_passes(scenario: Scenario, work: BridgeWork) -> int:
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE bridge_work SET leased_until = now() - interval '1 second' WHERE id = :id"),
+            {"id": work.id})
+    return await SqlBridgeStore(scenario.engine).expire_leases()
+
+
+async def test_every_change_of_a_portal_turn_tells_its_person_once(live: Live) -> None:
+    scenario = live.scenario
     ada_task, ada = await live.stream(OTHER)
     _, ben = await live.stream(PERSON)
 
-    assert await _end(live.scenario, await _claimed_turn(live.scenario, OTHER), "done")
-    assert await asyncio.wait_for(ada.get(), 15) == MESSAGES_FRAME
+    async def told() -> None:
+        assert await asyncio.wait_for(ada.get(), 15) == MESSAGES_FRAME
+        await live.quiet(ada, ben)  # one notice for Ada, none for Ben
 
-    await live.quiet(ada, ben)  # one notice for Ada, none for Ben
+    work = await _claimed_turn(scenario, OTHER)
+    await told()
+    await _put_back(scenario, work)
+    await told()
+    work = await _claim(scenario, OTHER)
+    await told()
+    assert work is not None and await _lease_passes(scenario, work) == 1
+    await told()
+    work = await _claim(scenario, OTHER)
+    await told()
+    assert work is not None and await _end(scenario, work, "retryable_failure")
+    await told()
+    work = await _claim(scenario, OTHER)
+    await told()
+    assert work is not None and await _end(scenario, work, "done")
+    await told()
     assert not ada_task.done()
 
 
-async def test_a_bridged_turn_a_refused_fence_and_a_turn_tried_again_tell_nobody(
-    live: Live,
-) -> None:
+async def test_other_work_a_refused_fence_and_an_empty_claim_tell_nobody(live: Live) -> None:
+    scenario = live.scenario
+    portal = await _claimed_turn(scenario, OTHER)
+    assert len(await live.until_marker()) == 1  # the claim itself, told before Ada listens
     ada_task, ada = await live.stream(OTHER)
-    portal = await _claimed_turn(live.scenario, OTHER)
 
-    assert await _end(live.scenario, await _claimed_turn(live.scenario, OTHER, "signal"), "done")
-    assert not await _end(live.scenario, portal, "done", stale=True)
-    assert await _end(live.scenario, portal, "retryable_failure")
+    for platform, kind in (("signal", "turn"), (PORTAL, "ingest")):
+        await _put_back(scenario, await _claimed_turn(scenario, OTHER, platform, kind))
+        again = await _claim(scenario, OTHER, platform)
+        assert again is not None and await _lease_passes(scenario, again) == 1
+        last = await _claim(scenario, OTHER, platform)
+        assert last is not None and await _end(scenario, last, "done")
+    assert not await _end(scenario, portal, "done", stale=True)
+    await _put_back(scenario, portal, stale=True)
+    assert await _claim(scenario, OTHER) is None
 
     assert await live.quiet(ada) == []
     assert not ada_task.done()
