@@ -91,9 +91,9 @@ class SqlFaceReferences:
             return await self.replace_on(conn, unit, ids, faces)
 
     async def _holdable(self, conn: AsyncConnection, unit: str, ids: tuple[str, ...]) -> bool:
-        """Lock the person, then ask whether anything may be held of them in `unit`. A leave, an
-        off and a link take the same lock, so what they changed since `ids` were read is seen."""
+        """Lock the person, then ask whether anything may be held of them in `unit`."""
         await lock_people(conn, ids)
+        # A leave, an off and a link take this lock too, so what they changed is seen here.
         return (await self._identity_ids(ids[0]) == ids
                 and unit in await self._member_units(ids[0])
                 and not await self._choices.off_among(conn, ids))

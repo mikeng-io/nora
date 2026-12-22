@@ -20,7 +20,7 @@ from nora.media.adapters.held_items import SqlHeldItems
 from nora.media.adapters.learning_lock import LearningLock
 from nora.media.adapters.learning_process import LearnApart, LearningFailedError
 from nora.media.app.face_learning_run import RunLimits
-from nora.media.app.recognition_loop import RecognitionLoop
+from nora.media.app.recognition_loop import GIVE_UP_AFTER, RecognitionLoop
 from nora.memory import wire
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, learn_here, policy_of
 from tests.unit.face_fixtures import SETTINGS, Album
@@ -250,10 +250,33 @@ async def test_an_outage_is_looked_at_again_and_what_never_opens_is_given_up(
     await loop.tick()
     assert (await world.looks("outage"))[-1] == "found"
     assert await world.sighted("outage") == ["ada"]
+    for _ in range(GIVE_UP_AFTER):
+        await loop.tick()
     world.finder.calls.clear()
     await loop.tick()
-    await loop.tick()
     assert world.finder.calls == []
+
+
+async def test_missed_items_are_found_after_a_service_that_failed_every_picture(
+    world: World,
+) -> None:
+    await world.learned("ada")
+    find = world.finder.find_faces
+
+    async def failing(data: bytes) -> FaceResult:
+        return FaceResult("unavailable", reason="timeout")
+
+    world.finder.find_faces = failing  # type: ignore[method-assign]
+    for n in range(4):
+        await world.post(f"missed-{n}", "ada", world.picture("ada"))
+    await world.perception().tick()
+    loop = _loop(world, _NoLearning())
+    await loop.tick()
+    await loop.tick()
+
+    world.finder.find_faces = find  # type: ignore[method-assign]
+    await loop.tick()
+    assert [(await world.looks(f"missed-{n}"))[-1] for n in range(4)] == ["found"] * 4
 
 
 async def test_a_picture_that_cannot_be_measured_stops_neither_learning_nor_the_others(

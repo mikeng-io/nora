@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
@@ -22,6 +23,8 @@ RUN_EVERY = timedelta(days=1)
 NEW_ITEMS = 20
 LEAST_APART = timedelta(hours=1)
 SECOND_LOOKS = 20
+#: Looks an item may fail by itself, about an hour of them, before it is given up on.
+GIVE_UP_AFTER = 6
 
 
 class RecognitionLoop:
@@ -42,7 +45,7 @@ class RecognitionLoop:
         self._sleep = sleep
         self._tried: dict[str, datetime] = {}
         self._completed: dict[str, datetime] = {}
-        self._given_up: set[str] = set()
+        self._failed: Counter[str] = Counter()
 
     async def run(self) -> None:
         while True:
@@ -68,15 +71,16 @@ class RecognitionLoop:
     async def _look_again(self) -> None:
         """Look again at items nobody could look at, while their bytes are held."""
         in_a_row = 0
-        waiting = await self._items.unlooked(limit=SECOND_LOOKS, without=self._given_up)
+        waiting = await self._items.unlooked(limit=SECOND_LOOKS, without={
+            occasion for occasion, times in self._failed.items() if times >= GIVE_UP_AFTER})
         for item in waiting:
             await self._turns.free()
             named = await self._naming.name(item)
             if named.outage:
                 return
-            if named.result == "unavailable":  # The item, not the service: give up on it.
+            if named.result == "unavailable":
                 in_a_row += 1
-                self._given_up.add(item.occasion)
+                self._failed[item.occasion] += 1
                 if in_a_row >= IN_A_ROW:
                     return
             else:
