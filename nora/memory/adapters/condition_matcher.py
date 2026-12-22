@@ -1,7 +1,6 @@
 """Read in-unit witnesses and close intentions through the graph transaction."""
 
-import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -10,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_registration import InputScope, inherited_scope
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.lineage import ROW, Lineage, RoomFacts, room_aliases
+from nora.domain.lineage import ROW, Lineage
 from nora.domain.source_coverage import HEALTHY_OUTCOMES
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
@@ -71,42 +70,35 @@ _OPEN_STATES = frozenset({"live", "admitted"})
 _ACT, _OUTCOME = NORA_ACT.c, NORA_ACT_OUTCOME.c
 _INTENT = INTENTION.c
 
-log = logging.getLogger(__name__)
-
 
 class SqlConditionMatcher:
     def __init__(
         self, engine: AsyncEngine, graph: SqlCognitiveGraph, *,
         queries: SqlGraphQueryEngine | None = None, rooms: DeliveryAudiences | None = None,
-        known_rooms: Sequence[RoomFacts] | None = None,
     ) -> None:
         self._engine = engine
         self._graph = graph
         self._matcher = ConditionMatcher()
         self._queries = queries
         self._rooms = rooms
-        self._known_rooms = known_rooms
 
     async def run_once(self, *, unit: str | None = None) -> None:
         async with self._engine.begin() as conn:
             await self._matcher.observe(batch=SqlIntentionBatch(
-                conn, self._graph, unit=unit, queries=self._queries, rooms=self._rooms,
-                known_rooms=self._known_rooms))
+                conn, self._graph, unit=unit, queries=self._queries, rooms=self._rooms))
 
 
 class SqlIntentionBatch:
     def __init__(
         self, conn: AsyncConnection, graph: SqlCognitiveGraph, *, pass_id: str | None = None,
         unit: str | None = None, queries: SqlGraphQueryEngine | None = None,
-        rooms: DeliveryAudiences | None = None, known_rooms: Sequence[RoomFacts] | None = None,
+        rooms: DeliveryAudiences | None = None,
     ) -> None:
         self._conn = conn
         self._graph = graph
         # The audience read an item match opens its items through; without it none can fire.
         self._queries = queries
         self._rooms = rooms
-        # The rooms the policy lists, read in memory: they place a stored room reference.
-        self._known_rooms = known_rooms
         # Observe one unit only: its open intentions are the only ones this batch matches.
         self._unit = unit
         # The pass closing intentions in this batch, if a pass is: its edges carry the id.
@@ -456,19 +448,8 @@ class SqlIntentionBatch:
             self._conn, intention, ending,
             witness_id=witness.graph_id, witness_at=witness.recorded_at,
             witness_scope=witness.scope, witness_source=witness.source, pass_id=self._pass_id,
-            rooms=self._room_keys(intention["unit"]),
         )
         return True
-
-    def _room_keys(self, unit: str) -> Mapping[str, str] | None:
-        """Each stored reference of the unit's rooms at its one room; unreadable, none."""
-        if self._known_rooms is None:
-            return None
-        try:
-            return room_aliases(room for room in self._known_rooms if room.unit == unit)
-        except Exception:
-            log.exception("known rooms unreadable; only an exact room reference matches")
-            return None
 
     async def publish_due(self, intention: Mapping[str, Any], witness: Witness) -> None:
         await SqlGraphStimuli.append_in(self._conn, GraphStimulus(

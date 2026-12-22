@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable, Sequence, Set
+from collections.abc import Callable, Iterable, Set
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -6,7 +6,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
-from nora.domain.lineage import RoomFacts
 from nora.domain.live import LiveSet
 from nora.domain.memory_index import QueryEmbedder
 from nora.domain.ports import PageFetcher
@@ -175,12 +174,10 @@ def admission(
 
 def condition_matcher(
     engine: AsyncEngine, queries: SqlGraphQueryEngine | None = None,
-    rooms: DeliveryAudiences | None = None, *, known_rooms: Sequence[RoomFacts] | None = None,
+    rooms: DeliveryAudiences | None = None,
 ) -> SqlConditionMatcher:
     """Without both an item match never fires: no audience read can say what a room may see."""
-    return SqlConditionMatcher(
-        engine, SqlCognitiveGraph(engine), queries=queries, rooms=rooms, known_rooms=known_rooms,
-    )
+    return SqlConditionMatcher(engine, SqlCognitiveGraph(engine), queries=queries, rooms=rooms)
 
 
 def intention_verifier(

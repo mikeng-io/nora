@@ -1,19 +1,21 @@
 """The member read's contract, on the engine and its in-memory peer alike."""
 
+from dataclasses import replace
 from datetime import timedelta
 from types import MappingProxyType
 
 import pytest
 import sqlalchemy as sa
 
-from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, REGISTRY
 from nora.memory import GraphReadBudget, GraphReadTime, GraphRow
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
+from nora.policy import Policy
 from nora.testing import FakeGraphQueryEngine, FakeGraphVersion
+from tests.infra.managed_member_access import managed_member_access
 from tests.infra.test_retrieval_scope import AT, DM, OTHER, OTHER_ROOM, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention
@@ -36,7 +38,7 @@ async def _no_access(viewer):
 
 def _member_backend(kind, scenario, viewer_access=_viewer):
     if kind == "sql":
-        access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+        _, access = managed_member_access(scenario.persons)
         lineage = LineagePolicy.from_policy(scenario.policy, access=access)
         return graph_query_engine(scenario.engine, access, lineage, viewer_access=viewer_access)
     return FakeGraphQueryEngine(
@@ -46,7 +48,8 @@ def _member_backend(kind, scenario, viewer_access=_viewer):
     )
 
 
-async def _member_row(scenario, backend, graph_id, *, kind="claim", room=ROOM, ended=None,
+async def _member_row(scenario, backend, graph_id, *, kind="claim", room=f"signal:{ROOM}",
+                      ended=None,
                       **image):
     # Claims and intentions are external, deeds internal; an intention given `ended` ended.
     exposure = "internal" if kind == "graph_deed" else "external"
@@ -84,11 +87,12 @@ async def _member_row(scenario, backend, graph_id, *, kind="claim", room=ROOM, e
 async def test_a_member_read_shows_only_what_the_member_rule_admits(kind, scenario):
     backend = _member_backend(kind, scenario)
     await _member_row(scenario, backend, "shown")
-    await _member_row(scenario, backend, "own-direct", room=DM)
+    await _member_row(scenario, backend, "own-direct", room=f"signal:{DM}")
     await _member_row(scenario, backend, "internal", exposure="internal")
-    await _member_row(scenario, backend, "elsewhere", room=OTHER_ROOM)
+    await _member_row(scenario, backend, "elsewhere", room=f"signal:{OTHER_ROOM}")
     await _member_row(scenario, backend, "plan", kind="intention")
-    await _member_row(scenario, backend, "plan-elsewhere", kind="intention", room=OTHER_ROOM)
+    await _member_row(scenario, backend, "plan-elsewhere", kind="intention",
+                      room=f"signal:{OTHER_ROOM}")
     async with backend.open_member(UNIT, OTHER, GraphReadTime(AT), _BUDGET) as read:
         opened = await read.open_rows(("shown", "own-direct", "internal", "elsewhere"))
         assert (opened.status, [row.graph_id for row in opened.values]) == (
@@ -147,3 +151,45 @@ async def test_a_repeated_id_is_one_and_a_closed_read_counts_nothing(kind, scena
         assert (current.status, [key for key, _ in current.values]) == ("ok", ["plan"])
     counted = await read.items_since(f"signal:{ROOM}", (AT,))
     assert (counted.status, counted.cause) == ("unavailable", "snapshot_closed")
+
+
+#: A second id of the shared room, as WhatsApp's LID form is of a chat.
+_ALSO = "retrieval-room-also"
+
+
+@pytest.mark.parametrize("kind", ["sql", "fake"])
+async def test_items_since_counts_every_full_id_of_the_room_and_no_bare_one(kind, scenario):
+    rooms = tuple(
+        replace(room, ids=room.ids | {_ALSO}) if room.primary_id == ROOM else room
+        for room in scenario.policy.rooms()
+    )
+    scenario = replace(scenario, policy=Policy(
+        rooms, _by_id={("signal", ref): room for room in rooms for ref in room.ids},
+    ))
+    if kind == "sql":
+        backend = _member_backend(kind, scenario)
+    else:
+        backend = FakeGraphQueryEngine(
+            {("signal", ROOM): UNIT}, viewer_access=_viewer,
+            also_ids={("signal", ROOM): frozenset({_ALSO})},
+        )
+    # A thread counts after the situation it shows, so the room is placed by then.
+    await _member_row(scenario, backend, "situation")
+    said = AT + timedelta(minutes=1)
+    for graph_id, room in (("first-id", f"signal:{ROOM}"), ("also-id", f"signal:{_ALSO}"),
+                           ("also-id-2", f"signal:{_ALSO}"), ("bare", ROOM),
+                           ("other-platform", f"discord:{ROOM}")):
+        if isinstance(backend, FakeGraphQueryEngine):
+            backend.versions.append(FakeGraphVersion(GraphRow(
+                UNIT, graph_id, "item", "messages", "live", said, asserted_at=said,
+                origin_room=room, exposure="external", image={"lineage": []},
+            ), recorded_at=said))
+        else:
+            await scenario.item(graph_id, room=room.split(":")[-1], origin_room=room,
+                                exposure="external", at=said)
+    async with backend.open_member(UNIT, OTHER, GraphReadTime(AT + timedelta(days=1)),
+                                   _BUDGET) as read:
+        assert [row.graph_id for row in (await read.open_rows(("situation",))).values] == [
+            "situation"]
+        counted = await read.items_since(f"signal:{ROOM}", (AT,))
+    assert (counted.status, counted.values) == ("ok", (3,))

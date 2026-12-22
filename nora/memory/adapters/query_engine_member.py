@@ -17,7 +17,7 @@ from typing import Any, Protocol, TypeVar
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.domain.lineage import RoomFacts, room_key, split_room
+from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.managed import CheckResult
 from nora.domain.whatsapp_jid import direct_identifier
 from nora.memory.adapters.query_engine_edges import advance_revisions
@@ -35,8 +35,10 @@ from nora.memory.domain.member_scope import (
     Place,
     deed_account_permits,
     evidence_rooms,
+    full_room_refs,
     member_permits,
     place_room,
+    room_refs,
     stored_room_refs,
 )
 from nora.memory.domain.query_engine import (
@@ -88,12 +90,15 @@ async def member_scope(
     """Mint the member's scope in `unit` from one answer of managed access and every room
     known in the unit, before any snapshot opens; either unread makes it unavailable."""
     access = index.access
+    if access.is_file_backend:
+        # A direct room records no owner: only managed identity keeps its address with one person.
+        raise RetrievalUnavailableError("member_access_unavailable")
     try:
         snapshot = await viewer_access(viewer)
         family = await access.identity_ids(viewer)
         if isinstance(snapshot, CheckResult) or family is None:
             raise RetrievalUnavailableError("member_access_unavailable")
-        rooms, known, direct_refs = await index.unit_room_index(unit)
+        rooms, refs, direct_refs = await index.unit_room_index(unit)
         mine: set[tuple[str, str]] = set()
         for platform in sorted({room.platform for room in rooms}):
             for person in dict.fromkeys((viewer, *family)):
@@ -103,7 +108,8 @@ async def member_scope(
         raise
     except Exception as exc:
         raise RetrievalUnavailableError("member_access_unavailable") from exc
-    direct_rooms = frozenset(known[ref] for ref in direct_refs)
+    known = full_room_refs(rooms)
+    direct_rooms = frozenset(refs[ref] for ref in direct_refs)
     own = frozenset(
         key for room in rooms
         if (key := room_key(room.platform, room.primary_id)) in direct_rooms
@@ -276,7 +282,7 @@ class _MemberSession(SqlGraphRead):
             return GraphReadResult("unavailable", cause="snapshot_closed")
         if place is None or not shared or not since:
             return GraphReadResult("unavailable", cause="reading_room_unavailable")
-        room = (place[0], split_room(place[0])[1])
+        room = room_refs(self.scope, place[0])
         cap = self._budget.candidates
         try:
             async with asyncio.timeout_at(self._deadline):

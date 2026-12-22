@@ -501,9 +501,8 @@ class SqlCognitiveGraph:
     async def end_intention_in(
         self, conn: AsyncConnection, intention: RowData, ending: str, *,
         witness_id: str, witness_at: datetime, witness_scope: Mapping[str, Any],
-        witness_source: str, pass_id: str | None = None, rooms: Mapping[str, str] | None = None,
+        witness_source: str, pass_id: str | None = None,
     ) -> None:
-        """`rooms` places each stored reference of the unit's known rooms at its one room key."""
         origin = witness_scope.get("origin_room") or witness_scope.get("conversation_id")
         platform = witness_scope.get("platform")
         if origin and platform and split_room(origin)[0] is None:
@@ -522,7 +521,7 @@ class SqlCognitiveGraph:
             witness_source == "nora_act_outcome" and witness_exposure == "internal"
             and witness_scope.get("act_kind") == "delivery"
             and witness_scope.get("verdict") == "done"
-            and _same_room(witness_scope.get("destination"), intention["origin_room"], rooms)
+            and _same_room(witness_scope.get("destination"), intention["origin_room"])
         ):
             witness_exposure = intention["exposure"]
         inputs = (
@@ -696,14 +695,8 @@ class SqlCognitiveGraph:
         )
 
 
-def _same_room(
-    destination: str | None, room: str | None, rooms: Mapping[str, str] | None,
-) -> bool:
-    """Whether the destination is the room: same platform and id, or one known room both name."""
-    if not destination or not room:
+def _same_room(destination: str | None, room: str | None) -> bool:
+    """Whether the destination is the room: one full reference, `platform:id`, both name."""
+    if destination is None or split_room(destination)[0] is None:
         return False
-    (to_platform, to_id), (platform, id_) = split_room(destination), split_room(room)
-    if to_platform is not None and (to_platform, to_id) == (platform, id_):
-        return True
-    placed = (rooms or {}).get(destination)
-    return placed is not None and placed == (rooms or {}).get(room)
+    return destination == room

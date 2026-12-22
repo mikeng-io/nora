@@ -39,7 +39,6 @@ __all__ = [
     "message",
     "note_revision_lineage",
     "own_room_lineage",
-    "room_aliases",
     "room_key",
     "room_ref",
     "social_subjects",
@@ -274,18 +273,6 @@ class RoomFacts:
         if platform is not None and platform != self.platform:
             return False
         return conversation_id in self.ids
-
-
-def room_aliases(rooms: Iterable[RoomFacts]) -> dict[str, str]:
-    """Each stored reference of `rooms`, bare or `platform:id`, with the one room key it
-    names; a reference two rooms share names none."""
-    found: dict[str, set[str]] = {}
-    for room in rooms:
-        key = room_key(room.platform, room.primary_id)
-        for ref in room.ids:
-            for alias in (ref, room_key(room.platform, ref)):
-                found.setdefault(alias, set()).add(key)
-    return {ref: next(iter(keys)) for ref, keys in found.items() if len(keys) == 1}
 
 
 @dataclass(frozen=True, slots=True)

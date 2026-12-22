@@ -55,7 +55,8 @@ chooses or widens its authority.
   reads that room as its holder would.
 - **The member authority shows only what it can establish.** A limit it cannot
   decide leaves the row out; a verdict it cannot reach makes the read unavailable
-  ([access](../identity/access.md#outcomes)).
+  ([access](../identity/access.md#outcomes)). It shows a row only when each room
+  the row rests on is recorded in full, platform and id, and known in the unit.
 - Member never lets a row out of a direct room: what a direct room contributed
   reaches its holder alone, while they are allowed `direct`
   ([direct messages](../identity/direct-messages.md#ownership)), though the

@@ -1,5 +1,6 @@
 """Fix the managed audience and compile the lineage permits before searching."""
 
+from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime
@@ -16,7 +17,6 @@ from nora.domain.lineage import (
     RenderRoom,
     RoomFacts,
     message,
-    room_aliases,
     room_key,
     social_subjects,
     split_room,
@@ -49,11 +49,15 @@ class RetrievalAccess:
     ) -> tuple[tuple[RoomFacts, ...], dict[str, str], frozenset[str]]:
         rooms = tuple(r for r in self._lineage.rooms if r.unit == unit and r.primary_id)
         addresses = {p: await self.access.direct_addresses(p) for p in {r.platform for r in rooms}}
-        direct = {
-            room_key(room.platform, room.primary_id) for room in rooms
-            if room.ids & addresses[room.platform]
-        }
-        keys = room_aliases(rooms)
+        refs: dict[str, set[str]] = defaultdict(set)
+        direct: set[str] = set()
+        for room in rooms:
+            key = room_key(room.platform, room.primary_id)
+            for alias in _rooms(room):
+                refs[alias].add(key)
+            if room.ids & addresses[room.platform]:
+                direct.add(key)
+        keys = {ref: next(iter(options)) for ref, options in refs.items() if len(options) == 1}
         return rooms, keys, frozenset(ref for ref, key in keys.items() if key in direct)
 
     async def _unit_play_audience(

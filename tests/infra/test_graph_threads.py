@@ -38,6 +38,7 @@ from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from tests.infra.managed_member_access import managed_member_access
 from tests.infra.test_pass_leftovers import CONTEXT, opening, wiring
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT, Scenario
 from tests.infra.test_situation_staleness import intention
@@ -60,8 +61,8 @@ class _Graph:
         }
         self.calls = 0
         self.change_on: int | None = None
-        access = access or IdentityAccess(file_persons=scenario.persons,
-                                          file_policy=scenario.policy)
+        self.bindings, managed = managed_member_access(scenario.persons)
+        access = access or managed
         self.engine = graph_query_engine(
             scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
             viewer_access=self.ask,
@@ -163,12 +164,15 @@ class _World:
     acts: Any
 
     def context(self, room: str | None, *, wake: bool = False, pass_id: str = "pass") -> Any:  # noqa: S107
-        return replace(CONTEXT, room=room, room_is_dm=room in (DM_A, DM_B), pass_id=pass_id,
+        # A pass names its room in full, as every live pass does since NOR-217.
+        full = f"signal:{room}" if room is not None else None
+        return replace(CONTEXT, room=full, room_is_dm=room in (DM_A, DM_B), pass_id=pass_id,
                        **({"occasion": "wake", "writer": "reflection"} if wake else {}))
 
     async def message(self, key: str, body: str, room: str = ROOM, person: str = A) -> str:
         await self.scenario.item(key, body, room=room, dm=room in (DM_A, DM_B), person=person,
-                                 exposure="external", at=datetime.now(UTC))
+                                 exposure="external", at=datetime.now(UTC),
+                                 origin_room=f"signal:{room}")
         return key
 
     async def closable(self, room: str, person: str, **op: Any) -> str:
@@ -712,7 +716,7 @@ async def test_no_access_question_is_asked_while_the_snapshot_is_open(world, sce
             asked.append(("person", held))
             return await super().person(person)
 
-    graph = _Graph(scenario, _Access(file_persons=scenario.persons, file_policy=scenario.policy))
+    graph = _Graph(scenario, managed_member_access(scenario.persons, _Access)[1])
     reads = _reads(graph, bindings=_Names())
     sa.event.listen(scenario.engine.sync_engine, "checkout", checkout)
     sa.event.listen(scenario.engine.sync_engine, "checkin", checkin)

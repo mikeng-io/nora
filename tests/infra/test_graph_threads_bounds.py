@@ -40,8 +40,8 @@ async def _deeds(scenario, serves: str, rooms: list[tuple[str, str]]) -> None:
 
 async def test_deeds_in_another_persons_direct_room_never_crowd_out_the_viewers(world, scenario):
     plan = await world.intention(ROOM, content="Shared plan")
-    await _deeds(scenario, plan, [("deed:mine", ROOM)] + [
-        (f"deed:b:{index:04d}", DM_B) for index in range(THREAD_BUDGET.candidates + 1)
+    await _deeds(scenario, plan, [("deed:mine", GROUP_KEY)] + [
+        (f"deed:b:{index:04d}", f"signal:{DM_B}") for index in range(THREAD_BUDGET.candidates + 1)
     ])
     result = await _reads(_Graph(scenario)).get_thread(A, thread_id=thread_address(UNIT, plan))
     assert result.outcome is ReadOutcome.OK and result.complete
@@ -71,7 +71,7 @@ async def test_a_viewer_without_direct_never_has_their_own_direct_room_crowd_the
     world, scenario,
 ):
     for index in range(THREAD_BUDGET.candidates + 1):
-        await intention(scenario, f"a-direct:{index:04d}", origin_room=DM_A,
+        await intention(scenario, f"a-direct:{index:04d}", origin_room=f"signal:{DM_A}",
                         exposure="external", owed_to=A, identities=[A])
     mine = await world.intention(ROOM, content="Group errand")
     graph = _Graph(scenario)

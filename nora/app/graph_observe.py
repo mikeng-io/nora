@@ -84,7 +84,6 @@ def graph_observe(
             # The identity access and lineage policy every pass's audience read is built from.
             memory.wire.graph_query_engine(engine, *graph_reads) if graph_reads else None,
             delivery_rooms,
-            known_rooms=graph_reads[1].rooms if graph_reads else None,
         ),
         verifier=memory.wire.intention_verifier(
             engine, clock, max_poll_gap_seconds=analytics.health_max_poll_gap_seconds,

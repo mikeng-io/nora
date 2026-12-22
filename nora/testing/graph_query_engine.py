@@ -9,7 +9,7 @@ from datetime import datetime
 from math import sqrt
 from typing import Any, TypeVar
 
-from nora.domain.lineage import RoomFacts, room_aliases, room_key
+from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.managed import CheckResult
 from nora.memory import (
     EXACT_VECTOR_SCOPE_ROWS,
@@ -30,6 +30,7 @@ from nora.memory import (
     ReadOperation,
     ReadProjection,
     RetrievalUnavailableError,
+    full_room_refs,
 )
 from nora.testing.graph_member_read import FakeMemberRead
 
@@ -53,8 +54,11 @@ class FakeGraphQueryEngine:
         direct_rooms: frozenset[tuple[str, str]] = frozenset(),
         viewer_access: Callable[[str], Awaitable[Any]] | None = None,
         holders: Mapping[tuple[str, str], str] | None = None,
+        also_ids: Mapping[tuple[str, str], frozenset[str]] | None = None,
     ) -> None:
         self._rooms = dict(rooms)
+        # A room's further ids, by its first: a row may name it by any of them.
+        self._also_ids = dict(also_ids or {})
         self._direct_rooms = direct_rooms
         self._viewer_access = viewer_access
         self._holders = dict(holders or {})
@@ -133,8 +137,9 @@ class FakeGraphQueryEngine:
             raise RetrievalUnavailableError("member_access_unavailable") from exc
         if isinstance(snapshot, CheckResult):
             raise RetrievalUnavailableError("member_access_unavailable")
-        known = room_aliases(
-            RoomFacts(platform, frozenset({ref}), owner, None, primary_id=ref)
+        known = full_room_refs(
+            RoomFacts(platform, frozenset({ref, *self._also_ids.get((platform, ref), ())}),
+                      owner, None, primary_id=ref)
             for (platform, ref), owner in self._rooms.items() if owner == unit
         )
         direct = frozenset(room_key(*room) for room in self._direct_rooms

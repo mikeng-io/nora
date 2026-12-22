@@ -9,10 +9,7 @@ from typing import cast
 import pytest
 import sqlalchemy as sa
 
-from nora.access import IdentityAccess
-from nora.agent.lineage import LineagePolicy
-from nora.app.graph_observe import graph_observe
-from nora.domain.lineage import ROW, Lineage, LineageEntry, RoomFacts
+from nora.domain.lineage import ROW, Lineage, LineageEntry
 from nora.domain.observations import (
     Observation,
     Operation,
@@ -50,11 +47,7 @@ from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.acts import Outcome, Verdict
 from nora.memory.domain.conditions import Predicate
 from nora.memory.wire import condition_matcher
-from nora.obs.metrics import Metrics
-from nora.persons import Persons
-from nora.policy import Policy
 from nora.subject import sandbox_as_of
-from nora.testing.room_slots import FakeRoomSlots
 from tests.infra.test_act_envelope import _act
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_item_registration import (
@@ -517,30 +510,23 @@ async def test_own_delivery_uses_the_latest_live_outcome_across_acts(engine):
     assert await _edges(engine) == {}
 
 
-@pytest.mark.parametrize(("rooms", "shown"), [
-    ((RoomFacts("signal", frozenset({_ROOM}), _UNIT, None, primary_id=_ROOM),), "external"),
-    ((RoomFacts("signal", frozenset({_ROOM}), _UNIT, None, primary_id=_ROOM),
-      RoomFacts("discord", frozenset({_ROOM}), _UNIT, None, primary_id=_ROOM)), "internal"),
-], ids=["one-room", "two-platforms"])
-async def test_own_delivery_into_a_live_conversations_room_keeps_its_exposure(
-    engine, rooms, shown,
+@pytest.mark.parametrize(("destination", "shown"), [
+    (f"signal:{_ROOM}", "external"),
+    (f"discord:{_ROOM}", "internal"),
+    (_ROOM, "internal"),
+], ids=["same-room", "other-platform", "bare-destination"])
+async def test_own_delivery_keeps_the_exposure_only_into_the_intentions_full_room(
+    engine, destination, shown,
 ):
-    # A live conversation stores the bare conversation id; the delivery names platform:id.
-    act = _platform_act()
+    act = _platform_act(destination=destination)
     act = replace(act, authority=replace(act.authority, unit=_UNIT, intention="waiting"))
     store = SqlActStore(engine, _registration())
     await _intention(engine, "waiting", "act_event", {"own_delivery": True},
-                     origin_room=_ROOM, exposure="external")
+                     origin_room=f"signal:{_ROOM}", exposure="external")
     await _health(engine, "signal", "up")
     assert await store.reserve(act)
     await store.observe(act, Outcome("done"))
-    # Observe built as composition builds it: the lineage policy carries the known rooms.
-    access = IdentityAccess(file_persons=Persons({}, {}), file_policy=Policy(()))
-    observe = graph_observe(
-        engine, lambda: _AT + timedelta(minutes=1), Metrics(), room_slots=FakeRoomSlots({}),
-        graph_reads=(access, LineagePolicy(rooms=rooms)),
-    )
-    await observe.tick()
+    await condition_matcher(engine).run_once()
     [row] = (await _rows(engine, INTENTION)).values()
     assert (row["ending"], row["exposure"]) == ("achieved", shown)
 

@@ -8,11 +8,11 @@ out. A deed's account is judged apart and leaves only as that account (observati
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from nora.domain.lineage import MESSAGE, UNRESOLVED, Lineage
+from nora.domain.lineage import MESSAGE, UNRESOLVED, Lineage, RoomFacts, room_key
 
 #: Claim parts that are about someone: shown only when every identity is the viewer.
 _PERSONAL_PARTS = frozenset({"fact", "trait", "guess", "grade"})
@@ -37,8 +37,7 @@ class MemberScope:
     direct: bool
     #: Room keys of the unit's rooms with location disclosure on.
     location_rooms: frozenset[str] = frozenset()
-    #: Every stored reference of a room known in the unit, bare or `platform:id`, with the
-    #: one room key it names; a reference two rooms share is absent.
+    #: Every full reference, `platform:id`, of a room listed in the unit, with its room key.
     known: Mapping[str, str] = field(default_factory=dict)
     #: Room keys of the unit's direct rooms, and of those the viewer holds.
     direct_rooms: frozenset[str] = frozenset()
@@ -60,14 +59,22 @@ def evidence_rooms(origin: str | None, raw_lineage: Any) -> frozenset[str] | Non
     return frozenset(rooms)
 
 
+def full_room_refs(rooms: Iterable[RoomFacts]) -> dict[str, str]:
+    """Each `platform:id` a listed room declares, its `also_ids` too, with its one room key."""
+    return {
+        room_key(room.platform, ref): room_key(room.platform, room.primary_id)
+        for room in rooms for ref in room.ids
+    }
+
+
 #: Where a stored room reference was said: its room key, and for a direct room the viewer
 #: when it is theirs, "" when it is another's (None for a room that is no direct room).
 Place = tuple[str, str | None]
 
 
 def place_room(scope: MemberScope, ref: str) -> Place | None:
-    """Place a stored room reference among every room known in the unit, before asking
-    what the viewer may view; one no known room, or two, could be is None."""
+    """Place a stored room reference among the unit's listed rooms, before asking what the
+    viewer may view; a bare one, or one no listed room declares, is None."""
     key = scope.known.get(ref)
     if key is None:
         return None
@@ -75,6 +82,11 @@ def place_room(scope: MemberScope, ref: str) -> Place | None:
         # Another person's direct room is held by someone who is never the viewer.
         return key, scope.viewer if key in scope.own_rooms else ""
     return key, None
+
+
+def room_refs(scope: MemberScope, key: str) -> tuple[str, ...]:
+    """Every full reference a row said in the room `key` may carry."""
+    return tuple(sorted(ref for ref, found in scope.known.items() if found == key))
 
 
 def stored_room_refs(scope: MemberScope) -> tuple[str, ...]:
