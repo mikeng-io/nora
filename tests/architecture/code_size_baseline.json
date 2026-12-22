@@ -251,7 +251,7 @@
   }
  },
  "nora/infra/sql/schema.py": {
-  "file_lines": 4554
+  "file_lines": 4527
  },
  "nora/infra/sql/stimuli.py": {
   "functions": {
@@ -264,7 +264,7 @@
   }
  },
  "nora/obs/metric_specs.py": {
-  "file_lines": 1513
+  "file_lines": 1515
  },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1758,
