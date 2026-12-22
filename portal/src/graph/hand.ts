@@ -1,10 +1,10 @@
 // What a hand does to the graph: it is drawn along by the day it was taken at, brought nearer
 // around the finger or the pointer, and a row it rests on answers.
 import { dayAt } from "./eye";
-import type { Knot } from "./model";
+import type { Dated } from "./model";
 import type { Scene } from "./scene";
 
-export function hand(el: HTMLElement, scene: Scene, over: (k: Knot | null) => void, take: (k: Knot | null) => void): () => void {
+export function hand(el: HTMLElement, scene: Scene, over: (k: Dated | null) => void, take: (k: Dated | null) => void): () => void {
   const fingers = new Map<number, { x: number; y: number }>();
   let dragged = false, down = { x: 0, y: 0 }, speed = 0, at = 0;
   const place = (e: MouseEvent) => { const b = el.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };

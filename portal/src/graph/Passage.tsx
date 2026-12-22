@@ -1,7 +1,8 @@
 import { Pause, Play } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { t } from "../i18n";
 import { Glaze } from "../shell/Glaze";
+import { onStill, still } from "../thread/pace";
 import { dayLabel } from "../time";
 import { DAY, type Graph } from "./model";
 import type { Scene } from "./scene";
@@ -13,18 +14,20 @@ export function Passage({ graph, scene, onScene }: { graph: Graph; scene: () => 
   const range = useRef<HTMLInputElement>(null);
   const word = useRef<HTMLSpanElement>(null);
   const [runs, setRuns] = useState(false);
-  const from = Math.floor(graph.first);
+  const quiet = useSyncExternalStore(onStill, still);
+  // Whoever came yesterday has a day to draw back, too.
+  const from = Math.min(-1, Math.floor(graph.first));
   const label = (day: number) => (day >= 0 ? t("circle.now") : dayLabel(graph.now + day * DAY));
   useEffect(() => {
     let was = NaN;
     onScene((s) => {
+      setRuns(s.running);
       const day = s.moment;
       if (day === was || !range.current || !word.current) return;
       was = day;
       range.current.value = String(day);
       range.current.setAttribute("aria-valuetext", label(day));
       word.current.textContent = label(day);
-      if (day >= 0) setRuns(false);
     });
     return () => onScene(null);
   }, [graph, onScene]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -33,6 +36,7 @@ export function Passage({ graph, scene, onScene }: { graph: Graph; scene: () => 
   const line = useMemo(() => {
     const weeks = Math.ceil(-from / 7), counts = Array.from({ length: weeks }, () => 0);
     for (const k of graph.knots) if (k.row.kind === "item") counts[Math.min(weeks - 1, Math.floor((k.t - from) / 7))]!++;
+    if (weeks < 2) return "";
     const most = Math.max(...counts), x = (i: number) => (i / (weeks - 1)) * 100;
     return counts.map((n, i) => `${i ? `S${x(i - 0.5)} ${20 - (n / most) * 18} ` : "M"}${x(i)} ${20 - (n / most) * 18}`).join("");
   }, [graph, from]);
@@ -40,23 +44,23 @@ export function Passage({ graph, scene, onScene }: { graph: Graph; scene: () => 
   const run = () => {
     const s = scene();
     if (!s) return;
-    if (runs) { s.halt(); return setRuns(false); }
+    if (runs) return s.halt();
     const at = s.moment;
-    const begin = at > -1 ? from + 3 : at;
+    const begin = at > -1 ? from + Math.min(3, -from / 4) : at;
     if (at > -1) s.all(0);
     s.run(begin, 0, WEAVES * (begin / from));
-    setRuns(true);
   };
   return (
     <Glaze className="gtime">
-      <button className="ib" onClick={run} aria-label={t(runs ? "circle.pause" : "graph.weave")} title={t(runs ? "circle.pause" : "graph.weave")}>
+      {/* Where nothing moves by itself there is nothing to watch, and the moment is drawn by hand. */}
+      {!quiet && <button className="ib" onClick={run} aria-label={t(runs ? "circle.pause" : "graph.weave")} title={t(runs ? "circle.pause" : "graph.weave")}>
         {runs ? <Pause className="i" aria-hidden="true" /> : <Play className="i" aria-hidden="true" />}
-      </button>
+      </button>}
       <div>
         <svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path d={line} /></svg>
         <input
           ref={range} className="range" type="range" min={from} max={0} step={0.25} defaultValue={0} aria-label={t("graph.moment")}
-          onChange={(e) => { const s = scene(); s?.halt(); setRuns(false); s?.seek(Number(e.target.value), true); }}
+          onChange={(e) => { const s = scene(); s?.halt(); s?.seek(Number(e.target.value), true); }}
         />
       </div>
       <span className="mono" ref={word}>{t("circle.now")}</span>

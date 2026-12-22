@@ -4,7 +4,8 @@ import { Avatar } from "../shell/people";
 import { clock } from "../time";
 import emblem from "../../../assets/nora-emblem.svg";
 import { dayAt } from "./eye";
-import { DAY, dueOf, NORA, STRIP, type Graph, type Knot } from "./model";
+import { firstOf, ticksOf } from "./ticks";
+import { DAY, dueOf, NORA, STRIP, type Dated, type Graph, type Knot } from "./model";
 import type { Scene } from "./scene";
 import { quoted, wordsOf } from "./words";
 
@@ -21,7 +22,7 @@ const shown = (el: HTMLElement, on: boolean) => { if ((el.dataset.on === "") !==
 /** The words in the picture: what is open, whose strip is whose, when it was, and close by what each row says. They are text on the page, moved with what they name. */
 export function Labels({ graph, open, onScene }: { graph: Graph; open: (k: Knot) => void; onScene: (place: ((s: Scene) => void) | null) => void }) {
   const root = useRef<HTMLDivElement>(null);
-  const said = useRef<(Knot | null)[]>([]);
+  const said = useRef<(Dated | null)[]>([]);
   const placing = useMemo(() => placer(graph, root, said.current), [graph]);
   useEffect(() => (onScene(placing), () => onScene(null)), [placing, onScene]);
   return (
@@ -34,18 +35,23 @@ export function Labels({ graph, open, onScene }: { graph: Graph; open: (k: Knot)
       ))}
       {Array.from({ length: TICKS }, (_, i) => <span key={i} className="gtick" aria-hidden="true" />)}
       {Array.from({ length: TAGS }, (_, i) => <span key={i} className="gtag" aria-hidden="true" />)}
-      {graph.open.map((k) => (
-        <button key={k.row.id} className={Number.isFinite(dueOf(k)) ? "gflag will" : "gflag"} data-flag={k.row.id} onClick={() => open(k)}>
-          <b>{wordsOf(k.row)}</b>
-          {Number.isFinite(dueOf(k)) && <span className="will-t">{t("room.nextAt", { time: clock(new Date(graph.now + dueOf(k) * DAY).toISOString()) })}</span>}
-          <i />
-        </button>
-      ))}
+      {graph.open.map((k) => <Flag key={k.row.id} k={k} now={graph.now} open={open} />)}
     </div>
   );
 }
 
-function placer(g: Graph, root: { current: HTMLDivElement | null }, said: (Knot | null)[]) {
+function Flag({ k, now, open }: { k: Dated; now: number; open: (k: Knot) => void }) {
+  const due = dueOf(k);
+  return (
+    <button className={due === null ? "gflag" : "gflag will"} data-flag={k.row.id} onClick={() => open(k)}>
+      <b>{wordsOf(k.row)}</b>
+      {due !== null && <span className="will-t">{t("room.nextAt", { time: clock(new Date(now + due * DAY).toISOString()) })}</span>}
+      <i />
+    </button>
+  );
+}
+
+function placer(g: Graph, root: { current: HTMLDivElement | null }, said: (Dated | null)[]) {
   let last = 0;
   const wide = new WeakMap<HTMLElement, number>();
   const widthOf = (el: HTMLElement) => { let w = wide.get(el); if (!w) wide.set(el, (w = el.offsetWidth)); return w; };
@@ -71,38 +77,25 @@ function placer(g: Graph, root: { current: HTMLDivElement | null }, said: (Knot 
       shown(el, on);
     });
 
-    // As fine as there is room for: months from afar, hours close by.
     const step = eye.day > 520 ? 0.25 : eye.day > 84 ? 1 : eye.day > 40 && near > 1.2 ? 7 : 30;
-    const start = new Date(g.now + Math.max(g.first, dayAt(eye, left, 0, 0)) * DAY);
-    if (step === 30) start.setDate(1);
-    else if (step === 7) start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
-    start.setHours(0, 0, 0, 0);
-    let from = left - 60;
     const ticks = all(".gtick");
-    const dated: { el: HTMLElement; x: number; y: number }[] = [];
-    let used = 0;
-    for (let d = start; used < ticks.length; ) {
-      const day = (d.getTime() - g.now) / DAY;
-      const [x, y] = s.see(day, 0, -0.16);
-      if (x > right - 30 || day > g.last + 3) break;
-      if (x > left && x - from > 74 && y < height - room.bottom + 30) {
-        const el = ticks[used++]!;
-        const text = (step === 30 ? month : step === 7 ? date : step === 1 || !d.getHours() ? weekday : hour)().format(d);
-        if (el.textContent !== text) el.textContent = text;
-        put(el, x, y);
-        dated.push({ el, x, y });
-        from = x;
-      }
-      d = new Date(d);
-      if (step === 30) d.setMonth(d.getMonth() + 1);
-      else if (step < 1) d.setHours(d.getHours() + 6);
-      else d.setDate(d.getDate() + step);
-    }
-    for (; used < ticks.length; used++) shown(ticks[used]!, false);
+    let from = left - 60;
+    const days = ticksOf(firstOf(g.now + Math.max(g.first, dayAt(eye, left, 0, 0)) * DAY, step), step, ticks.length, (d) => {
+      const day = (d.getTime() - g.now) / DAY, [x, y] = s.see(day, 0, -0.16);
+      if (x > right - 30 || day > g.last + 3) return "end";
+      if (!(x > left && x - from > 74 && y < height - room.bottom + 30)) return "none";
+      from = x;
+      return [x, y];
+    });
+    days.forEach(({ d, x, y }, i) => {
+      const el = ticks[i]!, text = (step === 30 ? month : step === 7 ? date : step === 1 || !d.getHours() ? weekday : hour)().format(d);
+      if (el.textContent !== text) el.textContent = text;
+      put(el, x, y);
+    });
 
     // The open matters stand in the free air over their knots, each on a line of its own that crosses no other; the soonest due come first where not all fit.
     const flags = all(".gflag").flatMap((el, due) => {
-      const k = g.of(el.dataset.flag!)!;
+      const k = g.open.find((o) => o.row.id === el.dataset.flag)!;
       const [x, y] = s.see(k.t, k.y, k.z);
       return !quiet && k.t <= s.moment && s.moment >= 0 && x - widthOf(el) > left && x < right ? [{ el, due, x, y, level: 0 }] : [];
     });
@@ -122,7 +115,7 @@ function placer(g: Graph, root: { current: HTMLDivElement | null }, said: (Knot 
       taken.push({ x: f.x - widthOf(f.el), y, w: widthOf(f.el), h: FLAG });
     }
     const free = (x: number, y: number, w: number, h: number) => !taken.some((o) => x < o.x + o.w + 10 && o.x < x + w + 10 && y < o.y + o.h + 4 && o.y < y + h);
-    for (const d of dated) shown(d.el, !quiet && free(d.x, d.y, 60, 20));
+    ticks.forEach((el, i) => { const d = days[i]; shown(el, !!d && !quiet && free(d.x, d.y, 60, 20)); });
 
     // Close by, rows speak for themselves, as many as have room.
     const tags = all(".gtag");
@@ -130,10 +123,10 @@ function placer(g: Graph, root: { current: HTMLDivElement | null }, said: (Knot 
     const now = performance.now();
     if (now - last > 160 || !s.flying) {
       last = now;
-      const chosen: Knot[] = [];
+      const chosen: Dated[] = [];
       const words = eye.day > 300;
       const inView = worth.filter((k) => (words || k.row.kind !== "item") && k.t <= s.moment).map((k) => ({ k, at: s.see(k.t, k.y, k.z) })).filter(({ at: [x, y] }) => x > left && x < right - 90 && y > room.top && y < height - room.bottom);
-      const rank = (k: Knot) => (said.includes(k) ? -0.5 : 0) + (k.row.kind === "intention" ? (k.before.some((l) => l.as === "serves") ? 2 : 0) : k.row.kind === "claim" ? 1 : 3);
+      const rank = (k: Dated) => (said.includes(k) ? -0.5 : 0) + (k.row.kind === "intention" ? (k.before.some((l) => l.as === "serves") ? 2 : 0) : k.row.kind === "claim" ? 1 : 3);
       for (const { k, at: [x, y] } of inView.sort((a, b) => rank(a.k) - rank(b.k))) {
         if (chosen.length >= tags.length) break;
         const w = Math.min(190, wordsOf(k.row).length * 7);

@@ -6,7 +6,7 @@ import type { Pose } from "../thread/strands";
 import { clothOf, lineOf, markOf, palette, reachOf, strips, type Paint } from "./cloth";
 import { dayAt, holding, see, toward, type Eye } from "./eye";
 import { loom } from "./loom";
-import type { Graph, Knot, Link } from "./model";
+import { dated, type Dated, type Graph, type Knot, type Link } from "./model";
 
 export type Room = { left: number; right: number; top: number; bottom: number };
 /** The rows that are lit, how much larger than usual, and the lines between them; the rest goes back behind a veil. */
@@ -14,11 +14,14 @@ export type Show = {
   knots: ReadonlyMap<Knot, number>; links: Iterable<Link>; veil: number;
   /** The one a hand is on: its lines are struck like strings. */
   struck?: Knot;
-  /** Where on the page a row is led to, for one that is read there. */
-  led?: (k: Knot) => [number, number] | null;
+  /** Where on the page each row that is read there is led to; asked once a frame. */
+  led?: () => Pins;
   /** New lines are drawn from what came first to what came of it, for as long as this takes in ms. */
   drawn?: number;
 };
+type Pins = ReadonlyMap<Knot, readonly [number, number]>;
+/** Only this long can something take: nothing that is no number, or never ends, gets into the frames. */
+const lasts = (ms: number) => ms > 0 && Number.isFinite(ms);
 const EVEN = [1, 1, 1, 1] as const;
 const soft = (u: number) => u * u * (3 - 2 * u);
 const part = (a: number, b: number, by: number) => a + (b - a) * by;
@@ -44,7 +47,7 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
   const held = new Map<Knot, { x: number; y: number; led: number; shown: number; grow: number }>();
   const lines = new Map<Link, { shown: number; at: number }>();
   /** While a row is read, a line to one that stays in the picture is only hinted at. */
-  const wants = (l: Link, on: Set<Link>) => (!on.has(l) ? 0 : show?.led && !(show.led(l.from) && show.led(l.to)) ? 0.16 : 1);
+  const wants = (l: Link, on: Set<Link>, pins: Pins | undefined) => (!on.has(l) ? 0 : pins && !(pins.has(l.from) && pins.has(l.to)) ? 0.16 : 1);
 
   const fit = () => {
     const box = root.getBoundingClientRect();
@@ -60,7 +63,7 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
   const thin = () => Math.min(1, 8 / (graph?.lanes.length || 1));
   /** All of it: what is still to come nearest, and the past going back until its days meet. A tall page looks along it, a wide one across. */
   function overview(): Eye {
-    const wide = width - room.left - room.right, tall = height - room.top - room.bottom;
+    const wide = Math.max(1, width - room.left - room.right), tall = Math.max(1, height - room.top - room.bottom);
     const slim = Math.min(1, Math.max(0, (1.15 - wide / tall) / 0.65));
     const size = Math.min(1.3, Math.max(0.6, Math.min(tall / 680, wide / 720 + slim * 0.4)));
     return {
@@ -82,7 +85,8 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
 
   function look(to: Eye, ms = 0, dip = 0) {
     slide = { x: 0, speed: 0 };
-    if (!ms || still()) (eye = to, flight = null);
+    if (!Object.values(to).every(Number.isFinite)) return;
+    if (!lasts(ms) || still()) (eye = to, flight = null);
     else flight = { from: eye, to, at: performance.now(), ms, dip };
     fresh = true;
     ask();
@@ -111,14 +115,18 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
   /** Every lit row and line a step nearer to where and how it should be. */
   function settle(dt: number, now: number): boolean {
     const by = still() ? 1 : 1 - Math.exp(-dt * 11), on = new Set(show?.links);
+    const pins = show?.led?.();
+    const spot = (k: Knot) => (dated(k) ? see(eye, k.t, k.y, k.z) : pins?.get(k));
     let busy = false;
-    for (const k of show?.knots.keys() ?? []) if (!held.has(k)) { const [x, y] = see(eye, k.t, k.y, k.z); held.set(k, { x, y, led: 0, shown: 0, grow: 1 }); }
+    for (const k of show?.knots.keys() ?? []) if (!held.has(k)) {
+      // What has no time has no place in the picture, so it comes from where it is read.
+      const [x, y] = spot(k) ?? [0, 0];
+      held.set(k, { x, y, led: dated(k) ? 0 : 1, shown: 0, grow: 1 });
+    }
     for (const [k, h] of held) {
-      const grow = show?.knots.get(k), to = grow ? show?.led?.(k) : null;
-      const [px, py] = Number.isNaN(k.t) ? [h.x, h.y] : see(eye, k.t, k.y, k.z);
+      const to = pins?.get(k), grow = dated(k) || to ? show?.knots.get(k) : undefined;
+      const [px, py] = spot(k) ?? [h.x, h.y];
       const way = still() ? 1 : 1 - Math.exp(-dt * 7.5);
-      // Something without a day of its own has no place in the picture, so it comes from where it is read.
-      if (to && Number.isNaN(k.t) && h.shown < 0.01) (h.x = to[0], h.y = to[1], h.led = 1);
       if (to) (h.x += (to[0] - h.x) * way, h.y += (to[1] - h.y) * way);
       else if (h.led < 0.02) (h.x = px, h.y = py);
       h.led += ((to ? 1 : 0) - h.led) * way;
@@ -129,7 +137,7 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
       else if (!grow) held.delete(k);
     }
     for (const [l, s] of lines) {
-      const to = wants(l, on);
+      const to = wants(l, on, pins);
       s.shown += (to - s.shown) * by;
       if (Math.abs(to - s.shown) > 0.01 || (show?.drawn && now - s.at < show.drawn)) busy = true;
       else if (!on.has(l)) lines.delete(l);
@@ -164,14 +172,15 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
     if (beat) felt(t - beat);
     beat = t;
     const moving = !!flight || !!sweep || Math.abs(slide.speed) > 0.02 || (!!graph && wound > 0) || busy || fresh;
-    if (!held_ && !moving && gap < DRIFT) return ask();
+    // The first frame after a rest is always drawn: there is nothing yet to wait out.
+    if (!held_ && !moving && last && gap < DRIFT) return ask();
     last = t;
     const dt = Math.min(gap, 64) / 1000;
     if (!held_) time += dt;
     if (flight) {
-      const u = Math.min(1, (t - flight.at) / flight.ms);
-      eye = toward(flight.from, flight.to, soft(u));
-      if (flight.dip) eye = { ...eye, day: eye.day * (1 - flight.dip * Math.sin(u * Math.PI)) };
+      const u = still() ? 1 : Math.min(1, Math.max(0, (t - flight.at) / flight.ms));
+      eye = u === 1 ? flight.to : toward(flight.from, flight.to, soft(u));
+      if (flight.dip && u < 1) eye = { ...eye, day: eye.day * (1 - flight.dip * Math.sin(u * Math.PI)) };
       if (u === 1) flight = null;
       fresh = true;
     } else if (Math.abs(slide.speed) > 0.02) {
@@ -181,7 +190,7 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
       slide = { x, speed: slower };
     }
     if (sweep) {
-      const u = Math.min(1, (t - sweep.at) / sweep.ms);
+      const u = still() ? 1 : Math.min(1, Math.max(0, (t - sweep.at) / sweep.ms));
       api.seek(u === 1 ? sweep.to : part(sweep.from, sweep.to, u), sweep.following);
       if (u === 1) sweep = null;
     }
@@ -206,8 +215,8 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
   const ask = () => { if (!frame && !gone && !document.hidden) frame = requestAnimationFrame(paintOnce); };
 
   /** The row nearest to a point of the page, among those a finger or a pointer can mean. */
-  function near(x: number, y: number, within: number): Knot | null {
-    let best: Knot | null = null, least = within;
+  function near(x: number, y: number, within: number): Dated | null {
+    let best: Dated | null = null, least = within;
     for (const k of graph?.knots ?? []) {
       if (k.t > moment) break;
       const [px, py, w] = see(eye, k.t, k.y, k.z);
@@ -229,7 +238,9 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
 
   const api = {
     get eye() { return eye; }, get whole() { return whole; }, get room() { return room; }, get size() { return [width, height] as const; },
-    get graph() { return graph; }, get moment() { return moment; }, get wound() { return wound; }, get veil() { return veil; }, get thin() { return thin(); }, get flying() { return !!flight || !!sweep; },
+    get moment() { return moment; }, get wound() { return wound; }, get veil() { return veil; }, get thin() { return thin(); }, get flying() { return !!flight || !!sweep; },
+    /** Whether it is being woven by itself. */
+    get running() { return !!sweep; },
     see: (t: number, y: number, z: number) => see(eye, t, y, z),
     colour() { paint = palette(canvas, graph, isDark()); brush.ink(paint.inks); fresh = true; ask(); },
     hold(g: Graph) {
@@ -244,20 +255,33 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
       whole = overview();
       // It opens from above, where the ribbon lies flat, and comes down to where the arches stand.
       eye = { ...whole, tilt: 1.1, yaw: whole.yaw - 0.35, day: whole.day * 0.7 };
-      look(whole, 3_400);
+      look(whole, 3_000);
     },
+    /** The page has another size, or something else lies over it: then only what lay over it moved, and the picture glides to make room. */
     resize(to: Room) {
-      const same = eye === whole || (!!flight && flight.to === whole);
+      const box = root.getBoundingClientRect(), other = box.width !== width || box.height !== height;
+      const all = (flight?.to ?? eye) === whole;
+      const moved = (Object.keys(to) as (keyof Room)[]).some((k) => to[k] !== room[k]);
+      if (!other && !moved) return;
       room = to;
-      fit();
-      if (graph) { whole = overview(); if (same) { flight = null; eye = whole; } else eye = bounded(turned({ ...eye, x: whole.x })); }
+      if (other) fit();
+      if (graph) {
+        whole = overview();
+        if (flight && all) flight = { ...flight, to: whole };
+        else if (!flight) {
+          const next = all ? whole : bounded(turned({ ...eye, x: whole.x }));
+          if (other) eye = next;
+          else look(next, 420);
+        }
+      }
       ask();
     },
-    look, zoom, pull, near, light, at, ask, turned,
+    look, zoom, pull, near, light, at, ask,
     all: (ms = 1_100) => { sweep = null; moment = 0; look(whole, ms); },
     glide(x: number, speed: number) { slide = { x, speed: still() ? 0 : speed }; ask(); },
     /** Shows another moment, and goes with it: the edge of what is woven stays where it was. */
     seek(day: number, following = false) {
+      if (!Number.isFinite(day)) return;
       if (following) { flight = null; eye = { ...eye, t: eye.t + Math.min(0, day) - moment }; }
       moment = Math.min(0, day);
       fresh = true;
@@ -266,11 +290,11 @@ export function scene(root: HTMLElement, canvas: HTMLCanvasElement, came: string
     /** Weaves it from one day to another. */
     run(from: number, to: number, ms: number, following = true) {
       api.seek(from, following);
-      if (still()) return api.seek(to, following);
+      if (still() || !lasts(ms)) return api.seek(to, following);
       sweep = { from, to, at: performance.now(), ms, following };
       ask();
     },
-    halt() { sweep = null; },
+    halt() { sweep = null; ask(); },
     favour(kinds: typeof only | null) { only = kinds ?? EVEN; fresh = true; ask(); },
     close() {
       gone = true;

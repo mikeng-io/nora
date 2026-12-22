@@ -22,3 +22,11 @@ test("the way from one eye to another begins at the one and ends at the other", 
     for (const k of Object.keys(end) as (keyof Eye)[]) expect(at[k]).toBeCloseTo(end[k], 6);
   }
 });
+
+test("on the way to a day it comes nearer by the same share at every step, and that day never swings further off", () => {
+  const to: Eye = { ...near, t: -90 }, off = (e: Eye) => Math.abs(to.t - e.t) * e.day;
+  const way = [0, 0.25, 0.5, 0.75, 1].map((by) => toward(far, to, by));
+  const shares = way.slice(1).map((e, i) => e.day / way[i]!.day);
+  for (const share of shares) expect(share).toBeCloseTo(shares[0]!, 6);
+  way.slice(1).forEach((e, i) => expect(off(e)).toBeLessThan(off(way[i]!)));
+});

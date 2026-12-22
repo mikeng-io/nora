@@ -18,8 +18,8 @@ export function Opened({ knot, open, tell, close }: { knot: Knot; open: (k: Knot
   const words = useRowWords();
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus({ preventScroll: true }), [knot]);
-  const before = knot.before.map((l) => ({ l, k: l.from })).sort((a, b) => a.k.t - b.k.t);
-  const after = knot.after.map((l) => ({ l, k: l.to })).sort((a, b) => (r.kind === "entity" ? b.k.t - a.k.t : a.k.t - b.k.t));
+  const before = knot.before.map((l) => ({ l, k: l.from })).sort((a, b) => (a.k.t ?? 0) - (b.k.t ?? 0));
+  const after = knot.after.map((l) => ({ l, k: l.to })).sort((a, b) => (r.kind === "entity" ? -1 : 1) * ((a.k.t ?? 0) - (b.k.t ?? 0)));
   const facts = [words.how(r), words.ended(r)].filter(Boolean);
   return (
     <section className="gread" aria-label={t("graph.reading")} onKeyDown={(e) => { if (e.key === "Escape") (e.stopPropagation(), close()); }}>
@@ -43,7 +43,7 @@ export function Opened({ knot, open, tell, close }: { knot: Knot; open: (k: Knot
             {refers && <button className="b sm" onClick={() => askAbout({ kind: "row", id: r.id, label: r.text ?? "" })}><MessageCircle className="i" aria-hidden="true" />{t("graph.ask")}</button>}
           </div>
         </div>
-        <Side key={`a${r.id}`} name={r.form === "person" || r.form === "nora" ? "graph.didAndSaid" : r.kind === "entity" ? "graph.concerns" : "graph.cameOfIt"} none={r.state === "open" ? "graph.notYet" : "graph.cameNothing"} rows={after} open={open} />
+        <Side key={`a${r.id}`} name={r.form === "person" || r.form === "nora" ? "graph.didAndSaid" : r.kind === "entity" ? "graph.concerns" : "graph.cameOfIt"} {...(r.state === "open" && { none: "graph.notYet" as const })} rows={after} open={open} />
       </div>
       <button className="ib gclose" onClick={close} aria-label={t("graph.close")}><X className="i" aria-hidden="true" /></button>
     </section>

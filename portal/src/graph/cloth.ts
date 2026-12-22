@@ -2,13 +2,13 @@
 import { personRgb, type Rgb } from "../map/gl";
 import { hue } from "../shell/people";
 import { INK, lineSize, MOST_PEOPLE, SHAPE, WAY, type Cloth, type Strip } from "./loom";
-import { NORA, STRIP, type Graph, type Knot, type Link } from "./model";
+import { NORA, STRIP, sureOf, type Dated, type Graph, type Knot, type Link } from "./model";
 
 const WIDE: Record<Link["as"], number> = { cites: 0.7, answers: 0.7, draws_on: 0.9, rests_on: 1.2, serves: 1.2, closed_by: 1.6, about: 0.6 };
 const SHOWN: Record<Link["as"], number> = { cites: 0.38, answers: 0.45, draws_on: 0.26, rests_on: 0.42, serves: 0.4, closed_by: 0.55, about: 0.3 };
 const SURE = { low: 0.2, medium: 0.6, high: 1 } as const;
-export const sureness = (k: Knot) => SURE[k.row.confidence ?? "high"];
-const lands = (k: Knot) => k.row.state === "open" && !Number.isNaN(k.end);
+const sureness = (k: Knot) => SURE[sureOf(k.row)];
+const lands = (k: Knot): k is Knot & { end: number } => k.row.state === "open" && k.end !== null;
 
 /** The colour of a row: people keep their own, Nora has hers, what she holds is indigo and what will happen is copper. */
 export function inkOf(g: Graph, k: Knot): number {
@@ -26,8 +26,10 @@ export type Lit = { ends: [number, number, number, number]; led: number; strengt
 export function lineOf(g: Graph, { from, to, as }: Link, lit?: Lit): number[] {
   const over = as === "closed_by";
   const wide = lit?.wide ?? WIDE[as], shown = lit?.strength ?? (as === "cites" && to.row.form === "count" ? 0.16 : SHOWN[as]);
+  // Somebody without a time is only ever read, and their end of a line is wherever that is.
+  const t = to.t ?? 0, began = from.t ?? t;
   return [
-    from.t, from.y, from.z, over ? from.t : to.t, to.t, to.y, to.z, wide,
+    began, from.y, from.z, over ? began : t, t, to.y, to.z, wide,
     inkOf(g, from), over ? INK.indigo : inkOf(g, to), over ? WAY.arch : as === "answers" ? WAY.reply : WAY.rise, to.row.kind === "claim" ? 1 - sureness(to) : 0,
     ...(lit?.ends ?? [0, 0, 0, 0]), lit?.led ?? 0, shown, lit?.drawn ?? 1, lit?.pluck ?? 0,
   ];
@@ -35,7 +37,7 @@ export function lineOf(g: Graph, { from, to, as }: Link, lit?: Lit): number[] {
 
 /** What she means to do reaches to when it is due, or as far as it came before it was let go; what ended it draws its own line. */
 export function reachOf(g: Graph, k: Knot, strength = 0.5, wide = 1.6): number[] | null {
-  if (k.row.kind !== "intention" || Number.isNaN(k.end) || k.after.some((l) => l.as === "closed_by")) return null;
+  if (k.row.kind !== "intention" || k.t === null || k.end === null || k.after.some((l) => l.as === "closed_by")) return null;
   const open = lands(k);
   return [k.t, k.y, k.z, k.t, k.end, open ? 0.03 : k.y - 0.1, k.z, wide, inkOf(g, k), inkOf(g, k), open ? WAY.arch : WAY.loose, 0, 0, 0, 0, 0, 0, strength, 1, 0];
 }
@@ -45,10 +47,10 @@ export function markOf(g: Graph, k: Knot, grow = 1, [x, y, led, strength]: [numb
   const { kind, form } = k.row;
   const shape = kind === "item" ? SHAPE.stitch : kind === "aggregate" ? SHAPE.bead : kind === "claim" ? SHAPE.knot : SHAPE.button;
   const small = form === "reaction" ? 0.6 : form === "exchange" ? 0.8 : k.before.some((l) => l.as === "serves") ? 0.72 : 1;
-  return [k.t, k.y, k.z, k.t, shape, k.row.state === "open" ? INK.indigo : inkOf(g, k), SIZE[kind] * small * grow, sureness(k), k.row.state === "open" ? 1e6 : Number.isNaN(k.end) ? -1e6 : k.end, x, y, led, strength];
+  return [k.t ?? 0, k.y, k.z, k.t ?? -1e6, shape, k.row.state === "open" ? INK.indigo : inkOf(g, k), SIZE[kind] * small * grow, sureness(k), k.row.state === "open" ? 1e6 : k.end ?? -1e6, x, y, led, strength];
 }
 /** Where an open matter comes down, on the day it is due. */
-const dropOf = (k: Knot): number[] => [k.end, 0.03, k.z, k.t, SHAPE.bead, INK.copper, 2.6, 1, -1e6, 0, 0, 0, 1];
+const dropOf = (k: Dated & { end: number }): number[] => [k.end, 0.03, k.z, k.t, SHAPE.bead, INK.copper, 2.6, 1, -1e6, 0, 0, 0, 1];
 
 export function clothOf(g: Graph): Cloth {
   const high: number[] = [], low: number[] = [], marks: number[] = [], openLines: number[] = [], openMarks: number[] = [];
@@ -58,8 +60,11 @@ export function clothOf(g: Graph): Cloth {
     (k.row.state === "open" ? openMarks : marks).push(...markOf(g, k));
     if (lands(k)) openMarks.push(...dropOf(k));
   }
+  const lines = new Float32Array(high.length + low.length);
+  lines.set(high);
+  lines.set(low, high.length);
   return {
-    lines: new Float32Array([...high, ...low]), high: high.length / lineSize, marks: new Float32Array(marks),
+    lines, high: high.length / lineSize, marks: new Float32Array(marks),
     openLines: new Float32Array(openLines), openMarks: new Float32Array(openMarks),
   };
 }

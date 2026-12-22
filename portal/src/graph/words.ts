@@ -1,6 +1,7 @@
 // A row in words: who or what it is from, how sure she is of it and what became of it.
 import type { GraphRow } from "../api/proposed";
 import { parts, t, type MessageKey } from "../i18n";
+import { nowMs } from "../now";
 import { useNames } from "../shell/people";
 import { clock } from "../time";
 import { NORA } from "./model";
@@ -14,6 +15,12 @@ const WHAT: Record<GraphRow["form"], MessageKey> = {
 };
 const HOW: Record<NonNullable<GraphRow["reasoning"]>, MessageKey> = { told: "graph.how.told", deduced: "graph.how.deduced", induced: "graph.how.induced", abduced: "graph.how.abduced" };
 const SURE: Record<NonNullable<GraphRow["confidence"]>, MessageKey> = { high: "graph.sure.high", medium: "graph.sure.medium", low: "graph.sure.low" };
+const WAS: typeof SURE = { high: "graph.sure.wasHigh", medium: "graph.sure.wasMedium", low: "graph.sure.wasLow" };
+/** Whether a belief was about something that is over: it is told as what she held then. */
+const past = (r: GraphRow) => r.kind === "claim" && (r.state === "settled" || (!!r.ended_at && Date.parse(r.ended_at) <= nowMs()));
+/** A belief as it stands now: held, held at the time, or questioned by somebody and not yet weighed. */
+const belief = (r: GraphRow): MessageKey => (r.state === "disputed" ? "graph.what.questioned" : !past(r) ? WHAT[r.form] : r.form === "guess" ? "graph.what.guessed" : "graph.what.believed");
+const sure = (r: GraphRow): MessageKey | null => (r.state === "disputed" ? "graph.sure.questioned" : r.confidence && (past(r) ? WAS : SURE)[r.confidence]);
 const ENDED: Record<NonNullable<GraphRow["ending"]>, MessageKey> = { achieved: "outcome.achieved", dropped: "outcome.dropped", leaked: "outcome.leaked", ceased: "outcome.ceased", unknown: "outcome.unknown" };
 
 /** What words a row has: its own, or that they stay where they were said. */
@@ -25,9 +32,9 @@ export function useRowWords() {
   const names = useNames();
   return {
     /** What kind of thing it is and whose: "Mei said", "Nora believes". */
-    what: (r: GraphRow) => (r.form === "sent" ? t("graph.what.noraSaid") : r.kind === "intention" && r.state !== "open" ? t("graph.what.meant") : t(WHAT[r.form], r.by ? { name: names([r.by]) } : { name: "" })),
+    what: (r: GraphRow) => (r.form === "sent" ? t("graph.what.noraSaid") : r.kind === "claim" ? t(belief(r)) : r.kind === "intention" && r.state !== "open" ? t("graph.what.meant") : t(WHAT[r.form], r.by ? { name: names([r.by]) } : { name: "" })),
     when: (r: GraphRow) => [r.at && clock(r.at), r.room?.name].filter(Boolean).join(" · "),
-    how: (r: GraphRow) => [r.reasoning && t(HOW[r.reasoning]), r.confidence && t(SURE[r.confidence])].filter(Boolean).join(t("join.sentences")),
-    ended: (r: GraphRow) => (r.ending ? parts([t(ENDED[r.ending]), r.ended_at && clock(r.ended_at)]) : r.state === "open" && r.due_at ? t("graph.due", { time: clock(r.due_at) }) : null),
+    how: (r: GraphRow) => [r.reasoning && HOW[r.reasoning], sure(r)].flatMap((key) => (key ? [t(key)] : [])).join(t("join.sentences")),
+    ended: (r: GraphRow) => (r.ending ? parts([t(ENDED[r.ending]), r.ended_at && clock(r.ended_at)]) : r.state === "open" && r.due_at ? t("graph.due", { time: clock(r.due_at) }) : r.kind === "claim" && r.ended_at ? t("graph.until", { time: clock(r.ended_at) }) : null),
   };
 }
