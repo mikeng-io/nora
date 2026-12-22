@@ -327,8 +327,7 @@ class ComputeJobPoller:
         self, first: ComputeJob, finished: list[tuple[ComputeJob, JobResult]],
         taken: list[ComputeJob], claimed: list[tuple[ComputeJob, JobResult, Event]],
     ) -> str | None:
-        """Under the room's hold: check access, claim, and speak; None when nothing is to say.
-        `taken` gains each job as it is claimed, `claimed` those ready to be spoken of."""
+        """Check access, claim (into `taken`), prepare (into `claimed`) and speak; None: nothing."""
         verdict = await self._access_or_files().permitted(
             platform=first.platform, conversation_id=first.conversation_id,
             person_id=first.requester_person_id,
