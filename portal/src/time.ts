@@ -1,4 +1,4 @@
-import { inLanguage } from "./i18n";
+import { inLanguage, t } from "./i18n";
 import { now as clockNow } from "./now";
 
 const DAY = 86_400_000;
@@ -14,11 +14,11 @@ const relative = inLanguage((l) => new Intl.RelativeTimeFormat(l, { numeric: "au
 
 /** When something happens or happened, as short as the distance from now allows. */
 export function clock(iso: string, now = clockNow()): string {
-  const t = new Date(iso);
-  const days = Math.round((startOfDay(t) - startOfDay(now)) / DAY);
-  if (days === 0) return hm().format(t);
-  if (Math.abs(days) < 7) return `${weekday().format(t)} ${hm().format(t)}`;
-  return dayMonth().format(t);
+  const then = new Date(iso);
+  const days = Math.round((startOfDay(then) - startOfDay(now)) / DAY);
+  if (days === 0) return hm().format(then);
+  if (Math.abs(days) < 7) return `${weekday().format(then)} ${hm().format(then)}`;
+  return dayMonth().format(then);
 }
 
 /** How old something is: "5 minutes ago", "3 days ago". */
@@ -30,7 +30,7 @@ export function age(iso: string, now = clockNow()): string {
   for (const [unit, size] of units) {
     if (Math.abs(seconds) >= size) return relative().format(Math.round(seconds / size), unit);
   }
-  return relative().format(0, "minute");
+  return t("time.justNow");
 }
 
 /** Only the time of day, for a list that already says which day it is. */

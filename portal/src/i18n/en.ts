@@ -29,6 +29,8 @@ export const en = {
 
   "join.list": ", ",
   "join.parts": ", ",
+  "join.sentences": " ",
+  "time.justNow": "just now",
   "people.you": "you",
   "platform.signal": "Signal",
   "platform.whatsapp": "WhatsApp",
