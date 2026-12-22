@@ -1443,3 +1443,50 @@ test('POST /v1/reads roster answers the shape Nora decodes (testdata/roster_read
   assert.equal(res.status, 200);
   assert.deepEqual(res.json, fixture.response);
 });
+
+test('a poll goes out as Baileys poll content, caches its secret and records her definition', async () => {
+  const pg = fakePg();
+  const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
+  const ctx = fakeCtx();
+  const captured = [];
+  ctx.captureOwn = async (msg) => { captured.push(msg); };
+  pg.works.set('1', workRow(4, { conversationId: '120363000000000001@g.us' }));
+  const request = { target: { kind: 'group', id: '120363000000000001@g.us' },
+    question: 'Dinner?', options: ['Ramen', 'Sushi'], multiple: true };
+
+  const res = await runAction({ store, ctx, actionId: 'p1',
+    owner: { kind: 'work', id: 'w-1', generation: 4 }, op: 'poll', request });
+  assert.equal(res.state, 'confirmed');
+  assert.equal(res.platform_ref, 'S1');
+  assert.deepEqual(ctx.calls[0][2], { poll: { name: 'Dinner?', values: ['Ramen', 'Sushi'], selectableCount: 2 } });
+  assert.equal(ctx.recentMessages.get('S1')?.key?.id, 'S1');
+  assert.deepEqual(captured.map((m) => m.key.id), ['S1']);
+
+  const replay = await runAction({ store, ctx, actionId: 'p1',
+    owner: { kind: 'work', id: 'w-1', generation: 4 }, op: 'poll', request });
+  assert.equal(replay.state, 'confirmed');
+  assert.equal(ctx.calls.length, 1);          // replayed, never posted twice
+  assert.equal(captured.length, 1);
+});
+
+test('a poll past WhatsApp limits is rejected before any bytes, and a vote is unsupported', async () => {
+  const pg = fakePg();
+  const store = new ActionStore(pg, { platform: 'whatsapp', accountKey: 'a' });
+  const ctx = fakeCtx();
+  pg.works.set('1', workRow(4, { conversationId: '120363000000000001@g.us' }));
+  const request = { target: { kind: 'group', id: '120363000000000001@g.us' },
+    question: 'Pick', options: Array.from({ length: 13 }, (_, i) => `o${i}`) };
+  const res = await runAction({ store, ctx, actionId: 'p2',
+    owner: { kind: 'work', id: 'w-1', generation: 4 }, op: 'poll', request });
+  assert.equal(res.state, 'rejected');
+  assert.equal(ctx.calls.length, 0);
+
+  const v1 = createV1({ store, ctx, attachments: null, self: () => null, health: () => ({}), metrics: null });
+  const hit = fakeRes();
+  await v1(fakeReq('POST', '/v1/actions', { action_id: 'v1', op: 'vote',
+    owner: { kind: 'work', id: 'w-1', generation: 4 },
+    request: { target: { kind: 'group', id: '120363000000000001@g.us' }, poll: 'poll:S1', options: ['x'] } }),
+  hit, new URL('http://b/v1/actions'));
+  assert.equal(hit.json.outcome, 'unsupported');
+  assert.equal(ctx.calls.length, 0);
+});

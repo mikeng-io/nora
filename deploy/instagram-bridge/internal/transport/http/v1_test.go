@@ -445,6 +445,26 @@ func TestV1EditUnsupported(t *testing.T) {
 	}
 }
 
+// Instagram messaging carries no polls: create and vote are rejected as unsupported.
+func TestV1PollAndVoteUnsupported(t *testing.T) {
+	for i, op := range []string{"poll", "vote"} {
+		store := newFakeActionStore()
+		store.gens["w-1"] = 7
+		ts := v1Server(t, store, &fakeMessaging{}, nil)
+		body := map[string]any{
+			"action_id": fmt.Sprintf("w-1:%s:%d", op, i),
+			"owner":     map[string]any{"kind": "work", "id": "w-1", "generation": 7},
+			"op":        op,
+			"request": map[string]any{"target": map[string]any{"kind": "group", "id": "100000000000042"},
+				"question": "q", "options": []string{"a", "b"}, "poll": "poll:1"},
+		}
+		code, out := postAction(t, ts, body)
+		if code != 200 || out["state"] != "rejected" || out["outcome"] != "unsupported" {
+			t.Fatalf("%s must answer rejected/unsupported: %d %v", op, code, out)
+		}
+	}
+}
+
 func TestV1ActionsUnavailableWithoutStore(t *testing.T) {
 	ts := v1Server(t, nil, &fakeMessaging{}, nil)
 	code, out := postAction(t, ts, sendAction("w-1:send:0", nil))
