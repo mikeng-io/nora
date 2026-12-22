@@ -72,3 +72,18 @@ async def test_the_readonly_engine_refuses_a_write_at_the_server(clean_pg_url):
                 await conn.execute(sa.text("INSERT INTO t VALUES (1)"))
     finally:
         await ro.dispose()
+
+
+async def test_no_connection_compiles_a_query_before_running_it(clean_pg_url):
+    """Compiling one large graph read took longer than the read's whole time limit."""
+    engines = (create_sql_engine(clean_pg_url), create_readonly_sql_engine(clean_pg_url),
+               create_sql_engine(clean_pg_url, session_settings={"application_name": "own"}))
+    try:
+        for engine in engines:
+            async with engine.connect() as conn:
+                assert await conn.scalar(sa.text("SHOW jit")) == "off"
+        async with engines[2].connect() as conn:
+            assert await conn.scalar(sa.text("SHOW application_name")) == "own"
+    finally:
+        for engine in engines:
+            await engine.dispose()
