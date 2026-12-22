@@ -1,0 +1,151 @@
+"""A song's sound, made from the real track source's stream by real ffmpeg: fetched only from hosts
+it serves from, checked on every redirect, asked for afresh when refused, capped in length and
+bytes, and measured for its loudness and where it is first and last heard."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import aiohttp
+import pytest
+from aiohttp import web
+
+from nora.infra.music.ytdlp_source import YtDlpSource
+from nora.music.adapters.sound import MOST_BYTES, SourceSounds
+from nora.music.domain.model import BANDS, LONGEST_SECONDS
+from nora.music.domain.ports import Made, NotMade
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+LOCATOR = "https://www.youtube.com/watch?v=aaaaaaaaaaa"
+
+
+class _Extractor:
+    """Answers every address with one track whose stream is `stream`, as yt-dlp would."""
+
+    def __init__(self, stream: str, seconds: int = 7) -> None:
+        self.stream, self.seconds, self.calls = stream, seconds, 0
+
+    def extract_info(self, target: str, *, download: bool) -> dict[str, Any]:
+        self.calls += 1
+        return {"id": "aaaaaaaaaaa", "title": "Paper Boats", "duration": self.seconds,
+                "url": self.stream}
+
+
+class _Local(YtDlpSource):
+    """The real track source, whose stream host is the local server, never its `/forbidden`."""
+
+    def __init__(self, extractor: _Extractor, allowed: str) -> None:
+        super().__init__(extractor=extractor, flat_extractor=extractor)
+        self._allowed = allowed
+
+    def streams_from(self, url: str) -> bool:
+        return url.startswith(self._allowed) and "/forbidden" not in url
+
+
+def _source(stream: str, allowed: str, seconds: int = 7) -> tuple[_Local, _Extractor]:
+    extractor = _Extractor(stream, seconds)
+    return _Local(extractor, allowed), extractor
+
+
+def _tones(path: Path, *parts: str) -> None:
+    """Writes Opus in WebM, as the source often serves: `parts` are lavfi sources, in turn."""
+    inputs = [arg for part in parts for arg in ("-f", "lavfi", "-i", part)]
+    joined = "".join(f"[{i}]" for i in range(len(parts)))
+    subprocess.run(  # noqa: S603 — a fixed command over generated inputs
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *inputs, "-filter_complex",
+         f"{joined}concat=n={len(parts)}:v=0:a=1", "-c:a", "libopus", str(path)], check=True)
+
+
+async def _serve(aiohttp_server: Any, body: bytes = b"", *, refuse: bool = False,
+                 length: int | None = None) -> tuple[Any, dict[str, int]]:
+    asked: dict[str, int] = {}
+
+    async def _handle(request: web.Request) -> web.StreamResponse:
+        asked[request.path] = asked.get(request.path, 0) + 1
+        if request.path == "/hop":
+            raise web.HTTPFound("/song")
+        if request.path == "/away":
+            raise web.HTTPFound("/forbidden/song")
+        if refuse:
+            raise web.HTTPForbidden()
+        headers = {"Content-Length": str(length)} if length is not None else {}
+        return web.Response(body=body, headers=headers)
+
+    app = web.Application()
+    app.router.add_get("/{tail:.*}", _handle)
+    return await aiohttp_server(app), asked
+
+
+@needs_ffmpeg
+async def test_a_sound_is_made_playable_and_measured_where_it_is_heard(
+    aiohttp_server: Any, tmp_path: Path,
+) -> None:
+    source = tmp_path / "source.webm"
+    _tones(source, "anullsrc=r=48000:cl=mono:d=1", "sine=frequency=60:duration=2",
+           "anullsrc=r=48000:cl=mono:d=0.5", "sine=frequency=7000:duration=2",
+           "anullsrc=r=48000:cl=mono:d=1.5")
+    server, asked = await _serve(aiohttp_server, source.read_bytes())
+    base = str(server.make_url("/"))
+    async with aiohttp.ClientSession() as session:
+        made = await SourceSounds(_source(f"{base}hop", base)[0], session).make(LOCATOR)
+    assert isinstance(made, Made)
+    assert asked == {"/hop": 1, "/song": 1}
+    assert made.data[4:8] == b"ftyp"
+    assert made.sounds_from == pytest.approx(1.0, abs=0.1)
+    assert made.sounds_to == pytest.approx(5.5, abs=0.1)
+    n = len(BANDS)
+    low = [made.levels[f * n] for f in range(25 * 1 + 5, 25 * 3 - 5)]
+    high = [made.levels[f * n + 7] for f in range(25 * 1 + 5, 25 * 3 - 5)]
+    assert min(low) > 200 and max(high) < 30
+
+
+@needs_ffmpeg
+async def test_a_sound_silent_throughout_keeps_its_whole_length(
+    aiohttp_server: Any, tmp_path: Path,
+) -> None:
+    source = tmp_path / "silence.webm"
+    _tones(source, "anullsrc=r=48000:cl=mono:d=3")
+    server, _ = await _serve(aiohttp_server, source.read_bytes())
+    base = str(server.make_url("/"))
+    async with aiohttp.ClientSession() as session:
+        made = await SourceSounds(_source(f"{base}song", base)[0], session).make(LOCATOR)
+    assert isinstance(made, Made)
+    assert (made.sounds_from, made.sounds_to) == (0.0, pytest.approx(3.0, abs=0.1))
+
+
+async def test_a_redirect_to_a_host_the_source_does_not_serve_from_is_never_followed(
+    aiohttp_server: Any,
+) -> None:
+    server, asked = await _serve(aiohttp_server, b"x" * 64)
+    base = str(server.make_url("/"))
+    async with aiohttp.ClientSession() as session:
+        made = await SourceSounds(_source(f"{base}away", base)[0], session).make(LOCATOR)
+    assert made == NotMade(never=True)
+    assert asked == {"/away": 1}
+
+
+async def test_a_refused_address_is_asked_for_afresh_three_times_and_then_later(
+    aiohttp_server: Any,
+) -> None:
+    server, asked = await _serve(aiohttp_server, refuse=True)
+    base = str(server.make_url("/"))
+    tracks, extractor = _source(f"{base}song", base)
+    async with aiohttp.ClientSession() as session:
+        made = await SourceSounds(tracks, session).make(LOCATOR)
+    assert (made, extractor.calls, asked) == (NotMade(never=False), 3, {"/song": 3})
+
+
+async def test_a_song_too_long_or_a_stream_too_heavy_can_never_be_had(
+    aiohttp_server: Any,
+) -> None:
+    server, asked = await _serve(aiohttp_server, b"x" * 16, length=MOST_BYTES + 1)
+    base = str(server.make_url("/"))
+    async with aiohttp.ClientSession() as session:
+        too_long = await SourceSounds(_source(f"{base}long", base, LONGEST_SECONDS + 1)[0],
+                                      session).make(LOCATOR)
+        too_heavy = await SourceSounds(_source(f"{base}song", base)[0], session).make(LOCATOR)
+    assert (too_long, too_heavy) == (NotMade(never=True), NotMade(never=True))
+    assert "/long" not in asked
