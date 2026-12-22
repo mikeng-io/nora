@@ -99,8 +99,11 @@ class ComputeJobPoller:
         media: MediaObjectStore | None = None,
         access: Any = None,
         persons: Any = None,
+        durable_kinds: frozenset[str] = frozenset(),
     ) -> None:
         self._store = store
+        # Kinds any process can poll, adopted once their owner's lease is free or expired.
+        self._durable_kinds = durable_kinds
         # Recheck grants at delivery because the room or requester may disappear while work runs.
         self._policy = policy
         self._persons = persons
@@ -135,7 +138,7 @@ class ComputeJobPoller:
         return self._file_access
 
     async def tick(self) -> None:
-        pending = await self._store.pending(limit=BATCH_LIMIT)
+        pending = await self._store.pending(limit=BATCH_LIMIT, adopt_kinds=self._durable_kinds)
         # One conversation and requester hears about the jobs that finished together once,
         # not once per job: a restart that closes N queued jobs would otherwise start N turns
         # and send N near-identical messages.
@@ -268,7 +271,7 @@ class ComputeJobPoller:
     async def _mark(
         self, job: ComputeJob, state: ComputeJobState, outcome: str, **fields: Any,
     ) -> None:
-        """End one row. A failed write leaves that row to boot recovery and spares the rest."""
+        """End one row. A failed write leaves that row to recovery and spares the rest."""
         try:
             await self._store.mark(job.id, state, completed_at=self._clock(), **fields)
         except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
@@ -317,6 +320,10 @@ class ComputeJobPoller:
                         )
                 return
             claimed = await self._claimed(finished)
+            # Speak only for jobs still ours: a peer may have recovered one while this process
+            # stalled past its lease.
+            held = await self._store.renew([job.id for job, _, _ in claimed]) if claimed else set()
+            claimed = [c for c in claimed if c[0].id in held]
             if not claimed:
                 return
             try:
@@ -367,8 +374,8 @@ class ComputeJobPoller:
                 kept = await self._keep(job, result)
                 out.append((job, result, self._occasion(job, result, readback, kept)))
             except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
-                # A row that fails after its claim stays FIRING, as before: boot recovery tells
-                # the room it lost track of it. Its siblings are unaffected.
+                # A row that fails after its claim stays FIRING: recovery tells the room it lost
+                # track of it once this process's lease ends. Its siblings are unaffected.
                 self._row_error(job, "preparing")
         return out
 
@@ -387,22 +394,21 @@ async def recover(
     *, store: ComputeJobStore, metrics: Metrics, now: datetime,
     durable_kinds: frozenset[str] = frozenset(),
 ) -> list[ComputeJob]:
-    """Recover interrupted delivery at boot. Restarts orphan in-memory pending handles, so record
-    lost delivery without claiming the underlying computation failed. `durable_kinds` stay pending;
-    FIRING is swept for every kind. Swept rows return so the asker hears it was lost."""
+    """Recover jobs whose owner's lease expired or is missing, at boot and on every keeper pass.
+    Their in-memory handles are gone, so record lost delivery without claiming the computation
+    failed. `durable_kinds` stay pending; FIRING is swept for every kind. Swept rows return."""
     firing = await store.sweep_firing(now=now)
     if firing:
         log.warning(
-            "boot recovery: %d compute job(s) were left FIRING and are now FAILED",
-            len(firing),
+            "recovery: %d compute job(s) were left FIRING by an owner that is gone and are "
+            "now FAILED", len(firing),
         )
     pending = await store.sweep_pending(now=now, keep_kinds=durable_kinds)
     if pending:
         log.warning(
-            "boot recovery: %d compute job(s) were still PENDING and their backend "
-            "handles did not survive the restart; they are now FAILED and each "
-            "requester will be told she lost track of it (any container still "
-            "running is orphaned)",
+            "recovery: %d compute job(s) were still PENDING and their owner, with its "
+            "backend handles, is gone; they are now FAILED and each requester will be "
+            "told she lost track of it (any container still running is orphaned)",
             len(pending),
         )
     swept = [*firing, *pending]
@@ -411,3 +417,32 @@ async def recover(
             "nora_compute_jobs_delivered_total", len(swept), outcome="failed_error",
         )
     return swept
+
+
+async def keep_leases(
+    *, store: ComputeJobStore, metrics: Metrics, clock: Callable[[], datetime],
+    tell: Callable[[list[ComputeJob]], object], seconds: float,
+    durable_kinds: frozenset[str] = frozenset(),
+) -> None:
+    """Every `seconds`, renew this process's leases and recover jobs whose lease expired, handing
+    each recovered job to `tell` once. A failed pass is logged and the next runs; when cancelled
+    at a clean stop, it gives up this process's leases so the next start need not wait."""
+    try:
+        while True:
+            await asyncio.sleep(seconds)
+            try:
+                await store.renew()
+                lost = await recover(
+                    store=store, metrics=metrics, now=clock(), durable_kinds=durable_kinds)
+            except Exception:
+                log.exception("compute job lease pass failed; the next pass retries")
+                metrics.inc("nora_errors_total", stage="compute_poller")
+                continue
+            if lost:
+                tell(lost)
+    except asyncio.CancelledError:
+        try:
+            await store.release()
+        except Exception:
+            log.exception("compute job leases not given up; peers wait for them to expire")
+        raise

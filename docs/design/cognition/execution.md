@@ -150,7 +150,7 @@ writes are admitted to the copy as usual; outside the graph it holds only the
   slot is released, against the then-current revision. The slot is durable and
   checked across processes, so separate executors never race on the same room.
 - Starting one executor process never cancels or fails live work owned by
-  another process; only work whose owning process has died enters recovery.
+  another process; only work whose lease has expired enters recovery.
 - A wake that closes with a deed unanswered consumes everything else it claimed
   and releases that deed, in one step. A failed or bounded wake releases all it
   claimed, and the answers it gave still stand. A deed that a set number of

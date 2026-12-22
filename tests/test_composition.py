@@ -546,12 +546,12 @@ async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(cf
     """
     from nora.domain.compute import ComputeJob, ComputeJobState
     from nora.infra.sql import create_sql_engine, run_migrations
-    from nora.infra.sql.compute_jobs import SqlComputeJobStore
+    from nora.infra.sql.compute_jobs import JobLease, SqlComputeJobStore
 
     assert cfg.compute.enabled is False
 
     run_migrations(clean_pg_url)
-    store = SqlComputeJobStore(create_sql_engine(clean_pg_url))
+    store = SqlComputeJobStore(create_sql_engine(clean_pg_url), lease=JobLease(owner="before"))
     now = datetime.now(UTC)
     await store.create(ComputeJob(
         id=uuid.uuid4(), backend_job_id="job_stranded", task="make a chart",
@@ -561,6 +561,7 @@ async def test_compute_boot_recovery_sweeps_a_stranded_row_even_when_disabled(cf
         completed_at=None, result_url=None, result_summary=None, error=None,
         task_sha256="hash-task", context_sha256="hash-context", kind="subagent",
     ))
+    await store.release()  # the process before this boot is gone
     await store.aclose()
 
     deps = await build_dependencies(cfg)
@@ -595,6 +596,23 @@ async def test_compute_enabled_without_an_adapter_boots_and_spawns_no_poller(
     on = override_config(cfg, {"compute.enabled": True, "heartbeat.enabled": False})
     deps = await build_dependencies(on)
     try:
+        assert _spawned(deps, "ComputeJobPoller.run") == []
+    finally:
+        await deps.background.cancel_all()
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_the_compute_lease_keeper_runs_whether_or_not_a_poller_does(
+    cfg, no_build_stamp, enabled,
+):
+    """Any process can open a job (a deferred computer delivery needs no poller), so its leases
+    are renewed in every configuration; neither config here spawns a poller."""
+    deps = await build_dependencies(override_config(
+        cfg, {"compute.enabled": enabled, "heartbeat.enabled": False}))
+    try:
+        keepers = [t for t in deps.background._tasks
+                   if t.get_coro().__qualname__ == "keep_leases"]
+        assert len(keepers) == 1
         assert _spawned(deps, "ComputeJobPoller.run") == []
     finally:
         await deps.background.cancel_all()

@@ -1,16 +1,21 @@
 """`ComputeJobStore` over SQLAlchemy Core — the Nora Compute outbox's SQL
-implementation. Shaped like `nora.infra.sql.reminders`, minus everything
-recurrence-related: a compute job never repeats.
+implementation. Each open job has an owning process and a lease in `compute_job_lease`, compared
+on Postgres's clock: the owner renews it, and only a job whose lease expired, or that has none,
+is recovered or adopted. Every write on an owned job first locks its lease row.
 """
 
 from __future__ import annotations
 
+from collections.abc import Collection
+from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.engine import Row
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.compute import (
     ComputeJob,
@@ -18,7 +23,31 @@ from nora.domain.compute import (
     ensure_utc_job,
     normalise_compute_job,
 )
-from nora.infra.sql.schema import COMPUTE_JOBS
+from nora.infra.sql.schema import COMPUTE_JOB_LEASE, COMPUTE_JOBS
+
+#: Seconds a lease lasts unrenewed, so a crashed owner's jobs wait at most this long. The keeper
+#: renews every quarter of it, so three missed renewals still leave a live owner its jobs.
+LEASE_SECONDS = 60.0
+RENEW_SECONDS = LEASE_SECONDS / 4
+
+#: One owner per process: every store in a process shares its jobs.
+PROCESS_OWNER = uuid4().hex
+
+_OPEN = (ComputeJobState.PENDING.value, ComputeJobState.FIRING.value)
+_ENDED = frozenset({ComputeJobState.DONE, ComputeJobState.FAILED, ComputeJobState.CANCELLED})
+_LEASE = COMPUTE_JOB_LEASE.c
+
+
+@dataclass(frozen=True)
+class JobLease:
+    """Who this store writes as the owner of the jobs it opens, and for how long a lease lasts."""
+
+    owner: str = PROCESS_OWNER
+    seconds: float = LEASE_SECONDS
+
+
+def _until(lease: JobLease) -> Any:
+    return sa.func.now() + sa.literal(timedelta(seconds=lease.seconds), sa.Interval)
 
 
 def _row_to_job(r: Row[*tuple[Any, ...]]) -> ComputeJob:
@@ -64,15 +93,34 @@ def _job_values(job: ComputeJob) -> dict[str, Any]:
     }
 
 
+async def insert_owned(conn: AsyncConnection, job: ComputeJob, lease: JobLease) -> None:
+    """Insert a job and, when it is open, its owner's lease in the caller's transaction, so no
+    peer ever sees it without an owner."""
+    values = _job_values(job)
+    await conn.execute(sa.insert(COMPUTE_JOBS).values(**values))
+    if values["state"] in _OPEN:
+        await conn.execute(sa.insert(COMPUTE_JOB_LEASE).values(
+            job_id=values["id"], owner=lease.owner, leased_until=_until(lease)))
+
+
+async def _hold(conn: AsyncConnection, lease: JobLease, job_id: Any) -> bool:
+    """Lock this owner's lease on a job until the transaction ends; False when it is not ours."""
+    held = await conn.execute(
+        sa.select(_LEASE.job_id).where(_LEASE.job_id == job_id, _LEASE.owner == lease.owner)
+        .with_for_update())
+    return held.first() is not None
+
+
 class SqlComputeJobStore:
     """Satisfies `nora.domain.compute.ComputeJobStore`."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, lease: JobLease | None = None) -> None:
         self._engine = engine
+        self.lease = lease or JobLease()
 
     async def create(self, job: ComputeJob) -> None:
         async with self._engine.begin() as conn:
-            await conn.execute(sa.insert(COMPUTE_JOBS).values(**_job_values(job)))
+            await insert_owned(conn, job, self.lease)
 
     async def get(self, job_id: UUID) -> ComputeJob | None:
         stmt = sa.select(COMPUTE_JOBS).where(COMPUTE_JOBS.c.id == job_id)
@@ -80,16 +128,53 @@ class SqlComputeJobStore:
             row = (await conn.execute(stmt)).one_or_none()
         return None if row is None else _row_to_job(row)
 
-    async def pending(self, *, limit: int) -> list[ComputeJob]:
+    async def pending(
+        self, *, limit: int, adopt_kinds: frozenset[str] = frozenset(),
+    ) -> list[ComputeJob]:
+        pending = COMPUTE_JOBS.c.state == ComputeJobState.PENDING.value
+        mine = sa.exists().where(
+            _LEASE.job_id == COMPUTE_JOBS.c.id, _LEASE.owner == self.lease.owner)
         stmt = (
-            sa.select(COMPUTE_JOBS)
-            .where(COMPUTE_JOBS.c.state == ComputeJobState.PENDING.value)
+            sa.select(COMPUTE_JOBS).where(pending, mine)
             .order_by(COMPUTE_JOBS.c.created_at.asc(), COMPUTE_JOBS.c.id.asc())
             .limit(limit)
         )
-        async with self._engine.connect() as conn:
+        async with self._engine.begin() as conn:
+            if adopt_kinds:
+                await conn.execute(self._adopt(pending, adopt_kinds))
             rows = (await conn.execute(stmt)).all()
         return [_row_to_job(r) for r in rows]
+
+    def _adopt(self, pending: Any, kinds: frozenset[str]) -> Any:
+        """Take free or expired leases of pending `kinds`; racing peers conflict on the key."""
+        live = sa.exists().where(
+            _LEASE.job_id == COMPUTE_JOBS.c.id, _LEASE.leased_until >= sa.func.now())
+        free = sa.select(
+            COMPUTE_JOBS.c.id, sa.literal(self.lease.owner), _until(self.lease),
+        ).where(pending, COMPUTE_JOBS.c.kind.in_(sorted(kinds)), ~live)
+        stmt = pg.insert(COMPUTE_JOB_LEASE).from_select(["job_id", "owner", "leased_until"], free)
+        return stmt.on_conflict_do_update(
+            index_elements=[_LEASE.job_id],
+            set_={"owner": stmt.excluded.owner, "leased_until": stmt.excluded.leased_until},
+            where=_LEASE.leased_until < sa.func.now(),
+        )
+
+    async def renew(self, job_ids: Collection[UUID] | None = None) -> set[UUID]:
+        stmt = (
+            sa.update(COMPUTE_JOB_LEASE)
+            .where(_LEASE.owner == self.lease.owner, _LEASE.job_id == COMPUTE_JOBS.c.id,
+                   COMPUTE_JOBS.c.state.in_(_OPEN))
+            .values(leased_until=_until(self.lease))
+            .returning(_LEASE.job_id)
+        )
+        if job_ids is not None:
+            stmt = stmt.where(_LEASE.job_id.in_(list(job_ids)))
+        async with self._engine.begin() as conn:
+            return set((await conn.execute(stmt)).scalars())
+
+    async def release(self) -> None:
+        async with self._engine.begin() as conn:
+            await conn.execute(sa.delete(COMPUTE_JOB_LEASE).where(_LEASE.owner == self.lease.owner))
 
     async def room_jobs(
         self, *, platform: str, conversation_id: str, kind: str, limit: int,
@@ -127,19 +212,23 @@ class SqlComputeJobStore:
     async def set_checkpoint(self, backend_job_id: str, checkpoint: Any, at: Any) -> bool:
         # ponytail: matched by `backend_job_id` with no index; the table holds a handful of
         # rows a day and only pending ones are touched.
-        stmt = (
-            sa.update(COMPUTE_JOBS)
-            .where(
-                COMPUTE_JOBS.c.backend_job_id == backend_job_id,
-                COMPUTE_JOBS.c.state == ComputeJobState.PENDING.value,
-            )
-            .values(
-                checkpoint=dict(checkpoint),
-                checkpoint_at=ensure_utc_job(at, field="checkpoint_at"),
-            )
+        stamp = ensure_utc_job(at, field="checkpoint_at")
+        ours = (
+            sa.select(_LEASE.job_id)
+            .where(_LEASE.owner == self.lease.owner, _LEASE.job_id == COMPUTE_JOBS.c.id,
+                   COMPUTE_JOBS.c.backend_job_id == backend_job_id,
+                   COMPUTE_JOBS.c.state == ComputeJobState.PENDING.value)
+            .with_for_update(of=COMPUTE_JOB_LEASE)
         )
         async with self._engine.begin() as conn:
-            result = await conn.execute(stmt)
+            held = list((await conn.execute(ours)).scalars())
+            if not held:
+                return False
+            result = await conn.execute(
+                sa.update(COMPUTE_JOBS)
+                .where(COMPUTE_JOBS.c.id.in_(held),
+                       COMPUTE_JOBS.c.state == ComputeJobState.PENDING.value)
+                .values(checkpoint=dict(checkpoint), checkpoint_at=stamp))
         return bool(result.rowcount)
 
     async def claim(self, job_id: UUID) -> bool:
@@ -152,6 +241,8 @@ class SqlComputeJobStore:
             .values(state=ComputeJobState.FIRING.value)
         )
         async with self._engine.begin() as conn:
+            if not await _hold(conn, self.lease, job_id):
+                return False
             result = await conn.execute(stmt)
         return bool(result.rowcount)
 
@@ -187,7 +278,11 @@ class SqlComputeJobStore:
                 values["checkpoint_at"] = ensure_utc_job(checkpoint_at, field="checkpoint_at")
         stmt = sa.update(COMPUTE_JOBS).where(COMPUTE_JOBS.c.id == job_id).values(**values)
         async with self._engine.begin() as conn:
+            if not await _hold(conn, self.lease, job_id):
+                return False
             result = await conn.execute(stmt)
+            if state in _ENDED:
+                await conn.execute(sa.delete(COMPUTE_JOB_LEASE).where(_LEASE.job_id == job_id))
         return bool(result.rowcount)
 
     async def sweep_firing(self, *, now: Any) -> list[ComputeJob]:
@@ -211,6 +306,7 @@ class SqlComputeJobStore:
         where = [COMPUTE_JOBS.c.state == state.value]
         if keep_kinds:
             where.append(COMPUTE_JOBS.c.kind.notin_(sorted(keep_kinds)))
+        where.append(~sa.exists().where(_LEASE.job_id == COMPUTE_JOBS.c.id))
         stmt = (
             sa.update(COMPUTE_JOBS)
             .where(*where)
@@ -223,6 +319,10 @@ class SqlComputeJobStore:
         # Return rows before terminal state hides pending requests because recovery must
         # identify each requester.
         async with self._engine.begin() as conn:
+            # Deleting an expired lease waits on its owner's lock and re-checks the expiry, so a
+            # renewal that commits first keeps the job.
+            await conn.execute(
+                sa.delete(COMPUTE_JOB_LEASE).where(_LEASE.leased_until < sa.func.now()))
             rows = (await conn.execute(stmt.returning(*COMPUTE_JOBS.c))).all()
         return [_row_to_job(r) for r in rows]
 

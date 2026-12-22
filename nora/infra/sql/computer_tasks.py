@@ -36,10 +36,12 @@ def _row(r: Row[*tuple[Any, ...]]) -> ComputerTask:
 
 
 class SqlComputerTaskStore:
-    """Satisfies `nora.domain.computer_tasks.ComputerTaskStore`."""
+    """Satisfies `nora.domain.computer_tasks.ComputerTaskStore`. A deferred job it files is
+    owned under `job_lease`, this process's by default."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, job_lease: Any = None) -> None:
         self._engine = engine
+        self._job_lease = job_lease
 
     async def enqueue(self, task: ComputerTask) -> ComputerTask:
         task = normalise_task(task)
@@ -185,8 +187,7 @@ class SqlComputerTaskStore:
         """Stamp terminal delivery and insert any deferred job in the same transaction so live
         handoff and outbox cannot both win or lose the delivery.
         """
-        from nora.infra.sql.compute_jobs import _job_values
-        from nora.infra.sql.schema import COMPUTE_JOBS
+        from nora.infra.sql.compute_jobs import JobLease, insert_owned
 
         now = ensure_utc_event(now, field="now")
         async with self._engine.begin() as conn:
@@ -200,8 +201,7 @@ class SqlComputerTaskStore:
             if row is None:
                 return None
             if job is not None:
-                await conn.execute(
-                    sa.insert(COMPUTE_JOBS).values(**_job_values(job)))
+                await insert_owned(conn, job, self._job_lease or JobLease())
         return _row(row)
 
     async def undelivered(self, *, limit: int) -> list[ComputerTask]:

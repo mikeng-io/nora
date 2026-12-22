@@ -782,7 +782,7 @@ python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/n
 |---|---|---|
 | `sent` | she delivered it | nothing |
 | `deferred` | a tag held the conversation on that tick | nothing — the row is still `PENDING` and the next tick retries. Climbing without ever reaching `sent` means the slot is never freeing; look at the tag path, not at compute |
-| `failed_error` | the turn raised, **or** boot recovery resolved the row. `error` on the row says which: `process crashed mid-delivery` (`FIRING`) or `lost track of this job across a restart` (`PENDING`) | a `PENDING` row is swept at every boot, because a backend's job registry is in-memory. Nothing retries; the request has to be made again |
+| `failed_error` | the turn raised, **or** recovery resolved the row. `error` on the row says which: `process crashed mid-delivery` (`FIRING`) or `lost track of this job across a restart` (`PENDING`) | a row is recovered once the process that owns it is gone: at the next start after a clean stop, or within one lease (`compute_job_lease.leased_until`, 60 s) after a crash, because a backend's job registry is in-memory. A video row is adopted by another process instead. Nothing retries; the request has to be made again |
 | `failed_policy` / `failed_timeout` | the fire turn itself was refused or cut off | policy refusal or turn deadline reached |
 
 **Nothing here is retried.** One job, one delivery, ever — the same

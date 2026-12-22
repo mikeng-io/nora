@@ -1285,8 +1285,8 @@ def _row(kind: str, backend_job_id: str = "T123@1790000000") -> ComputeJob:
 async def test_recovery_keeps_a_durable_video_row_pending_and_sweeps_the_rest():
     store = FakeComputeJobStore()
     video, worker = _row(VIDEO_KIND), _row(SUBAGENT_KIND, "bj1")
-    await store.create(video)
-    await store.create(worker)
+    await asyncio.gather(store.create(video), store.create(worker))
+    await store.release()
     swept = await recover(store=store, metrics=Metrics(), now=NOW,
                           durable_kinds=frozenset({VIDEO_KIND}))
     assert [r.id for r in swept] == [worker.id]

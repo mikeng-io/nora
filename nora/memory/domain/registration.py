@@ -145,6 +145,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "cognition_wake_outcome": "operational",
     "comprehend_result": "legacy",
     "comprehend_web_page": "legacy",
+    "compute_job_lease": "operational",
     "compute_jobs": "operational",
     "computer_exports": "blob storage",
     "computer_sessions": "operational",

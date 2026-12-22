@@ -382,6 +382,7 @@ $_$;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -437,6 +438,7 @@ ADD CONSTRAINT cognition_wake_outcome_pkey PRIMARY KEY (id);
 ADD CONSTRAINT cognition_wake_pkey PRIMARY KEY (id);
 ADD CONSTRAINT comprehend_result_pkey PRIMARY KEY (id);
 ADD CONSTRAINT comprehend_web_page_pkey PRIMARY KEY (id);
+ADD CONSTRAINT compute_job_lease_pkey PRIMARY KEY (job_id);
 ADD CONSTRAINT compute_jobs_pkey PRIMARY KEY (id);
 ADD CONSTRAINT computer_events_pkey PRIMARY KEY (id);
 ADD CONSTRAINT computer_exports_pkey PRIMARY KEY (id);
@@ -874,6 +876,7 @@ ALTER TABLE ONLY public.cognition_wake
 ALTER TABLE ONLY public.cognition_wake_outcome
 ALTER TABLE ONLY public.comprehend_result
 ALTER TABLE ONLY public.comprehend_web_page
+ALTER TABLE ONLY public.compute_job_lease
 ALTER TABLE ONLY public.compute_jobs
 ALTER TABLE ONLY public.computer_events
 ALTER TABLE ONLY public.computer_events
@@ -2603,6 +2606,7 @@ CREATE TABLE public.cognition_wake (
 CREATE TABLE public.cognition_wake_outcome (
 CREATE TABLE public.comprehend_result (
 CREATE TABLE public.comprehend_web_page (
+CREATE TABLE public.compute_job_lease (
 CREATE TABLE public.compute_jobs (
 CREATE TABLE public.computer_events (
 CREATE TABLE public.computer_exports (
@@ -5088,6 +5092,7 @@ item_id text NOT NULL,
 item_index integer NOT NULL,
 items text[] DEFAULT '{}'::text[] NOT NULL,
 items_posted integer,
+job_id uuid NOT NULL,
 jsonb_build_array(p_unit, p_id)::text, 781507
 key text NOT NULL,
 key text NOT NULL,
@@ -5218,6 +5223,7 @@ latency_ms integer,
 latest_reel_media bigint,
 layer text CONSTRAINT relation_layer_not_null NOT NULL,
 lease_owner text,
+leased_until timestamp with time zone NOT NULL
 leased_until timestamp with time zone,
 left(jsonb_path_query_first(r.spec,
 lesson_id uuid NOT NULL,
@@ -5687,6 +5693,7 @@ owed_to text NOT NULL,
 owed_to text NOT NULL,
 owed_to text[] NOT NULL,
 owed_to text[] NOT NULL,
+owner text NOT NULL,
 owner text NOT NULL,
 owner_generation integer,
 owner_id text NOT NULL
