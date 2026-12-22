@@ -1,14 +1,8 @@
-"""The portal's app icons, from the canonical clasp emblem.
+"""The portal's app icons, rendered from the clasp emblem (needs rsvg-convert).
 
     uv run --no-project --with pillow python app/scripts/make-icons.py
 
-Needs rsvg-convert. Outputs are committed under app/public/icons/ (favicon.ico
-at app/public/); rerun after the emblem changes. Per docs/design/appearance/README.md §2 and §7:
-  - `any` icons: assets/nora-emblem.svg bare, transparent
-  - the favicon: assets/nora-emblem-small.svg, the emblem drawn for small sizes
-  - where a platform forbids transparency (a maskable icon, the iOS home
-    screen): a full-bleed paper square, never a circle, with the emblem inside
-"""
+Outputs are committed under app/public/; rerun after either emblem file changes."""
 
 from __future__ import annotations
 
