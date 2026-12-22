@@ -819,11 +819,11 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # Only enable methods whose provider authentication the gateway verifies.
 # This key authenticates account-exact requests; it grants no scoped permissions.
 
-# [api.public] — `nora public-door` serves the public API door on its own; off by default.
-# It needs [identity] backend = "managed" and portal_origin, and names what is missing.
-# Run exactly one. Files' bytes come only from [media.rustfs].
+# [api.public] — Nora's public API door: served by nobody (the default), by the running Nora
+# ("nora"), or by `nora public-door`, a process of its own ("public-door"). Either needs
+# [identity] backend = "managed" and portal_origin, and names what is missing.
 
-# enabled = false
+# served_by = "nobody"
 # host = "127.0.0.1"
 # port = 9111
 

@@ -1,5 +1,5 @@
-"""`nora public-door` refuses before it opens anything when the door is off or its settings are
-incomplete, and says which setting."""
+"""`nora public-door` refuses before it opens anything when it is not the one `served_by` names
+or its settings are incomplete, and says which setting."""
 
 from __future__ import annotations
 
@@ -37,12 +37,15 @@ def _listening(port: int) -> bool:
 
 
 @pytest.mark.parametrize(("added", "named"), [
-    ("", "[api.public] enabled"),
-    ("[api.public]\nenabled = false\nport = {port}\n", "[api.public] enabled"),
-    ("[api.public]\nenabled = true\nport = {port}\nportal_origin = \"https://portal.example\"\n",
-     "[identity] backend"),
-    (MANAGED + "[api.public]\nenabled = true\nport = {port}\n", "[api.public] portal_origin"),
-], ids=["absent", "disabled", "file identity", "no portal origin"])
+    ("", '[api.public] served_by is "nobody"'),
+    ('[api.public]\nserved_by = "nobody"\nport = {port}\n', '[api.public] served_by is "nobody"'),
+    (MANAGED + '[api.public]\nserved_by = "nora"\nport = {port}\n'
+     'portal_origin = "https://portal.example"\n', '[api.public] served_by is "nora"'),
+    ('[api.public]\nserved_by = "public-door"\nport = {port}\n'
+     'portal_origin = "https://portal.example"\n', "[identity] backend"),
+    (MANAGED + '[api.public]\nserved_by = "public-door"\nport = {port}\n',
+     "[api.public] portal_origin"),
+], ids=["absent", "nobody", "the running nora", "file identity", "no portal origin"])
 def test_the_command_refuses_naming_the_setting_and_opens_no_port(
     example_config_path: Path, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str], added: str, named: str,

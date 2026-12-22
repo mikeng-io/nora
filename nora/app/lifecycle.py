@@ -30,6 +30,7 @@ def _push_close_order(
     api_runner: Any = None,
     background: Any = None,
     subagent_backend: Any = None,
+    public_door: CloseFn | None = None,
 ) -> None:
     """Push every closable onto `stack` in the one close order (see `StartupOwner`)."""
     if audit is not None:
@@ -61,6 +62,8 @@ def _push_close_order(
         stack.push_async_callback(background.cancel_all)
     if subagent_backend is not None:
         stack.push_async_callback(subagent_backend.shutdown)
+    if public_door is not None:  # first: its streams end before anything it was handed closes
+        stack.push_async_callback(public_door)
 
 
 async def close_dependencies(
@@ -68,6 +71,7 @@ async def close_dependencies(
     *,
     health_runner: Any = None,
     api_runner: Any = None,
+    public_door: CloseFn | None = None,
 ) -> None:
     """Close in dependency order, unwinding remaining owners after a failure."""
     async with AsyncExitStack() as closing:
@@ -99,6 +103,7 @@ async def close_dependencies(
             api_runner=api_runner,
             background=deps.background,
             subagent_backend=deps.subagent_backend,
+            public_door=public_door,
         )
 
 

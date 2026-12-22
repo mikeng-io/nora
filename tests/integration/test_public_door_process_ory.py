@@ -104,6 +104,32 @@ persons = []
     assert guild not in said[0]
 
 
+async def test_a_reload_that_adds_a_discord_server_is_said_once_naming_no_server(
+    example_config: Any, tmp_path: Path, ory: Any, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    guild = "100000000000000204"
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://door:generated@127.0.0.1:9/none")
+    cfg = door_config(example_config, tmp_path, ory)
+    caplog.set_level(logging.INFO)
+    async with started(cfg) as process:
+        assert not [r for r in caplog.records if "Discord server" in r.getMessage()]
+        cfg.policy_file.write_text(POLICY + f"""
+[[conversations]]
+platform = "discord"
+guild = "{guild}"
+unit = "family"
+label = "Zone"
+persons = []
+""", encoding="utf-8")
+        await process.reload_once()
+        await process.reload_once()  # the same server again is not said again
+    said = [r.getMessage() for r in caplog.records if "Discord server" in r.getMessage()]
+
+    assert len(said) == 1
+    assert guild not in said[0]
+
+
 @pytest.mark.parametrize("which", [0, 1], ids=["keto", "kratos"])
 async def test_ory_down_at_start_is_not_ready_until_it_answers(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str, which: int,
@@ -161,7 +187,7 @@ async def test_a_policy_change_is_seen_without_a_restart(
         assert (status, [r["name"] for r in rooms["payload"]["items"]]) == (200, ["Family"])
 
         cfg.policy_file.write_text(POLICY.replace('"Family"', '"Family Home"'), encoding="utf-8")
-        await world.process.reload.apoll()
+        await world.process.reload_once()
 
         status, rooms = await world.get("/v1/management/rooms", headers=world.headers)
         assert (status, [r["name"] for r in rooms["payload"]["items"]]) == (200, ["Family Home"])

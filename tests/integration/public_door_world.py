@@ -74,8 +74,8 @@ def door_config(example_config: Any, tmp_path: Path, ory: Any, **door: Any) -> A
         kratos_admin_url=ory.kratos_admin, kratos_public_url=ory.kratos_public,
         keto_read_url=ory.keto_read, keto_write_url=ory.keto_write, timeout_seconds=2.0,
     )
-    settings = {"enabled": True, "port": 0, "portal_origin": PORTAL_ORIGIN, "pool_size": 2,
-                "statement_timeout_seconds": 1.0, **door}
+    settings = {"served_by": "public-door", "port": 0, "portal_origin": PORTAL_ORIGIN,
+                "pool_size": 2, "statement_timeout_seconds": 1.0, **door}
     return override_config(example_config, {
         "policy_file": tmp_path / "policy.toml", "identity_file": tmp_path / "identity.toml",
         "store.data_dir": tmp_path / "data", "presence.enabled": False,
@@ -84,9 +84,19 @@ def door_config(example_config: Any, tmp_path: Path, ory: Any, **door: Any) -> A
     })
 
 
+def titled(title: str) -> RevisionIn:
+    """A document's first revision: one page of one section saying `title`."""
+    return RevisionIn(title=title, spec={"version": 1, "root": {
+        "type": "Page", "props": {"title": title}, "children": [{
+            "type": "Section", "props": {"title": title},
+            "children": [{"type": "Markdown", "props": {"text": title}}]}]}},
+        text=title, sha256="a" * 64, media=(), written_by="tag:1")
+
+
 @dataclass
 class World:
-    """A started door, the base URL it listens on, and the person's real Kratos session."""
+    """A started door, the base URL it listens on, the person's real Kratos session and their
+    Signal account."""
 
     process: PublicDoorProcess
     http: aiohttp.ClientSession
@@ -94,6 +104,7 @@ class World:
     person: str
     token: str
     document: uuid.UUID
+    direct: str
 
     @property
     def headers(self) -> dict[str, str]:
@@ -122,7 +133,8 @@ async def door_world(cfg: Any, database_url: str) -> AsyncIterator[World]:
         token = await _person(process, http, cfg, person, direct)
         document = await _rows(process, database_url, person, direct)
         assert await process.readiness.check()
-        yield World(process, http, f"http://127.0.0.1:{process.port}", person, token, document)
+        yield World(process, http, f"http://127.0.0.1:{process.port}", person, token, document,
+                    direct)
 
 
 async def _person(
@@ -169,11 +181,7 @@ async def _rows(
         document = uuid.uuid4()
         await process.parts.documents.create(
             document_id=document, platform=ROOM[0], conversation_id=ROOM[1],
-            created_by=person, revision=RevisionIn(title="Plans", spec={"version": 1, "root": {
-                "type": "Page", "props": {"title": "Plans"}, "children": [{
-                    "type": "Section", "props": {"title": "Plans"},
-                    "children": [{"type": "Markdown", "props": {"text": "Plans"}}]}]}},
-                text="Plans", sha256="a" * 64, media=(), written_by="tag:1"),
+            created_by=person, revision=titled("Plans"),
         )
         await SqlCognitiveGraph(engine).create(INTENTION, {
             "id": "intention:door", "unit": UNIT, "kind": "intention", "basis": "committed",

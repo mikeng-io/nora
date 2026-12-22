@@ -136,20 +136,41 @@ handoff, in addition to configuration. Follow the
 
 ## The public API door
 
-`[api.public]` configures `nora public-door`, a process that serves Nora's public
-API door on its own from the same image. It is off unless `enabled = true`. The
-command refuses to start, and opens no port, unless `[identity] backend =
-"managed"`, `portal_origin` and the four `[identity.managed]` URLs are set, the
-variable `[store] database_url_env` names resolves and the doctrine loads. The
-refusal names the setting.
+`[api.public]` says who serves Nora's public API door: nobody (the default), the
+running Nora (`served_by = "nora"`), or `nora public-door`, a process of its own
+from the same image (`served_by = "public-door"`). Either form needs `[identity]
+backend = "managed"`, `portal_origin` and the four `[identity.managed]` URLs, and
+the variable `[store] database_url_env` names. `nora public-door` refuses to start,
+and opens no port, when `served_by` names anything else or a setting is missing;
+the refusal names the setting. Nora opens no door when `served_by` names anything
+else.
 
 | key | default | meaning |
 |---|---|---|
-| `enabled` | `false` | whether the command serves the door |
+| `served_by` | `"nobody"` | `"nobody"`, `"nora"` or `"public-door"` |
 | `host`, `port` | `127.0.0.1`, `9111` | where it listens; port 0 lets the system choose |
 | `portal_origin` | none | the portal's exact origin; a browser's change, upload or stream is accepted only from it |
-| `pool_size` | `4` | the most connections its requests use, with no overflow |
+| `pool_size` | `4` | the most connections its readers use, with no overflow |
 | `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
+
+Both forms serve the sign-in steps when `[otp]` is enabled and its `secret_env`
+resolves, under the same key and caps as Nora; otherwise both steps answer
+unavailable. The door records that a code was asked for, and the running Nora that
+holds the account's platform makes the code and sends it.
+
+### Served by the running Nora
+
+Nora hands the door what she already holds: her identity services, her policy with
+its reload and Discord listings, her doctrine, media store, metrics and code
+sender. Its readers have a pool of their own beside hers, and the change stream
+one listening connection; a portal message is written with its turn through her
+own record store, and her work runner answers it. A setting that is missing, a
+part that cannot be built or a port that is taken leaves the door closed and Nora
+running, and she says why in one log line. Her health listener speaks for her:
+the door serves no `/live` or `/ready`. Stopping her ends the door's streams
+first, waiting at most five seconds. A driven or replayed Nora never opens it.
+
+### Served by a process of its own
 
 It holds at most `pool_size + 2` database connections: the requests' pool, the
 change stream's listener, and one connection of readiness's own, with its own
@@ -162,12 +183,14 @@ as Nora does. It keeps metrics but does not serve them.
 
 What it does not do:
 
-- It cannot send a sign-in code, so both sign-in steps answer unavailable.
+- It sends no sign-in code. Without a running Nora that shares its database and
+  holds the account's platform, every request it records lapses unsent.
 - A new portal message is never recorded here: sending one answers unavailable.
 - Files' bytes come only from `[media.rustfs]`. Without it, its keys or the media
   key they are unavailable; the door never reads or makes a media folder.
 - A Discord server in the policy has its channels listed only by a running Nora.
-  Reads that need rooms then answer unavailable, and the door says so once at start.
+  Reads that need rooms then answer unavailable, and the door says so once when
+  the policy first names a server.
 - It has no client sign-in.
 
 Run exactly one of these processes. Locks on an operation's identity and the

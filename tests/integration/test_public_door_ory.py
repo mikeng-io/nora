@@ -4,6 +4,7 @@ the pinned Ory stack, serving a person with a real Kratos session."""
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -11,18 +12,23 @@ from typing import Any
 import aiohttp
 import pytest
 import sqlalchemy as sa
+from aiohttp import web
 
 from nora.app.public_door import SharedParts, open_door_parts, public_door
-from nora.config_identity import ProvisioningScopeConfig, ProvisioningServiceConfig
+from nora.app.service_credentials import service_directory
+from nora.config_api import ServiceConfig
 from nora.documents.app.media import encode_blob_key
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.schema import CONFIG_REVISION
+from nora.infra.sql.schema_otp import OTP_CHALLENGE, OTP_CLAIM
 from nora.obs.health import serve
 from nora.people import identify_operator, operator_token
 from nora.policy import load_policy
+from nora.web.v1.services import issue_service_credential
 from tests.builders import override_config
+from tests.integration.nora_door_world import until
 from tests.integration.public_door_world import (
     PORTAL_ORIGIN,
-    ROOM,
     UNIT,
     door_config,
     door_world,
@@ -35,7 +41,7 @@ pytestmark = pytest.mark.integration
 __all__ = ["ory"]
 
 CONTRACT = Path(__file__).resolve().parents[2] / "portal" / "contract" / "v1.json"
-SERVICE_TOKEN_ENV = "NORA_COMMUNITY_PROVISIONING_TOKEN"  # noqa: S105 — env var name, not a secret
+SERVICE_RECOGNISER_ENV = "NORA_SERVICE_GENERATED_DOOR"
 
 
 async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
@@ -74,20 +80,21 @@ async def test_only_a_person_is_a_caller_and_the_sign_in_steps_say_unavailable(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    operator, service = "generated-operator-token-81", "generated-provisioning-token-81"
+    operator = "generated-operator-token-81"
+    service, recogniser = issue_service_credential()
     monkeypatch.setenv("NORA_OPERATOR_TOKEN", operator)
-    monkeypatch.setenv(SERVICE_TOKEN_ENV, service)
-    cfg = override_config(door_config(example_config, tmp_path, ory), {"identity.provisioning": {
-        "community_bridge": ProvisioningServiceConfig(
-            token_env=SERVICE_TOKEN_ENV, sources=frozenset({"discord"}),
-            scopes=(ProvisioningScopeConfig(kind="room", id=f"{ROOM[0]}/{ROOM[1]}"),)),
+    monkeypatch.setenv(SERVICE_RECOGNISER_ENV, recogniser)
+    cfg = override_config(door_config(example_config, tmp_path, ory), {"api.services": {
+        "generated-door-service": ServiceConfig(contracts=("files",),
+                                                recogniser_env=SERVICE_RECOGNISER_ENV),
     }})
-    # Both are real: the private door's own check takes the operator's, and the installation
-    # registers the provisioning service with its token.
+    # Both are real: the private door takes the operator's, and the service's, registered under
+    # [api.services].
     private = identify_operator(f"Bearer {operator}",
                                 token=operator_token(tmp_path / "secret.toml"))
     assert private is not None and private.kind.value == "operator"
-    assert cfg.credentials[cfg.identity.provisioning["community_bridge"].token_env] == service
+    registered = service_directory(cfg).identify(f"Bearer {service}")
+    assert registered is not None and registered.kind.value == "service"
     async with door_world(cfg, clean_pg_url) as world:
         for token in (operator, service):
             status, _ = await world.get("/v1/files/documents",
@@ -107,6 +114,91 @@ async def test_only_a_person_is_a_caller_and_the_sign_in_steps_say_unavailable(
             headers={"Origin": PORTAL_ORIGIN},
         ) as resp:
             assert resp.status == 503
+
+
+async def test_the_process_of_its_own_records_a_code_request_and_sends_nothing(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NORA_OTP_SECRET", "generated-otp-secret-0123456789")
+    cfg = override_config(door_config(example_config, tmp_path, ory), {"otp.enabled": True})
+    async with door_world(cfg, clean_pg_url) as world:
+        async with world.http.post(
+            f"{world.base}/v1/sign-in/code", json={"platform": "signal", "account": world.direct},
+            headers={"Origin": PORTAL_ORIGIN},
+        ) as resp:
+            assert resp.status == 202
+            challenge = uuid.UUID((await resp.json())["challenge_id"])
+        engine = create_sql_engine(clean_pg_url)
+        try:
+            rows: list[Any] = []
+
+            async def _recorded() -> bool:
+                async with engine.connect() as conn:
+                    rows[:] = (await conn.execute(sa.select(
+                        OTP_CHALLENGE.c.person_id, OTP_CHALLENGE.c.code_hash).where(
+                        OTP_CHALLENGE.c.challenge_id == challenge))).all()
+                return bool(rows)
+
+            await until(_recorded)
+            async with engine.connect() as conn:
+                claims = (await conn.execute(sa.select(sa.func.count()).select_from(
+                    OTP_CLAIM))).scalar_one()
+        finally:
+            await engine.dispose()
+
+    # Recorded for the person, and no code made: a running Nora that holds Signal sends it.
+    assert [tuple(row) for row in rows] == [(world.person, None)]
+    assert claims == 0
+
+
+@pytest.mark.parametrize("refused", [False, True], ids=["recorded", "its record refused"])
+async def test_circles_are_recorded_before_the_door_serves_them(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str, aiohttp_server: Any,
+    monkeypatch: pytest.MonkeyPatch, refused: bool,
+) -> None:
+    circle = "generated-circle-1"
+
+    async def _memberships(_request: web.Request) -> web.Response:
+        return web.json_response({"circles": [{"circle_id": circle,
+                                               "member_ids": ["generated-member-1"],
+                                               "observed_ms": int(time.time() * 1000)}]})
+
+    collector = web.Application()
+    collector.router.add_get("/memberships", _memberships)
+    server = await aiohttp_server(collector)
+    monkeypatch.setenv("NORA_PRESENCE_DIRECTORY_KEY", "generated-directory-key")
+    cfg = override_config(door_config(example_config, tmp_path, ory), {
+        "presence.enabled": True, "presence.managed_circle_ids": (circle,),
+        "presence.refresh_url": str(server.make_url("")).rstrip("/")})
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        if refused:
+            async with engine.begin() as conn:
+                await conn.execute(sa.text(
+                    "CREATE FUNCTION generated_refuse_circles() RETURNS trigger LANGUAGE plpgsql"
+                    " AS $$ BEGIN RAISE EXCEPTION 'generated refusal'; END $$"))
+                await conn.execute(sa.text(
+                    "CREATE TRIGGER generated_refuse_circles BEFORE INSERT ON config_revision "
+                    "FOR EACH ROW WHEN (NEW.file = 'circles') "
+                    "EXECUTE FUNCTION generated_refuse_circles()"))
+        async with door_world(cfg, clean_pg_url) as world:
+            status, body = await world.get("/v1/presence/positions", headers=world.headers)
+        async with engine.begin() as conn:
+            recorded = (await conn.execute(sa.select(sa.func.count()).select_from(
+                CONFIG_REVISION).where(CONFIG_REVISION.c.file == "circles"))).scalar_one()
+            if refused:
+                await conn.execute(sa.text(
+                    "DROP TRIGGER generated_refuse_circles ON config_revision"))
+                await conn.execute(sa.text("DROP FUNCTION generated_refuse_circles()"))
+    finally:
+        await engine.dispose()
+
+    # Served only once its circles are recorded; a record that cannot be made serves nothing.
+    if refused:
+        assert (status, body["outcome"], recorded) == (503, "unavailable", 0)
+    else:
+        assert (status, body["outcome"], recorded) == (200, "ok", 1)
 
 
 async def test_the_contract_the_door_serves_is_the_portals_copy(

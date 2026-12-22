@@ -1,4 +1,5 @@
-"""The public API door as a process of its own: `nora public-door`.
+"""The public API door as a process of its own: `nora public-door`, when `[api.public]`
+`served_by` names it.
 
 It loads configuration, policy and doctrine, opens one engine with a small pool and a statement
 limit, builds the door's parts and serves them. It runs no migration. It answers liveness and
@@ -23,6 +24,8 @@ from nora.app.public_door import (
     DoorParts,
     PublicDoorError,
     close_each,
+    door_engine,
+    door_settings,
     open_door_parts,
     public_door,
 )
@@ -42,6 +45,7 @@ if TYPE_CHECKING:
 
     from nora.config import Config
     from nora.config_api import PublicDoorConfig
+    from nora.policy import Policy
 
 log = logging.getLogger("nora.app.public_door_process")
 
@@ -49,7 +53,6 @@ LIVE_PATH = "/live"
 READY_PATH = "/ready"
 #: How often readiness is asked again, so a dependency that returns is served within 5 s.
 READINESS_SECONDS = 5.0
-_MANAGED_URLS = ("kratos_admin_url", "kratos_public_url", "keto_read_url", "keto_write_url")
 
 Probe = Callable[[], Awaitable[bool]]
 
@@ -58,22 +61,16 @@ class PublicDoorStartupError(Exception):
     """The door will not start with this configuration; the message names the setting."""
 
 
-def door_settings(cfg: Config) -> tuple[PublicDoorConfig, str]:
-    """The `[api.public]` settings and the database URL, or a refusal naming what is missing."""
-    door = cfg.api.public
-    if not door.enabled:
-        raise PublicDoorStartupError("[api.public] enabled is false")
-    if cfg.identity.backend != "managed":
-        raise PublicDoorStartupError('[identity] backend must be "managed"')
-    if not door.portal_origin:
-        raise PublicDoorStartupError("[api.public] portal_origin is unset")
-    for name in _MANAGED_URLS:
-        if not getattr(cfg.identity.managed, name):
-            raise PublicDoorStartupError(f"[identity.managed] {name} is unset")
-    database_url = cfg.credentials.get(cfg.store.database_url_env, "")
-    if not database_url:
-        raise PublicDoorStartupError("the variable [store] database_url_env names is unset")
-    return door, database_url
+def process_settings(cfg: Config) -> tuple[PublicDoorConfig, str]:
+    """The settings of a door this process serves, refused when `served_by` names another."""
+    try:
+        return door_settings(cfg, "public-door")
+    except PublicDoorError as exc:
+        raise PublicDoorStartupError(str(exc)) from None
+
+
+def _guilds(policy: Policy) -> frozenset[str]:
+    return frozenset(room.guild for room in policy.conversations if room.guild)
 
 
 class Readiness:
@@ -195,13 +192,14 @@ class PublicDoorProcess:
         self, cfg: Config, *, readiness_seconds: float = READINESS_SECONDS,
         reload_seconds: float = POLL_SECONDS,
     ) -> None:
-        self.settings, self._database_url = door_settings(cfg)
+        self.settings, self._database_url = process_settings(cfg)
         self.cfg = cfg
         self._readiness_seconds, self._reload_seconds = readiness_seconds, reload_seconds
         self.readiness: Readiness | None = None
         self.reload: ReloadFiles | None = None
         self._running: _Running | None = None
         self._tasks: tuple[asyncio.Task[None], ...] = ()
+        self._guilds: frozenset[str] = frozenset()
 
     @property
     def parts(self) -> DoorParts:
@@ -228,18 +226,9 @@ class PublicDoorProcess:
         except (PolicyError, PersonsError, ValueError) as exc:
             raise PublicDoorStartupError(f"policy or identity file refused ({type(exc).__name__})"
                                          ) from None
-        if any(room.guild for room in self.reload.policy.conversations):
-            log.warning("public door: the policy names a Discord server, whose channels only a "
-                        "running Nora lists; reads that need rooms answer unavailable")
+        self._say_new_guilds()
         timeout = cfg.identity.managed.timeout_seconds
-        engine = create_sql_engine(
-            self._database_url, pool_size=door.pool_size,
-            pool_timeout=door.statement_timeout_seconds,
-            session_settings={
-                "statement_timeout": str(int(door.statement_timeout_seconds * 1000)),
-                "application_name": "nora_public_door",
-            },
-        )
+        engine = door_engine(self._database_url, door)
         probe_engine = create_sql_engine(
             self._database_url, pool_size=1, pool_timeout=timeout,
             session_settings={"statement_timeout": str(int(timeout * 1000)),
@@ -294,6 +283,24 @@ class PublicDoorProcess:
         while True:
             await asyncio.sleep(self._reload_seconds)
             await reload.apoll()
+            self._say_new_guilds()
+
+    async def reload_once(self) -> None:
+        """Take a changed policy or identity file in, saying so when it names a new server."""
+        if self.reload is None:
+            raise RuntimeError("the public door is not started")
+        await self.reload.apoll()
+        self._say_new_guilds()
+
+    def _say_new_guilds(self) -> None:
+        """Say once, naming none, when the policy names a Discord server not named before."""
+        if self.reload is None:
+            return
+        guilds = _guilds(self.reload.policy)
+        if guilds - self._guilds:
+            log.warning("public door: the policy names a Discord server, whose channels only a "
+                        "running Nora lists; reads that need rooms answer unavailable")
+        self._guilds = guilds
 
     async def shutdown(self) -> None:
         """Close the streams with the listener, then what the parts built, then the pool."""

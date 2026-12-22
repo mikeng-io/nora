@@ -1,9 +1,10 @@
-"""The `[api]` settings: the public door a process of its own serves, and the services the
-installation registers on Nora's private door."""
+"""The `[api]` settings: who serves the public door, and the services the installation registers
+on Nora's private door."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -30,13 +31,18 @@ class ServiceConfig(BaseModel):
     recogniser_env: str = Field(min_length=1)
 
 
+#: Who serves the public door: nobody, the running Nora, or `nora public-door`, a process of
+#: its own.
+DoorServer = Literal["nobody", "nora", "public-door"]
+
+
 class PublicDoorConfig(BaseModel):
-    """`[api.public]`: off unless enabled; where it listens, the portal origin it binds a browser
-    to, and its own share of the database."""
+    """`[api.public]`: who serves the door, nobody by default; where it listens, the portal origin
+    it binds a browser to, and its own share of the database."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    enabled: bool = Field(default=False, strict=True)
+    served_by: DoorServer = "nobody"
     host: str = Field(default="127.0.0.1", min_length=1)
     # 0 lets the system choose a free port.
     port: int = Field(default=9111, ge=0, le=65535)

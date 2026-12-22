@@ -22,6 +22,7 @@ from .app import adoption, cli, lifecycle, runtime
 from .app.api import open_private_door
 from .app.composition import Dependencies, build_dependencies
 from .app.management import mount_management
+from .app.public_door_nora import NoraDoor, open_public_door
 from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
 from .app.startup import StartupError as StartupError
@@ -123,6 +124,7 @@ class App:
         self.driven = driven
         self._health_runner: AppRunner | None = None
         self._api_runner: AppRunner | None = None
+        self._public_door: NoraDoor | None = None
 
     # Convenience accessors: tests and the health app read these directly
     # rather than reaching into `deps`.
@@ -325,11 +327,12 @@ class App:
             await deps.background.cancel_all()
 
     async def _serve_http(self, health_app: Any) -> None:
-        """Start the health listener and, when configured, the loopback private API door."""
+        """Start the health listener and, when configured, the private and public API doors."""
         self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
         self._api_runner = await open_private_door(
             self.deps, token=self.cfg.credentials.get(OPERATOR_TOKEN_ENV, ""),
             services=self.services)
+        self._public_door = await open_public_door(self.cfg, self.deps, driven=self.driven)
 
     def _start_clocks(self) -> None:
         deps = self.deps
@@ -389,8 +392,10 @@ class App:
         await recorder.watch()
 
     async def shutdown(self) -> None:
+        public_door = self._public_door
         await lifecycle.close_dependencies(
             self.deps, health_runner=self._health_runner, api_runner=self._api_runner,
+            public_door=public_door.aclose if public_door is not None else None,
         )
 
 
