@@ -75,6 +75,17 @@ test("what changes while the first read is going on, or the one after a reset, i
   leave();
 });
 
+test("a notice after the page was left during a read does not hold the tab", async () => {
+  const real = client.invalidateQueries.bind(client);
+  // Without the limit a failure would go round for ever and never be told.
+  const rounds = vi.spyOn(client, "invalidateQueries").mockImplementation((...of) => { if (rounds.mock.calls.length > 100) throw new Error("goes round without end"); return real(...of); });
+  const leave = new QueryObserver(client, { queryKey: line("e"), queryFn: () => new Promise((r) => setTimeout(r, 3_000, 1)) }).subscribe(() => {});
+  leave();
+  notice();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(rounds).toHaveBeenCalledTimes(1);
+});
+
 test("a notice does not drop the older lines that somebody is waiting for", async () => {
   const older = new InfiniteQueryObserver(client, { queryKey: line("d"), queryFn: async ({ pageParam }) => { await new Promise((r) => setTimeout(r, 3_000)); return pageParam; }, initialPageParam: 0, getNextPageParam: (last: number) => last + 1 });
   const leave = older.subscribe(() => {});
