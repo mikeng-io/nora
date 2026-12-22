@@ -1,14 +1,15 @@
 import { SegmentedControl, Switch } from "glisse";
-import { UserRoundX } from "lucide-react";
+import { X } from "lucide-react";
 import { useState } from "react";
-import type { Action, ManageOp, Member, Place } from "../api/proposed";
+import type { Action, Managed, ManageOp, Place, Statement } from "../api/proposed";
 import { Brand } from "../gate/Brand";
 import { t, type MessageKey } from "../i18n";
-import { platformName, useNames } from "../shell/people";
+import { platformName } from "../shell/people";
 import { useMe } from "../shell/session";
-import { inTree, letBack, levelOf, LOOKS_AFTER, may, toChoose, verdict, why, type Choice } from "./access";
-import { LEVEL } from "./Board";
-import { Sure, useManage, useWhy } from "./parts";
+import { clock } from "../time";
+import { above, given, inTree, LOOKS_AFTER, may, on, states, toChoose, type Choice, type Who } from "./access";
+import { called, GIVEN } from "./Board";
+import { Sure, useManage } from "./parts";
 
 const KEEPS: Record<(typeof LOOKS_AFTER)[number], { name: MessageKey; note: MessageKey }> = {
   manage_members: { name: "manage.keeps.members", note: "manage.keeps.membersNote" },
@@ -17,51 +18,54 @@ const KEEPS: Record<(typeof LOOKS_AFTER)[number], { name: MessageKey; note: Mess
 };
 type Asked = { at: string; text: string; go: string; ops: ManageOp[] };
 
-/** One person, opened in their row: where they may do what and why, and what the one who asks may change of it. */
-export function Opened({ member, unit, places }: { member: Member; unit: Place; places: Place[] }) {
+/** One person, or anyone at all, opened in their row: what stands on each place, and what of it the one who asks may change. */
+export function Opened({ who, member, unit, places, statements }: { who: Who; member: Managed | undefined; unit: Place; places: Place[]; statements: Statement[] }) {
   const { manage, busy, failure } = useManage();
   const [asked, setAsked] = useState<Asked | null>(null);
   const [last, setLast] = useState<string | null>(null);
-  const names = useNames(), whys = useWhy(places);
-  const me = useMe()?.person.id === member.person.id;
-  const name = member.person.name, person = member.person.id;
-  const does = (at: string, ops: ManageOp[]) => { setAsked(null); setLast(at); void manage(...ops); };
+  const me = useMe()?.person.id === who, anyone = who === "anyone";
+  const name = anyone ? t("manage.anyone") : member?.person.name ?? "";
+  const does = (at: string, ops: ManageOp[]) => { setAsked(null); setLast(at); void manage(ops); };
   const sure = (at: string) => (
     <>
       {asked?.at === at && <Sure go={asked.go} busy={busy} onGo={() => does(at, asked.ops)} onLeave={() => setAsked(null)}>{asked.text}</Sure>}
       {last === at && failure}
     </>
   );
-  const choose = (place: Place, choice: Choice) => {
-    const { ops, against } = toChoose(member, place.id, choice);
-    if (!against.length) return does(place.id, ops);
-    setAsked({ at: place.id, ops, go: t("manage.shutHere"), text: t("manage.stillMay", { name, why: whys(against, place.id)[0]! }) });
+  const choose = (place: Place, own: Statement[], choice: Choice) => {
+    const { ops, listed } = toChoose(own, who, place, choice);
+    if (listed) return setAsked({ at: place.id, ops, go: t("manage.shutHere"), text: t("manage.sure.listed", { name }) });
+    if (choice === "shut" && place.kind !== "room") return setAsked({ at: place.id, ops, go: t("manage.shutHere"), text: t("manage.sure.out", { name, place: place.name ?? "" }) });
+    does(place.id, ops);
   };
-  const outOfAll = levelOf(member.verdicts, unit.id) === "shut";
-  const grants = may(unit, "manage_grants"), direct = verdict(member.verdicts, unit.id, "direct");
+  const whole = on(statements, who, unit.id), direct = !!states(whole, "direct") && !states(whole, "direct", "deny");
+  const keeps = may(unit, "delegate") || LOOKS_AFTER.some((a) => states(whole, a));
   return (
-    <div className="person1 swap">
+    <div className={anyone ? "person1 alone swap" : "person1 swap"}>
       <div>
         <h3>{t("manage.where")}</h3>
         <ul className="where">
-          {inTree(places).map(({ place, depth }) => {
-            const level = levelOf(member.verdicts, place.id), back = letBack(member, place.id), can = may(place, "manage_grants") && !member.suspended;
+          {inTree(places, unit.parent).filter(({ place }) => !place.retired).map(({ place, depth }) => {
+            const own = on(statements, who, place.id), stands = given(own);
+            const choices: { value: Choice; label: React.ReactNode }[] = [{ value: "none", label: t("manage.choice.none") }, { value: "look", label: t("manage.choice.look") }, { value: "talk", label: t("manage.choice.talk") }];
+            // Anyone at all can be let in and never shut out.
+            if (!anyone) choices.push({ value: "shut", label: <><X className="i" aria-hidden="true" /><span className="sr">{t("manage.given.shut")}</span></> });
             return (
-              <li key={place.id} style={{ paddingLeft: depth * 20 }}>
+              <li key={place.id} style={{ paddingLeft: depth * 16 }}>
                 <div className="one">
                   <div>
-                    <b>{place.kind === "room" ? place.name ?? t("room.unnamed") : t("manage.allOf", { place: place.name ?? "" })}</b>
-                    {level === "speak" && <span className="small">{t(LEVEL.speak)}</span>}
-                    {whys(why(member.verdicts, place.id), place.id).map((line) => <span className="small soft" key={line}>{line}</span>)}
+                    <b>{called(place)}</b>
+                    <Notes own={own} />
+                    {above(places, place).map((by) => ({ by, over: given(on(statements, who, by.id)) })).filter(({ over }) => over !== "none").map(({ by, over }) => (
+                      <span className="small soft" key={by.id}>{t("manage.over", { what: t(GIVEN[over]), place: by.name ?? "" })}</span>
+                    ))}
                   </div>
-                  {level === "shut" || !can ? <span className={level === "shut" ? "st refused" : "st"}>{t(LEVEL[level])}</span> : (
+                  {may(place, "manage_grants") && !member?.suspended ? (
                     <SegmentedControl
-                      aria-label={t("manage.mayAt", { name, place: place.name ?? "" })} aria-busy={busy}
-                      value={level === "speak" ? null : level} onValueChange={(v) => { if (!busy && v !== level) choose(place, v as Choice); }}
-                      items={[{ value: "none", label: t("manage.choice.none") }, { value: "look", label: t("manage.choice.look") }, { value: "talk", label: t("manage.choice.talk") }]}
+                      aria-label={t("manage.givenAt", { name, place: place.name ?? "" })} aria-busy={busy} data-stands={stands}
+                      value={stands === "speak" ? null : stands} onValueChange={(v) => { if (!busy && v !== stands) choose(place, own, v as Choice); }} items={choices}
                     />
-                  )}
-                  {can && back.length > 0 && !(place.kind === "unit") && <button type="button" className="b sm" disabled={busy} onClick={() => does(place.id, back)}>{t("manage.letBack")}</button>}
+                  ) : <span className={stands === "shut" ? "st refused" : "st"}>{t(GIVEN[stands])}</span>}
                 </div>
                 {sure(place.id)}
               </li>
@@ -69,47 +73,53 @@ export function Opened({ member, unit, places }: { member: Member; unit: Place; 
           })}
         </ul>
       </div>
-      <div>
-        <section>
-          <h3>{t("manage.accounts")}</h3>
-          <ul className="accounts">{member.accounts.map((a) => <li key={a.platform + a.label} title={platformName(a.platform)}><Brand of={a.platform} />{a.label ?? platformName(a.platform)}</li>)}</ul>
-        </section>
-        {unit.primary && grants && (
-          <section>
-            <Kept id="k-direct" name={t("manage.privately")} note={t("manage.privatelyNote", { name })} on={direct?.allowed ?? false} busy={busy || outOfAll || member.suspended} onChange={(on) => does("direct", on
-              ? [...(direct && !direct.allowed ? [{ kind: "retract_deny" as const, person, actions: ["direct"] as Action[], place: unit.id }] : []), { kind: "allow", person, actions: ["direct"], place: unit.id }]
-              : [{ kind: "retract_allow", person, actions: ["direct"], place: unit.id }])} />
-            {sure("direct")}
-          </section>
-        )}
-        {(may(unit, "delegate") || LOOKS_AFTER.some((a) => verdict(member.verdicts, unit.id, a)?.allowed)) && (
-          <section>
-            <h3>{t("manage.keeps", { unit: unit.name ?? "" })}</h3>
-            {LOOKS_AFTER.map((action) => {
-              const held = verdict(member.verdicts, unit.id, action), on = held?.allowed ?? false, { name: called, note } = KEEPS[action];
-              return (
-                <Kept key={action} id={`k-${action}`} name={t(called)} note={on ? whys(held!.because, unit.id).join(t("join.parts")) : t(note)} on={on} busy={busy || member.suspended || !may(unit, "delegate")} onChange={(to) => {
-                  const ops: ManageOp[] = [{ kind: to ? "allow" : "retract_allow", person, actions: [action], place: unit.id }];
+      {!anyone && (
+        <div>
+          {member && member.accounts.length > 0 && (
+            <section>
+              <h3>{t("manage.accounts")}</h3>
+              <ul className="accounts">{member.accounts.map((a) => <li key={a.platform + a.label} title={platformName(a.platform)}><Brand of={a.platform} />{a.label ?? platformName(a.platform)}</li>)}</ul>
+            </section>
+          )}
+          {unit.primary && may(unit, "manage_grants") && (
+            <section>
+              <Kept id="k-direct" name={t("manage.privately")} note={t("manage.privatelyNote", { name })} on={direct} busy={busy || !!member?.suspended} onChange={(to) => does("direct", ([
+                [to && states(whole, "direct", "deny"), "retract_deny"], [to && !states(whole, "direct"), "allow"], [!to, "retract_allow"],
+              ] as const).flatMap(([wanted, kind]) => (wanted ? [{ kind, subject: who, actions: ["direct"] as Action[], place: unit.id }] : [])))} />
+              {sure("direct")}
+            </section>
+          )}
+          {keeps && (
+            <section>
+              <h3>{t("manage.keeps", { unit: unit.name ?? "" })}</h3>
+              {LOOKS_AFTER.map((action) => (
+                <Kept key={action} id={`k-${action}`} name={t(KEEPS[action].name)} note={t(KEEPS[action].note)} on={!!states(whole, action) && !states(whole, action, "deny")} busy={busy || !!member?.suspended || !may(unit, "delegate")} onChange={(to) => {
+                  const ops: ManageOp[] = [{ kind: to ? "allow" : "retract_allow", subject: who, actions: [action], place: unit.id }];
                   if (!to && !me) return does("keeps", ops);
                   setAsked({ at: "keeps", ops, go: t(to ? "manage.keeps.give" : "manage.keeps.take"), text: to ? t(`manage.sure.${action}`, { name, unit: unit.name ?? "" }) : t("manage.sure.own") });
                 }} />
-              );
-            })}
-            {sure("keeps")}
-          </section>
-        )}
-        {grants && !me && (
-          <section>
-            {outOfAll
-              ? <button type="button" className="b sm" disabled={busy} onClick={() => does("out", letBack(member, unit.id))}>{t("manage.letBackAll", { place: unit.name ?? "" })}</button>
-              : <button type="button" className="b bad sm" disabled={busy} onClick={() => setAsked({ at: "out", go: t("manage.shutOut"), text: t("manage.sure.out", { name, unit: unit.name ?? "" }), ops: [{ kind: "deny", person, actions: unit.primary ? ["view", "speak", "direct"] : ["view", "speak"], place: unit.id }] })}>
-                  <UserRoundX className="i" aria-hidden="true" />{t("manage.shutOutOf", { name: names([member.person], true), unit: unit.name ?? "" })}
-                </button>}
-            {sure("out")}
-          </section>
-        )}
-      </div>
+              ))}
+              {sure("keeps")}
+            </section>
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+/** Where what stands on a place comes from and since when, and what of it is not as plain as the choice beside it. */
+function Notes({ own }: { own: Statement[] }) {
+  const talk = own.filter((s) => s.action === "speak" || s.action === "view"), first = talk.find((s) => s.effect === "deny") ?? talk[0];
+  if (!first) return null;
+  const denied = talk.filter((s) => s.effect === "deny");
+  return (
+    <>
+      {given(own) === "speak" && <span className="small">{t("manage.given.speak")}</span>}
+      {denied.length === 1 && <span className="small">{t(denied[0]!.action === "speak" ? "manage.only.speak" : "manage.only.view")}</span>}
+      <span className="small soft">{t(first.sources.includes("member_list") ? "manage.fromList" : "manage.since", { when: clock(first.since) })}</span>
+      {talk.some((s) => !s.in_force) && <span className="small soft">{t("manage.notYet")}</span>}
+    </>
   );
 }
 

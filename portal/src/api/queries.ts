@@ -71,7 +71,14 @@ export const q = {
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
   health: queryOptions({ queryKey: ["health"], queryFn: () => proposal(proposed.health()) }),
-  managed: queryOptions({ queryKey: ["managed", "places"], queryFn: () => proposal(proposed.places()) }),
-  access: queryOptions({ queryKey: ["managed", "access"], queryFn: () => proposal(proposed.access()) }),
-  seenAccounts: queryOptions({ queryKey: ["managed", "seen"], queryFn: () => proposal(proposed.seenAccounts()) }),
+  /** What the one who asks manages, with every statement on it: read a place at a time, and shown only once all of it is there. */
+  managed: queryOptions({
+    queryKey: ["managed", "places"],
+    queryFn: async () => {
+      const { payload: places, ...answer } = await proposal(proposed.resources());
+      const each = await Promise.all((places ?? []).map((p) => proposal(proposed.statements(p.id))));
+      return { ...answer, payload: places && { places, statements: each.flatMap((e) => e.payload ?? []) } };
+    },
+  }),
+  managedPeople: queryOptions({ queryKey: ["managed", "people"], queryFn: () => proposal(proposed.managedPeople()) }),
 };

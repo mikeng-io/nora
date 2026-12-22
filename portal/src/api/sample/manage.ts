@@ -1,6 +1,5 @@
-// The sample's unit as somebody who looks after it reads and changes it. Here the sample decides
-// what Nora would: from statements, each allowing or denying something in a place and all below it.
-import type { Access, Action, ManageOp, Managed, Member, Person, Place, Read, Reason, SeenAccount, Verdict } from "../proposed";
+// The sample's unit as somebody who looks after it reads and changes it.
+import type { Action, Done, ManageOp, Managed, Person, Place, Read, Statement } from "../proposed";
 import { now as clockNow } from "../../now";
 import { ago, people, rooms } from "./common";
 import { announce } from "./state";
@@ -9,127 +8,83 @@ const { you, theo, mei, ravi } = people;
 const someone = (name: string): Person => ({ id: `person-${name.toLowerCase()}`, name });
 const [ada, bo, jonas, lin, tobias] = ["Ada", "Bo", "Jonas", "Lin", "Tobias"].map(someone) as [Person, Person, Person, Person, Person];
 
-const UNIT = "place-friends", CRAG = "place-crag";
-const place = (p: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Place => ({ parent: UNIT, platform: null, yours: [], primary: false, room: null, ...p });
-const channel = (name: string, members: number): Place => place({
-  id: `room-crag-${name}`, kind: "room", name, parent: CRAG, platform: "discord",
-  room: { from: "found", by: null, at: null, members, hears: name === "general" ? "all" : "addressed", tools: ["Weather", "Places"], tells_where: false },
-});
-let places: Place[] = [
+const UNIT = "place-friends", CRAG = "place-crag", KYOTO = "room-kyoto";
+const place = (p: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Place =>
+  ({ parent: UNIT, platform: null, actions: ["manage_members", "manage_grants", "delegate"], origin: "declared", retired: false, primary: false, settings: null, ...p });
+const channel = (name: string, more: Partial<Place> = {}): Place =>
+  place({ id: `room-crag-${name}`, kind: "room", name, parent: CRAG, platform: "discord", origin: "discovered", settings: { hears: name === "general" ? "all" : "addressed", tools: ["Weather", "Places"], tells_where: false }, ...more });
+const places: Place[] = [
   place({ id: UNIT, kind: "unit", name: "Friends", parent: null, primary: true }),
-  place({ id: rooms.hikers.id, kind: "room", name: rooms.hikers.name, platform: "signal", room: { from: "file", by: null, at: null, members: 4, hears: "all", tools: ["Weather", "Places", "Transport", "Music"], tells_where: true } }),
-  place({ id: rooms.flat.id, kind: "room", name: rooms.flat.name, platform: "whatsapp", room: { from: "file", by: null, at: null, members: 4, hears: "all", tools: ["Places", "Transport"], tells_where: true } }),
+  place({ id: rooms.hikers.id, kind: "room", name: rooms.hikers.name, platform: "signal", settings: { hears: "all", tools: ["Weather", "Places", "Transport", "Music"], tells_where: true } }),
+  place({ id: rooms.flat.id, kind: "room", name: rooms.flat.name, platform: "whatsapp", settings: { hears: "all", tools: ["Places", "Transport"], tells_where: true } }),
   place({ id: CRAG, kind: "space", name: "Crag club", platform: "discord" }),
-  channel("general", 38), channel("topos", 38), channel("lifts", 12),
-  place({ id: "room-kyoto", kind: "room", name: "Kyoto in March", platform: "telegram", room: { from: "room", by: theo, at: ago(24 * 11), members: null, hears: "addressed", tools: ["Places"], tells_where: false } }),
+  channel("general"), channel("topos"), channel("lifts"), channel("summer-trip", { retired: true }),
+  place({ id: KYOTO, kind: "room", name: "Kyoto in March", platform: "telegram", settings: { hears: "addressed", tools: ["Places"], tells_where: false } }),
 ];
 
-type Statement = { who: string | "anyone"; effect: "allow" | "deny"; action: Action; place: string; source: Reason["source"] };
-const gave = (by: Person | null, days: number): Reason["source"] => ({ kind: "given", by, at: ago(24 * days) });
 const TALK: Action[] = ["view", "speak"];
-const state = (who: Person | "anyone", actions: Action[], at: string, source: Reason["source"], effect: Statement["effect"] = "allow"): Statement[] =>
-  actions.map((action) => ({ who: who === "anyone" ? who : who.id, effect, action, place: at, source }));
-const list = (room: string): Reason["source"] => ({ kind: "list", room });
+const state = (subject: Person | "anyone", actions: Action[], at: string, days: number, { effect = "allow", sources = ["authored"], in_force = true }: Partial<Statement> = {}): Statement[] =>
+  actions.map((action) => ({ subject, place: at, action, effect, sources, since: ago(24 * days), in_force }));
+const list: Partial<Statement> = { sources: ["member_list"] }, deny: Partial<Statement> = { effect: "deny" };
 
 let statements: Statement[] = [
-  ...state(you, [...TALK, "direct", "manage_members", "manage_grants", "delegate"], UNIT, gave(null, 96)),
-  ...state(theo, [...TALK, "direct", "manage_members"], UNIT, gave(you, 90)),
-  ...state(mei, TALK, rooms.hikers.id, list(rooms.hikers.id)),
-  ...state(mei, ["direct"], UNIT, gave(you, 61)),
-  ...state(mei, TALK, CRAG, gave(theo, 40)),
-  ...state(mei, TALK, "room-kyoto", gave(theo, 11)),
-  ...state(ravi, TALK, rooms.hikers.id, list(rooms.hikers.id)),
-  ...state(ravi, ["direct"], UNIT, gave(you, 58)),
-  ...state(ravi, TALK, "room-crag-lifts", gave(theo, 9)),
-  ...state(ada, ["view"], CRAG, gave(theo, 21)),
-  ...state(ada, ["speak"], "room-crag-topos", gave(you, 20)),
-  ...state(jonas, TALK, "room-crag-lifts", gave(theo, 9)),
-  ...state(lin, TALK, rooms.flat.id, list(rooms.flat.id)),
-  ...state(tobias, TALK, CRAG, gave(theo, 33)),
-  ...state(tobias, TALK, "room-crag-general", gave(you, 6), "deny"),
-  ...state(bo, TALK, rooms.flat.id, list(rooms.flat.id)),
-  ...state(bo, [...TALK, "direct"], UNIT, gave(you, 2), "deny"),
-  ...state("anyone", ["speak"], "room-crag-general", gave(theo, 33)),
+  ...state(you, [...TALK, "direct", "manage_members", "manage_grants", "delegate"], UNIT, 96),
+  ...state(theo, [...TALK, "direct", "manage_members"], UNIT, 90),
+  ...state(mei, TALK, rooms.hikers.id, 61, list), ...state(mei, ["direct"], UNIT, 61), ...state(mei, TALK, CRAG, 40), ...state(mei, TALK, KYOTO, 11),
+  ...state(ravi, TALK, rooms.hikers.id, 58, list), ...state(ravi, ["direct"], UNIT, 58), ...state(ravi, TALK, "room-crag-lifts", 9),
+  ...state(ada, ["view"], CRAG, 21), ...state(ada, TALK, "room-crag-topos", 20),
+  ...state(jonas, TALK, "room-crag-lifts", 9),
+  ...state(lin, TALK, rooms.flat.id, 44, list),
+  ...state(tobias, TALK, CRAG, 33), ...state(tobias, TALK, "room-crag-general", 6, deny),
+  ...state(bo, TALK, rooms.flat.id, 30, list), ...state(bo, [...TALK, "direct"], UNIT, 2, deny),
+  ...state("anyone", ["speak"], "room-crag-general", 33),
 ];
 
-const ACCOUNTS: Record<string, Member["accounts"]> = {
-  [you.id]: [{ platform: "signal", label: "Number ending 4821" }, { platform: "discord", label: "ines.k" }],
-  [theo.id]: [{ platform: "signal", label: "Theo" }, { platform: "whatsapp", label: "Theo" }, { platform: "discord", label: "Theo" }],
-  [mei.id]: [{ platform: "signal", label: "Mei" }, { platform: "discord", label: "Mei" }, { platform: "telegram", label: "Mei" }],
-  [ravi.id]: [{ platform: "signal", label: "Ravi" }, { platform: "discord", label: "Ravi" }],
-  [ada.id]: [{ platform: "discord", label: "Ada" }],
-  [jonas.id]: [{ platform: "discord", label: "Jonas" }],
-  [lin.id]: [{ platform: "whatsapp", label: "Lin" }],
-  [tobias.id]: [{ platform: "discord", label: "Tobi" }],
-  [bo.id]: [{ platform: "whatsapp", label: "Bo" }],
-};
-let known: Person[] = [you, theo, ada, bo, jonas, lin, mei, ravi, tobias];
-let seen: SeenAccount[] = [
-  { id: "account-pocketjam", platform: "discord", label: "pocketjam", room: "room-crag-lifts", since: ago(24 * 3) },
-  { id: "account-nadia", platform: "telegram", label: "Nadia", room: "room-kyoto", since: ago(24 * 1.5) },
-  { id: "account-crimpy", platform: "discord", label: "crimpy", room: "room-crag-topos", since: ago(20) },
-];
-
-/** The place and all it is in, nearest first. */
-const above = (id: string): string[] => { const at = places.find((p) => p.id === id); return at ? [id, ...(at.parent ? above(at.parent) : [])] : []; };
-const ACTIONS: Action[] = ["view", "speak", "direct", "manage_members", "manage_grants", "delegate"];
-
-function verdicts(who: string | "anyone"): Verdict[] {
-  return places.flatMap((p) => ACTIONS.flatMap((action): Verdict[] => {
-    if (action === "direct" && !p.primary) return [];
-    const open = action === "view" || action === "speak";
-    const on = above(p.id).flatMap((at) => statements.filter((s) => s.place === at && s.action === action && (s.who === who || (open && s.who === "anyone"))));
-    const denied = on.filter((s) => s.effect === "deny"), counts = denied.length ? denied : on;
-    if (!counts.length) return [];
-    return [{ place: p.id, action, allowed: !denied.length, because: counts.map((s) => ({ effect: s.effect, place: s.place, to: s.who === "anyone" ? "anyone" : "person", source: s.source })) }];
-  }));
-}
+const known: Managed[] = ([
+  [you, ["signal", "discord"]], [theo, ["signal", "whatsapp", "discord"]], [mei, ["signal", "discord", "telegram"]], [ravi, ["signal", "discord"]],
+  [ada, ["discord"]], [jonas, ["discord"]], [lin, ["whatsapp"]], [tobias, ["discord"]], [bo, ["whatsapp"]],
+] as [Person, string[]][]).map(([person, on]) => ({ person, suspended: false, accounts: on.map((platform) => ({ platform, label: person.name })) }));
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const read = <T>(payload: T): Read<T> => ({ outcome: "ok", when: clockNow().toISOString(), payload });
-/** How long one proof is good for, in ms. */
-const GOOD = 5 * 60_000;
+/** How long one proof is good for, and how long a statement is written before it is in force, in ms. */
+const GOOD = 5 * 60_000, SETTLES = 1_400;
 let provenAt = -Infinity;
 
-function apply(op: ManageOp): Managed {
-  if (op.kind === "register") {
-    const account = seen.find((s) => s.id === op.account), name = op.name.trim();
-    if (!account || !name) return { outcome: "rejected" };
-    const person = { id: `person-${account.id}`, name };
-    known = [...known, person];
-    ACCOUNTS[person.id] = [{ platform: account.platform, label: account.label }];
-    seen = seen.filter((s) => s !== account);
-    return { outcome: "complete", subject: person.id };
-  }
-  if (op.kind === "rename_room" || op.kind === "remove_room") {
-    const room = places.find((p) => p.id === op.place);
-    if (!room?.room || (op.kind === "remove_room" && room.room.from !== "room")) return { outcome: "rejected" };
-    // As on the platforms: she can rename a room only where she looks after it there too.
-    if (op.kind === "rename_room" && room.platform === "whatsapp") return { outcome: "denied", reason: "platform" };
-    places = op.kind === "remove_room" ? places.filter((p) => p !== room) : places.map((p) => (p === room ? { ...p, name: op.name } : p));
-    return { outcome: "complete" };
-  }
-  const effect = op.kind.endsWith("allow") ? "allow" : "deny", person = op.person === "anyone" ? op.person : known.find((p) => p.id === op.person);
-  if (!person || !places.some((p) => p.id === op.place)) return { outcome: "rejected" };
-  const mine = (s: Statement) => s.who === op.person && s.place === op.place && s.effect === effect && op.actions.includes(s.action) && s.source.kind === "given";
-  statements = statements.filter((s) => !mine(s));
-  if (!op.kind.startsWith("retract")) statements = [...statements, ...state(person, op.actions, op.place, { kind: "given", by: you, at: clockNow().toISOString() }, effect)];
+const subject = (s: Statement) => (s.subject === "anyone" ? s.subject : s.subject.id);
+
+function apply(op: ManageOp): Done {
+  const who = op.subject === "anyone" ? op.subject : known.find((k) => k.person.id === op.subject)?.person;
+  if (!who || !places.some((p) => p.id === op.place)) return { outcome: "rejected" };
+  const effect = op.kind.endsWith("allow") ? "allow" : "deny";
+  const is = (s: Statement) => subject(s) === op.subject && s.place === op.place && s.effect === effect && op.actions.includes(s.action);
+  // Only what somebody gave can be taken back; a member list keeps its own hold.
+  statements = statements.flatMap((s) => {
+    const sources = is(s) ? s.sources.filter((from) => from !== "authored") : s.sources;
+    return sources.length ? [{ ...s, sources }] : [];
+  });
+  if (op.kind.startsWith("retract")) return { outcome: "complete" };
+  const held = statements.filter(is).map((s) => s.action), fresh = state(who, op.actions.filter((a) => !held.includes(a)), op.place, 0, { effect, in_force: false });
+  statements = [...statements.map((s) => (is(s) ? { ...s, sources: [...s.sources, "authored" as const] } : s)), ...fresh];
+  void pause(SETTLES).then(() => {
+    statements = statements.map((s) => (fresh.includes(s) ? { ...s, in_force: true } : s));
+    announce("manage");
+  });
   return { outcome: "complete" };
 }
 
 export const sampleManage = {
-  async places(): Promise<Read<Place[]>> {
-    const held = verdicts(you.id);
-    return read(places.map((p) => ({ ...p, yours: held.filter((v) => v.place === p.id && v.allowed && !["view", "speak", "direct"].includes(v.action)).map((v) => v.action) })));
+  async resources(): Promise<Read<Place[]>> {
+    return read(places);
   },
-  async access(): Promise<Read<Access>> {
-    return read({ members: known.map((person) => ({ person, accounts: ACCOUNTS[person.id] ?? [], suspended: false, verdicts: verdicts(person.id) })), anyone: verdicts("anyone") });
+  async statements(place: string): Promise<Read<Statement[]>> {
+    return read(statements.filter((s) => s.place === place));
   },
-  async seenAccounts(): Promise<Read<SeenAccount[]>> {
-    return read(seen);
+  async managedPeople(): Promise<Read<Managed[]>> {
+    return read(known);
   },
   /** One management operation. The same id again is the same operation. */
-  async manage(_id: string, op: ManageOp): Promise<Managed> {
+  async manage(_id: string, op: ManageOp): Promise<Done> {
     await pause(260);
     if (Date.now() - provenAt > GOOD) return { outcome: "denied", reason: "needs_proof" };
     const done = apply(op);
@@ -137,7 +92,7 @@ export const sampleManage = {
     return done;
   },
   /** Proves again who is there, with a passkey. */
-  async prove(): Promise<Managed> {
+  async prove(): Promise<Done> {
     await pause(700);
     provenAt = Date.now();
     return { outcome: "complete" };

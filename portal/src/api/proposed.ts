@@ -108,48 +108,33 @@ export type Passkey = { id: string; label: string; added_at: string };
 export type Choices = { social_reading: boolean };
 export type Health = { part: string; detail: string; state: "working" | "down" | "unknown"; since: string | null };
 
-/* What whoever looks after a unit reads and changes there (docs/design/web/manage.md). Every read holds only what the one
-   who asks may manage, and each verdict is Nora's own. */
+/* What whoever looks after something reads and changes there (docs/design/web/manage.md): `GET /v1/management/resources`
+   and `/statements?resource=`, which hold statements and never a verdict. */
 
 /** What a statement allows or denies, as docs/design/identity/access.md names them. */
 export type Action = "speak" | "view" | "direct" | "manage_members" | "manage_grants" | "delegate";
-/** A unit, a server in it, or a room. Everything but the unit is in one other. */
+/** One place in the part of the tree that the one who asks manages. Its top has no parent, whatever may lie above. */
 export type Place = {
-  id: string; kind: "unit" | "space" | "room"; name: string | null; parent: string | null; platform: string | null;
+  id: string; kind: "workspace" | "unit" | "space" | "room"; name: string | null; parent: string | null; platform: string | null;
   /** The management actions that the one who asks holds there. */
-  yours: Action[];
-  /** Whether private messages with Nora are allowed or denied here: in the primary unit alone. */
-  primary: boolean;
-  room: RoomFacts | null;
+  actions: Action[];
+  /** Named in the settings file, or found in its server. A retired one is no longer there and keeps its statements. */
+  origin: "declared" | "discovered"; retired: boolean;
+  /** Of a unit, whether it is the one where private messages are allowed; of a room, what Nora does in it. */
+  primary: boolean; settings: RoomSettings | null;
 };
-export type RoomFacts = {
-  /** Written in the settings file, found in its server, or registered from inside the room. */
-  from: "file" | "found" | "room"; by: Person | null; at: string | null;
-  /** How many people are in it; null when its list cannot be read, which is not the same as nobody. */
-  members: number | null;
-  /** Whether she takes in everything said there or only what is said to her, what she may use there, and whether she may say there where people are. */
-  hears: "all" | "addressed"; tools: string[]; tells_where: boolean;
+/** Whether she takes in everything said there or only what is said to her, what she may use, and whether she may say there where people are. */
+export type RoomSettings = { hears: "all" | "addressed"; tools: string[]; tells_where: boolean };
+/** What stands on one place for one subject. It stands while any of its sources holds it; one that is not in force yet is written and will be. */
+export type Statement = {
+  subject: Person | "anyone"; place: string; action: Action; effect: "allow" | "deny";
+  sources: ("authored" | "member_list")[]; since: string; in_force: boolean;
 };
-/** One statement that decides a verdict, and how it came to be held: somebody gave it, or a room's list did. A place or a room that the one who asks does not manage is null, and nothing more is said of it. */
-export type Reason = {
-  effect: "allow" | "deny"; place: string | null; to: "person" | "anyone";
-  source: { kind: "given"; by: Person | null; at: string } | { kind: "list"; room: string | null };
-};
-/** What was decided for one action in one place, with every statement it rests on, nearest first. One nobody ever allowed is not there. */
-export type Verdict = { place: string; action: Action; allowed: boolean; because: Reason[] };
-/** An account of somebody else is said by its label, never by a full number or handle. */
-export type Member = { person: Person; accounts: { platform: string; label: string | null }[]; suspended: boolean; verdicts: Verdict[] };
-/** What anyone at all may do, known to Nora or not. */
-export type Access = { members: Member[]; anyone: Verdict[] };
-/** An account that was seen in a room and belongs to nobody Nora knows. */
-export type SeenAccount = { id: string; platform: string; label: string; room: string; since: string };
-export type ManageOp =
-  | { kind: "register"; account: string; name: string }
-  | { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; person: string | "anyone"; actions: Action[]; place: string }
-  | { kind: "rename_room"; place: string; name: string }
-  | { kind: "remove_room"; place: string };
-/** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old, `platform` when the platform refused. `subject` is whom a registration made. */
-export type Managed = { outcome: Act["outcome"] | "incomplete"; reason?: string; subject?: string };
+/** Somebody in reach, with their accounts there by label, never by a full number or handle. */
+export type Managed = { person: Person; suspended: boolean; accounts: { platform: string; label: string | null }[] };
+export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };
+/** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old. */
+export type Done = { outcome: Act["outcome"] | "incomplete"; reason?: string };
 
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {

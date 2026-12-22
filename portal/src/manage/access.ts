@@ -1,68 +1,58 @@
-import type { Access, Action, ManageOp, Member, Place, Reason, Verdict } from "../api/proposed";
+import type { Action, ManageOp, Place, Statement } from "../api/proposed";
 
-/** What somebody may do with Nora in one place, as one thing. To talk and to see are two statements, so one may stand without the other. */
-export type Level = "talk" | "speak" | "look" | "none" | "shut";
-export type Choice = "none" | "look" | "talk";
-/** What each choice allows. */
-const GIVES: Record<Choice, Action[]> = { none: [], look: ["view"], talk: ["view", "speak"] };
-const TALK = GIVES.talk;
+/** What stands for somebody on one place, as one thing. To talk and to see are two statements, so one may stand without the other. */
+export type Given = "talk" | "speak" | "look" | "none" | "shut";
+export type Choice = "none" | "look" | "talk" | "shut";
+export type Who = string | "anyone";
+const TALK: Action[] = ["view", "speak"];
+const ALLOWS: Record<Choice, Action[]> = { none: [], look: ["view"], talk: TALK, shut: [] };
 
-export const verdict = (verdicts: Verdict[], place: string, action: Action) => verdicts.find((v) => v.place === place && v.action === action);
+const isOf = (s: Statement, who: Who) => (s.subject === "anyone" ? who === "anyone" : s.subject.id === who);
+/** The statements about somebody on one place itself. */
+export const on = (statements: Statement[], who: Who, place: string) => statements.filter((s) => s.place === place && isOf(s, who));
+export const states = (own: Statement[], action: Action, effect: Statement["effect"] = "allow") => own.find((s) => s.action === action && s.effect === effect);
 
-export function levelOf(verdicts: Verdict[], place: string): Level {
-  const [view, speak] = TALK.map((action) => verdict(verdicts, place, action));
-  if (speak?.allowed) return view?.allowed ? "talk" : "speak";
-  if (view?.allowed) return "look";
-  return [view, speak].some((v) => v?.because.some((r) => r.effect === "deny")) ? "shut" : "none";
+/** What was given on this place, and nothing of what the places around it say. Here as everywhere a deny wins. */
+export function given(own: Statement[]): Given {
+  const [see, talk] = TALK.map((action) => (states(own, action, "deny") ? "deny" : states(own, action) ? "allow" : null));
+  if (talk === "allow") return see === "allow" ? "talk" : "speak";
+  if (see === "allow") return "look";
+  return see || talk ? "shut" : "none";
 }
 
-/** Why it is so: what allows the most that is allowed there, or what denies it. */
-export function why(verdicts: Verdict[], place: string): Reason[] {
-  const [view, speak] = TALK.map((action) => verdict(verdicts, place, action));
-  return (speak?.allowed ? speak : view?.allowed ? view : speak ?? view)?.because ?? [];
-}
-
-const given = (r: Reason, place: string) => r.source.kind === "given" && r.place === place && r.to === "person";
-
-/** What it takes to bring somebody to a choice in a place. What still allows more there is `against` it: then only shutting them out there does it. */
-export function toChoose(member: Member, place: string, choice: Choice): { ops: ManageOp[]; against: Reason[] } {
-  const person = member.person.id, ops: ManageOp[] = [], against: Reason[] = [];
-  const add: Action[] = [], back: Action[] = [], deny: Action[] = [];
-  for (const action of TALK) {
-    const v = verdict(member.verdicts, place, action), wanted = GIVES[choice].includes(action);
-    if (wanted && !v?.allowed) add.push(action);
-    if (wanted || !v?.allowed) continue;
-    if (v.because.some((r) => given(r, place))) back.push(action);
-    const still = v.because.filter((r) => !given(r, place));
-    if (still.length) { deny.push(action); against.push(...still); }
+/** What it takes to make this what stands on a place. What a member list holds cannot be taken back: `listed` says so, and then only a deny ends it. */
+export function toChoose(own: Statement[], who: Who, { id: place, primary }: Pick<Place, "id" | "primary">, choice: Choice): { ops: ManageOp[]; listed: boolean } {
+  const want = ALLOWS[choice], ops: ManageOp[] = [];
+  const add = (kind: ManageOp["kind"], actions: Action[]) => { if (actions.length) ops.push({ kind, subject: who, actions, place }); };
+  // Shut out of the unit where private messages are allowed, somebody has none of those either.
+  const all: Action[] = primary ? [...TALK, "direct"] : TALK;
+  const held = (action: Action) => states(own, action);
+  if (choice === "shut") {
+    // What was given stays beneath, so letting them back in brings it back.
+    add("deny", all.filter((a) => !states(own, a, "deny")));
+    return { ops, listed: false };
   }
-  if (add.length) ops.push({ kind: "allow", person, actions: add, place });
-  if (back.length) ops.push({ kind: "retract_allow", person, actions: back, place });
-  if (deny.length) ops.push({ kind: "deny", person, actions: deny, place });
-  return { ops, against };
+  const kept = TALK.filter((a) => !want.includes(a) && held(a)?.sources.includes("member_list"));
+  add("retract_deny", all.filter((a) => states(own, a, "deny") && !kept.includes(a)));
+  add("allow", want.filter((a) => !held(a)));
+  add("retract_allow", TALK.filter((a) => !want.includes(a) && held(a)?.sources.includes("authored")));
+  add("deny", kept.filter((a) => !states(own, a, "deny")));
+  return { ops, listed: kept.length > 0 };
 }
 
-/** Where somebody is shut out by a statement of that very place, which can be taken back there. */
-export function letBack(member: Member, place: string): ManageOp[] {
-  const actions = [...TALK, "direct" as const].filter((action) => {
-    const v = verdict(member.verdicts, place, action);
-    return v && !v.allowed && v.because.some((r) => r.effect === "deny" && given(r, place));
-  });
-  return actions.length ? [{ kind: "retract_deny", person: member.person.id, actions, place }] : [];
-}
-
-/** The places in the order of the tree, each with what it is in before it. */
+/** The places in the order of the tree, each with how deep it lies. */
 export function inTree(places: Place[], parent: string | null = null, depth = 0): { place: Place; depth: number }[] {
   return places.filter((p) => p.parent === parent).flatMap((place) => [{ place, depth }, ...inTree(places, place.id, depth + 1)]);
 }
+/** What a place is in, nearest first, as far as the one who asks manages it. */
+export function above(places: Place[], place: Place): Place[] {
+  const next = places.find((p) => p.id === place.parent);
+  return next ? [next, ...above(places, next)] : [];
+}
 
-/** Whether the one who asks may do this there: a management action reaches what lies below, which Nora says for every place. */
-export const may = (place: Place | undefined, action: Action) => !!place?.yours.includes(action);
+/** Whether the one who asks may write this there. */
+export const may = (place: Place | undefined, action: Action) => !!place?.actions.includes(action);
 
 export const LOOKS_AFTER = ["manage_members", "manage_grants", "delegate"] as const;
-export const looksAfter = (m: Member, place: string) => LOOKS_AFTER.filter((action) => verdict(m.verdicts, place, action)?.allowed);
-
-/** Who may talk with her in a room, and whether anyone may. */
-export function talkers(access: Access, room: string) {
-  return { people: access.members.filter((m) => ["talk", "speak"].includes(levelOf(m.verdicts, room))), anyone: verdict(access.anyone, room, "speak")?.allowed ?? false };
-}
+/** Whether somebody was given to look after a place. */
+export const looksAfter = (statements: Statement[], who: Who, place: string) => { const own = on(statements, who, place); return LOOKS_AFTER.some((a) => states(own, a) && !states(own, a, "deny")); };

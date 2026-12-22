@@ -1,6 +1,6 @@
 import { KeyRound } from "lucide-react";
 import { Modal } from "glisse";
-import { proposed, type Managed } from "../api/proposed";
+import { proposed, type Done } from "../api/proposed";
 import { t } from "../i18n";
 import { useAct } from "./act";
 import { store } from "./store";
@@ -9,7 +9,7 @@ import { store } from "./store";
 const asking = store<((given: boolean) => void) | null>(null);
 
 /** Does what needs fresh proof. Where the last proof is missing or too old, the person is asked for it, and then it goes on by itself. */
-export async function withProof(work: () => Promise<Managed>): Promise<Managed> {
+export async function withProof(work: () => Promise<Done>): Promise<Done> {
   const first = await work();
   if (first.reason !== "needs_proof") return first;
   const given = await new Promise<boolean>((answer) => {

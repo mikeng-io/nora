@@ -1,44 +1,48 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { SegmentedControl } from "glisse";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { useState } from "react";
-import type { Access, Place } from "../api/proposed";
+import type { Managed, Place, Statement } from "../api/proposed";
 import { q } from "../api/queries";
 import { t, tn } from "../i18n";
 import { useNames } from "../shell/people";
 import { ProofAsked } from "../shell/proof";
 import { useMe } from "../shell/session";
 import { Held, ReadNotice } from "../threads/ReadNotice";
-import { inTree, looksAfter, may } from "./access";
+import { above, looksAfter, type Who } from "./access";
 import { Board } from "./Board";
 import { Health } from "./Health";
-import { Newcomers } from "./Newcomers";
 import { Opened } from "./Opened";
+import { ToSay } from "./parts";
 import { Rooms } from "./Rooms";
 import { VIEWS, type View } from "./views";
 
 /** With more people than this there is a box to find one. */
 const MANY = 12;
 
-/** For those who look after a unit: who may do what in it and why, its rooms, and whether Nora's parts work. */
+/** For those who look after a unit: what was given to whom in it, its rooms, and whether Nora's parts work. */
 export function ManagePage({ view }: { view: View }) {
-  const managed = useQuery(q.managed), access = useQuery(q.access), health = useQuery(q.health);
+  const managed = useQuery(q.managed), people = useQuery(q.managedPeople), health = useQuery(q.health);
   const [chosen, setChosen] = useState<string | null>(null);
   const names = useNames();
-  const places = managed.data?.payload ?? [], units = places.filter((p) => p.kind === "unit");
-  const unit = units.find((u) => u.id === chosen) ?? units[0];
-  const mine = unit ? inTree(places).map(({ place }) => place).filter((p) => within(places, p, unit.id)) : [];
+  const { places = [], statements = [] } = managed.data?.payload ?? {};
+  // Somebody may look after a server or a room alone; then that is the top of what they see.
+  const tops = places.filter((p) => p.kind === "unit" || (p.parent === null && p.kind !== "workspace"));
+  const top = tops.find((u) => u.id === chosen) ?? tops[0];
+  // What lies above it, as far as it is theirs too, says something about it and is shown beside it.
+  const mine = top ? [...above(places, top), ...places.filter((p) => p === top || above(places, p).includes(top))] : [];
+  const everyone = known(people.data?.payload ?? [], statements.filter((s) => mine.some((p) => p.id === s.place)));
+  const keepers = top ? everyone.filter((m) => looksAfter(statements, m.person.id, top.id)).map((m) => m.person) : [];
   const ill = health.data?.payload?.filter((h) => h.state !== "working").length;
-  const keepers = unit && access.data?.payload?.members.filter((m) => looksAfter(m, unit.id).length > 0).map((m) => m.person);
   return (
     <div className="in wide manage-page">
       <div className="top">
         <div>
-          <h1>{unit?.name ?? t("manage.title")}</h1>
-          <p className="soft">{keepers?.length ? t("manage.keptBy", { names: names(keepers, true) }) : t("manage.lede")}</p>
+          <h1>{top?.name ?? t("manage.title")}</h1>
+          <p className="soft">{keepers.length ? t("manage.keptBy", { names: names(keepers, true) }) : t("manage.lede")}</p>
         </div>
-        {units.length > 1 && <SegmentedControl aria-label={t("manage.unit")} value={unit!.id} onValueChange={setChosen} items={units.map((u) => ({ value: u.id, label: u.name }))} />}
+        {tops.length > 1 && <SegmentedControl aria-label={t("manage.unit")} value={top!.id} onValueChange={setChosen} items={tops.map((u) => ({ value: u.id, label: u.name }))} />}
       </div>
       <nav className="tabs" aria-label={t("manage.title")}>
         {VIEWS.map((v) => (
@@ -48,51 +52,60 @@ export function ManagePage({ view }: { view: View }) {
           </Link>
         ))}
       </nav>
-      <ReadNotice error={managed.error} what={t("read.managed")} />
-      {unit && view === "people" && <Held read={access} what={t("read.grants")}>{(a) => <People access={a} unit={unit} places={mine} />}</Held>}
-      {unit && view === "rooms" && <Held read={access} what={t("read.grants")}>{(a) => <Rooms access={a} unit={unit} places={mine} />}</Held>}
-      {view === "health" && <Held read={health} what={t("read.health")}>{(all) => <Health parts={all} />}</Held>}
+      {view === "health"
+        ? <Held read={health} what={t("read.health")}>{(all) => <Health parts={all} />}</Held>
+        : (
+          <Held read={managed} what={t("read.managed")} none={t("manage.nothing")}>{() => top && (view === "rooms" ? <Rooms unit={top} places={mine} /> : (
+            <>
+              <ReadNotice error={people.error} what={t("read.people")} />
+              <People people={everyone} unit={top} places={mine} statements={statements} />
+            </>
+          ))}</Held>
+        )}
       <ProofAsked />
     </div>
   );
 }
 
-const within = (places: Place[], p: Place, unit: string): boolean => p.id === unit || (!!p.parent && within(places, places.find((o) => o.id === p.parent) ?? { ...p, parent: null }, unit));
+/** Everybody in reach: those Nora names, and those a statement names while she cannot be asked who is there. */
+function known(people: Managed[], statements: Statement[]): Managed[] {
+  const all = new Map(people.map((m) => [m.person.id, m]));
+  for (const { subject } of statements) if (subject !== "anyone" && !all.has(subject.id)) all.set(subject.id, { person: subject, suspended: false, accounts: [] });
+  return [...all.values()];
+}
 
-function People({ access, unit, places }: { access: Access; unit: Place; places: Place[] }) {
+function People({ people, unit, places, statements }: { people: Managed[]; unit: Place; places: Place[]; statements: Statement[] }) {
   const me = useMe()?.person.id;
-  const seen = useQuery({ ...q.seenAccounts, enabled: may(unit, "manage_members") });
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<Who | null>(null);
   const [find, setFind] = useState("");
-  const rooms = places.filter((p) => p.kind === "room"), wanted = find.trim().toLocaleLowerCase();
+  const wanted = find.trim().toLocaleLowerCase();
   // Whoever asks, then those who look after it with them, then the rest by name.
-  const rank = (m: Access["members"][number]) => (m.person.id === me ? 0 : looksAfter(m, unit.id).length ? 1 : 2);
-  const members = access.members.filter((m) => !wanted || [m.person.name, ...m.accounts.map((a) => a.label ?? "")].some((n) => n.toLocaleLowerCase().includes(wanted)))
+  const rank = (m: Managed) => (m.person.id === me ? 0 : looksAfter(statements, m.person.id, unit.id) ? 1 : 2);
+  const shown = people.filter((m) => !wanted || [m.person.name, ...m.accounts.map((a) => a.label ?? "")].some((n) => n.toLocaleLowerCase().includes(wanted)))
     .sort((a, b) => rank(a) - rank(b) || a.person.name.localeCompare(b.person.name));
-  const here = seen.data?.payload?.filter((s) => places.some((p) => p.id === s.room)) ?? [];
   return (
     <>
-      <ReadNotice error={seen.error} what={t("read.seen")} />
-      {here.length > 0 && <Newcomers seen={here} unit={unit} places={places} />}
       <section className="blk">
         <div className="legend">
           <h2>{t("manage.people")}</h2>
-          <ul aria-hidden="true">
-            <li><i data-level="talk" />{t("manage.level.talk")}</li>
-            <li><i data-level="look" />{t("manage.level.look")}</li>
-            <li><i data-level="none" />{t("manage.level.none")}</li>
+          <ul>
+            <li><i data-given="talk" aria-hidden="true" />{t("manage.given.talk")}</li>
+            <li><i data-given="look" aria-hidden="true" />{t("manage.given.look")}</li>
+            <li><u aria-hidden="true" />{t("manage.legend.all")}</li>
+            <li><X className="i" aria-hidden="true" />{t("manage.legend.shut")}</li>
           </ul>
         </div>
-        {access.members.length > MANY && (
+        {people.length > MANY && (
           <div className="search">
             <Search className="i" aria-hidden="true" />
             <input className="input" type="search" aria-label={t("manage.find")} placeholder={t("manage.find")} value={find} onChange={(e) => setFind(e.target.value)} />
           </div>
         )}
-        <Board access={access} members={members} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
-          {(m) => <Opened key={m.person.id} member={m} unit={unit} places={places} />}
+        <Board statements={statements} people={shown} unit={unit} rooms={places.filter((p) => p.kind === "room" && !p.retired)} places={places} open={open} onOpen={setOpen}>
+          {(who) => <Opened key={who} who={who} member={people.find((m) => m.person.id === who)} unit={unit} places={places} statements={statements} />}
         </Board>
       </section>
+      <ToSay title={t("manage.addPerson")} note={t("manage.addPersonNote")} words={t("manage.addPersonWords")} />
     </>
   );
 }

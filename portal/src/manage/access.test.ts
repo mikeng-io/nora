@@ -1,53 +1,64 @@
 import { expect, test } from "vitest";
-import type { Action, Member, Place, Reason, Verdict } from "../api/proposed";
-import { inTree, letBack, levelOf, toChoose, why } from "./access";
+import type { Action, Place, Statement } from "../api/proposed";
+import { above, given, inTree, looksAfter, on, toChoose } from "./access";
 
-const BY = { id: "you", name: "Ines" };
-const gave = (place: string, effect: Reason["effect"] = "allow", to: Reason["to"] = "person"): Reason => ({ effect, place, to, source: { kind: "given", by: BY, at: "2026-12-01T00:00:00Z" } });
-const listed = (room: string): Reason => ({ effect: "allow", place: room, to: "person", source: { kind: "list", room } });
-const on = (place: string, actions: Action[], allowed: boolean, ...because: Reason[]): Verdict[] => actions.map((action) => ({ place, action, allowed, because }));
-const member = (...verdicts: Verdict[]): Member => ({ person: { id: "theo", name: "Theo" }, accounts: [], suspended: false, verdicts });
-const BOTH: Action[] = ["view", "speak"];
+const THEO = { id: "theo", name: "Theo" }, BOTH: Action[] = ["view", "speak"];
+const stands = (actions: Action[], more: Partial<Statement> = {}): Statement[] =>
+  actions.map((action) => ({ subject: THEO, place: "room", action, effect: "allow", sources: ["authored"], since: "2026-12-01T00:00:00Z", in_force: true, ...more }));
+const deny: Partial<Statement> = { effect: "deny" }, list: Partial<Statement> = { sources: ["member_list"] };
+const room = { id: "room", primary: false }, unit = { id: "room", primary: true };
+const op = (kind: string, ...actions: Action[]) => ({ kind, subject: "theo", actions, place: "room" });
 
-test.each([
-  ["talk", on("room", BOTH, true, gave("room"))],
-  ["speak", on("room", ["speak"], true, gave("room", "allow", "anyone"))],
-  ["look", on("room", ["view"], true, gave("room"))],
-  ["shut", on("room", BOTH, false, gave("room", "deny"))],
-  ["look", [...on("room", ["view"], true, gave("room")), ...on("room", ["speak"], false, gave("room", "deny"))]],
-  ["none", on("elsewhere", BOTH, true, gave("elsewhere"))],
-] as const)("what is allowed in a place is said as one thing: %s", (level, verdicts) => {
-  expect(levelOf([...verdicts], "room")).toBe(level);
+test.each<[string, Statement[]]>([
+  ["talk", stands(BOTH)],
+  ["speak", stands(["speak"])],
+  ["look", stands(["view"])],
+  ["look", [...stands(BOTH), ...stands(["speak"], deny)]],
+  ["shut", [...stands(BOTH), ...stands(BOTH, deny)]],
+  ["none", stands(["direct", "manage_members"])],
+])("what was given on a place is said as one thing: %s", (is, own) => {
+  expect(given(own)).toBe(is);
 });
 
-test("the reason is that of the most that is allowed", () => {
-  expect(why([...on("room", ["view"], true, listed("room")), ...on("room", ["speak"], true, gave("unit"))], "room")).toEqual([gave("unit")]);
-  expect(why(on("room", BOTH, false, gave("unit", "deny")), "room")).toEqual([gave("unit", "deny")]);
+test("a place says only what stands on it, for the one it is asked about", () => {
+  const all = [...stands(BOTH, { place: "unit" }), ...stands(["view"]), ...stands(["speak"], { subject: "anyone" })];
+  expect(given(on(all, "theo", "room"))).toBe("look");
+  expect(given(on(all, "anyone", "room"))).toBe("speak");
+  expect(given(on(all, "mei", "room"))).toBe("none");
 });
 
-test("more is allowed by a statement in that very place, and only for what is missing", () => {
-  expect(toChoose(member(...on("room", ["view"], true, gave("unit"))), "room", "talk")).toEqual({ ops: [{ kind: "allow", person: "theo", actions: ["speak"], place: "room" }], against: [] });
+test("only what is missing is given, and only what somebody gave is taken back", () => {
+  expect(toChoose(stands(["view"]), "theo", room, "talk")).toEqual({ ops: [op("allow", "speak")], listed: false });
+  expect(toChoose(stands(BOTH), "theo", room, "look")).toEqual({ ops: [op("retract_allow", "speak")], listed: false });
+  expect(toChoose(stands(BOTH), "theo", room, "none")).toEqual({ ops: [op("retract_allow", ...BOTH)], listed: false });
 });
 
-test("what was given in that place is taken back there", () => {
-  const given = member(...on("room", BOTH, true, gave("room")));
-  expect(toChoose(given, "room", "none")).toEqual({ ops: [{ kind: "retract_allow", person: "theo", actions: BOTH, place: "room" }], against: [] });
-  expect(toChoose(given, "room", "look").ops).toEqual([{ kind: "retract_allow", person: "theo", actions: ["speak"], place: "room" }]);
+test("what a member list holds is ended by a deny alone, and that is said", () => {
+  expect(toChoose(stands(BOTH, list), "theo", room, "none")).toEqual({ ops: [op("deny", ...BOTH)], listed: true });
+  expect(toChoose(stands(BOTH, list), "theo", room, "look")).toEqual({ ops: [op("deny", "speak")], listed: true });
+  // Given by somebody as well, that goes too.
+  expect(toChoose(stands(["speak"], { sources: ["member_list", "authored"] }), "theo", room, "none").ops).toEqual([op("retract_allow", "speak"), op("deny", "speak")]);
 });
 
-test.each([["a room's list", listed("room")], ["a wider place", gave("unit")], ["anyone", gave("room", "allow", "anyone")]])("where %s still allows it, only a deny ends it, and that is said", (_, still) => {
-  expect(toChoose(member(...on("room", ["speak"], true, still)), "room", "none")).toEqual({ ops: [{ kind: "deny", person: "theo", actions: ["speak"], place: "room" }], against: [still] });
-  // Given there as well, its own statement goes too.
-  expect(toChoose(member(...on("room", ["speak"], true, gave("room"), still)), "room", "none").ops.map((op) => op.kind)).toEqual(["retract_allow", "deny"]);
+test("shut out, what was given stays beneath and is there again afterwards", () => {
+  expect(toChoose(stands(BOTH), "theo", room, "shut")).toEqual({ ops: [op("deny", ...BOTH)], listed: false });
+  expect(toChoose([...stands(BOTH), ...stands(BOTH, deny)], "theo", room, "talk")).toEqual({ ops: [op("retract_deny", ...BOTH)], listed: false });
 });
 
-test("somebody is let back in only where they were shut out", () => {
-  const out = member(...on("unit", BOTH, false, gave("unit", "deny")), ...on("unit", ["direct"], false, gave("unit", "deny")), ...on("room", BOTH, false, gave("unit", "deny")));
-  expect(letBack(out, "unit")).toEqual([{ kind: "retract_deny", person: "theo", actions: ["view", "speak", "direct"], place: "unit" }]);
-  expect(letBack(out, "room")).toEqual([]);
+test("shut out of the unit where private messages are allowed, somebody has none of those either", () => {
+  expect(toChoose([], "theo", unit, "shut").ops).toEqual([op("deny", "view", "speak", "direct")]);
+  expect(toChoose(stands([...BOTH, "direct"], deny), "theo", unit, "none").ops).toEqual([op("retract_deny", "view", "speak", "direct")]);
 });
 
-test("places come in the order of the tree", () => {
-  const at = (id: string, parent: string | null): Place => ({ id, parent, kind: "room", name: id, platform: null, yours: [], primary: false, room: null });
-  expect(inTree([at("unit", null), at("deep", "server"), at("server", "unit"), at("room", "unit")]).map(({ place, depth }) => [place.id, depth])).toEqual([["unit", 0], ["server", 1], ["deep", 2], ["room", 1]]);
+test("the tree is read from the top down, and from a place up as far as it goes", () => {
+  const at = (id: string, parent: string | null): Place => ({ id, parent, kind: "room", name: id, platform: null, actions: [], origin: "declared", retired: false, primary: false, settings: null });
+  const places = [at("deep", "server"), at("unit", null), at("server", "unit"), at("room", "unit")];
+  expect(inTree(places).map(({ place, depth }) => [place.id, depth])).toEqual([["unit", 0], ["server", 1], ["deep", 2], ["room", 1]]);
+  expect(above(places, places[0]!).map((p) => p.id)).toEqual(["server", "unit"]);
+});
+
+test("whoever was shut out of an action does not look after a place by it", () => {
+  expect(looksAfter(stands(["delegate"]), "theo", "room")).toBe(true);
+  expect(looksAfter([...stands(["delegate"]), ...stands(["delegate"], deny)], "theo", "room")).toBe(false);
+  expect(looksAfter(stands(BOTH), "theo", "room")).toBe(false);
 });
