@@ -369,6 +369,7 @@ async def test_a_change_in_a_room_that_names_nobody_reaches_no_stream_even_its_m
     live: Live,
 ) -> None:
     mine, theirs = await _create(live, ROOM_A), await _create(live, ROOM_B)
+    await live.until_marker()  # a late notice of these two would add a revisions frame
     alice_sent: asyncio.Queue[bytes] = asyncio.Queue()
     bob_sent: asyncio.Queue[bytes] = asyncio.Queue()
     await _stream(live, "alice", sent=alice_sent)

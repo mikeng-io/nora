@@ -91,6 +91,9 @@ jobs:
         run: test "$(cat affected-result/pytest-exit)" = 0
 
   acceptance:
+    # Required to merge, and GitHub counts a skipped job as passed: a draft's skip needs another
+    # name, or it would satisfy the rule from "ready" until this job exists, after the shards.
+    name: ${{ github.event.pull_request.draft && 'acceptance skipped on a draft' || 'acceptance' }}
     needs: [affected-plan, affected-shard]
     if: ${{ !cancelled() && github.event.pull_request.draft == false }}
     timeout-minutes: 3

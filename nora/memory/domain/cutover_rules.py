@@ -318,6 +318,8 @@ GraphImportRefusalCode = Literal[
     "unruled",
     "invalid_ruling",
     "already_settled",
+    "missing_input",
+    "not_imported",
 ]
 
 

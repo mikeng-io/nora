@@ -54,7 +54,12 @@ from nora.memory.domain.admission_proposals import (
     RowFacts,
     SourceReference,
 )
-from nora.memory.domain.conditions import location_trigger, trigger_identity
+from nora.memory.domain.conditions import (
+    location_trigger,
+    trigger_entity,
+    trigger_identity,
+    trigger_places,
+)
 from nora.memory.domain.delivery_identity import DuplicateDeliveryError
 from nora.memory.domain.graph import StaleBaseError
 from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
@@ -468,7 +473,26 @@ class AdmissionService:
         about = trigger_identity(choice.row.trigger)
         if about is not None and await self._identity.identity(about) != about:
             return Refusal("unresolved_identity", "trigger.value.about")
-        return choice
+        return await self._unmatched(choice.row, about) or choice
+
+    async def _unmatched(self, row: RowFacts, about: str | None) -> Refusal | None:
+        """Items carry the graph IDs of current rows: a trigger naming anything else never fires."""
+        places, entity = trigger_places(row.trigger), trigger_entity(row.trigger)
+        ids = frozenset((*places, *((entity,) if entity is not None else ())))
+        if not ids:
+            return None
+        found = await self._store.read(row.unit, ids)
+        for place in places:
+            held = found.get(place)
+            if (held is None or held.table != "presence_derived_places" or held.state != "live"
+                    or not held.current or about not in held.identities):
+                return Refusal("unresolved_match", "trigger.value.where")
+        if entity is not None and (
+            (held := found.get(entity)) is None or held.kind != "entity"
+            or held.state != "admitted"
+        ):
+            return Refusal("unresolved_match", "trigger.value.about")
+        return None
 
     async def _close(
         self, proposal: CloseIntention, context: PassContext, shown: set[str],
@@ -498,7 +522,7 @@ class AdmissionService:
             # An answer names what this wake wrote or revised, never a row it was only shown.
             for ref in proposal.written:
                 if ref == proposal.deed_id or not await self._store.confirmed(context, ref, None):
-                    return Refusal("invalid_field", "written")
+                    return Refusal("not_written_here", "written")
             rows = await self._store.read(context.unit, frozenset({proposal.deed_id}))
             deed = rows.get(proposal.deed_id)
             if deed is None or deed.table != "graph_deed" or deed.state != "live":
