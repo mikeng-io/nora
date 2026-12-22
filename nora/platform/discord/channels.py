@@ -19,8 +19,8 @@ _ROOM_CHANNEL_TYPES = frozenset({0, 5, 15, 16})
 # Announcement (10), public (11) and private (12) threads; a forum post is a public thread.
 _THREAD_TYPES = frozenset({10, 11, 12})
 _PRIVATE_THREAD = 12
-# A thread's type and parent never change, so a fetched one stays true; past this the memo clears.
-_MAX_FETCHED = 4096
+# A thread's type and parent never change, so a known one stays true; past this the memo clears.
+_MAX_KNOWN = 4096
 _FETCH_SECONDS = 5.0
 
 #: Why a thread was refused: the `reason` label of `nora_discord_thread_refusals_total`.
@@ -65,9 +65,10 @@ def event_channel(kind: str, payload: Any) -> tuple[Any, Any, Any] | None:
         return guild, getattr(channel, "id", None), channel
     if kind in ("thread_update", "thread_delete"):
         # Raw thread events carry the thread's own type and parent, so no cache is needed.
-        typed = SimpleNamespace(type=getattr(payload, "thread_type", None),
+        typed = SimpleNamespace(id=getattr(payload, "thread_id", None),
+                                type=getattr(payload, "thread_type", None),
                                 parent_id=getattr(payload, "parent_id", None))
-        return getattr(payload, "guild_id", None), getattr(payload, "thread_id", None), typed
+        return getattr(payload, "guild_id", None), typed.id, typed
     return None
 
 
@@ -90,33 +91,37 @@ class ClientChannelDirectory:
 
     def __init__(self, client_getter: Callable[[], Any]) -> None:
         self._client_getter = client_getter
-        self._fetched: dict[str, Any] = {}
+        self._known: dict[str, Any] = {}   # threads seen or fetched
         self._lookups: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
     async def resolve(self, *, channel_id: str) -> Any | None:
-        """The channel from the cache, else from Discord, so a public thread outside the cache (an
-        archived one included) still resolves. None when neither answers."""
+        """The channel from memory or the cache, else from Discord, so a public thread outside the
+        cache, or during a reconnect, still resolves. None when nothing answers."""
+        if (known := self._known.get(channel_id)) is not None:
+            return known
         client = self._client_getter()
         if client is None or not channel_id.isdigit():
             return None
-        cached = client.get_channel(int(channel_id)) or self._fetched.get(channel_id)
-        if cached is not None:
+        if (cached := client.get_channel(int(channel_id))) is not None:
             return cached
         # One lookup per thread at a time, first come first served, so an edit that arrives during
         # its message's lookup waits behind it.
         async with self._lookups.setdefault(channel_id, asyncio.Lock()):
-            return self._fetched.get(channel_id) or await self._fetch(client, channel_id)
+            return self._known.get(channel_id) or await self._fetch(client, channel_id)
 
     async def _fetch(self, client: Any, channel_id: str) -> Any | None:
         try:
             async with asyncio.timeout(_FETCH_SECONDS):
                 fetched = await client.fetch_channel(int(channel_id))
-        except (discord.DiscordException, aiohttp.ClientError, TimeoutError):
+        except (discord.DiscordException, aiohttp.ClientError, OSError):   # a timeout is an OSError
             return None
-        if len(self._fetched) >= _MAX_FETCHED:
-            self._fetched.clear()
-        self._fetched[channel_id] = fetched
+        self._remember(channel_id, fetched)
         return fetched
+
+    def _remember(self, channel_id: str, channel: Any) -> None:
+        if len(self._known) >= _MAX_KNOWN:
+            self._known.clear()
+        self._known[channel_id] = channel
 
     async def place(self, *, channel_id: str, channel: Any = None, room: bool = False) -> Placement:
         """Place an event, command or effect: by its channel's own type, else as a room when `room`
@@ -124,6 +129,8 @@ class ClientChannelDirectory:
         found = placement_of(channel)
         if found is None and room:
             return ROOM_CHANNEL
+        if found is not None and found is not ROOM_CHANNEL:
+            self._remember(channel_id, channel)   # so a reply still finds it during a reconnect
         return found or placement_of(await self.resolve(channel_id=channel_id)) or UNKNOWN
 
     async def place_message(self, message: Any, *, room: bool = False) -> Placement:

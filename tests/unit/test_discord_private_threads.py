@@ -130,6 +130,14 @@ async def _fire(bridge: DiscordBridge, kind: str, thread: Any, cache: str) -> No
     await EVENTS[kind](bridge, thread if cache == "cached" else _partial(), thread)
 
 
+def _refusals(metrics: Metrics) -> list[str]:
+    """The reason of every counted refusal; a series carries nothing else."""
+    head, tail = 'nora_discord_thread_refusals_total{reason="', '"} 1.0'
+    return [line.removeprefix(head).removesuffix(tail)
+            for line in metrics.render().splitlines()
+            if line.startswith("nora_discord_thread_refusals_total{")]
+
+
 def _rooms(journal: Journal) -> list[str]:
     """The room of every journal record: a published envelope or a retained ambiguous event."""
     return [Envelope.from_fields(r["envelope"]).conversation_id if "envelope" in r
@@ -139,9 +147,10 @@ def _rooms(journal: Journal) -> list[str]:
 @pytest.mark.parametrize("cache", ["cached", "archived"])
 @pytest.mark.parametrize("kind", EVENTS)
 async def test_nothing_from_a_private_thread_reaches_the_journal(tmp_path, kind, cache):
-    bridge, journal, thread = _world(tmp_path, PRIVATE, cache=cache)
+    metrics = Metrics()
+    bridge, journal, thread = _world(tmp_path, PRIVATE, cache=cache, metrics=metrics)
     await _fire(bridge, kind, thread, cache)
-    assert journal.recover() == []
+    assert (journal.recover(), _refusals(metrics)) == ([], ["private"])
 
 
 @pytest.mark.parametrize("cache", ["cached", "archived"])
@@ -188,10 +197,38 @@ async def test_a_thread_whose_privacy_cannot_be_read_is_skipped_and_counted(tmp_
     metrics = Metrics()
     bridge, journal, thread = _world(tmp_path, PUBLIC, cache="unreadable", metrics=metrics)
     await _fire(bridge, kind, thread, "unreadable")
-    assert journal.recover() == []
-    series = [line for line in metrics.render().splitlines()
-              if line.startswith("nora_discord_thread_refusals_total{")]
-    assert series == ['nora_discord_thread_refusals_total{reason="unknown"} 1.0']
+    assert (journal.recover(), _refusals(metrics)) == ([], ["unknown"])
+
+
+async def test_a_dropped_connection_during_the_lookup_reads_as_unknown(tmp_path):
+    metrics = Metrics()
+    bridge, journal, _ = _world(tmp_path, PUBLIC, cache="archived", metrics=metrics)
+    bridge.current_client().fetch_channel = AsyncMock(side_effect=ConnectionResetError())
+    await bridge._capture_message(_message(_partial()))
+    assert (journal.recover(), _refusals(metrics)) == ([], ["unknown"])
+
+
+async def test_an_ordinary_rooms_events_never_wait_on_a_lookup(tmp_path):
+    bridge, journal, _ = _world(tmp_path, PUBLIC)
+    client = bridge.current_client()
+    client.get_channel = lambda channel_id: None
+    client.fetch_channel = AsyncMock()
+    await bridge._capture_message(_message(SimpleNamespace(id=int(ROOM), type=None)))
+    await bridge._capture_touch("delete", SimpleNamespace(
+        guild_id=int(GUILD), channel_id=int(ROOM), message_id=int(TARGET)))
+    assert _rooms(journal) == [CONV, CONV]
+    client.fetch_channel.assert_not_awaited()
+
+
+@pytest.mark.parametrize("first", ["message", "thread updated"])
+async def test_a_thread_seen_once_is_still_known_while_discord_reconnects(tmp_path, first):
+    bridge, journal, thread = _world(tmp_path, PUBLIC)
+    await _fire(bridge, first, thread, "cached")
+    seen = len(_rooms(journal))
+    bridge._channels._client_getter = lambda: None
+    await bridge._capture_message(_message(_partial()))
+    assert _rooms(journal)[seen:] == [CONV]
+    assert (await bridge._place(GUILD, THREAD)).refused is None
 
 
 def _interaction(thread: Any) -> SimpleNamespace:
@@ -281,14 +318,19 @@ async def test_direct_mode_drops_a_private_thread_and_sends_nothing_there(
                       on_observation_cb=None):
         adapter._current_client = FakeDiscordClient([guild])
         await on_message_cb(_message(guild.threads[0]))
+        await on_edit_cb(_message(guild.threads[0], edited=True))
         await on_touch_cb("delete", _raw())
-        await adapter.send(target=ConversationTarget(
-            "discord", CONV, "group", thread=THREAD), text="posted")
+        target = ConversationTarget("discord", CONV, "group", thread=THREAD)
+        await adapter.send(target=target, text="posted")
+        reacted = await adapter.react(target=target, emoji="\U0001F44D", to_author=MEMBER,
+                                      to_timestamp=0, to_message_id=TARGET)
+        assert reacted.ok is reaches
+        assert await adapter._outside_private_threads(_interaction(guild.threads[0])) is reaches
 
     monkeypatch.setattr(DiscordListener, "listen", _listen)
     await adapter.listen(on_message=_ingest)
-    assert ([m.conversation_id for m in received], calls) == (
-        ([CONV, CONV], [f"POST /api/channels/{THREAD}/messages"]) if reaches else ([], []))
+    assert ([m.conversation_id for m in received], [c.split()[0] for c in calls]) == (
+        ([CONV] * 3, ["POST", "PUT"]) if reaches else ([], []))
 
 
 @pytest.mark.parametrize(("kind", "posts"), [(PRIVATE, 0), (PUBLIC, 1)])

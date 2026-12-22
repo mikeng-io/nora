@@ -610,17 +610,18 @@ class DiscordBridge:
                         trace=dict(carrier))
 
     async def _capture_edit(self, raw_message: Any) -> None:
-        refused = (await self._message_place(raw_message)).refused is not None
-        msg = parse_discord_edit(raw_message, own_id=self.self_id)
-        closes = parse_discord_poll_close(
-            raw_message, account_key=self._account_key)
         # EVERY MESSAGE_UPDATE dispatch must consume its own wire frame —
         # a fingerprint FIFO stays aligned only when a non-edit update pops
         # its frame too, even when nothing is captured from it.
         fp = _frame_key("MESSAGE_UPDATE",
                         {"id": str(getattr(raw_message, "id", "") or "")})
         frame = self._pop_frame(fp)
-        if refused or (msg is None and not closes):
+        if (await self._message_place(raw_message)).refused is not None:
+            return
+        msg = parse_discord_edit(raw_message, own_id=self.self_id)
+        closes = parse_discord_poll_close(
+            raw_message, account_key=self._account_key)
+        if msg is None and not closes:
             return
         async with self._capture_lock:
             if msg is not None:
