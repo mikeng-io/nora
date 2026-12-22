@@ -121,6 +121,9 @@ class StoryFrame:
     #: False when the source could not read its place: `location` is then
     #: None without meaning "no tag".
     location_known: bool = True
+    #: Handles its tags and its mention stickers name, empty also when unknown.
+    tagged: tuple[str, ...] = ()
+    mentioned: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -315,6 +318,10 @@ class SocialItem:
     #: What its audience did, as the read carried it; all unknown for a story
     #: frame and a post read alone, which carry no count.
     counts: ItemCounts = ItemCounts()
+    #: Handles the item tags and its mention stickers name, empty also when
+    #: unknown.
+    tagged: tuple[str, ...] = ()
+    mentioned: tuple[str, ...] = ()
 
 
 def frame_item(*, network: str, account: str, frame: StoryFrame) -> SocialItem:
@@ -324,6 +331,7 @@ def frame_item(*, network: str, account: str, frame: StoryFrame) -> SocialItem:
         taken_at=frame.taken_at, expires_at=frame.expires_at, caption=frame.caption,
         alt_text=frame.alt_text, media=(MediaItem(kind=frame.kind, url=frame.url),),
         location=frame.location, location_known=frame.location_known,
+        tagged=frame.tagged, mentioned=frame.mentioned,
     )
 
 
