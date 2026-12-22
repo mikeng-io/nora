@@ -26,13 +26,14 @@ A room joined Nora only when the operator edited a file on the host.
 
 1. **A message is an administration request only when it is marked `!!!`**, after tagging Nora in a
    group. The rest is ordinary language. Without the mark no tool that administers is offered.
-2. **Code refuses a sender with no management action before a model runs**, and checks the target
-   again when the change applies.
+2. **Code refuses a sender with no management action before a model runs**, holds the change to
+   what the request itself names, and checks the target again when it applies. From a group, a
+   request reaches only that group's own unit.
 3. **A room can be registered from inside it** by an administrator of the unit. The registry keeps
    it; the operator's configuration is never written, and wins when it declares the same room.
 4. **A new management action, manage rooms**, covers registering, removing and changing a room.
 5. **Accounts are linked by a code the person carries** from one to the other, and both still
-   approve.
+   approve. An administrator's side is approved in the portal.
 6. **Each platform has one tool, which forwards the platform's own calls from a closed table** of
    operations and parameters. The tool answers a request for help from that table.
 
@@ -52,7 +53,10 @@ The design is in [administration](../design/identity/administration.md),
 - **A bridge has something to let through from a room and a sender it does not know**: one marked
   form and one code form, text only.
 - **The model must know several platforms' vocabularies.** Asking for help costs one more call.
-- **Whoever can add members to a private group decides who may talk with Nora there.**
+- **Whoever can add members to a registered group decides who may talk with Nora there.**
+- **Somebody holding an administrator's unlocked phone can do from a chat what its owner may.**
+  Its changes are recorded and can be taken back; making administrators and joining their identity
+  stay out of reach.
 
 ## Rejected
 

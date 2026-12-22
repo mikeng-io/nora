@@ -3,7 +3,7 @@ class: design
 subject: "administering Nora from a chat: the marked request, what it may change and how a room joins"
 owns:
   - administration request: "a fresh message whose sender marks it with `!!!` as an instruction to change who is admitted, which rooms Nora is in or a room itself"
-  - administration pass: "the pass that carries out one administration request, the only one offered tools that administer"
+  - administration pass: "the called pass a marked request opens, holding the administration tool class and the reply and nothing else"
   - registering a room from a chat
 area: identity
 links:
@@ -44,25 +44,37 @@ read by code ([linking](linking.md#carrying-a-code)).
 ## How one is carried out
 
 1. **Code decides whether it runs.** The sender is the platform-authenticated account,
-   resolved to its identity. Someone who holds no management action anywhere is refused
-   in the same words whatever they asked, and no model runs.
-2. **One administration pass reads the request.** It is shown the request and the
-   accounts it mentions, the room it came from, the resources within the sender's reach
-   and a question she left open with that sender. It is shown no transcript and nothing
-   from the graph, and it is offered only the tools that administer, the platforms' own
-   reads and the reply.
-3. **The model names one operation and its values.** Code resolves the target, and the
-   actor is never a value the model supplies.
+   resolved to its identity. For someone who holds no management action no model runs:
+   where they may speak they are refused in the same words whatever they asked, and
+   elsewhere they get silence.
+2. **The called pass the tag opens is an administration pass.** It is shown the request,
+   the accounts it mentions, what the sender may administer [from
+   there](#where-it-is-asked) and a question she left open with that sender. It is shown
+   no transcript and nothing from the graph, and it reads nothing: a question about a room
+   or a server is an ordinary message.
+3. **The model names one operation, its target and its values.** The actor is never
+   among them.
 4. **The management boundary carries it out**, checking the sender's authority on that
    target when the effect applies.
 5. **She answers where she was asked**, with the outcome that was read back.
 
-- A target she cannot settle is asked about. The question offers only choices the room she
-  answers in may already see.
-- A unit is taken only from the request's own words; one it does not name is asked for.
-- Taking access away and removing a room are asked back once before they happen. The
-  answer is itself a marked request from the same sender. Everything else is done and
-  reported.
+- **Code holds the change to the request.** The unit, room or person it concerns is the
+  room it was sent from, one the message mentions, or one whose name stands in the
+  sender's own words; a new name for a room stands there too. Anything else is asked back,
+  so text in somebody's display name cannot choose for the administrator.
+- Taking access away and removing a room are asked back once before they happen, and so
+  is a registration that [brings new people into a unit](#registering-a-room). The answer
+  is itself a marked request from the same sender. Everything else is done and reported.
+
+## Where it is asked
+
+- **From a group room** a request reaches only that room's own unit. The pass is shown
+  nothing of another unit, so no answer can tell one group about another.
+- **From the sender's direct room** it reaches everything they may administer, because
+  nobody else reads the answer.
+- **From a room she is not registered in** it can only register that room. A unit the
+  sender may not administer is answered like one that does not exist, and no unit is
+  listed.
 
 ## What it may change
 
@@ -73,9 +85,19 @@ read by code ([linking](linking.md#carrying-a-code)).
 | register a room, or remove one registered from a chat | manage rooms |
 | change a room on its platform, such as its name | manage rooms, through a [platform operation](../platform/administration.md) |
 
-**Who administers is never changed from a chat**, and neither is a suspension or a setting
-the configuration holds. A message proves control of an account and nothing more, so a
-phone in the wrong hands must not be able to make itself an administrator.
+**A marked message is its own proof, and a limited one.** The platform has just
+authenticated exactly that account, which is what [fresh
+proof](../web/sign-in.md#fresh-proof) by signing in again shows. It cannot show whose hand
+holds the phone. So what a chat can change is bounded:
+
+- **Who administers is never changed from a chat**, nor is a suspension, nor a setting the
+  configuration holds.
+- **No account joins an administrator's identity from a chat**
+  ([linking](linking.md#carrying-a-code)).
+
+A phone in the wrong hands can therefore do what its owner may do from a chat, and no
+more. What it changed is answered where it was asked, recorded under its owner, and can be
+taken back by any administrator.
 
 ## Registering a room
 
@@ -84,19 +106,24 @@ else: until the group is a registered room she records nothing there and answers
 
 - **An administrator registers it from inside it**, naming the unit. They need manage
   rooms on that unit, and the unit must already exist.
-- From an unregistered room the bridge lets through that request and nothing else
-  ([admission](../platform/README.md#inbound)). Anyone else gets silence, which is also
-  what an unknown room gives.
+- From an unregistered room the bridge lets through marked requests from an administrator
+  and nothing else ([admission](../platform/README.md#inbound)), and the app refuses any
+  that is not a registration. Anyone else gets silence.
 - Nothing said before the registration is fetched. She says in the room that she is now
   part of it, and in which unit.
-- **A group people join by invitation is open to its members**: the registration also
-  allows *anyone* to speak and view there, because the group already decides who is in it.
-  That is a grant, so it needs manage grants as well; without it the room is registered,
-  nobody is allowed yet, and she says so.
-- **A channel of a server starts with no statement of its own.** Joining a server is often
-  open to strangers.
+- **New people are counted first.** When everyone in the group is already known in the
+  unit, it is done at once. When somebody is not, or the platform cannot list the group,
+  she asks back once, saying how many people that is, or that she cannot tell, and that
+  they will share the unit.
+- **A group chat is open to its members**: the registration also allows *anyone* to speak
+  and view there, because the group decides who is in it. That is a grant, so it needs
+  manage grants as well; without it the room is registered without one, and she says so.
+- **A channel of a server, and a group its platform marks as public, get no such
+  statement**, because strangers can walk in. Only those already allowed on the unit or
+  the server may speak there. A group that later becomes public loses the statement.
 - A private chat, a private thread and an excluded channel are never registered.
-- Removing a room retires it: capture stops and its history stays where it was.
+- Removing a room retires it and retracts the statements made on it, so registering it
+  again starts from nothing. Capture stops and its history stays where it was.
 
 How such a room sits beside the configured ones is in
 [resources](resources.md#declared-registered-from-a-chat-and-discovered).
@@ -113,7 +140,8 @@ and joins nobody to an identity that already exists.
 - **A mark and not a grammar**, because people remember one sign and not a list of
   commands, and because code can turn strangers away before a model runs.
 - **A pass of its own**, because a tool that is never offered in conversation cannot be
-  reached by something said, quoted or read there.
+  reached by something said, quoted or read there, and because a pass that reads nothing
+  cannot be steered by what it reads.
 - **Registration from inside the room**, because it proves together that Nora is there and
   that an administrator wants her there. Placing her in a unit when somebody adds her would
   share that unit's memory with whoever is in the group.

@@ -110,7 +110,9 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   a room, or a server whose channels are discovered, is what gives Nora access to
   it, and she captures and records every registered group room, whoever writes
   there. Recording is wider than answering: she answers a sender only when
-  **speak** reaches them. A channel she must not record is excluded from its space.
+  **speak** reaches them. The one exception is an
+  [administration request](administration.md), which rests on its sender's management
+  action instead. A channel she must not record is excluded from its space.
 - **A direct room** is captured, recorded and answered only for its identity, and
   only while that identity is allowed **direct**.
 - Tool use, delivery, background work and web reads check current access, not only
@@ -201,8 +203,9 @@ success is claimed only on read-back.
 
 ## Roster synchronisation
 
-An operator approves which platform collections may be onboarded; registering a group
-room approves that room. A bridge reports
+An operator approves which platform collections may be onboarded. Registering a group
+room from a chat approves that room for registering its people, and derives no statement
+from its roster. A bridge reports
 accounts and membership with the provenance to interpret them; it cannot grant
 beyond that scope. Join, leave and role events keep membership current and
 reconciliation repairs missed events.

@@ -91,7 +91,9 @@ Some acts must not be possible on a phone left on a table. Every management oper
 person makes needs fresh proof, except ending their own session or client sign-in and
 turning their own [recognition](../media/recognition.md#boundaries) off.
 Approving a client sign-in, forgetting, unlinking, and adding or removing a passkey also
-need it. It is a proof made moments ago. A person who has set up a second factor or a
+need it. A management operation asked for in a chat is proved by its own message instead, and
+is limited to [what a chat may change](../identity/administration.md#what-it-may-change).
+Fresh proof is a proof made moments ago. A person who has set up a second factor or a
 passkey proves themselves again with it; one who has not signs in again. A missing or old proof asks for one; it is never
 waived because the check could not be made.
 

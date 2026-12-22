@@ -97,8 +97,9 @@ an account name reaches a person entry through its verified binding.
 - An identifier has exactly one owner, enforced where the binding is written.
   Repeated and concurrent discovery returns the existing registration.
 - **An account's permanent identifier decides.** A platform may give some identifiers,
-  such as a phone number, to somebody else later. Every identifier a message arrives
-  with must name the same account; when they disagree, the sender is unresolved.
+  such as a phone number, to somebody else later, so a binding also records the permanent
+  one, taken from the platform. A sender whose permanent identifier is another account's,
+  or is not the recorded one, is unresolved whatever else the message carries.
 - Resolving an identifier returns the exact account it names, never a preferred
   account of the identity, because that account is what a proof binds to.
 - The identifier Nora receives and the one an operator can read are often
@@ -115,7 +116,7 @@ an account name reaches a person entry through its verified binding.
 | what it may do | [access](access.md) statements, in Nora's record and published to the grant store |
 | consent to a link | Nora's [bilateral link service](linking.md) |
 | a [client sign-in](../api/callers.md#client-sign-in): the client, the person's approval and its tokens | the issuer, Ory Hydra, which knows the person only by canonical person id |
-| the rooms and units themselves | the [resource registry](resources.md), from Nora's configuration |
+| the rooms and units themselves | the [resource registry](resources.md), from Nora's configuration, the platforms' reports and registrations made from a chat |
 
 - Each fact has that one writer. A store that cannot answer is unavailable: nothing
   falls back to a file, an earlier answer or a wider rule.
@@ -131,8 +132,9 @@ an account name reaches a person entry through its verified binding.
 ## Configuration ownership
 
 - `identity.toml` holds the operator-curated nicknames, keyed by canonical person id.
-- `policy.toml` declares the [resource registry](resources.md): workspaces, units,
-  spaces, rooms and their settings. It names no person and grants nothing.
+- `policy.toml` declares the operator's part of the [resource registry](resources.md):
+  workspaces, units, spaces, rooms and their settings. It names no person and grants
+  nothing.
 - The [display name cache](#display-name-cache) holds current platform names.
 
 ## Social consent

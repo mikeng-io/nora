@@ -15,7 +15,7 @@
 | account room | an identity's direct room for its conversation with Nora on its chat accounts, keyed on the identity |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | active case | a proven case present on master |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | activity source | a push or pull intake adapter for one digital platform that emits normalized observations and operational coverage without adding graph kinds or tools |  | [design/presence/digital-activity.md](design/presence/digital-activity.md) |
-| administration pass | the pass that carries out one administration request, the only one offered tools that administer |  | [design/identity/administration.md](design/identity/administration.md) |
+| administration pass | the called pass a marked request opens, holding the administration tool class and the reply and nothing else |  | [design/identity/administration.md](design/identity/administration.md) |
 | administration request | a fresh message whose sender marks it with `!!!` as an instruction to change who is admitted, which rooms Nora is in or a room itself |  | [design/identity/administration.md](design/identity/administration.md) |
 | admission |  |  | [design/identity/access.md](design/identity/access.md) |
 | admission projection | the read-only copy of policy and identity a bridge checks before it captures anything |  | [design/platform/README.md](design/platform/README.md) |

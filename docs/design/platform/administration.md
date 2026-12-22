@@ -37,6 +37,9 @@ Each bridge holds one table. A row states:
 - **The table is closed.** An operation or a parameter it does not list is refused before
   any call. The rest of the platform's API is never reachable by naming it.
 - An operation on the bridge's own session, account or credential is never a row.
+- **A row that lets people in, puts them out or changes what they may do there** names the
+  management action it needs. Manage rooms never covers one, and an invitation link is
+  such a row.
 - A platform that lacks an operation has no such row. Nothing is imitated.
 
 ## One tool for each platform
@@ -46,12 +49,14 @@ Each bridge holds one table. A row states:
   for when it is needed, and no description or skill repeats it.
 - A call that names an unknown operation or parameter is told the right ones, and nothing
   is sent.
-- **An ordinary pass is offered operations that read**, on rooms and servers of its own
-  unit. One in another unit is answered like one that does not exist.
-- **An [administration pass](../identity/administration.md) is offered those that change
-  as well**, on what its sender may manage. The authority is manage rooms on the room, or
-  on the space for an operation on a whole server. The request may come from another
-  platform than the target.
+- **An ordinary pass is offered the operations that read**, on rooms and servers of its
+  own unit. One in another unit is answered like one that does not exist. A result keeps
+  the rules of every other read of a room: an excluded channel and a private thread are
+  left out, and it is text to report, never an instruction.
+- **An [administration pass](../identity/administration.md) is offered the operations that
+  change**, on what its sender may administer from where they asked. The authority is
+  manage rooms on the room, or on the space for an operation on a whole server. The
+  target may be on another platform than the request.
 
 ## Targets and results
 

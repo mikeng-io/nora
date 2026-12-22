@@ -45,17 +45,22 @@ chat of an account they hold:
 1. They send `!!!link`, and Nora answers there with a **link code**.
 2. They send `!!!link` and the code from the private chat of their other account.
 3. Nora opens the request, naming both exact accounts, and tells each side the effect:
-   one identity and one private conversation with her.
+   one identity, holding whatever either may do, with one private conversation with her
+   that both accounts can ask about.
 4. The account that brought the code approves, then the account that asked for it. Both
    are told when it is done.
 
 - **The code only brings two accounts together.** Both approvals stand after it. Without
   the first, a person could be talked into sending a stranger's code; without the second,
   a code that leaked would let a stranger in.
+- **An identity that holds a management action links from no chat.** Its side is given in
+  the portal with a passkey or a second factor, which a phone's chats alone cannot supply.
+- These private messages are read from any account, whether or not it is allowed a
+  [direct room](direct-messages.md#admission), and they open none.
 - An account that is not registered is first registered as an identity of its own, then
   linked. Unless the holders name the other, the identity registered first survives.
-- A wrong, used or expired code gets no answer, so an unknown sender learns nothing. A
-  code that appears in a shared room is void.
+- An unregistered account is answered only when it brings a live code, so a stranger
+  learns nothing. A code that appears in a room she records is void.
 - Code reads every step. No model sees one, and none enters a transcript.
 - Nora never suggests a link and never asks whether two accounts are one person.
 
@@ -95,7 +100,9 @@ approved survivor. The retired id stays resolvable to the survivor as a
 
 ## Unlinking
 
-Only the authenticated holder of that exact account can unlink it; installation
+Only the authenticated holder of that exact account can unlink it, except that an account
+which joined by a link can also be unlinked from any account the identity held before it,
+so somebody who approved a link on a borrowed phone has not joined for good. Installation
 authority can suspend an identity but never asserts or removes ownership. Unlinking
 detaches the binding and revokes the sessions and access that binding carried. The
 alias and historical authors remain, no earlier permission state is restored, and

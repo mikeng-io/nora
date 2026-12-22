@@ -51,9 +51,9 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    facts. A room outside it produces no journal entry, no media and no queued
    work, with two exceptions that carry text alone and never enter a transcript: an
    [administration request](../identity/administration.md#registering-a-room) from an
-   account the projection lists as allowed to register rooms, and a private message that
-   is nothing but a [link code](../identity/linking.md#carrying-a-code). The bridge judges
-   their form and sender; the app judges the rest. No credential or full identity
+   account the projection lists as allowed to register rooms, and a private message whose
+   whole text is a step of [carrying a link](../identity/linking.md#carrying-a-code). The
+   bridge judges their form and sender; the app judges the rest. No credential or full identity
    file is mounted into a bridge. A bridge without a valid projection captures
    nothing; a reload that fails keeps the last good projection and reports it
    stale.

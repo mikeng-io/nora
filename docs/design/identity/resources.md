@@ -95,7 +95,8 @@ channel id.
   A read that is stale, partial or failed removes nothing and leaves an unseen room
   unavailable, never empty. Only a complete, fresh read that no longer shows a
   channel retires it.
-- **A retired resource keeps its statements, inert.** They match nothing while it is
+- **A retired resource keeps its statements, inert**, unless an administrator
+  [removed it](administration.md#registering-a-room). They match nothing while it is
   retired and apply again if the same address returns; a retired room's history
   stays where it was.
 - In a Discord space, text, announcement and forum channels are rooms. Channels
