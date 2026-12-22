@@ -315,7 +315,7 @@ class KetoGrantStore(GrantStore):
 
     async def _check(self, pending: list[RelationTuple]) -> tuple[CheckResult, ...]:
         """One round: every pending tuple checked once, in order."""
-        checked = await self._client.batch_check(pending) if pending else ()
+        checked = await self._client.batch_check(pending)
         if len(checked) != len(pending):
             return tuple(check_unavailable("batch-length-mismatch") for _ in pending)
         return checked
