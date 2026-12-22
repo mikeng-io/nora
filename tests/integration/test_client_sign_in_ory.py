@@ -16,7 +16,6 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -38,6 +37,7 @@ from nora.testing.managed import FakeBindingStore
 from tests.integration.managed_ory import _docker, hydra_service, kratos_service
 from tests.integration.test_person_caller_ory import (
     _create_identity_with_password,
+    _enroll_totp,
     _mint_session,
     _register_binding,
     _write_test_kratos_config,
@@ -101,7 +101,8 @@ class _World:
     hydra: Any
     alpha: _Browser
     beta: _Browser
-    stale: _Browser  # alpha, at a door whose fresh-proof window is zero
+    stale: _Browser  # alpha, at a door where a proof is fresh for one millisecond
+    kratos_url: str
 
     async def status_with(self, credential: str) -> int:
         async with self.http.get(f"{self.server}/v1/management/identities",
@@ -155,20 +156,21 @@ async def _world(tmp_path: Path) -> AsyncIterator[_World]:
             port, stale_port = _free_port(), _free_port()
             server = f"http://127.0.0.1:{port}"
 
-            def door(window: timedelta) -> Any:
+            def door(fresh_seconds: float) -> Any:
                 return build_public_door(
                     routes=public_routes(bindings=bindings, sessions=sessions),
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
                     portal_origin=PORTAL, issuer=HydraClient(http, hydra.admin_url),
                     issuer_url=hydra.public_url, resource_url=server,
-                    fresh_proof_window=window)
+                    fresh_proof_seconds=fresh_seconds)
 
-            runners = [await serve(door(timedelta(minutes=5)), port, host="127.0.0.1"),
-                       await serve(door(timedelta(0)), stale_port, host="127.0.0.1")]
+            runners = [await serve(door(300), port, host="127.0.0.1"),
+                       await serve(door(5.001), stale_port, host="127.0.0.1")]
             try:
                 yield _World(http, bindings, server, hydra, _Browser(http, server, alpha),
                              _Browser(http, server, beta),
-                             _Browser(http, f"http://127.0.0.1:{stale_port}", alpha))
+                             _Browser(http, f"http://127.0.0.1:{stale_port}", alpha),
+                             kratos.public_url)
             finally:
                 for runner in runners:
                     await runner.cleanup()
@@ -237,7 +239,7 @@ async def test_a_person_signs_the_command_line_in_from_the_browser_and_out_again
         assert (await alpha.post("decision", decision, origin="https://evil.example"))[0] == 403
         assert (await alpha.post("decision", {**decision, "client_id": "another"}))[0] == 403
         assert await world.stale.post("decision", decision) == (
-            403, {"error": "fresh_proof_needed", "step": "sign_in_again"})
+            403, {"error": "fresh_proof_required", "step": "sign_in"})
         status, approved = await alpha.post("decision", decision)
         assert status == 200, approved
         async with world.http.get(approved["redirect_to"], allow_redirects=False) as done:
@@ -308,6 +310,28 @@ async def test_a_person_signs_the_command_line_in_from_the_browser_and_out_again
         out = io.StringIO()
         assert await asyncio.to_thread(run_logout, server=world.server, stderr=out) == 3
         assert "again" in out.getvalue() and kept.exists()
+
+
+async def test_an_old_session_with_a_second_factor_is_asked_for_that_factor(
+    tmp_path: Path,
+) -> None:
+    # Kratos refuses its API flows to a client that sends the browser's cookies.
+    async with _world(tmp_path) as world, aiohttp.ClientSession(
+            cookie_jar=aiohttp.DummyCookieJar()) as kratos:
+        client = await world.register(
+            client_name="nora command line", grant_types=[DEVICE_GRANT, "refresh_token"],
+            token_endpoint_auth_method="none", scope="offline_access")
+        flow = await world.device(client["client_id"])
+        consent = await world.alpha.to_consent(flow["verification_uri"], flow["user_code"])
+        await _enroll_totp(kratos, public_url=world.kratos_url, token=world.alpha.token)
+        decision = {"challenge": consent, "client_id": client["client_id"], "approve": True}
+        await asyncio.sleep(0.2)  # a container's clock may run some milliseconds ahead
+        assert await world.stale.post("decision", decision) == (
+            403, {"error": "fresh_proof_required", "step": "second_factor"})
+        waiting = await world.poll(client["client_id"], flow["device_code"])
+        assert waiting["error"] == "authorization_pending"
+        # The factor was used moments ago, so the ordinary door takes it as fresh.
+        assert (await world.alpha.post("decision", decision))[0] == 200
 
 
 async def test_only_a_command_line_a_person_approved_speaks_for_them(tmp_path: Path) -> None:

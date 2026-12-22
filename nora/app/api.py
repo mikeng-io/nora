@@ -38,11 +38,11 @@ from nora.obs.health_api import health_route
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.people import (
-    FRESH_PROOF_WINDOW,
     MAX_TOKEN_LIFETIME,
     OPERATOR_TOKEN_ENV,
     AuthorityService,
     CodeSignIn,
+    FreshProof,
     Issuer,
     SessionAuthority,
     accounts_route,
@@ -147,7 +147,7 @@ def build_public_door(
     issuer: Issuer | None = None,
     issuer_url: str | None = None,
     resource_url: str | None = None,
-    fresh_proof_window: timedelta = FRESH_PROOF_WINDOW,
+    fresh_proof_seconds: float | None = None,
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
     """Build the instrumented public door for person routes: a session (cookie or bearer, never
@@ -159,6 +159,8 @@ def build_public_door(
         raise ValueError("issuer_url and resource_url must not be empty")
     if issuer is not None and portal_origin is None:
         raise ValueError("the issuer's hand-offs need a configured portal_origin")
+    if (issuer is None) != (fresh_proof_seconds is None):
+        raise ValueError("issuer and fresh_proof_seconds go together")
     stream = (changes,) if changes is not None else ()
     for declared in (*routes, *operations, *blobs, *stream):
         if CallerKind.PERSON not in declared.callers:
@@ -206,10 +208,12 @@ def build_public_door(
         response.headers.setdefault("Cache-Control", "no-store")
 
     app.on_response_prepare.append(_no_store)
-    if issuer is not None and issuer_url and resource_url and portal_origin:
-        register_issuer_hand_offs(app, issuer=issuer, sessions=sessions,
-                                  portal_origin=portal_origin, audience=resource_url,
-                                  fresh_proof_window=fresh_proof_window)
+    if (issuer is not None and issuer_url and resource_url and portal_origin
+            and fresh_proof_seconds is not None):
+        register_issuer_hand_offs(
+            app, issuer=issuer, portal_origin=portal_origin, audience=resource_url,
+            fresh_proof=FreshProof(bindings=bindings, sessions=sessions,
+                                   window=timedelta(seconds=fresh_proof_seconds)))
         app.middlewares.insert(0, resource_metadata(resource=resource_url, issuer_url=issuer_url))
     instrument_aiohttp_app(app)
     return app
