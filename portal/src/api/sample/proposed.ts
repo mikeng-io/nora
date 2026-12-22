@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Health, Lesson, Look, MapWeek, NoraState,
+  Act, Answer, Holdings, HoldingsAsked, HoldingWhole, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Health, Lesson, Look, MapWeek, NoraState,
   Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Card } from "../../cards/card";
@@ -217,6 +217,23 @@ export const sampleProposed = {
     announce("offers");
     announce("threads");
     announce("conversation");
+  },
+
+  /** What Nora holds, told only when somebody asks for it. */
+  async holdings(asked: HoldingsAsked): Promise<Read<Holdings>> {
+    const { holdings } = await import("./graph");
+    await pause(120);
+    return read(holdings(asked));
+  },
+  async holdingWords(unit: string, ids: string[]): Promise<Read<Holdings>> {
+    const { holdingWords } = await import("./graph");
+    await pause(120);
+    return read(holdingWords(unit, ids));
+  },
+  async holding(id: string): Promise<Read<HoldingWhole>> {
+    const { holding } = await import("./graph");
+    await pause(120);
+    return read(holding(id));
   },
 
   /** The map read, for a week around today. */

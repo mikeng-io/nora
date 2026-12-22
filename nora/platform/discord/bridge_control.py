@@ -496,6 +496,15 @@ class BridgeDiscordAdapter(DegradeLatch):
             to_timestamp=to_timestamp, to_message_id=to_message_id,
             remove=remove)
 
+    async def poll(self, *, target: ConversationTarget, question: str,
+                   options: tuple[str, ...], multiple: bool) -> SendResult:
+        return await self._delegate.poll(
+            target=target, question=question, options=options, multiple=multiple)
+
+    async def vote(self, *, target: ConversationTarget, poll: str,
+                   options: tuple[str, ...]) -> SendResult:
+        return await self._delegate.vote(target=target, poll=poll, options=options)
+
     async def health(self) -> AdapterHealth:
         return await self._delegate.health()
 

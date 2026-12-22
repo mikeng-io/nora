@@ -52,7 +52,8 @@ routed to the public summons occasion, with no room.
 ## Outbound effects and receipts
 
 Outbound text and each attachment are separate messages: this transport has no
-caption. Replies, reactions, typing and unsend use their own resource
+caption. The transport carries no polls, so creating or voting in one is
+unsupported. Replies, reactions, typing and unsend use their own resource
 semantics; delivery times and identifiers stay in the delivery record, not in
 model-facing text.
 

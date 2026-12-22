@@ -5,6 +5,7 @@ owns:
   - API contracts
   - API collection: "one named set of resources in a contract, with one owner, which alone decides what a resource in it says"
   - operation kind: "one named change a contract offers, with one owner, which alone carries it out"
+  - holdings: "what Nora holds, her claims and intentions, as one member may see them over time: a shape without words, and the words by id"
 area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
@@ -25,7 +26,7 @@ name has no route to it, whatever network it is on.
 | `intake` | what happened, for Nora to take in | the app | people, MCP where allowed, bridges, collectors, the wake gate, the operator for corrections and for [naming](../media/recognition.md#where-references-come-from) |
 | `presence` | where people are and have been, and what they are doing online | the app | people |
 | `files` | documents, their revisions, exports and media | the app | people, MCP |
-| `management` | identities, accounts, sessions, rooms and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/access.md#roster-synchronisation) and their own [admission projection](../platform/README.md#inbound), the operator at installation level |
+| `management` | identities, accounts, sessions, rooms, resources and access statements | the management service, in the app | people, bridges for [roster synchronisation](../identity/access.md#roster-synchronisation) and their own [admission projection](../platform/README.md#inbound), the operator at installation level |
 | `system` | a process's health, tools, skills and doctrine; its queues, reload and pause | every process of Nora's | people; the operator for anything that changes a process |
 | `platform` | [sends, reactions, reads and custody](../platform/README.md) on one platform account | each bridge | the app |
 | `sources` | reading outside on Nora's behalf, and the social writes that go out the same way | each reader, writer and collector | the app |
@@ -46,7 +47,7 @@ of several owners; a collection is never shared by two.
 
 | contract | collections | operation kinds | owner |
 |---|---|---|---|
-| `graph` | threads, claims, situations | none | memory |
+| `graph` | threads, claims, situations, holdings | none | memory |
 | | lessons, read by the operator | none | memory |
 | | messages, rooms as a reader sees them | none | conversation |
 | `intake` | | message, pick, approval | conversation |
@@ -58,10 +59,10 @@ of several owners; a collection is never shared by two.
 | `files` | documents, revisions | publish, revise, restore, archive, delete | documents |
 | | exports, what the computer made | none | computer |
 | | media, with the marks on a picture as its sub-collection, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from), read by them alone | none | media |
-| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, statements | register, profile, link, unlink, grant, retract, suspend, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
+| `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, resources, statements | register, profile, link, unlink, grant, retract, suspend, registering, renaming or removing a room, end a session, turning [recognition](../media/recognition.md#boundaries) off or on | people |
 | | admission projections, each read only by the bridge of its account | none | people |
 | `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
-| `platform` | account, rooms, members, messages | send, edit, react, withdraw | the shared runtime |
+| `platform` | account, rooms, members, messages | send, edit, react, withdraw, [operate](../platform/administration.md) | the shared runtime |
 | `sources` | posts, profiles | engage, relate, publish | social |
 | | places, memberships at the position provider | refresh a position | location |
 | `voice` | connections, queue, venue sessions | join, leave, say, play and its controls, report | voice |
@@ -81,9 +82,19 @@ one's exact name and shape.
   member and subject authorities for a person.
 - A thread is one of Nora's own [presentations](../cognition/graph.md#presentations),
   so it is a resource of `graph`. A page is not.
+- **Holdings** are what Nora holds, her claims and intentions, for drawing over time.
+  Their shape says what a row is, when, whose, where and what it rests on, and carries no
+  words; the words are read by id. A row is in it only when the member authority admits
+  it, and a line between two rows only when both ends are admitted: nothing new decides
+  who sees a row.
 - **The unit bounds the whole answer.** What someone wrote or owns is found in the unit
   it belongs to, and is not a way to see it from another.
 - A coordinate is returned by one read only, the [map read](../location/README.md#the-map-read).
+- In `management`, *rooms* are the group rooms the caller may view. *Resources* are
+  those within the caller's [management reach](../identity/access.md#reading-access):
+  whoever is allowed a management action there reads them. *Statements* are those
+  standing on one of them, read as [access](../identity/access.md#reading-access) says,
+  by holders of manage grants or delegate there.
 
 ## Telling Nora something
 

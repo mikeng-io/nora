@@ -82,7 +82,7 @@ class BridgeAdapter(DegradeLatch):
     """One per platform account in bridge mode. Its liveness latch is
     `DegradeLatch`'s; a `bind_owner` facade shares the root's latch."""
 
-    latch_send_paths = ("send_via_bridge",)
+    latch_send_paths = ("send_via_bridge", "poll", "vote")
 
     def __init__(self, platform: str, endpoint: BridgeEndpoint,
                  owner: ActionOwner | None = None,
@@ -312,6 +312,43 @@ class BridgeAdapter(DegradeLatch):
                 and str(row["message_id"]) != self._owner.id):
             return {"state": "uncertain"}
         return row
+
+    async def poll(self, *, target: ConversationTarget, question: str,
+                   options: tuple[str, ...], multiple: bool) -> SendResult:
+        """Create a native poll; the bridge records its definition once the platform confirms."""
+        return await self._settled("poll", {
+            "target": self._target(target), "question": question,
+            "options": list(options), "multiple": multiple})
+
+    async def vote(self, *, target: ConversationTarget, poll: str,
+                   options: tuple[str, ...]) -> SendResult:
+        """Replace Nora's selection on a recorded poll, named by the bridge's own object refs."""
+        return await self._settled("vote", {
+            "target": self._target(target), "poll": poll, "options": list(options)})
+
+    @staticmethod
+    def _target(target: ConversationTarget) -> dict[str, Any]:
+        return {"kind": "dm" if target.conversation_type == "dm" else "group",
+                "id": target.conversation_id, "thread": target.thread}
+
+    async def _settled(self, op: str, request: dict[str, Any]) -> SendResult:
+        """Read a lost answer back by id; an unsupported op is refused before any effect."""
+        action_id = self._next_action_id(op)
+        try:
+            data = await self._action(op, request, action_id)
+        except BridgeUnavailableError:
+            data = await self._reconcile(action_id)
+        state = data.get("state")
+        if state == "confirmed":
+            ref = data.get("platform_ref") or None
+            return SendResult(ok=True, timestamp=data.get("platform_ms"),
+                              platform_message_id=ref,
+                              platform_message_ids=(str(ref),) if ref else ())
+        if state == "uncertain":
+            return SendResult(ok=False, uncertain=True)
+        if state == "rejected":
+            return SendResult(ok=False, supported=data.get("outcome") != "unsupported")
+        raise BridgeUnavailableError(f"{op} left {state}")
 
     async def react(self, *, target: ConversationTarget, emoji: str,
                     to_author: str, to_timestamp: int,

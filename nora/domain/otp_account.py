@@ -1,5 +1,6 @@
 """Account provenance retained by a one-time-code challenge, never link consent."""
 
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -32,6 +33,17 @@ class CodeAttempt:
             binding = self.account.binding
             if binding is not None and binding.person_id != self.person_id:
                 raise ValueError("code binding does not match its original person")
+
+
+@dataclass(frozen=True)
+class WaitingCode:
+    """A recorded request for a code that no sender has made yet."""
+    challenge_id: uuid.UUID
+    person_id: str
+    purpose: str
+    platform: str
+    account: CodeAccount | None
+    expires_at: datetime
 
 
 @dataclass(frozen=True)

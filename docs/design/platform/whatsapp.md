@@ -38,7 +38,8 @@ design, not a configuration of this bridge.
   address matches no identity and fails closed; in a group room it matches only
   what [access](../identity/access.md) allows *anyone*.
 - A group room is the native group chat. A direct message travels on the resolved
-  phone chat when known and the raw LID chat otherwise, and resolves through its
+  phone chat when known to be [still that account's](../identity/identity.md#identifiers),
+  and the raw LID chat otherwise, and resolves through its
   sender to that identity's [account room](../identity/direct-messages.md).
   Addresses are normalised once before policy matching, so two spellings never
   make two rooms, a missed identity or a silent denial.
@@ -74,7 +75,9 @@ keeps none. A definite refusal is told from transport uncertainty, and only a
 failure that cannot have taken effect may be retried. Text and attachments of
 one reply share the action but remain separate native posts. A quote the
 platform cannot carry degrades to an ordinary reply. Audio is claimed as a voice
-bubble only when it was sent as one.
+bubble only when it was sent as one. A poll is sent natively and its secret is
+kept like a member's, so votes on it can be read. Voting is unsupported: the
+companion library has no outbound vote and an encrypted vote is not built.
 
 ## Media and native observations
 
