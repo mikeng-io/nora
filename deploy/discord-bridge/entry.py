@@ -61,6 +61,7 @@ from nora.infra.sql.music_session import SqlMusicSessionStore
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
+from nora.platform.bridge.intake import IntakeProducer, IntakeSettings
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.projection import projected_room_unit
 from nora.platform.bridge.queue import StreamProducer
@@ -99,6 +100,7 @@ BOT_TOKEN = os.environ["DISCORD_BOT_TOKEN"]
 DATABASE_URL = os.environ["DATABASE_URL"]
 PORT = int(os.environ.get("NORA_BRIDGE_PORT", "18093"))
 JOURNAL = Journal(Path(os.environ["NORA_BRIDGE_JOURNAL"]))
+INTAKE = IntakeSettings.from_env(os.environ)  # None: the queue; both or neither: no start
 PROJ_DIR = Path(os.environ.get("NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection"))
 CUSTODY_DIR = (
     Path(os.environ["NORA_BRIDGE_ATTACH_DIR"])
@@ -207,7 +209,9 @@ async def main() -> None:
     hub, manager, consumer = _voice_graph(cfg, engine, effects)
     voice_guild_ids = hub.guild_ids if hub is not None else frozenset()
 
-    redis = aioredis.from_url(os.environ["NORA_REDIS_URL"])
+    producer: StreamProducer | IntakeProducer = (
+        INTAKE.producer(Path(os.environ["NORA_BRIDGE_JOURNAL"])) if INTAKE is not None
+        else StreamProducer(aioredis.from_url(os.environ["NORA_REDIS_URL"]), STREAM))
     metrics = Metrics()
     # The shared durable halves (nora.platform.bridge.service) — the same
     # collaborators Signal runs: the ONE journal→stream publisher (capture
@@ -218,8 +222,7 @@ async def main() -> None:
     # the REAL Discord REST path — SDK send/react/edit/typing semantics
     # stay behind `DiscordRestActionService`, never reimplemented.
     publisher = JournalPublisher(
-        journal=JOURNAL, producer=StreamProducer(redis, STREAM),
-        metrics=metrics)
+        journal=JOURNAL, producer=producer, metrics=metrics)
     bridge = DiscordBridge(
         api_token=TOKEN, account_key=ACCOUNT_KEY, metrics=metrics,
         client_factory=_client,
