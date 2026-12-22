@@ -85,6 +85,11 @@ async def _bare_rooms(engine) -> dict[str, list[str]]:
 async def test_a_writer_records_every_room_with_its_platform(engine, name):
     await _Writer(engine, _registration(multiple=True)).write(name)
     assert await _bare_rooms(engine) == {}
+    async with engine.connect() as conn:
+        hubs = (await conn.execute(sa.select(ENTITY.c.pointer_ref, ENTITY.c.origin_room).where(
+            ENTITY.c.pointer_kind == "room",
+        ))).all()
+    assert all(tuple(hub) == (_ROOM, _ROOM) for hub in hubs)
 
 
 async def test_a_tool_call_takes_the_pass_room_and_outside_a_pass_records_none(engine):
