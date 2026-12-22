@@ -42,7 +42,7 @@ def test_contract_and_outcome_vocabularies_match_design() -> None:
         "computer",
     }
     assert set(READ_OUTCOMES) == {"ok", "nothing_found", "unavailable"}
-    assert [c.value for c in CallerKind] == ["operator", "person"]
+    assert [c.value for c in CallerKind] == ["operator", "person", "service"]
     assert [s.value for s in ScopeKind] == ["installation", "self"]
 
 

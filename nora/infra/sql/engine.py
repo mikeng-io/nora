@@ -17,10 +17,17 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 
 def create_sql_engine(
     url: str, *, session_settings: Mapping[str, str] | None = None,
+    pool_size: int | None = None, pool_timeout: float | None = None,
 ) -> AsyncEngine:
-    """Create the application read/write engine from the supplied async PostgreSQL URL."""
+    """Create the application read/write engine from the supplied async PostgreSQL URL. A
+    `pool_size` caps its connections with no overflow; a checkout waits `pool_timeout` at most."""
+    bounded: dict[str, Any] = {} if pool_size is None else {"pool_size": pool_size,
+                                                            "max_overflow": 0}
+    if pool_timeout is not None:
+        bounded["pool_timeout"] = pool_timeout
     return create_async_engine(
         url, connect_args={"server_settings": dict(session_settings)} if session_settings else {},
+        **bounded,
     )
 
 
