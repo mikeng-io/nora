@@ -50,12 +50,26 @@ $$;
 $$;
 $$;
 $$;
+$$;
+$$;
+$$;
+$$;
 $_$;
 $_$;
 $_$;
 $_$;
 $_$;
 $_$;
+$_$;
+$_$;
+$_$;
+$q$, CASE TG_OP WHEN 'INSERT' THEN 'new_rows' ELSE 'old_rows' END) INTO keys;
+$q$, new_key, TG_TABLE_NAME) INTO content;
+$q$, old_key, TG_TABLE_NAME) INTO access;
+$q$, old_key, new_key, TG_TABLE_NAME) INTO content, access;
+$q$, rows_query) INTO content;
+'%s.identities, %s.lineage)';
+'(SELECT * FROM new_rows LIMIT 10000)' END;
 'AND NOT EXISTS (SELECT FROM %I episode '
 'AND episode.graph_id = search.graph_id AND episode.build_id = %s)',
 'AND unit IS NOT NULL AND graph_id IS NOT NULL ORDER BY unit, graph_id',
@@ -81,6 +95,8 @@ $_$;
 'ts', item->>'ts');
 'unit', p_unit, 'graph_id', p_id, 'table_name', p_source,
 ((o.unit = p_unit OR o.unit = '' OR p_unit IS NULL) AND o.key_kind = p_source
+(SELECT jsonb_agg(DISTINCT jsonb_build_array(unit, was)) FROM pairs
+(SELECT jsonb_agg(DISTINCT k) FROM (
 (SELECT string_agg(node #>> '{props,title}', ' / ' ORDER BY ord)
 (SELECT to_jsonb(mo) FROM media_objects mo WHERE mo.sha256 = p_sha256)
 (excluded.text, excluded.table_name, excluded.state, excluded.exposure, excluded.origin_room, excluded.identities, excluded.lineage, excluded.occurred_at, excluded.asserted_at, excluded.valid_from, excluded.valid_to);
@@ -91,6 +107,7 @@ $_$;
 (unit, family, native_key, build_id, revoked_at, restored)
 (unit, family, native_key, build_id, revoked_at, restored)
 (unit, family, native_key, build_id, revoked_at, restored)
+)
 )
 )
 )
@@ -122,7 +139,9 @@ $_$;
 ) SELECT array_agg(id) INTO retired FROM changed;
 ) THEN
 ) WITH ORDINALITY AS l(leaf, ord)
+) c(k)),
 ) p
+) s ON true
 ))
 ))
 ), 'unlabelled place')
@@ -383,6 +402,8 @@ $_$;
 );
 );
 );
++ octet_length(tail) + 1 >= 7900;
+>= 16
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -1340,6 +1361,7 @@ AND (r.id IN (p_started, p_intention) OR r.id IN (
 AND (source = ANY(source_ids) OR source = ANY(context_ids))
 AND EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_id
 AND EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_id
+AND NOT (now IS NULL AND now_state IS NOT DISTINCT FROM 'superseded'))
 AND NOT nora_graph_revoked(p_unit, p_id, 'messages', image->>'message_id')
 AND NOT nora_graph_revoked(p_unit, p_id, p_source, p_image->>'id')
 AND NOT nora_graph_revoked(s.unit, place.graph_id)
@@ -1369,6 +1391,8 @@ AND image ->> 'state' NOT IN ('tombstoned', 'hidden')
 AND jsonb_typeof(entry->1) IN ('null', 'string')
 AND jsonb_typeof(entry->2) = 'string'
 AND mi.unit = NEW.unit AND mi.sha256 = NEW.sha256;
+AND nora_graph_notice_shown('claim', c.state, c.exposure)
+AND nora_graph_notice_shown('intention', i.state, i.exposure)
 AND nora_graph_revoked(p_unit, e.dst_id))
 AND o.key_value = m.id::text
 AND o.key_value = p_key)
@@ -1434,12 +1458,23 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
+AS $$
+AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
 AS $_$
 AS $_$
 AS $_$
+AS $_$
+AS $_$
+AS $_$
+BEGIN
+BEGIN
+BEGIN
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -1534,8 +1569,11 @@ CASE
 CASE
 CASE
 CASE
+CASE TG_OP WHEN 'INSERT' THEN 'access_changed' ELSE 'content_changed' END, keys);
 CASE WHEN jsonb_typeof(data) = 'array' THEN data ELSE '[]'::jsonb END
 CASE WHEN length(p_object->>'content') > 1000
+CASE WHEN nora_graph_notice_shown(%3$L, n.state, n.exposure)
+CASE WHEN nora_graph_notice_shown(%3$L, o.state, o.exposure)
 COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
 COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';
 CONSTRAINT ck_access_statement_action CHECK ((action = ANY (ARRAY['speak'::text, 'view'::text, 'direct'::text, 'manage_members'::text, 'manage_grants'::text, 'delegate'::text]))),
@@ -2320,8 +2358,15 @@ CREATE FUNCTION public.nora_forgotten_message_media(p_unit text, p_targets text[
 CREATE FUNCTION public.nora_graph_claim_family(p_unit text, p_id text) RETURNS SETOF text
 CREATE FUNCTION public.nora_graph_claim_forgotten(p_unit text, p_id text) RETURNS boolean
 CREATE FUNCTION public.nora_graph_episode_image(p_source text, p_unit text, p_id text) RETURNS jsonb
+CREATE FUNCTION public.nora_graph_forget_notices() RETURNS trigger
+CREATE FUNCTION public.nora_graph_holding_notices() RETURNS trigger
 CREATE FUNCTION public.nora_graph_inherit_claim_hide() RETURNS trigger
+CREATE FUNCTION public.nora_graph_line_notices() RETURNS trigger
 CREATE FUNCTION public.nora_graph_lineage_room(lineage jsonb) RETURNS text
+CREATE FUNCTION public.nora_graph_notice_image(p_kind text, p_part text, p_exposure text, p_room text, p_identities text[], p_lineage jsonb) RETURNS jsonb
+CREATE FUNCTION public.nora_graph_notice_shown(p_kind text, p_state text, p_exposure text) RETURNS boolean
+CREATE FUNCTION public.nora_graph_notice_spent() RETURNS boolean
+CREATE FUNCTION public.nora_graph_notify(p_kind text, p_keys jsonb) RETURNS void
 CREATE FUNCTION public.nora_graph_receipt_membership() RETURNS trigger
 CREATE FUNCTION public.nora_graph_refresh_claim_revocation(p_unit text, p_id text) RETURNS void
 CREATE FUNCTION public.nora_graph_revoked(p_unit text, p_id text, p_source text DEFAULT NULL::text, p_key text DEFAULT NULL::text) RETURNS boolean
@@ -2800,6 +2845,21 @@ CREATE TRIGGER graph_claim_revocation_insert AFTER INSERT ON public.claim FOR EA
 CREATE TRIGGER graph_claim_revocation_update AFTER UPDATE OF state ON public.claim FOR EACH ROW WHEN (((old.state IS DISTINCT FROM new.state) AND ((old.state = 'hidden'::text) OR (new.state = 'hidden'::text)))) EXECUTE FUNCTION public.nora_graph_sync_claim_revocation();
 CREATE TRIGGER graph_media_forget AFTER INSERT OR DELETE OR UPDATE OF targets, state, unit ON public.forget_request FOR EACH ROW EXECUTE FUNCTION public.nora_sync_forgotten_media();
 CREATE TRIGGER graph_media_message_hide AFTER INSERT OR UPDATE OF hidden_at, state, unit, media_json ON public.messages FOR EACH ROW EXECUTE FUNCTION public.nora_sync_hidden_message_media();
+CREATE TRIGGER graph_notices_delete AFTER DELETE ON public.claim REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_holding_notices();
+CREATE TRIGGER graph_notices_delete AFTER DELETE ON public.edge REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_line_notices();
+CREATE TRIGGER graph_notices_delete AFTER DELETE ON public.forget_request REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_forget_notices();
+CREATE TRIGGER graph_notices_delete AFTER DELETE ON public.graph_claim_revocation REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_forget_notices();
+CREATE TRIGGER graph_notices_delete AFTER DELETE ON public.intention REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_holding_notices();
+CREATE TRIGGER graph_notices_insert AFTER INSERT ON public.claim REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_holding_notices();
+CREATE TRIGGER graph_notices_insert AFTER INSERT ON public.edge REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_line_notices();
+CREATE TRIGGER graph_notices_insert AFTER INSERT ON public.forget_request REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_forget_notices();
+CREATE TRIGGER graph_notices_insert AFTER INSERT ON public.graph_claim_revocation REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_forget_notices();
+CREATE TRIGGER graph_notices_insert AFTER INSERT ON public.intention REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_holding_notices();
+CREATE TRIGGER graph_notices_update AFTER UPDATE ON public.claim REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_holding_notices();
+CREATE TRIGGER graph_notices_update AFTER UPDATE ON public.edge REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_line_notices();
+CREATE TRIGGER graph_notices_update AFTER UPDATE ON public.forget_request REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_forget_notices();
+CREATE TRIGGER graph_notices_update AFTER UPDATE ON public.graph_claim_revocation REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_forget_notices();
+CREATE TRIGGER graph_notices_update AFTER UPDATE ON public.intention REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.nora_graph_holding_notices();
 CREATE TRIGGER graph_receipt_membership AFTER INSERT OR UPDATE OF inputs ON public.graph_replay_receipt FOR EACH ROW EXECUTE FUNCTION public.nora_graph_receipt_membership();
 CREATE TRIGGER graph_search_evict_forgotten AFTER INSERT OR UPDATE ON public.forget_request FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_evict_forgotten();
 CREATE TRIGGER graph_search_graph_exchange AFTER INSERT OR DELETE OR UPDATE ON public.graph_exchange FOR EACH ROW EXECUTE FUNCTION public.nora_graph_search_sync('graph_id');
@@ -3066,6 +3126,10 @@ DECLARE
 DECLARE
 DECLARE
 DECLARE
+DECLARE
+DECLARE
+DECLARE
+DECLARE
 DECLARE candidate graph_search;
 DECLARE retired bigint[];
 DECLARE row record;
@@ -3090,13 +3154,17 @@ ELSE
 ELSE
 ELSE
 ELSE
+ELSE
 ELSE ''
+ELSE '(SELECT * FROM old_rows LIMIT 10000) UNION ALL '
 ELSE ((due_ms / 60000) +
 ELSE ((prediction IS NULL) AND (prediction_observable IS NULL) AND (prediction_window_end IS NULL))
 ELSE (grade IS NULL)
 ELSE 0
+ELSE false END
 ELSE nullif(p_object->>'content', '') END) AS summary,
 ELSIF NEW.unit IS NOT NULL THEN
+ELSIF TG_OP = 'DELETE' THEN
 ELSIF TG_TABLE_NAME = 'messages' THEN
 ELSIF source IS NOT NULL THEN
 ELSIF source NOT IN ('presence_stays', 'presence_trips', 'presence_derived_places', 'presence_places', 'presence_corridors', 'presence_occupancy', 'presence_place_rhythm') OR source IS NULL THEN
@@ -3130,6 +3198,10 @@ END
 END
 END
 END
+END
+END
+END
+END
 END $$;
 END $$;
 END IF;
@@ -3187,6 +3259,17 @@ END IF;
 END IF;
 END IF;
 END IF;
+END IF;
+END IF;
+END IF;
+END IF;
+END IF;
+END IF;
+END IF;
+END IF;
+END IF;
+END LOOP;
+END LOOP;
 END LOOP;
 END LOOP;
 END LOOP;
@@ -3205,8 +3288,17 @@ ERRCODE = 'insufficient_privilege';
 ERRCODE = 'insufficient_privilege';
 EXECUTE format(
 EXECUTE format(
+EXECUTE format($q$
+EXECUTE format($q$
+EXECUTE format($q$
+EXECUTE format($q$
+EXECUTE format($q$
 EXECUTE format('SELECT to_jsonb(t) FROM %I t WHERE unit = $1 AND graph_id = $2 '
 EXISTS (SELECT FROM graph_claim_revocation
+EXIT WHEN octet_length(head) + octet_length(body) + octet_length(piece)
+EXIT WHEN sent >= 16;
+FOR piece IN
+FOR place IN SELECT DISTINCT e->>0 FROM jsonb_array_elements(p_keys) e ORDER BY 1 LOOP
 FOR row IN EXECUTE format(
 FOR row IN SELECT unit, graph_id FROM media_item
 FOR row IN SELECT unit, graph_id FROM media_item
@@ -3215,13 +3307,22 @@ FOR target_id IN SELECT DISTINCT unnest(NEW.targets) ORDER BY 1 LOOP
 FOR target_id IN SELECT DISTINCT unnest(previous || next_targets) ORDER BY 1 LOOP
 FOREACH col IN ARRAY TG_ARGV LOOP
 FOREACH target IN ARRAY NEW.targets LOOP
+FROM (%s) e
 FROM (SELECT
+FROM (SELECT * FROM %s LIMIT 10000) r
+FROM (SELECT * FROM new_rows LIMIT 10000) n
+FROM (SELECT * FROM old_rows LIMIT 10000) o
+FROM (SELECT * FROM old_rows LIMIT 10000) o
 FROM (SELECT coalesce(lineage->'row'->0, lineage->0) AS entry) head
+FROM (SELECT n.unit, unnest(n.targets) AS id FROM new_rows n
+FROM (SELECT o.unit, unnest(o.targets) AS id FROM old_rows o
 FROM (SELECT pg_advisory_xact_lock_shared(781507, 0)) AS every_item
 FROM (public.forget_request f
 FROM (public.messages m
+FROM claim c WHERE c.unit = e.unit AND c.id = e.src_id
 FROM generate_series(1, length(ref) - 63) AS pos
 FROM graph_exchange e CROSS JOIN LATERAL
+FROM intention i WHERE i.unit = e.unit AND i.id = e.src_id
 FROM jsonb_path_query(r.spec, 'strict $.root.** ? (@.type() == "object" && @.type == "Section")')
 FROM media_item mi
 FROM nora_act_outcome o JOIN nora_act a ON o.act_id = a.id
@@ -3245,6 +3346,7 @@ FROM rollup_response a JOIN rollup_build b ON b.id = a.build_id
 FROM rollup_tie a JOIN rollup_build b ON b.id = a.build_id
 FROM rollup_tie a JOIN rollup_build b ON b.id = a.build_id
 FROM unnest(fields) WITH ORDINALITY AS f(field, ord)
+FULL JOIN (SELECT * FROM new_rows LIMIT 10000) n USING (unit, id)
 IF (old_id, OLD.unit) IS DISTINCT FROM (new_id, new_unit) THEN
 IF EXISTS (SELECT FROM claim
 IF NEW.build_id IS DISTINCT FROM current_build THEN RETURN NULL; END IF;
@@ -3265,7 +3367,9 @@ IF TG_OP <> 'DELETE' THEN
 IF TG_OP <> 'DELETE' THEN
 IF TG_OP <> 'DELETE' THEN
 IF TG_OP <> 'DELETE' THEN
+IF TG_OP <> 'DELETE' THEN
 IF TG_OP <> 'INSERT' AND OLD.state = 'live' THEN
+IF TG_OP <> 'INSERT' THEN
 IF TG_OP <> 'INSERT' THEN
 IF TG_OP <> 'INSERT' THEN
 IF TG_OP <> 'INSERT' THEN
@@ -3274,15 +3378,18 @@ IF TG_OP <> 'INSERT' THEN
 IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND new_key <> old_key) THEN
 IF TG_OP = 'DELETE' THEN
 IF TG_OP = 'DELETE' THEN
+IF TG_OP = 'INSERT' THEN
 IF TG_OP = 'INSERT' THEN RETURN NULL; END IF;
 IF TG_OP = 'TRUNCATE' AND current_setting('nora.row_history', true) = 'off' THEN
 IF TG_OP = 'TRUNCATE' AND current_setting('nora.row_history', true) = 'off' THEN
 IF TG_OP = 'UPDATE' AND new_image = old_image THEN
 IF TG_OP = 'UPDATE' THEN
 IF TG_TABLE_NAME = 'forget_request' THEN
+IF TG_TABLE_NAME = 'graph_claim_revocation' THEN
 IF TG_TABLE_NAME = 'messages' THEN
 IF TG_TABLE_NAME = 'nora_act_outcome' THEN
 IF anchor.graph_id IS NOT NULL THEN
+IF body <> first THEN
 IF candidate.text IS NULL THEN
 IF candidate.text IS NULL THEN
 IF cardinality(candidates) = 1 THEN
@@ -3301,9 +3408,13 @@ IF dest IS NULL THEN RETURN NULL; END IF;
 IF item IS NULL THEN
 IF members IS NULL THEN RETURN; END IF;
 IF new_image IS NOT NULL THEN
+IF nora_graph_notice_spent() THEN
+IF nora_graph_notice_spent() THEN
+IF nora_graph_notice_spent() THEN
 IF old_image IS NOT NULL THEN
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
+IF p_keys IS NULL THEN
 IF p_native_message IS NOT NULL THEN
 IF p_source = 'activity_event' AND image->>'event' <> 'milestone' THEN
 IF p_source = 'nora_act_outcome' THEN image := nora_document_image(p_unit, p_id); ELSIF p_source IN ('presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing') THEN
@@ -3388,12 +3499,22 @@ INSERT INTO graph_search (unit, graph_id, text, table_name, state, exposure, ori
 INSERT INTO row_history (id, table_name, row_key, op, image, recorded_at)
 INSERT INTO row_history (id, table_name, row_key, op, image, recorded_at)
 INTO item USING p_unit, p_graph;
+INTO keys
+INTO keys
+JOIN LATERAL (
 JOIN LATERAL (SELECT * FROM document_revision WHERE document_id = d.id
+JOIN claim c ON c.unit = r.unit AND c.id = r.graph_id
 JOIN documents d ON d.id = substring(a.destination FROM
+JOIN intention i ON i.unit = t.unit AND i.id = t.id
+JOIN intention i ON i.unit = t.unit AND i.id = t.id
 JOIN message_delete d ON d.message_id = p.id
 JOIN message_edit e ON e.message_id = p.id
 JOIN message_reaction r ON r.message_id = p.id
 JOIN messages r ON (r.platform, r.conversation_id, r.quoted_ts) =
+LANGUAGE plpgsql
+LANGUAGE plpgsql
+LANGUAGE plpgsql
+LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
@@ -3431,7 +3552,10 @@ LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
+LANGUAGE sql IMMUTABLE PARALLEL SAFE
+LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
@@ -3451,6 +3575,7 @@ LIMIT 1
 LIMIT 1
 LIMIT 1
 LIMIT 1
+LOOP
 LOOP
 LOOP
 MESSAGE = 'computer_events is append-only: ' || TG_OP || ' refused',
@@ -3609,6 +3734,12 @@ PERFORM extraction_retire(NEW.message_id);
 PERFORM extraction_retire(OLD.id);
 PERFORM id FROM messages WHERE id = NEW.message_id FOR UPDATE;
 PERFORM nora_episode_search_sync_build(NEW.id);
+PERFORM nora_graph_notify(
+PERFORM nora_graph_notify('access_changed', access);
+PERFORM nora_graph_notify('access_changed', keys);
+PERFORM nora_graph_notify('content_changed', content);
+PERFORM nora_graph_notify('content_changed', content);
+PERFORM nora_graph_notify('content_changed', keys);
 PERFORM nora_graph_refresh_claim_revocation(NEW.unit, NEW.id);
 PERFORM nora_graph_refresh_claim_revocation(target_unit, target_id);
 PERFORM nora_graph_search_refresh(OLD.unit, OLD.graph_id, TG_TABLE_NAME::text COLLATE "default");
@@ -3637,6 +3768,8 @@ PERFORM pg_advisory_xact_lock(190203);
 PERFORM pg_advisory_xact_lock(190203);
 PERFORM pg_advisory_xact_lock(hashtextextended(NEW.unit, 190193));
 PERFORM pg_advisory_xact_lock(hashtextextended(p_unit, 190193));
+PERFORM pg_notify('nora_changes', head || body || tail);
+PERFORM set_config('nora.graph_notices', sent::text, true);
 PERFORM set_config('nora.row_history', 'off', true);
 PERFORM set_config('nora.row_history', coalesce(history_setting, ''), true);
 RAISE EXCEPTION USING
@@ -3670,13 +3803,22 @@ RETURN NULL;
 RETURN NULL;
 RETURN NULL;
 RETURN NULL;
+RETURN NULL;
+RETURN NULL;
+RETURN NULL;
+RETURN NULL;
+RETURN NULL;
+RETURN NULL;
+RETURN NULL;
 RETURN OLD;
 RETURN;
 RETURN;
 RETURN;
 RETURN;
 RETURN;
+RETURN;
 RETURNING id
+SELECT
 SELECT '', 'rollup_build', id::text, id, p_at, false FROM rollup_build
 SELECT (p_item->>'id')::bigint AS id, p_item->>'platform' AS platform,
 SELECT ARRAY(
@@ -3686,6 +3828,7 @@ SELECT CASE WHEN room IS NOT NULL THEN concat(platform, ':', room) END, ts
 SELECT CASE p_source
 SELECT DISTINCT item->>'sha256' FROM decoded
 SELECT DISTINCT substr(ref, pos, 64)
+SELECT DISTINCT to_json(e->>1)::text FROM jsonb_array_elements(p_keys) e
 SELECT EXISTS (
 SELECT EXISTS (
 SELECT EXISTS (
@@ -3721,6 +3864,8 @@ SELECT coalesce(a.unit, p_unit, ''), 'rollup_outing', a.id::text, a.build_id, p_
 SELECT coalesce(a.unit, p_unit, ''), 'rollup_response', a.id::text, a.build_id, p_at,
 SELECT coalesce(a.unit, p_unit, ''), 'rollup_tie', a.id::text, a.build_id, p_at,
 SELECT coalesce(a.unit, p_unit, ''), 'rollup_tie', a.id::text, a.build_id, p_at,
+SELECT coalesce(n.unit, o.unit) AS unit, n.state AS now_state,
+SELECT coalesce(nullif(current_setting('nora.graph_notices', true), ''), '0')::integer
 SELECT concat(p.platform, ':', p.room), d.ts FROM parent p
 SELECT concat(p.platform, ':', p.room), e.ts FROM parent p
 SELECT concat(p.platform, ':', p.room), r.ts FROM parent p
@@ -3734,14 +3879,26 @@ SELECT h.image INTO item FROM row_history h
 SELECT id FROM claim WHERE unit = p_unit AND id = p_id
 SELECT id FROM family
 SELECT id FROM preceding
+SELECT jsonb_agg(DISTINCT jsonb_build_array(c.unit, jsonb_build_array(
+SELECT jsonb_agg(DISTINCT jsonb_build_array(e.unit, jsonb_build_array(
+SELECT jsonb_agg(DISTINCT jsonb_build_array(i.unit, jsonb_build_array(
+SELECT jsonb_agg(DISTINCT jsonb_build_array(i.unit, jsonb_build_array(
+SELECT jsonb_agg(DISTINCT jsonb_build_array(n.unit, jsonb_build_array(%s)::text))
+SELECT jsonb_agg(DISTINCT jsonb_build_array(o.unit, jsonb_build_array(%s)::text))
+SELECT jsonb_build_array(
+SELECT jsonb_build_array(unit, now) FROM pairs WHERE now IS NOT NULL
+SELECT jsonb_build_array(unit, was) FROM pairs
 SELECT jsonb_build_object(
 SELECT jsonb_populate_record(NULL::graph_search, p_image || jsonb_build_object(
 SELECT m.unit,
 SELECT nora_deed_revoked(p_unit, p_started, p_intention, '[]'::jsonb)
+SELECT nora_graph_notice_image('claim', c.part, c.exposure, c.origin_room,
+SELECT nora_graph_notice_image('intention', NULL, i.exposure, i.origin_room,
 SELECT nora_graph_revoked(p_unit, p_started) OR nora_graph_revoked(p_unit, p_intention)
 SELECT nora_media_reading_of(
 SELECT o.* FROM nora_act a JOIN nora_act_outcome o ON o.act_id = a.id
 SELECT p.* INTO candidate
+SELECT p_exposure IN ('external', 'location') AND CASE p_kind
 SELECT p_unit, unnest(members) ON CONFLICT DO NOTHING;
 SELECT pg_advisory_xact_lock(781507, 0);
 SELECT pg_advisory_xact_lock(hashtextextended(
@@ -3876,6 +4033,7 @@ START WITH 1
 START WITH 1
 START WITH 1
 START WITH 1
+THEN '],"kind":"access_changed"}' ELSE ']}' END;
 THEN entry->>2
 THEN graph_search.embed_attempts ELSE 0 END,
 THEN graph_search.embed_attempts ELSE 0 END,
@@ -3890,12 +4048,16 @@ THEN graph_search.embedding END,
 THEN graph_search.embedding_model END,
 THEN graph_search.embedding_model END,
 THEN jsonb_array_length(entry) = 3 ELSE false END
+THEN jsonb_build_array(%1$s)::text END AS was,
+THEN jsonb_build_array(%2$s)::text END AS now
 THEN left(p_object->>'content', 1000) || '…'
 THEN nora_graph_search_text(p_image, CASE WHEN p_source = 'intention' AND NOT 'content' = ANY(p_fields) THEN array_prepend('content', p_fields) ELSE p_fields END)
 THEN p_media::jsonb END AS data
 UNION
 UNION
 UNION
+UNION ALL
+UNION ALL
 UNION ALL
 UNION ALL
 UNION ALL
@@ -3923,13 +4085,18 @@ VALUES (p_unit, p_id, p_source, candidate.text, candidate.state, candidate.expos
 VALUES (p_unit, p_id, p_source, coalesce(candidate.text, ''), candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
 VALUES (version_id, TG_TABLE_NAME, new_key, lower(TG_OP), new_image, at);
 VALUES (version_id, TG_TABLE_NAME, old_key, 'delete', old_image, at);
+WHEN 'DELETE' THEN 'SELECT * FROM old_rows LIMIT 10000'
+WHEN 'INSERT' THEN 'SELECT * FROM new_rows LIMIT 10000'
 WHEN 'activity_event' THEN ARRAY['graph_id', 'activity', 'title'] WHEN 'nora_act_outcome' THEN ARRAY['graph_id', 'document'] WHEN 'presence_stays' THEN ARRAY['graph_id', 'subject_id', 'place_label', 'valid_from', 'valid_to']
 WHEN 'activity_session' THEN ARRAY['graph_id', 'activity', 'title']
 WHEN 'claim' THEN ARRAY['id', 'content']
+WHEN 'claim' THEN p_state IN ('live', 'awaiting_weighing', 'retired')
+WHEN 'edge' THEN p_state = 'live'
 WHEN 'entity' THEN ARRAY['id', 'name', 'aliases'] ELSE NULL END;
 WHEN 'fetched_pages' THEN ARRAY['graph_id', 'url']
 WHEN 'graph_deed' THEN ARRAY['graph_id', 'text']
 WHEN 'intention' THEN ARRAY['id', 'done_when', 'holds_while', 'drop_when']
+WHEN 'intention' THEN p_state IN ('open', 'ended')
 WHEN 'presence_stays' THEN (
 WHEN 'presence_trips' THEN (
 WHEN 'presence_trips' THEN ARRAY['graph_id', 'subject_id', 'sequence', 'valid_from', 'valid_to']
@@ -3968,6 +4135,8 @@ WHERE btrim(leaf #>> '{}') <> ''
 WHERE c.unit = p_unit
 WHERE c.unit = p_unit AND c.replaces IS NOT NULL
 WHERE current_setting('nora.graph_visibility', true) IS DISTINCT FROM 'held'
+WHERE e->>0 = place ORDER BY 1
+WHERE e.type IN ('cites', 'draws_on', 'rests_on', 'serves', 'closed_by') AND nora_graph_notice_shown('edge', e.state, e.exposure)
 WHERE e.unit = p_unit AND e.src_id = p_intention
 WHERE e.unit = p_unit AND e.src_id = p_intention AND e.state = 'live'
 WHERE extraction_id = ANY(retired) AND retired_at IS NULL;
@@ -3981,8 +4150,15 @@ WHERE id = NEW.id AND unit = NEW.unit AND table_name IS NULL;
 WHERE m.id = (item->>'message_id')::bigint;
 WHERE m.unit = p_unit AND m.graph_id = ANY(p_targets)
 WHERE mi.unit = p_unit AND mi.graph_id = p_id AND mi.state = 'live';
+WHERE n.state = 'live' LIMIT 10000) t
+WHERE nora_graph_notice_shown(%L, n.state, n.exposure)
+WHERE nora_graph_notice_shown(%L, o.state, o.exposure)
+WHERE nora_graph_notice_shown('claim', c.state, c.exposure)
+WHERE nora_graph_notice_shown('intention', i.state, i.exposure);
+WHERE nora_graph_notice_shown('intention', i.state, i.exposure);
 WHERE nora_graph_revoked(p_unit, item.id))
 WHERE nora_graph_revoked(p_unit, member.id)
+WHERE o.state = 'live' LIMIT 10000) t
 WHERE o.unit = p_unit AND o.graph_id = p_id AND a.executor = 'document.write'
 WHERE o.unit = p_unit AND o.key_kind = 'graph' AND o.key_value = ANY(family.ids)
 WHERE owner_kind = 'forget' AND owner_id = OLD.id::text;
@@ -4010,13 +4186,17 @@ WHERE unit = NEW.unit AND pass_id = NEW.pass_id AND NOT (NEW.inputs ? graph_id);
 WHERE unit = p_unit AND graph_id = ANY(members);
 WHERE unit = p_unit AND id = ANY(members) AND state = 'hidden')
 WHERE unit = p_unit AND state = 'live' AND targets && members) THEN
+WHERE was IS NOT NULL AND now IS NULL AND now_state = 'superseded'
+WHERE was IS NOT NULL AND was IS DISTINCT FROM now
 WITH ORDINALITY AS headings(node, ord)),
 WITH RECURSIVE preceding(id) AS (
 WITH changed AS (
 WITH decoded AS (
 WITH family AS (
+WITH pairs AS (
 WITH parent AS (
 ]) LOOP
+access jsonb;
 account text NOT NULL,
 account_id uuid NOT NULL,
 account_id uuid NOT NULL,
@@ -4233,6 +4413,8 @@ begin_event text NOT NULL,
 blob_key text,
 blob_key text,
 blocked jsonb DEFAULT '[]'::jsonb NOT NULL,
+body := body || ',' || piece;
+body := first;
 body text NOT NULL,
 body text NOT NULL,
 body text NOT NULL,
@@ -4247,6 +4429,7 @@ body text,
 body text,
 body text,
 body text,
+body text;
 bound_rooms jsonb DEFAULT '[]'::jsonb NOT NULL,
 bridge_code text,
 build_id bigint NOT NULL,
@@ -4276,6 +4459,8 @@ build_lineage jsonb CONSTRAINT rollup_tie_lineage_not_null NOT NULL,
 built_at text,
 built_at timestamp with time zone DEFAULT now() NOT NULL,
 built_at timestamp with time zone,
+c.identities, c.lineage) AS image
+c.identities, c.lineage))::text))
 calls integer DEFAULT 0 NOT NULL,
 cancel_requested_at timestamp with time zone,
 candidate := nora_graph_search_project(
@@ -4412,6 +4597,8 @@ content jsonb NOT NULL,
 content jsonb NOT NULL,
 content jsonb,
 content jsonb,
+content jsonb;
+content jsonb;
 content text DEFAULT ''::text NOT NULL
 content text NOT NULL,
 content text,
@@ -4613,6 +4800,7 @@ duplicate_title text NOT NULL,
 duration_mad_ms bigint,
 duration_median_ms bigint,
 dwell_ms bigint DEFAULT 0,
+e.identities, e.lineage),
 e.unit, e.graph_id, p_source, to_jsonb(e), ARRAY['text']
 edits integer,
 effect text NOT NULL,
@@ -4784,6 +4972,8 @@ finished_at timestamp with time zone,
 finished_at timestamp with time zone,
 finished_at timestamp with time zone,
 fired_at timestamp with time zone,
+first := to_json(place)::text;
+first text;
 first_failed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 first_id bigint NOT NULL,
 first_seen timestamp with time zone DEFAULT now() NOT NULL,
@@ -4863,6 +5053,7 @@ guild_id text NOT NULL,
 guild_id text NOT NULL,
 guild_id text NOT NULL,
 handoff_note_id text,
+head constant text := '{"contract":"graph","collections":["holdings","threads"],"scope":[';
 head_observation_id bigint,
 head_revision_id uuid NOT NULL,
 head_revision_id uuid NOT NULL,
@@ -4884,6 +5075,9 @@ hostname text DEFAULT ''::text NOT NULL,
 hostname text DEFAULT ''::text NOT NULL,
 hour_of_week integer NOT NULL,
 hour_of_week integer NOT NULL,
+i.identities, i.lineage)
+i.identities, i.lineage))::text))
+i.identities, i.lineage))::text))
 i_owe text,
 i_owe text,
 id bigint CONSTRAINT graph_refusal_id_not_null NOT NULL,
@@ -5057,6 +5251,7 @@ identity text,
 image -> f.field, 'strict $.** ? (@.type() == "string")'
 image := NULL;
 image := nora_graph_episode_image(p_source, p_unit, p_id);
+image constant text := 'nora_graph_notice_image(%L, %s, %s.exposure, %s.origin_room, '
 image jsonb NOT NULL,
 image jsonb;
 image jsonb;
@@ -5103,6 +5298,7 @@ key text NOT NULL,
 key text NOT NULL,
 key_kind text NOT NULL,
 key_value text NOT NULL
+keys jsonb;
 kind text CONSTRAINT entity_kind_not_null NOT NULL,
 kind text CONSTRAINT entity_kind_not_null1 NOT NULL,
 kind text CONSTRAINT graph_refusal_kind_not_null NOT NULL,
@@ -5450,6 +5646,7 @@ new_id text;
 new_image := to_jsonb(NEW);
 new_image jsonb;
 new_key := new_key || jsonb_build_object(col, new_image -> col);
+new_key constant text := format(image, TG_TABLE_NAME, format(part, 'n'), 'n', 'n', 'n', 'n');
 new_key jsonb := '{}'::jsonb;
 new_unit := NEW.unit;
 new_unit text;
@@ -5457,6 +5654,10 @@ next_targets := NEW.targets;
 next_targets text[];
 nickname text NOT NULL,
 nonce text NOT NULL,
+nora_graph_notice_image('claim', c.part, c.exposure, c.origin_room,
+nora_graph_notice_image('edge', NULL, e.exposure, e.origin_room,
+nora_graph_notice_image('intention', NULL, i.exposure, i.origin_room,
+nora_graph_notice_image('intention', NULL, i.exposure, i.origin_room,
 nora_graph_search_project(
 note text,
 note_id text,
@@ -5593,6 +5794,7 @@ old_id text;
 old_image := to_jsonb(OLD);
 old_image jsonb;
 old_key := old_key || jsonb_build_object(col, old_image -> col);
+old_key constant text := format(image, TG_TABLE_NAME, format(part, 'o'), 'o', 'o', 'o', 'o');
 old_key jsonb := '{}'::jsonb;
 oldest_pending_ms bigint,
 op text NOT NULL,
@@ -5707,6 +5909,7 @@ p50_kmh double precision NOT NULL,
 p90_kmh double precision NOT NULL,
 p_at, p_restored);
 p_item->>'conversation_id' AS room, (p_item->>'ts')::bigint AS ts
+p_kind, p_part, p_exposure, p_room, to_jsonb(coalesce(p_identities, '{}')), p_lineage)
 p_restored
 p_restored
 p_restored
@@ -5736,6 +5939,7 @@ parent_revision integer,
 parent_revision_id uuid,
 parent_revision_id uuid,
 parent_revision_id uuid,
+part constant text := CASE TG_TABLE_NAME WHEN 'claim' THEN '%s.part' ELSE 'NULL::text' END;
 part text NOT NULL,
 part text NOT NULL,
 part text NOT NULL,
@@ -5845,7 +6049,9 @@ persons text[] DEFAULT '{}'::text[] NOT NULL,
 persons text[] NOT NULL,
 persons text[] NOT NULL,
 phase text NOT NULL,
+piece text;
 place text,
+place text;
 place_confidence double precision,
 place_id integer NOT NULL,
 place_id integer NOT NULL,
@@ -6503,7 +6709,9 @@ rooms jsonb,
 row record;
 row_key jsonb NOT NULL,
 row_key text NOT NULL,
+rows_query constant text := CASE TG_OP
 run_at_ms bigint NOT NULL,
+s.image)::text))
 sample_count integer DEFAULT 0,
 sample_count integer DEFAULT 0,
 sample_count integer NOT NULL,
@@ -6546,6 +6754,8 @@ sender_id text NOT NULL,
 sender_name text,
 sense text NOT NULL,
 sense text NOT NULL,
+sent := sent + 1;
+sent integer := coalesce(nullif(current_setting('nora.graph_notices', true), ''), '0')::integer;
 sent_message_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
 sent_ts bigint NOT NULL,
 seq bigint NOT NULL,
@@ -6832,6 +7042,7 @@ tag_id text,
 tag_id text,
 tagged text[] DEFAULT '{}'::text[] NOT NULL,
 tags_sha256 text,
+tail constant text := CASE p_kind WHEN 'access_changed'
 taken_at timestamp with time zone NOT NULL,
 target := NEW.graph_id;
 target text;

@@ -18,7 +18,15 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar
 
 from nora.domain.api import Caller, CallerKind, ContractName
-from nora.domain.changes import CHANGE_SHAPES, Change, ChangeAudience, ChangeKind, ChangeView
+from nora.domain.changes import (
+    CHANGE_SHAPES,
+    Change,
+    ChangeAudience,
+    ChangeFeed,
+    ChangeKind,
+    ChangeView,
+    feed_of,
+)
 
 log = logging.getLogger("nora.web.v1.changes")
 
@@ -26,7 +34,7 @@ T = TypeVar("T")
 KEEPALIVE = b":\n\n"
 Write = Callable[[bytes], Awaitable[None]]
 Reidentify = Callable[[], Awaitable[Caller | None] | Caller | None]
-Views = Mapping[ContractName, ChangeView]
+Views = Mapping[ChangeFeed, ChangeView]
 OutKey = tuple[ContractName, str]
 
 
@@ -89,9 +97,9 @@ def _detached(coro: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
 
 @dataclass(eq=False)
 class ChangeStream:
-    """One open stream. Each `decide` interval, what is pending is asked about on its own, one
-    question per contract and never after an earlier one; a change is sent only if that answer
-    and the baseline, which only the fixed checks replace, both show it."""
+    """One open stream. Each `decide` interval, what is pending is asked about once per feed; a
+    change is sent, as its kind, only if that answer and the baseline, which only the fixed
+    checks replace, both show it."""
 
     # Pending and held changes are the distinct ones since the last grid point or fixed check.
     # No bound closes a stream on them: a hidden change would then have an effect to observe.
@@ -206,9 +214,9 @@ class ChangeStream:
     def _compare(self, views: Views) -> None:
         """Replace the baseline: anything gone is access changed, else anything new is content."""
         earlier, self._baseline = self._baseline, views
-        for contract, view in views.items():
-            shape = CHANGE_SHAPES.get(contract)
-            before = earlier.get(contract)
+        for feed, view in views.items():
+            shape = CHANGE_SHAPES.get(feed)
+            before = earlier.get(feed)
             if shape is None:
                 continue
             if before is None or view.lost_since(before):
@@ -217,7 +225,7 @@ class ChangeStream:
                 kind = ChangeKind.CONTENT_CHANGED
             else:
                 continue
-            self._queue([(contract, name) for name in shape.collections], kind, 1)
+            self._queue([(shape.contract, name) for name in sorted(shape.collections)], kind, 1)
 
     async def _decide(self, start: float) -> None:
         timings = self.hub.timings
@@ -227,14 +235,18 @@ class ChangeStream:
             await self.hub.clock.sleep_until(at)
             tick += 1
             batch, self._pending = self._pending, set()
-            for contract in {change.contract for change in batch}:
-                part = {change for change in batch if change.contract is contract}
-                self._keep(_detached(self._decide_part(contract, part, at + timings.check_timeout)))
+            feeds: dict[ChangeFeed, set[Change]] = {}
+            for change in batch:
+                feed = feed_of(change)
+                if feed is not None:
+                    feeds.setdefault(feed, set()).add(change)
+            for feed, part in feeds.items():
+                self._keep(_detached(self._decide_part(feed, part, at + timings.check_timeout)))
 
-    async def _decide_part(self, contract: ContractName, part: set[Change], by: float) -> None:
+    async def _decide_part(self, feed: ChangeFeed, part: set[Change], by: float) -> None:
         """Release what `part` may show, or hold it for the next fixed check if unanswered."""
         try:
-            views = await self._within(by, self._views((contract,)))
+            views = await self._within(by, self._views((feed,)))
             if views is not None:
                 await self._release(views, part)
                 return
@@ -255,9 +267,11 @@ class ChangeStream:
     def _admit(self, views: Views, batch: Iterable[Change]) -> None:
         """Queue each change both answers show; nothing awaits between this test and the queue."""
         shown = [c for c in batch if _shows(views, c) and _shows(self._baseline, c)]
-        if shown:
-            keys = [(c.contract, name) for c in shown for name in c.collections]
-            self._queue(keys, ChangeKind.CONTENT_CHANGED, len(shown))
+        for kind in ChangeKind:
+            of_kind = [c for c in shown if c.kind is kind]
+            if of_kind:
+                keys = [(c.contract, name) for c in of_kind for name in c.collections]
+                self._queue(keys, kind, len(of_kind))
 
     def _queue(self, keys: Iterable[OutKey], kind: ChangeKind, count: int) -> None:
         """Wait to be sent; access changed replaces content changed, never the reverse."""
@@ -302,17 +316,17 @@ class ChangeStream:
         return (isinstance(caller, Caller) and caller.kind is CallerKind.PERSON
                 and caller.person_id == self.person_id and caller.session_id == self.session_id)
 
-    async def _views(self, contracts: Iterable[ContractName]) -> Views | None:
-        """Each contract's view, None if any is unanswered; a contract with no rule shows none."""
-        views: dict[ContractName, ChangeView] = {}
-        for contract in set(contracts):
-            audience = self.hub.audiences.get(contract)
+    async def _views(self, feeds: Iterable[ChangeFeed]) -> Views | None:
+        """Each feed's view, None if any is unanswered; a feed with no rule shows none."""
+        views: dict[ChangeFeed, ChangeView] = {}
+        for feed in set(feeds):
+            audience = self.hub.audiences.get(feed)
             if audience is None:
                 continue
             view = await audience.reach(self.person_id)
             if view is None:
                 return None
-            views[contract] = view
+            views[feed] = view
         return views
 
     async def _session_and_views(self) -> Views | None:
@@ -322,7 +336,8 @@ class ChangeStream:
 
 
 def _shows(views: Views, change: Change) -> bool:
-    return change.contract in views and views[change.contract].sees(change)
+    feed = feed_of(change)
+    return feed is not None and feed in views and views[feed].sees(change)
 
 
 class ChangeHub:
@@ -330,7 +345,7 @@ class ChangeHub:
 
     def __init__(
         self,
-        audiences: Mapping[ContractName, ChangeAudience],
+        audiences: Mapping[ChangeFeed, ChangeAudience],
         timings: ChangeTimings,
         clock: Clock | None = None,
     ) -> None:
