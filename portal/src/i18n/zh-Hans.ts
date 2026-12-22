@@ -230,7 +230,7 @@ export const hans: Catalogue = {
   "move.byTrain": "大概坐列车",
   "move.byRoad": "坐车",
   "move.onFoot": "步行",
-  "move.with": "同行：{names}",
+  "move.with": "同伴：{names}",
   "move.guess": "{place}，大约{time}",
 
   "event.when": "{day} {time}",
@@ -325,7 +325,7 @@ export const hans: Catalogue = {
   "nora.state.resting": "休息中",
   "nora.state.unavailable": "联系不上",
   "nora.state.unknown": "查不到",
-  "nora.nextAt": "下一步{time}",
+  "nora.nextAt": "下一步：{time}",
   "nora.nothingNext": "没有安排",
   "nora.nextStep": "{time}的下一步：{step}",
   "nora.talk": "和她说话",
