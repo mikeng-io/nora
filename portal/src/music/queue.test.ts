@@ -77,7 +77,7 @@ test("a device that falls silent is said to be quiet, and the song goes no furth
   expect(view(step(s, { do: "pause" }, theo, T + 5_000), T + 100_000)).toMatchObject({ player: { quiet: false }, now: { at: 5, paused: true } });
 });
 
-/** The same cases Nora's own rules are run by (tests/unit/music/test_group_music_rules.py). */
+/** The same cases Nora's own rules are run by. */
 test.each(shared.cases.map((c) => [c.name, c] as const))("shared: %s", (_, c) => {
   let s = silent(T);
   for (const [at, what, subject, more] of c.steps as [number, string, string, { song: string; at: number }?][]) {
