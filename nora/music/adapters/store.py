@@ -27,6 +27,7 @@ from nora.infra.sql.schema_group_music import (
     MUSIC_WORK,
 )
 from nora.music.domain.model import (
+    AHEAD,
     FoundTrack,
     Held,
     OperationRecord,
@@ -38,9 +39,9 @@ from nora.music.domain.model import (
     effects,
     from_state,
     to_state,
+    tracks,
 )
 from nora.music.domain.ports import MusicCommitUncertainError
-from nora.music.domain.rules import GroupMusic
 
 _L, _O, _S, _N, _W = (MUSIC_LISTS.c, MUSIC_OPERATIONS.c, MUSIC_SONGS.c, MUSIC_SOUNDS.c,
                       MUSIC_WORK.c)
@@ -106,11 +107,6 @@ def _notice(unit: str, *collections: str) -> Change:
     return Change(ContractName.MUSIC, tuple(sorted(collections)), (unit,))
 
 
-def _listed(music: GroupMusic) -> set[str]:
-    now = (music.now.song,) if music.now else ()
-    return {s.found.track for s in (*now, *music.next)}
-
-
 async def _find_record(
     conn: AsyncConnection, actor: str, operation_id: str,
 ) -> OperationRecord | None:
@@ -141,7 +137,7 @@ async def _forget_unheard(conn: AsyncConnection, unit: str) -> None:
     """Drops what a search found a day ago and nobody added: it would tell what was looked for."""
     row = (await conn.execute(sa.select(MUSIC_LISTS).where(_L.unit == unit)
                               .with_for_update())).first()
-    listed = [UUID(s) for s in _listed(_held(row).music)] if row is not None else []
+    listed = [UUID(s) for s in tracks(_held(row).music)] if row is not None else []
     await conn.execute(sa.delete(MUSIC_SONGS).where(
         _S.unit == unit, _S.played_at.is_(None), sa.not_(_S.unplayable), _S.id.not_in(listed),
         _S.found_at < _CLOCK - sa.func.make_interval(0, 0, 0, 1)))
@@ -205,6 +201,11 @@ class _Change:
         await self._release(effect.released)
         for song_id in effect.wanted:
             await self._want(song_id)
+        if effect.current is not None:
+            # It may have failed while it was further down, and be waiting for minutes.
+            await conn.execute(sa.update(MUSIC_WORK).where(
+                _W.kind == "sound", _W.subject == effect.current, _W.owner.is_(None),
+            ).values(not_before=_CLOCK))
         if effect.seed is None:
             await conn.execute(sa.delete(MUSIC_WORK).where(
                 _W.kind == "pick", _W.subject == self._unit))
@@ -227,6 +228,9 @@ class _Change:
     async def _release(self, songs: frozenset[str]) -> None:
         if not songs:
             return
+        # Added again, it starts afresh. Work in hand is left: it lets go of what it made itself.
+        await self._conn.execute(sa.delete(MUSIC_WORK).where(
+            _W.kind == "sound", _W.subject.in_(sorted(songs)), _W.owner.is_(None)))
         gone = await self._conn.execute(sa.delete(MUSIC_SOUNDS).where(
             _N.song.in_([UUID(s) for s in songs])).returning(_N.blob_key))
         for key in {row.blob_key for row in gone}:
@@ -374,7 +378,7 @@ class SqlMusicStore:
             gone = await conn.execute(sa.delete(MUSIC_WORK).where(self._held_by(work)))
             if gone.rowcount == 0:
                 return False
-            if row is None or work.subject not in _listed(_held(row).music):
+            if row is None or work.subject not in tracks(_held(row).music):
                 # Released while it was fetched: its bytes go the way of a released sound.
                 await conn.execute(_due_work("drop", sound.key, unit).on_conflict_do_nothing())
                 return True
@@ -385,6 +389,12 @@ class SqlMusicStore:
             ).on_conflict_do_nothing(index_elements=["song"]))
             await publish(conn, _notice(unit, "songs"))
         return True
+
+    async def look_ahead(self, unit: str, songs: Sequence[str]) -> None:
+        async with self._engine.begin() as conn:
+            for song in songs:
+                await conn.execute(
+                    _due_work("sound", song, unit, AHEAD).on_conflict_do_nothing())
 
     async def made_since(self, moment: datetime) -> bool:
         async with self._engine.connect() as conn:

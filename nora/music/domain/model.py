@@ -121,6 +121,10 @@ class Sound:
     sounds_to: float
 
 
+#: The detail of work on a song further down the list than the next one.
+AHEAD = "ahead"
+
+
 @dataclass(frozen=True, slots=True)
 class Work:
     """One piece of recorded work, failing since `failing_since`, claimed by `owner` until its claim
@@ -137,16 +141,18 @@ class Work:
 
 @dataclass(frozen=True, slots=True)
 class Effects:
-    """What a change sets going: songs that became history, the sounds now wanted, songs no
-    longer on the list, and the entry a pick should follow when nothing else waits."""
+    """What a change sets going: songs that became history, the sounds now wanted, the song that
+    became the current one, songs no longer on the list, and the entry a pick should follow."""
 
     played: tuple[Song, ...]
     wanted: tuple[str, ...]
+    current: str | None
     released: frozenset[str]
     seed: str | None
 
 
-def _tracks(music: GroupMusic) -> set[str]:
+def tracks(music: GroupMusic) -> set[str]:
+    """Every song on the list, the current one included."""
     listed = (music.now.song,) if music.now else ()
     return {s.found.track for s in (*listed, *music.next)}
 
@@ -157,10 +163,12 @@ def effects(before: GroupMusic, after: GroupMusic) -> Effects:
     wanted = tuple(dict.fromkeys(
         s.found.track for s in ((after.now.song,) if after.now else ()) + after.next[:1]
     ))
+    was = before.now.song.found.track if before.now else None
+    current = after.now.song.found.track if after.now else None
     seed = after.now.song.id if after.wants_more and after.now else None
     return Effects(
-        played=after.before, wanted=wanted,
-        released=frozenset(_tracks(before) - _tracks(after)), seed=seed,
+        played=after.before, wanted=wanted, current=current if current != was else None,
+        released=frozenset(tracks(before) - tracks(after)), seed=seed,
     )
 
 

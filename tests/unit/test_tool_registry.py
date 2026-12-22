@@ -209,6 +209,8 @@ ACT_VERBS = frozenset({"document_revise", "graph_commit",
     # `graph_dispute` (the graph surface's dispute door, 35 §2) writes and
     # can hide a line at once: an act for the same reason.
     "member_update", "graph_dispute",
+    # erases what was learned of the sender's face.
+    "recognition_cancel",
     # Discord-only music — every verb
     # but `music_read` mutates the voice session or its queue.
     "music_play", "music_cancel", "music_update", "social_engage", "social_relation",

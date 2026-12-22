@@ -55,18 +55,6 @@ MEMBERS = {FRIENDS: ("ada", "bea", "cy"), FAMILY: ("ada", "dee")}
 READING = "four people around a hotpot"
 
 
-class Told:
-    """Scaffolding: the notice reached everyone in every unit, except those `untold`."""
-
-    def __init__(self) -> None:
-        self.untold: set[str] = set()
-
-    async def told(self, person_ids: tuple[str, ...]) -> Mapping[str, datetime]:
-        if self.untold & set(person_ids):
-            return {}
-        return dict.fromkeys(MEMBERS, datetime(2026, 1, 1, tzinfo=UTC))
-
-
 class _Revisions:
     def current(self) -> dict[str, str]:
         return {f"rev_{key}": f"test-{key}" for key in ("code", "config", "policy", "identity")}
@@ -107,7 +95,6 @@ class World:
     blobs: FakeBlobStore = field(default_factory=FakeBlobStore)
     frames: _Frames = field(default_factory=_Frames)
     metrics: Metrics = field(default_factory=Metrics)
-    told: Told = field(default_factory=Told)
     turns: Turns = field(default_factory=Turns)
     now: datetime = field(default_factory=lambda: datetime.now(UTC).replace(microsecond=0))
     limits: RunLimits = field(default_factory=RunLimits)
@@ -129,7 +116,7 @@ class World:
     @property
     def references(self) -> SqlFaceReferences:
         return SqlFaceReferences(
-            self.engine, choices=self.choices, notice=self.told,
+            self.engine, choices=self.choices,
             identity_ids=self.access.identity_ids, member_units=self.access.member_units,
             sightings=wire.SightingErasure(),
         )

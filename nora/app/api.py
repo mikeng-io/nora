@@ -11,6 +11,7 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.queues_api import queues_route
 from nora.computer import (
@@ -24,6 +25,7 @@ from nora.conversation import (
     OwedTurns,
     PortalLines,
     TranscriptRows,
+    bridge_event_operations_route,
     message_operations_route,
     messages_route,
 )
@@ -40,9 +42,7 @@ from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
-from nora.domain.recognition import RecognitionNotice
 from nora.infra.sql.changes import ChangeListener, listen_dsn
-from nora.infra.sql.recognition_notice import SqlRecognitionNotice
 from nora.location import positions_route
 from nora.memory import (
     ClaimActing,
@@ -268,12 +268,13 @@ def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> st
 
 
 def recognition(
-    *, engine: Any, bindings: BindingStore, notice: RecognitionNotice | None = None,
+    *, engine: Any, bindings: BindingStore, running: bool,
 ) -> RecognitionOperations:
-    """People's recognition choice, erasing what the other areas learned."""
+    """People's recognition choice, erasing what the other areas learned. `running`: whether
+    this deployment recognises anyone."""
     return RecognitionOperations(
         bindings=bindings, choices=SqlRecognitionChoice(engine),
-        erasers=recognition_erasers(), notice=notice or SqlRecognitionNotice(engine),
+        erasers=recognition_erasers(), running=running,
     )
 
 
@@ -291,6 +292,17 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     if bridge_runtime is not None:
         routes.append(queues_route(runtime=bridge_runtime))
     return tuple(routes)
+
+
+def private_operations(deps: Any) -> tuple[OperationRoute, ...]:
+    """Every operation the private door serves: a bridge's events, where bridge work is run."""
+    bridge_runtime = getattr(deps, "bridge_runtime", None)
+    if bridge_runtime is None:
+        return ()
+    store = bridge_runtime.store
+    return (bridge_event_operations_route(
+        record=functools.partial(record_intake_event, store),
+        find=lambda alias: store.event_by_alias(alias)),)
 
 
 def public_routes(
@@ -619,6 +631,7 @@ async def open_private_door(
         routes=private_routes(deps),
         metrics=deps.metrics,
         token=token,
+        operations=private_operations(deps),
         services=services,
     )
     try:

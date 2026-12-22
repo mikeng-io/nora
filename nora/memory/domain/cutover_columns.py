@@ -177,7 +177,6 @@ NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType(
     ("presence_stays", "build_lineage"): _BUILD_LINEAGE,
     ("presence_trips", "sequence"): "ordered GPS/waypoint coordinates, not graph ids",
     ("presence_trips", "build_lineage"): _BUILD_LINEAGE,
-    ("recognition_notice", "viewers"): "canonical person ids, not graph ids",
     ("registry", "content_hash"): "SHA-256 content digest of a tombstoned row",
     ("registry", "table_name"): _ENUM_OR_LABEL,
     ("rollup_colocation", "build_lineage"): _BUILD_LINEAGE,

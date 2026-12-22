@@ -279,6 +279,10 @@ class MemberGraphRead(Protocol):
 
     async def holding_lines(self, sources: tuple[str, ...]) -> GraphReadResult[GraphEdge]: ...
 
+    async def holding_messages(
+        self, native_ids: tuple[int, ...],
+    ) -> GraphReadResult[tuple[int, bool, bool]]: ...
+
     def from_direct_room(self, row: GraphRow) -> bool: ...
 
 

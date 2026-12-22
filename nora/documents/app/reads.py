@@ -339,7 +339,6 @@ class DocumentReads:
                 items=tuple(self._shown(item, item, creators, rooms) for item in kept),
                 order="updated_at desc,id",
                 next_cursor=encode_document_cursor(sliced.next) if sliced.next else None,
-                complete=not sliced.has_more,
             )
 
         return await self._answer(_DOCS_SOURCE, _work)
@@ -374,7 +373,6 @@ class DocumentReads:
                 items=sliced.items, order="revision desc",
                 next_cursor=(encode_revision_cursor(sliced.items[-1].revision)
                              if sliced.has_more else None),
-                complete=not sliced.has_more,
             )
 
         return await self._answer(_REVISIONS_SOURCE, _work)

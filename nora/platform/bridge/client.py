@@ -29,6 +29,7 @@ from nora.domain.ports import (
     SendResult,
     TextStyle,
 )
+from nora.platform.bridge.wire import attachment_key_ok
 from nora.platform.signal.directory import ids_of
 
 log = logging.getLogger("nora.platform.bridge.client")
@@ -373,10 +374,14 @@ class BridgeAdapter(DegradeLatch):
     async def health(self) -> AdapterHealth:
         try:
             data = await self._get("/v1/health")
+            aside, oldest = data.get("set_aside"), data.get("set_aside_oldest_seconds")
             return AdapterHealth(
                 platform=self.platform, connected=bool(data.get("ok")),
                 degraded=bool(data.get("degraded", False)),
-                detail=str(data.get("detail") or ""))
+                detail=str(data.get("detail") or ""),
+                set_aside=aside if type(aside) is int else None,
+                set_aside_oldest_seconds=(float(oldest) if isinstance(oldest, int | float)
+                                          and not isinstance(oldest, bool) else None))
         except BridgeUnavailableError as exc:
             return AdapterHealth(platform=self.platform, connected=False,
                                  detail=str(exc))
@@ -393,6 +398,9 @@ class BridgeMediaSource:
 
     async def fetch(self, *, ref: Any) -> Any:
         from nora.domain.media import MediaBytes
+        if not attachment_key_ok(ref.platform_id):
+            # No bridge holds bytes under such a key, and it could name another path of the bridge.
+            return MediaBytes(available=False, reason="absent")
         try:
             async with aiohttp.ClientSession(headers={
                     "Authorization": f"Bearer {self._endpoint.token}"}) as s, s.get(

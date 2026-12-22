@@ -115,6 +115,15 @@ class GroupMusic:
         before = (self.now.song, *self.before)[:KEPT]
         return replace(self._next_turn(), now=first, next=self.next[1:], before=before)
 
+    def stand_aside(self, ready: str, now: datetime) -> GroupMusic:
+        """What should sound has not come, so a song that is here goes first and it stays next."""
+        song = next((s for s in self.next if s.id == ready), None)
+        if self.now is None or song is None:
+            return self
+        rest = tuple(s for s in self.next if s is not song)
+        return replace(self._next_turn(), now=Sounding(song, 0.0, now, self.now.paused),
+                       next=(self.now.song, *rest))
+
     def _told_late(self, device: str | None) -> bool:
         """Done on a device that no longer plays: nothing to the one that plays by then."""
         return device is not None and (self.player is None or self.player.device != device)

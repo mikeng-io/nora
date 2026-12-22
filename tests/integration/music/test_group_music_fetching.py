@@ -146,6 +146,13 @@ async def test_work_that_keeps_failing_is_tried_ever_less_often(
         ).where(MUSIC_WORK.c.kind == "sound")))[0][0])
     assert waits[MOST_ATTEMPTS - 1] <= 15 < waits[MOST_ATTEMPTS] < waits[-1] <= 300
     assert waits[-1] > 250
+    # Weeks of failing are no error either.
+    await _sql(world, sa.update(MUSIC_WORK).values(attempts=5000).returning(MUSIC_WORK.c.kind))
+    await _at_once(world)
+    await _drain(world)
+    [(attempts, owner)] = await _sql(world, sa.select(
+        MUSIC_WORK.c.attempts, MUSIC_WORK.c.owner).where(MUSIC_WORK.c.kind == "sound"))
+    assert (attempts, owner) == (5001, None)
 
 
 async def test_an_outage_costs_no_song_though_another_was_made_before_it(
@@ -163,7 +170,23 @@ async def test_an_outage_costs_no_song_though_another_was_made_before_it(
     assert await _list(client) == before
 
 
-async def test_a_song_that_does_not_come_does_not_hold_up_one_that_is_here(
+async def _try(world: World, times: int = MOST_ATTEMPTS + 1) -> None:
+    for _ in range(times):
+        await _at_once(world)
+        await _drain(world)
+
+
+async def _go_past(client: Any) -> None:
+    entry = (await _list(client))["now"]["song"]["id"]
+    assert (await client.post("/v1/music/operations", headers=as_("mei"),
+                              json=op("go_past", entry=entry))).ok
+
+
+def _songs(listed: dict[str, Any]) -> list[str]:
+    return [e["song"] for e in ([listed["now"]["song"]] if listed["now"] else []) + listed["next"]]
+
+
+async def test_in_an_outage_a_song_that_is_here_goes_first_and_the_other_stays_next(
     aiohttp_client: Any, world: World,
 ) -> None:
     client = await aiohttp_client(world.door())
@@ -172,14 +195,95 @@ async def test_a_song_that_does_not_come_does_not_hold_up_one_that_is_here(
     await _add_one(client, songs[2]["id"])
     world.maker.away = True
     third = (await _list(client))["next"][1]["id"]
-    for body in (op("put_next", entry=third),
-                 op("go_past", entry=(await _list(client))["now"]["song"]["id"])):
-        assert (await client.post("/v1/music/operations", headers=as_("mei"), json=body)).ok
+    await client.post("/v1/music/operations", headers=as_("mei"),
+                      json=op("put_next", entry=third))
+    await _go_past(client)
+    assert _songs(await _list(client)) == [songs[2]["id"], songs[1]["id"]]
+    await _try(world)
+    assert _songs(await _list(client)) == [songs[1]["id"], songs[2]["id"]]
+    got = await client.get(f"/v1/music/songs?unit={UNIT}", headers=as_("mei"))
+    assert [e["id"] for e in (await got.json())["payload"]["items"]] == [songs[0]["id"]]
+
+
+async def test_what_was_paused_stays_paused_when_the_list_goes_on_without_a_song(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await aiohttp_client(world.door())
+    world.maker.late = {track(1).locator}
+    songs = await _add(client, 3)
+    await client.post("/v1/music/operations", headers=as_("mei"), json=op("pause"))
+    await _try(world)
+    listed = await _list(client)
+    assert (listed["now"]["song"]["song"], listed["now"]["paused"]) == (songs[1]["id"], True)
+    # The same when one stands aside while the source is away.
+    world.maker.away = True
+    await _add_one(client, songs[3]["id"])
+    fourth = next(e["id"] for e in (await _list(client))["next"] if e["song"] == songs[3]["id"])
+    await client.post("/v1/music/operations", headers=as_("mei"),
+                      json=op("put_next", entry=fourth))
+    await _go_past(client)
+    await client.post("/v1/music/operations", headers=as_("mei"), json=op("pause"))
+    await _try(world)
+    listed = await _list(client)
+    assert (listed["now"]["song"]["song"], listed["now"]["paused"]) == (songs[2]["id"], True)
+
+
+async def test_songs_that_do_not_come_one_after_another_do_not_stop_the_list(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await aiohttp_client(world.door())
+    world.source.found = [track(n) for n in range(1, 5)]
+    world.maker.late = {track(1).locator, track(2).locator}
+    songs = await _add(client, 1)
+    for song in (songs[0], songs[1], songs[2], songs[3]):
+        await _add_one(client, song["id"])
+    assert len(_songs(await _list(client))) == 5
+    await _try(world, MOST_ATTEMPTS * 2 + 1)
     assert (await _list(client))["now"]["song"]["song"] == songs[2]["id"]
-    for _ in range(MOST_ATTEMPTS + 1):
-        await _at_once(world)
-        await _drain(world)
-    assert (await _list(client))["now"]["song"]["song"] == songs[1]["id"]
+    # The one that still does not come gives way at once from here on.
+    await _go_past(client)
+    await _drain(world)
+    assert (await _list(client))["now"]["song"]["song"] == songs[3]["id"]
+
+
+async def test_a_next_song_that_does_not_come_though_the_current_one_did_is_gone_past(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await aiohttp_client(world.door())
+    world.maker.away = True
+    songs = await _add(client, 2)
+    await _drain(world)
+    world.maker.away = False
+    world.maker.late = {track(2).locator}
+    await _try(world)
+    assert _songs(await _list(client)) == [songs[0]["id"]]
+
+
+async def test_a_song_that_failed_is_tried_at_once_when_its_turn_comes_or_it_is_added_again(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await aiohttp_client(world.door())
+    await _add(client, 1)
+    songs = await _add(client, 0)
+    await _drain(world)
+    world.maker.away = True
+    await _add_one(client, songs[1]["id"])
+    await _try(world, MOST_ATTEMPTS + 3)
+    world.maker.away = False
+    await _drain(world)
+    assert world.maker.made.count(track(2).locator) == MOST_ATTEMPTS + 3
+    await client.post("/v1/music/operations", headers=as_("mei"),
+                      json=op("remove", entry=(await _list(client))["next"][0]["id"]))
+    assert await _sql(world, sa.select(MUSIC_WORK.c.subject).where(
+        MUSIC_WORK.c.kind == "sound")) == []
+    world.maker.away = True
+    await _add_one(client, songs[1]["id"])
+    await _try(world, MOST_ATTEMPTS + 3)
+    world.maker.away = False
+    await _go_past(client)
+    await _drain(world)
+    got = await client.get(f"/v1/music/blobs/{songs[1]['id']}", headers=as_("mei"))
+    assert got.status == 200
 
 
 async def test_a_song_that_can_never_be_had_leaves_its_place_before_its_turn(
