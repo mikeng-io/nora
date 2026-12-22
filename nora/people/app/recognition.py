@@ -184,7 +184,7 @@ class RecognitionOperations:
             else:
                 await self._choices.turn_on(ids, set_by=actor)
             stored = await self._choices.choices(ids)
-        except Exception as exc:  # noqa: BLE001 — the transaction is undone; off may be resent
+        except Exception as exc:  # noqa: BLE001 — may be partly applied; off may be resent
             log.error("recognition choice not applied: error=%s", type(exc).__name__)
             outcome = OperationOutcome.UNAVAILABLE if off else OperationOutcome.UNCERTAIN
             return answer(outcome, None, observed_at)

@@ -200,6 +200,30 @@ async def test_off_sent_again_after_a_crash_completes_and_erases_nothing_more(
     assert await _choice_rows(engine) == {(PERSON, "off")}
 
 
+class _LinkedMeanwhile(SqlBindingStore):
+    """Scaffolding: another account is linked after the operation first read the person's ids."""
+
+    reads = 0
+
+    async def identity_ids(self, person_id: str) -> tuple[str, ...] | None:
+        self.reads += 1
+        return (PERSON,) if self.reads <= 2 else (PERSON, OTHER)
+
+
+async def test_an_id_linked_while_the_operation_runs_is_turned_off_too(
+    engine: AsyncEngine,
+) -> None:
+    refs = _references(engine)
+    await refs.replace(UNIT, PERSON, [_face(1)])
+    await refs.replace(UNIT, OTHER, [_face(2)])
+
+    answer = await _ops(engine, bindings=_LinkedMeanwhile(engine)).submit(
+        _caller(), kind="turn_off_recognition", operation_id=uuid4())
+
+    assert answer.outcome is OperationOutcome.COMPLETE
+    assert await _count(engine, FACE_REFERENCE) == 0
+
+
 async def test_an_on_left_open_is_never_applied_again(engine: AsyncEngine) -> None:
     ops = _ops(engine, bindings=_JournalCrash(engine))
     await ops.submit(_caller(), kind="turn_off_recognition", operation_id=uuid4())

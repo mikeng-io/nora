@@ -9,8 +9,8 @@ from nora.agent.toolkit.results import _record
 log = logging.getLogger("nora.tools")
 
 _REFUSED = (
-    "You do not know who sent this, so nothing changed. Say you cannot tell who is asking. "
-    "Only people you know are ever recognised."
+    "You do not know who sent this, so nothing changed. Say you cannot tell who is asking, "
+    "and that they can ask from an account you know them by."
 )
 _UNAVAILABLE = (
     "Recognition could not be turned off just now, so it may still be on. Say so and offer to "
@@ -43,7 +43,7 @@ def _make_recognition_cancel(deps):
             return {"status": "refused", "note": _REFUSED}
         try:
             await turn_off(tagger.person_id)
-        except Exception as exc:  # noqa: BLE001 - the transaction is undone; nothing is claimed
+        except Exception as exc:  # noqa: BLE001 - never claimed as off; asking again is safe
             log.error("recognition_cancel failed: %s", type(exc).__name__)
             _record(metrics, "recognition_cancel", "unavailable", reason="failed")
             return {"status": "unavailable", "note": _UNAVAILABLE}
