@@ -86,8 +86,6 @@ class MemoryOperations(Protocol):
         ...
 
     async def apply(self, record: MemoryOperationIn, *, at: datetime) -> MemoryOperationWrite:
-        """Under the unit's claim lock: answer a recorded id, else decide the claim's state part
-        of `ClaimActing.can_act` again on the locked row and, when it holds, apply the effect
-        and record it in one transaction. Raises `MemoryCommitUncertainError` when the commit
-        answer is lost."""
+        """Under the unit's claim lock, decide `can_act`'s state part again on the locked row,
+        then commit effect and record together, or raise `MemoryCommitUncertainError`."""
         ...
