@@ -3,15 +3,67 @@ that find it by its operation and write it with the turn it is owed."""
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from nora.domain.models import NormalizedMessage
 
 #: The most characters one message holds once trimmed.
 MESSAGE_MAX_CHARS = 4000
+
+#: A line's id as `GET /v1/graph/messages` gives it: a positive number, no other spelling.
+_ROW_ID = re.compile(r"[1-9][0-9]{0,9}")
+#: The largest id `messages.id` can hold: a larger one names no line, and the database refuses it.
+_ROW_ID_MAX = 2**31 - 1
+
+
+def row_id_of(message_id: str) -> int | None:
+    """The row id a client's `message_id` names, or None when it names none."""
+    if not _ROW_ID.fullmatch(message_id) or int(message_id) > _ROW_ID_MAX:
+        return None
+    return int(message_id)
+
+
+@dataclass(frozen=True, slots=True)
+class LineReference:
+    """The line a person's message answers, by row id, and the part of it they picked and that
+    line says; never words the person claims she said."""
+
+    row_id: int
+    part: str | None
+
+
+def line_envelope(digest: str, reference: LineReference | None) -> dict[str, Any]:
+    """What a person's portal line keeps in `raw_json`: the digest of what was asked, and the
+    reference as it was kept."""
+    if reference is None:
+        return {"digest": digest}
+    return {"digest": digest, "reply_to": {"row_id": reference.row_id, "part": reference.part}}
+
+
+def read_envelope(raw_json: str | None) -> tuple[str | None, LineReference | None]:
+    """The digest and reference a person's portal line keeps; (None, None) on a line before them."""
+    raw = json.loads(raw_json) if raw_json else {}
+    held = raw.get("reply_to") if isinstance(raw, dict) else None
+    digest = raw.get("digest") if isinstance(raw, dict) else None
+    reference = (LineReference(int(held["row_id"]), held.get("part"))
+                 if isinstance(held, dict) else None)
+    return (digest if isinstance(digest, str) else None), reference
+
+
+def answered_turn(raw_json: str | None) -> int | None:
+    """The turn a line of hers in a portal room answers, by its handle `turn:<id>:<n>`; None for
+    a heads-up or a line no turn wrote. One recorded before lines said whether they answer
+    answers, as its turn counts it."""
+    raw = json.loads(raw_json) if raw_json else {}
+    if not isinstance(raw, dict) or raw.get("fulfils") is False:
+        return None
+    parts = str(raw.get("message_id", "")).split(":")
+    return int(parts[1]) if len(parts) == 3 and parts[0] == "turn" and parts[1].isdigit() else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +74,8 @@ class PortalLine:
     #: What it said, or None when it can no longer be read.
     body: str | None
     recorded_at: datetime
+    #: The digest of what its operation asked; None on a line recorded before there was one.
+    digest: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

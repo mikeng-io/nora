@@ -88,14 +88,16 @@ holders; a settings page that could do it alone would go around that consent.
 ## Fresh proof
 
 Some acts must not be possible on a phone left on a table. Every management operation a
-person makes needs fresh proof, except ending their own session or client sign-in.
+person makes needs fresh proof, except ending their own session or client sign-in and
+turning their own [recognition](../media/recognition.md#boundaries) off.
 Approving a client sign-in, forgetting, unlinking, and adding or removing a passkey also
 need it. It is a proof made moments ago. A person who has set up a second factor or a
 passkey proves themselves again with it; one who has not signs in again. A missing or old proof asks for one; it is never
 waived because the check could not be made.
 
 Ending one's own session or client sign-in, signing out included, needs none: it only takes
-access away, so a borrowed device gains nothing by it.
+access away, so a borrowed device gains nothing by it. Turning recognition off is the same: it
+only takes away what Nora learned, and turning it on again needs the proof.
 
 ## When it is down
 

@@ -34,8 +34,8 @@ T0 = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 PDF = b"%PDF-1.7\n" + b"x" * 40
 CSV = b"city,price\nHK,10\n"
 MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 16
-LIST = "/v1/documents/exports"
-BLOBS = "/v1/documents/blobs"
+LIST = "/v1/files/exports"
+BLOBS = "/v1/files/blobs"
 
 
 class _Files:
@@ -266,7 +266,7 @@ async def test_the_shared_blob_path_still_serves_documents_and_declares_both(
         created_by="alice", revision=_rev("Doc", media=(sha,)),
     )
 
-    detail = await _payload(client, f"/v1/documents/documents/{doc_id}")
+    detail = await _payload(client, f"/v1/files/documents/{doc_id}")
     picture = await client.get(f"{BLOBS}/{detail['blobs'][0]['key']}", headers=HEADERS_A)
 
     assert picture.status == 200 and picture.headers["Content-Disposition"] == "inline"

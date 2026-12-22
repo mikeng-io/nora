@@ -1,29 +1,21 @@
 import { describe, expect, it } from "vitest";
-import type { PortalLine, PortalLines, Read } from "../api/proposed";
-import { join, shown } from "./lines";
+import type { PortalLine } from "../api/messages";
+import { answered, partOf, shown } from "./lines";
 
-const line = (id: number): PortalLine => ({ id: `l${id}`, from: "nora", text: "", at: "2026-12-22T10:00:00Z", about: null, quote: null, card: null });
-const read = (from: number, to: number, earlier = true): Read<PortalLines> =>
-  ({ outcome: "ok", when: "", payload: { lines: Array.from({ length: to - from + 1 }, (_, i) => line(from + i)), earlier } });
-const ids = (r: Read<PortalLines>) => r.payload!.lines.map((l) => l.id).join(" ");
-
-describe("the lines on screen", () => {
-  it("stay when new ones come", () => {
-    const joined = join(read(1, 6, false), read(4, 9));
-    expect(ids(joined)).toBe("l1 l2 l3 l4 l5 l6 l7 l8 l9");
-    expect(joined.payload!.earlier).toBe(false);
-  });
-
-  it("are not joined over a gap nobody has read", () => {
-    const joined = join(read(1, 6, false), read(9, 14));
-    expect(ids(joined)).toBe("l9 l10 l11 l12 l13 l14");
-    expect(joined.payload!.earlier).toBe(true);
-  });
-});
+const lines = ["l1", "l2", "l3"].map((id): PortalLine => ({ id, from: "person", text: "", at: "2026-12-22T10:00:00Z", files: 0, about: null, answers: null, card: null }));
 
 describe("a message that was sent", () => {
   const sent = [{ id: "l3", sent: 1000 }, { id: "x", sent: 1000 }, { id: "y" }];
-  it("goes from the waiting lines once a read shows it", () => expect(shown(sent, read(1, 6).payload!.lines, 1500)).toEqual(["l3"]));
+  it("goes from the waiting lines once a read shows it", () => expect(shown(sent, lines, 1500)).toEqual(["l3"]));
   it("goes when the reads have long moved past it, and one not sent never does", () => expect(shown(sent, [], 60_000)).toEqual(["l3", "x"]));
-  it("goes when Nora has it, though the page never heard that she took it", () => expect(shown([{ id: "l3" }, { id: "y" }], read(1, 6).payload!.lines, 1500)).toEqual(["l3"]));
+  it("is known by what the room calls it, which is not what it was sent as", () => expect(shown([{ id: "op", line: "l3", sent: 1000 }, { id: "l4", line: "l9", sent: 1000 }], lines, 1500)).toEqual(["op"]));
+});
+
+it("what is picked is kept as where it stands in her line, and reads the same again", () => {
+  const hers: PortalLine = { ...lines[0]!, id: "h", from: "nora", text: "Monday at nine.\nNot before." };
+  expect(partOf(hers.text, "nine.\nNot")).toEqual([10, 19]);
+  expect(answered({ line: "h", part: [10, 19] }, [hers])).toBe("nine.\nNot");
+  expect(partOf("Bring  the (blue)\n\n  form. ", "the (blue)\nform.")).toEqual([7, 26]);
+  expect([partOf(hers.text, hers.text), partOf(hers.text, "1 picture"), partOf("a".repeat(5000), "a".repeat(4001))]).toEqual([null, null, null]);
+  expect([answered({ line: "h", part: null }, [hers]), answered({ line: "gone", part: null }, [hers]), answered({ line: "gone", part: "nine" }, [hers])]).toEqual([hers.text, "", "nine"]);
 });

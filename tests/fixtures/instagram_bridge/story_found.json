@@ -18,7 +18,15 @@
         "caption": "synthetic caption text",
         "alt_text": "synthetic alt text",
         "location": "Placeholder Harbour",
-        "location_known": true
+        "location_known": true,
+        "tagged": [
+          "synth.tagged"
+        ],
+        "tagged_known": true,
+        "mentioned": [
+          "synth_mentioned"
+        ],
+        "mentioned_known": true
       },
       {
         "id": "900000000000000002",
@@ -28,7 +36,11 @@
         "taken_at": 1700003600,
         "expiring_at": 1700086400,
         "location": "",
-        "location_known": true
+        "location_known": true,
+        "tagged": [],
+        "tagged_known": true,
+        "mentioned": [],
+        "mentioned_known": false
       },
       {
         "id": "900000000000000003_10000001",
@@ -38,7 +50,11 @@
         "taken_at": 1700007200,
         "expiring_at": 1700086400,
         "location": "",
-        "location_known": true
+        "location_known": true,
+        "tagged": [],
+        "tagged_known": false,
+        "mentioned": [],
+        "mentioned_known": false
       }
     ]
   }

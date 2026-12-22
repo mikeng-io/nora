@@ -92,6 +92,10 @@ channel id.
   with the same display name have independent room ids.
 - A thread, including a forum post, is never a resource. Its messages belong to the
   parent channel's room and carry the thread's id, so a reply goes back into it.
+- A private thread is never admitted. Its audience is smaller than its channel's, so
+  anything kept from it could reach people who were never in it: nothing from it is
+  captured, she sends nothing into it, and no read lists or names it. A thread whose
+  privacy cannot be read is treated as private.
 
 ## Settings
 

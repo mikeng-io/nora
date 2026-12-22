@@ -71,7 +71,8 @@ ready; they never report a member as offline because the cache is cold.
 Attachments are held in custody as on every platform. Polls, pins, threads,
 membership and role changes, and reactions enter as typed events
 ([observations](observations.md)); a thread is a part of its parent room, not a
-room of its own.
+room of its own, and a private one is never admitted
+([resources](../identity/resources.md#declared-and-discovered)).
 
 ## Liveness and recovery
 

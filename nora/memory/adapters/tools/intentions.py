@@ -51,8 +51,8 @@ _REFUSALS = {
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
     "invalid_field": "Fix the named field and submit that operation again.",
-    "citation_not_shown": "Cite only rows shown in this pass. "
-        "Read a read-only handle before citing it.",
+    "citation_not_shown": "Cite only rows shown in this pass, each by its handle and never in "
+        "words. Read a read-only handle before citing it.",
     "citation_outside_pass": "Use evidence from the items this pass was asked to process.",
     "missing_evidence": "Cite a source, name what this rests on, or name the parent it serves.",
     "unrooted_citation": "Cite a graph row grounded in observation or computation.",
@@ -64,6 +64,9 @@ _REFUSALS = {
         "nora or a shown person's entity handle or full ID.",
     "unresolved_match": "Name the place or watched entity by its shown handle or full ID, never "
         "by its name. A place must be one of that person's own places.",
+    "unrecorded_match": "Nothing records that, so it would never come due. Give a time instead, "
+        "repeating if needed, and look when it comes. If you could not see it then either, "
+        "say you can't.",
     "illegal_transition": "Read the current row. Choose an operation allowed in its state "
         "and keep its kind and form when revising it.",
     "pointer_entity": "Use the row you want to change as the base. A pointer entity itself "
@@ -82,7 +85,8 @@ _REFUSALS = {
     "no_answer_due": "This deed needs no answer from you. Leave it and go on.",
     "not_written_here": "In written, name only what you wrote or revised in this pass. If it was "
         "already recorded, leave out written and give a dismissal_reason that says so.",
-    "untyped_condition": "An untyped condition needs a typed revision before a mechanical close.",
+    "untyped_condition": "Code cannot check this condition, so it cannot be closed. If what it "
+        "waited for has happened, drop it and cite what shows that. Otherwise leave it open.",
     "not_open": "This intention has already settled.",
     "credential": "Remove credentials from the named field.",
     "doctrine": "Use only information safe to record here.",
@@ -191,12 +195,11 @@ def _make_graph_commit(deps):
         says something: that identity_event plus text, their exact message;
         on a recorded event: item_match, as arriving home (presence,
         stay_began, place equals their home's handle), leaving where they are now
-        (stay_ended, no where) or a member posting (social, post).
-        For recurrence, give every, optional interval, and inclusive until or count.
+        (stay_ended, no where) or a member's Instagram post (social, post, network equals
+        instagram). Recurrence: every, optional interval, inclusive until or count.
         A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
-        For a request, cite the person's ask and any message adding a detail.
-        Put message items in citations. rests_on takes only shown claims or aggregates,
-        serves only parent intentions.
+        Messages go in citations: for a request, the ask and any adding a detail.
+        rests_on takes only shown claims or aggregates, serves only parent intentions.
         Returns `status`: ok, refused or unavailable, with a `note`.
 
         Args:
@@ -440,7 +443,8 @@ def _invalid_field(field: str, raw: dict) -> str:
     if field in ("trigger", "trigger.kind", "trigger.form"):
         return "Use a time or an act_event, identity_event, predicate or item_match condition."
     if field.startswith("trigger.value.where"):
-        return "Compare a field the kind carries, equals to a text value: " + "; ".join(
+        return "Compare a field the kind carries, once, equals to a text value. For either of " \
+            "two values open two intentions. Fields: " + "; ".join(
             f"{kind}: {', '.join(sorted(fields)) or 'none'}"
             for family in MATCH_FAMILIES.values() for kind, fields in family.kinds.items()
         ) + "."
@@ -452,8 +456,8 @@ def _invalid_field(field: str, raw: dict) -> str:
         return "Use act_event, predicate, deadline or untyped here."
     if field == "condition":
         if isinstance(raw.get("condition"), dict):
-            return ("For recurring achieve use act_event with own_delivery true "
-                    "or untyped with a deadline.")
+            return ("For recurring achieve use act_event with own_delivery true, or untyped with a "
+                    "deadline and no stop_after_delivery.")
         return "Give the condition a form and a value."
     if field == "drop_when":
         return "Give drop_when a form and a value. A maintain intention needs a deadline drop_when."

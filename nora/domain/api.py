@@ -22,7 +22,7 @@ class ContractName(StrEnum):
     GRAPH = "graph"
     INTAKE = "intake"
     PRESENCE = "presence"
-    DOCUMENTS = "documents"
+    FILES = "files"
     MANAGEMENT = "management"
     SYSTEM = "system"
     PLATFORM = "platform"

@@ -155,6 +155,13 @@ class AdmissionIdentity:
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
+    async def social_off(self, person: str) -> bool:
+        """Whether this person switched off social reading: their posts are no longer recorded."""
+        try:
+            return await self._access.social_off(person)
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
     async def is_active_member(self, person: str, unit: str) -> bool:
         """Active, and a member of the unit by the rule registration places rows with."""
         try:

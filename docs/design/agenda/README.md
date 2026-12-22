@@ -76,7 +76,8 @@ machine with different sources.
   matcher passes over an item that room may not show now, such as one recorded
   in a direct room or a location row after location was turned off.
 - **A trigger only waits; it never fetches.** A source not yet recorded is
-  intake's to add, as an adapter or a webhook, not the trigger's to read.
+  intake's to add, as an adapter or a webhook, not the trigger's to read, and
+  admission refuses a trigger on what nothing records any more: it could never fire.
 - **An alert about a person is theirs to stop,** whoever asked for it. When the
   person whose acts it waits for asks Nora to stop, she drops the intention, citing
   them, and says so where they asked; it is never moved to a private message, and

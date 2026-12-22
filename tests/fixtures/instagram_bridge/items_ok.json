@@ -30,7 +30,9 @@
           "comments": 4,
           "reposts": 2,
           "likes_hidden": false
-        }
+        },
+        "tagged": [],
+        "tagged_known": true
       },
       {
         "code": "SynthPost02",
@@ -63,7 +65,12 @@
           "comments": 0,
           "reposts": null,
           "likes_hidden": true
-        }
+        },
+        "tagged": [
+          "synth.tagged",
+          "synth_other"
+        ],
+        "tagged_known": true
       }
     ],
     "next_cursor": "synthetic-cursor-1"

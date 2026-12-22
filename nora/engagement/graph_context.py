@@ -132,6 +132,9 @@ class EngagementGraph:
             )
             row_id = candidates[0] if len(candidates) == 1 else None
         quote = first_by_ts(ctx.transcript).get(msg.quote.quoted_ts) if msg.quote else None
+        # A portal message's line is the row read by its id when the turn ran, or none.
+        if msg.quote is not None and msg.quote.row_id is not None:
+            quote = ctx.quoted
         quote_id = quote.id if quote is not None else None
         ids = await self._read_ids(scope, tuple(i for i in (row_id, quote_id) if i is not None))
         identity_scope = Scope(ScopeKind.ROOM, room_scope_id(msg.platform, msg.conversation_id))

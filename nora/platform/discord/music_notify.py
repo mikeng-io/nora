@@ -11,6 +11,7 @@ from contextvars import ContextVar
 
 import discord
 
+from nora.platform.discord.channels import placement_of
 from nora.platform.discord.command_acts import DiscordCommandActs
 
 log = logging.getLogger("nora.music")
@@ -176,8 +177,9 @@ def _messageable(
     if channel_id is None or not is_snowflake(channel_id):
         return None
     channel = client.get_channel(int(channel_id))
-    if not isinstance(channel, discord.abc.Messageable):
-        return None
+    if not isinstance(channel, discord.abc.Messageable) or getattr(
+            placement_of(channel), "refused", None) is not None:
+        return None   # nothing is ever posted into a private thread
     guild = getattr(channel, "guild", None)
     if guild is None or str(guild.id) != guild_id:
         log.warning(

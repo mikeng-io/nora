@@ -13,22 +13,6 @@ export type Person = { id: string; name: string };
 /** What a portal message was asked about, carried as a reference and never as text. */
 export type AskedAbout = { kind: "thread" | "person" | "place" | "document" | "row"; id: string; label: string };
 
-/** Words of an earlier line that a message answers. The line is the reference; the words are only shown. */
-export type Quoted = { line: string; text: string };
-
-/** One line of the person's portal room. A card is read by its own checker (cards/card.ts), so it is carried unread. */
-export type PortalLine = {
-  id: string;
-  from: "person" | "nora";
-  text: string;
-  at: string;
-  about: AskedAbout | null;
-  quote: Quoted | null;
-  card: unknown;
-};
-/** The latest lines, or those before one of them, in the order they were said. */
-export type PortalLines = { lines: PortalLine[]; earlier: boolean };
-
 /** Words waiting for a person's yes. It lapses when what it says is no longer so, and a guard may refuse it. */
 export type Draft = { id: string; room: string; text: string; state: "waiting" | "sent" | "lapsed" | "refused" };
 

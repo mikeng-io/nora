@@ -1,5 +1,6 @@
 """Resolve typed conditions to the health sources and recorded items that can witness them."""
 
+from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -12,6 +13,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT,
 )
 from nora.infra.sql.cognitive_graph_store import RowData
+from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.presence import fixes_at_clock
 from nora.infra.sql.schema import (
@@ -33,6 +35,9 @@ from nora.memory.domain.conditions import (
 from nora.memory.domain.registration import AGGREGATE_FAMILIES
 
 Source = tuple[str, str]
+#: Someone last recorded longer ago is no longer recorded. Working polls come at most 20 hours
+#: apart and positions about 8, except from a phone that is off or away.
+_STILL_RECORDED = timedelta(days=7)
 _ACT = NORA_ACT.c
 _CURRENT_BUILD = sa.select(ROLLUP_BUILD.c.id).where(
     ROLLUP_BUILD.c.status == "current",
@@ -139,12 +144,15 @@ class ConditionSources:
     async def items(self, intention: RowData, condition: ItemMatch) -> set[Source]:
         """The health sources an item family's items come from; none known is never healthy."""
         unit = intention["unit"]
+        now = sql_clock(self._conn, None) or datetime.now(UTC)
+        since = now - _STILL_RECORDED
         if condition.family == "presence":
-            return await self._presence_sources(unit, condition.about)
+            return await self._presence_sources(unit, condition.about, since)
         if condition.family == "social":
             p = SOCIAL_POLL.c
             stmt = sa.select(p.network).where(
                 p.unit == unit, p.person == condition.about, graph_visible(SOCIAL_POLL),
+                p.asserted_at > since, p.asserted_at <= now,
             ).distinct()
             # A trigger on one network depends on that network's poll alone.
             named = {c.value for c in condition.where if c.field == "network" and c.op == "equals"}
@@ -161,11 +169,14 @@ class ConditionSources:
         ).distinct())
         return {(f"watch.{kind}", condition.about) for kind in kinds}
 
-    async def _presence_sources(self, unit: str, subject: str | None) -> set[Source]:
+    async def _presence_sources(
+        self, unit: str, subject: str | None, since: datetime | None = None,
+    ) -> set[Source]:
         if subject is None:
             return set()
         p = PRESENCE_FIXES.c
         circles = await self._conn.scalars(sa.select(p.circle_id).where(
             p.unit == unit, p.person_id == subject, fixes_at_clock(self._conn),
+            p.ts > int(since.timestamp() * 1000) if since is not None else sa.true(),
         ).distinct())
         return {("presence", circle) for circle in circles}

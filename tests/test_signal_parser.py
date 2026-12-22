@@ -508,7 +508,8 @@ def test_quote_carries_no_author_name_because_signal_cli_never_sends_one():
 
     from nora.domain.models import Quote
 
-    assert {f.name for f in fields(Quote)} == {"author_id", "text", "quoted_ts"}
+    # `row_id` and `part` are a portal message's, set by code and never by a platform.
+    assert {f.name for f in fields(Quote)} == {"author_id", "text", "quoted_ts", "row_id", "part"}
 
 
 def test_a_quote_with_a_non_integer_id_is_dropped_rather_than_raising():

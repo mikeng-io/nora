@@ -3,6 +3,8 @@ they held when each was written, on Nora's own surface or across every account o
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from nora.domain.managed import CheckResult
@@ -11,6 +13,10 @@ from nora.domain.transcript_history import RecordHit
 
 #: A person's two direct rooms: on Nora's own surface, and across their accounts.
 DirectRoomName = Literal["portal", "accounts"]
+
+#: Where the answer a person's portal line is owed stands (docs/design/web/chat.md «While she
+#: works»); `unknown` when that cannot be read.
+AnswerState = Literal["waiting", "working", "answered", "ended", "unknown"]
 
 
 class DirectAccess(Protocol):
@@ -22,8 +28,37 @@ class DirectAccess(Protocol):
 
 
 class TranscriptRows(Protocol):
-    """The direct-line read by owner (`SqlTranscriptHistory.direct_rows`)."""
+    """The direct-line reads by owner (`SqlTranscriptHistory`)."""
 
     async def direct_rows(
         self, owners: frozenset[str], *, portal: bool, end_ms: int, as_of_ms: int, limit: int,
     ) -> tuple[tuple[RecordHit, ...], bool, bool]: ...
+
+    async def direct_lines(
+        self, owners: frozenset[str], ids: frozenset[int], *, as_of_ms: int,
+    ) -> tuple[RecordHit, ...]: ...
+
+    async def turn_lines(
+        self, owners: frozenset[str], turns: frozenset[int], *, since_ms: int,
+    ) -> tuple[RecordHit, ...]: ...
+
+
+@dataclass(frozen=True)
+class OwedTurn:
+    """The newest turn a person's portal line is owed: its id, which names her lines, whether
+    it runs under a live lease, and whether it has ended."""
+
+    id: int
+    working: bool
+    ended: bool
+
+
+class OwedTurns(Protocol):
+    """The turns the portal lines are owed (`SqlOwedTurns`)."""
+
+    async def newest(
+        self, owners: frozenset[str], line_ids: frozenset[int],
+    ) -> Mapping[int, OwedTurn]:
+        """By line id, the newest turn a line among `line_ids` is owed in a portal room of one
+        of `owners`; a line with none is absent."""
+        ...

@@ -154,6 +154,34 @@ type StoryItem struct {
 	// LocationKnown is false when the frame carried location stickers the
 	// bridge could not read: its place is unknown, not "no tag".
 	LocationKnown bool
+	// Tagged is who the frame tags; Mentioned is who its mention stickers name.
+	Tagged    Tags
+	Mentioned Tags
+}
+
+// TagState is what one item's tagged or mentioned field said.
+type TagState string
+
+const (
+	// TagsSome named at least one handle.
+	TagsSome TagState = "some"
+	// TagsNone was carried and empty.
+	TagsNone TagState = "none"
+	// TagsNotCarried was absent or null, which does not say nobody is tagged.
+	TagsNotCarried TagState = "not_carried"
+	// TagsUnreadable was carried in a shape the bridge does not read.
+	TagsUnreadable TagState = "unreadable"
+)
+
+// TagStates is every TagState.
+var TagStates = []TagState{TagsSome, TagsNone, TagsNotCarried, TagsUnreadable}
+
+// Tags is the handles an item names, lower case and without duplicates, and
+// what the field said. Handles identify people: they must not enter a span, a
+// log line, a metric or an error.
+type Tags struct {
+	Handles []string
+	State   TagState
 }
 
 // TimelinePage is one page of an account's posts and reels, newest first
@@ -197,6 +225,8 @@ type TimelineItem struct {
 	LocationKnown bool
 	// Counts is what the item's audience did, as its grid shows it.
 	Counts ItemCounts
+	// Tagged is who the item tags, across every picture of a carousel.
+	Tagged Tags
 }
 
 // ItemCounts is a post's or reel's counts as the timeline node carries them
