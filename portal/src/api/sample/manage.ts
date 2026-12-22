@@ -71,8 +71,7 @@ function apply(op: ManageOp): Done {
     const sources = is(s) ? s.sources.filter((from) => from.kind !== "authored") : s.sources;
     return sources.length ? [{ ...s, sources }] : [];
   });
-  if (op.kind === "retract_allow") return { outcome: "complete", still: op.actions.filter((a) => allowed(op.subject, a, op.place)) };
-  if (op.kind === "retract_deny") return { outcome: "complete" };
+  if (op.kind.startsWith("retract")) return { outcome: "complete", still: op.actions.filter((a) => allowed(op.subject, a, op.place)) };
   const held = statements.filter(is).map((s) => s.action), fresh = state(who, op.actions.filter((a) => !held.includes(a)), op.place, 0, { effect, in_force: false });
   statements = [...statements.map((s) => (is(s) ? { ...s, sources: [...s.sources, AUTHORED] } : s)), ...fresh];
   void pause(SETTLES).then(() => {
@@ -89,8 +88,9 @@ export const sampleManage = {
   async statements(place: string): Promise<Read<Statement[]>> {
     return read(statements.filter((s) => s.place === place));
   },
-  async managedPeople(): Promise<Read<Managed[]>> {
-    return read(known);
+  /** Who is in reach within one place that the one who asks manages. */
+  async managedPeople(within: string): Promise<Read<Managed[]>> {
+    return read(places.some((p) => p.id === within) ? known : []);
   },
   /** One management operation. The same id again is the same operation. */
   async manage(_id: string, op: ManageOp): Promise<Done> {

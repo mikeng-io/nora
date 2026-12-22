@@ -2,25 +2,33 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Action, Managed, Place, Statement, StatementItem } from "../api/proposed";
 import type { View } from "./views";
 
 type Items = { items: { value: string; label: ReactNode }[]; value: string | null; onValueChange: (v: string) => void };
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a> }));
 // The glass controls as plain ones: what is tried here is what they are given and what they do.
 vi.mock("glisse", () => ({
-  SegmentedControl: ({ items, value, onValueChange, "aria-label": label }: Items & { "aria-label": string }) => <div role="radiogroup" aria-label={label}>{items.map((i) => <button key={i.value} role="radio" aria-checked={i.value === value} onClick={() => onValueChange(i.value)}>{i.label}</button>)}</div>,
+  // Like the real one it chooses with every arrow.
+  SegmentedControl: ({ items, value, onValueChange, "aria-label": label, "aria-busy": busy }: Items & { "aria-label": string; "aria-busy": boolean }) => <div role="radiogroup" aria-label={label} aria-busy={busy} onKeyDown={(e) => e.key.startsWith("Arrow") && onValueChange(items.at(-1)!.value)}>{items.map((i) => <button key={i.value} role="radio" aria-checked={i.value === value} onClick={() => onValueChange(i.value)}>{i.label}</button>)}</div>,
   Switch: ({ checked, disabled, onCheckedChange, "aria-labelledby": by }: { checked: boolean; disabled: boolean; onCheckedChange: (on: boolean) => void; "aria-labelledby": string }) => <button role="switch" aria-labelledby={by} aria-checked={checked} disabled={disabled} onClick={() => onCheckedChange(!checked)} />,
   Modal: ({ open, onOpenChange, children }: { open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) => (open ? <div role="dialog">{children}<button onClick={() => onOpenChange(false)}>leave</button></div> : null),
 }));
 
 let root: Root | undefined, box: HTMLElement;
-/** The page over a fresh sample, whose person proved who they are just now unless said otherwise. */
-async function open(view: View = "people", { proven = true } = {}) {
+type Reads = { places?: (all: Place[]) => Place[]; statements?: (all: Statement[], place: string) => StatementItem[]; people?: (all: Managed[]) => Managed[] | null };
+/** The page over a fresh sample, or over what is made of it, whose person proved who they are just now unless said otherwise. */
+async function open(view: View = "people", { proven = true, places, statements, people }: Reads & { proven?: boolean } = {}) {
   const { ManagePage } = await import("./ManagePage");
   const { session } = await import("../shell/session");
   const { sampleProposed: nora } = await import("../api/sample/proposed");
   const { onAnnounce } = await import("../api/sample/state");
   if (proven) await nora.prove();
+  const read = <T,>(payload: T | null) => ({ outcome: payload ? "ok" as const : "unavailable" as const, when: "2026-12-01T00:00:00Z", payload });
+  const { resources, statements: standing, managedPeople } = nora;
+  if (places) vi.spyOn(nora, "resources").mockImplementation(async () => read(places((await resources()).payload!)));
+  if (statements) vi.spyOn(nora, "statements").mockImplementation(async (at) => read(statements((await standing(at)).payload!, at) as Statement[]));
+  if (people) vi.spyOn(nora, "managedPeople").mockImplementation(async (within) => read(people((await managedPeople(within)).payload!)));
   session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, may_manage: true, operator: false } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   onAnnounce(() => void client.invalidateQueries());
@@ -43,6 +51,9 @@ const chosen = (place: string) => at(place).querySelector("[aria-checked=true]")
 beforeEach(() => {
   vi.resetModules();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // The sample takes its time as Nora would; here it takes a fifth of it.
+  const real = setTimeout;
+  vi.stubGlobal("setTimeout", (does: () => void, ms = 0) => real(does, ms / 5));
   localStorage.clear();
 });
 afterEach(async () => {
@@ -82,6 +93,16 @@ test("the first change asks for proof, goes on by itself once it is given, and i
   await sees(() => expect(at("Flat 12").textContent).not.toContain("Not in force yet"));
 });
 
+test("left when the proof is asked for half way, it is said that part of it was done", async () => {
+  const { manage } = await open();
+  await press(row("Tobias").querySelector("button"));
+  manage.mockImplementationOnce(async () => ({ outcome: "complete" })).mockImplementationOnce(async () => ({ outcome: "denied", reason: "needs_proof" }));
+  await press(button(at("general"), "Talk"));
+  await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
+  await press(button(box, "leave"));
+  await sees(() => expect(at("general").querySelector("[role=alert]")?.textContent).toContain("Only part of this was done"));
+});
+
 test("without the proof nothing is changed, and nothing is said to have gone wrong", async () => {
   await open("people", unproven);
   await press(row("Jonas").querySelector("button"));
@@ -102,7 +123,11 @@ test("what a member list gives cannot be taken back: that is said first, and onl
   expect(manage).not.toHaveBeenCalled();
   expect(at("Flat 12").textContent).toContain("comes from the room's member list");
   await press(button(at("Flat 12"), "Shut them out"));
-  await sees(() => expect(knots("Lin")[1]).toBe("shut"));
+  // While one act is going on no other is begun.
+  await press(button(at("Sunday hikers"), "Talk"));
+  await sees(() => expect(box.querySelector("[aria-busy=true]")).toBeNull());
+  expect(manage.mock.calls.map(([, op]) => op.kind)).toEqual(["deny", "retract_allow"]);
+  expect(knots("Lin")[1]).toBe("shut");
   expect(at("Flat 12").querySelector("[role=status]")).toBeNull();
   await press(button(at("Flat 12"), "Talk"));
   await sees(() => expect(chosen("Flat 12")).toBe("Talk"));
@@ -117,6 +142,15 @@ test("where something else still allows what was taken back, that is said", asyn
   await press(button(at("lifts"), "Not set"));
   await sees(() => expect(knots("Jonas")).toEqual(NONE));
   expect(at("lifts").querySelector("[role=status]")).toBeNull();
+});
+
+test("what was chosen to be allowed again is not said to be allowed by something else", async () => {
+  await open();
+  await press(row("Bo").querySelector("button"));
+  await press(button(at("All of Friends"), "Talk"));
+  await sees(() => expect(chosen("All of Friends")).toBe("Talk"));
+  await sees(() => expect(box.querySelector("[aria-busy=true]")).toBeNull());
+  expect(at("All of Friends").querySelector("[role=status]")).toBeNull();
 });
 
 test("shutting somebody out of all of a place is asked first", async () => {
@@ -139,18 +173,190 @@ test("a change that stops half way says that part of it was done", async () => {
   await sees(() => expect(at("general").querySelector("[role=alert]")?.textContent).toContain("Only part of this was done"));
 });
 
-test("whoever may not decide it reads the same in words, with nothing to press", async () => {
-  const { nora } = await open();
-  const places = (await nora.resources()).payload!.map((p) => ({ ...p, actions: ["manage_members" as const] }));
-  await act(async () => root!.unmount());
-  vi.spyOn(nora, "resources").mockResolvedValue({ outcome: "ok", when: "w", payload: places });
-  await open();
+/** One person's statement as Nora gives it. */
+const says = (name: string, action: Action, more: Partial<StatementItem> = {}): StatementItem =>
+  ({ subject: { id: `person-${name.toLowerCase()}`, name }, action, effect: "allow", sources: [{ kind: "authored" }], since: "2026-12-01T00:00:00Z", in_force: true, ...more });
+const both = (name: string, more: Partial<StatementItem> = {}) => (["view", "speak"] as const).map((action) => says(name, action, more));
+/** Nothing but these statements, by the place they stand on. */
+const only = (all: Record<string, StatementItem[]>) => (_: Statement[], at: string) => all[at] ?? [];
+const WORK: Place = { id: "place-work", kind: "workspace", name: "Home", parent: null, actions: ["delegate", "manage_grants"], origin: "declared", retired: false };
+const under = (all: Place[]) => [...all.map((p) => (p.kind === "unit" ? { ...p, parent: WORK.id } : p)), WORK];
+/** What is drawn of the line through each room, from the stretches that each path has. */
+const line = (name: string) => {
+  const through: string[][] = [];
+  for (const path of row(name).querySelectorAll(".run path")) for (const [, x] of path.getAttribute("d")!.matchAll(/M(\d+)/g)) (through[Math.floor(+x! / 100)] ??= []).push(path.getAttribute("data-over")!);
+  return through.map((all) => all.join("+"));
+};
+
+test("whoever may only add people is told that the rest is not shown to them, and nobody is said to have nothing", async () => {
+  await open("people", { places: (all) => all.map((p) => ({ ...p, actions: ["manage_members"] })) });
+  expect(box.querySelector(".note")!.textContent).toContain("What was given for All of Friends is shown only to those who decide it");
+  expect(box.querySelectorAll(".soul td, .soul .i")).toHaveLength(0);
+  expect(box.textContent).not.toContain("Nothing yet");
   await press(row("Jonas").querySelector("button"));
-  expect(at("lifts").textContent).toContain("Talk");
-  expect(box.querySelectorAll(".person1 [role=radio], .person1 .b, .person1 [role=switch]")).toHaveLength(0);
+  expect(at("lifts").textContent).toContain("Not shown to you");
+  expect(box.querySelector(".person1")!.textContent).not.toContain("Looks after");
+  expect(box.querySelectorAll(".person1 [role=radio], .person1 [role=switch]")).toHaveLength(0);
+});
+
+test("whoever chooses who looks after it and nothing else reads the rest in words", async () => {
+  await open("people", { places: (all) => all.map((p) => ({ ...p, actions: ["delegate"] })) });
+  await press(row("Jonas").querySelector("button"));
+  expect(at("lifts").querySelector(".st")!.textContent).toBe("Talk");
+  expect(box.querySelectorAll(".person1 [role=radio]")).toHaveLength(0);
+  expect(box.querySelectorAll(".person1 [role=switch]")).toHaveLength(3);
+});
+
+test("a line is drawn for a server that has one room, wherever its rooms come in the answer", async () => {
+  await open("people", { places: (all) => all.filter((p) => !["room-crag-topos", "room-crag-lifts"].includes(p.id)).reverse(), statements: only({ "place-crag": both("Jonas"), "place-friends": both("Lin", { effect: "deny" }) }) });
+  expect([...box.querySelectorAll("thead tr:last-child th")].slice(1).map((th) => th.textContent)).toEqual(["Kyoto in March", "general", "Flat 12", "Sunday hikers"]);
+  expect(line("Jonas")).toEqual(["none", "talk", "none", "none"]);
+  expect(line("Lin")).toEqual(Array(4).fill("shut"));
+});
+
+test("the rooms of one server stand together, however the answer orders them", async () => {
+  await open("people", { places: (all) => [...all].sort((a, b) => a.name!.localeCompare(b.name!)) });
+  expect([...box.querySelectorAll("thead tr:last-child th")].slice(1).map((th) => th.textContent)).toEqual(["general", "lifts", "topos", "Flat 12", "Kyoto in March", "Sunday hikers"]);
+  expect(box.querySelectorAll(".servers th")).toHaveLength(1);
+});
+
+test("many people are drawn a page at a time, and one can be found among all of them", async () => {
+  const crowd = Array.from({ length: 120 }, (_, i): Managed => ({ person: { id: `person-${i}`, name: `Person ${i}` }, suspended: false, ready: true, accounts: [] }));
+  await open("people", { people: () => crowd, statements: only({}) });
+  expect(box.querySelectorAll(".soul:not(.any)")).toHaveLength(50);
+  await press(button(box, "Show 70 more people"));
+  expect(box.querySelectorAll(".soul:not(.any)")).toHaveLength(100);
+  const field = box.querySelector<HTMLInputElement>("input[type=search]")!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "person 119"); field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect([...box.querySelectorAll(".soul:not(.any) b")].map((b) => b.textContent)).toEqual(["Person 119"]);
+});
+
+test("the more that was given around a room is what its line shows, and a deny of one thing cuts it", async () => {
+  await open("people", { statements: only({ "place-friends": [says("Jonas", "view"), ...both("Lin")], "place-crag": [...both("Jonas"), says("Lin", "speak", { effect: "deny" })], "room-crag-lifts": both("Lin") }) });
+  expect(knots("Jonas", "data-over")).toEqual(["look", "look", "talk", "talk", "talk", "look"]);
+  expect(knots("Lin", "data-over")).toEqual(["talk", "talk", "look", "look", "look", "talk"]);
+  // Drawn over the line that is left, and the knot given beneath it has no full effect.
+  expect(line("Lin")).toEqual(["talk", "talk", "look+shut", "look+shut", "look+shut", "talk"]);
+  expect(knots("Lin", "data-beneath")).toEqual([null, null, null, null, "true", null]);
+  expect(row("Lin").querySelectorAll("td")[4]!.textContent).toBe("Talk, Shut out of talking only, for all of Crag club, Talk, for all of Friends");
+});
+
+test("a deny of one of the two is said as that, is not drawn as a shut-out, and the other can still be denied", async () => {
+  const { manage } = await open("people", { statements: only({ "room-flat": [says("Jonas", "speak", { effect: "deny" })], "room-kyoto": both("Jonas", { effect: "deny" }) }) });
+  expect(knots("Jonas")).toEqual(["none", "mute", "none", "none", "none", "shut"]);
+  expect([...row("Jonas").querySelectorAll("td > i")].map((i) => i.querySelector("svg")?.classList.contains("lucide-x") ?? null)).toEqual([null, false, null, null, null, true]);
+  await press(row("Jonas").querySelector("button"));
+  expect(at("Flat 12").textContent).toContain("Shut out of talking only");
+  expect(chosen("Flat 12")).toBeUndefined();
+  await press(button(at("Flat 12"), "Shut out"));
+  expect(manage.mock.calls[0]![1]).toMatchObject({ kind: "deny", actions: ["view"] });
+});
+
+test("what a list holds and is denied already is said to stay, and only what would be denied is asked about", async () => {
+  const held: Partial<StatementItem> = { sources: [{ kind: "member_list" }] };
+  const { manage } = await open("people", { statements: only({ "room-flat": both("Lin", held), "room-kyoto": [...both("Lin", held), ...both("Lin", { effect: "deny" })] }) });
+  await press(row("Lin").querySelector("button"));
+  await press(button(at("Kyoto in March"), "Not set"));
+  expect(at("Kyoto in March").querySelector("[role=alert]")!.textContent).toContain("They stay shut out here");
+  expect(at("Kyoto in March").querySelector(".b.bad")).toBeNull();
+  await press(button(at("Flat 12"), "Look"));
+  expect(at("Flat 12").querySelector("[role=alert]")!.textContent).toContain("Block talking here instead?");
+  expect(manage).not.toHaveBeenCalled();
+  await press(button(at("Flat 12"), "Block it"));
+  expect(manage.mock.calls[0]![1]).toMatchObject({ kind: "deny", actions: ["speak"] });
+});
+
+test("what stands on the workspace counts for the unit, and is not changed from here", async () => {
+  await open("people", { places: under, statements: only({ "place-work": [says("Theo", "manage_grants"), says("Theo", "direct", { effect: "deny" })], "place-friends": [says("Theo", "direct")] }) });
+  expect(box.textContent).toContain("Looked after by Theo");
+  expect(row("Theo").querySelector("b .i")).not.toBeNull();
   await press(row("Theo").querySelector("button"));
-  expect([...box.querySelectorAll(".person1 .kept .st")].map((s) => s.textContent)).toEqual(["Yes", "No", "No"]);
-  expect(box.querySelectorAll(".person1 [role=switch]")).toHaveLength(0);
+  const kept = [...box.querySelectorAll(".kept")].map((k) => k.textContent!);
+  expect(kept[0]).toMatch(/^Private messages with Nora.*No, for all of HomeNo$/);
+  expect(kept[2]).toMatch(/^Decide who may do what.*Yes, for all of HomeYes$/);
+});
+
+test("who looks after a server alone is said in the unit it is in, and can be taken back there", async () => {
+  const { manage } = await open("people", { statements: only({ "place-crag": [says("Jonas", "manage_grants")] }) });
+  expect(row("Jonas").querySelector("b .i")).toBeNull();
+  await press(row("Jonas").querySelector("button"));
+  const there = [...box.querySelectorAll(".kept")].at(-1)!;
+  expect(there.textContent).toContain("Decide who may do whatAll of Crag clubGiven here");
+  await press(there.querySelector("[role=switch]"));
+  expect(manage.mock.calls[0]![1]).toEqual({ kind: "retract_allow", subject: "person-jonas", actions: ["manage_grants"], place: "place-crag" });
+});
+
+test("a management action is given only after it was said what it means, and one's own is given up only so", async () => {
+  const { manage } = await open();
+  const toggle = (action: string) => box.querySelector(`[role=switch][aria-labelledby^=k-${action}]`);
+  await press(row("Mei").querySelector("button"));
+  await press(toggle("delegate"));
+  expect(box.querySelector(".person1 [role=alert]")!.textContent).toContain("Mei will choose who looks after Friends");
+  await press(button(box, "Leave it"));
+  await press(row("You").querySelector("button"));
+  await press(toggle("delegate"));
+  expect(box.querySelector(".person1 [role=alert]")!.textContent).toContain("This is your own, for Friends");
+  expect(manage).not.toHaveBeenCalled();
+  await press(button(box, "Give it up"));
+  await sees(() => expect(manage.mock.calls[0]![1]).toMatchObject({ kind: "retract_allow", actions: ["delegate"] }));
+});
+
+test("arrows move along the choices and change nothing, and the place is not lost once a question is answered", async () => {
+  const { manage } = await open();
+  await press(row("Jonas").querySelector("button"));
+  const all = () => [...at("All of Friends").querySelectorAll<HTMLElement>("[role=radio]")];
+  const key = (k: string) => act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  await act(async () => all()[0]!.focus());
+  await key("ArrowLeft");
+  expect(document.activeElement).toBe(all()[3]);
+  await key("ArrowRight");
+  expect(document.activeElement).toBe(all()[0]);
+  await key("End");
+  await press(all()[3]);
+  expect(manage).not.toHaveBeenCalled();
+  await act(async () => button(at("All of Friends"), "Shut them out")!.focus());
+  await press(button(at("All of Friends"), "Shut them out"));
+  expect(document.activeElement).toBe(all()[3]);
+});
+
+test("what is not in force yet is marked wherever it reaches, and said", async () => {
+  await open("people", { statements: only({ "place-friends": [...both("Jonas", { effect: "deny", in_force: false }), says("Jonas", "direct", { in_force: false })], "room-flat": both("Lin", { in_force: false }) }) });
+  expect([...row("Jonas").querySelectorAll(".run path")].every((path) => path.hasAttribute("data-pending"))).toBe(true);
+  expect(row("Jonas").querySelector("td")!.textContent).toBe("Shut out, for all of Friends, Not in force yet");
+  expect(knots("Lin", "data-pending")).toEqual([null, "true", null, null, null, null]);
+  expect(box.querySelector(".legend")!.textContent).toContain("Not in force yet");
+  await press(row("Jonas").querySelector("button"));
+  expect(box.querySelector(".kept")!.textContent).toContain("Not in force yet");
+});
+
+test("another unit has its own people, and takes nothing along that was begun in the first", async () => {
+  const other: Place = { ...WORK, id: "place-other", kind: "unit", name: "Work", actions: ["delegate", "manage_grants", "manage_members"] };
+  const { nora, manage } = await open("people", { places: (all) => [...all, other] });
+  await act(async () => root!.unmount());
+  const { managedPeople } = nora;
+  vi.spyOn(nora, "managedPeople").mockImplementation(async (within) => { const all = await managedPeople("place-friends"); return { ...all, payload: all.payload!.filter((m) => within !== "place-other" || ["Ines", "Lin"].includes(m.person.name)) }; });
+  await open();
+  await press(row("You").querySelector("button"));
+  await press(box.querySelector("[role=switch][aria-labelledby^=k-delegate]"));
+  expect(button(box, "Give it up")).toBeDefined();
+  await press(button(box, "Work"));
+  await sees(() => expect([...box.querySelectorAll(".soul b")].map((b) => b.textContent)).toEqual(["You", "Lin"]));
+  expect([button(box, "Give it up"), box.querySelector(".person1")]).toEqual([undefined, null]);
+  expect(manage).not.toHaveBeenCalled();
+});
+
+test("a suspended person is said to be, and nothing of theirs is changed meanwhile", async () => {
+  await open("people", { people: (all) => all.map((m) => ({ ...m, suspended: m.person.name === "Jonas" })) });
+  expect(row("Jonas").textContent).toContain("Suspended");
+  await press(row("Jonas").querySelector("button"));
+  expect(box.querySelectorAll(".person1 [role=radio], .person1 [role=switch]")).toHaveLength(0);
+});
+
+test("whoever looks after a server alone is not told to register a room to it", async () => {
+  await open("rooms", { places: (all) => all.filter((p) => p.id === "place-crag" || p.parent === "place-crag").map((p) => (p.id === "place-crag" ? { ...p, parent: null } : p)) });
+  expect(box.querySelector("h1")!.textContent).toBe("Crag club");
+  expect(box.textContent).toContain("Named in the settings file");
+  expect(box.textContent).not.toContain("register this room");
 });
 
 test("a server whose rooms cannot be listed says so, over the people and among the rooms", async () => {
@@ -181,7 +387,7 @@ test("where another place's member list holds it, that place is named", async ()
 test("whoever cannot prove themselves yet is not given to look after it, and that is said", async () => {
   await open();
   await press(row("Jonas").querySelector("button"));
-  const given = () => [...box.querySelectorAll<HTMLButtonElement>("[aria-labelledby^=k-manage], [aria-labelledby=k-delegate]")];
+  const given = () => [...box.querySelectorAll<HTMLButtonElement>("[aria-labelledby^=k-manage], [aria-labelledby^=k-delegate]")];
   expect(given().map((s) => s.disabled)).toEqual([true, true, true]);
   expect(box.querySelector(".person1")!.textContent).toContain("Jonas needs a passkey or a second factor first");
   await press(row("Mei").querySelector("button"));
@@ -208,10 +414,19 @@ test("those a statement names are there though nobody can say who else is", asyn
   expect(knots("Ravi")[0]).toBe("talk");
 });
 
+test("somebody Nora gives no name for is there all the same", async () => {
+  await open("people", { people: () => null, statements: only({ "room-flat": both("Lin").map((s) => ({ ...s, subject: { id: "person-x" } })) }) });
+  expect(knots("Somebody without a name")[1]).toBe("talk");
+});
+
 test("a room that is gone is no column, and is said to be gone among the rooms", async () => {
   await open();
   expect(box.querySelector("thead")!.textContent).not.toContain("summer-trip");
   await act(async () => root!.unmount());
+  await open("people", { statements: only({ "room-crag-summer-trip": both("Jonas"), "room-flat": both("Lin") }) });
+  expect(row("Jonas").textContent).toContain("Nothing yet");
+  await act(async () => root!.unmount());
+  vi.restoreAllMocks();
   await open("rooms");
   const gone = [...box.querySelectorAll(".room")].find((r) => r.querySelector("b")?.textContent === "summer-trip")!;
   expect(gone.textContent).toContain("No longer there");

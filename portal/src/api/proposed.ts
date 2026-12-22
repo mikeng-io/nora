@@ -124,20 +124,22 @@ export type Place = {
   /** Of a unit, whether it is the one where private messages are allowed. */
   primary?: boolean | null;
 };
+/** Whether the one who asks may read there who may talk and look. Who looks after it is read only with `delegate`. */
+export const readable = (place: Place) => place.actions.some((action) => action !== "manage_members");
 /** What Nora does in a room: takes in what is not said to her, says where people are, is where she writes from for the unit and does so unasked, and hears its server's voice channels. */
 export type RoomSettings = { purpose?: string | null; ambient: boolean; tools: string[]; location_disclosure: boolean; home_room: boolean; proactive: boolean; voice: boolean };
 /** Somebody's own act or a member list, which names whose it is only where the one who asks manages that. */
 export type Source = { kind: "authored" | "member_list"; resource?: string | null };
-export type StatementItem = { subject: Person | "anyone"; action: Action; effect: "allow" | "deny"; sources: Source[]; since: string; in_force: boolean };
+export type StatementItem = { subject: { id: string; name?: string | null } | "anyone"; action: Action; effect: "allow" | "deny"; sources: Source[]; since: string; in_force: boolean };
 /** One statement with the place it stands on. It stands while any of its sources holds it; one that is not in force is written and has no effect yet, or none any more. */
 export type Statement = StatementItem & { place: string };
 
 /* What nobody can ask of Nora yet: who is in reach, and changing any of it. */
 
-/** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must, and null where that is not known. */
-export type Managed = { person: Person; suspended: boolean; ready: boolean | null; accounts: { platform: string; label: string | null }[] };
+/** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must. Null is what is not known. */
+export type Managed = { person: Person; suspended: boolean | null; ready: boolean | null; accounts: { platform: string; label: string | null }[] };
 export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };
-/** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old. `still` is what something else allows after an allow was taken back. */
+/** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old. `still` is what is allowed after a statement was taken back. */
 export type Done = { outcome: Act["outcome"] | "incomplete"; reason?: string; still?: Action[] };
 
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */

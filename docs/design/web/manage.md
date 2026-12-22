@@ -35,13 +35,16 @@ What stands on a place and on each place it is in is drawn together, so what fol
 | drawn | is |
 |---|---|
 | a knot | what was given in that room |
-| a line through the rooms | what was given for all of the server or unit they are in |
+| a line through the rooms | what was given for all of the server or unit they are in, taken together |
 | a cross, or a cut line | a deny there, or for all of it; a deny [always wins](../identity/access.md#evaluation) |
+| half a cross | a deny of one of the two, talking or seeing, which is no shut-out |
+| a faint knot | what was given there and is denied for all of a place around it |
+| a dashed ring or line | what is written and not in force yet |
 
 Talking and seeing are two statements, and most people think of one thing. So a place says
 **talk** for speak with view, **look** for view alone, **gets answers, but sees nothing** for
-speak alone, and **shut out** for a deny of what would be left. What is stored and sent stays
-the single statements.
+speak alone, and **shut out** for a deny of both. What is stored and sent stays the single
+statements.
 
 - **Where it comes from is said beside it**: given by somebody or held by a member list, and
   since when. One that is written but not in force yet says so.
@@ -49,14 +52,15 @@ the single statements.
   place. It never shows an access as ended that still stands.
 - **Taking something back does not always end it.** Where something else still allows it, Nora
   answers so, and the page says that much and not what or where.
-- **What cannot be read is said to be so**, and a part of Nora that cannot be checked is not one
-  that works.
+- **What cannot be read is said to be so**, and never shown as nothing. Who may read what is
+  [access](../identity/access.md)'s to say: whoever may only add people sees who is there and
+  that the rest is not theirs to read. A part of Nora that cannot be checked is not one that works.
 
 ## What it shows
 
 | part | shows |
 |---|---|
-| **people** | everyone in reach whom Nora knows, which need not be all the members of a server, and *anyone*, against every room. One opened in their row shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after |
+| **people** | everyone in reach whom Nora knows, which need not be all the members of a server, and *anyone*, against every room. One opened in their row shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after, in the unit and further in |
 | **rooms** | each room and server, whether it was [declared or discovered](../identity/resources.md#declared-and-discovered), its [settings](../identity/resources.md#settings) to read, and rooms that are gone |
 | **Nora's parts** | which of them work, which do not answer, and which cannot be checked |
 
@@ -69,14 +73,19 @@ the single statements.
 | allow or end private messages, in the primary unit | manage grants | |
 | give or take a management action | delegate | given to somebody, or one's own |
 
-- A control stands only where Nora says that the viewer holds the action it needs. Everyone
-  else who may open the page reads the same in words.
+- A control stands only where Nora says that the viewer holds the action it needs. Whoever may
+  read it and not change it has the same in words. What stands on a place around the unit is in
+  words for everyone, for it is not changed here.
+- Moving along the choices with the keyboard changes nothing. Only choosing one does.
+- On the way to what was chosen nothing is allowed that was not before and will not be after:
+  denies are written first and lifted last.
 - Where somebody cannot be given a management action yet, because they have no
   [proof](sign-in.md#fresh-proof) strong enough for one, the page says what they lack. What they
   already hold can still be taken back.
 - *Anyone* can be given talking and looking, in a room or for a whole server, and is never shut
   out. That is how a large server is opened, and not person by person.
-- Letting somebody back in brings back what was given before, for that was never removed.
+- Letting somebody back in brings back what was given before, for that was never removed. Private
+  messages end with a shut-out from the primary unit and come back with it, and with nothing else.
 - Every act needs [fresh proof](sign-in.md#fresh-proof). The page asks when the proof is missing
   or too old, and then goes on with the act.
 - An act of several steps that stops on the way says that part of it was done.

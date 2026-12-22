@@ -5,32 +5,31 @@ import { t } from "../i18n";
 import { useAct } from "../shell/act";
 import { withProof } from "../shell/proof";
 
-/** Does some management operations one after another, and stops at the first that is not done. `still` is whether something else allows what was just taken back. */
+/** Does some management operations one after another, and stops at the first that is not done. `still` is whether something else allows what was not to be allowed any more. */
 export function useManage() {
   const { act, busy, failure } = useAct();
   const [still, setStill] = useState(false);
-  const manage = (ops: ManageOp[]) => act(async () => {
+  const manage = (ops: ManageOp[], wanted: readonly Action[]) => act(async () => {
     let left: Action[] = [];
     setStill(false);
     for (const [i, op] of ops.entries()) {
       const id = crypto.randomUUID(), done = await withProof(() => proposed.manage(id, op));
-      if (done.outcome !== "complete") return i && done.reason !== "left" ? { outcome: "incomplete" } : done;
-      // A deny that follows ends it after all.
-      left = op.kind === "deny" ? left.filter((a) => !op.actions.includes(a)) : [...left, ...(done.still ?? [])];
+      if (done.outcome !== "complete") return i ? { outcome: "incomplete" } : done;
+      left = [...left.filter((a) => !op.actions.includes(a)), ...(done.still ?? [])];
     }
-    setStill(left.length > 0);
+    setStill(left.some((a) => !wanted.includes(a)));
     return { outcome: "complete" };
   });
   return { manage, busy, failure, still };
 }
 
-/** Says what an act will do before it is done, where that is more than it seems. */
-export function Sure({ children, go, busy, onGo, onLeave }: { children: ReactNode; go: string; busy: boolean; onGo: () => void; onLeave: () => void }) {
+/** Says what an act will do before it is done, where that is more than it seems, or why it cannot be done. */
+export function Sure({ children, go, busy, onGo, onLeave }: { children: ReactNode; go: string | null; busy: boolean; onGo: () => void; onLeave: () => void }) {
   return (
     <div className="leave swap" role="alert">
       <p className="small">{children}</p>
       <div>
-        <button type="button" className="b bad sm" disabled={busy} onClick={onGo}>{go}</button>
+        {go && <button type="button" className="b bad sm" disabled={busy} onClick={onGo}>{go}</button>}
         <button type="button" className="b q sm" onClick={onLeave}>{t("manage.leaveIt")}</button>
       </div>
     </div>

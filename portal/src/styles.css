@@ -1055,7 +1055,7 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 .manage-page .tabs a:hover { color: var(--ink); }
 .lamp { width: 8px; height: 8px; border-radius: 99px; background: var(--ok); }
 .lamp.bad { background: var(--bad); }
-.legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px; margin-bottom: 4px; }
+.legend { --hole: var(--canvas); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px; margin-bottom: 4px; }
 .legend h2 { flex: 1 1 auto; }
 .legend ul { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; color: var(--soft); }
 .legend li { display: inline-flex; align-items: center; gap: 8px; }
@@ -1085,16 +1085,22 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .run path { stroke: var(--p7); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linecap: round; transition: d .36s var(--in), stroke .24s var(--in); }
 .run path:is([data-over=talk], [data-over=speak]) { stroke: var(--thread); stroke-width: 4; }
 .run path[data-over=look] { stroke: var(--thread); stroke-width: 1.5; }
-.run path[data-over=shut] { stroke: var(--bad); stroke-dasharray: 1 6; stroke-width: 2; }
+.run path:is([data-over=shut], [data-over=mute], [data-over=blind]) { stroke: var(--bad); stroke-dasharray: 1 6; stroke-width: 2.5; }
+.run path[data-pending] { stroke-opacity: .5; }
+.run path[data-pending]:is([data-over=talk], [data-over=speak], [data-over=look]) { stroke-dasharray: 7 8; }
 .any { --thread: var(--p11); }
 .soul td > i, .legend i { position: relative; z-index: 1; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 99px; background: var(--thread, var(--copper)); box-shadow: 0 0 0 4px var(--hole); vertical-align: middle; transition: translate .36s cubic-bezier(.3, 1.5, .5, 1), background-color .24s var(--in), scale .24s cubic-bezier(.3, 1.5, .5, 1); }
 .soul td[data-given=look] > i, .legend i[data-given=look] { background: var(--hole); border: 3px solid var(--thread, var(--copper)); }
-.soul td[data-given=speak] > i { background: linear-gradient(var(--thread) 50%, var(--hole) 50%); border: 2.5px solid var(--thread); }
+.soul td[data-given=speak] > i, .legend i[data-given=speak] { background: linear-gradient(var(--thread, var(--copper)) 50%, var(--hole) 50%); border: 2.5px solid var(--thread, var(--copper)); }
 .soul td[data-given=none] > i { translate: 0 12px; scale: .4; background: var(--p7); box-shadow: 0 0 0 6px var(--hole); }
 /* Reached by a line alone, there is no knot: the line passes through. */
 .soul td[data-given=none]:not([data-over=none]) > i { opacity: 0; }
-.soul td[data-given=shut] > i { background: none; box-shadow: 0 0 0 1px var(--hole), inset 0 0 0 9px var(--hole); color: var(--bad); }
-.soul td[data-given=shut] .i { width: 17px; height: 17px; stroke-width: 2.75; }
+.soul td:is([data-given=shut], [data-given=mute], [data-given=blind]) > i { background: none; box-shadow: 0 0 0 1px var(--hole), inset 0 0 0 9px var(--hole); color: var(--bad); }
+.soul td > i .i { width: 17px; height: 17px; stroke-width: 2.75; }
+/* Given here and denied for all of a place around it, it stands and has no effect. */
+.soul td[data-beneath] > i { opacity: .45; }
+.soul td[data-partly] > i { box-shadow: 0 0 0 2px var(--hole), 0 0 0 4px var(--bad); }
+.soul td[data-pending] > i, .legend i[data-pending] { outline: 1.5px dashed var(--soft); outline-offset: 3px; }
 .soul td[data-pending] > i { animation: fades 1.4s ease-in-out infinite; }
 .legend .i { width: 16px; height: 16px; stroke-width: 2.75; color: var(--bad); }
 .legend u { width: 24px; height: 4px; border-radius: 4px; background: var(--copper); }
@@ -1105,9 +1111,9 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
   .run { transition: opacity .2s var(--in); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .run path { animation: runs .5s calc(var(--i) * 70ms) var(--in) backwards; }
+  .run { animation: runs .7s var(--in) backwards; }
 }
-@keyframes runs { from { opacity: 0; } }
+@keyframes runs { from { clip-path: inset(-20px 100% -20px 0); } to { clip-path: inset(-20px 0 -20px 0); } }
 .reach .opened > td { padding: 4px 0 16px; font-weight: 400; }
 .person1 { position: relative; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 28px 36px; padding: 22px 24px 24px; border-radius: 16px; background: var(--surface); border: 1px solid var(--p6); }
 .person1 h3, .facts dt { font: 500 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
@@ -1121,6 +1127,8 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .one .lg-segmented { --lg-tab-width: 54px; font-size: 13px; }
 .one .lg-segmented .i { display: block; width: 16px; height: 16px; margin-inline: auto; stroke-width: 2.25; }
 .one .lg-segmented[data-stands=shut] .i { color: var(--bad); }
+.one .lg-segmented { transition: opacity .16s var(--in); }
+.one .lg-segmented[aria-busy=true] { opacity: .6; }
 .person1.alone { grid-template-columns: minmax(0, 1fr); }
 .where .leave, .person1 .leave { margin-top: 10px; }
 .accounts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
@@ -1169,14 +1177,15 @@ section > .kept:first-child { margin-top: 0; }
 
 @container (max-width: 700px) {
   .person1 { grid-template-columns: minmax(0, 1fr); padding: 18px; }
-  .reachw { --cell: 66px; }
+  .reachw { --cell: 60px; }
 }
-/* On a narrow page the rooms are told by their marks alone, and by name once a row is open. */
+/* On a narrow page the names of the rooms stand upright over their columns. */
 @container (max-width: 560px) {
   .reachw { --cell: 30px; padding-inline: 8px; }
   table.reach { min-width: calc(136px + var(--n) * var(--cell)); }
-  .reach thead tr:last-child th { height: 38px; padding: 10px 2px; }
-  .reach .servers, .reach thead th > span:not(.sr) { display: none; }
+  .reach thead tr:last-child th { height: auto; padding: 10px 2px 6px; }
+  .reach .servers { display: none; }
+  .reach thead th > span:not(.sr) { display: block; max-height: 88px; margin: 0 auto; writing-mode: vertical-rl; rotate: 180deg; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .reach thead .brand { width: 15px; height: 15px; }
   .soul td > i { width: 12px; height: 12px; box-shadow: 0 0 0 2.5px var(--hole); }
         .soul > th > * { gap: 10px; padding: 0 4px 0 0; }
