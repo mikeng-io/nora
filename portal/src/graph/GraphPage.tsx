@@ -3,15 +3,15 @@ import { useNavigate } from "@tanstack/react-router";
 import { Film, List, Maximize } from "lucide-react";
 import { Button } from "glisse";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { HoldingKind } from "../api/proposed";
-import { t } from "../i18n";
+import type { HoldingKind } from "../api/holdings";
+import { inLanguage, t } from "../i18n";
 import { talk } from "../conversation/state";
 import { useDark } from "../shell/dark";
 import { useMe } from "../shell/session";
 import { store } from "../shell/store";
 import { ReadNotice } from "../threads/ReadNotice";
 import { hand } from "./hand";
-import { graphQuery } from "./holdings";
+import { coming, FARTHEST, graphQuery } from "./holdings";
 import { Labels } from "./Labels";
 import { KINDS, Listed } from "./Listed";
 import { Mark } from "./Mark";
@@ -28,7 +28,8 @@ type Place = ((s: Scene) => void) | null;
 /** How many of the rows around a pointer have their words read before it gets to them. */
 const AROUND = 30;
 /** Until the first read there is no graph. */
-const none = store<Graph | null>(null), quiet = store(0);
+const none = store<Graph | null>(null), quiet = store(0), stands = store(false);
+const number = inLanguage((l) => new Intl.NumberFormat(l));
 
 /** What Nora holds, as cloth and thread: what happened is stitched on the ground, and threads rise from it to what she believes and means to do. */
 export default function GraphPage({ search, came }: { search: GraphSearch; came: string }) {
@@ -44,7 +45,9 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const [over, setOver] = useState<Knot | null>(null);
   const [kind, setKind] = useState<HoldingKind | null>(null);
   const read = useQuery(graphQuery(useMe()?.person.id ?? ""));
-  const held = read.data, graph = (held?.graph ?? none).use(), trouble = (held?.trouble ?? quiet).use();
+  const held = read.data, graph = (held?.graph ?? none).use(), trouble = (held?.trouble ?? quiet).use(), back = (held?.back ?? stands).use();
+  // That there is nothing is said only of what was read, and that more is read only while it is.
+  const bare = graph?.knots.length === 0, end = !!graph && graph.since <= -FARTHEST, lacks = !!graph && (!graph.whole || (bare && !end && !back));
   // Whatever shows words is drawn again when some came.
   (held?.came ?? quiet).use();
   const dark = useDark();
@@ -170,13 +173,13 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
   const reading = !told && knot;
   return (
     <section className="world" aria-label={t("graph.title")}>
-      <div className="deck graph" ref={root} data-state={told ? "told" : reading ? "read" : "whole"} data-listed={listed || undefined} data-gone={gone || undefined} data-bare={(!graph && !!read.error) || undefined}>
+      <div className="deck graph" ref={root} data-state={told ? "told" : reading ? "read" : "whole"} data-listed={listed || undefined} data-gone={gone || undefined} data-bare={!graph || undefined}>
         <canvas ref={canvas} aria-hidden="true" />
         <div className="gstage" ref={stage} tabIndex={0} role="group" aria-label={t("graph.stage")} onKeyDown={steps} />
         {held && !gone && <Labels held={held} open={open} onScene={labels} />}
         <header className="ghead">
           <h1>{t("graph.title")}</h1>
-          <p>{t(hers ? "graph.leadHers" : "graph.lead")}</p>
+          {graph ? <p>{t(hers ? "graph.leadHers" : "graph.lead")}</p> : !read.error && <Coming />}
         </header>
         {graph && <div className="gkinds legend" role="group" aria-label={t("graph.kinds")} onPointerLeave={() => setKind(null)}>
           {[...kinds].reverse().map((k) => (
@@ -187,10 +190,10 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
         <div className="gnote">
           <ReadNotice error={read.error} what={t("read.graph")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
           {trouble > 0 && <p role="status">{t("graph.trouble")}</p>}
-          {graph?.whole === false && <p role="status">{t("graph.partly")}</p>}
+          {lacks && <p role="status">{t("graph.partly")}</p>}
           {id && !asked && alone?.id === id && !alone.there && <p role="status">{t("graph.notThere")}</p>}
         </div>
-        {graph?.knots.length === 0 && <p className="nomap">{t("graph.nothing")}</p>}
+        {bare && !lacks && !trouble && <p className="nomap" role="status">{t(end ? "graph.nothing" : "graph.nothingLately")}</p>}
         <p className="sr" aria-live="polite">{over?.read && !reading && t("graph.heard", { what: words.what(over.row), words: wordsOf(over), when: words.when(over.row) })}</p>
         {over && !reading && !told && ready && <Hovered knot={over} scene={ready} />}
         <div className="gtop">
@@ -206,6 +209,12 @@ export default function GraphPage({ search, came }: { search: GraphSearch; came:
       </div>
     </section>
   );
+}
+
+/** Until all of the first months is there: that it is on its way, and how much of it came. */
+function Coming() {
+  const many = coming.use();
+  return <p className="gcoming"><span role="status">{t("graph.coming")}</span> <span className="mono" aria-hidden="true">{many > 0 && number().format(many)}</span></p>;
 }
 
 /** What each part of the page wants done whenever the picture was drawn, one for each part. */

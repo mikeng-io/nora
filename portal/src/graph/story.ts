@@ -1,8 +1,8 @@
 // How one thing came about, as the few rows that tell it: what was said first, what it added up to,
 // what she took it to mean, what she set out to do, and what comes of that.
-import type { Holding } from "../api/proposed";
 import type { MessageKey } from "../i18n";
 import { mattersOf, NORA, sooner, sureOf, type Graph, type Knot, type Link } from "./model";
+import { mayHaveWords, whatOf } from "./words";
 
 export type Beat = { knot: Knot; says: MessageKey };
 /** How many steps down a story reaches for what was said first. */
@@ -31,20 +31,15 @@ export function aimOf(k: Knot): Knot {
   return found ? aimOf(found) : k;
 }
 
-const SEEN: Partial<Record<Holding["form"], MessageKey>> = {
-  message: "graph.tells.said", photo: "graph.what.shared", page: "graph.what.shared", post: "graph.what.shared", reaction: "graph.what.reacted", notice: "graph.what.notice",
-};
 const heard = (k: Knot): MessageKey => {
   const { kind, form, state, reasoning, by } = k.row;
-  if (kind === "aggregate") return "graph.tells.counted";
   if (kind === "claim") return state === "disputed" ? "graph.tells.questioned" : reasoning === "abduced" ? "graph.tells.guessed" : sureOf(k.row) === "high" ? "graph.tells.knew" : "graph.tells.took";
   if (kind === "intention") return state === "open" ? "graph.tells.means" : "graph.tells.meant";
-  if (by === NORA) return form === "page" ? "graph.tells.looked" : "graph.tells.wrote";
-  return SEEN[form] ?? "graph.tells.seen";
+  return form !== "message" ? whatOf(k.row) : by === NORA ? "graph.tells.wrote" : "graph.tells.said";
 };
 
-/** Whether its words stay where they were said, in a direct room. */
-const silent = ({ row: { kind, by, room, text }, read }: Knot) => (read ? text === null : kind === "item" && by !== null && by !== NORA && room === null);
+/** Whether there is nothing to tell of it: it has no words, or they stay where they were said, in a direct room. */
+const silent = ({ row, read }: Knot) => (read ? !row.text : !mayHaveWords(row) || (row.kind === "item" && row.room === null));
 
 /** At most a dozen rows, in the order they came. They are chosen by what they are, before their words are read, so the same story is told each time. */
 export function storyOf(k: Knot): Beat[] {
@@ -56,8 +51,7 @@ export function storyOf(k: Knot): Beat[] {
   const said = [...words].sort((a, b) => a.t - b.t);
   const chosen = new Set(said.length > 3 ? [said[0]!, words[0]!, said.at(-1)!] : said);
   const before = [
-    ...chosen, ...some(1, (o) => o.row.form === "count"), ...some(1, (o) => o.row.form === "page" && o.row.by === NORA),
-    ...some(1, (o) => o.row.kind === "claim" && sureOf(o.row) === "high"), ...some(1, (o) => o.row.kind === "claim" && sureOf(o.row) !== "high"),
+    ...chosen, ...some(1, (o) => o.row.kind === "claim" && sureOf(o.row) === "high"), ...some(1, (o) => o.row.kind === "claim" && sureOf(o.row) !== "high"),
   ].sort((a, b) => a.t - b.t);
   const steps = aim.after.filter((l) => l.as === "serves" || (l.to.row.state === "open" && l.as === "rests_on")).map((l) => l.to).sort((a, b) => sooner(a.end, b.end));
   const ended = aim.after.find((l) => l.as === "closed_by")?.to;

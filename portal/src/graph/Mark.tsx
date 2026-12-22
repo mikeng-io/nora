@@ -1,4 +1,4 @@
-import type { Holding, HoldingKind } from "../api/proposed";
+import type { Holding, HoldingKind } from "../api/holdings";
 
 /** The mark a row has in the picture, for where it is spoken of. Its shape says what it is, how full a knot is how sure she is. */
 export function Mark({ kind, row }: { kind: HoldingKind; row?: Holding }) {

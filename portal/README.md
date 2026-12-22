@@ -131,8 +131,8 @@ its place, `cloth.ts` turns rows into numbers, one layer for each stretch, and `
 `eye.ts` is where it is looked at from, both ways: a row to its point on the page and a point to its day.
 `scene.ts` holds the camera, what is lit and when a frame is due, by the same `pace.ts` as every thread. What does
 not move is drawn once and kept, so at rest a frame costs only the open threads. Words are text on the page, never
-in the drawing. The rows are read from a proposal until a route serves them; `src/api/sample/graph.ts` tells a
-year of them from a fixed seed.
+in the drawing. `src/api/holdings.ts` asks Nora's route for the rows, 125 to a page, so that no page runs out
+of room for their lines; `src/api/sample/graph.ts` tells a year of them from a fixed seed.
 
 ## The map
 

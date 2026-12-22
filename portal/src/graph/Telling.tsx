@@ -1,14 +1,14 @@
 import { ChevronLeft, ChevronRight, Pause, Play, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { t } from "../i18n";
-import { Avatar, useNames } from "../shell/people";
+import { Avatar } from "../shell/people";
 import { still } from "../thread/pace";
 import { clock } from "../time";
 import type { Held } from "./holdings";
 import type { Knot } from "./model";
 import type { Scene } from "./scene";
 import { aimOf, DEEP, linesAmong, storyOf, type Beat } from "./story";
-import { quoted, Words, wordsOf } from "./words";
+import { quoted, useRowWords, Words, wordsOf } from "./words";
 
 const GOES = 1_900;
 /** Long enough to read it aloud. */
@@ -21,18 +21,18 @@ export function Telling({ held, scene, knot, another, close }: { held: Held; sce
   /** Whether all it came from is there, however old. Only then is it settled what is told. */
   const [there, setThere] = useState(false);
   const [beats, setBeats] = useState<Beat[]>([]);
-  const graph = held.graph.use();
-  // A row of it that may not be seen any more is not told either. Otherwise it stays the same story, whatever else is read.
+  const graph = held.graph.use(), came = held.came.use();
+  // A row of it that may not be seen any more, or turned out to have no words, is not told either. Otherwise it stays the same story, whatever else is read.
   useEffect(() => {
     if (!there) return;
     const next = storyOf(knot);
-    setBeats((was) => (next.length === was.length && next.every((b, i) => b.knot === was[i]!.knot) ? was : next));
-  }, [knot, there, graph]);
+    setBeats((was) => (next.length === was.length && next.every((b, i) => b.knot === was[i]!.knot && b.says === was[i]!.says) ? was : next));
+  }, [knot, there, graph, came]);
   // It waits at its first step until every word of it was read, and never later on.
   const ready = beats.length > 0 && beats.every((b) => b.knot.read);
   const [at, setAt] = useState(0);
   const [playing, setPlaying] = useState(() => !still());
-  const names = useNames();
+  const words = useRowWords();
   const box = useRef<HTMLDivElement>(null);
   const says = useId();
   const beat = beats[at];
@@ -100,7 +100,7 @@ export function Telling({ held, scene, knot, another, close }: { held: Held; sce
           <>
             <p className={r.state === "open" ? "gwho will-t" : "gwho"}>
               {who.map((p) => <Avatar key={p.id} person={p} />)}
-              <span>{t(beat.says, { name: names(who) })}</span>
+              <span>{t(beat.says, { name: words.who(r, beat.says === "graph.tells.ended") })}</span>
               {when && <span className="soft">{clock(when)}</span>}
             </p>
             <p className={quoted(beat.knot) ? "gwords quoted" : "gwords"}><Words k={beat.knot} /></p>

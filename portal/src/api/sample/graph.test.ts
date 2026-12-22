@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "vitest";
-import type { HoldingWhole } from "../proposed";
+import { LINES, type HoldingWhole } from "../holdings";
 import { people, rooms, UNIT } from "./common";
 import { holding, holdings, holdingWords } from "./graph";
 import { claims } from "./merged";
@@ -13,7 +13,7 @@ function read(asked: { since: string; until?: string } | { open: true } = { sinc
   for (let cursor: string | null = null; ;) {
     const page = holdings({ unit: UNIT, ...asked, cursor, limit: 5_000 });
     expect(page.items.length).toBeLessThanOrEqual(1_000);
-    expect(page.items.every((r) => r.text === null)).toBe(true);
+    expect(page.items.every((r) => r.text === null && r.words === "not_sent")).toBe(true);
     all.push(...page.items.map((r) => r.id));
     if (!(cursor = page.next_cursor)) return all;
   }
@@ -27,14 +27,14 @@ test("the sample is as large as a group's year, and no line leads to a row that 
   expect(rows.length).toBeGreaterThan(6_000);
   expect(of.size).toBe(rows.length);
   expect(rows.flatMap((r) => r.lines.filter((l) => !of.has(l.to)))).toEqual([]);
-  expect(Math.max(...rows.map((r) => r.lines.length))).toBeLessThanOrEqual(32);
+  expect(Math.max(...rows.map((r) => r.lines.length))).toBeLessThanOrEqual(LINES);
 });
 
 test("two stretches side by side have what one over both has, and what is open comes however old it is", () => {
-  const middle = rows[Math.floor(rows.length / 2)]!.at;
+  const middle = rows[Math.floor(rows.length / 2)]!.at!;
   expect([...read({ since: middle }), ...read({ since: LONG_AGO, until: middle })]).toEqual(rows.map((r) => r.id));
   const open = rows.filter((r) => r.state === "open" || (r.form === "situation" && (r.state === "current" || r.state === "disputed")));
-  expect(read({ open: true })).toEqual(open.map((r) => r.id));
+  expect(read({ open: true })).toEqual(open.map((r) => r.id).toSorted());
   expect(holdings({ unit: "another", since: LONG_AGO, cursor: null, limit: 10 }).items).toEqual([]);
 });
 
@@ -46,7 +46,7 @@ test("words come for the rows that are asked for, and one that is not there is m
 });
 
 test("nothing rests on what came after it", () => {
-  const late = rows.flatMap((r) => r.lines.filter((l) => (l.type === "closed_by" ? of.get(l.to)!.at < r.at : of.get(l.to)!.at > r.at)));
+  const late = rows.flatMap((r) => r.lines.filter((l) => (l.type === "closed_by" ? of.get(l.to)!.at! < r.at! : of.get(l.to)!.at! > r.at!)));
   expect(late).toEqual([]);
 });
 
@@ -80,7 +80,7 @@ test("what people said outside a room the viewer is in has no words, and what sh
   expect(kept.length).toBeGreaterThan(0);
   for (const c of kept) for (const l of of.get(c.id)!.lines) expect(of.get(l.to)).toMatchObject({ text: null, room: null });
   expect(said.filter((r) => r.by && r.by !== "nora" && !r.people.some((p) => p.id === r.by))).toEqual([]);
-  const about = rows.filter((r) => ["trait", "fact", "guess"].includes(r.form) && r.room === null).flatMap((r) => r.people.map((p) => p.id));
+  const about = rows.filter((r) => ["trait", "fact", "guess"].includes(r.form!) && r.room === null).flatMap((r) => r.people.map((p) => p.id));
   expect(about.filter((id) => id !== people.you.id)).toEqual([]);
 });
 
@@ -90,4 +90,12 @@ test("every matter Threads lists is there and open, and leads to its thread by t
     expect(open).toContain(th.id);
     expect(of.get(th.id)).toMatchObject({ thread: th.id, text: th.text });
   }
+});
+
+test("only what was said, a picture and her own sentences have words, as Nora serves them", () => {
+  const worded = rows.filter((r) => r.words === "sent");
+  expect(new Set(worded.filter((r) => r.kind === "item" || r.kind === "aggregate").map((r) => r.form))).toEqual(new Set(["message", "media"]));
+  expect(worded.every((r) => r.text) && rows.every((r) => (r.text === null) === (r.words !== "sent"))).toBe(true);
+  const known = { item: ["message", "media", "reaction", "edit", "removal", "page", "post", "change"], aggregate: ["exchange", "count", "object"], claim: ["fact", "trait", "guess", "situation"], intention: ["achieve", "maintain"] };
+  expect(rows.filter((r) => !known[r.kind].includes(r.form!))).toEqual([]);
 });
