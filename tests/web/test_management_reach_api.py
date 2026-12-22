@@ -584,6 +584,18 @@ async def test_a_failed_listing_of_one_space_is_partial_and_leaves_the_rest_inta
     assert beside["from"]["complete"] is True
 
 
+async def test_a_room_known_from_a_failed_listing_is_partial_only_to_who_manages_its_space(
+    aiohttp_client: Any, tmp_path: Path,
+) -> None:
+    world = await _seeded(tmp_path)
+    get = _getter(await aiohttp_client(world.door()))
+    rid = await ids_of(get)
+    world.directory.failing.add(GUILD)
+    for person, complete in (("wsadmin", False), ("roomadmin", True)):
+        room = await get(f"/v1/management/resources/{rid[HALL]}", person)
+        assert room["outcome"] == "ok" and room["from"]["complete"] is complete, person
+
+
 async def test_several_sources_are_one_item_since_its_earliest_and_a_list_named_in_reach(
     aiohttp_client: Any, tmp_path: Path,
 ) -> None:

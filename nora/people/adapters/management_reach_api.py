@@ -249,8 +249,8 @@ def resources_route(
         found = reach.find(request.item_id or "")
         if found is None:
             return _nothing_found(_RESOURCES_SOURCE, observed_at)
-        failed = found.kind == "space" and not found.listed
-        return _ok(_RESOURCES_SOURCE, observed_at, _project_resource(found), partial=failed)
+        return _ok(
+            _RESOURCES_SOURCE, observed_at, _project_resource(found), partial=not found.listed)
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="resources", stable_name="resources",

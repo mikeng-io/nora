@@ -83,7 +83,7 @@ class ReachedResource:
     platform: str | None
     discovered: bool
     retired: bool
-    #: False for a space whose channels could not be listed.
+    #: False for a space whose channels could not be listed, or a discovered room of one in reach.
     listed: bool
     settings: RoomSettings | None
     address: ResourceAddress
@@ -182,12 +182,15 @@ def _describe(
     else:
         name = entry.label if entry is not None and entry.label else None
     room = kind is ResourceKind.GROUP_ROOM
+    discovered = room and entry is not None and entry.discovered
+    # A discovered room is known from its space's listing; a space outside reach is not told of.
+    listing = held.parent if discovered and parent is not None else held.address
     return ReachedResource(
         id=resource_id(held.address), kind=_KIND_NAMES[kind], name=name, parent=parent,
         actions=actions,
         platform=platform if kind in (ResourceKind.SPACE, ResourceKind.GROUP_ROOM) else None,
-        discovered=room and entry is not None and entry.discovered, retired=held.retired,
-        listed=held.address not in unlisted, settings=_settings(entry) if room else None,
+        discovered=discovered, retired=held.retired,
+        listed=listing not in unlisted, settings=_settings(entry) if room else None,
         address=held.address,
         primary=held.address == primary if kind is ResourceKind.UNIT else None,
     )
