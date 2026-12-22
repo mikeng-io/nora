@@ -18,6 +18,7 @@ from nora.memory import ActAuthority, EffectRecorder, Outcome
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.actions import stored_request, validate_owner
 from nora.platform.bridge.envelope import Envelope, canonical_digest
+from nora.platform.bridge.intake import EventSetAside, IntakeProducer
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.projection import BridgePlacementError
 from nora.platform.bridge.queue import StreamProducer
@@ -191,11 +192,12 @@ def receipt_intent_ids(journal: Journal) -> frozenset[str]:
 
 
 class JournalPublisher:
-    """Drain live and replayed entries through one FIFO head. Retry that head on Redis failure so
-    newer events never overtake it."""
+    """Drain live and replayed entries through one FIFO head. Retry that head on a failed hand-over
+    so newer events never overtake it. Over `intake` the head also moves past an event set aside,
+    and its place is saved after each event."""
 
     def __init__(
-        self, *, journal: Journal, producer: StreamProducer,
+        self, *, journal: Journal, producer: StreamProducer | IntakeProducer,
         on_enqueued: Callable[[Envelope, str], Awaitable[None]] | None = None,
         retry_pending: Callable[[], Awaitable[None]] | None = None,
         has_pending: Callable[[], bool] = lambda: False,
@@ -215,6 +217,18 @@ class JournalPublisher:
     def offset(self) -> int:
         return self._offset
 
+    def report(self) -> dict[str, Any]:
+        """What the bridge's health says of its hand-over: nothing for the queue."""
+        return self._producer.report() if isinstance(self._producer, IntakeProducer) else {}
+
+    def _passed(self, record: dict[str, Any]) -> None:
+        """Save how far the journal is handed over; a save that fails only means repeats."""
+        if isinstance(self._producer, IntakeProducer):
+            try:
+                self._producer.spool.save_position(self._offset, record)
+            except OSError as exc:
+                log.warning("intake position not saved (%s)", type(exc).__name__)
+
     def wake(self) -> None:
         self._dirty.set()
 
@@ -227,6 +241,8 @@ class JournalPublisher:
         # so a supervised respawn after `close()` is a real restart, not a
         # permanently-poisoned event.
         self._stop = asyncio.Event()
+        if isinstance(self._producer, IntakeProducer):
+            self._offset = self._producer.spool.load_position(self._journal.recover())
         while not self._stop.is_set():
             records = self._journal.recover()
             blocked = False
@@ -253,14 +269,24 @@ class JournalPublisher:
                         else "duplicate_suppressed",
                         platform=env.platform, event_id=env.event_id,
                         stream_id=_sid, queued_ms=env.queued_ms, trace=carrier)
+                except EventSetAside:
+                    self._offset += 1
+                    self._passed(rec)
+                    continue
                 except Exception:  # noqa: BLE001 — any enqueue failure stops the head
                     blocked = True
                     break
                 self._offset += 1
                 if self._on_enqueued is not None:
                     await self._on_enqueued(env, canonical_id)
+                self._passed(rec)
             if self._retry_pending is not None:
                 await self._retry_pending()
+            if isinstance(self._producer, IntakeProducer):
+                try:
+                    await self._producer.resend_set_aside()
+                except Exception as exc:  # noqa: BLE001 — the set-aside file stays as it was
+                    log.warning("intake resend stopped (%s)", type(exc).__name__)
             if self._stop.is_set():
                 return
             if blocked or self._has_pending():
@@ -279,6 +305,22 @@ class JournalPublisher:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
                     self._dirty.wait(), timeout=REPLAY_RETRY_SECONDS * 15)
+
+
+def hand_over_health(
+    health: dict[str, Any], publisher: JournalPublisher | None,
+) -> dict[str, Any]:
+    """A bridge's health with what its hand-over reports: degraded while Nora refuses the
+    installation, since the journal is held until that is put right."""
+    report = publisher.report() if publisher is not None else {}
+    if not report:
+        return health
+    refused = report.pop("intake_refused", None)
+    out = {**health, **report}
+    if refused:
+        out["degraded"] = True
+        out["detail"] = out.get("detail") or f"intake_{refused}"
+    return out
 
 
 class JournalCaptureSink:
@@ -557,6 +599,7 @@ __all__ = [
     "action_http_status",
     "action_response",
     "admitted",
+    "hand_over_health",
     "receipt_intent_ids",
     "receipt_via",
 ]

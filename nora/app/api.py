@@ -11,6 +11,7 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.app.bridge_reader import record_intake_event
 from nora.app.queues_api import queues_route
 from nora.computer import (
     computer_exports_blob_route,
@@ -23,6 +24,7 @@ from nora.conversation import (
     OwedTurns,
     PortalLines,
     TranscriptRows,
+    bridge_event_operations_route,
     message_operations_route,
     messages_route,
 )
@@ -265,6 +267,17 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     if bridge_runtime is not None:
         routes.append(queues_route(runtime=bridge_runtime))
     return tuple(routes)
+
+
+def private_operations(deps: Any) -> tuple[OperationRoute, ...]:
+    """Every operation the private door serves: a bridge's events, where bridge work is run."""
+    bridge_runtime = getattr(deps, "bridge_runtime", None)
+    if bridge_runtime is None:
+        return ()
+    store = bridge_runtime.store
+    return (bridge_event_operations_route(
+        record=functools.partial(record_intake_event, store),
+        find=lambda alias: store.event_by_alias(alias)),)
 
 
 def public_routes(
@@ -549,6 +562,7 @@ async def open_private_door(
         routes=private_routes(deps),
         metrics=deps.metrics,
         token=token,
+        operations=private_operations(deps),
         services=services,
     )
     try:

@@ -47,6 +47,7 @@ from nora.platform.bridge.service import (
     action_http_status,
     action_response,
     commit_transition,
+    hand_over_health,
     resolve_clockless_transition,
 )
 from nora.platform.bridge.wire import attachment_key_ok
@@ -1351,9 +1352,9 @@ class DiscordBridge:
     async def get_health(self, req: web.Request) -> web.Response:
         client = self.current_client()
         ready = client is not None and client.is_ready()
-        return web.json_response({
+        return web.json_response(hand_over_health({
             "ok": ready, "connected_at_ms": self.connected_at_ms,
-            "detail": None if ready else "gateway_down"})
+            "detail": None if ready else "gateway_down"}, self._publisher))
 
     async def get_ready(self, req: web.Request) -> web.Response:
         """Readiness — the gateway is up AND the HTTP surface is serving.

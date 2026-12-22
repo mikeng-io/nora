@@ -318,10 +318,14 @@ class BridgeAdapter(DegradeLatch):
     async def health(self) -> AdapterHealth:
         try:
             data = await self._get("/v1/health")
+            aside, oldest = data.get("set_aside"), data.get("set_aside_oldest_seconds")
             return AdapterHealth(
                 platform=self.platform, connected=bool(data.get("ok")),
                 degraded=bool(data.get("degraded", False)),
-                detail=str(data.get("detail") or ""))
+                detail=str(data.get("detail") or ""),
+                set_aside=aside if type(aside) is int else None,
+                set_aside_oldest_seconds=(float(oldest) if isinstance(oldest, int | float)
+                                          and not isinstance(oldest, bool) else None))
         except BridgeUnavailableError as exc:
             return AdapterHealth(platform=self.platform, connected=False,
                                  detail=str(exc))

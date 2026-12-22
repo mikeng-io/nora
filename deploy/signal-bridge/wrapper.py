@@ -43,6 +43,7 @@ from nora.platform.bridge.envelope import (
     canonical_source_key,
     event_id,
 )
+from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.journal import Journal, JournalError
 from nora.platform.bridge.projection import projected_room_unit
 from nora.platform.bridge.queue import StreamProducer
@@ -60,6 +61,7 @@ from nora.platform.bridge.service import (
     action_http_status,
     action_response,
     admitted,
+    hand_over_health,
     receipt_intent_ids,
     receipt_via,
 )
@@ -89,6 +91,7 @@ class BridgeConfig:
     projection_dir: Path
     correlation_key: bytes
     key_version: int
+    intake: IntakeSettings | None = None  # set: handed over through `intake`, not Redis
 
     @property
     def stream(self) -> str:
@@ -108,21 +111,18 @@ class BridgeConfig:
         return cls(
             account_key=account_key,
             token=token,
-            signal_http=os.environ.get(
-                "SIGNAL_CLI_HTTP", "http://127.0.0.1:18080"),
+            signal_http=os.environ.get("SIGNAL_CLI_HTTP", "http://127.0.0.1:18080"),
             signal_account=os.environ["SIGNAL_ACCOUNT"],
             port=int(os.environ.get("NORA_BRIDGE_PORT", "18090")),
-            redis_url=os.environ["NORA_REDIS_URL"],
+            redis_url=os.environ.get("NORA_REDIS_URL", ""),
+            intake=IntakeSettings.from_env(os.environ),
             database_url=os.environ["DATABASE_URL"],
             journal_path=Path(os.environ["NORA_BRIDGE_JOURNAL"]),
-            attach_dir=Path(
-                os.environ.get("NORA_BRIDGE_ATTACH_DIR", "/data/attachments")),
+            attach_dir=Path(os.environ.get("NORA_BRIDGE_ATTACH_DIR", "/data/attachments")),
             projection_dir=Path(os.environ.get(
                 "NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection")),
-            correlation_key=bytes.fromhex(
-                os.environ["NORA_BRIDGE_CORRELATION_KEY"]),
-            key_version=int(os.environ.get(
-                "NORA_BRIDGE_CORRELATION_KEY_VERSION", "1")),
+            correlation_key=bytes.fromhex(os.environ["NORA_BRIDGE_CORRELATION_KEY"]),
+            key_version=int(os.environ.get("NORA_BRIDGE_CORRELATION_KEY_VERSION", "1")),
         )
 
 
@@ -282,10 +282,10 @@ class Bridge:
         _valid_account_key(cfg)
         self.cfg = cfg
         self._metrics = metrics
-        self.redis = redis_client or aioredis.from_url(cfg.redis_url)
-        self.producer = StreamProducer(self.redis, cfg.stream)
-        self.store = store or SqlBridgeStore(
-            create_async_engine(cfg.database_url))
+        self.redis = None if cfg.intake else redis_client or aioredis.from_url(cfg.redis_url)
+        self.producer = (cfg.intake.producer(cfg.journal_path) if cfg.intake
+                         else StreamProducer(self.redis, cfg.stream))
+        self.store = store or SqlBridgeStore(create_async_engine(cfg.database_url))
         self.journal = Journal(cfg.journal_path)
         # `dm_recipients=None`: the identity.toml DM check lives app-side in
         # `send_via_bridge` — the bridge holds no policy file to re-check
@@ -293,8 +293,7 @@ class Bridge:
         # way. CAVEAT: that check only fires when the app's set is POPULATED
         # (`send_via_bridge` skips it on an empty set, and the owner gate is
         # what still stands between a DM action and the wire).
-        self.sender = sender or SignalSender(
-            cfg.signal_http, dm_recipients=None)
+        self.sender = sender or SignalSender(cfg.signal_http, dm_recipients=None)
         self.reactor = reactor or SignalReactor(cfg.signal_http)
         self._rpc = rpc_client or self._rpc_http
         self._media_source = SignalMediaSource(
@@ -668,9 +667,10 @@ class Bridge:
     async def get_health(self, req: web.Request) -> web.Response:
         try:
             await self._rpc("getUserStatus", {})
-            return web.json_response({"ok": True, "detail": None})
+            body: dict[str, Any] = {"ok": True, "detail": None}
         except Exception as exc:  # noqa: BLE001 — health is the probe
-            return web.json_response({"ok": False, "detail": type(exc).__name__})
+            body = {"ok": False, "detail": type(exc).__name__}
+        return web.json_response(hand_over_health(body, self._publisher))
 
     async def post_read(self, req: web.Request) -> web.Response:
         body = await req.json()

@@ -36,6 +36,8 @@ class PlatformMeasurement:
     account: str | None
     registry_state: str | None
     health_ok: bool
+    set_aside: int | None = None
+    set_aside_oldest_seconds: float | None = None
 
     @property
     def part_state(self) -> PartState:
@@ -148,6 +150,8 @@ async def _measure_platform(
             account=account,
             registry_state=registry_state,
             health_ok=True,
+            set_aside=getattr(plat_health, "set_aside", None),
+            set_aside_oldest_seconds=getattr(plat_health, "set_aside_oldest_seconds", None),
         )
     except Exception:                      # noqa: BLE001 — a health check never raises
         return PlatformMeasurement(
