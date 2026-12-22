@@ -229,7 +229,7 @@ def check_disclosure_invariant(
     return ok
 
 
-def _ok_note(*, place: bool, moving: bool, content_checks: bool = True) -> str:
+def _ok_note(*, place: bool, moving: bool) -> str:
     """Include place and movement guidance only when the corresponding fields are present."""
     parts = [
         "Say how old this reading is (age_seconds), since without the age a "
@@ -237,11 +237,10 @@ def _ok_note(*, place: bool, moving: bool, content_checks: bool = True) -> str:
     ]
     if place:
         parts.append("Call the spot by `place`, the household's own name for it.")
-    if content_checks:
-        parts.append(
-            "Never read lat/lng aloud: pass them to place_read for a street "
-            "address, and route from that address to a saved place for a travel time."
-        )
+    parts.append(
+        "Never write lat/lng in a message or a record: pass them to place_read for a "
+        "street address, and route from that address to a saved place for a travel time."
+    )
     if moving:
         parts.append(
             "driving, moving, towards and speed_kmh are measured movement: say "
@@ -467,8 +466,7 @@ class Whereis:
             # interpreted.
             "note": " ".join(filter(None, (
                 stale.get("note"),
-                _ok_note(place=place_name is not None, moving=bool(movement),
-                         content_checks=self._content_checks),
+                _ok_note(place=place_name is not None, moving=bool(movement)),
             ))),
         }
 
