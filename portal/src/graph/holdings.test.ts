@@ -529,10 +529,66 @@ test("words that were on their way when they were taken back do not stay", async
   // Not even for a moment.
   expect([...seen]).toEqual([null]);
   expect([of("regretted")!.read, of("regretted")!.row.text, of("agreed")!.row.text, (await opened)!.row.text]).toEqual([true, null, "words of agreed", null]);
+  expect(ids(held.graph.get().knots)).toContain("regretted");
   // Each of them twice and no more.
   const count = [nora.words.length, nora.ones.length];
   await pass(120_000);
   expect([asked().filter((id) => id === "regretted").length, nora.ones, [nora.words.length, nora.ones.length]]).toEqual([2, ["regretted", "regretted"], count]);
+});
+
+/** A message without the words that were taken back, and the removal that says so. */
+const takeBack = (id: string, room?: Holding["room"]) => { nora.rows = [...nora.rows.map((r): Holding => (r.id === id ? { ...r, text: null, words: "none" } : r)), row(`${id} is gone`, "item", "removal", -0.01, { ...(room && { room }) })]; };
+
+test("words that came do not stay when they are taken back while others of the same question are still asked for", async () => {
+  const kitchen = { id: "kitchen", name: "Kitchen" };
+  nora.begin([said("first", 2), said("second", 2, { room: kitchen })]);
+  const { held } = await look(), { of } = held.graph.get();
+  nora.takes = 2_000;
+  held.say(held.graph.get().knots);
+  await pass(100);
+  nora.takes = 0;
+  takeBack("first");
+  await held.renew();
+  // The answer comes, with the words of one of them, and the other is asked for again, which takes long.
+  nora.takes = 100_000;
+  await pass(2_000);
+  nora.takes = 0;
+  expect([of("first")!.read, of("second")!.row.text]).toEqual([false, "words of second"]);
+  takeBack("second", kitchen);
+  await pass(60_000);
+  await held.renew();
+  await pass(60_000);
+  expect([of("first")!.row.text, of("second")!.row.text, of("second")!.read]).toEqual([null, null, true]);
+});
+
+test("words from beyond the picture do not stay when they come while the removal is being read", async () => {
+  nora.begin([said("long ago", 300), row("recalls", "claim", "fact", 5, { state: "current", lines: line("cites", "long ago") })]);
+  const { held } = await look(), { of } = held.graph.get();
+  nora.takes = 500;
+  void held.follow(of("recalls")!, 1);
+  await pass(100);
+  takeBack("long ago");
+  nora.takes = 1_000;
+  void held.renew();
+  await pass(500);
+  expect(of("long ago")!.row.text).toBe("words of long ago");
+  await pass(3_000);
+  expect(of("long ago")!.row.text).toBeNull();
+});
+
+test("a row that is opened again after its words were taken back does not take the answer that was on its way", async () => {
+  nora.begin([said("regretted", 2)]);
+  const { held } = await look(), seen = new Set<string | null>();
+  nora.takes = 5_000;
+  void held.one("regretted");
+  await pass(100);
+  nora.takes = 0;
+  takeBack("regretted");
+  await held.renew();
+  held.came.subscribe(() => seen.add(held.graph.get().of("regretted")!.row.text));
+  void held.one("regretted");
+  await pass(6_000);
+  expect([...seen]).toEqual([null]);
 });
 
 test("older months that are refused are asked for about once a minute, however many notices come", async () => {

@@ -148,7 +148,7 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
   async function words(unit: string, ids: string[]) {
     for (let left = ids; left.length;) {
       const names = left, began = round;
-      const got = await ask([unit, names], async () => {
+      const got = await ask([unit, names, began], async () => {
         const read = await holdingWords(unit, names);
         if (!all(read.payload) && !read.payload!.items.length) throw new Part(read.when);
         return read;
@@ -168,9 +168,12 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
   }
   /* Words that somebody waits for go before those that are only good to have. */
   const wanted = new Set<Knot>(), later = new Set<Knot>(), asked = new Set<Knot>();
+  /** Those that are to be read again though they are being read: they may have been answered before that, and wait for others that were not. */
+  const twice = new Set<Knot>();
   let out = 0, gathers = false;
   function say(knots: Iterable<Knot>, now = true, again = false) {
     for (const k of knots) {
+      if (again && asked.has(k)) twice.add(k);
       if ((k.read && !again) || asked.has(k) || wanted.has(k)) continue;
       if (now) later.delete(k);
       (now ? wanted : later).add(k);
@@ -186,7 +189,7 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
       if (!batch.length) return;
       for (const k of batch) (wanted.delete(k), later.delete(k), asked.add(k));
       out++;
-      void words(batch[0]!.unit, batch.map((k) => k.row.id)).catch(() => {}).finally(() => { batch.forEach((k) => asked.delete(k)); out--; send(); });
+      void words(batch[0]!.unit, batch.map((k) => k.row.id)).catch(() => {}).finally(() => { batch.forEach((k) => asked.delete(k)); out--; say(batch.filter((k) => twice.delete(k)), true, true); send(); });
     }
   }
   /** What she believes and means to do is little and matters most, so all of it is read once the picture stands. */
@@ -261,7 +264,7 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
     earlier(day) { reach = Math.min(reach, day); back().catch(() => {}); },
     async one(id) {
       let began: number, got: HoldingWhole | null;
-      do { began = round; got = await ask(id, () => holding(id)); } while (got && late(got, began));
+      do { began = round; got = await ask([id, began], () => holding(id)); } while (got && late(got, began));
       if (!got) { gone.add(id); await drop([id]); return null; }
       const { thread, unit, ...row } = got, k = enter({ row, unit, part: cutOf(row) }, true);
       if (k) k.thread = thread;
