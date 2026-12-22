@@ -132,3 +132,12 @@ test("that nothing was interrupted is said only of a part that works, and by an 
   expect(said("sign_in")).toMatch(/Since [^,]+, [\d:]+Down/);
   expect(said("sign_in")).not.toContain("days");
 });
+
+test("the days end with the answer they are drawn from", async () => {
+  const sewn = async (when: string) => {
+    past.of = () => read([], true, when);
+    await show([part("model")]);
+    return box.querySelector("[data-part=model] .seam [data-state=ok]")!.getAttribute("d")!.split("M").length - 1;
+  };
+  expect(await sewn(ago(60 * 48))).toBeLessThan(await sewn(ago(0)));
+});
