@@ -4,7 +4,7 @@ import emblem from "../../../assets/nora-emblem.svg";
 import { q } from "../api/queries";
 import { useDark } from "../shell/dark";
 import { energy, moodOf, stirred, type Mood } from "./mood";
-import { DRIFT, onStill, still } from "./pace";
+import { DRIFT, onStill, reduced, still } from "./pace";
 
 /** How the thread lies in each mood: how far its turns fan out, how deep its five petals are, how fast it goes round, and whether a light runs along it. */
 const LIE: Record<Mood, { fan: number; deep: number; round: number; run: number }> = {
@@ -12,7 +12,7 @@ const LIE: Record<Mood, { fan: number; deep: number; round: number; run: number 
   resting: { fan: 0.7, deep: 0.06, round: 0.05, run: 0 },
   awake: { fan: 1.5, deep: 0.1, round: 0.16, run: 0 },
   listening: { fan: 2.2, deep: 0.12, round: 0.3, run: 0 },
-  thinking: { fan: 6.28, deep: 0.1, round: 1.1, run: 1 },
+  thinking: { fan: 2.6, deep: 0.05, round: 1.5, run: 1 },
   speaking: { fan: 1.9, deep: 0.12, round: 0.4, run: 0 },
 };
 
@@ -38,21 +38,22 @@ export function Rosette({ size, className }: { size: number; className?: string 
     const thick = size > 90 ? 0.9 : 0.8;
     const lie = { ...LIE[now.current] };
     let frame = 0, last = 0, angle = 0.3, seen = true;
+    const held = () => (now.current === "thinking" ? reduced() : still());
 
     const draw = (t: number) => {
       frame = 0;
       const calm = now.current === "awake" || now.current === "resting" || now.current === "away";
-      if (!still() && calm && last && t - last < DRIFT && energy.typed + energy.spoke < 0.02) { frame = requestAnimationFrame(draw); return; }
+      if (!held() && calm && last && t - last < DRIFT && energy.typed + energy.spoke < 0.02) { frame = requestAnimationFrame(draw); return; }
       const dt = Math.min(t - (last || t - 16), 64) / 1000;
       last = t;
       const to = LIE[now.current];
-      const by = still() ? 1 : 1 - Math.exp(-dt * 4);
+      const by = held() ? 1 : 1 - Math.exp(-dt * 4);
       for (const k of ["fan", "deep", "round", "run"] as const) lie[k] += (to[k] - lie[k]) * by;
       angle += lie.round * dt;
       energy.typed *= Math.exp(-dt * 2.2 / Math.max(1, drawing.size));
       energy.spoke *= Math.exp(-dt * 1.1 / Math.max(1, drawing.size));
       const colour = getComputedStyle(el).color;
-      const loud = still() ? 0 : energy.spoke, near = still() ? 0 : energy.typed;
+      const loud = held() ? 0 : energy.spoke, near = held() ? 0 : energy.typed;
       const s = t / 1000;
       pen.setTransform(ratio * size / 2, 0, 0, ratio * size / 2, ratio * size / 2, ratio * size / 2);
       pen.clearRect(-1, -1, 2, 2);
@@ -61,8 +62,10 @@ export function Rosette({ size, className }: { size: number; className?: string 
       const at = (i: number, a: number) => {
         const turn = i / turns;
         const petals = Math.cos(5 * (a - angle * 0.4) + turn * lie.fan + angle);
+        // At work the thread gathers into a swell that runs round her, with the rest drawn thin behind it.
+        const swell = lie.run * Math.exp(2.6 * (Math.cos(a - s * 3.1) - 1));
         const ripple = loud * 0.05 * Math.sin(17 * a - s * 14 + turn * 2) + near * 0.035 * Math.sin(9 * a + s * 9 + i);
-        return 0.82 + (lie.deep + near * 0.04) * petals - 0.05 * turn + ripple;
+        return 0.8 + (lie.deep + near * 0.04) * petals - 0.05 * turn + ripple + swell * 0.17 * Math.cos(turn * 6.28 + s * 5);
       };
       const go = (i: number, from: number, long: number) => {
         pen.beginPath();
@@ -79,14 +82,14 @@ export function Rosette({ size, className }: { size: number; className?: string 
         go(i, 0, 6.2832);
       }
       if (lie.run > 0.02) {
-        pen.lineWidth = (thick * 4.4) / size;
+        pen.lineWidth = (thick * 3.6) / size;
         pen.lineCap = "round";
-        for (let k = 0; k < 12; k++) {
-          pen.globalAlpha = lie.run * (k / 12) ** 2;
-          go(0, s * 3.4 + k * 0.09, 0.1);
+        for (let k = 0; k < 14; k++) {
+          pen.globalAlpha = lie.run * ((k + 1) / 14) ** 2;
+          go(turns >> 2, s * 3.1 - 1.3 + k * 0.1, 0.11);
         }
       }
-      if (!still() && seen && !document.hidden) frame = requestAnimationFrame(draw);
+      if (!held() && seen && !document.hidden) frame = requestAnimationFrame(draw);
       else last = 0;
     };
     const ask = () => { if (!frame && seen && !document.hidden) frame = requestAnimationFrame(draw); };

@@ -5,6 +5,7 @@ import { useMemo, type CSSProperties } from "react";
 import { sampled } from "../api/demo";
 import type { AskedAbout } from "../api/proposed";
 import { t, type MessageKey } from "../i18n";
+import { Glaze } from "../shell/Glaze";
 import { matching, useRecord, useRecords } from "../shell/records";
 import { useMe } from "../shell/session";
 import { talk } from "./state";
@@ -112,7 +113,7 @@ function Pointing() {
         onExecute={(item) => talk.about.set({ kind: item.type as AskedAbout["kind"], id: item.id, label: item.label })}
       />
       <ComposerPrimitive.TriggerPopoverItems>
-        {(items) => (items.length ? items.map((item, index) => {
+        {(items) => <><Glaze className="sheen" aria-hidden="true" />{items.length ? items.map((item, index) => {
           const record = known.find((r) => r.id === item.id && r.kind === item.type);
           return (
             <ComposerPrimitive.TriggerPopoverItem key={item.type + item.id} item={item} index={index} data-kind={item.type} data-first={items[index - 1]?.type !== item.type || undefined} style={{ "--n": items.length - 1 - index } as CSSProperties}>
@@ -121,7 +122,7 @@ function Pointing() {
               <span className="soft small">{record?.note}</span>
             </ComposerPrimitive.TriggerPopoverItem>
           );
-        }) : <p className="small soft">{t("talk.pointNone")}</p>)}
+        }) : <p className="small soft">{t("talk.pointNone")}</p>}</>}
       </ComposerPrimitive.TriggerPopoverItems>
     </ComposerPrimitive.TriggerPopover>
   );

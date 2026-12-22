@@ -12,8 +12,8 @@ import { shown } from "./lines";
 import { talk } from "./state";
 import { drop, refuse, say, took, type, unsent, type Waiting } from "./unsent";
 
-/** What a line carries beside its words: its day when it is the first of one, when it was said, and whether she refused it. */
-export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean };
+/** What a line carries beside its words: its day when it is the first of one, when it was said, whether she refused it, and whether it came while the page was open. */
+export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean; fresh?: boolean };
 type Entry = { line: PortalLine | Waiting; beside: Beside };
 
 const asMessage = ({ line, beside }: Entry): ThreadMessageLike => {
@@ -56,8 +56,9 @@ export function useConversation(waits: boolean) {
   // Her rosette answers with her: a line that arrives while the page is open, not those it opened with.
   const hers = latest.data?.payload?.lines.findLast((l) => l.from === "nora")?.id;
   const heard = useRef<string | undefined>(undefined);
+  const [arrived, setArrived] = useState<string | null>(null);
   useEffect(() => {
-    if (heard.current && hers && heard.current !== hers) stir("spoke");
+    if (heard.current && hers && heard.current !== hers) { stir("spoke"); setArrived(hers); }
     heard.current = hers ?? heard.current;
   }, [hers]);
 
@@ -69,13 +70,13 @@ export function useConversation(waits: boolean) {
         const day = dayLabel(Date.parse(line.at));
         const opens = day !== last;
         last = day;
-        return { line, beside: { day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false } };
+        return { line, beside: { day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false, fresh: line.id === arrived } };
       }),
       ...written.filter((w) => !ids.has(w.id)).map((line): Entry => ({
         line, beside: { day: null, when: t(line.refused ? "talk.refused" : waits ? "talk.waiting" : "talk.sending"), about: line.about, refused: !!line.refused },
       })),
     ];
-  }, [recorded, written, waits]);
+  }, [recorded, written, waits, arrived]);
 
   const runtime = useExternalStoreRuntime<Entry>({
     messages: entries,

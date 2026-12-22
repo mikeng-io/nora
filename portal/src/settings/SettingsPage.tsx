@@ -1,4 +1,5 @@
 import { Bell, Languages, Map as MapIcon, MapPinOff, RadioTower, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
+import { Switch } from "glisse";
 import { useState, type ReactNode } from "react";
 import { demo, sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
@@ -27,10 +28,10 @@ export function SettingsPage() {
             <Select aria-labelledby="lang" defaultValue="en"><option value="en">English</option></Select>
           </Row>
           <Row mark={<Bell className="i" aria-hidden="true" />} id="notify" name={t("settings.notify")} line={t("settings.notifyNote")}>
-            <button className="sw" role="switch" aria-checked={notify} aria-labelledby="notify" onClick={() => setNotify(!notify)} />
+            <Switch aria-labelledby="notify" checked={notify} onCheckedChange={setNotify} />
           </Row>
           <Row mark={<Wind className="i" aria-hidden="true" />} id="moving" name={t("settings.motion")} line={t("settings.motionNote")}>
-            <button className="sw" role="switch" aria-checked={drifts} aria-labelledby="moving" onClick={() => setMoving(!drifts)} />
+            <Switch aria-labelledby="moving" checked={drifts} onCheckedChange={setMoving} />
           </Row>
           <Row
             mark={<MapIcon className="i" aria-hidden="true" />} name={t("settings.map")}
@@ -51,7 +52,7 @@ function SampleControls() {
   const [theo, setTheo] = useState(false);
   const flip = (mark: ReactNode, name: string, line: string, on: boolean, turn: () => void, id: string) => (
     <Row mark={mark} id={id} name={name} line={line}>
-      <button className="sw" role="switch" aria-checked={on} aria-labelledby={id} onClick={turn} />
+      <Switch aria-labelledby={id} checked={on} onCheckedChange={turn} />
     </Row>
   );
   return (

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { SegmentedControl } from "glisse";
 import { useState } from "react";
 import { proposed, type MapPlace } from "../api/proposed";
 import { q } from "../api/queries";
@@ -65,9 +66,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   return (
     <form className="addf" onSubmit={(e) => (e.preventDefault(), void save())}>
       <h2>{t("add.title")}</h2>
-      <div className="seg" role="group" aria-label={t("add.title")}>
-        {(["event", "place"] as const).map((k) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => change({ adding: k })}>{t(`add.${k}`)}</button>)}
-      </div>
+      <SegmentedControl aria-label={t("add.title")} value={kind} onValueChange={(k) => change({ adding: k as typeof kind })} items={(["event", "place"] as const).map((k) => ({ value: k, label: t(`add.${k}`) }))} />
       <p className="small soft">{t("add.how")}</p>
       <p className="small swap" key={known?.id ?? near?.place.id ?? "none"}>
         {known ? t(kind === "event" ? "add.at" : "add.already", { place: known.name }) : near ? t("add.near", { place: near.place.name, distance: distance(near.away) }) : ""}

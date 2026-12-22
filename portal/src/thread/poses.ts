@@ -6,12 +6,12 @@ type Box = { left: number; top: number; width: number; height: number };
 type Way = Omit<Pose, "line" | "wide"> & { line: [number, number][]; wide: [number, number, number] };
 
 const WAYS = {
-  threads: { line: [[1.08, -0.06], [0.62, 0.2], [1.1, 0.62], [0.5, 1.12]], wide: [0.16, 0.1, 0.2], turns: 2.2, shown: 0.55, gilt: 0, tied: 0.12 },
-  thread: { line: [[-0.08, 0.02], [0.5, -0.1], [0.7, 0.5], [1.1, 0.3]], wide: [0.08, 0.12, 0.2], turns: 1.8, shown: 0.5, gilt: 0, tied: 0.12 },
-  people: { line: [[1.1, 0.1], [0.7, 0.05], [0.9, 0.7], [0.3, 1.1]], wide: [0.2, 0.09, 0.16], turns: 2, shown: 0.5, gilt: 0, tied: 0.12 },
-  documents: { line: [[1.06, 0.3], [0.86, 0.5], [1.02, 0.8], [0.7, 1.1]], wide: [0.1, 0.07, 0.18], turns: 1.6, shown: 0.5, gilt: 0, tied: 0.12 },
-  you: { line: [[-0.06, 0.34], [0.3, 0.06], [0.66, 0.4], [1.08, -0.04]], wide: [0.2, 0.09, 0.2], turns: 2, shown: 0.55, gilt: 0, tied: 0.12 },
-  settings: { line: [[-0.06, 0.9], [0.34, 0.56], [0.6, 1.14], [1.08, 0.66]], wide: [0.1, 0.16, 0.24], turns: 2.6, shown: 0.85, gilt: 0, tied: 0.12 },
+  threads: { line: [[1.46, -0.1], [0.62, 0.2], [1.1, 0.62], [0.5, 1.12]], wide: [0.16, 0.1, 0.2], turns: 2.2, shown: 0.55, gilt: 0, tied: 0.12 },
+  thread: { line: [[-0.36, 0.12], [0.5, -0.1], [0.7, 0.5], [1.5, 0.24]], wide: [0.08, 0.12, 0.2], turns: 1.8, shown: 0.5, gilt: 0, tied: 0.12 },
+  people: { line: [[1.5, 0.2], [0.7, 0.05], [0.9, 0.7], [0.3, 1.1]], wide: [0.2, 0.09, 0.16], turns: 2, shown: 0.5, gilt: 0, tied: 0.12 },
+  documents: { line: [[1.5, 0.16], [0.86, 0.5], [1.02, 0.8], [0.7, 1.1]], wide: [0.1, 0.07, 0.18], turns: 1.6, shown: 0.5, gilt: 0, tied: 0.12 },
+  you: { line: [[-0.36, 0.5], [0.3, 0.06], [0.66, 0.4], [1.5, 0.04]], wide: [0.2, 0.09, 0.2], turns: 2, shown: 0.55, gilt: 0, tied: 0.12 },
+  settings: { line: [[-0.36, 0.84], [0.34, 0.56], [0.6, 1.14], [1.5, 0.6]], wide: [0.1, 0.16, 0.24], turns: 2.6, shown: 0.85, gilt: 0, tied: 0.12 },
   none: { line: [[1.2, -0.2], [1, 0.2], [1.1, 0.6], [1.2, 1.2]], wide: [0.1, 0.1, 0.1], turns: 2, shown: 0, gilt: 0, tied: 0.12 },
 } satisfies Record<string, Way>;
 
@@ -47,7 +47,7 @@ export function poseFromClasp([x, y]: [number, number], { left, width, height }:
   return {
     line: narrow
       ? [[x, y], [x + width * 0.2, y + 64], [left + width * 0.8, y + 40], [left + width * 1.2, y - 60]]
-      : [[x, y], [x + width * 0.24, y + height * 0.21], [left + width * 0.8, y + height * 0.21], [left + width * 1.12, y - height * 0.16]],
+      : [[x, y], [x + width * 0.24, y + height * 0.21], [left + width * 0.8, y + height * 0.21], [left + width * 1.5, y - height * 0.04]],
     wide: narrow ? [0.6, 20, 70] : [0.6, Math.min(48, height * 0.07), height * 0.17], turns: narrow ? 1.6 : 2.1, shown: 0.9, gilt: 0.4, tied: 1,
   };
 }

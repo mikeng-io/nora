@@ -96,7 +96,7 @@ async function answer(said: Said) {
   for (const step of steps) {
     progress = { step };
     announce("conversation");
-    await pause(900);
+    await pause(1500);
   }
   progress = null;
   const { text, ...more } = reply(said);

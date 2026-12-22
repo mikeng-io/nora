@@ -28,6 +28,16 @@ Inputs: raised fill, border 7, 44px, 10px radius, a 2px copper focus ring,
 labels above in sentence case. Panels: surface fill, hairline border, 16px
 radius, 16 to 24px padding, no eyebrow labels.
 
+## Glass
+
+- **What floats over something that moves or scrolls is glass**: the menu, the
+  conversation, the panels and controls on the map, the phone's bar, the lists that
+  open over a page. What a page says is never on glass of its own.
+- Large panes are frosted and tinted raised, so words on them read as on a panel.
+  Only small controls bend what is behind them.
+- It turns solid for a person who asks for less transparency or more contrast, and on
+  a device that cannot keep up. Nothing is said by seeing through it.
+
 ## Nora in the interface
 
 - One icon stands for her everywhere: [the clasp emblem](identity.md#the-clasp-emblem).
@@ -45,9 +55,9 @@ radius, 16 to 24px padding, no eyebrow labels.
   the left, the language on the right. The public site is an introduction, so
   it carries no sign-in. A scene indicator is a list of real links to each
   scene.
-- **Desk, desktop:** a left rail on surface with a hairline edge, icon plus
+- **Desk, desktop:** a left rail of glass, icon plus
   label, the active item in copper text on paper 4.
-- **Desk, mobile:** a bottom bar of at most five cells, with no raised centre
+- **Desk, mobile:** a bottom bar of glass with at most five cells and no raised centre
   button. The conversation with Nora opens as a sheet over any page, and beside it
   on a desktop.
 

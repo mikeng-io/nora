@@ -24,8 +24,8 @@ links:
   words and faint where there are many, it says nothing the page does not say, and
   it is put away on the map, which is a world of its own.
 - **Nora's rosette is her live state.** Her thread is wound about the clasp in five
-  petals. It turns slowly while she is awake, opens as someone types to her, winds
-  round while she works, ripples when her words arrive, and lies grey and still
+  petals. It turns slowly while she is awake, opens as someone types to her, gathers
+  into a swell that runs round while she works, ripples when her words arrive, and lies grey and still
   when her state cannot be read. Words beside it say the same.
 - **What is touched answers.** The thread beside a row leans to the hand and springs
   back, a length of time is pulled between two knots, a tool on her thread swings, a

@@ -12,6 +12,8 @@ export function setMoving(on: boolean) {
 
 const less = matchMedia("(prefers-reduced-motion: reduce)");
 export const still = () => less.matches || !moving.get();
+/** For what says that Nora is at work: the switch is for the thread behind the pages, so only the device's own setting holds it still. */
+export const reduced = () => less.matches;
 
 /** Calls back when `still()` may have changed. */
 export function onStill(l: () => void) {
@@ -26,8 +28,8 @@ export const DRIFT = 30;
 /** How much a device is asked for: 0 is everything, 1 fewer dots, 2 nothing that moves by itself. */
 export type Ease = 0 | 1 | 2;
 
-/** Watches the time between frames and asks less of a device that cannot keep up. */
-export function watch(ease: (to: Ease) => void) {
+/** Watches the time between frames and asks less of a device that cannot keep up: its glass turns solid first of all. */
+export function watch(ease: (to: Ease) => void = () => {}) {
   let level: Ease = 0;
   let slow = 0, seen = 0;
   return (gap: number) => {
@@ -36,7 +38,10 @@ export function watch(ease: (to: Ease) => void) {
     seen++;
     if (gap > 26) slow++;
     if (seen < 90) return;
-    if (slow > 30) ease((level = (level + 1) as Ease));
+    if (slow > 30) {
+      document.documentElement.dataset.solid = "";
+      ease((level = (level + 1) as Ease));
+    }
     seen = slow = 0;
   };
 }

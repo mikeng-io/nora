@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, CircleHelp, Globe, KeyRound, Laptop, Lock, MessageCircle, Quote, Settings, SlidersHorizontal, Smartphone, SquareTerminal, UsersRound } from "lucide-react";
+import { Switch } from "glisse";
 import { useMemo, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { acted, api, type Schemas } from "../api/client";
@@ -140,7 +141,7 @@ function Choices() {
         {({ social_reading: on }) => (
           <>
             <Row mark={<Globe className="i" aria-hidden="true" />} id="c-social" name={t("you.social")} line={t("you.socialNote")}>
-              <button className="sw" role="switch" aria-checked={on} aria-labelledby="c-social" disabled={busy} onClick={() => void act(() => proposed.setSocialReading(!on))} />
+              <Switch aria-labelledby="c-social" checked={on} disabled={busy} onCheckedChange={(to) => void act(() => proposed.setSocialReading(to))} />
             </Row>
             {failure}
           </>
