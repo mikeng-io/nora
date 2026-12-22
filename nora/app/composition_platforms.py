@@ -358,6 +358,11 @@ def policies(
         from nora.platform.instagram.roster import InstagramRoster
 
         rosters["instagram"] = InstagramRoster(cfg.platforms.instagram.base_url)
+    if "telegram" in registry:
+        # A bot cannot list a group's members: a group's roster is unavailable, never smaller.
+        from nora.platform.telegram.roster import TelegramRoster
+
+        rosters["telegram"] = TelegramRoster()
     if as_of is not None:
         from nora.app.audience import RecordedRosterAt
 

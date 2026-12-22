@@ -246,6 +246,7 @@ picker; neither setting enables or chooses the agent's reaction.
 | NORA_OPERATOR_TOKEN | credentials | Nora only (private API door on 127.0.0.1:9110, which stays closed while this is empty and no service is registered); a value in a service credential's form stops the start | `nora get health` inside the container |
 | each `[api.services.<name>].recogniser_env` | credentials: the recogniser `nora auth service` prints, never the credential, which goes to that service alone | Nora only (recognises that service on the private API door); a missing, malformed or shared one stops the start | the service's authenticated read on the private door |
 | NORA_REDIS_{PRODUCER,CONSUMER,INSPECTOR}_PASSWORD | credentials | the platform-bridge Redis ACL roles — producer enqueue/dedupe, consumer claim/ack/inspect, inspector read-only telemetry | scoped redis-cli probes per role |
+| TELEGRAM_BOT_TOKEN | credentials | telegram-bridge only: the bot's whole Telegram credential, carried in every Bot API request path | `/v1/health` reports `token: accepted` |
 | *_BRIDGE_ACCOUNT_KEY | deployment env (opaque id, not a credential) | per-platform stream legs shared by each bridge's NORA_BRIDGE_ACCOUNT_KEY and the projection publisher's <PLATFORM>_BRIDGE_ACCOUNT_KEY | artifact account_key equals the configured leg |
 | LIFE360_* and maps refs | credentials | presence and configured Nora geocoding; scoped aliases | collector authenticated refresh/readback |
 | GOOGLE_OAUTH_*, Tavily/Exa, Steam, Giphy, MiniMax | credentials | Nora integration constructors / explicit native env | enabled integration's read-only functional operation |
@@ -280,6 +281,9 @@ through `[bridges]` (`redis_url_env`, `token_env`, `lease_seconds`). Any
 platform with `mode = "bridge"` needs the Redis env resolved at boot.
 `mode = "direct"` keeps the in-process adapter. Never run a direct adapter
 and a bridge on the same account — that is two sessions on one registration.
+`[platforms.telegram]` has only the bridge mode and is off by default; its
+bridge holds the bot token (`TELEGRAM_BOT_TOKEN`), so the app never does
+([runbook](runbook.md#4b-2-telegram-telegram-bridge)).
 
 `account_key` is the explicit opaque stream leg. It is configured per
 platform AND delivered by env — `<PLATFORM>_BRIDGE_ACCOUNT_KEY` on the

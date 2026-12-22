@@ -19,6 +19,7 @@ PLATFORM_NAMES: dict[str, str] = {
     "discord": "Discord",
     "whatsapp": "WhatsApp",
     "instagram": "Instagram",
+    "telegram": "Telegram",
     "x": "X",
     "threads": "Threads",
 }
