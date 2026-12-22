@@ -157,3 +157,15 @@ def test_a_logged_exception_is_the_shape_the_integration_captures():
     assert len(records) == 1
     assert records[0].levelno == logging.ERROR
     assert records[0].exc_info is not None
+
+
+def test_an_outgoing_request_leaves_no_address_on_an_error():
+    from nora.obs.errors import _without_address
+
+    crumb = {"type": "http", "category": "httplib", "data": {
+        "url": "https://www.youtube.com/results", "http.query": "search_query=private",
+        "http.method": "GET", "http.response.status_code": 200}}
+    assert _without_address(crumb, {})["data"] == {
+        "http.method": "GET", "http.response.status_code": 200}
+    said = {"category": "nora.music", "message": "music stream not fetched"}
+    assert _without_address(said, {}) == said

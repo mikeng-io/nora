@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.api import ContractName
 from nora.domain.changes import Change
+from nora.infra.sql.blob_refs import held_elsewhere
 from nora.infra.sql.changes import publish
 from nora.infra.sql.schema_group_music import (
     MUSIC_LISTS,
@@ -132,6 +133,16 @@ async def _remember(conn: AsyncConnection, unit: str, track: FoundTrack) -> Stor
         seconds=track.seconds,
     ).on_conflict_do_update(index_elements=["unit", "locator"], set_={"found_at": _CLOCK})
     return _song((await conn.execute(stmt.returning(MUSIC_SONGS))).one())
+
+
+async def _forget_unheard(conn: AsyncConnection, unit: str) -> None:
+    """Drops what a search found a day ago and nobody added: it would tell what was looked for."""
+    row = (await conn.execute(sa.select(MUSIC_LISTS).where(_L.unit == unit)
+                              .with_for_update())).first()
+    listed = [UUID(s) for s in _listed(_held(row).music)] if row is not None else []
+    await conn.execute(sa.delete(MUSIC_SONGS).where(
+        _S.unit == unit, _S.played_at.is_(None), sa.not_(_S.unplayable), _S.id.not_in(listed),
+        _S.found_at < _CLOCK - sa.func.make_interval(0, 0, 0, 1)))
 
 
 def _due_work(kind: str, subject: str, unit: str, detail: str | None = None) -> Any:
@@ -297,6 +308,7 @@ class SqlMusicStore:
 
     async def remember(self, unit: str, tracks: Sequence[FoundTrack]) -> tuple[StoredSong, ...]:
         async with self._engine.begin() as conn:
+            await _forget_unheard(conn, unit)
             return tuple([await _remember(conn, unit, track) for track in tracks])
 
     async def sound(self, song_id: str) -> Sound | None:
@@ -366,5 +378,4 @@ class SqlMusicStore:
 
     async def key_in_use(self, key: str) -> bool:
         async with self._engine.connect() as conn:
-            found = await conn.execute(sa.select(_N.song).where(_N.blob_key == key).limit(1))
-            return found.first() is not None
+            return bool(await held_elsewhere(conn, [key]))

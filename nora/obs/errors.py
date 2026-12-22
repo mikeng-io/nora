@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nora.secret import resolve
 
@@ -15,6 +15,8 @@ if TYPE_CHECKING:
     from opentelemetry.sdk.trace import SpanProcessor
 
 log = logging.getLogger("nora.errors")
+
+_REQUEST_FACTS = ("http.method", "method", "http.response.status_code", "status_code", "reason")
 
 
 def otel_span_processor() -> SpanProcessor | None:
@@ -34,6 +36,15 @@ def otel_span_processor() -> SpanProcessor | None:
     except Exception:
         log.debug("sentry: otel span processor not attached", exc_info=True)
         return None
+
+
+def _without_address(crumb: dict[str, Any], _hint: dict[str, Any]) -> dict[str, Any]:
+    """An outgoing request's address can hold what somebody typed, so only its outcome is kept."""
+    if crumb.get("type") == "http" or crumb.get("category") == "httplib":
+        data = crumb.get("data") or {}
+        return {**crumb, "message": None,
+                "data": {k: data[k] for k in _REQUEST_FACTS if k in data}}
+    return crumb
 
 
 def setup_errors(
@@ -86,6 +97,7 @@ def setup_errors(
             # disabled.
             include_local_variables=False,
             send_default_pii=False,
+            before_breadcrumb=_without_address,
             attach_stacktrace=True,
         )
     except Exception:

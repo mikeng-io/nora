@@ -137,6 +137,21 @@ async def test_an_outsider_finds_no_list_songs_song_or_sound(
     assert await _find(client, OUTSIDER) == []
 
 
+async def test_somebody_removed_while_a_search_runs_is_told_nothing(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await _client(aiohttp_client, world)
+    await _three(client)
+    find = world.source.find
+
+    async def _slow(words: str, limit: int) -> Any:
+        world.members["mei"] = set()
+        return await find(words, limit)
+
+    world.source.find = _slow  # type: ignore[method-assign]
+    assert await _find(client) == []
+
+
 async def test_somebody_removed_from_the_unit_loses_it_on_their_next_call(
     aiohttp_client: Any, world: World,
 ) -> None:

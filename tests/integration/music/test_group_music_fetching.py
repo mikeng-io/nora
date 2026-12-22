@@ -15,6 +15,7 @@ import sqlalchemy as sa
 
 from nora.domain.changes import CHANGES_CHANNEL
 from nora.infra.sql.changes import listen_dsn
+from nora.infra.sql.schema import STICKER_INDEX
 from nora.infra.sql.schema_group_music import MUSIC_LISTS, MUSIC_SONGS, MUSIC_WORK
 from nora.music.app.fetching import MOST_ATTEMPTS
 from nora.testing import FakeBlobStore
@@ -149,6 +150,45 @@ async def test_a_sound_is_let_go_once_it_was_played_and_is_on_no_list(
     now[0] = 3600.0
     await _drain(world)
     assert list(world.blobs.blobs.values()) == [b"sound of " + track(2).locator.encode()]
+
+
+async def test_a_sound_whose_bytes_something_else_of_noras_holds_is_not_deleted(
+    aiohttp_client: Any, world: World,
+) -> None:
+    now = [0.0]
+    world.blobs = FakeBlobStore(clock=lambda: now[0])
+    client = await aiohttp_client(world.door())
+    await _add(client, 2)
+    await _drain(world)
+    [shared] = [k for k, v in world.blobs.blobs.items() if track(1).locator.encode() in v]
+    # Somebody sent the same file in a chat: the store keeps one copy for both.
+    await _sql(world, sa.insert(STICKER_INDEX).values(
+        {"platform": "signal", "fetch_token": "t", "sha256": shared},
+    ).returning(STICKER_INDEX.c.sha256))
+    entry = (await _list(client))["now"]["song"]["id"]
+    await client.post("/v1/music/operations", headers=as_("theo"),
+                      json=op("go_past", entry=entry))
+    now[0] = 3600.0
+    await _drain(world)
+    assert shared in world.blobs.blobs
+
+
+async def test_what_was_only_searched_for_is_forgotten_after_a_day(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await aiohttp_client(world.door())
+    world.source.found = [track(n) for n in range(1, 5)]
+    await _add(client, 2)
+    listed = await _list(client)
+    await client.post("/v1/music/operations", headers=as_("mei"),
+                      json=op("go_past", entry=listed["now"]["song"]["id"]))
+    await _sql(world, sa.update(MUSIC_SONGS).values(
+        found_at=sa.func.now() - sa.text("interval '25 hours'")).returning(MUSIC_SONGS.c.id))
+    world.source.found = [track(9)]
+    await _add(client, 0)
+    kept = {row.locator for row in await _sql(world, sa.select(MUSIC_SONGS.c.locator))}
+    # Played, on the list, and found just now; the two nobody added are gone.
+    assert kept == {track(1).locator, track(2).locator, track(9).locator}
 
 
 async def test_a_change_tells_the_unit_and_a_report_only_a_quiet_device_heard_again(

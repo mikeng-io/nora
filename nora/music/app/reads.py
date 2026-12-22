@@ -165,6 +165,9 @@ class MusicReads:
                 return self._read(None, outcome=ReadOutcome.UNAVAILABLE)
             found = [t for t in await self._source.find(words, FOUND_MAX * 2)
                      if 0 < t.seconds <= LONGEST_SECONDS][:FOUND_MAX]
+            # The source took its time: whoever left the unit meanwhile is told nothing.
+            if unit not in await self._member_units(viewer):
+                return self._read(None)
             songs = await self._store.remember(unit, found)
             items = tuple(SongView(s, {}) for s in songs)
             return self._read(Page(items=items, order=_FOUND_ORDER, complete=bool(items)))

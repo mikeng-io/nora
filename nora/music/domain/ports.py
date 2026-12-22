@@ -118,7 +118,7 @@ class MusicStore(Protocol):
         ...
 
     async def key_in_use(self, key: str) -> bool:
-        """Whether any song's sound is still held under this key."""
+        """Whether anything of Nora's, a song or not, still needs the bytes under this key."""
         ...
 
 

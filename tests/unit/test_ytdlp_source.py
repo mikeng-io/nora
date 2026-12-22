@@ -23,6 +23,7 @@ import threading
 from typing import Any
 
 import pytest
+import yt_dlp
 from yt_dlp.utils import DownloadError
 
 from nora.domain.ports import ResolvedTrack
@@ -456,3 +457,43 @@ def test_a_mix_is_read_no_further_than_it_is_used() -> None:
     from nora.infra.music import ytdlp_source
 
     assert ytdlp_source._FLAT_YDL_OPTS["playlistend"] == ytdlp_source._MAX_PLAYLIST_TRACKS
+
+
+@pytest.mark.parametrize(("link", "asked"), [
+    ("http://youtu.be/dQw4w9WgXcQ?si=x", _VIDEO_URL),
+    ("https://m.youtube.com/watch?v=dQw4w9WgXcQ&list=RDx&index=3", _VIDEO_URL),
+    ("https://www.youtube.com/shorts/dQw4w9WgXcQ", _VIDEO_URL),
+    ("https://music.youtube.com/playlist?list=PL12345&si=x", _PLAYLIST_URL),
+    ("https://www.youtube.com/@channel", None),
+    ("https://www.youtube.com/channel/UC12345/videos", None),
+    ("https://www.youtube.com/results?search_query=music", None),
+    ("https://music.youtube.com/search?q=music", None),
+    ("http://youtu.be/a/b", None),
+    ("https://www.youtube.com/redirect?q=http://10.0.0.5/", None),
+    ("https://www.youtube.com/watch?v=../../x", None),
+    ("https://www.youtube.com/", None),
+])
+async def test_a_link_is_asked_for_only_by_the_one_video_or_playlist_it_names(
+    link: str, asked: str | None,
+) -> None:
+    single, flat = _FakeExtractor(), _FakeExtractor()
+    await YtDlpSource(extractor=single, flat_extractor=flat).resolve(query_or_url=link)
+    assert single.calls + flat.calls == ([asked] if asked else [])
+
+
+def test_yt_dlp_itself_writes_nothing_and_knows_no_other_site(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    from nora.infra.music import ytdlp_source
+
+    for options in (ytdlp_source._YDL_OPTS, ytdlp_source._FLAT_YDL_OPTS):
+        with yt_dlp.YoutubeDL(options) as ydl:
+            with pytest.raises(DownloadError):
+                ydl.report_error("synthetic-secret-words")
+            ydl.report_warning("synthetic-secret-words")
+            ydl.to_screen("synthetic-secret-words")
+            sites = {ie.IE_NAME for ie in ydl._ies.values()}
+        assert sites and all(site.split(":")[0] == "youtube" for site in sites)
+        assert {"youtube", "youtube:search", "youtube:search_url", "youtube:tab"} <= sites
+    out, err = capfd.readouterr()
+    assert "synthetic" not in out + err

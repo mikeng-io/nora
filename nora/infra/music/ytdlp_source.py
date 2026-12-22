@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable, Sequence
 from typing import Any, Protocol
-from urllib.parse import SplitResult, parse_qs, urlencode, urlsplit, urlunsplit
+from urllib.parse import SplitResult, parse_qs, urlencode, urlsplit
 
 import yt_dlp
 
@@ -33,9 +34,27 @@ _SHORT_SEARCH = "https://www.youtube.com/results?sp=EgQQARgD&"
 # not flood a guild's queue from one /music play call.
 _MAX_PLAYLIST_TRACKS = 50
 
+_EXTRACTORS = [r"youtube(:.*)?$"]
+
+# What names one video or playlist in a link.
+_ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+
+
+class _Silent:
+    """Takes yt-dlp's own output, which repeats words, links and ids even when it is quiet."""
+
+    def _nothing(self, _message: str) -> None: ...
+
+    debug = info = warning = error = _nothing
+
+
 # Select one audio format to obtain a playable URL. Decide playlist expansion from link shape.
 _YDL_OPTS: dict[str, Any] = {
     "format": "bestaudio/best",
+    "logger": _Silent(),
+    # A link is only ever YouTube's; without this a redirect may lead to any address.
+    "allowed_extractors": _EXTRACTORS,
+    "playlistend": 1,
     "quiet": True,
     "no_warnings": True,
     "skip_download": True,
@@ -45,6 +64,8 @@ _YDL_OPTS: dict[str, Any] = {
 # List flat entries because resolving each stream upfront adds a network round trip per track.
 _FLAT_YDL_OPTS: dict[str, Any] = {
     "extract_flat": True,
+    "logger": _Silent(),
+    "allowed_extractors": _EXTRACTORS,
     # A Mix goes on for hundreds of tracks, a request for every few: read no more than is used.
     "playlistend": _MAX_PLAYLIST_TRACKS,
     "quiet": True,
@@ -202,28 +223,27 @@ def _is_playlist_page(parsed: SplitResult) -> bool:
     return parsed.path.rstrip("/").endswith("/playlist") and "list" in parse_qs(parsed.query)
 
 
-def _without_playlist_params(url: str) -> str:
-    """Strip playlist and radio parameters so a shared video stays a single track."""
-    parsed = urlsplit(url)
-    kept = {
-        k: v for k, v in parse_qs(parsed.query).items()
-        if k not in ("list", "index", "start_radio")
-    }
-    query = urlencode(kept, doseq=True)
-    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, query, parsed.fragment))
-
-
 def _target_for(query_or_url: str) -> str | None:
-    """A real URL must be a YouTube host; other input is a search needing no extractor syntax."""
+    """Words are a search. A link must name one video or one playlist on a YouTube host, and only
+    that id is used: a channel or a page of results would be resolved entry by entry."""
     parsed = urlsplit(query_or_url)
-    if parsed.scheme in ("http", "https"):
-        host = (parsed.hostname or "").lower()
-        if host not in _ALLOWED_HOSTS:
-            return None
-        if _is_playlist_page(parsed):
-            return query_or_url
-        return _without_playlist_params(query_or_url)
-    return f"ytsearch1:{query_or_url}"
+    if parsed.scheme not in ("http", "https"):
+        return f"ytsearch1:{query_or_url}"
+    host = (parsed.hostname or "").lower()
+    if host not in _ALLOWED_HOSTS:
+        return None
+    named = parse_qs(parsed.query)
+    if _is_playlist_page(parsed):
+        playlist = named["list"][0]
+        return f"https://www.youtube.com/playlist?list={playlist}" if _ID.match(playlist) else None
+    parts = parsed.path.strip("/").split("/")
+    if host == "youtu.be":
+        video = parts[0] if len(parts) == 1 else ""
+    elif parts == ["watch"]:
+        video = named.get("v", [""])[0]
+    else:
+        video = parts[1] if len(parts) == 2 and parts[0] in ("shorts", "live", "embed") else ""
+    return _watch_url(video) if _ID.match(video) else None
 
 
 def _watch_url(video_id: str) -> str:

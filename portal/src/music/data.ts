@@ -32,7 +32,7 @@ export const music = {
   list: (unit: string) => queryOptions({ queryKey: ["music", unit], queryFn: () => listOf(unit) }),
   played: (unit: string) => queryOptions({ queryKey: ["music-songs", unit], queryFn: () => read(api.GET("/v1/music/songs", { params: { query: { unit, limit: 30 } } })) }),
   found: (unit: string, words: string) => queryOptions({
-    queryKey: ["music-found", unit, words], staleTime: 300_000,
+    queryKey: ["music-found", unit, words], staleTime: 300_000, retry: false,
     queryFn: () => read(api.POST("/v1/music/queries", { body: { collection: "songs", unit, words, cursor: null, limit: 25 } })),
   }),
   /** It is worked out while the song is fetched, so a new one may take a moment. */
