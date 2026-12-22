@@ -17,7 +17,7 @@ import { unitsOf } from "../threads/data";
 import { Arches, Spool } from "./icons";
 import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
-import { doubt, onOthers, present, recall, session, useMe } from "./session";
+import { doubt, onOthers, present, recall, session, useManages, useMe } from "./session";
 import { useLiveChanges } from "./live";
 import { useOffline } from "./online";
 import { Avatar, useLooks } from "./people";
@@ -169,7 +169,7 @@ function Rail({ inert }: { inert: boolean }) {
   const rooms = useQuery(q.rooms);
   const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
   const wide = useMedia(WIDE);
-  const mayManage = me?.may_manage ?? false;
+  const mayManage = useManages();
   if (useMedia(PHONE)) return <div className="rail" inert={inert}><Tabs path={path} /></div>;
   return (
     <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>

@@ -9,7 +9,7 @@ import { Glaze } from "./Glaze";
 import { isDark } from "./dark";
 import { Arches, Spool } from "./icons";
 import { matching, useRecords } from "./records";
-import { useMe } from "./session";
+import { useManages } from "./session";
 import { store } from "./store";
 import { setTheme } from "./theme";
 
@@ -89,7 +89,7 @@ function Box() {
 
 function useItems(): Item[] {
   const navigate = useNavigate();
-  const me = useMe();
+  const manages = useManages();
   const records = useRecords();
   return useMemo(() => {
     const viewTransition = true;
@@ -100,12 +100,12 @@ function useItems(): Item[] {
       { id: "graph", name: t("nav.graph"), note: t("graph.title"), mark: <Arches />, go: () => void navigate({ to: "/graph", viewTransition }) },
       { id: "documents", name: t("nav.documents"), mark: icon(FileText), go: () => void navigate({ to: "/documents", viewTransition }) },
       { id: "you", name: t("nav.you"), mark: icon(UserRound), go: () => void navigate({ to: "/you", viewTransition }) },
-      ...(me?.may_manage ? [{ id: "manage", name: t("nav.manage"), mark: icon(SlidersHorizontal), go: () => void navigate({ to: "/manage", viewTransition }) }] : []),
+      ...(manages ? [{ id: "manage", name: t("nav.manage"), mark: icon(SlidersHorizontal), go: () => void navigate({ to: "/manage", viewTransition }) }] : []),
       { id: "nora", name: "Nora", note: t("circle.noraLine"), mark: icon(CornerDownRight), go: () => void navigate({ to: "/nora", viewTransition }) },
       { id: "settings", name: t("nav.settings"), mark: icon(Settings), go: () => void navigate({ to: "/settings", viewTransition }) },
       { id: "add", name: t("jump.add"), mark: icon(CalendarPlus), go: () => void navigate({ to: "/circle", viewTransition }).then(() => startAdding("event")) },
       { id: "talk", name: t("talk.open"), mark: icon(MessageCircle), go: () => askAbout(null) },
       { id: "theme", name: t(isDark() ? "jump.light" : "jump.dark"), mark: icon(isDark() ? Sun : Moon), go: () => setTheme(isDark() ? "light" : "dark") },
     ];
-  }, [records, me, navigate]);
+  }, [records, manages, navigate]);
 }

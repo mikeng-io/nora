@@ -12,8 +12,8 @@ async function asked(items: ReturnType<typeof person>[] | null) {
 }
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-test("the one identity Nora names is who is signed in, and Manage is not offered until she says so", async () => {
-  await expect((await asked([person("a")])).me()).resolves.toMatchObject({ payload: { person: { id: "a", name: "A" }, may_manage: false, operator: false } });
+test("the one identity Nora names is who is signed in, and the operator is nobody", async () => {
+  await expect((await asked([person("a")])).me()).resolves.toMatchObject({ payload: { person: { id: "a", name: "A" }, operator: false } });
 });
 
 test("nobody, several people or no answer is never taken for somebody", async () => {

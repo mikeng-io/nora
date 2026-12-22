@@ -1,11 +1,12 @@
 import { expect, test, vi } from "vitest";
-import type { Action, Place, Source, Statement } from "../api/proposed";
+import type { Action, Place, Statement } from "../api/managed";
 import { above, ALLOWS, given, inTree, looksAfter, reader, states, toChoose, toMake, type Choice } from "./access";
 
-const AUTHORED: Source = { kind: "authored" }, LIST: Source = { kind: "member_list", resource: "room" };
+type Source = Statement["sources"][number];
+const AUTHORED: Source = { kind: "authored", resource: null }, LIST: Source = { kind: "member_list", resource: "room" };
 const THEO = { id: "theo", name: "Theo" }, BOTH: Action[] = ["view", "speak"];
 const stands = (actions: Action[], more: Partial<Statement> = {}): Statement[] =>
-  actions.map((action) => ({ subject: THEO, place: "room", action, effect: "allow", sources: [AUTHORED], since: "2026-12-01T00:00:00Z", in_force: true, ...more }));
+  actions.map((action) => ({ subject: THEO, resource: "room", action, effect: "allow", sources: [AUTHORED], since: "2026-12-01T00:00:00Z", in_force: true, ...more }));
 const deny: Partial<Statement> = { effect: "deny" }, list: Partial<Statement> = { sources: [LIST] };
 const room = { id: "room", primary: false }, unit = { id: "room", primary: true };
 const op = (kind: string, ...actions: Action[]) => ({ kind, subject: "theo", actions, place: "room" });
@@ -48,7 +49,7 @@ test("from anything that may stand, every choice ends as chosen or says what a l
 });
 
 test("to let somebody look and no more never lets them talk where something around the place allows it", () => {
-  const around = stands([...BOTH, "direct"], { place: "server" }), may = (own: Statement[]) => allowed([...own, ...around]);
+  const around = stands([...BOTH, "direct"], { resource: "server" }), may = (own: Statement[]) => allowed([...own, ...around]);
   for (const see of starts("view")) for (const talk of starts("speak")) for (const direct of starts("direct")) {
     const start = [...see, ...talk, ...direct], end = toChoose(start, "theo", unit, "look").ops.reduce(after, start);
     expect(may(end).filter((a) => a !== "view" && !may(start).includes(a)), JSON.stringify(start)).toEqual([]);
@@ -68,7 +69,7 @@ test("one action alone is given by lifting its deny as well, and what stands ben
   expect(toMake(stands(["direct"], list), "theo", "room", [["direct", "unset"]])).toEqual({ ops: [op("deny", "direct")], blocks: ["direct"] });
 });
 
-const at = (id: string, parent: string | null): Place => ({ id, parent, kind: "room", name: id, actions: [], origin: "declared", retired: false });
+const at = (id: string, parent: string | null): Place => ({ id, parent, kind: "room", name: id, actions: [], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null });
 const places = [at("deep", "server"), at("unit", null), at("server", "unit"), at("room", "unit")];
 
 test("the tree is read from the top down, and from a place up as far as it goes", () => {
@@ -79,9 +80,9 @@ test("the tree is read from the top down, and from a place up as far as it goes"
 test("whoever was given a management action looks after a place, there or around it, and one it was denied does not", () => {
   const does = (...own: Statement[]) => looksAfter(reader(own), "theo", places, at("room", "unit"));
   expect(does(...stands(["manage_members"]))).toBe(true);
-  expect(does(...stands(["manage_members"], { place: "unit" }))).toBe(true);
-  expect(does(...stands(["manage_members"], { place: "server" }))).toBe(false);
-  expect(does(...stands(["manage_members"]), ...stands(["manage_members"], { ...deny, place: "unit" }))).toBe(false);
+  expect(does(...stands(["manage_members"], { resource: "unit" }))).toBe(true);
+  expect(does(...stands(["manage_members"], { resource: "server" }))).toBe(false);
+  expect(does(...stands(["manage_members"]), ...stands(["manage_members"], { ...deny, resource: "unit" }))).toBe(false);
   expect(does(...stands(BOTH))).toBe(false);
 });
 

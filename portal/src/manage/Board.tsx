@@ -1,6 +1,7 @@
 import { KeyRound, Slash, X } from "lucide-react";
 import { Fragment, memo, type CSSProperties, type ReactNode } from "react";
-import type { Managed, Place, Statement } from "../api/proposed";
+import type { Place, Statement } from "../api/managed";
+import type { Managed } from "../api/proposed";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
 import { Avatar, hue, useNames } from "../shell/people";
@@ -111,7 +112,7 @@ const TAUT = 28, SLACK = 40;
 /** Each room has its own stretch, from half way to the room before to half way to the next, so one that stands alone has its line too. All that look the same are one path. */
 function Line({ cells }: { cells: Cell[] }) {
   const y = (c: Cell) => (c.here === "none" && !allows(c.over) ? SLACK : TAUT);
-  const from = (c: Cell) => c.wide.map((s) => s.place).join();
+  const from = (c: Cell) => c.wide.map((s) => s.resource).join();
   const drawn = new Map<string, { over: Given; pending: boolean; d: string }>();
   cells.forEach((c, i) => {
     const before = cells[i - 1] ?? c, after = cells[i + 1] ?? c, x = i * 100, at = y(c), a = (y(before) + at) / 2, b = (at + y(after)) / 2, pending = waits(c.wide);

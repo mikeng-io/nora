@@ -1,6 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
-import type { Place, RoomSettings } from "../api/proposed";
+import type { Place, RoomSettings } from "../api/managed";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t } from "../i18n";
 import { platformName } from "../shell/people";

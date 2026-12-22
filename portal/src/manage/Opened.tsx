@@ -1,7 +1,8 @@
 import { SegmentedControl, Switch } from "glisse";
 import { Ban, Eye, MessageCircle, Minus, type LucideIcon } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
-import { readable, type Action, type Managed, type ManageOp, type Place, type Statement } from "../api/proposed";
+import { readable, type Action, type Place, type Statement } from "../api/managed";
+import type { Managed, ManageOp } from "../api/proposed";
 import { Brand } from "../gate/Brand";
 import { parts, t, type MessageKey } from "../i18n";
 import { platformName } from "../shell/people";
@@ -179,7 +180,7 @@ function Since({ own, places }: { own: Statement[]; places: Place[] }) {
   if (!first) return null;
   const list = first.sources.find((s) => s.kind === "member_list");
   // Named only where it is another place's list, and one that the viewer manages.
-  const from = places.find((p) => p.id === list?.resource && p.id !== first.place);
+  const from = places.find((p) => p.id === list?.resource && p.id !== first.resource);
   return (
     <>
       <span className="small soft">{t(list ? (from ? "manage.fromListOf" : "manage.fromList") : first.effect === "deny" ? "manage.sinceShut" : "manage.since", { when: clock(first.since), place: from?.name ?? "" })}</span>
