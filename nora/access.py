@@ -397,8 +397,7 @@ class IdentityAccess:
         return await self._bindings.canonical_person(person_id)
 
     async def _portal_person(self, person_id: str) -> str | None:
-        """On the portal an address is a person id: its canonical person while known and
-        active, else nobody."""
+        """On the portal an address is a person id: its canonical, known, active person."""
         canonical = await self.canonical_person(person_id)
         if canonical is None or (
             self._persons is not None and canonical not in self._persons.by_person

@@ -70,9 +70,9 @@ class RetrievalAccess:
         return rooms, keys, frozenset(ref for ref, key in keys.items() if key in direct)
 
     async def _portal_rooms(self, unit: str) -> tuple[RoomFacts, ...]:
-        """The portal room of every known person, their former ids its other ids. Only the
-        primary unit holds them; the former ids come from what `person_refs` cached."""
-        # Any id names a room of the primary unit, so this asks which unit that is.
+        """Every known person's portal room in the primary unit, former ids as its other ids."""
+        # Any id names a room of the primary unit, so this asks which unit that is. The former
+        # ids are read from what `person_refs` cached: no question per person.
         held = self._lineage.portal_room(unit)
         if held is None or held.unit != unit:
             return ()
