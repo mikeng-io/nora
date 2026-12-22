@@ -42,11 +42,10 @@ the private repository. A command that forgets to name the repository writes to 
 ## Rejected
 
 - **Plane, self-hosted.** The free editions have no GitHub integration: linking a pull request and
-  moving work on merge need the paid Pro plan, and GitHub's webhooks must reach the server, which a
-  tracker kept on a private network does not allow without a public door. The free Community
-  Edition also lacks the Linear importer, and its public API lacks routes that the official MCP
-  server calls. It adds about a dozen containers with a 4 GB memory floor, plus backups and
-  upgrades, to a host with no memory to spare.
+  moving work on merge need the paid Pro plan, and GitHub's webhooks must reach the server, so it
+  needs a public address. The free Community Edition also lacks the Linear importer, and its public
+  API lacks routes that the official MCP server calls. It adds about a dozen containers with a 4 GB
+  memory floor, plus backups and upgrades.
 - **Linear, paid.** Basic removes the cap for $10 per user per month, billed yearly, with nothing to
   move. It is the fallback if the private repository proves too thin.
 - **Notion.** Its pull request link needs the Business plan, and a brief kept as a page is

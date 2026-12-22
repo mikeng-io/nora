@@ -278,10 +278,11 @@ Retire only obsolete execution views after preserving owners, holds and evidence
 
 A work issue is an issue in the private repository `mikeng-io/nora-work`. It is
 cited as `mikeng-io/nora-work#12`. Work opened before that repository existed is
-in Linear, cited as `NOR-12`; such an issue stays valid where it is until it is
-moved, and its number always means the Linear issue. New work never opens in
-Linear. A moved issue ends its title with its old number, `(NOR-12)`, and the
-Linear issue links its successor before it closes.
+in Linear, cited as `NOR-12`; its number always means the Linear issue. New work
+never opens in Linear, sub-issues included. An open Linear issue stays valid until
+its orchestrator moves it at the next stopping point: copy the brief, comments and
+links, end the title with the old number, `(NOR-12)`, link the successor on the
+Linear issue, then close that one.
 
 One issue is one bounded executable outcome, not a roadmap capability or copied
 GitHub report. Title the concrete result, not a phase or label. Its description
@@ -310,9 +311,13 @@ the checkout's default is this public one:
 
 ```bash
 gh issue create -R mikeng-io/nora-work --title "<result>" --body-file <brief> \
-  --label "type: <type>" --label "priority: <priority>" [--parent <n>] [--blocked-by <n>]
+  --label "type: <type>" --label "area: <area>" --label "priority: <priority>" \
+  [--parent <n>] [--blocked-by <n>]
+gh issue view <n> -R mikeng-io/nora-work              # the brief
+gh issue view <n> -R mikeng-io/nora-work --comments   # the comments alone
+gh issue list -R mikeng-io/nora-work --search 'status:"In progress"'
+gh api repos/mikeng-io/nora-work/issues/<n> --jq .status.name
 gh api -X PATCH repos/mikeng-io/nora-work/issues/<n> -f status="In progress"
-gh issue view <n> -R mikeng-io/nora-work --comments
 ```
 
 Do not duplicate status, worker or roadmap horizon as labels. Record a blocker as
