@@ -105,6 +105,13 @@ def presence(cfg, engine, metrics, persons, access=None) -> PresenceWiring:
     return PresenceWiring(presence_circles=presence_circles, presence_store=presence_store)
 
 
+def positions_store(cfg, engine, metrics, access) -> SelectedPresenceStore:
+    """The positions read's store under managed access, built whether or not this process collects:
+    without the collector's circles the read is unavailable, never empty."""
+    return SelectedPresenceStore(engine, access=access,
+                                 retention_days=cfg.presence.retention_days, metrics=metrics)
+
+
 @dataclass(frozen=True)
 class RefreshWiring:
     refresher: Any

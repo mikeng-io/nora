@@ -411,7 +411,28 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", default="config.toml")
     subparsers = parser.add_subparsers(dest="command")
     cli.add_subcommands(subparsers, parent)
+    door = subparsers.add_parser(
+        "public-door", parents=[parent],
+        help="serve Nora's public API door on its own, as [api.public] says",
+    )
+    door.set_defaults(func=_public_door)
     return parser
+
+
+async def _public_door(args: argparse.Namespace) -> int:
+    """Serve the public door until a stop signal; refused, it opens no port and exits 1."""
+    from .app.public_door_process import PublicDoorStartupError, public_door_process
+
+    try:
+        process = public_door_process(Path(args.config))
+        logging_cfg = process.cfg.obs.logging
+        setup_logging(level=logging_cfg.level, format=logging_cfg.format,
+                      secrets=process.cfg.redaction_values())
+        await run_until_stopped(process)
+    except PublicDoorStartupError as exc:
+        print(f"public door not started: {exc}", file=sys.stderr)
+        return 1
+    return 0
 
 
 class _Serving(Protocol):

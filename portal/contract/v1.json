@@ -32,6 +32,15 @@
     "title": "AccountItem",
     "type": "object"
    },
+   "ChangeKind": {
+    "description": "What a notice says changed: something the person may see, or what they may see at all.",
+    "enum": [
+     "content_changed",
+     "access_changed"
+    ],
+    "title": "ChangeKind",
+    "type": "string"
+   },
    "ClaimItem": {
     "description": "One external claim Nora holds about the signed-in viewer in a unit.",
     "properties": {
@@ -2566,6 +2575,61 @@
     "title": "ReadEnvelope[PagePayload[AccountItem]]",
     "type": "object"
    },
+   "changes.line_notice": {
+    "additionalProperties": false,
+    "description": "A `graph` notice: a line of the caller's own direct room changed.",
+    "properties": {
+     "collection": {
+      "const": "messages",
+      "title": "Collection",
+      "type": "string"
+     },
+     "contract": {
+      "const": "graph",
+      "title": "Contract",
+      "type": "string"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/ChangeKind"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "title": "LineNotice",
+    "type": "object"
+   },
+   "changes.notice": {
+    "additionalProperties": false,
+    "description": "A files notice, one of the two shapes a stream's `data:` line carries.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "documents",
+       "revisions"
+      ],
+      "title": "Collection",
+      "type": "string"
+     },
+     "contract": {
+      "const": "files",
+      "title": "Contract",
+      "type": "string"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/ChangeKind"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "title": "ChangeNotice",
+    "type": "object"
+   },
    "claims.list": {
     "properties": {
      "from": {
@@ -4372,6 +4436,108 @@
  },
  "openapi": "3.1.0",
  "paths": {
+  "/v1/changes": {
+   "get": {
+    "description": "Open the stream first, then read: a change after that read is noticed. `access_changed` means what you may see changed: hide that collection now and show only what the next read returns.",
+    "operationId": "stream_changes",
+    "responses": {
+     "200": {
+      "content": {
+       "text/event-stream": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/changes.notice"
+          },
+          {
+           "$ref": "#/components/schemas/changes.line_notice"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Server-sent events: each `data:` line is one notice; comment lines keep the connection open."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Unexpected query parameters or a body."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "A browser session whose request does not prove it comes from the portal's own origin."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Not listening, at a limit, or the caller or access check failed."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-kind": "changes",
+    "x-nora-name": "changes"
+   }
+  },
   "/v1/contract": {
    "get": {
     "operationId": "get_contract",
