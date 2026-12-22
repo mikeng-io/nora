@@ -1,4 +1,4 @@
-"""Client sign-ins: the pure rules (fresh proof, which client is approvable) and what the
+"""Client sign-ins: the pure rule (which client is approvable) and what the
 command line does when the issuer or the kept file misbehaves. What needs a working issuer
 is proved against the real Hydra."""
 
@@ -12,32 +12,31 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
 
+from nora.app.api import build_public_door
 from nora.clients.login import _file_for, _save, run_logout, signed_in_token
-from nora.domain.authentication import ConsentRequest, PersonSession
-from nora.people.app.client_sign_in import DEVICE_GRANT, approvable, has_fresh_proof
+from nora.domain.api import Caller, CallerKind
+from nora.domain.authentication import ConsentRequest
+from nora.domain.managed import Outcome, complete
+from nora.obs.metrics import Metrics
+from nora.people import FreshProof, register_issuer_hand_offs
+from nora.people.app.client_sign_in import DEVICE_GRANT, approvable
+from nora.testing.managed import FakeBindingStore
+from nora.testing.session_authority import FakeSessionAuthority
+from nora.web.v1 import CALLER_KEY, COOKIE_AUTH_KEY
 
-NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 COMMAND_LINE = ConsentRequest(
     subject="person_alpha", client_id="cli-1", client_name="nora command line",
     scopes=("offline_access",), audience=("https://nora.example",),
     grant_types=(DEVICE_GRANT, "refresh_token"), public=True, own_lifespans=False)
-
-
-@pytest.mark.parametrize(("proven", "fresh"), [
-    (NOW - timedelta(minutes=1), True),
-    (NOW - timedelta(minutes=30), False),
-    (NOW + timedelta(minutes=1), False),  # a proof from the future is no proof
-])
-def test_fresh_proof_is_a_proof_made_within_the_window(proven: datetime, fresh: bool) -> None:
-    session = PersonSession(session_id="s", external_id="p", authenticated_at=proven,
-                            expires_at=NOW + timedelta(days=1), methods=("code",))
-    assert has_fresh_proof(session, now=NOW, window=timedelta(minutes=5)) is fresh
 
 
 @pytest.mark.parametrize("change", [
@@ -182,3 +181,49 @@ def test_no_sign_in_is_answered_without_creating_or_locking_anything(
         assert list(sealed.iterdir()) == []
     finally:
         sealed.chmod(0o700)
+
+
+class _Waiting:
+    """An issuer holding one approvable request, which counts its approvals."""
+
+    approvals = 0
+
+    async def consent_request(self, *, challenge: str) -> tuple[Outcome, ConsentRequest]:
+        return complete(), COMMAND_LINE
+
+    async def accept_consent(self, **_: object) -> tuple[Outcome, str]:
+        self.approvals += 1
+        return complete(), "https://issuer.example/next"
+
+
+async def test_an_approval_whose_fresh_proof_cannot_be_checked_is_unavailable_and_approves_nothing(
+) -> None:
+    issuer, portal = _Waiting(), "https://portal.example"
+    caller = Caller(kind=CallerKind.PERSON, person_id="person_alpha", session_id="sess-1")
+
+    @web.middleware
+    async def signed_in(request: web.Request, handler: Any) -> web.StreamResponse:
+        request[CALLER_KEY], request[COOKIE_AUTH_KEY] = caller, True
+        return await handler(request)
+
+    # Nobody has a session here, so whether the proof is fresh is unknown.
+    fresh_proof = FreshProof(bindings=FakeBindingStore(), sessions=FakeSessionAuthority(),
+                             window=timedelta(minutes=5))
+    app = web.Application(middlewares=[signed_in])
+    register_issuer_hand_offs(app, issuer=issuer, fresh_proof=fresh_proof,  # type: ignore[arg-type]
+                              portal_origin=portal, audience="https://nora.example")
+    async with TestClient(TestServer(app)) as client:
+        answer = await client.post(
+            "/v1/sign-in/issuer/decision", headers={"Origin": portal},
+            json={"challenge": "c", "client_id": COMMAND_LINE.client_id, "approve": True})
+        assert (answer.status, await answer.json()) == (503, {"error": "unavailable"})
+    assert issuer.approvals == 0
+
+
+def test_a_public_door_with_an_issuer_needs_a_fresh_proof_window() -> None:
+    with pytest.raises(ValueError, match="fresh_proof_seconds"):
+        build_public_door(
+            routes=(), metrics=Metrics(), bindings=FakeBindingStore(),
+            sessions=FakeSessionAuthority(), portal_origin="https://portal.example",
+            issuer=_Waiting(), issuer_url="https://issuer.example",  # type: ignore[arg-type]
+            resource_url="https://nora.example")
