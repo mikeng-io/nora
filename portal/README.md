@@ -68,12 +68,19 @@ the pane itself is the glass. `pace.ts` turns all of it solid on a device that f
 
 ## Documents, cards and the conversation
 
-A document and the card on a message are specifications Nora writes, drawn by json-render. What a
-document may hold is defined once, in `../app/src/lib/documents/catalog.ts`, which Nora's checker
-reads too; `src/documents/parts.tsx` draws each component in the portal's look, and
-`src/cards/card.ts` adds the few that name a record. Whatever a checker refuses is not drawn. The
-catalogue moves here when the old portal goes; `tsconfig.json` and `vite.config.ts` point its
-imports at this folder's packages until then.
+A document and the card on a message are drawn from one set of blocks
+([design](../docs/design/documents/catalog.md)). `src/blocks/blocks.ts` defines them all, what each takes and
+which a card alone may hold; `parseBlocks` refuses whatever is not in it, and `registry.tsx` gives each block what
+draws it, in the portal's look and with json-render.
+
+Nora writes documents in an older form, which `../app/src/lib/documents/catalog.ts` checks. `src/documents/translate.ts`
+turns it into blocks, and nothing else knows it. Its checker moves here when the old portal goes; `tsconfig.json`
+and `vite.config.ts` point its imports at this folder's packages until then. The tests of the translator write
+documents from the definition itself (`testing.ts`), so a component added there without a translation fails them.
+
+`DocumentPage.tsx` is a document's page, in any of its versions; `Deck.tsx` its slides, `paper.ts` its print and
+`Contents.tsx` the list of a long one. What is far away is not laid out, and a map, a chart or a diagram is not
+drawn (`Near`), until a reader comes near it or it is put on paper. `src/cards/records.tsx` draws what names a record.
 
 The conversation is `src/conversation/`: assistant-ui's unstyled parts for behaviour
 ([ADR 0047](../docs/adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md)),

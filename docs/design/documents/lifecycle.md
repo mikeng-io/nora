@@ -142,12 +142,7 @@ shared with sees no such control and is answered as if it did not exist. A delet
 chat is restorable, while a forgotten document cannot be restored through Nora
 or the portal.
 
-## Presentation and media
-
-The portal lists and searches current revisions, renders them with the same
-registry and offers ordinary, present, print and history views. These are views
-of one stored spec, not new formats. Print uses the reader's browser rather
-than a second server renderer.
+## Media
 
 Pictures resolve through the room's message sightings and media rows, including
 web images Nora deliberately fetched and kept. A reference resolves to full

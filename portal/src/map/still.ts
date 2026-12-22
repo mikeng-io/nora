@@ -7,14 +7,16 @@ import { cityStyle, paperOf } from "./paper";
 import { Shade } from "./shade";
 import { sunAt } from "./sun";
 
-export type Shot = { centre: LngLat; zoom: number; pitch: number; bearing: number; width: number; height: number; dark: boolean; at: number };
+/** `spots` are places to be found again in the picture. With `clear`, it comes as near as it can with all of them that far from its edge. */
+export type Shot = { clear?: number; centre: LngLat; zoom: number; pitch: number; bearing: number; width: number; height: number; dark: boolean; at: number; spots: LngLat[]; closest: number };
+export type Taken = { url: string; spots: [number, number][] };
 
-const kept = new Map<string, Promise<string>>();
+const kept = new Map<string, Promise<Taken>>();
 let queue: Promise<unknown> = Promise.resolve();
 let studio: { map: LibreMap; shade: Shade; dark: boolean } | null = null;
 let rest = 0;
 
-export function still(shot: Shot): Promise<string> {
+export function still(shot: Shot): Promise<Taken> {
   const key = JSON.stringify(shot);
   const known = kept.get(key);
   if (known) return known;
@@ -44,12 +46,20 @@ async function open(dark: boolean, at: LngLat) {
   return (studio = { map, shade, dark });
 }
 
-async function take(s: Shot): Promise<string> {
+async function take(s: Shot): Promise<Taken> {
   clearTimeout(rest);
   const { map, shade } = await open(s.dark, s.centre);
   Object.assign(map.getContainer().style, { width: `${s.width}px`, height: `${s.height}px` });
   map.resize();
   map.jumpTo({ center: s.centre, zoom: s.zoom, pitch: s.pitch, bearing: s.bearing });
+  // How a place lies in a view that leans depends on how far off it is, so the view is brought nearer in a few steps.
+  if (s.clear !== undefined && s.spots.length > 1) for (let step = 0; step < 6; step++) {
+    const seen = s.spots.map((at) => map.project(at));
+    const [xs, ys] = [seen.map((p) => p.x), seen.map((p) => p.y)];
+    const [left, right, top, foot] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const grow = Math.min((s.width - 2 * s.clear) / Math.max(1, right - left), (s.height - 2 * s.clear) / Math.max(1, foot - top));
+    map.jumpTo({ center: map.unproject([(left + right) / 2, (top + foot) / 2]), zoom: Math.min(s.closest, map.getZoom() + Math.log2(Math.max(0.2, grow))) });
+  }
   let broken = false;
   const breaks = () => { broken = true; };
   map.on("error", breaks);
@@ -60,8 +70,9 @@ async function take(s: Shot): Promise<string> {
   map.triggerRepaint();
   await settled(map);
   map.off("error", breaks);
+  const spots = s.spots.map((at): [number, number] => { const { x, y } = map.project(at); return [x, y]; });
   const blob = await new Promise<Blob | null>((done) => map.getCanvas().toBlob(done, "image/webp", 0.9));
   rest = window.setTimeout(() => { studio?.map.remove(); studio = null; }, 15_000);
   if (!blob || broken) throw new Error("no picture");
-  return URL.createObjectURL(blob);
+  return { url: URL.createObjectURL(blob), spots };
 }
