@@ -37,6 +37,8 @@ SESSION_COOKIE_NAME = "__Host-nora_session"
 
 DEFAULT_PAGE_LIMIT = 25
 MAX_PAGE_LIMIT = 50
+#: The largest page any route may declare as its own maximum (`CollectionRoute.max_limit`).
+LARGEST_PAGE_LIMIT = 1000
 MAX_CURSOR_LENGTH = 512
 
 _CURSOR_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -44,6 +46,10 @@ _CURSOR_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 class InvalidCursorError(ValueError):
     """Raised when an opaque paging cursor is malformed or does not match the order."""
+
+
+class InvalidQueryError(ValueError):
+    """Raised when a read's parameters, each well formed, refuse it together: a bad request."""
 
 
 def encode_cursor(payload: Mapping[str, Any]) -> str:
@@ -267,9 +273,9 @@ class ReadRequest:
         if self.limit is not None and (
             isinstance(self.limit, bool)
             or not isinstance(self.limit, int)
-            or not 1 <= self.limit <= MAX_PAGE_LIMIT
+            or not 1 <= self.limit <= LARGEST_PAGE_LIMIT
         ):
-            raise ValueError(f"ReadRequest.limit must be between 1 and {MAX_PAGE_LIMIT}")
+            raise ValueError(f"ReadRequest.limit must be between 1 and {LARGEST_PAGE_LIMIT}")
 
 
 @dataclass(frozen=True)

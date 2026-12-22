@@ -11,6 +11,8 @@ from typing import Any, Generic, Literal, TypeVar
 from pydantic import BaseModel
 
 from nora.domain.api import (
+    LARGEST_PAGE_LIMIT,
+    MAX_PAGE_LIMIT,
     CallerKind,
     ContractName,
     Page,
@@ -169,8 +171,14 @@ class CollectionRoute(Generic[ItemT]):
     query_body_type: type[BaseModel] | None = None
     query_handler: ListHandler[ItemT] | None = None
     sub_collection: SubCollectionRoute[Any] | None = None
+    #: The largest page a caller may ask of this collection: 50 unless the route says more.
+    max_limit: int = MAX_PAGE_LIMIT
 
     def __post_init__(self) -> None:
+        if isinstance(self.max_limit, bool) or not isinstance(self.max_limit, int) or not (
+            MAX_PAGE_LIMIT <= self.max_limit <= LARGEST_PAGE_LIMIT
+        ):
+            raise ValueError(f"invalid max_limit: {self.max_limit!r}")
         if not isinstance(self.contract, ContractName):
             raise ValueError(f"unknown contract: {self.contract!r}")
         if not _COLLECTION_RE.fullmatch(self.collection):

@@ -44,6 +44,7 @@ def _query_parameters(
     *,
     query_type: type[BaseModel] | None,
     paged: bool,
+    max_limit: int = MAX_PAGE_LIMIT,
 ) -> list[dict[str, Any]]:
     """Build OpenAPI query parameter entries from a declared query model and paging settings."""
     params: list[dict[str, Any]] = []
@@ -77,7 +78,7 @@ def _query_parameters(
                 "schema": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": MAX_PAGE_LIMIT,
+                    "maximum": max_limit,
                     "default": DEFAULT_PAGE_LIMIT,
                 },
             },
@@ -108,7 +109,7 @@ def _register_query_body_schema(
         properties["limit"] = {
             "type": "integer",
             "minimum": 1,
-            "maximum": MAX_PAGE_LIMIT,
+            "maximum": route.max_limit,
             "default": DEFAULT_PAGE_LIMIT,
         }
     schema_name = f"{route.stable_name}.query"
@@ -346,7 +347,7 @@ def build_contract_document(
             "responses": _read_responses(list_ref),
         }
         list_params = _query_parameters(
-            schemas, query_type=route.query_type, paged=route.paged,
+            schemas, query_type=route.query_type, paged=route.paged, max_limit=route.max_limit,
         )
         if list_params:
             list_op["parameters"] = list_params
