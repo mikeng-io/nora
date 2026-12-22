@@ -6,7 +6,7 @@ owns: []
 
 # 0050 · Work issues live in a private GitHub repository
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-23
 - **Index:** none: this governs how the repository is worked on, not how Nora behaves
 
