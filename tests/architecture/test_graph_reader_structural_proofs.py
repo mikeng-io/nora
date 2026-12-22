@@ -326,6 +326,7 @@ def relocated_readers(
     for new in current - prior:
         if (old := _RELOCATED_READERS.get(new)) is None:
             continue
+        assert old.module == new.module, (old, new)
         assert old not in current and prior[old] == current[new], (old, new)
         assert reader_classification(before[old]) == reader_classification(after[new]), (old, new)
         moved[new] = current[new]
