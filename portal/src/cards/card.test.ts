@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as merged from "../api/sample/merged";
-import { sampleProposed } from "../api/sample/proposed";
+import { sampleLines } from "../api/sample/proposed";
 import { parseDocument } from "../documents/catalog";
 import { parseCard } from "./card";
 
@@ -30,9 +30,9 @@ describe("the sample", () => {
     let before: string | null = null;
     let cards = 0;
     do {
-      const page: Awaited<ReturnType<typeof sampleProposed.portalLines>> = await sampleProposed.portalLines(before);
-      for (const line of page.payload!.lines) if (line.card) (cards++, expect(parseCard(line.card), line.id).not.toBeNull());
-      before = page.payload!.earlier ? page.payload!.lines[0]!.id : null;
+      const page: ReturnType<typeof sampleLines> = sampleLines(before);
+      for (const line of page.items) if (line.card) (cards++, expect(parseCard(line.card), line.id).not.toBeNull());
+      before = page.next_cursor ?? null;
     } while (before);
     expect(cards).toBeGreaterThan(0);
     for (const { id } of merged.documents().payload!.items) expect(parseDocument(merged.documentItem(id)!.payload!.spec), id).toMatchObject({ ok: true });

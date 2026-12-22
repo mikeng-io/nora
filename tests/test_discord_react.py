@@ -96,6 +96,19 @@ async def test_a_reaction_is_placed_on_the_message_by_its_snowflake(api):
     assert auth == "Bot tok"
 
 
+async def test_a_reaction_in_a_thread_addresses_the_thread(api):
+    """Discord finds a message only through the channel that holds it, and a thread is a channel."""
+    thread = "100000000000000205"
+    target = ConversationTarget("discord", f"{GUILD}/{CHANNEL}", "group", thread=thread)
+
+    for remove in (False, True):
+        await _reactor(api).react(
+            target=target, emoji=EYES, to_message_id=MESSAGE, remove=remove)
+
+    assert [call[:3] for call in api.state["calls"]] == [
+        ("PUT", thread, MESSAGE), ("DELETE", thread, MESSAGE)]
+
+
 async def test_removing_a_reaction_uses_delete(api):
     reactor = _reactor(api)
     await reactor.react(target=_target(), emoji=EYES, to_message_id=MESSAGE)

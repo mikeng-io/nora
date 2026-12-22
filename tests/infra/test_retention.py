@@ -165,7 +165,7 @@ async def test_configured_horizon_tombstones_only_old_rows_and_keeps_citation(en
     assert tombstone["tombstoned_at"] is not None
     content = (
         b'{"body":"generated old text","external_files_json":null,'
-        b'"media_json":null,"raw_json":"{}"}'
+        b'"media_json":null,"raw_json":"{\\"tags_everyone\\": false}"}'
     )
     assert tombstone["content_hash"] == hashlib.sha256(content).hexdigest()
     async with engine.connect() as conn:

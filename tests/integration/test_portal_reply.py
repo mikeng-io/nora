@@ -21,7 +21,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.agent.prefill import engagement_floor
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.app.bridge_obligations import enqueue_portal_turn
-from nora.conversation import SqlPortalLines
+from nora.conversation import SqlOwedTurns, SqlPortalLines
 from nora.domain.blocks import engagement_order
 from nora.domain.external_files import render_file_links
 from nora.domain.framing import TAG_HEADER
@@ -81,6 +81,7 @@ class Door:
     world: World
     client: Any
     transcript: Any
+    turns: Any
 
     async def send(self, text: str = "Fixture why?", *, who: str = PERSON,
                    op_id: str | None = None, **reply: Any) -> tuple[int, dict[str, Any]]:
@@ -93,12 +94,16 @@ class Door:
                      "Content-Type": "application/json"})
         return resp.status, dict(await resp.json())
 
-    async def lines(self, who: str = PERSON) -> list[dict[str, Any]]:
-        resp = await self.client.get("/v1/graph/messages?room=portal",
+    async def read(self, who: str = PERSON, query: str = "") -> dict[str, Any]:
+        """The whole answer to a read of the person's portal room."""
+        resp = await self.client.get(f"/v1/graph/messages?room=portal{query}",
                                      headers={"Authorization": f"Bearer {TOKENS[who]}"})
         body = await resp.json()
         assert resp.status == 200, body
-        return list(body["payload"]["items"])
+        return dict(body)
+
+    async def lines(self, who: str = PERSON, query: str = "") -> list[dict[str, Any]]:
+        return list((await self.read(who, query))["payload"]["items"])
 
 
 class _Lines(SqlTranscriptHistory):
@@ -110,6 +115,17 @@ class _Lines(SqlTranscriptHistory):
         if self.down:
             raise ConnectionError(f"read failed for {sorted(owners)} at {sorted(ids)}")
         return await super().direct_lines(owners, ids, as_of_ms=as_of_ms)
+
+
+class _Turns(SqlOwedTurns):
+    """The real reader; `down` makes it fail with words that name the person."""
+
+    down = False
+
+    async def newest(self, owners, line_ids):
+        if self.down:
+            raise ConnectionError(f"read failed for {sorted(owners)} at {sorted(line_ids)}")
+        return await super().newest(owners, line_ids)
 
 
 @pytest.fixture
@@ -130,6 +146,7 @@ async def door(world, aiohttp_client) -> Door:
     for who, token in TOKENS.items():
         await _person(bindings, sessions, who, token)
     metrics, access, transcript = Metrics(), world.access(), _Lines(world.engine)
+    turns = _Turns(world.engine)
     world.metrics.append(metrics)
 
     async def owe_turn(conn: Any, message: Any, row_id: int) -> None:
@@ -140,13 +157,13 @@ async def door(world, aiohttp_client) -> Door:
     app = build_public_door(
         routes=public_routes(bindings=bindings, sessions=sessions, screen=_screen,
                              direct_access=access, primary_unit=lambda: UNIT,
-                             transcript=transcript),
+                             transcript=transcript, owed_turns=turns),
         operations=public_operations(portal_lines=lines, direct_access=access,
                                      primary_unit=lambda: UNIT, portal_answered=True,
                                      transcript=transcript, screen=_screen),
         metrics=metrics, bindings=bindings, sessions=sessions,
     )
-    return Door(world, await aiohttp_client(app), transcript)
+    return Door(world, await aiohttp_client(app), transcript, turns)
 
 
 @pytest.fixture(autouse=True)

@@ -2,6 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, MapPin, MessageCircle } from "lucide-react";
 import type { CSSProperties } from "react";
+import { refers } from "../api/messages";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { known, useWeek, type Week } from "../circle/data";
@@ -12,7 +13,7 @@ import { PlaceRow } from "../circle/Panel";
 import { knownUntil, placed, signal, whereNow } from "../circle/signal";
 import { legHow, legName, spanOf, useWhereNow, whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
-import { t } from "../i18n";
+import { parts, t } from "../i18n";
 import { Avatar, hue, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { useThreads } from "../threads/data";
@@ -51,10 +52,10 @@ export function PersonPage({ id }: { id: string }) {
               <h1>{name}</h1>
               {week && track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />}
             </div>
-            <button className="b" onClick={() => askAbout({ kind: "person", id, label: person.name })}>
+            {refers && <button className="b" onClick={() => askAbout({ kind: "person", id, label: person.name })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("person.ask")}
-            </button>
+            </button>}
           </div>
           <div className="cols first">
             <div>
@@ -137,7 +138,7 @@ function Today({ week, track }: { week: Week; track: Track }) {
             <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={(l.from <= until && until < l.to) || undefined}>
               <Link className="go" to="/circle" search={{ who: id, at: new Date(l.to > until ? until : (l.from + l.to) / 2).toISOString() }} viewTransition>
                 <div className={l.kind === "trip" ? "soft" : undefined}>{legName(week, l, until)}</div>
-                <div className="small soft">{[spanOf(l, until, placed(id)), legHow(l)].filter(Boolean).join(", ")}</div>
+                <div className="small soft">{parts([spanOf(l, until, placed(id)), legHow(l)])}</div>
               </Link>
             </li>
           ))}
