@@ -113,8 +113,9 @@ class Holding(BaseModel):
 
 
 class HoldingDetail(Holding):
-    """A row with its words and the address of the thread it anchors or anchored."""
+    """A row with its words, its unit and the address of the thread it anchors or anchored."""
 
+    unit: str
     thread: str | None = None
 
 
@@ -139,7 +140,9 @@ def _to_item(shown: ShownHolding) -> Holding:
 
 
 def _to_detail(shown: ShownHolding) -> HoldingDetail:
-    return HoldingDetail(**_fields(shown), thread=shown.thread)
+    if shown.unit is None:
+        raise ValueError("a row read by id names its unit")
+    return HoldingDetail(**_fields(shown), unit=shown.unit, thread=shown.thread)
 
 
 def holdings_route(

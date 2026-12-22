@@ -994,7 +994,7 @@
     "type": "object"
    },
    "HoldingDetail": {
-    "description": "A row with its words and the address of the thread it anchors or anchored.",
+    "description": "A row with its words, its unit and the address of the thread it anchors or anchored.",
     "properties": {
      "at": {
       "anyOf": [
@@ -1163,6 +1163,10 @@
       ],
       "default": null,
       "title": "Thread"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
      }
     },
     "required": [
@@ -1170,7 +1174,8 @@
      "kind",
      "people",
      "state",
-     "lines"
+     "lines",
+     "unit"
     ],
     "title": "HoldingDetail",
     "type": "object"
