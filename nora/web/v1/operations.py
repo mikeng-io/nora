@@ -29,7 +29,7 @@ from nora.domain.api import (
     ReadRequest,
 )
 
-from .body import CALLER_KEY, COOKIE_AUTH_KEY, read_bounded_body
+from .body import CALLER_KEY, COOKIE_AUTH_KEY, SIGN_IN_MAX_BODY_BYTES, read_bounded_body
 from .envelope import (
     ReadEnvelope,
     ReadSourcePayload,
@@ -121,7 +121,8 @@ class OperationKindSpec:
 
 @dataclass(frozen=True)
 class OperationRoute:
-    """Declared operation submit and read-back routes for one contract."""
+    """Declared operation submit and read-back routes for one contract. A path's body bound is
+    the largest its owners declare."""
 
     contract: ContractName
     stable_name: str
@@ -131,6 +132,7 @@ class OperationRoute:
     submit_handler: OperationHandler
     get_handler: ItemHandler[Any]
     fresh_proof: FreshProofCheck | None = None
+    max_body_bytes: int = SIGN_IN_MAX_BODY_BYTES
 
     def __post_init__(self) -> None:
         if not isinstance(self.contract, ContractName):
@@ -156,6 +158,8 @@ class OperationRoute:
             raise TypeError("OperationRoute.fresh_proof must be callable")
         if self.fresh_proof is None and any(k.fresh_proof for k in self.kinds):
             raise ValueError(f"{self.stable_name!r} has a kind needing fresh proof but no check")
+        if type(self.max_body_bytes) is not int or self.max_body_bytes < 1:
+            raise ValueError("OperationRoute.max_body_bytes must be a positive int")
 
     @property
     def submit_path(self) -> str:
@@ -378,6 +382,7 @@ def _make_submit_view(
     owner_of = {spec.kind: owner for owner in owners for spec in owner.kinds}
     needs_fresh_proof = frozenset(spec.kind for o in owners for spec in o.kinds if spec.fresh_proof)
     name = _path_name(owners)
+    body_limit = max(owner.max_body_bytes for owner in owners)
 
     async def _handle(request: web.Request) -> web.Response:
         caller: Caller = request[CALLER_KEY]
@@ -391,7 +396,7 @@ def _make_submit_view(
             return web.json_response({"error": "different_person"}, status=403)
         if request.query:
             return web.json_response({"error": "bad_request"}, status=400)
-        raw = await read_bounded_body(request)
+        raw = await read_bounded_body(request, limit=body_limit)
         if raw is None:
             return web.json_response({"error": "payload_too_large"}, status=413)
         try:

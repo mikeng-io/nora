@@ -5,9 +5,14 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from nora.domain.changes import line_change
 from nora.domain.external_files import external_files_json
+from nora.domain.lineage import PORTAL
 from nora.domain.media import media_json
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef, mentions_json
+from nora.infra.sql.changes import publish
 
 MentionResolver = Callable[[str, str], Awaitable[PersonRef | None]]
 #: (platform, address) to the canonical person who holds that direct address, or None.
@@ -64,25 +69,41 @@ async def resolve_live_mentions(
         return None
 
 
+class UnownedLineError(RuntimeError):
+    """A line that must have an owner has none, so it is not written: nobody could read it."""
+
+
 async def direct_line_owner(
     message: NormalizedMessage, person_id: str | None, is_nora: bool,
-    resolve: DirectOwnerResolver | None, metrics: Any,
+    resolve: DirectOwnerResolver | None, metrics: Any, required: bool = False,
 ) -> str | None:
     """The holder of a direct line's address; None for a group line. An unknown or unreadable
-    holder, or a line someone else sent there, is stored unowned and counted."""
+    holder, or a line someone else sent there, is stored unowned and counted, or refused where
+    an owner is `required`."""
     if message.conversation_type != "dm":
         return None
     owner, reason = None, "unknown"
     if resolve is not None:
         try:
             owner = await resolve(message.platform, message.conversation_id)
-        except Exception:  # noqa: BLE001 — store the line unowned; names no person or address
+        except Exception:  # noqa: BLE001 — no owner is known; names no person or address
             reason = "unavailable"
     if owner is not None and not is_nora and person_id != owner:
         owner, reason = None, "other_sender"  # never shown to the holder as their own words
     if owner is None and metrics is not None:
         metrics.inc("nora_direct_lines_unowned_total", platform=message.platform, reason=reason)
+    if owner is None and required:
+        raise UnownedLineError(reason)
     return owner
+
+
+async def publish_portal_line(
+    conn: AsyncConnection, message: NormalizedMessage, direct_owner: str | None,
+) -> None:
+    """Tell the owner's streams of a new line of their portal room, in the writer's transaction,
+    so a rolled-back write sends nothing. No other line publishes."""
+    if direct_owner is not None and message.platform == PORTAL:
+        await publish(conn, line_change(direct_owner))
 
 
 def edit_mentions_json(message: NormalizedMessage) -> str | None:

@@ -687,7 +687,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     # other_unit and not_allowed_there are attempts past a trust boundary; unknown_room is a guess.
     _CounterSpec(
         "nora_relay_total",
-        "Cross-room relays by outcome: ok / empty / unmapped / unknown_room / "
+        "Cross-room relays by outcome: ok / empty / from_portal / unmapped / unknown_room / "
         "ambiguous_room / unknown_source / same_room / other_unit / "
         "not_allowed_there / egress_blocked / no_adapter / failed.",
         ("outcome",),

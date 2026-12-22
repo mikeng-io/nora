@@ -50,6 +50,7 @@ from nora.infra.sql.record_insert import (
     MentionResolver,
     direct_line_owner,
     edit_mentions_json,
+    publish_portal_line,
     record_insert_values,
     resolve_live_mentions,
 )
@@ -369,6 +370,7 @@ class SqlRecordStore:
         delivery_status: DeliveryStatus = DeliveryStatus.PENDING,
         person_id: str | None = None,
         tx_hook: Any = None,
+        owner_required: bool = False,
     ) -> int:
         registration = self._registration
         if (is_nora and delivery_status != DeliveryStatus.FAILED and registration is not None
@@ -380,7 +382,7 @@ class SqlRecordStore:
             author = await registration.scope.person_id(message.platform, message.sender_id)
         mentions = await resolve_live_mentions(message, self._mention_persons)
         owner = await direct_line_owner(
-            message, person_id, is_nora, self._direct_owner, self._metrics)
+            message, person_id, is_nora, self._direct_owner, self._metrics, owner_required)
         stmt = sa.insert(MESSAGES).values(**record_insert_values(
             message, is_nora, delivery_status, person_id, mentions, owner,
         )).returning(MESSAGES.c.id)
@@ -397,6 +399,7 @@ class SqlRecordStore:
                         conn, message, self._self_ids(message.platform)),
                 ))
             row_id = int((await conn.execute(stmt)).scalar_one())
+            await publish_portal_line(conn, message, owner)
             if unit is not None and self._exchanges is not None:
                 await write_media_items(conn, row_id, message.media_blobs)
                 await self._exchanges.refresh_message(conn, row_id)

@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ..domain.identity import room_handle
-from ..domain.lineage import room_key
+from ..domain.lineage import PORTAL, room_key
 from ..domain.managed import Verdict
 from ..domain.models import PersonRef
 from ..domain.self_presence import KnownRoom, TransportState, platform_name
@@ -107,6 +107,19 @@ class Relay:
             _key(c.platform), _key(platform_name(c.platform)),
         })
 
+    def _refused_before(self, body: str, from_platform: str) -> dict | None:
+        """The refusals that need no room: nothing to say, or said in the portal."""
+        if not body:
+            return self._refuse(
+                "empty", "There was nothing to pass on. Say so rather than sending nothing."
+            )
+        if from_platform == PORTAL:
+            # Nothing said in a portal room leaves it: relaying from there comes later.
+            return self._refuse(
+                "from_portal", "I can't pass things on from here yet. Say so plainly.",
+            )
+        return None
+
     async def send(
         self,
         *,
@@ -118,10 +131,8 @@ class Relay:
     ) -> dict:
         """Relay `text` into the named room of the source unit, as `requester`."""
         body = (text or "").strip()
-        if not body:
-            return self._refuse(
-                "empty", "There was nothing to pass on. Say so rather than sending nothing."
-            )
+        if (refused := self._refused_before(body, from_platform)) is not None:
+            return refused
         if requester is None:
             return self._refuse(
                 "unmapped",
@@ -147,9 +158,8 @@ class Relay:
             room, unit=source.unit,
         )
         if not matches:
-            log.warning(
-                "relay refused: no %r room in unit %r", room, source.unit,
-            )
+            # Not what was asked for: it can be a person's id or name.
+            log.warning("relay refused: no such room in unit %r", source.unit)
             return self._refuse(
                 "unknown_room",
                 "There's no such place I can reach from here. Say so rather than "
