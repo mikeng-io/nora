@@ -11,7 +11,9 @@ against a real Postgres in `tests/infra/test_lifecycle_event_sql.py`.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -197,6 +199,20 @@ def test_a_corrupt_line_in_the_spool_does_not_stop_later_events_reaching_postgre
     assert result.returncode == 0, result.stdout + result.stderr
     assert "policy_log_read" in fresh.psql_sql()
     assert "skipping a line that is not an event" in result.stderr
+
+
+def test_a_long_spool_is_sent_before_it_is_marked(fresh: Host) -> None:
+    fresh.run("serve", STUB_DB_FAIL="1")
+    # Far more SQL than a pipe holds, so a reader that stops at the first row breaks its writer.
+    event = fresh.events()[0]
+    fresh.spool_path.write_text("".join(
+        json.dumps({**event, "id": str(UUID(int=n))}) + "\n" for n in range(1000)))
+    (fresh.dir / "psql.sql").unlink()
+    assert fresh.run("sync-events", STUB_DB_FAIL="1").returncode == 1
+    assert not (fresh.state_dir / "lifecycle-events.synced").exists()
+    (fresh.dir / "psql.sql").unlink()
+    assert fresh.run("sync-events").returncode == 0
+    assert fresh.psql_sql().count("INSERT INTO computer_events") == 1000
 
 
 def test_sync_events_uses_secret_credentials_and_marks_only_success(fresh: Host) -> None:

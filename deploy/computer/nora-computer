@@ -103,7 +103,9 @@ sync_events() {
     out=$(python3 "$HERE/lifecycle_event.py" sql --spool "$SPOOL" --state "$SPOOL_STATE" "$@") || return 1
     offset=$(printf '%s\n' "$out" | tail -n 1 | sed -n 's/^-- offset=//p')
     [ -n "$offset" ] || return 1
-    if printf '%s\n' "$out" | grep -q '^INSERT'; then
+    # Not `printf | grep -q`: grep stops at its first match, printf then dies of the closed
+    # pipe, and pipefail would read that as nothing to send.
+    if [[ $'\n'$out == *$'\n'INSERT* ]]; then
         printf '%s\n' "$out" | timeout 30 python3 "$HERE/../../scripts/secret_delivery.py" \
             --runtime-root "$COMPOSE_DIR" --compose-exec -T db \
             psql -U nora -d nora -v ON_ERROR_STOP=1 -q >/dev/null 2>&1 || return 1
@@ -704,7 +706,7 @@ prepare() {
     if ! published; then
         local out
         out=$(sbx ports "$NAME" --publish "$HOST_IP:$HOST_PORT:80" </dev/null 2>&1) \
-            || echo "$out" | grep -q "already published" \
+            || [[ $out == *"already published"* ]] \
             || { log "publish failed: $out"; exit 7; }
     fi
     # The egress policy is applied on EVERY prepare, not only on a create: a
