@@ -46,7 +46,9 @@ from nora.infra.sql.item_retention import EvidenceRevoked, hide_message_in, prun
 from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.migrations_runner import head_revision
 from nora.infra.sql.record_insert import (
+    DirectOwnerResolver,
     MentionResolver,
+    direct_line_owner,
     edit_mentions_json,
     record_insert_values,
     resolve_live_mentions,
@@ -339,6 +341,7 @@ class SqlRecordStore:
         horizons: Mapping[str, int] | None = None,
         metrics: Any = None,
         mention_persons: MentionResolver | None = None,
+        direct_owner: DirectOwnerResolver | None = None,
         registration: SqlItemRegistration | None = None,
         delivery_acts: Any = None,
         self_ids: Callable[[str], frozenset[str]] = lambda _: frozenset(),
@@ -349,6 +352,7 @@ class SqlRecordStore:
         self._horizons = {k: v for k, v in (horizons or {}).items() if k != "fetched_pages"}
         self._metrics = metrics
         self._mention_persons = mention_persons
+        self._direct_owner = direct_owner
         self._registration = registration
         self._exchanges = SqlExchanges() if registration is not None else None
         self.delivery_acts = delivery_acts
@@ -373,8 +377,9 @@ class SqlRecordStore:
         if registration is not None and unit is not None and author is None and not is_nora:
             author = await registration.scope.person_id(message.platform, message.sender_id)
         mentions = await resolve_live_mentions(message, self._mention_persons)
+        owner = await direct_line_owner(message, self._direct_owner, self._metrics)
         stmt = sa.insert(MESSAGES).values(**record_insert_values(
-            message, is_nora, delivery_status, person_id, mentions,
+            message, is_nora, delivery_status, person_id, mentions, owner,
         )).returning(MESSAGES.c.id)
         async with self._engine.begin() as conn:
             if unit is not None and self._exchanges is not None:

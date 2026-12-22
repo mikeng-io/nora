@@ -357,6 +357,12 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "nora_room_lookups_total instead, never here.",
         ("tool", "status"),
     ),
+    _CounterSpec(
+        "nora_direct_lines_unowned_total",
+        "Direct lines stored with no owner, so no person reads them: the address resolved "
+        "to no person (unknown) or its holder could not be read (unavailable).",
+        ("platform", "reason"),
+    ),
     # Count unresolved mentions because the safe placeholder hides resolution failures.
     _CounterSpec(
         "nora_unmapped_mentions_total",

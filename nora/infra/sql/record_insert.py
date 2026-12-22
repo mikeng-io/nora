@@ -3,20 +3,24 @@
 import json
 import logging
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from nora.domain.external_files import external_files_json
 from nora.domain.media import media_json
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef, mentions_json
 
 MentionResolver = Callable[[str, str], Awaitable[PersonRef | None]]
+#: (platform, address) to the canonical person who holds that direct address, or None.
+DirectOwnerResolver = Callable[[str, str], Awaitable[str | None]]
 log = logging.getLogger("nora.infra.sql.audit")
 
 
 def record_insert_values(
     message: NormalizedMessage, is_nora: bool, delivery_status: DeliveryStatus,
-    person_id: str | None, resolved_mentions: str | None,
+    person_id: str | None, resolved_mentions: str | None, direct_owner: str | None = None,
 ) -> dict[str, object]:
     return {
+        "direct_owner": direct_owner,
         "platform": message.platform,
         "conversation_id": message.conversation_id,
         "conversation_type": message.conversation_type,
@@ -58,6 +62,24 @@ async def resolve_live_mentions(
     except Exception:  # noqa: BLE001 — retain the message for backfill if identity is unavailable
         log.warning("mention identity unavailable")
         return None
+
+
+async def direct_line_owner(
+    message: NormalizedMessage, resolve: DirectOwnerResolver | None, metrics: Any,
+) -> str | None:
+    """The holder of a direct line's address, never its author; None for a group line. An
+    unknown or unreadable holder leaves the line unowned and counted, never unstored."""
+    if message.conversation_type != "dm":
+        return None
+    owner, reason = None, "unknown"
+    if resolve is not None:
+        try:
+            owner = await resolve(message.platform, message.conversation_id)
+        except Exception:  # noqa: BLE001 — store the line unowned; names no person or address
+            reason = "unavailable"
+    if owner is None and metrics is not None:
+        metrics.inc("nora_direct_lines_unowned_total", platform=message.platform, reason=reason)
+    return owner
 
 
 def edit_mentions_json(message: NormalizedMessage) -> str | None:
