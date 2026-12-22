@@ -294,6 +294,29 @@ def test_invalid_live_body_fails_the_published_check():
     assert github.calls[-1][2]["conclusion"] == "failure"
 
 
+@pytest.mark.parametrize("live_draft", [True, False])
+@pytest.mark.parametrize(("event_draft", "code", "conclusion"),
+                         [(True, 0, "neutral"), (False, 1, "failure")])
+def test_a_miss_fails_only_when_the_event_was_for_a_ready_pr(
+    live_draft, event_draft, code, conclusion,
+):
+    github = GitHub(pr(body="TBD") | {"draft": live_draft})
+    assert content.check_pr(github, "owner/repo", 104, event_draft=event_draft) == code
+    assert github.calls[-1][2]["conclusion"] == conclusion
+    assert github.calls[-1][2]["output"]["title"] == "PR content needs changes"
+
+
+def test_a_drafts_lenient_verdict_never_carries_the_required_check_name():
+    import yaml
+
+    workflow = yaml.safe_load(
+        (content.ROOT / ".github/workflows/contribution-content.yml").read_text()
+    )
+    assert workflow["jobs"]["pr-metadata"]["name"] == (
+        "${{ github.event.pull_request.draft && 'pr-metadata on a draft' || 'pr-metadata' }}"
+    )
+
+
 def test_inline_title_and_body_prompts_are_unfilled_but_quoted_examples_are_not():
     assert content.pr_problems(pr(title="docs: <what changed>"), "owner/repo")
     assert content.pr_problems(pr(title="docs: TBD"), "owner/repo")

@@ -58,8 +58,8 @@ gh pr view "$BRANCH" --json baseRefName,headRefOid,isDraft
 ```
 
 Run the same check before every later change of the title or body, by you or a
-subagent. Each miss on GitHub fails `pr-metadata` and emails the owner. Keep to the
-template's `##` headings: review rounds go under `### Review` at the end of the
+subagent. A miss on a ready PR fails `pr-metadata` and emails the owner; a draft only
+reports it. Keep to the template's `##` headings: review rounds go under `### Review` at the end of the
 gate section, led by the
 [circuit breaker](../../../docs/engineering/orchestration.md#circuit-breaker)'s tally.
 
@@ -97,7 +97,7 @@ number and `FINAL_SHA` to the reviewed commit. Check
 draft ready: the Affected checks start only on a non-draft PR, so required checks
 are read after this, never before. First run `scripts.check_pr_text` with
 `--ready`: a ready PR must name its reviewer and lead `### Review` with the tally.
-The draft's green `pr-metadata` does not count: read `RC` only after the run that
+A draft reports as `pr-metadata on a draft`: read `RC` only after the run that
 `ready_for_review` starts has finished.
 
 ```bash

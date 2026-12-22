@@ -502,7 +502,8 @@ def requires_cross_vendor_review(
     return False
 
 
-def check_pr(github, repository: str, number: int, event_head: str = "") -> int:
+def check_pr(github, repository: str, number: int, event_head: str = "",
+             event_draft: bool | None = None) -> int:
     try:
         item = github("GET", f"/repos/{repository}/pulls/{number}")
     except Exception:
@@ -523,6 +524,8 @@ def check_pr(github, repository: str, number: int, event_head: str = "") -> int:
                 },
             )
         raise
+    # The job is named for the event's draft state, so its verdict must judge that same state.
+    draft = item["draft"] = bool(item.get("draft")) if event_draft is None else event_draft
     save_text(item)
 
     def publish(conclusion: str, title: str, summary: str) -> None:
@@ -581,13 +584,15 @@ def check_pr(github, repository: str, number: int, event_head: str = "") -> int:
             "Validation failed to complete. Resolve the API error and rerun.",
         )
         raise
+    # Each failed job emails the owner, and nobody can merge a draft: it only reports.
+    refused = "neutral" if draft else "failure"
     publish(
-        "failure" if errors else "success",
+        refused if errors else "success",
         "PR content needs changes" if errors else "PR content follows the rules",
         summary,
     )
     print(summary)
-    return int(bool(errors))
+    return int(bool(errors) and not draft)
 
 
 def check_issue(github, repository: str, number: int) -> int:
@@ -651,10 +656,9 @@ def main() -> int:
     if number < 1 or kind not in {"pr", "issue"}:
         raise ValueError("Expected a positive contribution number and pr/issue kind")
     repository = os.environ["GITHUB_REPOSITORY"]
+    pull = event.get("pull_request", {})
     return (
-        check_pr(
-            api, repository, number, event.get("pull_request", {}).get("head", {}).get("sha", "")
-        )
+        check_pr(api, repository, number, pull.get("head", {}).get("sha", ""), pull.get("draft"))
         if kind == "pr"
         else check_issue(api, repository, number)
     )
