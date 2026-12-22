@@ -77,6 +77,9 @@ from nora.domain.models import (
     UnattributedRow,
     mentions_json,
     parse_mentions_json,
+    parse_tags_everyone,
+    recorded_edit_raw_json,
+    recorded_raw_json,
 )
 from nora.domain.observations import fold_target_reactions, to_row_reactions
 from nora.domain.ports import (
@@ -190,7 +193,7 @@ class FakeRecordStore:
             "quoted_ts": message.quote.quoted_ts if message.quote else None,
             # Retain the raw JSON envelope because pending-sender resolution correlates multiple ID
             # forms from it.
-            "raw_json": json.dumps(message.raw),
+            "raw_json": recorded_raw_json(message),
             # Match SQL custody indexing so held media is observable. No holdings means NULL, never
             # an empty list.
             "media_json": media_json(message.media_blobs),
@@ -265,6 +268,8 @@ class FakeRecordStore:
                 for q in self.rows
             ),
             edited_ts=latest["ts"] if latest else None,
+            tags_everyone=parse_tags_everyone(
+                latest["raw_json"] if latest else r["raw_json"]),
             media_json=r["media_json"],
             hidden=r["id"] in self.hidden_ids,
             edit_timestamps=frozenset(
@@ -290,7 +295,7 @@ class FakeRecordStore:
             "message_id": message_id,
             "ts": message.timestamp,
             "body": message.body,
-            "raw_json": json.dumps(message.raw),
+            "raw_json": recorded_edit_raw_json(message),
             # Mirrors `record_insert.edit_mentions_json`.
             "mentions_json": (
                 None if message.edit_of is not None and not message.edit_of.mentions_known

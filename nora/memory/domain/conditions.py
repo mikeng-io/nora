@@ -124,12 +124,15 @@ def _item_match(value: Mapping[str, object]) -> tuple[ItemMatch | None, str]:
     raw = value.get("where", [])
     if not isinstance(raw, list):
         return None, "value.where"
-    where = []
+    where: list[Comparison] = []
     for index, entry in enumerate(raw):
         comparison, leaf = _comparison(entry)
         if comparison is None:
             return None, f"value.where.{index}{leaf}"
-        if comparison.field not in family.kinds[kind[0]]:
+        # An item carries one value for a field, so two comparisons on it never both match.
+        if comparison.field not in family.kinds[kind[0]] or any(
+            comparison.field == other.field for other in where
+        ):
             return None, f"value.where.{index}.field"
         where.append(comparison)
     return ItemMatch(str(value["family"]), str(value["about"]), kind[0], tuple(where)), ""

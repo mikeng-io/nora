@@ -382,6 +382,7 @@ export function parseEvent(event, { log = () => {} } = {}) {
         body: parts.join(' '),
         raw: event,
         mentions: mentionedIds(event.mentioned),
+        tags_everyone: event.tags_everyone === true,
         quote: quotedOf(event.quoted),
         media: refs,
         message_id: stanza,

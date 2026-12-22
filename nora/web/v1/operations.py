@@ -104,19 +104,25 @@ class OperationEnvelope(BaseModel, Generic[PayloadT]):
 
 @dataclass(frozen=True)
 class OperationKindSpec:
-    """One closed operation kind and its strict Pydantic request model. Without a recent proof,
-    a `fresh_proof` kind is refused with 403 `fresh_proof_required` and the `step` to take:
-    `second_factor` (the person's configured second factor or passkey) or `sign_in`."""
+    """One closed operation kind and its strict Pydantic request model; `callers`, when set,
+    replaces its route's for this kind. A `fresh_proof` kind without a recent proof is refused
+    with 403 `fresh_proof_required` and the `step` to take: `second_factor` or `sign_in`."""
 
     kind: str
     request_type: type[BaseModel]
     fresh_proof: bool = False
+    callers: frozenset[CallerKind] | None = None
 
     def __post_init__(self) -> None:
         if not _KIND_RE.fullmatch(self.kind):
             raise ValueError(f"invalid operation kind: {self.kind!r}")
         if not (isinstance(self.request_type, type) and issubclass(self.request_type, BaseModel)):
             raise TypeError("OperationKindSpec.request_type must be a Pydantic BaseModel subclass")
+        if self.callers is not None and (
+            not isinstance(self.callers, frozenset) or not self.callers
+            or any(not isinstance(c, CallerKind) for c in self.callers)
+        ):
+            raise TypeError("OperationKindSpec.callers must be a non-empty frozenset of CallerKind")
 
 
 @dataclass(frozen=True)
@@ -237,8 +243,8 @@ def validate_operation_routes(
     seen_names: set[str],
     seen_paths: set[str],
 ) -> None:
-    """Refuse duplicate stable names or paths; owners sharing a path must agree on its callers,
-    declare each kind once and give every request type an `id`."""
+    """Refuse duplicate stable names or paths; owners sharing a path must declare each kind once
+    and give every request type an `id`."""
     for route in operations:
         if not isinstance(route, OperationRoute):
             raise TypeError("operations entries must be OperationRoute instances")
@@ -247,8 +253,6 @@ def validate_operation_routes(
         seen_names.add(route.stable_name)
     for owners in _owners_by_path(operations):
         if len(owners) > 1:
-            if len({owner.callers for owner in owners}) > 1:
-                raise ValueError(f"owners of {owners[0].submit_path!r} name different callers")
             kinds = [spec for owner in owners for spec in owner.kinds]
             if len({spec.kind for spec in kinds}) != len(kinds):
                 raise ValueError(f"a kind is declared twice on {owners[0].submit_path!r}")
@@ -266,6 +270,20 @@ def _owners_by_path(operations: Sequence[OperationRoute]) -> list[tuple[Operatio
     for route in operations:
         grouped.setdefault(route.contract, []).append(route)
     return [tuple(owners) for owners in grouped.values()]
+
+
+def _kind_callers(owners: Sequence[OperationRoute]) -> dict[str, frozenset[CallerKind]]:
+    return {spec.kind: spec.callers if spec.callers is not None else owner.callers
+            for owner in owners for spec in owner.kinds}
+
+
+def _path_callers(owners: Sequence[OperationRoute]) -> frozenset[CallerKind]:
+    return frozenset().union(*_kind_callers(owners).values())
+
+
+def _owners_of(owners: Sequence[OperationRoute], caller: Caller) -> list[OperationRoute]:
+    """Owners with a kind of the caller's kind, registration aside: all that can hold its ids."""
+    return [o for o in owners if caller.kind in _path_callers((o,))]
 
 
 def _path_name(owners: tuple[OperationRoute, ...]) -> str:
@@ -350,13 +368,14 @@ def operation_callers_for_path(
     path: str, operations: Sequence[OperationRoute],
 ) -> frozenset[CallerKind] | None:
     """Return allowed caller kinds for an operation submit or read-back path, or None."""
-    for route in operations:
-        if path == route.submit_path:
-            return route.callers
-        if path.startswith(route.submit_path + "/"):
-            rest = path[len(route.submit_path) + 1 :]
+    for owners in _owners_by_path(operations):
+        submit_path = owners[0].submit_path
+        if path == submit_path:
+            return _path_callers(owners)
+        if path.startswith(submit_path + "/"):
+            rest = path[len(submit_path) + 1 :]
             if rest and "/" not in rest:
-                return route.callers
+                return _path_callers(owners)
     return None
 
 
@@ -380,13 +399,14 @@ def _make_submit_view(
     route = owners[0]
     adapter = _build_union_adapter(tuple(spec for owner in owners for spec in owner.kinds))
     owner_of = {spec.kind: owner for owner in owners for spec in owner.kinds}
+    kind_callers, path_callers = _kind_callers(owners), _path_callers(owners)
     needs_fresh_proof = frozenset(spec.kind for o in owners for spec in o.kinds if spec.fresh_proof)
     name = _path_name(owners)
     body_limit = max(owner.max_body_bytes for owner in owners)
 
     async def _handle(request: web.Request) -> web.Response:
         caller: Caller = request[CALLER_KEY]
-        if caller.kind not in route.callers:
+        if caller.kind not in path_callers:
             return web.json_response({"error": "not_found"}, status=404)
         if request.get(COOKIE_AUTH_KEY, False):
             origins = request.headers.getall("Origin", [])
@@ -405,6 +425,10 @@ def _make_submit_view(
             return web.json_response({"error": "bad_request"}, status=400)
 
         kind: str = payload.kind
+        if caller.kind not in kind_callers[kind] or (
+            caller.service is not None and not caller.service.submits(route.contract, kind)
+        ):
+            return web.json_response({"error": "not_found"}, status=404)
         owner = owner_of[kind]
         op_request = OperationRequest(caller=caller, payload=payload)
         try:
@@ -418,9 +442,9 @@ def _make_submit_view(
             if len(owners) == 1:
                 answer = await owner.submit_handler(op_request)
             else:
-                identity = (route.contract, caller.person_id, str(payload.id))
+                identity = (route.contract, caller.actor, str(payload.id))
                 async with locks.hold(identity):
-                    others = [o for o in owners if o is not owner]
+                    others = [o for o in _owners_of(owners, caller) if o is not owner]
                     answer = await _submit_to_owner(owner, others, op_request)
             status, body = serialize_operation_answer(
                 answer, result_type=owner.result_type, trace_id=trace_id(),
@@ -453,11 +477,11 @@ def _make_get_view(
     record_read: RecordReadFn,
     trace_id: TraceIdFn,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
-    route = owners[0]
+    route, path_callers = owners[0], _path_callers(owners)
 
     async def _handle(request: web.Request) -> web.Response:
         caller: Caller = request[CALLER_KEY]
-        if caller.kind not in route.callers:
+        if caller.kind not in path_callers:
             return web.json_response({"error": "not_found"}, status=404)
         if request.query:
             return web.json_response({"error": "bad_request"}, status=400)
@@ -466,7 +490,7 @@ def _make_get_view(
             return web.json_response({"error": "not_found"}, status=404)
         read_request = ReadRequest(caller=caller, item_id=item_id)
         try:
-            read, result_type = await _read_back(owners, read_request)
+            read, result_type = await _read_back(tuple(_owners_of(owners, caller)), read_request)
             status, body = serialize_item_read(read, item_type=result_type, trace_id=trace_id())
             outcome = read.outcome
         except Exception as exc:  # noqa: BLE001 — fail closed as unavailable
@@ -538,7 +562,7 @@ def add_operation_paths(
     for owners in _owners_by_path(operations):
         route, name = owners[0], _path_name(owners)
         kinds = [(owner, spec) for owner in owners for spec in owner.kinds]
-        callers = sorted(c.value for c in route.callers)
+        callers = sorted(c.value for c in _path_callers(owners))
         kind_refs: list[dict[str, str]] = []
         mapping: dict[str, str] = {}
         for owner, spec in kinds:

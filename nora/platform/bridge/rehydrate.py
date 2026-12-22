@@ -42,6 +42,7 @@ def message_to_dict(m: NormalizedMessage) -> dict[str, Any]:
         "conversation_type": m.conversation_type, "sender_id": m.sender_id,
         "sender_name": m.sender_name, "timestamp": m.timestamp, "body": m.body,
         "raw": m.raw, "mentions": sorted(m.mentions),
+        "tags_everyone": m.tags_everyone,
         "quote": ({"quoted_ts": m.quote.quoted_ts,
                    "author_id": m.quote.author_id,
                    "text": m.quote.text,
@@ -71,6 +72,8 @@ def message_from_dict(d: dict[str, Any]) -> NormalizedMessage:
         sender_name=d.get("sender_name"), timestamp=int(d["timestamp"]),
         body=d["body"], raw=dict(d.get("raw") or {}),
         mentions=frozenset(d.get("mentions") or ()),
+        # Strictly true: an envelope from before the flag has no key and reads as not tagging.
+        tags_everyone=d.get("tags_everyone") is True,
         quote=(Quote(quoted_ts=int(q["quoted_ts"]), author_id=q["author_id"],
                      text=q.get("text") or "",
                      row_id=None if q.get("row_id") is None else int(q["row_id"]),

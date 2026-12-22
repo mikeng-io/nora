@@ -30,6 +30,7 @@ from nora.domain.social_stream import (
     Probe,
     SocialItem,
     StorySnapshot,
+    frame_item,
 )
 from nora.infra.social.instagram_source import InstagramSocialSource
 
@@ -254,6 +255,51 @@ async def test_a_tagged_place_is_kept_as_one_bounded_line(bridge) -> None:
     assert isinstance(got, Page)
     assert got.items[0].location == "Placeholder Square"
     assert got.items[1].location == "x" * LOCATION_MAX_CHARS
+
+
+async def test_tagged_and_mentioned_handles_reach_items_and_story_frames(bridge) -> None:
+    fake, source = bridge
+    fake.answers["items"] = fixture("items_ok.json")
+    fake.answers["story"] = fixture("story_found.json")
+    page = await source.list_items(account=_ACCOUNT, after=None)
+    assert [(i.tagged, i.mentioned) for i in page.items] == [
+        ((), ()), (("synth.tagged", "synth_other"), ()),
+    ]
+    frames = (await source.story(account=_ACCOUNT)).frames
+    assert [(f.tagged, f.mentioned) for f in frames] == [
+        (("synth.tagged",), ("synth_mentioned",)), ((), ()), ((), ()),
+    ]
+    item = frame_item(network="instagram", account=_ACCOUNT.id, frame=frames[0])
+    assert (item.tagged, item.mentioned) == (("synth.tagged",), ("synth_mentioned",))
+
+
+@pytest.mark.parametrize(("sent", "kept"), [
+    ([], ()),
+    ("synth_a", ()),
+    (None, ()),
+    ([5, None, "two words", "12345", ""], ()),
+    (["@Synth_A", "synth_a ", "synth_b", "SYNTH_B"], ("synth_a", "synth_b")),
+    ([f"synth_{n}" for n in range(60)], tuple(f"synth_{n}" for n in range(50))),
+])
+async def test_handles_are_normalised_once_each_and_bounded(bridge, sent, kept) -> None:
+    fake, source = bridge
+    fx = fixture("items_ok.json")
+    fx["body"]["items"][0]["tagged"] = sent
+    fake.answers["items"] = fx
+    assert (await source.list_items(account=_ACCOUNT, after=None)).items[0].tagged == kept
+
+
+async def test_a_bridge_that_sends_no_tag_keys_still_reads(bridge) -> None:
+    fake, source = bridge
+    items, story = fixture("items_ok.json"), fixture("story_found.json")
+    for row in items["body"]["items"] + story["body"]["items"]:
+        for key in ("tagged", "tagged_known", "mentioned", "mentioned_known"):
+            row.pop(key, None)
+    fake.answers["items"], fake.answers["story"] = items, story
+    page = await source.list_items(account=_ACCOUNT, after=None)
+    frames = (await source.story(account=_ACCOUNT)).frames
+    assert len(page.items) == 2 and len(frames) == 3
+    assert {(i.tagged, i.mentioned) for i in (*page.items, *frames)} == {((), ())}
 
 
 async def test_list_items_carries_a_single_image_and_its_alt_text(bridge) -> None:

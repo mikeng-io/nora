@@ -823,3 +823,11 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # portal_origin = "https://portal.example"   # the portal's exact origin
 # pool_size = 4                    # requests' connections, no overflow; +2 beside them
 # statement_timeout_seconds = 5.0  # per statement, and per wait for a connection
+
+# [api.services.<name>] — one of Nora's own services on her private door; none by default.
+# `nora auth service` issues its credential, which only the service is given; Nora keeps the
+# printed recogniser in secret.toml under `recogniser_env`. Replacing it is swap and restart.
+
+# [api.services.example-bridge]   # optional: kinds = ["contract.kind"], sources, platform_account
+# contracts = ["intake"]           # what it may reach, reads included
+# recogniser_env = "NORA_SERVICE_EXAMPLE_BRIDGE"

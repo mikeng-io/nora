@@ -20,6 +20,7 @@ from nora.computer import (
 from nora.conversation import (
     DirectAccess,
     DirectChangeAudience,
+    OwedTurns,
     PortalLines,
     TranscriptRows,
     message_operations_route,
@@ -87,6 +88,7 @@ from nora.web.v1 import (
     build_door,
 )
 from nora.web.v1.changes import Clock
+from nora.web.v1.services import Services, service_reach
 
 log = logging.getLogger("nora.app.api")
 
@@ -132,19 +134,26 @@ def build_private_door(
     routes: Sequence[CollectionRoute[Any]],
     metrics: Metrics,
     token: str,
+    operations: Sequence[OperationRoute] = (),
+    services: Services | None = None,
 ) -> web.Application:
-    """Build the instrumented private door over the routes it is given. It takes no sign-in
-    step and ignores browser cookies."""
+    """Build the instrumented private door over the routes it is given: the operator, and each
+    registered service within its registration. It takes no sign-in step and ignores cookies."""
+    known = services if services is not None else Services()
+    known.check_served(operations)
 
     def _identify(authorization: str | None) -> Caller | None:
-        return identify_operator(authorization, token=token)
+        return identify_operator(authorization, token=token) or known.identify(authorization)
 
     app = build_door(
         routes=routes,
         identify=_identify,
         record=_make_recorder(metrics),
         trace_id=current_trace_id,
+        operations=operations,
+        record_operation=_make_operation_recorder(metrics),
     )
+    app.middlewares.append(service_reach)
     instrument_aiohttp_app(app)
     return app
 
@@ -280,6 +289,7 @@ def public_routes(
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
     transcript: TranscriptRows | None = None,
+    owed_turns: OwedTurns | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
@@ -354,13 +364,14 @@ def public_routes(
                 room_label=room_label,
             )
         )
-    if direct_access is not None or transcript is not None:
+    if any(dep is not None for dep in (direct_access, transcript, owed_turns)):
         if direct_access is None or primary_unit is None or transcript is None or screen is None:
             raise ValueError(
                 "direct_access, primary_unit, transcript and screen must be provided together"
             )
         routes.append(messages_route(
             access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
+            turns=owed_turns,
         ))
     if thread_graph is not None:
         if screen is None or topology is None or authority is None:
@@ -532,16 +543,18 @@ async def open_private_door(
     *,
     token: str,
     port: int = PRIVATE_API_PORT,
+    services: Services | None = None,
 ) -> web.AppRunner | None:
-    """Open the private door when there is an operator token. A port it cannot have leaves the
-    door closed and Nora running: nobody's conversation depends on it."""
-    if not token:
+    """Open the private door when there is an operator token or a registered service. A port it
+    cannot have leaves the door closed and Nora running: nobody's conversation depends on it."""
+    if not token and not services:
         log.info("private api door not opened: %s is unset", OPERATOR_TOKEN_ENV)
         return None
     app = build_private_door(
         routes=private_routes(deps),
         metrics=deps.metrics,
         token=token,
+        services=services,
     )
     try:
         runner = await serve(app, port, host=PRIVATE_API_HOST)
