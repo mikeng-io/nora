@@ -36,7 +36,8 @@ export default function Deck({ id, blobs, name, note, slides, at, go, leave }: G
   }, []);
   useEffect(() => { scroller.current!.scrollTo(0, 0); }, [at]);
   const slide = slides[at]!;
-  const step = (by: number) => { if (slides[at + by]) go(at + by); };
+  /** A finger that only taps asks for no other slide, and to open the same one anew would take what it taps from under it. */
+  const step = (by: number) => { if (by && slides[at + by]) go(at + by); };
   return (
     <dialog
       ref={box} className="slides" aria-label={t("slides.label", { title: name })} onCancel={(e) => { e.preventDefault(); leave(); }}

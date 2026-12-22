@@ -21,7 +21,9 @@ async function open(address: string) {
   const router = createRouter({ routeTree: top.addChildren([list, page]), history: createMemoryHistory({ initialEntries: ["/documents", address] }) });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>));
-  return { at: () => router.state.location.href };
+  let moves = 0;
+  router.subscribe("onBeforeNavigate", () => { moves++; });
+  return { at: () => router.state.location.href, moves: () => moves };
 }
 const shows = (what: () => void) => vi.waitFor(() => act(async () => what()), { timeout: 2_000 });
 const named = (name: string, tag = "button, a") => [...box.querySelectorAll<HTMLElement>(tag)].find((e) => (e.getAttribute("aria-label") ?? e.textContent) === name)!;
@@ -119,6 +121,21 @@ test("slides are walked by the keyboard, are where the address says, and give th
   await act(async () => void box.querySelector("dialog.slides")!.dispatchEvent(new Event("cancel", { cancelable: true })));
   await shows(() => expect(box.querySelector("dialog.slides")).toBeNull());
   expect([at(), document.activeElement]).toEqual(["/documents/doc-hill", named("Slides")]);
+});
+
+test("a finger that taps in the slides opens nothing anew, and one that moves across goes to the next", async () => {
+  const { at, moves } = await open("/documents/doc-hill?slide=2");
+  await shows(() => expect(box.querySelector("dialog.slides h2")).not.toBeNull());
+  const slide = box.querySelector("dialog.slides .slide")!, was = moves();
+  const finger = (from: number, to: number) => act(async () => {
+    slide.dispatchEvent(Object.assign(new Event("touchstart", { bubbles: true }), { touches: [{ clientX: from, clientY: 200 }] }));
+    slide.dispatchEvent(Object.assign(new Event("touchend", { bubbles: true }), { changedTouches: [{ clientX: to, clientY: 202 }] }));
+  });
+  await finger(200, 200);
+  await finger(200, 180);
+  expect([moves() - was, at()]).toEqual([0, "/documents/doc-hill?slide=2"]);
+  await finger(300, 180);
+  await shows(() => expect(at()).toBe("/documents/doc-hill?slide=3"));
 });
 
 test("at either end of the slides and of the pictures the keys go on working, for the focus stays on its button", async () => {
