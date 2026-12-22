@@ -55,7 +55,8 @@ chooses or widens its authority.
   reads that room as its holder would.
 - **The member authority shows only what it can establish.** A limit it cannot
   decide leaves the row out; a verdict it cannot reach makes the read unavailable
-  ([access](../identity/access.md#outcomes)).
+  ([access](../identity/access.md#outcomes)). It shows a row only when each room
+  the row rests on is recorded in full, platform and id, and known in the unit.
 - Member never lets a row out of a direct room: what a direct room contributed
   reaches its holder alone, while they are allowed `direct`
   ([direct messages](../identity/direct-messages.md#ownership)), though the
@@ -71,9 +72,12 @@ chooses or widens its authority.
   ([roster synchronisation](../identity/access.md#roster-synchronisation),
   [answers](../api/conventions.md#answers)).
 - A fact, trait or guess about a person other than the viewer never passes for a
-  member, even when it is also about them; one about no person, and any situation,
-  is judged by its evidence alone. A lesson is the operator's
+  member, even when it is also about them; one about no person, any situation and
+  a learned skill are judged by their evidence alone. A lesson is the operator's
   ([contracts](../api/contracts.md#reading)).
+- Member passes only external and location rows. A [deed](observation.md#deeds)
+  stays internal: its account, its sentence, outcome and time, is read apart under
+  the same room limits, and the deed row never leaves the read.
 - The viewer is their identity and each retired id now an
   [alias](../identity/linking.md#after-a-link) of it.
 - No authority receives content that a forget request, a hide or retention

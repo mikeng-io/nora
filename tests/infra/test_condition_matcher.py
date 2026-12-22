@@ -510,6 +510,27 @@ async def test_own_delivery_uses_the_latest_live_outcome_across_acts(engine):
     assert await _edges(engine) == {}
 
 
+@pytest.mark.parametrize(("destination", "shown"), [
+    (f"signal:{_ROOM}", "external"),
+    (f"discord:{_ROOM}", "internal"),
+    (_ROOM, "internal"),
+], ids=["same-room", "other-platform", "bare-destination"])
+async def test_own_delivery_keeps_the_exposure_only_into_the_intentions_full_room(
+    engine, destination, shown,
+):
+    act = _platform_act(destination=destination)
+    act = replace(act, authority=replace(act.authority, unit=_UNIT, intention="waiting"))
+    store = SqlActStore(engine, _registration())
+    await _intention(engine, "waiting", "act_event", {"own_delivery": True},
+                     origin_room=f"signal:{_ROOM}", exposure="external")
+    await _health(engine, "signal", "up")
+    assert await store.reserve(act)
+    await store.observe(act, Outcome("done"))
+    await condition_matcher(engine).run_once()
+    [row] = (await _rows(engine, INTENTION)).values()
+    assert (row["ending"], row["exposure"]) == ("achieved", shown)
+
+
 @pytest.mark.parametrize("case", [
     "message", "reaction", "wrong-person", "wrong-room", "opening-message",
     "deleted", "hidden", "withdrawn", "readded", "cleared", "revised", "unhealthy",

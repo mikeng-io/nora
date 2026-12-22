@@ -537,23 +537,30 @@ class SqlCognitiveGraph:
             witness_source, origin=origin, lineage=lineage,
             unit_pass=intention["origin_room"] is None or is_dm, is_dm=is_dm,
         )
-        scope = inherited_scope(
-            (
-                InputScope(intention["exposure"], Lineage.from_json(intention["lineage"])),
-                InputScope(witness_scope["exposure"], lineage),
-            ),
-            build_lineage=Lineage(), minimum="internal",
+        witness_exposure = witness_scope["exposure"]
+        # Nora's own delivery into the intention's room tells nothing that room did not hear.
+        if (
+            witness_source == "nora_act_outcome" and witness_exposure == "internal"
+            and witness_scope.get("act_kind") == "delivery"
+            and witness_scope.get("verdict") == "done"
+            and _same_room(witness_scope.get("destination"), intention["origin_room"])
+        ):
+            witness_exposure = intention["exposure"]
+        inputs = (
+            InputScope(intention["exposure"], Lineage.from_json(intention["lineage"])),
+            InputScope(witness_exposure, lineage),
         )
+        scope = inherited_scope(inputs, build_lineage=Lineage(), minimum="external")
+        edge = inherited_scope(inputs, build_lineage=Lineage(), minimum="internal")
         unit, intention_id = intention["unit"], intention["id"]
         clock = self._engine.get_execution_options().get("semantic_clock")
         stamp = clock() if clock is not None else sa.func.clock_timestamp()
-        limits = {
-            "exposure": scope.exposure, "lineage": scope.lineage.to_json(),
-        }
         ended = await conn.scalar(sa.update(INTENTION).where(
             INTENTION.c.unit == unit, INTENTION.c.id == intention_id, INTENTION.c.state == "open",
-        ).values(state="ended", ending=ending, ended_at=stamp, **limits)
-          .returning(INTENTION.c.ended_at))
+        ).values(
+            state="ended", ending=ending, ended_at=stamp,
+            exposure=scope.exposure, lineage=scope.lineage.to_json(),
+        ).returning(INTENTION.c.ended_at))
         if ended is None:
             return
         await self._insert(conn, EDGE, {
@@ -564,7 +571,7 @@ class SqlCognitiveGraph:
             "pass": pass_id,
             "origin_room": intention["origin_room"], "occurred_at": witness_at,
             "asserted_at": ended, "identities": intention["identities"],
-            **limits,
+            "exposure": edge.exposure, "lineage": edge.lineage.to_json(),
         })
         await self._retire_watches(conn, intention)
 
@@ -708,3 +715,10 @@ class SqlCognitiveGraph:
             .where(identity == row_id, table.c.unit == unit)
             .values(state="tombstoned", **clear)
         )
+
+
+def _same_room(destination: str | None, room: str | None) -> bool:
+    """Whether the destination is the room: one full reference, `platform:id`, both name."""
+    if destination is None or split_room(destination)[0] is None:
+        return False
+    return destination == room
