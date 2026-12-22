@@ -3022,6 +3022,7 @@ CREATE UNIQUE INDEX uq_graph_deed_pass_room ON public.graph_deed USING btree (un
 CREATE UNIQUE INDEX uq_leftovers_pass ON public.graph_stimulus USING btree (unit, occurrence) WHERE (kind = 'leftovers'::text);
 CREATE UNIQUE INDEX uq_lesson_revision_seq ON public.lesson_revision USING btree (lesson_id, seq);
 CREATE UNIQUE INDEX uq_memo_revision_seq ON public.memo_revision USING btree (memo_id, seq);
+CREATE UNIQUE INDEX uq_messages_portal_operation ON public.messages USING btree (platform, conversation_id, platform_message_id) WHERE (platform = 'portal'::text);
 CREATE UNIQUE INDEX uq_nora_act_executor_key ON public.nora_act USING btree (executor, idempotency_key);
 CREATE UNIQUE INDEX uq_otp_attempt_ok ON public.otp_attempt USING btree (challenge_id) WHERE ok;
 CREATE UNIQUE INDEX uq_presence_event_key ON public.presence_event USING btree (unit, subject_id, event, episode_ts) NULLS NOT DISTINCT;

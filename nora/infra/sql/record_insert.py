@@ -69,24 +69,31 @@ async def resolve_live_mentions(
         return None
 
 
+class UnownedLineError(RuntimeError):
+    """A line that must have an owner has none, so it is not written: nobody could read it."""
+
+
 async def direct_line_owner(
     message: NormalizedMessage, person_id: str | None, is_nora: bool,
-    resolve: DirectOwnerResolver | None, metrics: Any,
+    resolve: DirectOwnerResolver | None, metrics: Any, required: bool = False,
 ) -> str | None:
     """The holder of a direct line's address; None for a group line. An unknown or unreadable
-    holder, or a line someone else sent there, is stored unowned and counted."""
+    holder, or a line someone else sent there, is stored unowned and counted, or refused where
+    an owner is `required`."""
     if message.conversation_type != "dm":
         return None
     owner, reason = None, "unknown"
     if resolve is not None:
         try:
             owner = await resolve(message.platform, message.conversation_id)
-        except Exception:  # noqa: BLE001 — store the line unowned; names no person or address
+        except Exception:  # noqa: BLE001 — no owner is known; names no person or address
             reason = "unavailable"
     if owner is not None and not is_nora and person_id != owner:
         owner, reason = None, "other_sender"  # never shown to the holder as their own words
     if owner is None and metrics is not None:
         metrics.inc("nora_direct_lines_unowned_total", platform=message.platform, reason=reason)
+    if owner is None and required:
+        raise UnownedLineError(reason)
     return owner
 
 
