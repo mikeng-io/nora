@@ -1,7 +1,6 @@
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
-import { music } from "./dev/music.ts";
 import { installable } from "./installable.ts";
 
 // In development the browser still talks only to its own origin: /v1 is forwarded
@@ -9,7 +8,7 @@ import { installable } from "./installable.ts";
 const api = process.env.NORA_API;
 
 export default defineConfig({
-  plugins: [react(), installable(), process.env.VITE_NORA_MUSIC ? music() : null],
+  plugins: [react(), installable()],
   // The document catalogue is still read from ../app, which finds its packages here.
   resolve: { alias: { "@": fileURLToPath(new URL("../app/src", import.meta.url)) }, dedupe: ["zod", "@json-render/core", "@json-render/react", "react"] },
   server: {

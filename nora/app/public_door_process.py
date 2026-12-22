@@ -91,7 +91,14 @@ class Readiness:
     async def check(self) -> bool:
         """Ask every probe at once, then the boot reads once they pass; publish the answer."""
         names = tuple(self._probes)
-        answers = await asyncio.gather(*(self._ask(self._probes[name]) for name in names))
+        asked = [asyncio.ensure_future(self._ask(self._probes[name])) for name in names]
+        try:
+            answers = await asyncio.gather(*asked)
+        except asyncio.CancelledError:
+            # The gather ends with the first question that stops; another may be closing its
+            # connection still.
+            await asyncio.wait(asked, timeout=LOOP_CLOSE_SECONDS)
+            raise
         failing = tuple(name for name, ok in zip(names, answers, strict=True) if not ok)
         if not failing and not self._booted:
             self._booted = await self._ask(self._booted_now)

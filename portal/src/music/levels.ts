@@ -1,4 +1,4 @@
-// How loud a song is from low to high, all along it. It is worked out before the song is played:
+// How loud a song is from low to high, all along it, worked out before the song is played:
 // a phone that passes the sound itself through an analyser may fall silent when its screen locks.
 
 /** The middle of each band, in hertz. */
@@ -37,4 +37,25 @@ export function levels(sound: Float32Array, perSecond: number): Uint8Array<Array
 export function levelsAt(all: Uint8Array, seconds: number, into: Float32Array) {
   const n = BANDS.length, at = Math.max(0, seconds * RATE), f = Math.floor(at), part = at - f;
   for (let b = 0; b < n; b++) into[b] = ((all[f * n + b] ?? 0) * (1 - part) + (all[(f + 1) * n + b] ?? 0) * part) / 255;
+}
+
+/** How a song sounds: its loudness, and between which seconds it is heard at all. Many begin or end in seconds of silence. */
+export type Loudness = { levels: Uint8Array<ArrayBuffer>; from: number; to: number };
+
+/** How much quieter than its loud moments a song is where nobody hears it: 45 dB. */
+const UNHEARD = 10 ** (-45 / 20);
+
+export function loudness(sound: Float32Array, perSecond: number): Loudness {
+  const hop = Math.round(perSecond / RATE), whole = sound.length / perSecond;
+  const loud = Float32Array.from({ length: Math.floor(sound.length / hop) }, (_, f) => {
+    let sum = 0;
+    for (let i = f * hop; i < (f + 1) * hop; i++) sum += sound[i]! ** 2;
+    return Math.sqrt(sum / hop);
+  });
+  const full = loud.toSorted()[Math.floor(loud.length * 0.98)] ?? 0;
+  const heard = (v: number) => v > full * UNHEARD;
+  const first = loud.findIndex(heard), last = loud.findLastIndex(heard);
+  // A song that is silent throughout keeps its whole length.
+  const ends = first < 0 ? { from: 0, to: whole } : { from: first / RATE, to: Math.min(whole, (last + 1) / RATE) };
+  return { levels: levels(sound, perSecond), ...ends };
 }

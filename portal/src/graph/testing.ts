@@ -35,7 +35,7 @@ export async function graphOf(rows: Holding[], me = "ben") {
   return graph.get();
 }
 
-/** Whoever answers for the rows, a few to a page, and what was asked: of the shape, of words and of single rows. */
+/** Whoever answers for the rows as they were when asked, a few to a page, and what was asked: of the shape, of words and of single rows. */
 const fresh = {
   page: 1_000, whole: true,
   /** How many rows come at once when they are asked for by name, and which are left out of an answer that says it is not whole. */
@@ -76,23 +76,26 @@ const taking = async () => {
 export const answers = {
   async holdings(asked: HoldingsAsked) {
     nora.shapes.push(asked);
+    const { rows } = nora;
     await taking();
     if ("until" in asked && NOW - Date.parse(asked.until!) >= nora.shut * 3_600_000) throw new Refused();
     if (nora.silent === "shapes") return away();
-    const all = nora.rows.filter((r) => unitOf(r) === asked.unit && ("open" in asked ? r.state === "open" || (r.form === "situation" && r.state === "current") : r.at! > asked.since && (!asked.until || r.at! <= asked.until)))
+    const all = rows.filter((r) => unitOf(r) === asked.unit && ("open" in asked ? r.state === "open" || (r.form === "situation" && r.state === "current") : r.at! > asked.since && (!asked.until || r.at! <= asked.until)))
       .sort((a, b) => ("open" in asked ? a.id.localeCompare(b.id) : b.at!.localeCompare(a.at!))).map((r): Holding => ({ ...r, text: null, words: "not_sent" }));
     return answer(all, Number(asked.cursor ?? 0), Math.min(asked.limit, nora.page));
   },
   async holdingWords(unit: string, ids: string[]) {
     nora.words.push(ids);
+    const { rows } = nora;
     await taking();
-    return nora.silent === "words" ? away() : answer(nora.rows.filter((r) => unitOf(r) === unit && ids.includes(r.id)), 0, nora.gives, "ids");
+    return nora.silent === "words" ? away() : answer(rows.filter((r) => unitOf(r) === unit && ids.includes(r.id)), 0, nora.gives, "ids");
   },
   async holding(id: string) {
     nora.ones.push(id);
+    const { rows } = nora;
     await taking();
     if (nora.silent === "words") return away();
-    const r = nora.rows.find((o) => o.id === id);
+    const r = rows.find((o) => o.id === id);
     return ok<HoldingWhole | null>(r ? { ...r, lines: r.lines.slice(0, LINES), unit: unitOf(r), thread: r.id === "aim" ? "thread-of-aim" : null } : null);
   },
 };

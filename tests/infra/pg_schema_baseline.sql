@@ -407,6 +407,11 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
+);
+);
+);
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -674,8 +679,12 @@ ADD CONSTRAINT message_edit_pkey PRIMARY KEY (id);
 ADD CONSTRAINT message_reaction_message_id_fkey FOREIGN KEY (message_id) REFERENCES public.messages(id) ON DELETE CASCADE;
 ADD CONSTRAINT message_reaction_pkey PRIMARY KEY (id);
 ADD CONSTRAINT messages_pkey PRIMARY KEY (id);
+ADD CONSTRAINT music_lists_pkey PRIMARY KEY (unit);
 ADD CONSTRAINT music_queue_pkey PRIMARY KEY (id);
 ADD CONSTRAINT music_session_pkey PRIMARY KEY (guild_id);
+ADD CONSTRAINT music_songs_pkey PRIMARY KEY (id);
+ADD CONSTRAINT music_sounds_pkey PRIMARY KEY (song);
+ADD CONSTRAINT music_sounds_song_fkey FOREIGN KEY (song) REFERENCES public.music_songs(id) ON DELETE CASCADE;
 ADD CONSTRAINT nora_act_outcome_pkey PRIMARY KEY (id);
 ADD CONSTRAINT nora_act_pkey PRIMARY KEY (id);
 ADD CONSTRAINT nora_pass_output_pkey PRIMARY KEY (id);
@@ -722,6 +731,8 @@ ADD CONSTRAINT pk_managed_membership PRIMARY KEY (person_id, scope_kind, scope_i
 ADD CONSTRAINT pk_managed_scoped_name PRIMARY KEY (person_id, scope_kind, scope_id);
 ADD CONSTRAINT pk_media_item PRIMARY KEY (message_id, sha256);
 ADD CONSTRAINT pk_memory_operation PRIMARY KEY (actor, id);
+ADD CONSTRAINT pk_music_operations PRIMARY KEY (actor, id);
+ADD CONSTRAINT pk_music_work PRIMARY KEY (kind, subject);
 ADD CONSTRAINT pk_person_consent PRIMARY KEY (person_id, consent);
 ADD CONSTRAINT pk_registry PRIMARY KEY (id, unit);
 ADD CONSTRAINT platform_object_state_pkey PRIMARY KEY (id);
@@ -820,6 +831,7 @@ ADD CONSTRAINT uq_message_edit_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_message_reaction_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_messages_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_music_queue_guild_position UNIQUE (guild_id, "position");
+ADD CONSTRAINT uq_music_songs_unit_locator UNIQUE (unit, locator);
 ADD CONSTRAINT uq_nora_act_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_nora_act_id_unit UNIQUE (id, unit);
 ADD CONSTRAINT uq_nora_act_outcome_graph_replaces UNIQUE (replaces);
@@ -1103,9 +1115,16 @@ ALTER TABLE ONLY public.messages
 ALTER TABLE ONLY public.messages
 ALTER TABLE ONLY public.messages
 ALTER TABLE ONLY public.messages
+ALTER TABLE ONLY public.music_lists
+ALTER TABLE ONLY public.music_operations
 ALTER TABLE ONLY public.music_queue
 ALTER TABLE ONLY public.music_queue
 ALTER TABLE ONLY public.music_session
+ALTER TABLE ONLY public.music_songs
+ALTER TABLE ONLY public.music_songs
+ALTER TABLE ONLY public.music_sounds
+ALTER TABLE ONLY public.music_sounds
+ALTER TABLE ONLY public.music_work
 ALTER TABLE ONLY public.nora_act
 ALTER TABLE ONLY public.nora_act
 ALTER TABLE ONLY public.nora_act
@@ -1914,8 +1933,20 @@ CONSTRAINT ck_messages_graph_inferred_detail CHECK (((basis = 'inferred'::text) 
 CONSTRAINT ck_messages_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_messages_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_messages_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
+CONSTRAINT ck_music_lists_report CHECK ((((report_id IS NULL) = (report_actor IS NULL)) AND ((report_id IS NULL) = (report_number IS NULL)) AND ((report_id IS NULL) = (report_digest IS NULL)) AND ((report_id IS NULL) = (report_recorded_at IS NULL)))),
+CONSTRAINT ck_music_lists_revision CHECK ((revision >= 0)),
+CONSTRAINT ck_music_lists_unit CHECK ((length(unit) > 0))
+CONSTRAINT ck_music_operations_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+CONSTRAINT ck_music_operations_kind CHECK (((kind = ANY (ARRAY['add'::text, 'go_past'::text, 'pause'::text, 'resume'::text, 'put_next'::text, 'remove'::text, 'play_on'::text, 'stop_on'::text, 'report'::text])) AND (kind <> 'report'::text))),
+CONSTRAINT ck_music_operations_outcome CHECK ((((outcome = 'complete'::text) AND (reason IS NULL)) OR ((outcome = 'rejected'::text) AND (reason = ANY (ARRAY['no_such_song'::text, 'list_full'::text])))))
 CONSTRAINT ck_music_queue_position_non_negative CHECK (("position" >= 0))
 CONSTRAINT ck_music_session_volume_range CHECK (((volume >= (0.0)::double precision) AND (volume <= (2.0)::double precision)))
+CONSTRAINT ck_music_songs_seconds CHECK ((seconds > 0))
+CONSTRAINT ck_music_sounds_heard CHECK ((((0)::double precision <= sounds_from) AND (sounds_from <= sounds_to))),
+CONSTRAINT ck_music_sounds_sha256 CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),
+CONSTRAINT ck_music_sounds_size CHECK ((size > 0))
+CONSTRAINT ck_music_work_claim CHECK (((owner IS NULL) = (expires IS NULL))),
+CONSTRAINT ck_music_work_kind CHECK ((kind = ANY (ARRAY['sound'::text, 'pick'::text, 'drop'::text])))
 CONSTRAINT ck_nora_act_act_kind CHECK ((act_kind = ANY (ARRAY['delivery'::text, 'effect'::text, 'delegation'::text]))),
 CONSTRAINT ck_nora_act_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_nora_act_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
@@ -2526,6 +2557,9 @@ CREATE INDEX idx_messages_dream_lag ON public.messages USING btree (conversation
 CREATE INDEX idx_messages_is_nora ON public.messages USING btree (is_nora);
 CREATE INDEX idx_messages_room_kind ON public.messages USING btree (conversation_id, platform, conversation_type);
 CREATE INDEX idx_messages_unowned_direct ON public.messages USING btree (person_id) WHERE ((conversation_type = 'dm'::text) AND (direct_owner IS NULL));
+CREATE INDEX idx_music_songs_played ON public.music_songs USING btree (unit, played_at DESC, id DESC) WHERE (played_at IS NOT NULL);
+CREATE INDEX idx_music_sounds_key ON public.music_sounds USING btree (blob_key);
+CREATE INDEX idx_music_work_due ON public.music_work USING btree (not_before);
 CREATE INDEX idx_nora_act_outcome_act ON public.nora_act_outcome USING btree (act_id, id);
 CREATE INDEX idx_nora_act_pass ON public.nora_act USING btree (unit, pass);
 CREATE INDEX idx_nora_pass_output_pass ON public.nora_pass_output USING btree (unit, pass);
@@ -2787,8 +2821,13 @@ CREATE TABLE public.message_delete (
 CREATE TABLE public.message_edit (
 CREATE TABLE public.message_reaction (
 CREATE TABLE public.messages (
+CREATE TABLE public.music_lists (
+CREATE TABLE public.music_operations (
 CREATE TABLE public.music_queue (
 CREATE TABLE public.music_session (
+CREATE TABLE public.music_songs (
+CREATE TABLE public.music_sounds (
+CREATE TABLE public.music_work (
 CREATE TABLE public.nora_act (
 CREATE TABLE public.nora_act_outcome (
 CREATE TABLE public.nora_pass_output (
@@ -4286,6 +4325,7 @@ actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
 actor text NOT NULL,
+actor text NOT NULL,
 actor_id text,
 actor_status text NOT NULL,
 adaptor_name text NOT NULL,
@@ -4332,6 +4372,7 @@ as_of bigint,
 as_of bigint,
 as_of timestamp with time zone CONSTRAINT memory_work_item_as_of_not_null NOT NULL,
 as_of timestamp with time zone NOT NULL,
+as_of timestamp with time zone,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
@@ -4390,6 +4431,7 @@ asserted_at timestamp with time zone DEFAULT now() NOT NULL,
 asserted_at timestamp with time zone,
 asserted_by text,
 asserted_by text,
+at double precision DEFAULT '0'::double precision NOT NULL,
 at timestamp with time zone NOT NULL,
 at timestamptz := clock_timestamp();
 at_home_of text[] DEFAULT '{}'::text[],
@@ -4404,6 +4446,7 @@ at_ts bigint NOT NULL,
 attempt integer NOT NULL,
 attempted_at timestamp with time zone NOT NULL,
 attempts integer DEFAULT 0 CONSTRAINT memory_work_item_attempts_not_null NOT NULL,
+attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
 attempts integer DEFAULT 0 NOT NULL,
@@ -4470,6 +4513,7 @@ basis text NOT NULL,
 batched boolean DEFAULT false CONSTRAINT graph_arrival_batched_not_null NOT NULL
 battery double precision,
 begin_event text NOT NULL,
+blob_key text NOT NULL,
 blob_key text,
 blob_key text,
 blocked jsonb DEFAULT '[]'::jsonb NOT NULL,
@@ -4520,6 +4564,7 @@ build_lineage jsonb CONSTRAINT rollup_tie_lineage_not_null NOT NULL,
 built_at text,
 built_at timestamp with time zone DEFAULT now() NOT NULL,
 built_at timestamp with time zone,
+by_name text,
 c.identities, c.lineage) AS image
 c.identities, c.lineage))::text))
 calls integer DEFAULT 0 NOT NULL,
@@ -4814,7 +4859,9 @@ detail jsonb DEFAULT '{}'::jsonb NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
+detail text,
 digest constant text := md5(p_payload);
+digest text NOT NULL,
 digest text NOT NULL,
 digest text NOT NULL,
 digest.digest AS sha256,
@@ -4960,6 +5007,7 @@ excluded.revoked_at);
 executor text NOT NULL,
 expired_at timestamp with time zone,
 expired_reason text,
+expires timestamp with time zone,
 expires_at bigint
 expires_at timestamp with time zone NOT NULL,
 expires_at timestamp with time zone NOT NULL,
@@ -5021,6 +5069,8 @@ fact_id uuid NOT NULL,
 fact_id uuid NOT NULL,
 fact_key text,
 fact_value jsonb,
+failed_at timestamp with time zone,
+failing_since timestamp with time zone,
 failure_reason text,
 failure_stage text,
 family text NOT NULL,
@@ -5058,6 +5108,7 @@ follows integer DEFAULT 0,
 form text NOT NULL,
 form text NOT NULL,
 former_person_id text NOT NULL,
+found_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 from_stimulus_id bigint CONSTRAINT cognition_wake_from_signal_id_not_null NOT NULL,
 from_stimulus_id bigint NOT NULL,
 frontier_ts bigint NOT NULL,
@@ -5124,6 +5175,7 @@ head_observation_id bigint,
 head_revision_id uuid NOT NULL,
 head_revision_id uuid NOT NULL,
 head_revision_id uuid,
+heard timestamp with time zone,
 hidden_at bigint,
 historical boolean DEFAULT false CONSTRAINT memory_work_item_historical_not_null NOT NULL,
 historical boolean DEFAULT false NOT NULL
@@ -5249,6 +5301,8 @@ id uuid DEFAULT gen_random_uuid() NOT NULL,
 id uuid DEFAULT gen_random_uuid() NOT NULL,
 id uuid DEFAULT gen_random_uuid() NOT NULL,
 id uuid DEFAULT gen_random_uuid() NOT NULL,
+id uuid NOT NULL,
+id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
@@ -5436,11 +5490,14 @@ kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
+kind text NOT NULL,
+kind text NOT NULL,
 kratos_identity_id text,
 label text,
 label text,
 last_activity_at timestamp with time zone NOT NULL,
 last_activity_at timestamp with time zone NOT NULL,
+last_added_by text,
 last_adjudicated_at bigint,
 last_allowed_at bigint NOT NULL,
 last_cluster_id integer DEFAULT 0 NOT NULL,
@@ -5494,6 +5551,7 @@ lease_owner text,
 leased_until timestamp with time zone,
 left(jsonb_path_query_first(r.spec,
 lesson_id uuid NOT NULL,
+levels bytea NOT NULL,
 lexeme_basis text[] DEFAULT '{}'::text[] NOT NULL,
 lifecycle text DEFAULT 'active'::text NOT NULL,
 likes bigint,
@@ -5573,6 +5631,7 @@ loaded_at timestamp with time zone NOT NULL,
 local_date text NOT NULL,
 location boolean DEFAULT false NOT NULL,
 location text,
+locator text NOT NULL,
 logical_now_ms bigint NOT NULL,
 lost_intention text
 lost_room text,
@@ -5580,6 +5639,7 @@ lost_tools integer DEFAULT 0 NOT NULL,
 m.hidden_at IS NOT NULL OR EXISTS (
 made_at bigint NOT NULL,
 made_at bigint NOT NULL,
+made_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 manifest_status text NOT NULL,
 matcher text NOT NULL,
 mean_arrival_minute double precision,
@@ -5728,6 +5788,7 @@ nora_graph_notice_image('edge', NULL, e.exposure, e.origin_room,
 nora_graph_notice_image('intention', NULL, i.exposure, i.origin_room,
 nora_graph_notice_image('intention', NULL, i.exposure, i.origin_room,
 nora_graph_search_project(
+not_before timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 note text,
 note_id text,
 note_id text,
@@ -5957,6 +6018,7 @@ outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
 outcome text NOT NULL,
+outcome text NOT NULL,
 outcome text,
 outcome text,
 outcome text,
@@ -5971,6 +6033,7 @@ owed_to text NOT NULL,
 owed_to text[] NOT NULL,
 owed_to text[] NOT NULL,
 owner text NOT NULL,
+owner text,
 owner_generation integer,
 owner_id text NOT NULL
 owner_id text NOT NULL,
@@ -6178,6 +6241,7 @@ platform_message_ids_json jsonb,
 platform_ms bigint,
 platform_ref text,
 platform_refs jsonb,
+played_at timestamp with time zone,
 pointer_kind text,
 pointer_ref text,
 pos_id bigint NOT NULL,
@@ -6235,6 +6299,7 @@ reason text NOT NULL,
 reason text NOT NULL,
 reason text NOT NULL,
 reason text NOT NULL,
+reason text,
 reason text,
 reason text,
 reason text,
@@ -6371,6 +6436,7 @@ recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT now() NOT NULL
 recorded_at timestamp with time zone DEFAULT now() NOT NULL
 recorded_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -6446,6 +6512,11 @@ replies_ab integer,
 replies_ba integer,
 reply_comment_id text,
 reply_text text,
+report_actor text,
+report_digest text,
+report_id uuid,
+report_number bigint,
+report_recorded_at timestamp with time zone,
 reposts bigint,
 request jsonb DEFAULT '{}'::jsonb NOT NULL,
 request jsonb NOT NULL,
@@ -6754,9 +6825,11 @@ rev_skill text,
 rev_skill text,
 review_time timestamp with time zone,
 revised boolean DEFAULT false NOT NULL,
+revision bigint DEFAULT '0'::bigint NOT NULL,
 revision bigint DEFAULT '1'::bigint NOT NULL,
 revision bigint DEFAULT '1'::bigint NOT NULL,
 revision bigint DEFAULT '1'::bigint NOT NULL,
+revision bigint NOT NULL,
 revision integer DEFAULT 0 NOT NULL,
 revision integer DEFAULT 1 NOT NULL,
 revision integer NOT NULL,
@@ -6824,6 +6897,7 @@ scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
+seconds integer NOT NULL,
 seen_at timestamp with time zone DEFAULT now() NOT NULL,
 seen_at timestamp with time zone NOT NULL,
 sender_id text NOT NULL,
@@ -6869,6 +6943,7 @@ sha256 text NOT NULL,
 sha256 text NOT NULL,
 sha256 text NOT NULL,
 sha256 text NOT NULL,
+sha256 text NOT NULL,
 sha256 text,
 shortcode text NOT NULL,
 side text NOT NULL,
@@ -6876,6 +6951,7 @@ silence_reason text,
 situation jsonb NOT NULL,
 size bigint DEFAULT '0'::bigint NOT NULL,
 size bigint DEFAULT '0'::bigint NOT NULL,
+size bigint NOT NULL,
 size integer DEFAULT 0 NOT NULL,
 size_bytes bigint NOT NULL,
 size_bytes bigint NOT NULL,
@@ -6884,6 +6960,9 @@ slug text NOT NULL,
 snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
 snapshot jsonb NOT NULL
 snapshot jsonb NOT NULL,
+song uuid NOT NULL,
+sounds_from double precision NOT NULL,
+sounds_to double precision NOT NULL,
 source := 'messages';
 source text DEFAULT 'fold'::text NOT NULL,
 source text NOT NULL
@@ -6959,6 +7038,7 @@ started_at_ms bigint NOT NULL,
 started_by text,
 started_ts bigint NOT NULL,
 started_ts bigint NOT NULL,
+state jsonb NOT NULL,
 state text CONSTRAINT entity_state_not_null1 NOT NULL,
 state text DEFAULT 'bound'::text NOT NULL,
 state text DEFAULT 'live'::text CONSTRAINT entity_state_not_null NOT NULL,
@@ -7075,6 +7155,7 @@ subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
 subject text NOT NULL,
+subject text NOT NULL,
 subject uuid NOT NULL,
 subject_id text NOT NULL,
 subject_id text NOT NULL,
@@ -7162,6 +7243,7 @@ through_stimulus_id bigint NOT NULL,
 time_quality text NOT NULL,
 time_quality text NOT NULL,
 title text DEFAULT ''::text NOT NULL,
+title text NOT NULL,
 title text NOT NULL,
 title text NOT NULL,
 title text NOT NULL,
@@ -7326,6 +7408,10 @@ unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
+unit text NOT NULL,
+unit text NOT NULL,
+unit text NOT NULL,
+unit text,
 unit text,
 unit text,
 unit text,
@@ -7358,6 +7444,7 @@ unit_id text DEFAULT ''::text NOT NULL,
 units text[] DEFAULT '{}'::text[] NOT NULL,
 units text[] NOT NULL,
 units text[],
+unplayable boolean DEFAULT false NOT NULL,
 unprojected integer DEFAULT 0 NOT NULL,
 unsupported text[] DEFAULT '{}'::text[] NOT NULL,
 updated_at bigint NOT NULL,

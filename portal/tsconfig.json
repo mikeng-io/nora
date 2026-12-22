@@ -44,7 +44,6 @@
   "include": [
     "src",
     "vite.config.ts",
-    "installable.ts",
-    "dev"
+    "installable.ts"
   ]
 }

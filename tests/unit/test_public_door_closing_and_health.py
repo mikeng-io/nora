@@ -149,3 +149,54 @@ async def test_a_start_that_fails_cleans_its_runner_up_though_undoing_the_start_
         await serve(app, 0, host="127.0.0.1")
     assert cleaned == ["cleaned"]
 
+
+
+def _asking(probing: _Probing) -> Readiness:
+    """A check of two questions: one stops at once, the other closes as `probing` does."""
+    async def _closing() -> bool:
+        await probing.run(0)
+        return True
+
+    async def _at_once() -> bool:
+        await asyncio.Event().wait()
+        return True
+
+    async def _never() -> None:
+        return None
+
+    return Readiness({"quick": _at_once, "database": _closing}, boot=_never, timeout=60.0)
+
+
+async def test_a_cancelled_check_ends_after_every_question_has_closed() -> None:
+    probing = _Probing()
+    checking = asyncio.ensure_future(_asking(probing).check())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    checking.cancel()
+    await probing.closing.wait()
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert not checking.done()
+
+    probing.answers.set()
+    with pytest.raises(asyncio.CancelledError):
+        await checking
+    assert probing.ended == "closed"
+
+
+async def test_a_cancelled_check_ends_though_a_question_never_closes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The door may be stopped while it opens, where only the check itself bounds the wait."""
+    probing = _Probing()
+    monkeypatch.setattr(public_door_process, "LOOP_CLOSE_SECONDS", 0.01)
+    checking = asyncio.ensure_future(_asking(probing).check())
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    checking.cancel()
+    try:
+        done, _ = await asyncio.wait({checking}, timeout=5)
+        assert done and checking.cancelled()
+        assert probing.ended == "interrupted"
+    finally:
+        probing.answers.set()

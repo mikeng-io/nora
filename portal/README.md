@@ -90,17 +90,9 @@ yet, such as what it is about, is offered on the sample only (`refers`). Diagram
 
 ## Music
 
-`src/music/queue.ts` holds the rules of [a group's music](../docs/design/web/music.md), `speaker.ts` is this device
-as the one that plays, and `Dance.tsx` draws the song from loudness that `levels.ts` works out beforehand. The sample
-plays invented tunes. To play real songs from several devices, with yt-dlp and ffmpeg installed:
-
-```bash
-export VITE_NORA_MUSIC=1
-npm run build && npm run preview
-```
-
-`dev/music.ts` then keeps one list for every page that is open, and logs each step with whether that screen was on.
-It asks nobody who they are, so it is for this machine or a private network only.
+`src/music/data.ts` reads and changes [a group's music](../docs/design/web/music.md) through Nora's API, `speaker.ts`
+is this device as the one that plays, and `Dance.tsx` draws the song from its loudness, which Nora works out beforehand.
+The sample plays invented tunes on a list that follows the same rules as hers (`queue.ts`), checked by one set of cases.
 
 ## On the device
 

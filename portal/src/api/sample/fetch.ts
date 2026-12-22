@@ -3,6 +3,7 @@ import { demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
 import { holderList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
+import { sampleMusic } from "./music";
 import { sampleLines, sampleSay } from "./proposed";
 import { announce, sampleState } from "./state";
 import { sampleThreads } from "./threads";
@@ -66,6 +67,11 @@ export const routes: [string, RegExp, Handler][] = [
     const { line, at } = sampleSay(said);
     return json({ ...ok({ id: said.id, kind, message_id: line, recorded_at: at }), outcome: "complete" });
   }],
+  ["GET", /^\/v1\/music\/lists$/, (_m, _r, url) => json(sampleMusic.lists(url.searchParams.get("unit")!))],
+  ["GET", /^\/v1\/music\/songs$/, () => json(sampleMusic.songs())],
+  ["GET", /^\/v1\/music\/songs\/([^/]+)$/, (m) => json(sampleMusic.song(m[1]!))],
+  ["POST", /^\/v1\/music\/queries$/, async (_m, r) => json(sampleMusic.find(((await r.json()) as { words: string }).words))],
+  ["POST", /^\/v1\/music\/operations$/, async (_m, r) => json(sampleMusic.operate((await r.json()) as Parameters<typeof sampleMusic.operate>[0]))],
   ["GET", /^\/v1\/graph\/threads$/, () => {
     const items = sampleThreads()
       .filter((t) => t.state === "open")

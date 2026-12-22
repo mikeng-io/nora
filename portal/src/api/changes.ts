@@ -8,6 +8,8 @@ const READS: Record<string, string[][]> = {
   "graph/holdings": [["graph"]],
   "graph/threads": [["threads"], ["thread"]],
   "files/documents": [["documents"]],
+  "music/lists": [["music"]],
+  "music/songs": [["music-songs"], ["music-loudness"]],
 };
 
 /** An install may serve no notices at all, so a page that is refused soon asks for them only now and then. */

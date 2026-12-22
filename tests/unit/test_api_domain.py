@@ -39,6 +39,7 @@ def test_contract_and_outcome_vocabularies_match_design() -> None:
         "platform",
         "sources",
         "voice",
+        "music",
         "computer",
     }
     assert set(READ_OUTCOMES) == {"ok", "nothing_found", "unavailable"}

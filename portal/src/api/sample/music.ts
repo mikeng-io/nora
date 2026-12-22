@@ -1,15 +1,12 @@
-// The sample's music: invented songs, played by a few lines of arithmetic. With VITE_NORA_MUSIC
-// the development server answers instead, with songs that exist (../../../dev/music.ts).
-import { levels } from "../../music/levels";
-import { pick, silent, step, view, wantsMore, type Do, type Found, type Music, type Song } from "../../music/queue";
+// The sample's music: invented songs, played by a few lines of arithmetic, on a list that follows Nora's own rules.
+import { BANDS, loudness, RATE, type Loudness } from "../../music/levels";
+import { pick, silent, step, view, wantsMore, type Do, type Found, type Song } from "../../music/queue";
+import type { Schemas } from "../client";
 import { demo } from "../demo";
-import type { Read } from "../proposed";
-import { people } from "./common";
+import { nothing, ok, page, people } from "./common";
 import { announce } from "./state";
 
 const { you, theo, mei, ravi } = people;
-export const liveMusic = !!import.meta.env.VITE_NORA_MUSIC;
-const DOOR = "/dev/music";
 
 const SONGS: (Found & { beat: number; root: number })[] = ([
   ["Paper Boats", "The Low Tide", 92, 110], ["Slow Tram Home", "Kiln Street", 78, 98], ["Two Umbrellas", "Marigold Hour", 104, 131],
@@ -20,60 +17,73 @@ const found = ({ track, title, by, seconds }: Found): Found => ({ track, title, 
 const added = (i: number, added_by: Song["added_by"], id = `song-${i}`): Song => ({ ...found(SONGS[i]!), id, added_by });
 let held = { ...silent(Date.now()), now: { song: added(0, theo), at: 0, as_of: Date.now(), paused: false }, next: [added(1, mei), added(2, ravi)], before: [added(4, you), added(5, mei)] };
 
-const read = <T>(payload: T): Read<T> => ({ outcome: "ok", when: new Date().toISOString(), payload });
-const away = { outcome: "unavailable" as const, when: "", payload: null };
+type List = Schemas["MusicListItem"];
+type Asked = { id: string; kind: string; unit: string; song?: string; entry?: string; device?: string; playing?: string | null; at?: number };
+/** What the last device to play here began. */
+let begun = "";
 
-/** Asks the development server, which hears with it whether this screen is off. */
-async function ask<T>(path: string, body?: unknown): Promise<Read<T>> {
-  try {
-    const answer = await fetch(`${DOOR}${path}`, body ? { method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(6_000) } : { signal: AbortSignal.timeout(20_000) });
-    return answer.ok ? read((await answer.json()) as T) : away;
-  } catch {
-    return away;
+const entry = ({ id, track, title, by, seconds, added_by }: Song) => ({ id, song: track, title, by, seconds, added_by });
+function list(unit: string): List {
+  const { turn, now, next, player } = view(held, Date.now());
+  return { unit, revision: turn, now: now && { ...now, song: entry(now.song) }, next: next.map(entry), player };
+}
+
+/** The same thing by the rules' own names. */
+function asked({ id, kind, song, entry: at_ = "", device = "", playing, at = 0 }: Asked): Do | null {
+  const on = playing == null ? undefined : playing === begun ? held.player?.device : "gone";
+  switch (kind) {
+    case "add": { const one = SONGS.find((s) => s.track === song); return one ? { do: "add", id, found: found(one) } : null; }
+    case "go_past": return { do: "past", song: at_ };
+    case "pause": case "resume": return { do: kind, device: on };
+    case "put_next": return { do: "sooner", song: at_ };
+    case "remove": return { do: "remove", song: at_ };
+    case "play_on": begun = id; return { do: "play_here", device };
+    case "stop_on": return { do: "stop_here", device };
+    case "report": return on && { do: "heard", device: on, song: at_, at } || null;
+    default: return null;
   }
 }
 
+const asSong = (s: Found & { added_by?: Song["added_by"] }) => ({ id: s.track, title: s.title, by: s.by, seconds: s.seconds, played_at: null, added_by: s.added_by ?? null });
+
 export const sampleMusic = {
-  async music(): Promise<Read<Music>> {
-    return liveMusic ? ask("/state") : read(view(held, Date.now()));
+  lists: (unit: string) => ok(page([list(unit)])),
+  songs: () => ok(page([...new Map(held.before.toReversed().map((s) => [s.track, asSong(s)])).values()].reverse(), "newest")),
+  song(track: string) {
+    const one = SONGS.find((s) => s.track === track);
+    if (!one) return nothing();
+    const { levels, from, to } = played(track).loudness;
+    let text = "";
+    for (const byte of levels) text += String.fromCharCode(byte);
+    return ok({ ...asSong(one), loudness: { bands: BANDS, rate: RATE, levels: btoa(text), sounds_from: from, sounds_to: to } });
   },
-  async musicTell(d: Do): Promise<Read<Music>> {
-    if (liveMusic) return ask(`/state?screen=${document.hidden ? "off" : "on"}`, d);
-    const was = held;
-    held = step(held, d, you, Date.now()) as typeof held;
+  find(text: string) {
+    const words = text.toLowerCase().split(/\s+/);
+    return ok(page(SONGS.filter((s) => words.every((w) => `${s.title} ${s.by}`.toLowerCase().includes(w))).map(asSong)));
+  },
+  operate(op: Asked) {
+    const d = asked(op), was = held;
+    if (d) held = step(held, d, you, Date.now()) as typeof held;
     if (wantsMore(held)) {
       const recent = [held.now.song, ...held.before.slice(0, 3)].map((s) => s.track);
       held = pick(held, found(SONGS.find((s) => !recent.includes(s.track))!), crypto.randomUUID(), Date.now()) as typeof held;
     }
-    if (held !== was && d.do !== "heard") announce("music");
-    return read(view(held, Date.now()));
-  },
-  async musicFind(text: string): Promise<Read<Found[]>> {
-    if (liveMusic) return ask(`/find?${new URLSearchParams({ q: text })}`);
-    const words = text.toLowerCase().split(/\s+/);
-    return read(SONGS.filter((s) => words.every((w) => `${s.title} ${s.by}`.toLowerCase().includes(w))).map(found));
-  },
-  async musicLevels(track: string): Promise<Read<Uint8Array>> {
-    if (!liveMusic) return read(played(track).levels);
-    try {
-      const answer = await fetch(`${DOOR}/levels/${track}`);
-      return answer.ok ? read(new Uint8Array(await answer.arrayBuffer())) : away;
-    } catch {
-      return away;
-    }
+    if (held !== was && op.kind !== "report") announce("music");
+    const outcome = d ? "complete" as const : "rejected" as const;
+    return { ...ok({ id: op.id, kind: op.kind, unit: op.unit, outcome, reason: null, revision: held.turn, recorded_at: new Date().toISOString(), list: list(op.unit) }), outcome };
   },
 };
 
-/** Where a song's sound is. It is known at once, because the next song must start in the moment the last one ends. */
-export const soundOf = (track: string) => (liveMusic ? `${DOOR}/audio/${track}` : demo.offline.get() ? "" : played(track).url);
+/** Where an invented song's sound is. */
+export const sampleSound = (track: string) => (demo.offline.get() ? "" : played(track).url);
 
 const PER_SECOND = 22_050;
-const made = new Map<string, { url: string; levels: Uint8Array }>();
+const made = new Map<string, { url: string; loudness: Loudness }>();
 function played(track: string) {
   let one = made.get(track);
   if (!one) {
     const sound = compose(SONGS.find((s) => s.track === track) ?? SONGS[0]!);
-    made.set(track, (one = { url: URL.createObjectURL(wav(sound)), levels: levels(sound, PER_SECOND) }));
+    made.set(track, (one = { url: URL.createObjectURL(wav(sound)), loudness: loudness(sound, PER_SECOND) }));
   }
   return one;
 }

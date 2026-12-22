@@ -18,9 +18,12 @@ back to eagerly resolving every playlist entry's stream URL.
 
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any
 
+import pytest
+import yt_dlp
 from yt_dlp.utils import DownloadError
 
 from nora.domain.ports import ResolvedTrack
@@ -394,3 +397,103 @@ def test_the_ttl_stays_inside_the_shortest_youtube_session_cookie() -> None:
     failure this module rotates to avoid — so the bound is an independent
     number, not this constant restated."""
     assert _EXTRACTOR_TTL_SECONDS < 1_800.0
+
+
+async def test_a_search_lists_several_tracks_flat_with_who_made_each() -> None:
+    flat = _FakeExtractor(by_url={"ytsearch8:low tide": {"_type": "playlist", "entries": [
+        _flat_entry("aaaaaaaaaaa", "Paper Boats", duration=200, channel="The Low Tide - Topic"),
+        _flat_entry("bbbbbbbbbbb", "Slow Tram", duration=180, uploader="Kiln Street"),
+    ]}})
+    source = YtDlpSource(extractor=_FakeExtractor(), flat_extractor=flat)
+
+    tracks = await source.search(words="low tide", limit=8)
+
+    assert [(t.title, t.by, t.locator) for t in tracks] == [
+        ("Paper Boats", "The Low Tide", _watch_url("aaaaaaaaaaa")),
+        ("Slow Tram", "Kiln Street", _watch_url("bbbbbbbbbbb")),
+    ]
+
+
+async def test_words_that_look_like_an_address_are_searched_for_never_opened() -> None:
+    flat = _FakeExtractor()
+    source = YtDlpSource(extractor=_FakeExtractor(), flat_extractor=flat)
+
+    await source.search(words="https://example.invalid/x --exec y", limit=3)
+
+    assert flat.calls == ["ytsearch3:https://example.invalid/x --exec y"]
+
+
+async def test_a_failed_resolve_logs_no_words_and_no_address(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    words = "synthetic-secret-words"
+    source = YtDlpSource(extractor=_FakeExtractor(raises=DownloadError(words)),
+                         flat_extractor=_FakeExtractor(raises=DownloadError(words)))
+
+    with caplog.at_level(logging.DEBUG, logger="nora.music"):
+        await source.resolve(query_or_url=words)
+        await source.search(words=words, limit=3)
+        await source.related(locator=_VIDEO_URL)
+
+    assert caplog.records
+    assert not any(words in r.getMessage() or "dQw4w9WgXcQ" in r.getMessage()
+                   or r.exc_info for r in caplog.records)
+
+
+@pytest.mark.parametrize(("url", "allowed"), [
+    ("https://rr1---sn-abc.googlevideo.com/videoplayback?x=1", True),
+    ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", True),
+    ("http://rr1---sn-abc.googlevideo.com/videoplayback", False),
+    ("https://googlevideo.com.example.invalid/x", False),
+    ("https://example.invalid/?h=.googlevideo.com", False),
+    ("file:///etc/passwd", False),
+])
+def test_a_stream_comes_only_from_the_sources_own_https_hosts(url: str, allowed: bool) -> None:
+    source = YtDlpSource(extractor=_FakeExtractor(), flat_extractor=_FakeExtractor())
+    assert source.streams_from(url) is allowed
+
+
+def test_a_mix_is_read_no_further_than_it_is_used() -> None:
+    from nora.infra.music import ytdlp_source
+
+    assert ytdlp_source._FLAT_YDL_OPTS["playlistend"] == ytdlp_source._MAX_PLAYLIST_TRACKS
+
+
+@pytest.mark.parametrize(("link", "asked"), [
+    ("http://youtu.be/dQw4w9WgXcQ?si=x", _VIDEO_URL),
+    ("https://m.youtube.com/watch?v=dQw4w9WgXcQ&list=RDx&index=3", _VIDEO_URL),
+    ("https://www.youtube.com/shorts/dQw4w9WgXcQ", _VIDEO_URL),
+    ("https://music.youtube.com/playlist?list=PL12345&si=x", _PLAYLIST_URL),
+    ("https://www.youtube.com/@channel", None),
+    ("https://www.youtube.com/channel/UC12345/videos", None),
+    ("https://www.youtube.com/results?search_query=music", None),
+    ("https://music.youtube.com/search?q=music", None),
+    ("http://youtu.be/a/b", None),
+    ("https://www.youtube.com/redirect?q=http://10.0.0.5/", None),
+    ("https://www.youtube.com/watch?v=../../x", None),
+    ("https://www.youtube.com/", None),
+])
+async def test_a_link_is_asked_for_only_by_the_one_video_or_playlist_it_names(
+    link: str, asked: str | None,
+) -> None:
+    single, flat = _FakeExtractor(), _FakeExtractor()
+    await YtDlpSource(extractor=single, flat_extractor=flat).resolve(query_or_url=link)
+    assert single.calls + flat.calls == ([asked] if asked else [])
+
+
+def test_yt_dlp_itself_writes_nothing_and_knows_no_other_site(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    from nora.infra.music import ytdlp_source
+
+    for options in (ytdlp_source._YDL_OPTS, ytdlp_source._FLAT_YDL_OPTS):
+        with yt_dlp.YoutubeDL(options) as ydl:
+            with pytest.raises(DownloadError):
+                ydl.report_error("synthetic-secret-words")
+            ydl.report_warning("synthetic-secret-words")
+            ydl.to_screen("synthetic-secret-words")
+            sites = {ie.IE_NAME for ie in ydl._ies.values()}
+        assert sites and all(site.split(":")[0] == "youtube" for site in sites)
+        assert {"youtube", "youtube:search", "youtube:search_url", "youtube:tab"} <= sites
+    out, err = capfd.readouterr()
+    assert "synthetic" not in out + err

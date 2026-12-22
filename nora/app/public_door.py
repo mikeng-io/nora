@@ -202,6 +202,7 @@ class DoorParts:
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
+    music: Any = None
     owned: tuple[Close, ...] = ()
 
     async def aclose(self) -> None:
@@ -335,7 +336,7 @@ def _parts(
     session: aiohttp.ClientSession, owned: list[Close],
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
-             for name in ("documents", "location", "memory", "people")}
+             for name in ("documents", "location", "memory", "music", "people")}
     share = shared.share
     # Every part below reaches her through this view alone, so a new one is gated untold.
     managed = shared.managed if share is None else share.gated(shared.managed)
@@ -354,6 +355,9 @@ def _parts(
     if sign_in is not None:
         owned.append(sign_in.close)
     wait = cfg.api.public.statement_timeout_seconds
+    # Its reads run on her S3 client and threads, so the other reads' permits are not theirs.
+    files = shared.blobs if share is None or shared.blobs is None else Share(
+        permits=FILE_READS, wait_seconds=wait).until_ended(shared.blobs)
     lines = SqlPortalLines(
         records=shared.records if shared.records is not None else SqlRecordStore(engine),
         owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine)))
@@ -394,12 +398,15 @@ def _parts(
         recognition=recognition(
             engine=engine, bindings=managed.bindings,
             running=cfg.media.recognition.enabled),
-        # Its reads run on her S3 client and threads, so the other reads' permits are not theirs.
-        blobs=shared.blobs if share is None or shared.blobs is None else Share(
-            permits=FILE_READS, wait_seconds=wait).until_ended(shared.blobs),
+        blobs=files,
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
+        music=wires["music"].door(
+            engine, member_units=access.member_units,
+            names=wires["music"].person_names(managed.bindings.person),
+            # A track search is the door's own request, never one of hers.
+            blobs=files, session=session),
         owned=tuple(owned),
     )
 
@@ -437,7 +444,7 @@ def public_door(parts: DoorParts, *, portal_answered: bool = False) -> web.Appli
         direct_access=access, primary_unit=unit, transcript=parts.transcript,
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
-        roster_services=parts.roster_services, recognition=parts.recognition,
+        roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -445,13 +452,16 @@ def public_door(parts: DoorParts, *, portal_answered: bool = False) -> web.Appli
         bindings=managed.bindings, sessions=parts.sessions,
         fresh_proof_seconds=parts.fresh_proof_seconds, portal_lines=parts.portal_lines,
         direct_access=access, primary_unit=unit, portal_answered=portal_answered,
-        transcript=parts.transcript, screen=parts.screen, recognition=parts.recognition,
+        transcript=parts.transcript, screen=parts.screen, music=parts.music,
+        recognition=parts.recognition,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
-                         authority=authority, blobs=parts.blobs, exports=parts.exports)
+                         authority=authority, blobs=parts.blobs, exports=parts.exports,
+                         music=parts.music)
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
-                           thread_graph=parts.thread_graph)
+                           thread_graph=parts.thread_graph,
+                           music=parts.music and parts.music.audience)
     app = build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,

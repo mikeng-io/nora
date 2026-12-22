@@ -74,6 +74,14 @@ A read ends in one of three outcomes:
 - The caller mints the identity of an operation, and it is that actor's alone: the same
   identity from another actor is another operation. Sending it again returns the same
   record; the same identity with a different effect is refused and changes nothing.
+- **A report of where something is now replaces the one before it.** It is an operation of a
+  kind that says so, sent again and again by one caller about one thing it is doing, such as the
+  device that plays a [group's music](../web/music.md#the-playing-device). It names what it
+  belongs to and a number that only rises. Only the latest can be read back; an earlier identity
+  is *nothing found*, and a caller whose answer was lost sends its next report, never the old one.
+  One that is not newer, or whose doing has ended, is *rejected*, changes nothing and answers
+  with how things stand. It moves only that position, and publishes no
+  [notice](#live-changes) unless it is heard again after a silence.
 - An operation has a closed kind per contract and the typed payload of that kind. It
   names its subject; Nora stamps the actor and the scope.
 - A client may say whom it acts for. When somebody else is signed in, the operation is
