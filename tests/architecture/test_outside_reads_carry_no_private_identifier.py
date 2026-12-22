@@ -24,15 +24,14 @@ from tests.unit.test_engagement_egress import PRIVATE, _authority, _show
 
 ROOT = Path(__file__).resolve().parents[2] / "nora"
 OUTSIDE = frozenset({
-    "computer_import", "file_fetch", "image_create", "instagram_read",
-    "instagram_search", "linkedin_read", "linkedin_search", "media_fetch", "place_read",
-    "music_play", "route_search", "gif_search", "social_engage", "social_relation",
-    "video_create",
-    "web_fetch", "web_search", "x_read", "x_search",
+    "computer_import", "file_fetch", "image_create", "social_fetch",
+    "social_search", "social_engage", "social_relation", "media_fetch", "place_read",
+    "music_play", "route_search", "gif_search", "video_create",
+    "web_fetch", "web_search",
 })
 OUTSIDE_SOURCES = frozenset({
     "external_files", "fetch_source", "geocoder", "giphy_source", "image_generator",
-    "linkedin_source", "music", "route_source", "search_source",
+    "music", "route_source", "search_source",
     "social_source", "video", "vision_source",
 })
 # These resolve configured IDs or serve Nora-owned state.
@@ -96,11 +95,9 @@ PERSON = PersonRef("test-person", "Juniper")
 PROBES = {
     "computer_import": ("link", FILE_URL, "files", {}),
     "file_fetch": ("link", FILE_URL, "files", {}),
+    "social_fetch": ("link", "https://x.com/example", "social", {}),
+    "social_search": ("query", "ferry timetables", "social", {"platform": "x"}),
     "image_create": ("prompt", "A painting of a lighthouse", "generate", {}),
-    "instagram_read": ("link", "https://www.instagram.com/example/", "social", {}),
-    "instagram_search": ("query", "example", "social", {}),
-    "linkedin_read": ("link", "https://www.linkedin.com/in/example/", "linkedin", {}),
-    "linkedin_search": ("query", "example", "linkedin", {}),
     "media_fetch": ("question", "What colour is the boat?", "files", {"url": FILE_URL}),
     "place_read": ("name", PLACE, "place", {}),
     "music_play": ("query", "Ocean overture", "play", {}),
@@ -111,8 +108,6 @@ PROBES = {
     "video_create": ("prompt", "A boat at sunrise", "video", {}),
     "web_fetch": ("url", "https://example.org/public", "fetch", {}),
     "web_search": ("query", "ferry timetables", "search", {}),
-    "x_read": ("link", "https://x.com/example", "social", {}),
-    "x_search": ("query", "ferry timetables", "social", {}),
 }
 
 
@@ -128,7 +123,7 @@ def _world(*, content_checks=True):
 
     calls = {
         name: AsyncMock(side_effect=lookup)
-        for name in ("fetch", "linkedin", "place", "route", "search", "social")
+        for name in ("fetch", "place", "route", "search", "social")
     }
     calls.update(
         generate=AsyncMock(side_effect=lambda *, prompt, **_: ImageResult(
@@ -168,7 +163,6 @@ def _world(*, content_checks=True):
             engage=calls["engage"], relation=calls["relation"],
             active_networks_for_tier=lambda _tier: ("instagram",),
         ),
-        linkedin_source=SimpleNamespace(read=calls["linkedin"]),
         giphy_source=SimpleNamespace(search=calls["gifs"]),
         music=SimpleNamespace(play=calls["play"]),
         image_generator=SimpleNamespace(generate=calls["generate"], max_reference_images=0),

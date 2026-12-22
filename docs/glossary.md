@@ -154,6 +154,7 @@
 | graph import | copying everything the backfill's passes made from the finished copy into a freshly registered copy of production |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
 | graph moment | the one moment the graph place shows, from the first day it holds to now; what came later is not drawn |  | [design/web/graph.md](design/web/graph.md) |
 | graph place | the portal's picture of the rows and edges one person may see: what happened stitched on the ground, and what Nora made of it standing over it on threads |  | [design/web/graph.md](design/web/graph.md) |
+| group music | the one list of songs a group plays together from the portal: what sounds now, what comes next and what was played |  | [design/web/music.md](design/web/music.md) |
 | group room | a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | handoff note | what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
@@ -194,6 +195,7 @@
 | loop suite | the cases that measure one production loop's own decisions: the reflection suite or the engagement suite |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | Manage | the place in the portal that shows the people and rooms of a unit with every access statement that stands there, and where whoever may write one does so |  | [design/web/manage.md](design/web/manage.md) |
 | management operation |  |  | [design/identity/access.md](design/identity/access.md) |
+| management subjects | the holders of access statements within one resource of a person's management reach, each with every statement there that person may read |  | [design/api/contracts.md](design/api/contracts.md) |
 | many accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | map time | the one moment the whole map shows: now, a minute of a past day, or a day ahead |  | [design/web/map.md](design/web/map.md) |
 | MCP grant | an MCP client's client sign-in: a person's permission for that client to call Nora's API for them, naming the operation kinds allowed |  | [design/api/callers.md](design/api/callers.md) |
@@ -242,6 +244,7 @@
 | platform contract | the single send, react, read, operate and custody interface every bridge offers the app |  | [design/platform/README.md](design/platform/README.md) |
 | platform operation | one of a platform's own calls, under its own name and parameters, that changes a room or its server instead of speaking in it |  | [design/platform/administration.md](design/platform/administration.md) |
 | platform state | the live, degraded or disabled state of each platform |  | [design/platform/liveness.md](design/platform/liveness.md) |
+| playing device | the one device a group's music sounds on; every other device is a remote |  | [design/web/music.md](design/web/music.md) |
 | plugin | an operator-installed package that contributes tools, with their source adapters, configuration, authored skills and evaluation cases, to the one registry |  | [design/agent/plugins.md](design/agent/plugins.md) |
 | portal | the signed-in web place where a person talks with Nora, sees the matters they share with her and others, and acts only for themselves |  | [design/web/README.md](design/web/README.md) |
 | portal pages are laid out by code | Nora composes only inside her messages and documents; no model runs to draw a page |  | [design/web/README.md](design/web/README.md) |

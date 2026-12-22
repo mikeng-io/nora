@@ -10,14 +10,14 @@ from nora.agent.toolkit.files import _COVER_NOTE
 from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage
 from nora.testing import FakeMediaObjectStore
-from tests.test_media_fetch import (
+from tests.media_fetch_helpers import (
     PNG_SHA,
     RED_PNG,
     _append_image,
     _call,
     _comprehended,
 )
-from tests.test_media_fetch import (
+from tests.media_fetch_helpers import (
     wiring as wiring,
 )
 
@@ -71,7 +71,7 @@ async def test_a_stale_cover_beside_its_post_or_reel_link_is_refused_before_any_
     assert out == {
         "status": "nothing_found", "code": PNG_SHA[:6],
         "note": f"That code is only the cover picture of the item at {link}. "
-                "If that is the item being asked about, open it with instagram_read.",
+                "If that is the item being asked about, open it with social_fetch.",
     }
     assert wiring["vision"].calls == 0
     assert not re.search("[\u2013\u2014]", out["note"]), "ADR 0015: no dash in a note"

@@ -112,6 +112,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'aiohttp',
  'alembic',
  'argparse',
+ 'array',
  'asyncpg',
  'ast',
  'asyncio',
@@ -161,6 +162,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'opentelemetry',
  'os',
  'pathlib',
+ 'pickle',  # The learning child's work and answer, both written by this process.
  'platform',
  'pgvector',
  'prometheus_client',
@@ -376,6 +378,15 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/voice/hub.py': {'VoiceControllerHub.stream_speech self._client_for(guild_id).stream': 1},
  'ingest/stages/media.py': {'_take blobs.put': 1},
  'ingest/stickers.py': {'StickerReader._read self._blobs.put': 1},
+ # Reads faces from a picture; the service keeps nothing.
+ # Learns apart in a child of this process, over a pipe.
+ 'media/adapters/learning_process.py': {
+     'LearnApart.__call__ asyncio.create_subprocess_exec': 1},
+ 'media/adapters/face_finder.py': {'HttpFaceFinder.find_faces session.post self._url': 1},
+ # Erasing face references is a row delete in Nora's own store, not an outward act.
+ 'media/adapters/face_references.py': {'FaceReferenceErasure.erase sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences._refuse_on sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.remove sa.delete FACE_REFERENCE': 1},
  'media/adapters/tools/create.py': {'_image_create__store_blob c.blob_store.put': 1},
  'media/adapters/tools/fetch.py': {'_media_fetch__answer c.video_readings.put': 1},
  # A recorded receipt retires the derived ready members it now covers.

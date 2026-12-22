@@ -1,0 +1,148 @@
+"""The social items recognition may look at, from the units' own copies, and its later looks."""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+from datetime import datetime
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from nora.infra.sql.graph_revocations import graph_visible, visible_media
+from nora.infra.sql.schema import (
+    BLOB_TOMBSTONE,
+    MEDIA_OBJECTS,
+    SOCIAL_ITEM,
+    SOCIAL_PERCEPTION,
+)
+from nora.infra.sql.social_item_writes import social_item_hidden
+from nora.media.domain.recognition import HeldItem, HeldMedium, LookResult
+
+_I = SOCIAL_ITEM.c
+_P = SOCIAL_PERCEPTION.c
+#: Reads that settled an item; a later look joins these, never one still to be tried again.
+_SETTLED = ("ok", "nothing_found", "failed")
+#: The most of one person's pictures a run reads, so nobody's crowd out the others'.
+_PICTURES_PER_PERSON = 60
+
+
+class SqlHeldItems:
+    def __init__(self, engine: AsyncEngine, *, opted_out: Collection[str]) -> None:
+        self._engine = engine
+        self._opted_out = opted_out
+
+    def _readable(self) -> list[sa.ColumnElement[bool]]:
+        return [
+            _I.unit.is_not(None), _I.graph_id.is_not(None), _I.state == "live",
+            graph_visible(SOCIAL_ITEM), ~social_item_hidden(_I.network, _I.item_id),
+            _I.person.not_in(sorted(self._opted_out)),
+        ]
+
+    def _media(self) -> sa.Subquery:
+        """One row per held medium of each readable copy, in the item's own order."""
+        kept = sa.func.unnest(sa.func.string_to_array(_I.media_ref, ",")).table_valued(
+            sa.column("sha256", sa.Text), with_ordinality="position",
+        ).render_derived()
+        t = BLOB_TOMBSTONE.c
+        gone = sa.exists().where(t.sha256 == kept.c.sha256, t.deleted_at > _I.recorded_at)
+        return sa.select(
+            _I.network, _I.item_id, _I.person, _I.taken_at, _I.unit, _I.graph_id,
+            _I.recorded_at, kept.c.sha256, kept.c.position, MEDIA_OBJECTS.c.media_type,
+        ).select_from(SOCIAL_ITEM.join(kept, sa.true()).join(
+            MEDIA_OBJECTS, MEDIA_OBJECTS.c.sha256 == kept.c.sha256,
+        )).where(*self._readable(), ~gone, visible_media(kept.c.sha256, unit=_I.unit)).subquery()
+
+    async def _items(self, statement: Any) -> tuple[HeldItem, ...]:
+        """The statement's media rows as items, in the order each item first appears."""
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(statement)).all()
+        media: dict[tuple[str, str], dict[int, HeldMedium]] = {}
+        copies: dict[tuple[str, str], dict[str, str]] = {}
+        first: dict[tuple[str, str], Any] = {}
+        for row in rows:
+            key = (row.network, row.item_id)
+            first.setdefault(key, row)
+            media.setdefault(key, {})[row.position] = HeldMedium(row.sha256, row.media_type)
+            copies.setdefault(key, {})[row.unit] = row.graph_id
+        return tuple(HeldItem(
+            network=row.network, item_id=row.item_id, poster=row.person, taken_at=row.taken_at,
+            media=tuple(medium for _, medium in sorted(media[key].items())), copies=copies[key],
+        ) for key, row in first.items())
+
+    async def item(self, network: str, item_id: str) -> HeldItem | None:
+        m = self._media()
+        found = await self._items(sa.select(m).where(
+            m.c.network == network, m.c.item_id == item_id).order_by(m.c.unit, m.c.position))
+        return found[0] if found else None
+
+    async def pictures(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
+        m = self._media()
+        turn = sa.func.row_number().over(
+            partition_by=m.c.person,
+            order_by=(m.c.taken_at.desc(), m.c.item_id, m.c.position),
+        ).label("turn")
+        ranked = sa.select(m, turn).where(
+            m.c.unit == unit, m.c.media_type.like("image/%")).subquery()
+        return await self._items(sa.select(ranked).where(
+            ranked.c.turn <= _PICTURES_PER_PERSON,
+        ).order_by(ranked.c.turn, ranked.c.taken_at.desc(), ranked.c.item_id).limit(limit))
+
+    async def newest_held(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
+        m = self._media()
+        return await self._newest(m, m.c.unit == unit, limit=limit)
+
+    async def unlooked(
+        self, *, limit: int, without: Collection[str],
+    ) -> tuple[HeldItem, ...]:
+        m = self._media()
+        latest = sa.select(_P.outcome, _P.faces).where(
+            _P.network == m.c.network, _P.item_id == m.c.item_id,
+        ).order_by(_P.recorded_at.desc(), _P.id.desc()).limit(1).correlate(m).lateral()
+        waiting = sa.exists(sa.select(1).select_from(latest).where(
+            latest.c.faces == "unavailable", latest.c.outcome.in_(_SETTLED)))
+        occasion = m.c.network + ":" + m.c.item_id
+        return await self._newest(m, waiting & occasion.not_in(sorted(without)), limit=limit)
+
+    async def _newest(
+        self, m: sa.Subquery, which: sa.ColumnElement[bool], *, limit: int,
+    ) -> tuple[HeldItem, ...]:
+        chosen = sa.select(m.c.network, m.c.item_id, sa.func.max(m.c.taken_at).label("at")).where(
+            which).group_by(m.c.network, m.c.item_id).order_by(
+            sa.func.max(m.c.taken_at).desc(), m.c.item_id).limit(limit).subquery()
+        return await self._items(sa.select(m).join(chosen, sa.and_(
+            chosen.c.network == m.c.network, chosen.c.item_id == m.c.item_id,
+        )).order_by(m.c.taken_at.desc(), m.c.item_id, m.c.unit, m.c.position))
+
+    async def record_look(self, item: HeldItem, result: LookResult) -> None:
+        """Append the settled perception again with this look, unless it already says so."""
+        latest = sa.select(SOCIAL_PERCEPTION).where(
+            _P.network == item.network, _P.item_id == item.item_id,
+        ).order_by(_P.recorded_at.desc(), _P.id.desc()).limit(1).subquery().c
+        kept = ("network", "item_id", "person", "units", "origin", "outcome", "reason")
+        async with self._engine.begin() as conn:
+            await conn.execute(sa.insert(SOCIAL_PERCEPTION).from_select(
+                [*kept, "calls", "at", "faces"],
+                sa.select(
+                    *(latest[name] for name in kept), sa.literal(0), sa.func.now(),
+                    sa.literal(result, sa.Text),
+                ).where(latest.outcome.in_(_SETTLED), latest.faces.is_distinct_from(result)),
+            ))
+
+    async def new_since(self, unit: str, since: datetime | None) -> int:
+        async with self._engine.connect() as conn:
+            return int(await conn.scalar(sa.select(sa.func.count()).select_from(
+                SOCIAL_ITEM,
+            ).where(_I.unit == unit, *(() if since is None else (_I.recorded_at > since,)))) or 0)
+
+    async def withdrawn(self, unit: str, occasions: Collection[str]) -> frozenset[str]:
+        occasion = _I.network + ":" + _I.item_id
+        async with self._engine.connect() as conn:
+            return frozenset(await conn.scalars(sa.select(occasion).where(
+                _I.unit == unit, occasion.in_(sorted(occasions)),
+                ~sa.and_(*self._readable()))))
+
+    async def units(self) -> tuple[str, ...]:
+        async with self._engine.connect() as conn:
+            return tuple(sorted(filter(None, await conn.scalars(
+                sa.select(_I.unit).distinct().where(_I.unit.is_not(None))))))
