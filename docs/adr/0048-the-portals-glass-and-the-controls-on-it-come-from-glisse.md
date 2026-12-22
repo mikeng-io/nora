@@ -9,7 +9,7 @@ owns: []
 - **Status:** proposed
 - **Date:** 2026-12-22
 - **Supersedes in part:** [0047](0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md):
-  its decision 1, for switches, a choice among a few, the phone's bar and the buttons on the map.
+  its decision 1, for switches, a choice among a few, the phone's bar, and the buttons on the map and to open the conversation.
   No shadcn source and no Tailwind stands, and so does the rest of 0047.
 - **Index:** none until the portal is served
 
@@ -25,7 +25,7 @@ choice in that material has to follow a finger, a keyboard and a screen reader a
 1. **What floats over something that moves or scrolls is glass**: the menu, the conversation, what
    lies on the map, the phone's bar and the lists that open over a page. A page's own content is not.
 2. **The material and its controls are Glisse's**, coloured from the portal's tokens: `Glass`,
-   `Button` on the map, `Switch`, `SegmentedControl` and `TabBar`. Every other control stays a native
+   `Button` on the map and to open the conversation, `Switch`, `SegmentedControl` and `TabBar`. Every other control stays a native
    element in the one stylesheet.
 3. **Only small controls bend what is behind them.** Large panes are frosted (`src/shell/Glaze.tsx`).
 4. **Glass gives way.** It is solid where the system asks for less transparency or more contrast,

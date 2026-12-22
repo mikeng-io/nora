@@ -173,7 +173,7 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     const inward = (x: number, w: number) => (x < 0 || x > edge ? 0 : Math.max(0, w / 2 + 6 - x) + Math.min(0, edge - x - w / 2 - 6));
     const at = new Map([...where].flatMap(([id, s]) => (s ? [[id, city.project(s.at)] as const] : [])));
     const seen = marks.pins.filter((pin) => at.has(pin.id));
-    const together = bunchesAt(week().day(v.day), where).map((ids) => ids.filter((id) => seen.some((pin) => pin.id === id))).filter((ids) => ids.length > 1);
+    const together = bunchesAt(week().day(v.day), where, (id) => v.live && lostSince(id) !== null).map((ids) => ids.filter((id) => seen.some((pin) => pin.id === id))).filter((ids) => ids.length > 1);
     if (together.join("/") !== bunches.get().join("/")) bunches.set(together);
     const wanted = shifts(at, together);
     for (const pin of marks.pins) {

@@ -88,11 +88,9 @@ export type Offer = {
   options: { id: string; label: string; detail: string; place: MapPlace | null; picked_by: Person[] }[];
 };
 
-/** What a thread needs beyond the thread read: where it is said, an open offer, and whether the viewer may stop it. */
+/** What a thread needs beyond the thread read: an open offer, and whether the viewer may stop it. */
 export type ThreadExtra = {
-  thread: string; room: string | null; offer: string | null; stoppable: boolean; stopped: boolean;
-  /** The words and times of the next steps, which the list read does not carry. */
-  ahead: { text: string; at: string }[];
+  thread: string; offer: string | null; stoppable: boolean; stopped: boolean;
 };
 
 /** How a person chose to be drawn, for everyone who may see them. What they left open their id decides. */

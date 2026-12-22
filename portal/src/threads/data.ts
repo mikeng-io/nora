@@ -61,6 +61,14 @@ export function listedThread(client: QueryClient, id: string): ThreadItem | unde
     .flatMap((page) => page.payload?.items ?? []).find((th) => th.id === id);
 }
 
+/** What Nora will still do, soonest first, across these threads. */
+export function stepsAhead(threads: ThreadItem[], now: number) {
+  return threads
+    .flatMap((thread) => thread.next.map((step) => ({ id: step.id, text: step.text, thread, ms: step.next_delivery_at ? Date.parse(step.next_delivery_at) : NaN })))
+    .filter((s) => s.ms > now)
+    .sort((a, b) => a.ms - b.ms);
+}
+
 /** A view-transition name for one thread's title, shared by the list and the thread. */
 export function titleName(id: string): string {
   return `title-${id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;

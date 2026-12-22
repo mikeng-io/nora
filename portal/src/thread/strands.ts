@@ -109,7 +109,6 @@ export function weaver(canvas: HTMLCanvasElement) {
       gl.uniform1f(at.time!, time);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (PARTS + 1) * 2, THREADS);
     },
-    end: () => gl.getExtension("WEBGL_lose_context")?.loseContext(),
   };
 }
 

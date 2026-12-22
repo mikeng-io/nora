@@ -1014,6 +1014,7 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
   .range { height: 44px; margin: -6px 0; }
   .input, .sel select { font-size: 16px; }
   .gate a { display: inline-block; padding: 12px 4px; }
+  .lg-button.lg-button, .lg-segmented.lg-segmented { --lg-control-size: 44px; }
 }
 
 ::view-transition-group(*) { animation-duration: .32s; animation-timing-function: var(--in); }
@@ -1032,8 +1033,7 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 ::view-transition-new(rail), ::view-transition-new(convo) { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
-    animation-duration: .01s !important; transition-duration: .01s !important;
+    animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important;
   }
-  .pin .live, .stepword > span, .rosette img { animation: none !important; }
   .stepword { animation: fades 1.8s ease-in-out infinite !important; }
 }

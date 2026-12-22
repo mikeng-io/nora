@@ -33,7 +33,6 @@ export function Working({ step }: { step: Step }) {
     el.height = HIGH * ratio;
     let frame = 0, from = doing.current, since = -1e9;
     let now = from;
-    const colour = getComputedStyle(el).color;
     const draw = (ms: number) => {
       const s = ms / 1000;
       if (doing.current !== now) { from = now; now = doing.current; since = ms; }
@@ -43,7 +42,7 @@ export function Working({ step }: { step: Step }) {
       const pens = writes ? (reduced() ? 1 : ((ms - since) / 1500) % 1.25) : 1;
       pen.setTransform(ratio, 0, 0, ratio, 0, 0);
       pen.clearRect(0, 0, WIDE, HIGH);
-      pen.strokeStyle = pen.fillStyle = colour;
+      pen.strokeStyle = pen.fillStyle = getComputedStyle(el).color;
       pen.lineCap = pen.lineJoin = "round";
       const at = (u: number, i: number): [number, number] => {
         const b = lie(now, u, i, s);
@@ -66,10 +65,12 @@ export function Working({ step }: { step: Step }) {
       pen.beginPath();
       pen.arc(x, writes ? y : HIGH / 2, writes ? 3.4 : 3, 0, 6.3);
       pen.fill();
-      frame = reduced() ? 0 : requestAnimationFrame(draw);
+      frame = reduced() || document.hidden ? 0 : requestAnimationFrame(draw);
     };
-    show.current = () => { frame ||= requestAnimationFrame(draw); };
-    return () => cancelAnimationFrame(frame);
+    const go = () => { if (!document.hidden) frame ||= requestAnimationFrame(draw); };
+    show.current = go;
+    document.addEventListener("visibilitychange", go);
+    return () => { cancelAnimationFrame(frame); document.removeEventListener("visibilitychange", go); };
   }, []);
   useEffect(() => show.current(), [step]);
   const words = t(`talk.step.${step}`);

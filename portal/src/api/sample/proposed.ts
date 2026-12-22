@@ -8,7 +8,7 @@ import { demo } from "../demo";
 import { ago, at, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
 import { announce, sampleState } from "./state";
-import { sampleThreads, threadRoom } from "./threads";
+import { threadRoom } from "./threads";
 import { now as clockNow } from "../../now";
 
 const { you, theo, mei, ravi } = people;
@@ -159,11 +159,9 @@ export const sampleProposed = {
     if (!(id in threadRoom)) return read<ThreadExtra>(null);
     return read({
       thread: id,
-      room: roomName(threadRoom[id] ?? null),
       offer: id === "thread-dinner" ? "offer-dinner" : null,
       stoppable: id === "thread-passport",
       stopped: sampleState.stopped.has(id),
-      ahead: (sampleThreads().find((th) => th.id === id)?.next ?? []).flatMap((n) => (n.text && n.next_delivery_at ? [{ text: n.text, at: n.next_delivery_at }] : [])),
     });
   },
   async offer(id: string): Promise<Read<Offer>> {

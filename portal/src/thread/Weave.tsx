@@ -34,8 +34,9 @@ export function Weave() {
 
   useEffect(() => {
     const el = canvas.current!;
-    const weave = weaver(el);
-    if (!weave) return;
+    const first = weaver(el);
+    if (!first) return;
+    let weave = first, gone = false;
     // On the sign-in page the story is told first, and the thread leaves its last knot.
     let frame = 0, last = 0, time = 40, drawn = at.current === "/sign-in" ? -0.7 : 0, beat = 0;
     let now: Pose | null = null, to: Pose | null = null;
@@ -72,7 +73,7 @@ export function Weave() {
       if (!held && (now.shown > 0.004 || to.shown > 0.004) && !document.hidden) frame = requestAnimationFrame(paint);
       else last = beat = 0;
     };
-    const ask = () => { if (!frame && !document.hidden) frame = requestAnimationFrame(paint); };
+    const ask = () => { if (!frame && !gone && !document.hidden) frame = requestAnimationFrame(paint); };
     const ink = () => { weave.ink(INKS[isDark() ? "night" : "day"]); to = null; ask(); };
     const resize = () => { fit(); to = null; ask(); };
     const move = (e: PointerEvent) => {
@@ -84,6 +85,11 @@ export function Weave() {
     };
     const leave = () => { hand.over = false; };
     let rest = 0;
+    // The browser may take the drawing surface away, and gives it back empty.
+    const lose = (e: Event) => { e.preventDefault(); gone = true; cancelAnimationFrame(frame); frame = last = beat = 0; };
+    const regain = () => { gone = false; weave = weaver(el) ?? weave; resize(); ink(); };
+    el.addEventListener("webglcontextlost", lose);
+    el.addEventListener("webglcontextrestored", regain);
     wake.current = ink;
     resize();
     ink();
@@ -97,6 +103,8 @@ export function Weave() {
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(rest);
+      el.removeEventListener("webglcontextlost", lose);
+      el.removeEventListener("webglcontextrestored", regain);
       removeEventListener("resize", resize);
       removeEventListener("pointermove", move);
       removeEventListener("scroll", scrolled);
