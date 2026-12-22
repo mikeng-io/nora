@@ -334,5 +334,5 @@ async def test_a_media_row_adopts_only_the_vector_of_identical_bytes_in_its_unit
     assert adopted[1:] == (MODEL, "bytes", "signal:test-room")
     assert [float(x) for x in adopted[0].strip("[]").split(",")].index(1.0) == 5
     # Nothing crosses a unit, and a reading's text never brings a text row's vector.
-    assert rows[other_unit][:3] == (None, None, None) and rows[other_unit][3] == "signal:test-room-2"
+    assert rows[other_unit] == (None, None, None, "signal:test-room-2")
     assert rows[text_twin][:3] == (None, None, None)
