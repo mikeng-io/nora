@@ -205,6 +205,29 @@ async def test_in_an_outage_a_song_that_is_here_goes_first_and_the_other_stays_n
     assert [e["id"] for e in (await got.json())["payload"]["items"]] == [songs[0]["id"]]
 
 
+async def test_what_was_paused_stays_paused_when_the_list_goes_on_without_a_song(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await aiohttp_client(world.door())
+    world.maker.late = {track(1).locator}
+    songs = await _add(client, 3)
+    await client.post("/v1/music/operations", headers=as_("mei"), json=op("pause"))
+    await _try(world)
+    listed = await _list(client)
+    assert (listed["now"]["song"]["song"], listed["now"]["paused"]) == (songs[1]["id"], True)
+    # The same when one stands aside while the source is away.
+    world.maker.away = True
+    await _add_one(client, songs[3]["id"])
+    fourth = next(e["id"] for e in (await _list(client))["next"] if e["song"] == songs[3]["id"])
+    await client.post("/v1/music/operations", headers=as_("mei"),
+                      json=op("put_next", entry=fourth))
+    await _go_past(client)
+    await client.post("/v1/music/operations", headers=as_("mei"), json=op("pause"))
+    await _try(world)
+    listed = await _list(client)
+    assert (listed["now"]["song"]["song"], listed["now"]["paused"]) == (songs[2]["id"], True)
+
+
 async def test_songs_that_do_not_come_one_after_another_do_not_stop_the_list(
     aiohttp_client: Any, world: World,
 ) -> None:

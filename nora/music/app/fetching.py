@@ -160,7 +160,10 @@ class Fetching:
                 if entry.found.track == song.id:
                     music = music.remove(entry.id)
             if music.now is not None and music.now.song.found.track == song.id:
+                paused = music.now.paused
                 music = music.go_past(music.now.song.id, self._clock())
+                # Nobody pressed anything, so what was paused does not begin to sound.
+                music = music.pause(self._clock()) if paused else music
             await change.write(Held(music, held.playing, held.report), None, heard=False)
         await self._store.finish(work)
 

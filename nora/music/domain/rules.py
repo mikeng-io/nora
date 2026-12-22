@@ -121,7 +121,7 @@ class GroupMusic:
         if self.now is None or song is None:
             return self
         rest = tuple(s for s in self.next if s is not song)
-        return replace(self._next_turn(), now=Sounding(song, 0.0, now),
+        return replace(self._next_turn(), now=Sounding(song, 0.0, now, self.now.paused),
                        next=(self.now.song, *rest))
 
     def _told_late(self, device: str | None) -> bool:
