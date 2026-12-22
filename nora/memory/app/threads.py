@@ -165,6 +165,7 @@ class _Draft:
     now: datetime
     key: ThreadKey
     names: tuple[str, ...]
+    #: The rooms whose name may be shown; none when the anchor was said in a direct room.
     rooms: Collection[RoomKey]
     complete: bool = True
 
@@ -403,7 +404,7 @@ async def _assemble(
         if not is_open(anchor) and (end := ended_at(anchor)) is not None:
             changed = end
         address = thread_address(read.scope.unit, key)
-        named = (anchor, *kids[key])
+        named = (anchor, *(k for k in kids[key] if detail or is_open_intention(k)))
         if detail:
             named += (*shown_rests[key], *own_closers.values())
         drafts.append(_Draft(
@@ -413,7 +414,7 @@ async def _assemble(
                                    waits_on((anchor, *kids[key]), read.scope.viewer_ids),
                                    changed, address),
             names=tuple(person for row in named for person in _identities(row)),
-            rooms=read.snapshot.rooms,
+            rooms=() if read.from_direct_room(anchor) else read.snapshot.rooms,
         ))
     return drafts
 

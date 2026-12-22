@@ -258,7 +258,8 @@ async def _shared(world: _World) -> dict[str, str]:
     said = await world.message("msg-dinner", f"Dinner on Friday at {COORD}?")
     situation = await world.situation(f"Dinner on Friday near {COORD}", ROOM, (said,))
     plan = await world.intention(ROOM, content="Plan the dinner", rests_on=[situation])
-    child = await world.intention(ROOM, content="Book a table", serves=[plan])
+    child = await world.intention(
+        ROOM, content="Book a table", serves=[plan], owed_to=B)
     done = await world.closable(ROOM, B, content="Ask who comes", serves=[plan])
     answer = await world.message("msg-answer", "We are four", person=B)
     await world.close(ROOM, done, answer)
@@ -326,6 +327,7 @@ async def test_a_thread_shows_its_parts_children_closes_and_deeds(world, scenari
     assert [t.id for t in listed.payload.items] == [thread_address(UNIT, keys["revised"])]
     (step,) = listed.payload.items[0].next
     assert (step.id, step.text) == (keys["child"], "Book a table")
+    assert [person.id for person in step.people] == [B]
     thread = (await reads.get_thread(A, thread_id=listed.payload.items[0].id)).payload
     assert thread.text == "Plan the dinner for four" and thread.state == "open"
     assert [row.text for row in thread.rests_on] == ["Dinner on Friday near [location withheld]"]
