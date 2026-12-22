@@ -346,16 +346,16 @@ class TranscriptInjection:
                 return await self._portal_lines.direct_lines(
                     owners, frozenset({row_id}), as_of_ms=now_ms)
             except Exception as error:  # noqa: BLE001 — a span records the message, which can name the person
+                log.warning("portal quoted line read failed (%s)", type(error).__name__)
                 raise LookupError(type(error).__name__) from None
 
         try:
             hits = await traced_read("record", "portal_quoted", _read())
-        except Exception as error:  # noqa: BLE001 — the type alone: a message can name the person
-            log.warning("portal quoted line read failed (%s)", type(error).__name__)
+        except LookupError:
             self._metrics.inc("nora_errors_total", stage="context", platform=msg.platform)
             return None
         return next((hit.row for hit in hits if hit.row.id == row_id
-                     and hit.row.is_nora and not hit.deleted
+                     and hit.row.body and hit.row.is_nora and not hit.deleted
                      and hit.row.delivery_status is DeliveryStatus.SENT), None)
 
     async def _observation_reads(

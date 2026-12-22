@@ -169,13 +169,13 @@ class PortalMessages:
             message_id=str(operation_id), admitted_unit=unit, quote=quote,
         )
         try:
-            row_id = await self._lines.record(message, person_id=actor)
+            recorded = await self._lines.record(message, person_id=actor)
         except Exception as exc:  # noqa: BLE001 — a race on the id, or a write that failed
             log.warning("portal message write failed: error=%s", type(exc).__name__)
             return await self._after_failed_write(
                 owners, operation_id, text, asked, observed_at, reply_to is not None)
         return self._answer(OperationOutcome.COMPLETE, observed_at, PortalMessageRecord(
-            id=operation_id, message_id=str(row_id),
+            id=operation_id, message_id=str(recorded),
             recorded_at=datetime.fromtimestamp(message.timestamp / 1000, tz=UTC)))
 
     async def _after_failed_write(
