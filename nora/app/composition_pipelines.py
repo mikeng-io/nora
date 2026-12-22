@@ -36,8 +36,9 @@ def build_shared(
     rosters: Any, subagents_context: Any, tag_trace_store: Any,
     unit_rooms: Any,
 ) -> SharedWiring:
+    history = SqlTranscriptHistory(engine)
     action_state = shared_reader(
-        transcript_history=SqlTranscriptHistory(engine), traces=tag_trace_store,
+        transcript_history=history, traces=tag_trace_store,
         ai_peer=cfg.agent.name, rooms_of_unit=lambda unit: unit_rooms.get(unit, ()),
     )
     assembler = build_assembler(
@@ -68,6 +69,7 @@ def build_shared(
         # folded object heads for the standing slot: the ONE store the bridge
         # writes (docs/design/platform/observations.md).
         observations=observation_store,
+        portal_lines=history,
     )
 
     def _spawn(coro: Coroutine[Any, Any, None]) -> None:

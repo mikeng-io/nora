@@ -105,6 +105,10 @@ shown nor sent while anyone else is signed in. One she would not take stays with
 writer, who sends it again or lets it go. Signing out discards all of it, after saying so
 when something was not sent.
 
+How the portal looks on that device is the device's and nobody's: light or dark, the map flat or
+standing, and whether the thread behind the pages moves. It says nothing about who chose it, so it
+stays when they sign out.
+
 **Nothing opens before Nora has said who is signed in.** No page is drawn and nothing is
 read until then, and what she answers one person is never held where the next could see it.
 She is asked again whenever it may have changed: the network returned, the page was left and

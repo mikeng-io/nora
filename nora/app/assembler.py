@@ -57,6 +57,7 @@ def build_assembler(
     self_ids: Set[str] = frozenset(),
     observations: object = None,
     access: object = None,
+    portal_lines: object = None,
 ) -> TranscriptInjection:
     return TranscriptInjection(
         audit=audit, persons=persons,
@@ -97,6 +98,9 @@ def build_assembler(
         # (transcript) and folded object heads (standing slot). `None` in
         # a harness renders neither — never a guessed source line.
         observations=observations,
+        # A portal room's own lines, read by their person's ids (`SqlTranscriptHistory`). `None`
+        # leaves a portal turn an empty window, as any history outage does.
+        portal_lines=portal_lines,
         # The selected backend's identity+access facade (`nora.access`).
         # `None` builds a file-mode facade over `persons`/`policy`.
         access=access,
