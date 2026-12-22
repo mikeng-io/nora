@@ -16,7 +16,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.app.cognition_agent_runner import DreamerAgentRunner
 from nora.app.composition_review import build_review_runner
-from nora.app.review_pass import REVIEW_RETRY_SECONDS, ReviewPass
+from nora.app.review_pass import REVIEW_RETRY_MAX_SECONDS, REVIEW_RETRY_SECONDS, ReviewPass
 from nora.app.startup import StartupError
 from nora.app.wake_floor import WakeRoomFloor
 from nora.config import ModelRoute
@@ -50,7 +50,15 @@ from tests.infra.test_retrieval_scope import (
     write_edge,
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
-from tests.infra.test_review_admission import changed_tally, grade_rows, guess, lesson
+from tests.infra.test_review_admission import (
+    changed_tally,
+    grade_rows,
+    guess,
+    health_sample,
+    lesson,
+    proposal,
+    submit,
+)
 from tests.infra.test_room_busy import service, slots
 from tests.infra.test_situation_staleness import intention
 from tests.infra.test_wake_runner import WakeModel
@@ -105,13 +113,25 @@ def _review(scenario, model, *, turns=4):
         review.poll(now)
         await review.drain()
 
+    tick.next_admission = review.next_admission
     return tick
 
 
-def _model(target, outcome, citation, *, model=WakeModel):
-    operation = {"op": "create_claim", "part": "grade", "target": target, "grade": outcome,
+def _grade(target, outcome, citation, *, op="create_claim"):
+    operation = {"op": op, "part": "grade", "target": target, "grade": outcome,
                  "content": "Generated assessment", "citations": [citation], **BASIS}
-    return model([ScriptedTurn(tool_calls=[("graph_propose", {"operations": [operation]})])])
+    return "graph_propose", {"operations": [operation]}
+
+
+def _model(target, outcome, citation, *, model=WakeModel):
+    return model([ScriptedTurn(tool_calls=[_grade(target, outcome, citation)])])
+
+
+def _proposed(model) -> list[dict]:
+    """What each `graph_propose` call told the judge about its one operation."""
+    answers = [json.loads(block["text"]) for result in _tool_results(model)
+               for block in result["content"] if '"operations"' in block.get("text", "")]
+    return [operation for answer in answers for operation in answer["operations"]]
 
 
 async def _bind_review_subject(scenario, *guesses: str, person=PERSON) -> None:
@@ -153,6 +173,102 @@ async def test_incomplete_judge_writes_nothing_and_retries_on_its_bound(scenario
     assert model.turn == 2
     anchors = await reader(scenario).build(declaration("review"), ReviewInput(), SCOPE, NOW)
     assert anchors.review_due == ("guess",)
+
+
+async def test_a_refused_grade_is_repaired_from_the_items_behind_the_claim(scenario):
+    await guess(scenario)
+    await scenario.item("seen", at=AT - timedelta(minutes=5), person=OTHER)
+    await scenario.inferred_claim("noted", "seen")
+    model = WakeModel([ScriptedTurn(tool_calls=[
+        ("graph_search", {"exact_terms": ["noted"], "kind": "claim"}),
+        _grade("guess", "refuted", "noted", op="grade"),
+        _grade("guess", "refuted", "noted"),
+        ("graph_read", {"id": "noted"}),
+        _grade("guess", "refuted", "seen"),
+    ])])
+    await _review(scenario, model, turns=8)()
+
+    assert [row.grade for row in await grade_rows(scenario)] == ["refuted"]
+    wrong_op, claim_cited, item_cited = _proposed(model)
+    assert (wrong_op["status"], wrong_op["field"]) == ("refused", "op")
+    assert "create_claim" in wrong_op["note"]
+    assert (claim_cited["status"], claim_cited["reason"]) == ("refused", "unrooted_citation")
+    assert "noted" in claim_cited["note"] and "graph_read" in claim_cited["note"]
+    assert item_cited["status"] == "staged"
+
+
+@pytest.mark.parametrize(("health", "graded"), [("up", ["expired"]), ("down", [])])
+async def test_expired_is_saved_from_a_later_exchange_only_when_its_source_was_healthy(
+    scenario, health, graded,
+):
+    await guess(scenario)
+    await _bind_review_subject(scenario, "guess")
+    await scenario.item("later")
+    await health_sample(scenario, health)
+    await scenario.exchange("afterwards", at=AT + timedelta(seconds=30), person=OTHER)
+    model = WakeModel([ScriptedTurn(tool_calls=[
+        _grade("guess", "expired", "later"),
+        ("graph_search", {"kind": "exchange", "since": AT.isoformat()}),
+        _grade("guess", "expired", "afterwards"),
+    ])])
+    await _review(scenario, model, turns=8)()
+
+    assert [row.grade for row in await grade_rows(scenario)] == graded
+    too_early, computed = _proposed(model)
+    assert too_early["reason"] == "no_later_evidence" and "exchange" in too_early["note"]
+    assert "afterwards" not in model.prompt()
+    assert computed["status"] == ("staged" if graded else "refused")
+
+
+async def test_a_staged_grade_admission_refuses_is_logged_with_its_reason(scenario, caplog):
+    await guess(scenario)
+    await _bind_review_subject(scenario, "guess")
+    await scenario.item("later")
+
+    class GradedMeanwhile(WakeModel):
+        async def stream(self, *args, **kwargs):
+            if self.turn == 1:
+                await submit(scenario, proposal("refuted", "guess", ("later",), id_="other"))
+            async for event in super().stream(*args, **kwargs):
+                yield event
+
+    model = _model("guess", "refuted", "later", model=GradedMeanwhile)
+    await _review(scenario, model)()
+
+    assert _proposed(model)[0]["status"] == "staged"
+    assert [row.id for row in await grade_rows(scenario)] == ["other"]
+    [record] = [r for r in caplog.records if r.name == "nora.app.review_pass"]
+    assert "already_graded" in record.getMessage()
+
+
+async def test_rows_left_ungraded_back_off_without_holding_up_new_ones(scenario):
+    await guess(scenario)
+    model = WakeModel([])
+    review = _review(scenario, model)
+    tick, attempts = NOW, 0
+    for wait in (5, 10, 20, 40):
+        await review(tick)
+        attempts += 1
+        assert model.turn == attempts
+        due = tick + timedelta(minutes=wait)
+        assert await review.next_admission(UNIT, tick, due) == (due, "review_retry")
+        await review(due - timedelta(seconds=1))
+        assert model.turn == attempts, f"retried before {wait} minutes"
+        tick = due
+
+    await scenario.claim("fresh", part="guess", prediction="Fresh prediction", window_end=AT)
+    held = tick - timedelta(seconds=1)
+    await review(held)
+    latest = model.seen[-1][0]["content"][0]["text"]
+    assert model.turn == attempts + 1
+    assert "Fresh prediction" in latest and "Generated prediction" not in latest
+
+    for _ in range(12):
+        tick, _rule = await review.next_admission(UNIT, held, held + timedelta(days=3))
+        assert tick - held <= timedelta(seconds=REVIEW_RETRY_MAX_SECONDS)
+        await review(tick)
+        held = tick
+    assert await grade_rows(scenario) == []
 
 
 async def test_two_review_ticks_page_guesses_and_show_the_lesson_with_its_tally(scenario):
@@ -318,10 +434,11 @@ async def test_unit_review_grants_preserve_the_retry_bound_and_rotate_rooms(scen
     await review(latest + timedelta(seconds=REVIEW_RETRY_SECONDS))
     assert model.turn == 8
 
+    # The unit's guess returns when its own five minutes are up, though the direct room stays busy.
     prompts = [call[0]["content"][0]["text"] for call in model.seen]
-    assert all("Busy room prediction" in prompt for prompt in prompts[1::2])
-    assert all("Generated prediction" in prompt for prompt in prompts[::2])
-    assert all("Busy room prediction" not in prompt for prompt in prompts[::2])
+    unit = [i for i, prompt in enumerate(prompts) if "Generated prediction" in prompt]
+    assert unit == [0, 5]
+    assert [i for i, prompt in enumerate(prompts) if "Busy room prediction" not in prompt] == unit
 
 
 async def test_review_records_the_tally_refreshed_between_due_read_and_docket(

@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from time import monotonic
@@ -45,6 +45,7 @@ from nora.policy import Policy
 
 log = logging.getLogger(__name__)
 REVIEW_RETRY_SECONDS = 300
+REVIEW_RETRY_MAX_SECONDS = 86_400
 
 _BLOCKS: tuple[BlockDeclaration, ...] = (
     BlockDeclaration("due_for_review", 0, "Grade the due rows against later evidence."),
@@ -72,7 +73,8 @@ class ReviewAssembler(Protocol):
 class ReviewSurface(Protocol):
     def bind(
         self, scope: PassScope, now: datetime, room_busy: Callable[[], None], *,
-        stage: Callable[[list[Proposal | Refusal], set[str]], bool],
+        stage: Callable[[list[Proposal | Refusal], set[str]],
+                        Awaitable[list[Refusal | Unavailable | None]]],
     ) -> list[Any]: ...
 
 
@@ -81,36 +83,58 @@ class ReviewAdmission(Protocol):
         self, proposals: Iterable[Proposal], context: PassContext, shown: Iterable[str],
     ) -> AdmissionResult: ...
 
+    async def check_grade(
+        self, grade: CreateClaim, context: PassContext, shown: Iterable[str],
+    ) -> Refusal | Unavailable | None: ...
+
+
+#: A due row at the revision that made it due.
+_Due = tuple[str, datetime]
+
 
 @dataclass(frozen=True, slots=True)
 class _UnitAttempt:
     room: str | None
-    due: frozenset[tuple[str, datetime]]
+    due: frozenset[_Due]
     retry_at: datetime
 
-    def blocks(self, due: frozenset[tuple[str, datetime]], now: datetime) -> bool:
-        return due == self.due and now < self.retry_at
+
+@dataclass(frozen=True, slots=True)
+class _Held:
+    """A due row that attempts left ungraded, and when it is reviewed again."""
+
+    attempts: int
+    until: datetime
 
 
 class _GradeBatch:
-    def __init__(self, due: tuple[tuple[str, datetime], ...]) -> None:
+    """The grades admission would store now, one per due row. A refusal keeps the others."""
+
+    def __init__(
+        self, due: tuple[_Due, ...], admission: ReviewAdmission, context: PassContext,
+    ) -> None:
         self.due = dict(due)
         self.grades: dict[str, CreateClaim] = {}
-        self.valid = True
+        self._admission, self._context = admission, context
 
-    def stage(self, proposals: list[Proposal | Refusal], shown: set[str]) -> bool:
-        pending: dict[str, CreateClaim] = {}
-        for proposal in proposals:
-            if not isinstance(proposal, CreateClaim) or proposal.part != "grade":
-                self.valid = False
-                return False
-            target = grade_target(proposal)
-            if target is None or target not in self.due or not set(proposal.citations) <= shown:
-                self.valid = False
-                return False
-            pending[target] = replace(proposal, reviewed_at=self.due[target])
-        self.grades.update(pending)
-        return True
+    async def stage(
+        self, proposals: list[Proposal | Refusal], shown: set[str],
+    ) -> list[Refusal | Unavailable | None]:
+        return [await self._stage(proposal, shown) for proposal in proposals]
+
+    async def _stage(
+        self, proposal: Proposal | Refusal, shown: set[str],
+    ) -> Refusal | Unavailable | None:
+        if isinstance(proposal, Refusal):
+            return proposal
+        target = grade_target(proposal) if isinstance(proposal, CreateClaim) else None
+        if not isinstance(proposal, CreateClaim) or target is None or target not in self.due:
+            return Refusal("grade_target", "links")
+        grade = replace(proposal, reviewed_at=self.due[target])
+        outcome = await self._admission.check_grade(grade, self._context, shown)
+        if outcome is None:
+            self.grades[target] = grade
+        return outcome
 
 
 class ReviewPass:
@@ -128,6 +152,7 @@ class ReviewPass:
         self._metrics = metrics
         # ponytail: retry and rotation state is in memory, so a restart resets both.
         self._attempts: dict[str, _UnitAttempt] = {}
+        self._held: dict[str, dict[_Due, _Held]] = {}
         self._failed: set[str] = set()
         self._cursors: dict[tuple[str, str | None], ReviewCursor] = {}
         self._running: dict[str, asyncio.Task[None]] = {}
@@ -158,15 +183,15 @@ class ReviewPass:
             (target.graph_id, target.revision)
             for entries in targets.values() for target in entries
         )
-        previous = self._attempts.get(unit)
         candidates: list[tuple[datetime, str]] = []
         if due:
-            if previous is None or not previous.blocks(due, now):
+            opens = self._opens_at(unit, due, now)
+            if opens <= now:
                 return now, "review_due"
-            if previous.retry_at <= until:
-                candidates.append((previous.retry_at, "review_retry"))
+            if opens <= until:
+                candidates.append((opens, "review_retry"))
             elif unit in self._failed:
-                return previous.retry_at, "review_stranded"
+                return opens, "review_stranded"
         upcoming_fn = getattr(self._targets, "upcoming_guesses", None)
         if upcoming_fn is not None and now < until:
             keys, _direct = await self._rooms.room_keys(unit)
@@ -182,19 +207,44 @@ class ReviewPass:
         for task in self._running.values():
             task.cancel()
 
+    def _opens_at(self, unit: str, due: frozenset[_Due], now: datetime) -> datetime:
+        """When some due row is free and an unchanged due set has waited its bound."""
+        held = self._held.get(unit, {})
+        opens = min(held[row].until if row in held else now for row in due)
+        previous = self._attempts.get(unit)
+        if previous is not None and due == previous.due:
+            opens = max(opens, previous.retry_at)
+        return max(opens, now)
+
+    def _hold(self, unit: str, rows: Iterable[_Due], started: datetime) -> None:
+        """Double each row's wait per attempt. A graded row leaves the due set, and its hold."""
+        held = self._held.setdefault(unit, {})
+        for row in rows:
+            attempts = held[row].attempts + 1 if row in held else 1
+            wait = min(REVIEW_RETRY_SECONDS * 2 ** min(attempts - 1, 16), REVIEW_RETRY_MAX_SECONDS)
+            held[row] = _Held(attempts, started + timedelta(seconds=wait))
+
     async def _tick(self, unit: str, now: datetime) -> None:
         try:
             targets = await self._due_scopes(unit, now)
             due = frozenset((target.graph_id, target.revision)
                             for entries in targets.values() for target in entries)
             previous = self._attempts.get(unit)
+            held = {row: entry for row, entry in self._held.get(unit, {}).items() if row in due}
+            self._held[unit] = held
             if not due:
                 self._failed.discard(unit)
                 if previous is not None:
                     self._attempts[unit] = replace(previous, due=due)
                 return
-            if previous is not None and previous.blocks(due, now):
+            if self._opens_at(unit, due, now) > now:
                 return
+            targets = {
+                room: free for room, entries in targets.items()
+                if (free := [entry for entry in entries
+                             if (entry.graph_id, entry.revision) not in held
+                             or held[entry.graph_id, entry.revision].until <= now])
+            }
             rooms = sorted(targets, key=lambda room: room or "")
             start = (
                 bisect_right(rooms, previous.room or "", key=lambda room: room or "")
@@ -227,7 +277,7 @@ class ReviewPass:
 
     async def _review_scope(
         self, unit: str, room: str | None, now: datetime, targets: list[ReviewTarget],
-        due: frozenset[tuple[str, datetime]],
+        due: frozenset[_Due],
     ) -> bool:
         """Return whether to stop scanning scopes this tick."""
         try:
@@ -277,6 +327,7 @@ class ReviewPass:
                     self._attempts[unit] = _UnitAttempt(
                         room, reviewed, started + timedelta(seconds=REVIEW_RETRY_SECONDS),
                     )
+                    self._hold(unit, assembled.review_due, started)
                     if await self._judge(scope, direct, assembled, now, prefill.handles, pass_id):
                         self._failed.discard(unit)
                         outcome = "closed"
@@ -309,7 +360,7 @@ class ReviewPass:
             revs.get("rev_skill") or "", revs.get("rev_config") or "",
             revs.get("rev_identity") or "", revs.get("rev_policy") or "",
         )
-        batch = _GradeBatch(assembled.review_due)
+        batch = _GradeBatch(assembled.review_due, self._admission, context)
         with act_pass(
             ActAuthority(context.unit, room=context.room, pass_context=context), handles=handles,
         ):
@@ -328,7 +379,11 @@ class ReviewPass:
                 trace_attributes={"review.unit": scope.unit, "review.pass_id": context.pass_id},
             )
             shown = pass_shown()
-            if result.stop_reason == "end_turn" and batch.valid and batch.grades and shown:
-                admitted = await self._admission.admit(batch.grades.values(), context, shown)
-                return any(not isinstance(o, (Refusal, Unavailable)) for o in admitted.outcomes)
-            return False
+            if result.stop_reason != "end_turn" or not batch.grades or not shown:
+                return False
+            admitted = await self._admission.admit(batch.grades.values(), context, shown)
+            for outcome in admitted.outcomes:
+                if isinstance(outcome, (Refusal, Unavailable)):
+                    reason = outcome.reason if isinstance(outcome, Refusal) else "unavailable"
+                    log.warning("Admission did not store a staged grade reason=%s", reason)
+            return any(not isinstance(o, (Refusal, Unavailable)) for o in admitted.outcomes)

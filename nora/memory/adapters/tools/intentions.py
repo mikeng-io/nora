@@ -127,8 +127,7 @@ _REFUSALS = {
     "grade_outside_part": "Use confirmed, refuted or expired for a guess and holds or weakened "
         "for a lesson or skill.",
     "no_later_evidence": "Cite later evidence from the guess window, or a later result for the "
-        "lesson or skill. "
-        "For expired, cite coverage at or after the window ends.",
+        "lesson or skill.",
     "self_assent": "For confirmation cite evidence beyond Nora's own statements.",
     "grade_owned_by_judge": "Leave the recorded grade to the review pass. "
         "Propose a new grade only for a due guess, lesson or skill.",
@@ -401,7 +400,7 @@ async def submit_operations(
                 and isinstance(entry, (CreateIntention, Revise))):
             created.add(outcome.id)
         claim = not isinstance(entry, Refusal) and isinstance(fields(entry), CreateClaim)
-        result = _entry(outcome, raw, claim=claim)
+        result = operation_result(outcome, raw, claim=claim)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -497,7 +496,9 @@ def _repair(outcome: Refusal, raw: dict, claim: bool) -> str:
     return _REFUSALS.get(outcome.reason, "This operation was refused.")
 
 
-def _entry(outcome: Stored | Refusal | Unavailable, raw: dict, *, claim: bool = False) -> dict:
+def operation_result(
+    outcome: Stored | Refusal | Unavailable, raw: dict, *, claim: bool = False,
+) -> dict:
     if isinstance(outcome, Refusal):
         repair = _repair(outcome, raw, claim)
         return {

@@ -1,6 +1,6 @@
 """Pass-owned Cognitive Graph tools with a fixed reading room."""
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Annotated, Any
@@ -13,7 +13,11 @@ from nora.agent.ports import adapt
 from nora.agent.room import Room
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
-from nora.memory.adapters.tools.intentions import resolve_operation_handles, submit_operations
+from nora.memory.adapters.tools.intentions import (
+    operation_result,
+    resolve_operation_handles,
+    submit_operations,
+)
 from nora.memory.adapters.tools.search import GraphReadTools, graph_read_specs
 from nora.memory.app.act_scope import (
     active_act_authority,
@@ -23,6 +27,7 @@ from nora.memory.app.act_scope import (
 )
 from nora.memory.app.admission import AdmissionService
 from nora.memory.domain.admission import Refusal
+from nora.memory.domain.admission_ports import Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
 from nora.memory.domain.graph_operations import (
     WAKE_PARTS,
@@ -90,6 +95,37 @@ def _describe_inputs(name: str, schema: dict) -> None:
                 field["description"] = "Parent intentions only. Put the person in owed_to."
 
 
+#: Checks each proposed grade and keeps the ones admission would store, in order.
+GradeStage = Callable[
+    [list[Proposal | Refusal], set[str]], Awaitable[list[Refusal | Unavailable | None]],
+]
+
+
+def _grade_result(outcome: Refusal | Unavailable | None, raw: Any) -> dict:
+    """One proposed grade's outcome, with what the judge can do about a refusal."""
+    if outcome is None:
+        return {"status": "staged", "note": "Kept for admission when the review ends."}
+    result = operation_result(outcome, raw, claim=True)
+    if not isinstance(outcome, Refusal):
+        return result
+    expired = isinstance(raw, Mapping) and raw.get("grade") == "expired"
+    if outcome.reason == "invalid_field" and outcome.field == "op":
+        result["note"] = "Set op to create_claim and part to grade."
+    elif outcome.reason == "grade_target":
+        result["note"] = "Set target to the ID of a claim due for review."
+    elif outcome.reason == "unrooted_citation":
+        result["note"] += (" A claim or intention is not evidence: open it with graph_read and "
+                           "cite the records it cites.")
+    elif outcome.reason == "no_later_evidence" and expired:
+        result["note"] = (
+            "For expired, cite a computed record dated after the window ended, from the source "
+            "that would have shown the event while it was working. For a chat, find one with "
+            "graph_search, kind exchange and since the window's end. If there is none, leave "
+            "the claim due."
+        )
+    return result
+
+
 def _pass_context() -> PassContext | None:
     authority = active_act_authority()
     return authority.pass_context if authority is not None else None
@@ -118,7 +154,7 @@ class WakeToolSurface:
 
     def bind(
         self, scope: PassScope, now: datetime, room_busy: Callable[[], None], *,
-        stage: Callable[[list[Proposal | Refusal], set[str]], bool] | None = None,
+        stage: GradeStage | None = None,
     ) -> list[Any]:
         reading = scope.room
         room = (None if reading.whole_unit
@@ -205,8 +241,10 @@ class WakeToolSurface:
             """Propose grades for claims due for review. Call this when later
             evidence shows a guess came true or not, or a lesson or skill still holds.
 
-            Use the target's shown ID and cite the later evidence. Returns
-            `status`: ok, refused or unavailable, with a `note`.
+            Use the target's shown ID and cite the later evidence: messages, other
+            items or computed records, never a claim or an intention. Each grade
+            stands alone, so repair and send again only the refused ones. Returns
+            `status`: ok, refused or unavailable, with a `note` for each operation.
 
             Args:
                 operations: Grade proposals with evidence rows shown in this pass.
@@ -217,12 +255,16 @@ class WakeToolSurface:
                 _record(self._metrics, "graph_propose", "unavailable")
                 return {"status": "unavailable", "note": "The review pass is unavailable."}
             resolved = [resolve_operation_handles(raw) for raw in operations]
-            if not stage(self._parse_graph(resolved, context), shown):
-                _record(self._metrics, "graph_propose", "refused")
-                return {"status": "refused",
-                        "note": "Use due targets and evidence shown in this pass."}
-            _record(self._metrics, "graph_propose", "ok")
-            return {"status": "ok", "note": "Proposals staged for admission after the review ends."}
+            outcomes = await stage(self._parse_graph(resolved, context), shown)
+            results = [_grade_result(outcome, raw)
+                       for outcome, raw in zip(outcomes, operations, strict=True)]
+            status, note = "ok", "Proposals staged for admission after the review ends."
+            if any(isinstance(outcome, Unavailable) for outcome in outcomes):
+                status, note = "unavailable", "Some grades could not be checked. Send them again."
+            elif any(outcome is not None for outcome in outcomes):
+                status, note = "refused", "Use the operation results to repair individual refusals."
+            _record(self._metrics, "graph_propose", status)
+            return {"status": status, "operations": results, "note": note}
 
         specs = {
             **graph_read_specs(deps),

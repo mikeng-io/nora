@@ -127,6 +127,14 @@ class SqlAdmissionStore:
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
+    async def check_grade(self, unit: str, proposal: CreateClaim) -> None:
+        """Raise what the write would refuse this grade for. It keeps no lock or write."""
+        try:
+            async with self._engine.connect() as conn:
+                await check_grade(conn, unit=unit, proposal=proposal)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
     async def recorded(self, unit: str, intention: str, condition: ItemMatch) -> bool:
         """Whether any source records what this item match waits for, as the matcher reads it."""
         try:

@@ -1343,6 +1343,11 @@ COGNITION_TURNS = 200
 COGNITION_TOTAL_TOKENS = 10_240_000
 COGNITION_OUTPUT_TOKENS = 120_000
 COGNITION_TIMEOUT_SECONDS = 3600.0
+# A review grades one page of due rows, so it stops well before a wake would.
+REVIEW_TURNS = 40
+REVIEW_TOTAL_TOKENS = 2_048_000
+REVIEW_OUTPUT_TOKENS = 24_000
+REVIEW_TIMEOUT_SECONDS = 900.0
 
 
 class DreamBudgetConfig(BaseModel):
@@ -1411,6 +1416,11 @@ class DreamerConfig(BaseModel):
                 turns=COGNITION_TURNS, total_tokens=COGNITION_TOTAL_TOKENS,
                 output_tokens=COGNITION_OUTPUT_TOKENS,
                 timeout_seconds=COGNITION_TIMEOUT_SECONDS,
+            )
+        if adaptor == "review" and adaptor not in self.budgets:
+            return DreamBudgetConfig(
+                turns=REVIEW_TURNS, total_tokens=REVIEW_TOTAL_TOKENS,
+                output_tokens=REVIEW_OUTPUT_TOKENS, timeout_seconds=REVIEW_TIMEOUT_SECONDS,
             )
         return self.budgets.get(adaptor, DreamBudgetConfig())
 

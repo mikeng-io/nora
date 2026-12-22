@@ -200,6 +200,12 @@ total_tokens = 10240000
 output_tokens = 120000
 timeout_seconds = 3600.0
 
+[dreamer.budgets.review]     # one scheduled review attempt
+turns = 40
+total_tokens = 2048000
+output_tokens = 24000
+timeout_seconds = 900.0
+
 [dreamer.budgets.subagent]
 turns = 200
 total_tokens = 10240000

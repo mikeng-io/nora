@@ -1462,8 +1462,13 @@ def test_the_template_pins_the_budget_blocks_it_declares(toml_path):
         COGNITION_TURNS,
     )
 
-    budgets = load(toml_path).dreamer.budgets
-    assert set(budgets) == {"cognition", "subagent"}
+    dreamer = load(toml_path).dreamer
+    budgets = dreamer.budgets
+    assert set(budgets) == {"cognition", "review", "subagent"}
+    # A host file without the block gets the same review budget, never a wake's.
+    undeclared = dreamer.model_copy(update={"budgets": {}})
+    assert budgets["review"] == undeclared.budget_for("review")
+    assert budgets["review"].turns < budgets["cognition"].turns
     cognition = budgets["cognition"]
     assert (cognition.turns, cognition.total_tokens) == (COGNITION_TURNS, COGNITION_TOTAL_TOKENS)
     assert (cognition.output_tokens, cognition.timeout_seconds) == (
