@@ -349,7 +349,7 @@ REVIEWED_OWNER_CHANGES: dict[Site, str] = {
     Site(_WAKE, "wake_history", "08be5c9fd2cb6563929c"): "b5429b3dd7486b61a118",
     Site(_WAKE, "wake_history", "65a87d5bb5dfb3c0713d"): "b5429b3dd7486b61a118",
     Site("nora.infra.sql.audit", "SqlRecordStore.append_edit",
-         "5dfd277b4e165e297d59"): "c516fe303d59d925d727",
+         "5dfd277b4e165e297d59"): "8dc8b973c86b0f665818",
     # The expiry read is the same; the absence written after it also stores its coverage.
     Site("nora.infra.sql.rollups", "SqlRollupStore.append_absence",
          "16ca47c22fabf9080526"): "727127a14e7f142e7a05",

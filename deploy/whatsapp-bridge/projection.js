@@ -109,10 +109,8 @@ export class Projection {
   }
 
   /**
-   * Queued-receipt eligibility: sender authorization AND deterministic
-   * addressed-ness under the current enabled policy. `msg` is the
-   * normalized message dict (its `mentions`/`tags_everyone`/`quote.author_id`/`body` are the
-   * only inputs — no model, no policy re-evaluation).
+   * Queued-receipt eligibility: the sender is granted AND the normalized message addresses her
+   * by its `mentions`, `tags_everyone`, `quote.author_id` or `body`. No model is asked.
    */
   addressed(msg) {
     const p = this.current;
