@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Grant, Health, Lesson, MapWeek, NoraState,
+  Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Grant, Health, Lesson, Look, MapWeek, NoraState,
   Offer, Passkey, PortalLine, PortalLines, Progress, Quoted, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Card } from "../../cards/card";
@@ -227,6 +227,14 @@ export const sampleProposed = {
   },
   async people(): Promise<Read<Person[]>> {
     return read([you, theo, mei, ravi]);
+  },
+  async looks(): Promise<Read<{ person: string; look: Look }[]>> {
+    return read([...sampleState.looks].map(([person, look]) => ({ person, look })));
+  },
+  async setLook(look: Look): Promise<Act> {
+    sampleState.looks.set(you.id, look);
+    announce("people");
+    return complete;
   },
   async roomPeople(room: string): Promise<Read<Person[]>> {
     if (room === rooms.hikers.id) return read([you, theo, mei, ravi]);

@@ -6,14 +6,19 @@ import { personRgb } from "../map/gl";
 import type { Route } from "../map/routes";
 import { isDark } from "../shell/dark";
 import { hue } from "../shell/people";
+import { bunches, bunchesAt } from "./bunch";
 import type { Week } from "./data";
+import { ground } from "./ground";
 import { knownUntil, lostSince, whereAt, whereNow } from "./signal";
 import { advance, instant, spot, startOf, view, type View } from "./moment";
 import { legAt, metres, runAt, type Live, type Track } from "./movement";
 
 const TRAIN = 180;
-/** How far apart two pictures stand, in pixels. */
-const SIDE = 40;
+/** How far apart two pictures stand, in pixels: people who happen to be near each other, and people who are together. */
+const SIDE = 46;
+const LAP = 28;
+/** How far eyes turn, in the hundredths a face is drawn in. */
+const GAZE = 7;
 type Box = { x: number; y: number; w: number; h: number };
 const meet = (a: Box, b: Box) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
 
@@ -24,12 +29,13 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
   let shown: View = view.get();
   let inked = "";
   const born = new Map<string, number>();
-  const sides = new Map<string, number>();
+  const sides = new Map<string, [number, number]>();
   const turns = new Map<string, number>();
   const lifts = new Map<HTMLElement, number>();
 
   const read = () => ({
-    pins: all("person", (el) => ({ el, id: el.dataset.person!, head: el.querySelector<HTMLElement>(".hd")! })),
+    pins: all("person", (el) => ({ el, id: el.dataset.person!, head: el.querySelector<HTMLElement>(".hd")!, name: el.querySelector<HTMLElement>("b")!, width: 0 })),
+    bonds: all("bond", (el) => ({ el, ids: el.dataset.bond!.split(",") })),
     places: all("place", (el) => ({ el, name: el.querySelector<HTMLElement>("span")!, place: week().placeOf(el.dataset.place!)!, width: 0 })),
     flags: all("event", (el) => ({ el, body: el.querySelector<HTMLElement>("span")!, stem: el.querySelector<HTMLElement>("u")!, at: week().placeOf(el.dataset.event!)!.at, width: 0 })),
     drop: root.querySelector<HTMLElement>(".drop"),
@@ -95,6 +101,8 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     const v = view.get();
     const at = instant();
     city.repaint(isDark());
+    city.setGround(ground.get());
+    root.toggleAttribute("data-outside", city.outside);
     city.setSun(v.day > 0 ? startOf(v.day) + 10 * 3_600_000 : at);
 
     const tracks = week().tracks(v.day);
@@ -139,12 +147,22 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     city.setRoutes(routes);
   }
 
-  /** People who would cover each other stand side by side, each on the side they are really on. */
-  function beside(id: string, at: Map<string, [number, number]>): number {
-    const [x, y] = at.get(id)!;
-    const near = [...at].filter(([, [ox, oy]]) => Math.hypot(ox - x, oy - y) < SIDE).sort(([a, p], [b, r]) => p[0] - r[0] || (a < b ? -1 : 1));
-    const middle = near.reduce((sum, [, p]) => sum + p[0], 0) / near.length;
-    return middle + (near.findIndex(([o]) => o === id) - (near.length - 1) / 2) * SIDE - x;
+  /**
+   * How far each picture is moved from its spot. Those together close up around the middle of them; whoever
+   * else would cover somebody stands side by side with them, each on the side they are really on.
+   */
+  function shifts(at: Map<string, [number, number]>, together: string[][]): Map<string, [number, number]> {
+    const mean = (ids: string[], k: 0 | 1) => ids.reduce((sum, id) => sum + at.get(id)![k], 0) / ids.length;
+    const units = [...together, ...[...at.keys()].filter((id) => !together.flat().includes(id)).map((id) => [id])]
+      .map((ids) => ({ ids, x: mean(ids, 0), y: mean(ids, 1), w: SIDE + (ids.length - 1) * LAP }))
+      .sort((a, b) => a.x - b.x || (a.ids[0]! < b.ids[0]! ? -1 : 1));
+    return new Map(units.flatMap((u) => {
+      const near = units.filter((o) => Math.hypot(o.x - u.x, o.y - u.y) < (o.w + u.w) / 2);
+      const all = near.reduce((sum, o) => sum + o.w, 0);
+      const before = near.slice(0, near.indexOf(u)).reduce((sum, o) => sum + o.w, 0);
+      const x = near.reduce((sum, o) => sum + o.x, 0) / near.length - all / 2 + before + u.w / 2;
+      return u.ids.map((id, i): [string, [number, number]] => [id, [x + (i - (u.ids.length - 1) / 2) * LAP - at.get(id)![0], u.y - at.get(id)![1]]]);
+    }));
   }
 
   /** Pictures and names keep their size and are only moved. */
@@ -155,31 +173,55 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     const inward = (x: number, w: number) => (x < 0 || x > edge ? 0 : Math.max(0, w / 2 + 6 - x) + Math.min(0, edge - x - w / 2 - 6));
     const at = new Map([...where].flatMap(([id, s]) => (s ? [[id, city.project(s.at)] as const] : [])));
     const seen = marks.pins.filter((pin) => at.has(pin.id));
+    const together = bunchesAt(week().day(v.day), where).map((ids) => ids.filter((id) => seen.some((pin) => pin.id === id))).filter((ids) => ids.length > 1);
+    if (together.join("/") !== bunches.get().join("/")) bunches.set(together);
+    const wanted = shifts(at, together);
     for (const pin of marks.pins) {
       const xy = at.get(pin.id);
       pin.el.classList.toggle("off-map", !xy);
       if (!xy) continue;
-      const want = beside(pin.id, at);
-      const side = sides.get(pin.id) ?? want;
-      sides.set(pin.id, side + (want - side) * glide);
-      pin.el.style.transform = `translate(${xy[0] + sides.get(pin.id)!}px,${xy[1]}px)`;
+      const want = wanted.get(pin.id)!;
+      const was = sides.get(pin.id) ?? want;
+      const side: [number, number] = [was[0] + (want[0] - was[0]) * glide, was[1] + (want[1] - was[1]) * glide];
+      sides.set(pin.id, side);
+      pin.el.style.transform = `translate(${xy[0] + side[0]}px,${xy[1] + side[1]}px)`;
       const s = where.get(pin.id)!;
+      const bunch = together.find((ids) => ids.includes(pin.id));
+      pin.el.classList.toggle("with", !!bunch);
       pin.el.classList.toggle("dim", (!!v.who && v.who !== pin.id) || !!v.event || !!v.adding);
       pin.el.classList.toggle("est", s.guess);
       pin.el.classList.toggle("quiet", v.live && lostSince(pin.id) !== null);
-      pin.el.classList.toggle("going", !!s.ahead);
+      pin.el.classList.toggle("going", !!s.ahead && !bunch);
+      // They look where they are going, and those together look at each other.
+      let gaze = bunch ? Math.sign((bunch.length - 1) / 2 - bunch.indexOf(pin.id)) : 0;
+      let down = 0;
       if (s.ahead) {
         const to = city.project(s.ahead);
         const turn = Math.atan2(to[1] - xy[1], to[0] - xy[0]);
-        const was = turns.get(pin.id) ?? turn;
-        turns.set(pin.id, was + Math.atan2(Math.sin(turn - was), Math.cos(turn - was)) * glide);
-        pin.head.style.transform = `rotate(${turns.get(pin.id)}rad) translateX(30px)`;
+        const from = turns.get(pin.id) ?? turn;
+        turns.set(pin.id, from + Math.atan2(Math.sin(turn - from), Math.cos(turn - from)) * glide);
+        pin.head.style.transform = `rotate(${turns.get(pin.id)}rad) translateX(32px)`;
+        if (!bunch) [gaze, down] = [Math.cos(turns.get(pin.id)!), Math.sin(turns.get(pin.id)!)];
       }
+      pin.el.style.setProperty("--gx", `${(gaze * GAZE).toFixed(1)}px`);
+      pin.el.style.setProperty("--gy", `${(down * GAZE * 0.6).toFixed(1)}px`);
+    }
+
+    for (const bond of marks.bonds) {
+      const [first, last] = [bond.ids[0]!, bond.ids.at(-1)!].map((id) => at.get(id) && sides.get(id) && [at.get(id)![0] + sides.get(id)![0], at.get(id)![1] + sides.get(id)![1]]);
+      bond.el.classList.toggle("off-map", !first || !last);
+      if (!first || !last) continue;
+      bond.el.style.transform = `translate(${(first[0]! + last[0]!) / 2}px,${(first[1]! + last[1]!) / 2}px)`;
+      bond.el.style.setProperty("--wide", `${Math.abs(last[0]! - first[0]!)}px`);
+      bond.el.classList.toggle("dim", (!!v.who && !bond.ids.includes(v.who)) || !!v.event || !!v.adding);
     }
 
     // A flag stands on its spot, clear of every picture; where two would cover each other, the farther one stands taller.
     const flags = marks.flags.map((f) => ({ ...f, xy: city.project(f.at), f })).sort((a, b) => b.xy[1] - a.xy[1]);
-    const faces = seen.map(({ id }) => ({ x: at.get(id)![0] + sides.get(id)!, y: at.get(id)![1], w: 46, h: 46 }));
+    const faces = seen.map((pin) => {
+      const [x, y] = [at.get(pin.id)![0] + sides.get(pin.id)![0], at.get(pin.id)![1] + sides.get(pin.id)![1]];
+      return { x, y: y + 9, w: Math.max(46, (pin.width ||= pin.name.offsetWidth) + 4), h: 66 };
+    });
     const up: Box[] = [...faces];
     for (const { xy, f } of flags) {
       f.width = f.body.offsetWidth;
@@ -211,8 +253,8 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     for (const { l, xy } of icons) {
       l.width ||= l.name.offsetWidth;
       const shift = inward(xy[0], l.width);
-      const covered = faces.some((f) => Math.hypot(f.x - xy[0], f.y - xy[1]) < 30);
-      const name = { x: xy[0] + shift, y: xy[1] + (covered ? 44 : 34), w: l.width + 6, h: 22 };
+      const covered = faces.some((f) => Math.hypot(f.x - xy[0], f.y - 9 - xy[1]) < 30);
+      const name = { x: xy[0] + shift, y: xy[1] + (covered ? 62 : 34), w: l.width + 6, h: 22 };
       const clash = l.place.id !== v.place && (taken.some((b) => meet(b, name)) || icons.some((o) => o.l !== l && meet({ x: o.xy[0], y: o.xy[1], w: 24, h: 24 }, name)));
       if (!clash) taken.push(name);
       l.el.style.transform = `translate(${xy[0]}px,${xy[1]}px)`;

@@ -42,6 +42,8 @@ export const q = {
       queryFn: () => read(api.GET("/v1/documents/documents/{id}/revisions", { params: { path: { id } } })),
     }),
 
+  /** How those the viewer may see chose to be drawn. */
+  looks: queryOptions({ queryKey: ["looks"], queryFn: () => proposal(proposed.looks()), staleTime: Infinity }),
   week: queryOptions({ queryKey: ["map-week"], queryFn: () => proposal(proposed.mapWeek()), staleTime: Infinity }),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
   me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),

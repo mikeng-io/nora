@@ -95,6 +95,9 @@ export type ThreadExtra = {
   ahead: { text: string; at: string }[];
 };
 
+/** How a person chose to be drawn, for everyone who may see them. What they left open their id decides. */
+export type Look = { hue: number | null; shape: string | null; eyes: string | null; mouth: string | null };
+
 /** Who is signed in, which Nora says, and what they may open, which she does not say yet. */
 export type Me = { person: Person; may_manage: boolean; operator: boolean };
 

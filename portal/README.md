@@ -40,6 +40,11 @@ Settings has switches for the sample: another person answering an offer, a phone
 signal, location stopping, and going offline, so each state a screen must show can be
 seen. In the sample, the sign-in code is 246810.
 
+## Faces
+
+`src/shell/looks.ts` draws a face for each person with DiceBear's «Moods» (public domain), on the
+device and in the page's colours. A person's id decides it until they choose another under You.
+
 ## Documents, cards and the conversation
 
 A document and the card on a message are specifications Nora writes, drawn by json-render. What a
@@ -84,5 +89,6 @@ scripts/basemap.sh
 ```
 
 (it needs the go-pmtiles command or Docker; give it a `west,south,east,north` box for another
-city). Without them the page says the map could not be drawn, and the list beside it still
+city). Inside the box, all of Hong Kong unless told otherwise, is everything down to each building;
+outside it is the outline of the world. Without them the page says the map could not be drawn, and the list beside it still
 says where everyone is.

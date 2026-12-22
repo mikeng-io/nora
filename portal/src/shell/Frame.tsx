@@ -18,7 +18,7 @@ import { Broken } from "./Lost";
 import { doubt, onOthers, present, recall, session, useMe } from "./session";
 import { useLiveChanges } from "./live";
 import { useOffline } from "./online";
-import { Avatar } from "./people";
+import { Avatar, useLooks } from "./people";
 import { setTheme, theme, type Theme } from "./theme";
 
 type Place = { to: "/" | "/circle" | "/documents" | "/you" | "/manage"; label: MessageKey; icon: ReactNode; under: string[] };
@@ -104,6 +104,7 @@ function Away() {
 function Inside({ away }: { away: boolean }) {
   useLiveChanges();
   useSignalRead();
+  useLooks();
   const me = useMe();
   const offline = useOffline();
   const open = talk.open.use();
