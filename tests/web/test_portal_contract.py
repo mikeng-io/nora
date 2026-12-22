@@ -1,7 +1,8 @@
 """The portal's copy of the public door's contract document, which its types are generated from.
 
 The door builds its document from declared routes alone, so stand-ins for the stores suffice:
-no route is called. With NORA_WRITE_PORTAL_CONTRACT=1 the test rewrites the copy first.
+no route is called. The change stream is declared as the public door serves it. With
+NORA_WRITE_PORTAL_CONTRACT=1 the test rewrites the copy first.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from typing import Any
 
 from nora.app.api import public_blobs, public_operations, public_routes
 from nora.people.adapters.sign_in_api import sign_in_steps
-from nora.web.v1 import build_contract_document
+from nora.web.v1 import ChangesRoute, build_contract_document
 
 COPY = Path(__file__).resolve().parents[2] / "portal" / "contract" / "v1.json"
 
@@ -42,8 +43,10 @@ def _public_contract() -> str:
     routes = _every_route(public_routes)
     operations = _every_route(public_operations)
     blobs = _every_route(public_blobs)
+    changes = ChangesRoute(hub=_StandIn(), start=_StandIn(), stop=_StandIn())
     document = build_contract_document(
         routes, sign_in_steps=sign_in_steps(_StandIn()), operations=operations, blobs=blobs,
+        changes=changes,
     )
     return json.dumps(document, indent=1, sort_keys=True) + "\n"
 

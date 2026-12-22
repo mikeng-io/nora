@@ -38,6 +38,9 @@ from nora.people.adapters.sign_in_api import SignInCodeResponse as SignInCodeRes
 from nora.people.adapters.sign_in_api import SignInSessionRequest as SignInSessionRequest
 from nora.people.adapters.sign_in_api import SignInSessionResponse as SignInSessionResponse
 from nora.people.adapters.sign_in_api import sign_in_steps as sign_in_steps
+from nora.people.adapters.sign_in_api import (
+    unavailable_sign_in_steps as unavailable_sign_in_steps,
+)
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.authentication import (
     PersonAuthenticationError as PersonAuthenticationError,

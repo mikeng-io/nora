@@ -72,6 +72,7 @@ from nora.people import (
     rooms_route,
     sessions_route,
     sign_in_steps,
+    unavailable_sign_in_steps,
     viewer_scopes,
 )
 from nora.policy import Policy
@@ -155,6 +156,7 @@ def build_public_door(
     bindings: BindingStore,
     sessions: SessionAuthority,
     sign_in: CodeSignIn | None = None,
+    sign_in_unavailable: bool = False,
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
@@ -166,8 +168,10 @@ def build_public_door(
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
     """Build the instrumented public door for person routes: a session (cookie or bearer, never
-    both), optional sign-in steps bound to `portal_origin`, and with an `issuer` its tokens for
-    `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
+    both), sign-in steps bound to `portal_origin` (by `sign_in`, or each unavailable), and with an
+    `issuer` its tokens for `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
+    if sign_in is not None and sign_in_unavailable:
+        raise ValueError("sign_in and sign_in_unavailable are exclusive")
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
         raise ValueError("issuer, issuer_url and resource_url must be set together")
     if issuer is not None and not (issuer_url and resource_url):
@@ -200,7 +204,8 @@ def build_public_door(
             sessions=sessions,
         )
 
-    steps = sign_in_steps(sign_in) if sign_in is not None else ()
+    steps = (sign_in_steps(sign_in) if sign_in is not None
+             else unavailable_sign_in_steps() if sign_in_unavailable else ())
     close_hooks = (sign_in.close,) if sign_in is not None else ()
 
     app = build_door(
