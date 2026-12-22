@@ -1,7 +1,6 @@
-// Plays real songs to the Music page while its routes in Nora's API do not exist: one queue in memory,
-// yt-dlp to find and fetch, ffmpeg to measure. `VITE_NORA_MUSIC=1 npm run build && VITE_NORA_MUSIC=1 npm run preview`
-// serves it on this machine alone; whoever opens it further says so to whom. Every step is logged with
-// whether the screen of the device that asked was on.
+// Plays real songs to the Music page while its routes in Nora's API do not exist (../README.md «Music»):
+// one list in memory, yt-dlp to find and fetch, ffmpeg to measure. It asks nobody who they are.
+// Every step is logged with whether the screen of the device that asked was on.
 import { execFile, spawn } from "node:child_process";
 import { createReadStream, mkdtempSync, rmSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
