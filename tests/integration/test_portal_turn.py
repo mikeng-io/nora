@@ -9,11 +9,14 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
 
+from nora.conversation.adapters.tools import replies
 from nora.domain.lineage import PORTAL
+from nora.domain.ports import OutboundAttachment
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED
 from nora.infra.sql.schema import MESSAGES
@@ -386,6 +389,9 @@ async def test_two_peoples_turns_do_not_wait_for_each_other(world):
         "reply-to-Fixture theirs"]
 
 
+GIF = SimpleNamespace(
+    mode="after", query="fixture", candidate=SimpleNamespace(provider="giphy", id="fixture-gif"),
+    attachment=OutboundAttachment(b"GIF89a", "image/gif", "fixture.gif"))
 HEADS_UP = {"text": "Fixture one moment", "heads_up": True}
 ANSWER = {"text": "Fixture answer"}
 
@@ -489,3 +495,27 @@ async def test_a_heads_up_then_failures_to_the_last_attempt_end_the_turn_failed_
     assert nora.model.invocations == row["attempts"] > 1  # every claim called the model
     assert _said(await portal_lines(world)) == [
         ("Fixture question", "sent"), ("Fixture one moment", "sent")]
+
+
+@pytest.mark.parametrize("then", ["fails", "dies"])
+async def test_a_heads_up_and_a_gif_the_portal_cannot_carry_leave_the_rerun_its_line(
+    world, monkeypatch, then,
+):
+    asked = []
+
+    def react_once(deps):
+        async def react(clean):
+            asked.append(clean)
+            return (GIF, GIF.attachment) if len(asked) == 1 else (None, None)
+        return react
+
+    monkeypatch.setattr(replies, "_make__react", react_once)
+    turn_id = await owe(world, "Fixture question", at_ms=MS)
+    said = {"text": "Fixture one moment while this is looked up", "heads_up": True}
+    models = await _runs_again(world, turn_id, (said,), then)
+    lines = await portal_lines(world)
+    assert asked[0] == said["text"]
+    assert sum(model.invocations for model in models) == 2
+    assert _said(lines) == [("Fixture question", "sent"), (said["text"], "sent"),
+                            ("reply-to-Fixture question", "sent")]
+    assert (await turn_row(world, turn_id))["result"]["disposition"] == "message_send"
