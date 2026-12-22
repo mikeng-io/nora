@@ -37,6 +37,7 @@ from nora.domain.ports import (
     RecordStore,
     RosterSource,
 )
+from nora.domain.room_hold import HoldLost
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, VALID_OUTCOMES, TagTrace
 from nora.domain.tool_call_log import ToolCallLogStore
 from nora.memory import record_pass_failure, record_pass_silence, seed_pass_shown, settle_pass
@@ -363,6 +364,30 @@ class EngagementPipeline:
         adapter: Any = None, disposition: dict[str, str] | None = None,
         *, slot_key: Key | None = None,
     ) -> None:
+        """A durable turn runs under its worker's hold; a direct one takes, runs and releases."""
+        if disposition is not None:
+            await self._run_occasion(request, identity, indicator, adapter, disposition)
+            return
+        msg = request.message
+        key = slot_key if slot_key is not None else (msg.platform, msg.conversation_id)
+        hold = await self._slots.take(key, within=self._timeout_seconds)
+        if hold is None:
+            log.warning("tag dropped: the room stayed held elsewhere (tag=%s)", request.tag_id)
+            self._metrics.inc("nora_tags_dropped_total", reason="room_held")
+            indicate.resolve(indicator=indicator, delivered=False, spawn=self._spawn)
+            return
+        try:
+            await hold.run(self._run_occasion(request, identity, indicator, adapter, None))
+        except HoldLost:
+            log.warning("tag stopped: the room's hold was lost (tag=%s)", request.tag_id)
+        finally:
+            # Save the trace before this: the next tag's context build reads this turn's state.
+            await self._slots.release_and_dispatch(key)
+
+    async def _run_occasion(
+        self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
+        adapter: Any, disposition: dict[str, str] | None,
+    ) -> None:
         """Give each admitted turn its own span, including turns drained from the queue."""
         with span(
             "engagement.turn",
@@ -372,16 +397,14 @@ class EngagementPipeline:
         ):
             if request.occasion == "room_command":
                 await self._run_room_command(request, identity, indicator,
-                                             adapter=adapter,
-                                             disposition=disposition, slot_key=slot_key)
+                                             adapter=adapter, disposition=disposition)
             else:
                 await self._run_turn(request, identity, indicator, adapter=adapter,
-                                     disposition=disposition, slot_key=slot_key)
+                                     disposition=disposition)
 
     async def _run_room_command(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
         adapter: Any = None, disposition: dict[str, str] | None = None,
-        *, slot_key: Key | None = None,
     ) -> None:
         """The `!!!member` occasion — its body is `stages/command.py`."""
         await command.run(
@@ -394,16 +417,13 @@ class EngagementPipeline:
             access=self._access, rosters=self._rosters,
             preview_source=self._preview_source, spawn=self._spawn,
             reasoning_strip_store=self._reasoning_strip_store,
-            tool_call_log_store=self._tool_call_log_store,
-            slots=self._slots, slot_key=slot_key)
+            tool_call_log_store=self._tool_call_log_store)
 
     async def _run_turn(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
-        adapter: Any = None, disposition: dict[str, str] | None = None, *,
-        slot_key: Key | None = None,
+        adapter: Any = None, disposition: dict[str, str] | None = None,
     ) -> None:
         msg = request.message
-        key = slot_key if slot_key is not None else (msg.platform, msg.conversation_id)
         started = time.perf_counter()
         llm_elapsed = 0.0
         delivered = False
@@ -693,33 +713,24 @@ class EngagementPipeline:
                 indicator=indicator, delivered=delivered, spawn=self._spawn,
             )
             total = time.perf_counter() - started
-            # Transfer the slot synchronously so a new arrival cannot overtake a
-            # queued tag. Save the trace before the release: the next tag's context
-            # build reads this turn's state.
-            try:
-                if trace is not None and self._tag_trace_store is not None:
-                    source = msg.platform + ":" + msg.conversation_id
-                    trace = dataclasses.replace(
-                        trace, platform=msg.platform, unit=convo.unit if convo else None,
-                        bound_rooms=(source,),
-                        sent_message_ids=handle.deliverer.sent_message_ids if handle else (),
+            if trace is not None and self._tag_trace_store is not None:
+                source = msg.platform + ":" + msg.conversation_id
+                trace = dataclasses.replace(
+                    trace, platform=msg.platform, unit=convo.unit if convo else None,
+                    bound_rooms=(source,),
+                    sent_message_ids=handle.deliverer.sent_message_ids if handle else (),
+                )
+                self._metrics.inc(
+                    "nora_tagtrace_writes_total", outcome=_outcome_label(trace))
+                # Bounded so a slow or down store cannot strand the queue.
+                try:
+                    await asyncio.wait_for(
+                        self._tag_trace_store.save(trace), timeout=10,
                     )
-                    self._metrics.inc(
-                        "nora_tagtrace_writes_total", outcome=_outcome_label(trace))
-                    # Bounded so a slow or down store cannot strand the queue.
-                    try:
-                        await asyncio.wait_for(
-                            self._tag_trace_store.save(trace), timeout=10,
-                        )
-                    except Exception:
-                        log.exception(
-                            "tag trace save failed (tag=%s)", request.tag_id,
-                        )
-            finally:
-                # Only direct turns release here; the durable worker owns its slot.
-                # Span code must never raise: it would skip this release and wedge the room.
-                if disposition is None:
-                    self._slots.release_and_dispatch(key)
+                except Exception:
+                    log.exception(
+                        "tag trace save failed (tag=%s)", request.tag_id,
+                    )
             self._metrics.observe("nora_tag_latency_seconds", total)
             self._metrics.observe("nora_overhead_seconds", max(0.0, total - llm_elapsed))
             # One observation per ADMITTED tag, silent turns included as 0 —

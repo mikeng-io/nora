@@ -383,6 +383,7 @@ $_$;
 );
 );
 );
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -733,6 +734,7 @@ ADD CONSTRAINT rollup_outing_pkey PRIMARY KEY (id);
 ADD CONSTRAINT rollup_response_pkey PRIMARY KEY (id);
 ADD CONSTRAINT rollup_tie_pkey PRIMARY KEY (id);
 ADD CONSTRAINT room_exchange_pkey PRIMARY KEY (scope_id, act, participants);
+ADD CONSTRAINT room_hold_pkey PRIMARY KEY (room);
 ADD CONSTRAINT room_lexeme_pkey PRIMARY KEY (scope_id, canonical_form, sense);
 ADD CONSTRAINT room_portrait_pkey PRIMARY KEY (scope_id);
 ADD CONSTRAINT room_roster_pkey PRIMARY KEY (id);
@@ -1197,6 +1199,7 @@ ALTER TABLE ONLY public.rollup_tie
 ALTER TABLE ONLY public.rollup_tie
 ALTER TABLE ONLY public.rollup_tie
 ALTER TABLE ONLY public.room_exchange
+ALTER TABLE ONLY public.room_hold
 ALTER TABLE ONLY public.room_lexeme
 ALTER TABLE ONLY public.room_portrait
 ALTER TABLE ONLY public.room_roster
@@ -2744,6 +2747,7 @@ CREATE TABLE public.rollup_outing (
 CREATE TABLE public.rollup_response (
 CREATE TABLE public.rollup_tie (
 CREATE TABLE public.room_exchange (
+CREATE TABLE public.room_hold (
 CREATE TABLE public.room_lexeme (
 CREATE TABLE public.room_portrait (
 CREATE TABLE public.room_roster (
@@ -4861,6 +4865,7 @@ head_observation_id bigint,
 head_revision_id uuid NOT NULL,
 head_revision_id uuid NOT NULL,
 head_revision_id uuid,
+held_until timestamp with time zone NOT NULL
 hidden_at bigint,
 historical boolean DEFAULT false CONSTRAINT memory_work_item_historical_not_null NOT NULL,
 historical boolean DEFAULT false NOT NULL
@@ -4869,6 +4874,7 @@ history_setting text;
 hits integer DEFAULT 0 NOT NULL
 hold_open text,
 hold_open text,
+holder text NOT NULL,
 holds_while jsonb,
 holds_while_form text,
 home_ms bigint,
@@ -6493,6 +6499,7 @@ revoked_at timestamp with time zone,
 role text CONSTRAINT relation_evidence_role_not_null NOT NULL,
 role text DEFAULT ''::text NOT NULL,
 room text CONSTRAINT graph_arrival_room_not_null NOT NULL,
+room text NOT NULL,
 room text,
 room_key text DEFAULT ''::text NOT NULL,
 rooms jsonb,

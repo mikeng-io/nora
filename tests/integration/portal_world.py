@@ -18,11 +18,11 @@ from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.mcp import McpToolGroup
 from nora.agent.registry import ToolRegistry
 from nora.app.bridge_obligations import enqueue_portal_turn
-from nora.app.bridge_queue import DbSpeakingLocks, WorkRunner
+from nora.app.bridge_queue import WorkRunner
 from nora.app.portal_turns import PortalTurns
 from nora.config import Config
 from nora.doctrine.loader import DoctrineStore
-from nora.domain.lineage import PORTAL
+from nora.domain.lineage import PORTAL, room_key
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.sql.audit import SqlRecordStore
@@ -34,7 +34,8 @@ from nora.infra.sql.item_registration import (
     RuntimeRevisions,
     SqlItemRegistration,
 )
-from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
+from nora.infra.sql.room_holds import SqlRoomHolds
+from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES, ROOM_HOLD
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.app.acts import ActEnvelope
@@ -181,10 +182,11 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     _, engagement, background = build_offline_pipeline(
         world.cfg, adapter=sink, audit=store, access=access, doctrine_store=world.doctrine,
         runner=model, metrics=metrics, room_policy=world.policy, tool_registry=registry,
-        portal_lines=lines or SqlTranscriptHistory(world.engine))
+        portal_lines=lines or SqlTranscriptHistory(world.engine),
+        holds=SqlRoomHolds(world.engine))
     runner = WorkRunner(
         store=bridge, redis=None, ingest=None, engagement=engagement,
-        slots=engagement._slots, db_locks=DbSpeakingLocks(bridge),
+        slots=engagement._slots,
         adapters={sink.platform: sink, PORTAL: PortalSurface()}, metrics=metrics,
         allowlist=world.policy, access=access,
         live_platforms=lambda: frozenset({PORTAL}),
@@ -232,13 +234,11 @@ def leaks(world: World, logs: str, spans: Any) -> list[str]:
 
 
 async def died(world: World, dead: Process, work_id: int, *, person: str = PERSON) -> None:
-    """`dead` stopped where it stood: its session is gone, and with it the room's speaking lock,
-    and its lease has run out."""
-    held = dead.runner._db_locks._in_flight.get((PORTAL, person))
-    if held is not None:
-        pid = (await held.execute(sa.text("SELECT pg_backend_pid()"))).scalar_one()
-        async with world.engine.connect() as conn:
-            await conn.execute(sa.text("SELECT pg_terminate_backend(:pid, 5000)"), {"pid": pid})
+    """`dead` stopped where it stood: its hold on the room and its lease have both run out."""
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(ROOM_HOLD).where(
+            ROOM_HOLD.c.room == room_key(PORTAL, person),
+        ).values(held_until=sa.func.now() - sa.text("interval '1 second'")))
     await due(world, work_id, lease=True)
 
 

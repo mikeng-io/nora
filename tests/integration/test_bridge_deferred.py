@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from nora.access import IdentityAccess
 from nora.app.bridge_queue import (
     _COMPREHEND_KINDS,
-    DbSpeakingLocks,
     StreamReader,
     WorkRunner,
     stream_name,
@@ -82,7 +81,6 @@ def _runner(store, redis_client, harness, **kw) -> WorkRunner:
     return WorkRunner(
         store=store, redis=redis_client,
         ingest=pipeline, engagement=harness._engagement,
-        db_locks=DbSpeakingLocks(store),
         adapters={PLATFORM: harness.sink},
         metrics=harness.metrics, **kw)
 

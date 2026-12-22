@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from nora.domain.media import MediaRef
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.schema import BRIDGE_ACTION, BRIDGE_WORK, MESSAGES, OTP_CHALLENGE
 from nora.testing.signal_daemon import FakeSignalDaemon
 
@@ -981,32 +982,23 @@ async def test_renew_lease_is_fenced(bridge_app):
         lease_seconds=600) is False
 
 
-async def test_expire_leases_respects_live_speaking_session(bridge_app):
-    """An expired lease alone is not a dead owner: while the speaking
-    advisory lock for (platform, conversation) is still GRANTED — the
-    server-side proof a backend still speaks for that room — the row keeps
-    its claim. Releasing the lock lets the sweep re-park it."""
+async def test_expire_leases_respects_a_live_hold_on_the_room(bridge_app):
+    """An expired lease alone is not a dead owner: while the room's hold is live in
+    `room_hold` — every process's proof that a turn still speaks there — the row keeps its
+    claim. Releasing the hold lets the sweep re-park it."""
     bridge, _, _ = bridge_app
     store = bridge.store
     owner = await _work_owner(bridge, lease_seconds=-60)  # already dead
     wid = int(owner["id"][2:])
-    lock = await store._engine.connect()
-    try:
-        got = (await lock.execute(sa.text(
-            "SELECT pg_try_advisory_lock(hashtext(:ns), hashtext(:k))"),
-            {"ns": "nora-bridge-speak", "k": f"signal:{ROOM}"})).scalar_one()
-        assert got is True
-        await store.expire_leases()
-        async with store._engine.begin() as conn:
-            state = (await conn.execute(sa.select(
-                BRIDGE_WORK.c.state).where(
-                BRIDGE_WORK.c.id == wid))).scalar_one()
-        assert state == "running"  # live session: the claim is not stolen
-    finally:
-        await lock.execute(sa.text(
-            "SELECT pg_advisory_unlock(hashtext(:ns), hashtext(:k))"),
-            {"ns": "nora-bridge-speak", "k": f"signal:{ROOM}"})
-        await lock.close()
+    holds = SqlRoomHolds(store._engine)
+    assert await holds.take(f"signal:{ROOM}", "live-holder")
+    await store.expire_leases()
+    async with store._engine.begin() as conn:
+        state = (await conn.execute(sa.select(
+            BRIDGE_WORK.c.state).where(
+            BRIDGE_WORK.c.id == wid))).scalar_one()
+    assert state == "running"  # a live hold: the claim is not stolen
+    await holds.release(f"signal:{ROOM}", "live-holder")
     await store.expire_leases()
     async with store._engine.begin() as conn:
         state, gen = (await conn.execute(sa.select(

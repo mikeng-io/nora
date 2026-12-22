@@ -9,6 +9,7 @@ from nora.app.runtime import BackgroundTasks
 from nora.config_reload import POLL_SECONDS
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.resource_registry import SqlResourceRegistryStore
+from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.tag_debounce import SqlTagDebounceStore
 from nora.obs.health import LLMState
 from nora.platform.discord.bridge_control import BridgeChannelDirectory
@@ -86,11 +87,11 @@ class SlotsWiring:
     slots: Any
 
 
-def build_slots(background: Any, cfg: Any, policy: Any) -> SlotsWiring:
+def build_slots(background: Any, cfg: Any, policy: Any, engine: Any) -> SlotsWiring:
 
-    # Share one lock and FIFO across speaking paths because independent locks cannot serialize a
-    # conversation.
+    # One slot per room, held in Postgres so every speaking path in every process shares it.
     slots = ConversationSlots(
         maxlen=cfg.engagement.queue.max_depth, spawn=background.spawn, policy=policy,
+        holds=SqlRoomHolds(engine),
     )
     return SlotsWiring(slots=slots)

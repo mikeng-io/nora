@@ -58,7 +58,7 @@ def build_offline_pipeline(
     extra_engage_policies: tuple[EngagePolicy, ...] = (),
     room_policy: Policy | None = None,
     extra_adapters: Mapping[str, Any] | None = None,
-    room_commands: Any = None, portal_lines: Any = None,
+    room_commands: Any = None, portal_lines: Any = None, holds: Any = None,
 ) -> tuple[Dispatcher, EngagementPipeline, BackgroundTasks]:
     """Wire both pipelines around the explicitly selected identity/access backend.
 
@@ -137,7 +137,7 @@ def build_offline_pipeline(
         display_name=cfg.doctrine.display_name,
         budget_overrides=cfg.llm.budgets)
     slots = ConversationSlots(
-        maxlen=cfg.engagement.queue.max_depth, spawn=background.spawn)
+        maxlen=cfg.engagement.queue.max_depth, spawn=background.spawn, holds=holds)
     engagement = EngagementPipeline(
         # Keyed by the platform each adapter declares itself to be: the
         # replayed platform's adapter plus any `extra_adapters`.

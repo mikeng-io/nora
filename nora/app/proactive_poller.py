@@ -113,13 +113,19 @@ class ProactivePoller:
 
     async def _process(self, due: DueIntention) -> None:
         target = await self._landing.resolve(due)
-        key = (target.platform, target.conversation_id) if target else None
-        if key is not None and not self._slots.try_acquire(key):
+        if target is None:
+            await self._fire(due, target)
+            return
+        key = (target.platform, target.conversation_id)
+        hold = await self._slots.try_acquire(key)
+        if hold is None:
             return
         try:
-            claim = await self._store.claim(due, self._clock())
-            if claim is not None:
-                await self._proactive.run(claim, target)
+            await hold.run(self._fire(due, target))
         finally:
-            if key is not None:
-                self._slots.release_and_dispatch(key)
+            await self._slots.release_and_dispatch(key)
+
+    async def _fire(self, due: DueIntention, target: ConversationTarget | None) -> None:
+        claim = await self._store.claim(due, self._clock())
+        if claim is not None:
+            await self._proactive.run(claim, target)

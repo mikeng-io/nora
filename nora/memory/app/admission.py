@@ -304,10 +304,13 @@ class AdmissionService:
                         and row.kind == "entity" and row.state == "admitted"
                         and row.pointer_kind == "identity" and row.pointer_ref):
                     identities[ref] = await self._identity.identity(row.pointer_ref)
+            busy: dict[str, bool] = {}
             if context.occasion == "wake":
                 subject = (proposal.base if isinstance(proposal, (Revise, Retire))
                            else data.source if isinstance(data, AddEdge) else None)
-                if subject is not None and (refusal := self._wake_room(rows.get(subject))):
+                if subject is not None and (
+                    refusal := await self._wake_room(rows.get(subject), busy)
+                ):
                     return refusal, ()
             choice = await self._choose(
                 proposal, context, shown, rows, ResolvedReferences(rooms, identities), topics,
@@ -316,11 +319,11 @@ class AdmissionService:
                 return choice, ()
             if context.occasion == "wake":
                 for entry in (choice, *choice.topics, *choice.deliveries):
-                    if refusal := self._wake_room(entry.row):
+                    if refusal := await self._wake_room(entry.row, busy):
                         return refusal, ()
                     for link in entry.links:
                         if link.source != entry.row.id and (
-                            refusal := self._wake_room(rows.get(link.source))
+                            refusal := await self._wake_room(rows.get(link.source), busy)
                         ):
                             return refusal, ()
             references = [part.row.source_ref for part in (choice, *choice.topics)]
@@ -504,7 +507,7 @@ class AdmissionService:
         try:
             if context.occasion == "wake":
                 rows = await self._store.read(context.unit, frozenset({proposal.id}))
-                if refusal := self._wake_room(rows.get(proposal.id)):
+                if refusal := await self._wake_room(rows.get(proposal.id), {}):
                     return refusal
             return await self._store.close(proposal.id, proposal.witness, context)
         except AdmissionUnavailableError as exc:
@@ -536,13 +539,16 @@ class AdmissionService:
         except AdmissionUnavailableError as exc:
             return Unavailable(proposal.id, exc.commit_uncertain)
 
-    def _wake_room(self, row: RowFacts | None) -> Refusal | None:
+    async def _wake_room(self, row: RowFacts | None, busy: dict[str, bool]) -> Refusal | None:
+        """Refuse a wake write to a held room's intention, reading each room's slot once."""
         if row is None or row.kind != "intention" or row.origin_room is None:
             return None
         room = self._room_slots.resolve(row.origin_room, row.unit)
         if room is None:
             return Refusal("unresolved_room", "origin_room")
-        if self._room_slots.held(room):
+        if room not in busy:
+            busy[room] = await self._room_slots.held(room)
+        if busy[room]:
             return Refusal("room_busy", "origin_room")
         return None
 

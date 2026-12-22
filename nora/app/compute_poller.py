@@ -286,7 +286,8 @@ class ComputeJobPoller:
             return
         first = finished[0][0]
         slot: Key = (first.platform, first.conversation_id)
-        if not self._slots.try_acquire(slot):
+        hold = await self._slots.try_acquire(slot)
+        if hold is None:
             log.info("compute jobs deferred: slot held (%d)", len(finished))
             for _ in finished:
                 self._metrics.inc("nora_compute_jobs_delivered_total", outcome=DEFERRED)
@@ -327,7 +328,8 @@ class ComputeJobPoller:
             if not claimed:
                 return
             try:
-                outcome = await self._speak(_one_occasion([event for _, _, event in claimed]))
+                outcome = await hold.run(
+                    self._speak(_one_occasion([event for _, _, event in claimed])))
             except Exception:
                 # A raised turn is a delivery error, never a retry: at-most-once holds, and
                 # each row still ends on its own.
@@ -350,7 +352,7 @@ class ComputeJobPoller:
                     checkpoint=result.checkpoint, checkpoint_at=result.checkpoint_at,
                 )
         finally:
-            self._slots.release_and_dispatch(slot)
+            await self._slots.release_and_dispatch(slot)
 
     async def _claimed(
         self, finished: list[tuple[ComputeJob, JobResult]],

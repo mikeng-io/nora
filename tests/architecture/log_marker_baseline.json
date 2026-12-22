@@ -187,7 +187,6 @@
  "tests/unit/test_computer_probe_loop.py": 1,
  "tests/unit/test_computer_tools.py": 2,
  "tests/unit/test_config_cli.py": 1,
- "tests/unit/test_conversation_slots.py": 1,
  "tests/unit/test_cues.py": 1,
  "tests/unit/test_document_links_are_minted.py": 2,
  "tests/unit/test_document_tools.py": 1,

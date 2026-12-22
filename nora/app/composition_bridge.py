@@ -6,7 +6,7 @@ from typing import Any
 
 import redis.asyncio as aioredis
 
-from nora.app.bridge_queue import BridgeRuntime, DbSpeakingLocks, StreamReader, WorkRunner
+from nora.app.bridge_queue import BridgeRuntime, StreamReader, WorkRunner
 from nora.app.portal_turns import PortalTurns
 from nora.domain.lineage import PORTAL
 from nora.infra.sql.bridge_store import WORK_KINDS, SqlBridgeStore
@@ -56,7 +56,6 @@ async def runtime(
         ingest=ingest,
         engagement=engagement,
         slots=slots,
-        db_locks=DbSpeakingLocks(bridge_store),
         adapters={**registry.adapters, PORTAL: PortalSurface()},
         # Claims only rows of LIVE platforms: a degraded platform's work
         # stays pending until its identity is registered. The portal is always live.

@@ -4,7 +4,7 @@ subject: "executors, tool calls and their wait window, waking, replay, time and 
 owns:
   - Dreamer: "the reflection loop's runtime for wake passes: admission, single-flight per unit, global concurrency, cancellation, budgets and the model call; never a data layer"
   - fire turn: "a proactive pass run by the fire path with the same stages and guards as a called pass"
-  - conversation slot: "the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room"
+  - conversation slot: "the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews"
   - tick: "a logical position on a stable UTC grid, never a count of passes"
 area: cognition
 links:
@@ -148,7 +148,13 @@ writes are admitted to the copy as usual; outside the graph it holds only the
 - **While a room's slot is held, the engagement loop wins**: a reflection write
   to an intention of that room is refused as room-busy and retried after the
   slot is released, against the then-current revision. The slot is durable and
-  checked across processes, so separate executors never race on the same room.
+  checked across processes, so separate executors never race on the same room;
+  a slot that cannot be read counts as held.
+- Each acquisition of a slot is its own **hold**, which expires unless its
+  holder renews it. A holder that dies frees the room when its hold expires, a
+  clean stop frees it at once, and a holder that loses its hold stops its pass.
+  A message leaves only under a confirmed hold: the outbound path renews the
+  hold before each message and sends nothing once it is gone.
 - Starting one executor process never cancels or fails live work owned by
   another process; only work whose lease has expired enters recovery.
 - A wake that closes with a deed unanswered consumes everything else it claimed

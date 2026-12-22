@@ -563,7 +563,7 @@ async def _compose_dependencies(
     sticker_reader = _media_describers.sticker_reader
     transcriber = _media_describers.transcriber
     vision_client = _media_describers.vision_client
-    _runtime_slots = build_slots(background=background, cfg=cfg, policy=allowlist)
+    _runtime_slots = build_slots(background=background, cfg=cfg, policy=allowlist, engine=engine)
     slots = _runtime_slots.slots
     _pipelines_ingest = build_ingest(
         _spawn=_spawn,

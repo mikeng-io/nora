@@ -327,13 +327,13 @@ async def test_a_turn_that_waits_more_than_five_times_still_runs_and_survives_on
     nora = process(world, _FailsOnce(), access=access)
     room = (PORTAL, PERSON)
     if waits_for == "the room's slot":
-        assert nora.runner._slots.try_acquire(room)  # another of the room's turns holds it
+        assert await nora.runner._slots.try_acquire(room)  # another of the room's turns holds it
     try:
         for _ in range(6):
             assert (await nora.run_next()).id == turn_id
             assert (await turn_row(world, turn_id))["attempts"] == 0  # waiting spends none
             await due(world, turn_id)
-        nora.runner._slots.release_and_dispatch(room)
+        await nora.runner._slots.release_and_dispatch(room)
         await nora.run_next()  # the model fails once: an attempt, not the end
         failed = await turn_row(world, turn_id)
         await due(world, turn_id)

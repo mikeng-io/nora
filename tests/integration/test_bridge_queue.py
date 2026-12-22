@@ -20,7 +20,7 @@ from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from nora.app.bridge_queue import DbSpeakingLocks, StreamReader, WorkRunner, stream_name
+from nora.app.bridge_queue import StreamReader, WorkRunner, stream_name
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -102,7 +102,7 @@ def _runner(store, redis_client, harness, **kw) -> WorkRunner:
         store=store, redis=redis_client,
         ingest=harness.handler._dispatcher._ingest,
         engagement=harness._engagement,
-        slots=harness._engagement._slots, db_locks=DbSpeakingLocks(store),
+        slots=harness._engagement._slots,
         adapters={PLATFORM: harness.sink},
         metrics=harness.metrics, **kw)
 

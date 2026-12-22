@@ -550,7 +550,7 @@ async def _inbound_rig(registry, database_url):
     import sqlalchemy as sa
     from sqlalchemy.ext.asyncio import create_async_engine
 
-    from nora.app.bridge_queue import DbSpeakingLocks, StreamReader, WorkRunner
+    from nora.app.bridge_queue import StreamReader, WorkRunner
     from nora.infra.sql.bridge_store import SqlBridgeStore
     from nora.infra.sql.schema import BRIDGE_WORK
     from tests.integration.test_platform_liveness import _CountingRedis, _ElectedStore
@@ -567,7 +567,7 @@ async def _inbound_rig(registry, database_url):
                 kind="stimulus", ordinal=0, platform=platform,
                 account_key="a", conversation_id="g", payload={}))
     runner = WorkRunner(store=store, redis=None, ingest=None, engagement=None,
-                        slots=None, db_locks=DbSpeakingLocks(store), adapters={},
+                        slots=None, adapters={},
                         live_platforms=registry.live_platforms)
     return redis, reader, runner, engine
 

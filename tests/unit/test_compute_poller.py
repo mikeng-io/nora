@@ -223,7 +223,7 @@ async def test_a_held_slot_defers_the_delivery_and_says_so_in_the_series(
         metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )
     # A tag is holding this conversation, exactly as `try_acquire` sees it.
-    assert fake_slots.try_acquire((job.platform, job.conversation_id)) is True
+    assert await fake_slots.try_acquire((job.platform, job.conversation_id)) is not None
 
     await poller.tick()
 

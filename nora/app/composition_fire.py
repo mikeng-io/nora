@@ -44,7 +44,8 @@ async def _tell_about_lost_jobs(
         key = (job.platform, job.conversation_id)
         # `try_acquire`, the heartbeat's rule: a room already mid-turn is not
         # one to interrupt, and this is the least urgent thing the process does.
-        if not slots.try_acquire(key):
+        hold = await slots.try_acquire(key)
+        if hold is None:
             log.warning(
                 "could not tell %s about a lost job: the room is mid-turn",
                 job.conversation_id,
@@ -52,13 +53,13 @@ async def _tell_about_lost_jobs(
             metrics.inc("nora_compute_lost_told_total", outcome="busy")
             continue
         try:
-            outcome = await speak(lost_job_occasion(job))
+            outcome = await hold.run(speak(lost_job_occasion(job)))
             metrics.inc("nora_compute_lost_told_total", outcome=outcome)
         except Exception:
             log.exception("failed to tell %s about a lost job", job.conversation_id)
             metrics.inc("nora_compute_lost_told_total", outcome="failed_error")
         finally:
-            slots.release_and_dispatch(key)
+            await slots.release_and_dispatch(key)
 
 
 def _durable_kinds(compute_backends: Any) -> frozenset[str]:

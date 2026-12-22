@@ -26,6 +26,7 @@ from nora.domain.lineage import PORTAL, room_key
 from nora.domain.models import PersonRef
 from nora.domain.ports import AdapterHealth
 from nora.engagement.self_presence import PresenceReader
+from nora.engagement.slots import RoomHold
 from nora.persons import Persons
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Conversation, Policy
@@ -61,13 +62,13 @@ class _FakeSlots:
         self.acquired: list[tuple] = []
         self.released: list[tuple] = []
 
-    def try_acquire(self, key) -> bool:
+    async def try_acquire(self, key) -> RoomHold | None:
         if not self.free:
-            return False
+            return None
         self.acquired.append(key)
-        return True
+        return RoomHold(room_key(*key), None)
 
-    def release_and_dispatch(self, key) -> None:
+    async def release_and_dispatch(self, key) -> None:
         self.released.append(key)
 
 

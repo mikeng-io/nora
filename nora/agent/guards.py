@@ -40,6 +40,7 @@ from ..domain.models import (
     TranscriptRow,
 )
 from ..domain.ports import OutboundAttachment, OutboundQuote, SendResult, Styled
+from ..domain.room_hold import CURRENT_HOLD
 from ..memory import ActRefused
 from ..obs.metrics import Metrics
 from . import tool_choice
@@ -156,6 +157,8 @@ class Deliverer:
         self._sent_texts: list[str] = []
         # A false result alone cannot distinguish guard refusal from a failed platform send.
         self._last_outcome = ""
+        # The room hold this pass speaks under; none outside a room's slot.
+        self._hold = CURRENT_HOLD.get()
     @property
     def last_outcome(self) -> str:
         """Empty before the first call, then sent or a metric reason. A send_failed outcome means
@@ -230,6 +233,23 @@ class Deliverer:
             log.exception("compose raised (tag=%s); sending plain text", self._tag_id)
             return Outbound(styled)
 
+    async def _hold_confirmed(self) -> bool:
+        """Renew the room's hold before a message leaves; a lost or unreadable one sends nothing."""
+        if self._hold is None or await self._hold.confirm():
+            return True
+        log.warning("delivery refused: the room's hold is not confirmed (tag=%s)", self._tag_id)
+        self._metrics.inc("nora_silent_failures_total", reason="hold_unconfirmed",
+                          platform=self._target.platform, audience=self._audience)
+        self._last_outcome = "hold_unconfirmed"
+        return False
+
+    def _hold_lapsed(self) -> bool:
+        """A stall past the hold since its confirmation; lost, not cancelled, so records settle."""
+        if self._hold is None or self._hold.alive():
+            return False
+        self._hold.lost = True
+        return True
+
     async def react(self, *, emoji: str, row: TranscriptRow, quote: OutboundQuote) -> bool:
         """An authored reaction is a reply, recorded beside its target, never as text."""
         self._send_calls += 1
@@ -260,12 +280,16 @@ class Deliverer:
             self._held_texts.append(emoji)
             self._last_outcome = "held"
             return False
+        if not await self._hold_confirmed():
+            return False
         self._attempts += 1
         ok = False
         supported = True
         try:
             await self._on_delivered.prepare_reaction()
             async def react():
+                if self._hold_lapsed():
+                    return SendResult(ok=False)
                 return await self._adapter.react(
                     target=self._target, emoji=emoji, to_author=quote.author_id,
                     to_timestamp=quote.ts, to_message_id=quote.platform_message_id or "",
@@ -411,6 +435,8 @@ class Deliverer:
             self._held_texts.append(styled.text)
             self._last_outcome = "held"
             return False
+        if not await self._hold_confirmed():
+            return False
 
         self._attempts += 1
         # Keep the text and its ranges together. The composer fixes the final wire offsets.
@@ -456,6 +482,8 @@ class Deliverer:
         act_refusal = None
         try:
             async def send() -> SendResult:
+                if self._hold_lapsed():
+                    return SendResult(ok=False)
                 return await (line.record() if line else adapter.send(
                     target=self._target, text=outbound.text,
                     mentions=outbound.mentions, styles=outbound.styles,
@@ -528,7 +556,8 @@ class Deliverer:
                 self._links.media_sent()
                 self._metrics.inc("nora_reply_links_carried_total", outcome="media_attached")
         # Resolve uncertain sends explicitly: a pending audit row keeps bridge authority alive.
-        self._last_outcome = act_refusal or (
+        lapsed = self._hold is not None and self._hold.lost and not result.ok
+        self._last_outcome = act_refusal or ("hold_unconfirmed" if lapsed else None) or (
             "sent" if result.ok else "send_uncertain"
             if getattr(result, "uncertain", False) else "send_failed"
         )

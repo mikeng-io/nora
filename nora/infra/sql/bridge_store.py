@@ -34,8 +34,6 @@ WORK_KINDS = frozenset({
     "receipt",
 })
 
-#: Share the speaking lock key with expiry probes because a mismatch could reclaim a live turn.
-SPEAK_LOCK_NS = "nora-bridge-speak"
 WORK_TERMINAL = frozenset({"done", "intentional_skip", "failed_retained",
                            "uncertain", "cancelled"})
 #: Named positively so the claim reads the state index, never the finished history.
@@ -323,7 +321,7 @@ class SqlBridgeStore:
             return [_work(r) for r in rows.mappings()]
 
     async def expire_leases(self) -> int:
-        """Require both lease expiry and absence of the speaking lock because delayed heartbeats
+        """Require both lease expiry and no live hold on the room because delayed heartbeats
         can make an active turn look dead.
         """
         async with self._engine.begin() as conn:
@@ -334,14 +332,10 @@ class SqlBridgeStore:
                 " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
                 " WHERE state='running' AND leased_until < now()"
                 " AND NOT EXISTS ("
-                "   SELECT 1 FROM pg_locks l"
-                "   WHERE l.locktype = 'advisory' AND l.granted"
-                "     AND l.objsubid = 2"  # the two-int advisory form
-                "     AND l.classid = hashtext(:ns)::oid"
-                "     AND l.objid = hashtext("
-                "       bridge_work.platform || ':' ||"
-                "       bridge_work.conversation_id)::oid"
-                " )"), {"ns": SPEAK_LOCK_NS, "observed_at": sql_clock(conn, None)})
+                "   SELECT 1 FROM room_hold h"
+                "   WHERE h.room = bridge_work.platform || ':' || bridge_work.conversation_id"
+                "     AND h.held_until >= now()"
+                " )"), {"observed_at": sql_clock(conn, None)})
             return res.rowcount or 0
 
     async def renew_lease(self, work_id: int, *, generation: int,

@@ -722,7 +722,7 @@ async def test_a_multi_room_open_still_delivers_to_the_second_room_after_the_fir
     assert (await _rows(scenario.engine, INTENTION))[first]["ending"] == "achieved"
     assert [row["graph_id"] for row in await claim_rows(scenario)] == [first]
 
-    room_slots.release_and_dispatch(second_key)
+    await room_slots.release_and_dispatch(second_key)
     await worker.poll()
     await wire.condition_matcher(scenario.engine).run_once()
     assert (await _rows(scenario.engine, INTENTION))[second]["ending"] == "achieved"

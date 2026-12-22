@@ -259,6 +259,8 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "recent", "recent_before", "record", "resolve", "save", "search",
         "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
         "release",  # compute job leases; `asyncio.Lock`-shaped holders share the verb.
+        # Room holds share these verbs with `RoomHold`, `ConversationSlots` and the job leases.
+        "held", "renew", "take",
         # The change listener opens and closes with the door, like every other lifecycle.
         "start", "close",
         # Computer session selection and audit reads both use the bound unit scope.
@@ -338,7 +340,8 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "otp.py",
         "profile.py", "presence.py",
         "graph_exchanges.py", "reasoning_strip.py", "transcript_history.py",
-        "reminders.py", "resource_registry.py", "revisions.py", "rollups.py", "room_roster.py",
+        "reminders.py", "resource_registry.py", "revisions.py", "rollups.py", "room_holds.py",
+        "room_roster.py",
         "snapshot_at.py", "social_stream.py",
         "stimuli.py",
         "activity.py", "source_health.py", "tag_debounce.py",

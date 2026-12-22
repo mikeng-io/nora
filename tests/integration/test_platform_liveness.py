@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.__main__ import _listen_when_live
 from nora.app import runtime
-from nora.app.bridge_queue import DbSpeakingLocks, StreamReader, WorkRunner
+from nora.app.bridge_queue import StreamReader, WorkRunner
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import PlatformIdentity, ReactionResult, SendResult
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -212,7 +212,7 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
             kind="stimulus", ordinal=0, platform="telegram", account_key="a",
             conversation_id="g/1", payload={}))
     runner = WorkRunner(store=store, redis=None, ingest=None, engagement=None,
-                        slots=None, db_locks=DbSpeakingLocks(store), adapters={},
+                        slots=None, adapters={},
                         live_platforms=registry.live_platforms)
     try:
         await _settle()

@@ -1,7 +1,7 @@
 """Elect one reader per stream and reclaim pending entries before new work. Register event and
 obligation atomically. Acknowledge only after durable handoff. Fence each finish by generation and
-mark started effects uncertain rather than replaying. Hold both local and database speaking locks to
-cover heartbeat turns and overlapping processes."""
+mark started effects uncertain rather than replaying. A turn speaks under the room's shared hold,
+which every path and process takes."""
 
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ from nora.domain.actions import ActionOwner
 from nora.domain.lineage import PORTAL
 from nora.domain.observations import SourceScope
 from nora.domain.ports import EngagementRequest
+from nora.domain.room_hold import CURRENT_HOLD, HoldLost
 from nora.infra.sql.bridge_store import WORK_TERMINAL, BridgeWork, SqlBridgeStore
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import V1_KINDS, Envelope, canonical_digest
@@ -51,7 +52,6 @@ from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict, o
 
 log = logging.getLogger("nora.app.bridge_queue")
 
-SPEAK_NS = "nora-bridge-speak"
 INGEST_NS = "nora-bridge-ingest"
 
 # Legitimate silences at the queue seam — never retire an audit failure here.
@@ -69,8 +69,8 @@ def _waited_for_access(work: BridgeWork) -> bool:
 
 
 class _LeaseLostError(Exception):
-    """The work's lease stopped renewing (fenced row) or a held lock's
-    connection died — the attempt halts before any further effect."""
+    """The work's lease stopped renewing (fenced row): the attempt halts before any further
+    effect."""
 
 
 # Use attempt_failed with outcome uncertain to distinguish an ambiguous effect from a retryable
@@ -97,65 +97,6 @@ _LANES: tuple[tuple[frozenset[str], int], ...] = (
     (_COMPREHEND_KINDS, 2),
     (_SPEAK_KINDS, 2),
 )
-
-
-class DbSpeakingLocks:
-    """Hold the platform and conversation advisory lock on a dedicated session to serialize speech
-    across processes."""
-
-    def __init__(self, store: SqlBridgeStore) -> None:
-        self._store = store
-        self._in_flight: dict[tuple[str, str], Any] = {}
-
-    async def try_acquire(self, key: tuple[str, str]) -> bool:
-        if key in self._in_flight:
-            return False
-        conn = await self._store._engine.connect()
-        try:
-            ok = (await conn.execute(sa.text(
-                "SELECT pg_try_advisory_lock(hashtext(:ns), hashtext(:k))"),
-                {"ns": SPEAK_NS, "k": f"{key[0]}:{key[1]}"})).scalar_one()
-        except sa.exc.SQLAlchemyError:
-            await conn.close()
-            return False
-        if not ok:
-            await conn.close()
-            return False
-        self._in_flight[key] = conn
-        return True
-
-    async def lock_alive(self, key: tuple[str, str]) -> bool:
-        """Check pg_locks on the holding connection to establish current session ownership.
-        `conn.closed` cannot see a server-killed backend, and a pooled probe only shows the pool."""
-        conn = self._in_flight.get(key)
-        if conn is None or conn.closed:
-            return False
-        try:
-            held = await asyncio.wait_for(conn.execute(sa.text(
-                "SELECT 1 FROM pg_locks WHERE locktype = 'advisory'"
-                # pg_locks stores the int4 key as OID (unsigned); hashtext
-                # is signed — a negative hash only matches through ::oid.
-                " AND classid = hashtext(:ns)::oid"
-                " AND objid = hashtext(:k)::oid"
-                " AND pid = pg_backend_pid()"),
-                {"ns": SPEAK_NS, "k": f"{key[0]}:{key[1]}"}),
-                timeout=5.0)
-            return held.scalar_one_or_none() is not None
-        except (TimeoutError, sa.exc.SQLAlchemyError, OSError):
-            return False
-
-    async def release(self, key: tuple[str, str]) -> None:
-        conn = self._in_flight.pop(key, None)
-        if conn is None:
-            return
-        try:
-            await conn.execute(sa.text(
-                "SELECT pg_advisory_unlock(hashtext(:ns), hashtext(:k))"),
-                {"ns": SPEAK_NS, "k": f"{key[0]}:{key[1]}"})
-        except sa.exc.SQLAlchemyError:
-            pass  # a dead connection already released the lock server-side
-        finally:
-            await conn.close()
 
 
 @dataclass
@@ -239,7 +180,6 @@ class WorkRunner:
 
     def __init__(self, *, store: SqlBridgeStore, redis: aioredis.Redis | None,
                  ingest: Any, engagement: Any, slots: Any,
-                 db_locks: DbSpeakingLocks,
                  adapters: dict[str, Any], metrics: Any = None,
                  instance: str | None = None, lease_seconds: int = 300,
                  allowlist: Any = None, persons: Any = None,
@@ -253,8 +193,7 @@ class WorkRunner:
         self._ingest = ingest
         self._engagement = engagement
         self._room_command = room_command  # the SAME predicate the dispatcher holds
-        self._slots = slots            # the SHARED in-memory ConversationSlots
-        self._db_locks = db_locks      # the cross-process speaking half
+        self._slots = slots            # the SHARED ConversationSlots, held across processes
         self._adapters = adapters
         self._metrics = metrics
         # The CURRENT policy + identity truth, consulted by deferred effects:
@@ -376,14 +315,12 @@ class WorkRunner:
                          attempts=work.attempts, queue_wait_ms=wait_ms,
                          stream_id=work.payload.get("stream_id"), trace=rec)
             phase = asyncio.ensure_future(self._dispatch(work, key))
-            heartbeat = asyncio.ensure_future(
-                self._lease_heartbeat(work, key))
+            heartbeat = asyncio.ensure_future(self._lease_heartbeat(work))
             try:
                 done, _ = await asyncio.wait(
                     (phase, heartbeat), return_when=asyncio.FIRST_COMPLETED)
                 if heartbeat in done:
-                    # Stop before further effects if reclamation or a dead lock connection
-                    # invalidates ownership.
+                    # Stop before further effects if reclamation invalidates ownership.
                     heartbeat.exception()  # consume: _LeaseLost, never a raise
                     await self._repark(work, seconds=0, reason="lease_lost")
                     phase.cancel()
@@ -423,20 +360,17 @@ class WorkRunner:
         elif work.kind == "turn":
             if work.platform == PORTAL and not await self._portal.ready(self, work):
                 return
-            if not self._slots.try_acquire(key):
+            hold = await self._slots.try_acquire(key)
+            if hold is None:
                 await self._repark(work, seconds=2, waiting_for="speaking_slot_busy")
                 return
-            if not await self._db_locks.try_acquire(key):
-                self._slots.release_and_dispatch(key)
-                await self._repark(work, seconds=2, waiting_for="speaking_lock_busy")
-                return
             try:
-                if not await self._db_locks.lock_alive(key):
-                    raise RuntimeError("speaking lock lost before turn")
-                await self._run_turn(work, key)
+                await hold.run(self._run_turn(work, key))
+            except HoldLost:
+                # A peer may hold the room now: stop before any further effect and retry.
+                await self._repark(work, seconds=0, reason="lease_lost")
             finally:
-                await self._db_locks.release(key)
-                self._slots.release_and_dispatch(key)
+                await self._slots.release_and_dispatch(key)
         elif work.kind == "stimulus":
             await self._run_stimulus(work)
         elif work.kind == "receipt":
@@ -445,15 +379,12 @@ class WorkRunner:
             await self._finish(work, "failed_retained",
                                {"reason": f"unhandled kind {work.kind}"})
 
-    async def _lease_heartbeat(self, work: Any, key: tuple[str, str]) -> None:
+    async def _lease_heartbeat(self, work: Any) -> None:
         """Renew every quarter lease for three chances before expiry even on a one-second lease."""
         interval = max(0.25, self._lease / 4)
         while True:
             await asyncio.sleep(interval)
             if not await self._renew_lease(work):
-                raise _LeaseLostError(work.id)
-            if (work.kind == "turn"
-                    and not await self._db_locks.lock_alive(key)):
                 raise _LeaseLostError(work.id)
 
     async def _renew_lease(self, work: Any) -> bool:
@@ -980,6 +911,9 @@ class WorkRunner:
                                      "disposition": disposition}
         elif disposition in ("rejected", "queue_full"):
             state, result = "intentional_skip", {"admission": disposition}
+        elif (hold := CURRENT_HOLD.get()) is not None and hold.lost:
+            # Stopped because a peer may hold the room: reparked by `_dispatch`, never counted.
+            raise HoldLost(hold.room)
         else:
             # llm_error/handler_error: retried while attempts remain; the
             # started-action fence above keeps a reclaim from replaying a

@@ -40,7 +40,7 @@ _SAVED_INPUTS = (_GRAPH_SOURCES - _GRAPH_HEADS) | {
 _RESET_ON_CLONE = (
     "bridge_action", "bridge_work", "bridge_event_alias", "bridge_event", "browser_tasks",
     "compute_job_lease", "computer_tasks", "stimulus_pending", "memory_projection_queue",
-    "memory_index_state",
+    "memory_index_state", "room_hold",
 )
 
 

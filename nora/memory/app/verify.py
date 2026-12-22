@@ -9,7 +9,7 @@ from typing import Literal, Protocol
 
 from nora.domain.rollup import HealthRow
 from nora.domain.source_coverage import CoverageReference, judge
-from nora.memory.domain.admission_ports import RoomSlots
+from nora.memory.domain.admission_ports import AdmissionUnavailableError, RoomSlots
 
 ClockEnding = Literal["dropped", "leaked", "unknown"]
 
@@ -31,9 +31,9 @@ class VerificationBatch(Protocol):
 
     async def window(self, due: DueIntention) -> tuple[datetime, set[tuple[str, str]]]: ...
 
-    async def end(
-        self, due: DueIntention, ending: ClockEnding, *, room_busy: Callable[[], bool],
-    ) -> None: ...
+    async def end(self, due: DueIntention, ending: ClockEnding, *, room: str | None) -> None:
+        """End `due` unless its `room` is held, read again in the ending's own transaction."""
+        ...
 
     async def record_verdicts(self, clock: Callable[[], datetime], cover: Cover) -> None: ...
 
@@ -62,23 +62,29 @@ class IntentionVerifier:
         self._room_slots = room_slots
 
     async def run_once(self, *, unit: str | None = None) -> None:
+        busy: dict[str, bool] = {}
         async with self._store.batch(unit) as batch:
             for due in await batch.due_intention_heads(self._clock()):
-                if self._room_busy(due):
+                room = (self._room_slots.resolve(due.origin_room, due.unit)
+                        if due.origin_room is not None else None)
+                if room is not None and await self._held(room, busy):
                     continue
                 ending: ClockEnding = "dropped"
                 if not due.drops:
                     coverage = await self._coverage(batch, due)
                     ending = "leaked" if coverage.state == "covered" else "unknown"
-                await batch.end(due, ending, room_busy=partial(self._room_busy, due))
+                await batch.end(due, ending, room=room)
             await batch.record_verdicts(self._clock, partial(self._coverage, batch))
             await batch.request_reconsideration(self._clock)
 
-    def _room_busy(self, due: DueIntention) -> bool:
-        if due.origin_room is None:
-            return False
-        room = self._room_slots.resolve(due.origin_room, due.unit)
-        return room is not None and self._room_slots.held(room)
+    async def _held(self, room: str, busy: dict[str, bool]) -> bool:
+        """Held or unreadable: either way this pass skips the room's intentions."""
+        if room not in busy:
+            try:
+                busy[room] = await self._room_slots.held(room)
+            except AdmissionUnavailableError:
+                busy[room] = True
+        return busy[room]
 
     async def _coverage(self, batch: VerificationBatch, due: DueIntention) -> CoverageReference:
         opened, sources = await batch.window(due)
