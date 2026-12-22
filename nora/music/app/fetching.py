@@ -110,10 +110,10 @@ class Fetching:
         await self._store.keep_sound(work, sound)
 
     async def _gives_way(self, work: Work, music: GroupMusic) -> bool:
-        """Whether the list goes on without a song that does not come: the source has given another
-        since it first failed, or it holds up a next song that is already here."""
+        """Whether the list goes on without a song that does not come."""
         if work.attempts < MOST_ATTEMPTS:
             return False
+        # Another song was made since this one first failed, so the source is not what is down.
         if work.failing_since is not None and await self._store.made_since(work.failing_since):
             return True
         holds_up = music.now is not None and music.now.song.found.track == work.subject
