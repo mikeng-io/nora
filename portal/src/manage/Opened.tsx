@@ -121,7 +121,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
             const said = parts([choice && is !== "none" && is !== "shut" && t(GIVEN[is]), partly(own)]);
             return (
               <li key={place.id} style={{ paddingLeft: depth * 16 }}>
-                <div className="one">
+                <div className="placed">
                   <div>
                     <b>{called(place)}</b>
                     {said && <span className="small">{said}</span>}

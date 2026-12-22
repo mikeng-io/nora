@@ -16,6 +16,7 @@ from nora.app.public_door import SharedParts, open_door_parts, public_door
 from nora.config_identity import ProvisioningScopeConfig, ProvisioningServiceConfig
 from nora.documents.app.media import encode_blob_key
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.schema import FACE_REFERENCE
 from nora.obs.health import serve
 from nora.people import identify_operator, operator_token
 from nora.policy import load_policy
@@ -79,6 +80,38 @@ async def test_the_composed_door_serves_a_person_their_reads_and_an_operation(
         async with world.http.post(f"{world.base}/v1/files/operations", json=operation,
                                    headers=world.headers) as resp:
             assert (resp.status, (await resp.json())["outcome"]) == (200, "complete")
+
+
+async def test_a_person_turns_their_recognition_off_and_what_was_learned_is_gone(
+    example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
+) -> None:
+    async def own(world: Any) -> tuple[str, str]:
+        status, read = await world.get("/v1/management/identities", headers=world.headers)
+        assert status == 200
+        [person] = read["payload"]["items"]
+        return read["outcome"], person["recognition"]["state"]
+
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with door_world(door_config(example_config, tmp_path, ory), clean_pg_url) as world:
+            async with engine.begin() as conn:
+                await conn.execute(sa.insert(FACE_REFERENCE).values(
+                    id=uuid.uuid4(), unit=UNIT, person_id=world.person, vector=[0.0] * 128,
+                    matcher="generated", picture_sha256="a" * 64, source="generated",
+                    source_at=sa.func.now(), quality={}, confirmed=False))
+            assert await own(world) == ("ok", "not_started")
+
+            operation = {"id": str(uuid.uuid4()), "kind": "turn_off_recognition"}
+            async with world.http.post(f"{world.base}/v1/management/operations", json=operation,
+                                       headers=world.headers) as resp:
+                assert (resp.status, (await resp.json())["outcome"]) == (200, "complete")
+
+            assert await own(world) == ("ok", "off")
+        async with engine.connect() as conn:
+            assert await conn.scalar(
+                sa.select(sa.func.count()).select_from(FACE_REFERENCE)) == 0
+    finally:
+        await engine.dispose()
 
 
 async def test_only_a_person_is_a_caller_and_the_sign_in_steps_say_unavailable(

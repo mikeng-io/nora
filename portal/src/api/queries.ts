@@ -3,6 +3,7 @@ import { api, every, read, Unavailable } from "./client";
 import { sampled } from "./demo";
 import { portalLines } from "./messages";
 import { pace } from "../now";
+import { liveMusic } from "./sample/music";
 import { proposed, readable, type Me, type Read, type Statement } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
@@ -71,6 +72,11 @@ export const q = {
   clients: queryOptions({ queryKey: ["clients"], queryFn: () => proposal(proposed.clients()) }),
   passkeys: queryOptions({ queryKey: ["passkeys"], queryFn: () => proposal(proposed.passkeys()) }),
   choices: queryOptions({ queryKey: ["choices"], queryFn: () => proposal(proposed.choices()) }),
+  /** The development server sends no notices, so with it the music is asked for again and again. */
+  music: queryOptions({ queryKey: ["music"], queryFn: () => proposal(proposed.music()), refetchInterval: liveMusic ? 2_000 : false }),
+  musicFind: (text: string) => queryOptions({ queryKey: ["music-find", text], queryFn: () => proposal(proposed.musicFind(text)), staleTime: 300_000 }),
+  /** They are worked out while the song is fetched, so a new one may take a moment. */
+  musicLevels: (track: string) => queryOptions({ queryKey: ["music-levels", track], queryFn: () => proposal(proposed.musicLevels(track)), staleTime: Infinity }),
   health: queryOptions({ queryKey: ["health", "parts"], queryFn: () => proposal(proposed.health()), refetchInterval: () => 60_000 / pace() }),
   interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => proposal(proposed.interruptions(id)), refetchInterval: () => (4 * 60_000) / pace() }),
   /** What the one who asks manages, with every statement on it that they may read: a place at a time, and shown only once all of it is there. Statements do not say where they stand, so the page keeps it with them. */

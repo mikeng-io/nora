@@ -1,0 +1,139 @@
+"""What naming and learning read and write: the held social pictures of a unit, the faces a look
+found in one item, and the ports that supply them. No face outlives the look that found it."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Literal, Protocol
+
+from nora.media.domain.face_references import FaceReference, LearnedFace
+from nora.media.domain.faces import (
+    Confirmation,
+    Face,
+    Learning,
+    MatcherSettings,
+    Refusal,
+)
+
+#: What looking at one item came to, whoever was in it. "Somebody unknown" is `found` with no
+#: sighting in the unit that reads it.
+LookResult = Literal["found", "nothing_found", "unavailable"]
+
+#: How a person stands in a unit: may be named, was not told so is weighed but never named, the
+#: same because they turned it off, has left it, or cannot be read, which decides nothing.
+Standing = Literal["nameable", "withheld", "off", "left", "unreadable"]
+
+
+@dataclass(frozen=True, slots=True)
+class HeldMedium:
+    sha256: str
+    media_type: str
+
+    @property
+    def kind(self) -> str:
+        return self.media_type.partition("/")[0].lower()
+
+
+@dataclass(frozen=True, slots=True)
+class HeldItem:
+    """One social item with its media, and its graph id in each unit that holds a copy."""
+
+    network: str
+    item_id: str
+    poster: str
+    taken_at: datetime
+    media: tuple[HeldMedium, ...]
+    copies: Mapping[str, str]
+
+    @property
+    def occasion(self) -> str:
+        return f"{self.network}:{self.item_id}"
+
+
+@dataclass(frozen=True, slots=True)
+class PersonStanding:
+    """A person's ids, canonical first, and how they stand in one unit."""
+
+    ids: tuple[str, ...]
+    standing: Standing
+
+
+class HeldItems(Protocol):
+    """The social items units hold, without any removed at its source, forgotten or opted out."""
+
+    async def item(self, network: str, item_id: str) -> HeldItem | None: ...
+
+    async def pictures(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
+        """The unit's items with a held picture, newest first and shared evenly between posters,
+        videos left out, at most `limit` pictures."""
+        ...
+
+    async def newest_held(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
+        """The unit's newest items whose bytes are still held."""
+        ...
+
+    async def unlooked(
+        self, *, limit: int, without: Collection[str],
+    ) -> tuple[HeldItem, ...]:
+        """The newest items whose last look was unavailable and whose bytes are still held,
+        except the occasions `without`."""
+        ...
+
+    async def record_look(self, item: HeldItem, result: LookResult) -> None:
+        """Keep a later look with the item's settled perception."""
+        ...
+
+    async def new_since(self, unit: str, since: datetime | None) -> int:
+        """How many of the unit's items were recorded after `since`."""
+        ...
+
+    async def units(self) -> tuple[str, ...]: ...
+
+    async def withdrawn(self, unit: str, occasions: Collection[str]) -> frozenset[str]:
+        """Which of `occasions` the unit may no longer read: removed at the source, forgotten, or
+        by someone who opted out. One that only expired is not among them."""
+        ...
+
+
+class References(Protocol):
+    """The references a unit holds and who may be matched or learned there."""
+
+    async def for_matching(self, unit: str) -> tuple[FaceReference, ...]: ...
+
+    async def held(self, unit: str) -> tuple[FaceReference, ...]: ...
+
+    async def standings(
+        self, unit: str, person_ids: Collection[str],
+    ) -> Mapping[str, PersonStanding]: ...
+
+    async def refusals(self, person_ids: Sequence[str]) -> frozenset[str]: ...
+
+    async def replace(self, unit: str, person_id: str, faces: Sequence[LearnedFace]) -> int: ...
+
+    async def delete_person(self, person_id: str, *, unit: str | None = None) -> None: ...
+
+
+class FrameSampler(Protocol):
+    async def sample(self, video: bytes) -> tuple[bytes, ...] | None:
+        """Frames spread across a whole video, or None when they could not all be cut."""
+        ...
+
+
+class Learner(Protocol):
+    """`learn()` away from the event loop. Raises when it does not finish."""
+
+    async def __call__(
+        self, faces: Sequence[Face], settings: MatcherSettings, *,
+        confirmed: Collection[Confirmation], refused: Collection[Refusal],
+        withheld: Collection[str],
+    ) -> Learning: ...
+
+
+class RunLock(Protocol):
+    """Lets one process learn at a time."""
+
+    def __call__(self) -> Any:
+        """An async context manager giving whether this process got the turn."""
+        ...

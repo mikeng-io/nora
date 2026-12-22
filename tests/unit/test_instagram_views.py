@@ -208,8 +208,12 @@ def test_no_fixture_id_reaches_any_rendered_result(states):
 def test_the_story_frame_whose_id_carries_the_owner_igid_renders_without_it():
     body = _body("story_found.json")
     assert body["items"][2]["id"].endswith("_" + body["igid"])   # the fixture carries the shape
-    out = render(Result("ok", view=story_view(body, limit=20)), max_chars=4000)
-    assert body["items"][2]["url"] in [i["url"] for i in out["items"]]   # the frame is kept
+    minted: list[str] = []
+    out = render(
+        Result("ok", view=story_view(body, limit=20)), max_chars=4000,
+        frame_code=lambda url: minted.append(url) or f"igstory-{len(minted)}",
+    )
+    assert body["items"][2]["url"] in minted   # the frame is kept
     _no_ids(out)
 
 
@@ -514,6 +518,29 @@ def test_a_story_whose_frames_were_not_read_here_is_sent_to_media_fetch():
     assert note == f"{STORY_FRAMING} {STORY_NOT_READ_FRAMING}"
 
 
+def test_every_story_frame_state_carries_a_turn_code_and_no_link():
+    """Read, failed, too long and past the cap: each frame is named by the code the turn minted
+    for its link, the link appears nowhere, and a re-read line names the code, not a link."""
+    base = story_view(_body("story_found.json"), limit=20)
+    view = _read(base, "seen", "failed", "too_long")
+    past = dataclasses.replace(base.items[0], url=base.items[0].url + "&past=1")
+    view = dataclasses.replace(view, items=(*view.items, past))
+    minted: dict[str, str] = {}
+    out = render(
+        Result("ok", view=view), max_chars=4000,
+        frame_code=lambda url: minted.setdefault(url, f"igstory-{len(minted)}"),
+    )
+
+    assert [item["code"] for item in out["items"]] == [
+        minted[item.url] for item in view.items
+    ]
+    assert all("url" not in item for item in out["items"])
+    dumped = json.dumps(out)
+    assert not any(item.url in dumped for item in view.items)
+    assert "media_fetch(code=...) with its code reads it" in out["text"]
+    assert "media_fetch(url=" not in dumped
+
+
 def test_an_item_that_never_got_a_slot_says_so():
     view = _read(post_view(_body("posts_carousel_ok.json")), "seen", "not_started")
     body = _inside(render(Result("ok", view=view), max_chars=4000)["text"])
@@ -629,4 +656,5 @@ def test_the_read_note_does_not_contradict_the_not_read_here_lines():
     note must not call every such item unseen."""
     for note in (POST_READ_FRAMING, STORY_READ_FRAMING):
         assert "was not seen" not in note
-        assert "says why, and where it can be read" in note
+    assert "says why, and where it can be read" in POST_READ_FRAMING
+    assert "says why." in STORY_READ_FRAMING and "media_fetch(code=...)" in STORY_READ_FRAMING

@@ -48,13 +48,12 @@ from nora.persons import Persons
 
 log = logging.getLogger("nora.app.summons")
 
-# Nothing that reads a room, roster, memory, notes, persons or places. Exclude instagram_read
-# because this session can read roster-scoped stories; omit image_create because public comments
+# Public social reads retain the X-only permit at network dispatch. Public comments
 # cannot carry images.
 PUBLIC_GRANT: frozenset[str] = frozenset({
     "message_send",
     "web_search", "web_fetch",
-    "x_read", "x_search",
+    "social_fetch", "social_search",
     "media_fetch",
     "clock_read", "math_run",
 })

@@ -58,6 +58,10 @@ RULE_TESTS = {
     "R-155": "test_nothing_from_a_private_thread_reaches_the_journal",
     "R-156": "test_tagging_everyone_engages_under_its_own_reason",
     "R-157": "test_a_sentence_a_reply_guard_blocks_is_blocked_as_a_poll_option",
+    "R-158": "test_who_left_or_was_never_told_is_not_matched_at_once",
+    "R-159": "test_linking_an_id_that_is_off_erases_what_was_learned_of_either",
+    "R-160": "test_a_possible_match_claims_nothing_and_shows_nothing",
+    "R-161": "test_recognition_cannot_be_enabled_with_a_matcher_not_known_to_be_on_this_machine",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",
@@ -476,43 +480,11 @@ def test_a_requested_verdict_addresses_people_without_compulsory_tags():
 
 
 def test_r86_social_reads_are_read_only_at_three_layers():
-    """R-86 / DEC-151, DEC-201: every social tool is read-only. The decision index
-    and `RULE_TESTS` name this test by this name. Social tools read
-    content a model can be prompt-injected by, over backends that also serve
-    writes — OpenCLI drives an AUTHENTICATED browser with `twitter post`/
-    `like`/`follow`/`delete`; the instagram-bridge serves `/send`, `/react`, …
-    — so none of them may reach a write. Read-only is enforced at three
-    layers, and this test DERIVES all three from the code, from ONE vocabulary
-    table covering every social tool (`nora.social.adapters.tools.shared.
-    social_read_vocabulary`), so an edit to any layer that drifts from the
-    others goes red here:
-
-    1. each tool's closed `(platform, what)` vocabulary — there is no
-       free-form command passthrough;
-    2. the BACKEND allowlists: the host-side bridge's `READ_ONLY_ALLOWLIST`
-       for OpenCLI (its command slot is only ever filled from the mapping's
-       values; the behavioural half is `tests/unit/test_social_bridge_server.
-       py`), and the router's `EXCEPTION_ROUTES` for the instagram-bridge,
-       whose client issues only `GET /accounts…` and `GET /posts/…` (pinned
-       on a recording fake bridge in `tests/unit/test_instagram_read_tool.py`,
-       `tests/unit/test_instagram_read_links.py` and
-       `tests/unit/test_instagram_search_tool.py`);
-    3. each tool's `NativeTool` declaration `read_only=True`, the Dreamer's
-       ceiling.
-
-    The derivation is TOTAL: every pair a tool can construct is served by
-    exactly one backend, every pair a backend serves is constructed by exactly
-    one tool (no Instagram read has two tools). OpenCLI serves X and
-    LinkedIn only: no `instagram` key is in `READ_ONLY_ALLOWLIST`, and the X
-    tools construct no Instagram pair at all.
-    """
+    """The public tool vocabulary, bridge allowlists and catalog must all be read-only."""
     from nora.infra.social import EXCEPTION_ROUTES, bridge_server
 
     vocabulary = social_read_vocabulary()
-    assert set(vocabulary) == {
-        "x_read", "x_search", "linkedin_read", "linkedin_search",
-        "instagram_read", "instagram_search",
-    }
+    assert set(vocabulary) == {"social_fetch", "social_search"}
 
     # Layer 2: every command the bridge can spawn is disjoint from OpenCLI's
     # write verbs (the set in `bridge_server.OPENCLI_WRITE_VERBS`).
@@ -527,42 +499,11 @@ def test_r86_social_reads_are_read_only_at_three_layers():
     constructed = set().union(*vocabulary.values())
     assert constructed == served
 
-    # One read, one tool, one backend: every pair of tools is disjoint.
-    names = sorted(vocabulary)
-    for i, a in enumerate(names):
-        for b in names[i + 1:]:
-            assert not (vocabulary[a] & vocabulary[b]), f"a social read has two tools: {a} and {b}"
-    x_reads = vocabulary["x_read"] | vocabulary["x_search"]
-    linkedin_reads = vocabulary["linkedin_read"] | vocabulary["linkedin_search"]
-    read, search = vocabulary["instagram_read"], vocabulary["instagram_search"]
-    assert read | search == EXCEPTION_ROUTES, (
-        "instagram_read and instagram_search read through the instagram-bridge "
-        "only (docs/design/platform/instagram.md)"
-    )
-    assert not (EXCEPTION_ROUTES & set(bridge_server.READ_ONLY_ALLOWLIST)), (
-        "a pair is on the bridge's list AND in OpenCLI's allowlist, so a verb "
-        "has two backends"
-    )
-
-    # OpenCLI serves no Instagram read. Asserted on the KEYS, not derived from
-    # the vocabulary, because the cutover this guards is exactly an allowlist
-    # row left behind after its tool moved: the host would still spawn an
-    # Instagram command for anything that asked, and the derivation above would
-    # read that as a missing tool rather than a leftover backend.
-    assert not [
-        key for key in bridge_server.READ_ONLY_ALLOWLIST if key[0] == "instagram"
-    ], "OpenCLI still serves an Instagram read"
-    assert all(platform == "x" for platform, _what in x_reads), (
-        "an X tool constructs a read on another network"
-    )
-    assert all(platform == "linkedin" for platform, _what in linkedin_reads), (
-        "a LinkedIn tool constructs a read on another network"
-    )
-    assert x_reads | linkedin_reads == set(bridge_server.READ_ONLY_ALLOWLIST), (
-        "the X and LinkedIn tools together are exactly what OpenCLI serves"
-    )
-    # DEC-201: `linkedin search` is OpenCLI's JOBS search; LinkedIn's
-    # search row must be `people-search`.
+    assert not (vocabulary["social_fetch"] & vocabulary["social_search"])
+    assert {row for row in constructed if row[0] == "instagram"} == EXCEPTION_ROUTES
+    assert not (EXCEPTION_ROUTES & set(bridge_server.READ_ONLY_ALLOWLIST))
+    assert all(platform != "instagram" for platform, _ in bridge_server.READ_ONLY_ALLOWLIST)
+    # Public people search must never invoke the separate jobs search.
     assert bridge_server.READ_ONLY_ALLOWLIST[("linkedin", "search")] == (
         "linkedin", "people-search",
     )

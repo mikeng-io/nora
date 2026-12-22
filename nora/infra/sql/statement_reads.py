@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_ALIAS, MANAGED_PERSON
@@ -25,33 +26,175 @@ class StatementRow:
     created_at: datetime
 
 
+@dataclass(frozen=True)
+class Place:
+    """One resource of a subjects read and the actions read there."""
+
+    kind: str
+    key: str
+    actions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SubjectsWhere:
+    """`person` is a holder id, `""` for *anyone*, None for all; `text` is matched literally."""
+
+    places: tuple[Place, ...]
+    person: str | None = None
+    text: str | None = None
+
+
+@dataclass(frozen=True)
+class SubjectRow:
+    holder: str | None
+    name: str
+    statements: int
+
+
+@dataclass(frozen=True)
+class PlacedRow:
+    kind: str
+    key: str
+    row: StatementRow
+
+
+_STMT = ACCESS_STATEMENT
+_OWN = MANAGED_PERSON.alias("own")
+_NAMED = MANAGED_PERSON.alias("named")
+# An alias points at a live row, one hop, as `_canonical_person` folds it.
+_HOLDER = sa.case(
+    (_OWN.c.person_id.is_not(None), _STMT.c.subject_id),
+    else_=sa.func.coalesce(MANAGED_ALIAS.c.person_id, _STMT.c.subject_id),
+)
+_NAME = sa.func.coalesce(_NAMED.c.display_name, "")
+_FROM = (
+    _STMT.outerjoin(_OWN, _OWN.c.person_id == _STMT.c.subject_id)
+    .outerjoin(MANAGED_ALIAS, MANAGED_ALIAS.c.former_person_id == _STMT.c.subject_id)
+    .outerjoin(_NAMED, _NAMED.c.person_id == _HOLDER)
+)
+
+
+def _place(holder: sa.ColumnElement[str], name: sa.ColumnElement[str]) -> sa.Tuple:
+    """`subject_place` in SQL: *anyone*, named, nameless; then the name case ignored, the id."""
+    rank = sa.case((holder.is_(None), 0), (name == "", 2), else_=1)
+    return sa.tuple_(
+        rank, sa.collate(sa.func.lower(name), "C"),
+        sa.collate(sa.func.coalesce(holder, ""), "C"),
+    )
+
+
 async def statements_on(engine: AsyncEngine, kind: str, key: str) -> tuple[StatementRow, ...]:
     """One filtered query: no row of another resource is read into the process."""
-    own = MANAGED_PERSON.alias("own")
-    named = MANAGED_PERSON.alias("named")
-    alias = MANAGED_ALIAS
-    stmt = ACCESS_STATEMENT
-    # An alias points at a live row, one hop, as `_canonical_person` folds it.
-    holder = sa.case(
-        (own.c.person_id.is_not(None), stmt.c.subject_id),
-        else_=sa.func.coalesce(alias.c.person_id, stmt.c.subject_id),
-    )
     query = (
         sa.select(
-            stmt.c.subject_id, holder.label("holder"),
-            sa.func.coalesce(named.c.display_name, "").label("name"),
-            stmt.c.action, stmt.c.effect, stmt.c.source, stmt.c.created_at,
+            _STMT.c.subject_id, _HOLDER.label("holder"), _NAME.label("name"),
+            _STMT.c.action, _STMT.c.effect, _STMT.c.source, _STMT.c.created_at,
         )
-        .select_from(
-            stmt.outerjoin(own, own.c.person_id == stmt.c.subject_id)
-            .outerjoin(alias, alias.c.former_person_id == stmt.c.subject_id)
-            .outerjoin(named, named.c.person_id == holder)
-        )
-        .where(stmt.c.resource_kind == kind, stmt.c.resource_key == key)
+        .select_from(_FROM)
+        .where(_STMT.c.resource_kind == kind, _STMT.c.resource_key == key)
     )
     async with engine.connect() as conn:
         rows = (await conn.execute(query)).all()
     return tuple(
         StatementRow(r.subject_id, r.holder, r.name, r.action, r.effect, r.source, r.created_at)
+        for r in rows
+    )
+
+
+def _named(asked: SubjectsWhere) -> list[sa.ColumnElement[bool]]:
+    """The rows `asked` names: its places with their actions, then its person and its text."""
+    triples = [(p.kind, p.key, action) for p in asked.places for action in p.actions]
+    scope = sa.select(
+        sa.func.unnest(
+            sa.literal([t[0] for t in triples], ARRAY(sa.Text)),
+            sa.literal([t[1] for t in triples], ARRAY(sa.Text)),
+            sa.literal([t[2] for t in triples], ARRAY(sa.Text)),
+        ).table_valued("kind", "key", "action").render_derived()
+    ).subquery("scope")
+    where: list[sa.ColumnElement[bool]] = [
+        sa.tuple_(_STMT.c.resource_kind, _STMT.c.resource_key, _STMT.c.action).in_(
+            sa.select(scope.c.kind, scope.c.key, scope.c.action)),
+    ]
+    if asked.person == "":
+        where.append(_STMT.c.subject_id.is_(None))
+    elif asked.person is not None:
+        where.append(_HOLDER.in_([asked.person]))
+    if asked.text is not None:
+        # strpos takes every character as itself: `%` and `_` mean nothing more.
+        where.append(sa.func.strpos(sa.func.lower(_NAME), sa.func.lower(asked.text)) > 0)
+    return where
+
+
+async def subjects_within(
+    engine: AsyncEngine, asked: SubjectsWhere, *, after: str | None, limit: int,
+) -> tuple[SubjectRow, ...] | None:
+    """One query: the holders in order past `after` (a holder id, `""` for *anyone*), each
+    with the number of statements they hold; the filter, the order and the limit in SQL.
+    None when `after` holds nothing `asked` names: a place is only ever one of its own."""
+    # One row per statement: its several sources and a merged subject's rows fold here.
+    held = (
+        sa.select(
+            _HOLDER.label("holder"), _NAME.label("name"), _STMT.c.resource_kind,
+            _STMT.c.resource_key, _STMT.c.action, _STMT.c.effect,
+        )
+        .select_from(_FROM).where(*_named(asked)).distinct().subquery("held")
+    )
+    rank, lname, hid = _place(held.c.holder, held.c.name).clauses
+    grouped = (
+        sa.select(
+            held.c.holder, held.c.name, sa.func.count().label("statements"),
+            rank.label("rank"), lname.label("lname"), hid.label("hid"),
+        )
+        .group_by(held.c.holder, held.c.name).cte("grouped")
+    )
+    place = sa.tuple_(grouped.c.rank, grouped.c.lname, grouped.c.hid)
+    query = sa.select(grouped.c.holder, grouped.c.name, grouped.c.statements)
+    if after is not None:
+        # The holder itself comes first, at its own place: a cursor naming anyone else
+        # finds no row to stand on, and nothing of where that one would sort.
+        mark = sa.select(grouped.c.rank, grouped.c.lname, grouped.c.hid).where(
+            grouped.c.hid == sa.collate(sa.literal(after), "C")).cte("mark")
+        query = query.join(mark, place >= sa.tuple_(mark.c.rank, mark.c.lname, mark.c.hid))
+        limit += 1
+    query = query.order_by(grouped.c.rank, grouped.c.lname, grouped.c.hid).limit(limit)
+    async with engine.connect() as conn:
+        rows = (await conn.execute(query)).all()
+    found = [SubjectRow(r.holder, r.name, r.statements) for r in rows]
+    if after is not None:
+        if not found or (found[0].holder or "") != after:
+            return None
+        found = found[1:]
+    return tuple(found)
+
+
+async def statements_of(
+    engine: AsyncEngine, asked: SubjectsWhere, holders: tuple[str | None, ...],
+) -> tuple[PlacedRow, ...]:
+    """One query: every row `asked` names held by one of `holders` (None for *anyone*)."""
+    ids = [holder for holder in holders if holder is not None]
+    # The subject ids a holder's rows can carry, its own and those merged into it: the
+    # statement table's unique index leads with the subject, so only their rows are read.
+    carried = sa.union(
+        sa.select(sa.func.unnest(sa.literal(ids, ARRAY(sa.Text)))),
+        sa.select(MANAGED_ALIAS.c.former_person_id).where(MANAGED_ALIAS.c.person_id.in_(ids)),
+    )
+    among = [sa.and_(_STMT.c.subject_id.in_(carried), _HOLDER.in_(ids))] if ids else []
+    if None in holders:
+        among.append(_STMT.c.subject_id.is_(None))
+    if not among:
+        return ()
+    query = (
+        sa.select(
+            _STMT.c.resource_kind, _STMT.c.resource_key, _STMT.c.subject_id,
+            _HOLDER.label("holder"), _NAME.label("name"), _STMT.c.action, _STMT.c.effect,
+            _STMT.c.source, _STMT.c.created_at,
+        )
+        .select_from(_FROM).where(*_named(asked), sa.or_(*among))
+    )
+    async with engine.connect() as conn:
+        rows = (await conn.execute(query)).all()
+    return tuple(
+        PlacedRow(r.resource_kind, r.resource_key, StatementRow(
+            r.subject_id, r.holder, r.name, r.action, r.effect, r.source, r.created_at))
         for r in rows
     )

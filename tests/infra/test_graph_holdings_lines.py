@@ -170,6 +170,7 @@ async def test_by_id_finds_a_row_in_the_second_unit_the_viewer_reads(door, scena
     _two_units(door)
     found = await door.payload(f"/{key}")
     assert (found["id"], found["text"]) == (key, f"Nora's own sentence: {key}")
+    assert found["unit"] == OTHER_UNIT
 
 
 class _Refusing:

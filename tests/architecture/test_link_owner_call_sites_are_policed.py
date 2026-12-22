@@ -1,37 +1,7 @@
-"""No function under `nora/agent/` calls a network parser or host predicate
-outside the link-owner registry, except an owner's own read of its own network
-and the Instagram share helper. AST over the call sites, with an allowlist that
-only shrinks.
-
-WHAT IS GOVERNED: `parse_link` from `nora.domain.x_links`/
-`linkedin_links`/`instagram_links`, and each module's own host predicate
-(`is_x_host`, `is_linkedin_host`, and any future `is_..._host`) -- read off
-each file's OWN imports, never hand-copied, so a rename is followed
-automatically. `is_handle` is NOT governed: it checks a typed HANDLE, never
-a URL's host.
-
-WHERE THIS RUNS: every `.py` file under `nora/agent/`, except
-`nora/agent/link_owners.py` itself -- the registry IS the thing every other
-call site is supposed to go through instead, so it is exempt everywhere in
-its own body.
-
-THE ALLOWLIST (`_ALLOWED`) is keyed by the ENCLOSING FUNCTION's name, not a
-line number, so it survives the file moving around it: `x_read`,
-`linkedin_read` and `instagram_read` each read their OWN network's link to
-decide what to read (never another's, which goes through
-`nora.agent.toolkit.files._other_link_owner`/`owner_of` instead), and
-`_shared_page_link` is the Instagram share render's own helper (a different
-question, from a different input -- a rendered transcript line or a stored
-share's own two links, never a model-facing tool argument). It only SHRINKS:
-removing a row because a hand-written branch was replaced by the registry is
-the point, and a cross-network branch is never a row, since it should go
-through the registry.
-
-AST, not import: importing `nora.agent.tools` constructs the whole tool
-registry and its dependencies, which a census over source text does not
-need -- the same reason `test_tool_builders_forward_everything.py` and
-`test_the_registry_is_exhaustive.py` read source too.
-"""
+"""No function under `nora/agent/` calls a network parser or host predicate outside the link-
+owner registry, except an owner's own read of its own network and the Instagram share
+helper.
+AST over the call sites, with an allowlist that only shrinks."""
 
 from __future__ import annotations
 
@@ -41,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 #: Where the governed call sites live: `nora/agent/` (the registry and its
 #: helpers) and, after ADR 0037 split `tools.py` by area, `nora/social/` —
-#: the home of `x_read`, `linkedin_read` and `instagram_read`.
+#: the home of `social_fetch`.
 SCAN_DIRS = (ROOT / "nora" / "agent", ROOT / "nora" / "social")
 
 #: The registry module is exempt everywhere: it IS the registry.
@@ -62,9 +32,6 @@ def _is_governed_original_name(name: str) -> bool:
 #: adds one row for its own read; nothing here should ever grow for a
 #: cross-network branch, since that is exactly what the registry replaced.
 _ALLOWED: dict[str, str] = {
-    "x_read": "the tool's own read of an X link",
-    "linkedin_read": "the tool's own read of a LinkedIn link",
-    "instagram_read": "the tool's own read of an Instagram link",
     "_shared_page_link": "the Instagram share render's own stale-cover link",
 }
 
@@ -90,11 +57,7 @@ def _governed_aliases(tree: ast.Module) -> dict[str, str]:
 
 
 def _enclosing_function_name(tree: ast.Module, call: ast.Call) -> str | None:
-    """The innermost named `def`/`async def` containing `call`, however
-    deeply nested (`x_read` is a closure inside `build_tool_specs`). The
-    innermost enclosing def is the one with the LATEST start line among
-    every def whose span contains the call -- a nested def is always
-    written after its enclosing def's own `def` line."""
+    """Enclosing function name."""
     best: ast.FunctionDef | ast.AsyncFunctionDef | None = None
     for node in ast.walk(tree):
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
