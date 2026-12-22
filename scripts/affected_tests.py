@@ -24,11 +24,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING or __package__:
     from scripts import affected_fixtures
     from scripts.affected_fixtures import TestDependencies, collectible, imported_names, module_name
+    from scripts.affected_imports import shows_at_import
     from scripts.affected_record import DB_NAME, META_TESTS, MIGRATIONS, Executions, FixtureState
     from scripts.testmon_record import compatible, dep_hash
 else:
     import affected_fixtures
     from affected_fixtures import TestDependencies, collectible, imported_names, module_name
+    from affected_imports import shows_at_import
     from affected_record import DB_NAME, META_TESTS, MIGRATIONS, Executions, FixtureState
     from testmon_record import compatible, dep_hash
 
@@ -102,9 +104,10 @@ class ChangedPaths(list[str]):
 
     def __init__(
         self, paths: Iterable[str], *, entries: dict[str, set[str]] | None = None,
-        removed: Iterable[str] = (),
+        removed: Iterable[str] = (), base: str | None = None,
     ) -> None:
         super().__init__(paths)
+        self.base = base
         self.entries: dict[str, set[str]] = entries if entries is not None else {}
         self.removed: frozenset[str] = frozenset(removed)
 
@@ -119,7 +122,7 @@ def _changes(repo: Path, base: str, diff: list[str], added: set[str]) -> Changed
     added.update(path for path, kind in status.items() if kind == "A")
     paths = sorted(status.keys() | added)
     if not (added or removed):
-        return ChangedPaths(paths)
+        return ChangedPaths(paths, base=base)
     before = set(_git(repo, "ls-tree", "-r", "-z", "--name-only", base, nul=True))
     common = _entry_directories(before) & _entry_directories((before - removed) | added)
     entries: dict[str, set[str]] = {}
@@ -129,7 +132,7 @@ def _changes(repo: Path, base: str, diff: list[str], added: set[str]) -> Changed
             changed.add(parent.as_posix())
             if parent in common:
                 break
-    return ChangedPaths(paths, entries=entries, removed=removed)
+    return ChangedPaths(paths, entries=entries, removed=removed, base=base)
 
 
 def git_changed_paths(
@@ -469,7 +472,8 @@ def _reached(
     if state is not None and graph is not None:
         targets.update(state.fixture_users(python_paths, dependencies.tests))
         targets.update(
-            _runners(repo, python_paths, dependencies, graph, state) & dependencies.tests,
+            _runners(repo, python_paths, dependencies, graph, state, changes.base)
+            & dependencies.tests,
         )
     for path in changed:
         if path.endswith(".py") and path.startswith("tests/"):
@@ -490,7 +494,7 @@ def _reached(
 
 def _runners(
     repo: Path, python_paths: list[str], dependencies: TestDependencies,
-    graph: dict[str, set[str]], state: FixtureState,
+    graph: dict[str, set[str]], state: FixtureState, base: str | None,
 ) -> set[str]:
     production = [path for path in python_paths if not path.startswith("tests/")]
     if not production:
@@ -504,14 +508,25 @@ def _runners(
         ran, import_time = executions.changed(path)
         targets.update(ran)
         targets.update(dependencies.tests_reaching(module) - state.runs_known)
-        if import_time:
+        tests, users = _import_users(repo, module, dependencies, graph)
+        if import_time or _shows_at_import(repo, path, base, users):
             # Import-time code runs once per worker, so the record charges it to one test.
             # Its names reach the tests that import them and the runs of the modules that do.
-            tests, users = _import_users(repo, module, dependencies, graph)
+            targets.update(executions.tests_of(path))
             targets.update(tests)
             for user in users:
                 targets.update(executions.tests_of(user))
     return targets
+
+
+def _shows_at_import(repo: Path, path: str, base: str | None, importers: set[str]) -> bool:
+    file = repo / path
+    if base is None or not file.is_file():
+        return True
+    old = _git(repo, "show", f"{base}:{path}", nul=True)
+    sources = [(repo / user).read_text(encoding="utf-8")
+               for user in importers if (repo / user).is_file()]
+    return shows_at_import("\0".join(old), file.read_text(encoding="utf-8"), sources)
 
 
 def _import_users(
@@ -563,7 +578,7 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
         try:
             state = _fixture_state(repo)
         except FileNotFoundError:
-            pass  # Documents and tests can still be scanned for.
+            pass  # Only documents, tests and their data can be answered without it.
         except (OSError, ValueError):
             return ALL
     for path in changed:
@@ -579,10 +594,13 @@ def select(changed: list[str], repo: Path = ROOT, *, testmon: bool = True) -> li
             state is None or not state.open_readers.get(path)
         ):
             return ALL
+        if testmon and state is None and not (
+            path.endswith(".md") or _is_doc_or_data(path, repo)
+            or (path.startswith("tests/") and not needs_record(path))
+        ):
+            return ALL
         if needs_record(path):
             if testmon:
-                if state is None:
-                    return ALL
                 python_paths.append(path)
             elif path.startswith("tests/"):
                 paths.append(path)
@@ -629,7 +647,8 @@ def main(argv: list[str] | None = None) -> int:
             if staged:
                 if isinstance(changed, ChangedPaths):
                     changed = ChangedPaths(sorted(set(changed) | set(staged)),
-                                           entries=changed.entries, removed=changed.removed)
+                                           entries=changed.entries, removed=changed.removed,
+                                           base=changed.base)
                 else:
                     changed = sorted(set(changed) | set(staged))
             base = "HEAD" if changed else "HEAD~1"

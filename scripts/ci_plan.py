@@ -51,11 +51,15 @@ _PYTHON_DEPS = {"pyproject.toml", "uv.lock"}
 # only for these; every master push runs all of them.
 _ORY_PATHS = (
     "deploy/ory/", "nora/infra/ory/", "nora/people/", "nora/domain/", "nora/web/",
-    "scripts/check_ory_", "tests/integration/test_managed_",
+    "nora/infra/sql/otp.py", "nora/persons.py", "nora/platform/signal/consent.py",
+    "nora/policy.py", "scripts/check_ory_", "tests/integration/test_managed_",
 )
 _BROWSER_PATHS = (
     "app/", "deploy/ory/", "nora/people/", "nora/web/", "nora/infra/computer/",
-    "nora/agent/web_browse", "tests/integration/browser_driver.py",
+    "nora/agent/web_browse", "nora/app/computer_", "nora/domain/computer.py",
+    "nora/infra/ory/", "nora/infra/sql/documents.py", "nora/infra/sql/otp.py",
+    "nora/persons.py", "nora/platform/signal/consent.py", "nora/policy.py",
+    "tests/integration/browser_driver.py",
     "tests/integration/managed_ory.py", "tests/integration/test_managed_identity_journey.py",
     "tests/integration/test_managed_portal_browser.py",
     "tests/integration/test_web_browse_journey.py", "tests/unit/test_web_browse_tool.py",

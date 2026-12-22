@@ -48,6 +48,7 @@ def _executed(monkeypatch, *files: str, import_time=False) -> None:
         tests_of=lambda path: set(), changed=lambda path: (set(files), import_time),
     )
     monkeypatch.setattr(selector, "_executions", lambda repo: ran)
+    monkeypatch.setattr(selector, "_shows_at_import", lambda *_: False)
 
 
 def _record(monkeypatch, repo: Path, *files: str, uses=None, executed=None,
@@ -241,6 +242,18 @@ def test_a_build_or_deploy_file_selects_the_tests_that_name_it(tmp_path, monkeyp
     expected = [_CONSUMER, _PURE] if path == "deploy/x-bridge/entry.py" else [_PURE]
     (repo / _PURE).write_text(f"def test_it(): open({path!r}).read()")
     assert selector.select([path], repo) == expected
+
+
+@pytest.mark.parametrize("path", [
+    "Dockerfile", ".github/workflows/ci.yml", ".githooks/pre-commit", "portal/src/main.tsx",
+])
+def test_only_documents_and_tests_narrow_without_a_record(tmp_path, monkeypatch, path):
+    repo = _repo(tmp_path, {path: "", _CONSUMER: _EMPTY})
+    assert selector.select([path], repo) == selector.ALL
+    assert selector.select(["docs/a.md", path], repo) == selector.ALL
+    assert selector.select(["docs/a.md"], repo) != selector.ALL
+    _record(monkeypatch, repo)
+    assert selector.select([path], repo) == []
 
 
 @pytest.mark.parametrize("renamed", [False, True])

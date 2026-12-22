@@ -400,12 +400,12 @@ def test_a_non_ascii_path_is_reported_unquoted(tiny_repo):
 
 
 def test_config_example_toml_selects_its_readers():
-    selected = select(["config.example.toml"])
+    selected = select(["config.example.toml"], testmon=False)
     assert selected != ALL and "tests/test_config.py" in selected
 
 
 def test_config_example_toml_mixed_with_a_doc_selects_its_readers():
-    selected = select(["README.md", "config.example.toml"])
+    selected = select(["README.md", "config.example.toml"], testmon=False)
     assert selected != ALL and UNIVERSAL_DOC_READER in selected
 
 
@@ -1160,9 +1160,7 @@ def test_auto_base_ignores_only_exact_generated_untracked_hooks(tiny_repo, capsy
     assert 'base=HEAD~1;' in output.err
     hook.write_text(hook.read_text() + '# changed\n')
     assert main(['--repo', str(tiny_repo)]) == 0
-    output = capsys.readouterr()
-    assert output.out.strip() == NONE
-    assert 'base=HEAD;' in output.err
+    assert capsys.readouterr().out.strip() == ALL
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="needs make")

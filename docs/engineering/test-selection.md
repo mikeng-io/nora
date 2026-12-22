@@ -46,7 +46,7 @@ the diff hits its paths. A path that nothing reaches runs nothing.
 | Changed path | Tests it reaches |
 |---|---|
 | a test file | itself, and the tests that import it |
-| `.py` under `nora/`, `evals/`, `scripts/` or `deploy/` | the tests that ran a changed block; when import-time code changed, also the tests that import the module and the ones that ran a module importing it |
+| `.py` under `nora/`, `evals/`, `scripts/` or `deploy/` | the tests that ran a changed block; when import-time code changed, also every test that ran the file, the tests that import it and the ones that ran a module importing it |
 | a test helper | the tests that import it or use its fixtures |
 | a migration | the tests that use the database, and the ones that list the migrations |
 | any other file | the tests that opened it, or that name it |
@@ -55,7 +55,12 @@ the diff hits its paths. A path that nothing reaches runs nothing.
 
 These run every test: `pyproject.toml`, `uv.lock`, `.python-version`, `Makefile`,
 `alembic.ini`, `.github/actions/`, a `conftest.py` the suite loads, a data file under
-`nora/` that no recorded test opened, and a missing or unreadable record.
+`nora/` that no recorded test opened, and a missing or unreadable record unless the diff
+holds only documents, tests and test data.
+
+Import-time code is everything a module does while it loads. A changed function counts
+as import-time code when its docstring changed, because a tool's docstring is prompt
+text, or when its module or a direct importer uses it while loading.
 
 The record is from an earlier master run, so other changes have merged since. They
 are not in the diff and select nothing. A test newer than the record goes by its
