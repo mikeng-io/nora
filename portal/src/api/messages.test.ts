@@ -73,6 +73,27 @@ test("the picked words come out of her line again, however far back it is, and w
   expect(asked).toHaveLength(4);
 });
 
+test("while the room cannot be read the picked words are not given up", async () => {
+  const { pickedAgain } = await room([[503, { outcome: "unavailable", when: "w", from, payload: null }]]);
+  await expect(pickedAgain({ line: "7", part: [7, 14] }, [])).rejects.toMatchObject({ message: "unavailable" });
+});
+
+test("an answer to her that she calls rejected is looked up first, since she may have it from an earlier try", async () => {
+  const rejected: [number, unknown] = [200, { outcome: "rejected", when: "w", from, payload: null }];
+  const { send, asked } = await room([
+    rejected, [200, { outcome: "ok", when: "w", from, payload: { id: "op", kind: "message", message_id: "8", recorded_at: "w" } }],
+    rejected, [200, { outcome: "nothing_found", when: "w", from, payload: null }],
+    rejected, [503, { outcome: "unavailable", when: "w", from, payload: null }], rejected,
+  ]);
+  const reply = { ...said, answers: { line: "7", part: null } };
+  await expect(send("a", reply)).resolves.toEqual({ outcome: "complete", line: "8" });
+  expect(asked[1]!.url.pathname).toBe("/v1/intake/operations/op");
+  await expect(send("a", reply)).resolves.toEqual({ outcome: "rejected" });
+  await expect(send("a", reply)).rejects.toMatchObject({ message: "unavailable" });
+  await expect(send("a", said)).resolves.toEqual({ outcome: "rejected" });
+  expect(asked).toHaveLength(7);
+});
+
 test("an answer that never comes ends as none, so the message can be sent again", async () => {
   const patience = new AbortController();
   vi.spyOn(AbortSignal, "timeout").mockReturnValue(patience.signal);

@@ -18,7 +18,7 @@ import { talk } from "./state";
 import { drop, oldest, refuse, say, took, type, unsent, type Waiting } from "./unsent";
 
 /** What a line carries beside its words: its day when it is the first of one, when it was said, whether she refused it, whether it came while the page was open, and whether it stood here already as something sent. */
-export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean; fresh?: boolean; settled?: boolean };
+export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean; fresh?: boolean; settled?: boolean; /** Whether she said something in it: only words can be answered. */ words?: boolean };
 type Entry = { line: PortalLine | Waiting; beside: Beside; quote: { text: string; messageId: string } | null };
 
 const asMessage = ({ line, beside, quote }: Entry): ThreadMessageLike => {
@@ -87,7 +87,7 @@ export function useConversation(waits: boolean) {
         const day = dayLabel(Date.parse(line.at));
         const opens = day !== last;
         last = day;
-        return { line, quote: quote(line), beside: { day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false, fresh: line.id === arrived, settled: own.current.has(line.id) } };
+        return { line, quote: quote(line), beside: { day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false, words: !!line.text, fresh: line.id === arrived, settled: own.current.has(line.id) } };
       }),
       ...written.filter((w) => !ids.has(w.line ?? w.id)).map((line): Entry => ({
         line, quote: quote(line), beside: { day: null, when: t(line.refused ? "talk.refused" : waits ? "talk.waiting" : "talk.sending"), about: line.about, refused: !!line.refused },
@@ -139,7 +139,10 @@ function useSending(waits: boolean) {
       const first = oldest(who);
       if (left.signal.aborted || !first) return;
       const atHand = client.getQueryData(q.portalLines.queryKey)?.pages.flatMap((page) => page.payload?.lines ?? []) ?? [];
-      const { outcome, line } = await (async () => send(who, { ...first, answers: first.answers && (await pickedAgain(first.answers, atHand)) }))().catch((e): Act & { line?: string } => {
+      const { outcome, line }: Act & { line?: string } = await (async (): Promise<Act & { line?: string }> => {
+        const answers = first.answers && (await pickedAgain(first.answers, atHand));
+        return left.signal.aborted ? { outcome: "unavailable" } : send(who, { ...first, answers });
+      })().catch((e): Act => {
         // Somebody else is signed in by now, or nobody: it stays with its writer.
         if (e instanceof SignedOut) { left.abort(); askAgain(); }
         return { outcome: "unavailable" };
@@ -147,7 +150,7 @@ function useSending(waits: boolean) {
       // Its writer may have left meanwhile. Then nothing here bears its id, and the answer changes nothing.
       if (outcome === "unavailable") { if (!left.signal.aborted) again = setTimeout(goOn, 5000); return; }
       if (outcome === "complete") { took(first.id, line); void client.invalidateQueries({ queryKey: q.portalLines.queryKey }); }
-      else refuse(first.id);
+      else refuse(first.id, outcome);
       goOn();
     }).catch(() => {});
     return () => { left.abort(); clearTimeout(again); };

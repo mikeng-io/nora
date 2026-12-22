@@ -70,7 +70,10 @@ function Line() {
 
 const Mine = ({ text }: { text: string }) => <div className="bub" data-aui-quote-selectable="false">{text}</div>;
 /** Only her words are answered by quoting them: a card's records may read differently later. */
-const Hers = ({ text }: { text: string }) => <div className="bub" data-aui-quote-selectable="">{text}</div>;
+function Hers({ text }: { text: string }) {
+  const { words } = useAuiState((s) => s.message.metadata.custom) as Beside;
+  return <div className="bub" tabIndex={-1} data-aui-quote-selectable={words ? "" : "false"}>{text}</div>;
+}
 const Attached = ({ data }: { data: unknown }) => <CardView card={data} />;
 
 /** What of hers a message answers. It leads back to her line while that is on the page. */
@@ -79,23 +82,26 @@ function Answered({ text, messageId }: { text: string; messageId: string }) {
   const back = () => {
     const line = document.querySelector(`.log [data-message-id="${CSS.escape(messageId)}"]`);
     line?.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" });
-    line?.querySelector(".bub")?.animate({ outline: ["2px solid var(--copper)", "2px solid transparent"], outlineOffset: ["2px", "2px"] }, { duration: 1_600, easing: "ease-in" });
+    const words = line?.querySelector<HTMLElement>(".bub");
+    words?.focus({ preventScroll: true });
+    words?.animate({ outline: ["2px solid var(--copper)", "2px solid transparent"], outlineOffset: ["2px", "2px"] }, { duration: 1_600, easing: "ease-in" });
   };
   const said = <><Reply className="i" aria-hidden="true" /><q>{text}</q></>;
-  return here ? <button type="button" className="about back" onClick={back} aria-label={t("talk.toLine", { text })}>{said}</button> : <span className="about">{said}</span>;
+  return here ? <button type="button" className="about back" onClick={back} aria-label={t("talk.toLine", { text })}>{said}</button> : <span className="about"><span className="sr">{t("talk.inReply")}</span>{said}</span>;
 }
 
-/** She would not take a line: its writer says it again, or lets it go. One that answered hers goes without that, since her line may be gone. */
+/** She would not take a line: its writer says it again, or lets it go. One that answered hers goes without that, since her line is not there to answer. */
 function Refused() {
   const id = useAuiState((s) => s.message.id);
   const said = unsent.use().waiting.find((w) => w.id === id);
+  const alone = !!said?.answers && said.refused === "rejected";
   const again = () => {
     drop(id);
-    if (said) say(said.text, said.about);
+    if (said) say(said.text, said.about, alone ? null : said.answers);
   };
   return (
     <div className="quickopts">
-      <button type="button" className="b sm" onClick={again}>{t(said?.answers ? "talk.againAlone" : "talk.again")}</button>
+      <button type="button" className="b sm" onClick={again}>{t(alone ? "talk.againAlone" : "talk.again")}</button>
       <button type="button" className="b q sm" onClick={() => drop(id)}>{t("talk.drop")}</button>
     </div>
   );
@@ -104,13 +110,14 @@ function Refused() {
 /** What can be done with a line of hers. */
 function Doing() {
   const aui = useAui();
+  const { words } = useAuiState((s) => s.message.metadata.custom) as Beside;
   return (
     <ActionBarPrimitive.Root className="doing">
       <ActionBarPrimitive.Copy className="ib" aria-label={t("talk.copy")}>
         <AuiIf condition={(s) => s.message.isCopied}><Check className="i" role="img" aria-label={t("talk.copied")} /></AuiIf>
         <AuiIf condition={(s) => !s.message.isCopied}><Copy className="i" aria-hidden="true" /></AuiIf>
       </ActionBarPrimitive.Copy>
-      <button
+      {words && <button
         type="button" className="ib" aria-label={t("talk.quote")}
         onClick={() => {
           const { id, content } = aui.message.getState();
@@ -120,7 +127,7 @@ function Doing() {
         }}
       >
         <Reply className="i" aria-hidden="true" />
-      </button>
+      </button>}
     </ActionBarPrimitive.Root>
   );
 }

@@ -47,6 +47,8 @@ export async function send(person: string, { id, text, about, answers }: { id: s
     params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, reply_to: answers && { message_id: answers.line, part: answers.part }, ...(refers && { about }) },
   });
   const act = await acted(Promise.resolve(answer));
-  const said = answer.data?.payload;
-  return { ...act, ...(said && "message_id" in said && { line: said.message_id }) };
+  // She may have it from an earlier try whose answer was lost: once her line is gone, its words cannot be sent again as they were.
+  const had = act.outcome === "rejected" && answers ? await read(api.GET("/v1/intake/operations/{id}", { params: { path: { id } } })) : null;
+  const said = had ? had.payload : answer.data?.payload;
+  return { ...(had?.payload ? { outcome: "complete" } : act), ...(said && "message_id" in said && { line: said.message_id }) };
 }

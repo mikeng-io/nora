@@ -7,8 +7,8 @@ import { attempt, store } from "../shell/store";
 /** Something said that no read has shown yet. Its id makes sending it twice the same as once. */
 export type Waiting = {
   id: string; text: string; about: AskedAbout | null; answers: Answering | null; at: number;
-  /** When she took it, and what the room calls it: it leaves once a read shows it. One she would not take stays until its writer decides. */
-  sent?: number; line?: string; refused?: boolean;
+  /** When she took it, and what the room calls it: it leaves once a read shows it. One she would not take, or not from them, stays until its writer decides. */
+  sent?: number; line?: string; refused?: "rejected" | "denied";
 };
 /** Nothing is written while it is not known who writes, so every word has an owner from its first letter. */
 type Unsent = { who: string | null; draft: string; waiting: Waiting[] };
@@ -41,7 +41,7 @@ const put = (waiting: Waiting[]) => unsent.set({ ...unsent.get(), waiting });
 /** One queue for all open pages of a person: what the device keeps, whichever page wrote it, with what only this one knows. A refusal seen by any of them stands. */
 function joined(who: string): Waiting[] {
   const all = new Map(unsent.get().waiting.map((w) => [w.id, w]));
-  for (const w of kept(who).waiting) all.set(w.id, { ...w, ...all.get(w.id), ...(w.refused && { refused: true }) });
+  for (const w of kept(who).waiting) all.set(w.id, { ...w, ...all.get(w.id), ...(w.refused && { refused: w.refused }) });
   return [...all.values()].sort(inOrder);
 }
 const change = (id: string, to: Partial<Waiting>) => put(unsent.get().waiting.map((w) => (w.id === id ? { ...w, ...to } : w)));
@@ -76,8 +76,8 @@ export function took(id: string, line?: string) {
   keep(`said/${id}`, null);
 }
 
-export function refuse(id: string) {
-  change(id, { refused: true });
+export function refuse(id: string, refused: Waiting["refused"]) {
+  change(id, { refused });
   const said = unsent.get().waiting.find((w) => w.id === id);
   if (said) keep(`said/${id}`, JSON.stringify(bare(said)));
 }

@@ -15,6 +15,7 @@ it("what is picked is kept as where it stands in her line, and reads the same ag
   const hers: PortalLine = { ...lines[0]!, id: "h", from: "nora", text: "Monday at nine.\nNot before." };
   expect(partOf(hers.text, "nine.\nNot")).toEqual([10, 19]);
   expect(answered({ line: "h", part: [10, 19] }, [hers])).toBe("nine.\nNot");
+  expect(partOf("Bring  the (blue)\n\n  form. ", "the (blue)\nform.")).toEqual([7, 26]);
   expect([partOf(hers.text, hers.text), partOf(hers.text, "1 picture"), partOf("a".repeat(5000), "a".repeat(4001))]).toEqual([null, null, null]);
   expect([answered({ line: "h", part: null }, [hers]), answered({ line: "gone", part: null }, [hers]), answered({ line: "gone", part: "nine" }, [hers])]).toEqual([hers.text, "", "nine"]);
 });
