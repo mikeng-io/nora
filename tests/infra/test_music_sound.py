@@ -116,6 +116,33 @@ async def test_a_sound_silent_throughout_keeps_its_whole_length(
     assert (made.sounds_from, made.sounds_to) == (0.0, pytest.approx(3.0, abs=0.1))
 
 
+async def test_a_stream_is_fetched_in_ranges_and_put_together_again(
+    aiohttp_server: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    body, asked = bytes(range(250)), []
+
+    async def _ranges(request: web.Request) -> web.Response:
+        asked.append(request.headers.get("Range"))
+        part = request.http_range
+        first, last = part.start or 0, min(part.stop or 250, 250)
+        if request.path == "/whole" and first:
+            return web.Response(body=body)
+        return web.Response(status=206, body=body[first:last], headers={
+            "Content-Range": f"bytes {first}-{last - 1}/250"})
+
+    app = web.Application()
+    app.router.add_get("/{tail:.*}", _ranges)
+    base = str((await aiohttp_server(app)).make_url("/"))
+    monkeypatch.setattr("nora.music.adapters.sound._RANGE", 100)
+    async with aiohttp.ClientSession() as session:
+        sounds = SourceSounds(_source(f"{base}song", base)[0], session)
+        assert await sounds._fetch(f"{base}song", tmp_path / "song") == "ok"
+        assert (tmp_path / "song").read_bytes() == body
+        assert asked == ["bytes=0-99", "bytes=100-199", "bytes=200-299"]
+        # A source that forgets the range half way gives nothing usable.
+        assert await sounds._fetch(f"{base}whole", tmp_path / "whole") == "failed"
+
+
 async def test_a_redirect_to_a_host_the_source_does_not_serve_from_is_never_followed(
     aiohttp_server: Any,
 ) -> None:
@@ -149,3 +176,37 @@ async def test_a_song_too_long_or_a_stream_too_heavy_can_never_be_had(
         too_heavy = await SourceSounds(_source(f"{base}song", base)[0], session).make(LOCATOR)
     assert (too_long, too_heavy) == (NotMade(never=True), NotMade(never=True))
     assert "/long" not in asked
+
+
+class _Results(_Extractor):
+    """Answers a search for words with mixes of two hours, and one for short songs with songs."""
+
+    def __init__(self, plain: list[int], short: list[int]) -> None:
+        super().__init__("")
+        self.plain, self.short = plain, short
+        self.asked: list[str] = []
+
+    def extract_info(self, target: str, *, download: bool) -> dict[str, Any]:
+        self.asked.append(target)
+        lengths = self.plain if target.startswith("ytsearch") else self.short
+        kind = "p" if target.startswith("ytsearch") else "s"
+        return {"entries": [{"id": f"{kind}{n:010d}", "title": f"{kind}{n}", "duration": seconds}
+                            for n, seconds in enumerate(lengths)]}
+
+
+@pytest.mark.parametrize(("plain", "short", "found", "asked"), [
+    ([7200] * 6, [240, 7200, 300], ["s0", "s2"], 2),
+    ([200, 7200, 210, 220, 230], [240], ["p0", "p2", "p3", "p4"], 1),
+])
+async def test_words_that_find_only_long_mixes_are_asked_again_for_what_is_as_long_as_a_song(
+    plain: list[int], short: list[int], found: list[str], asked: int,
+) -> None:
+    results = _Results(plain, short)
+    source = YtDlpSource(extractor=results, flat_extractor=results)
+    async with aiohttp.ClientSession() as session:
+        songs = await SourceSounds(source, session).find("bossa & nova", 16)
+    assert [s.title for s in songs] == found
+    assert len(results.asked) == asked
+    # What was typed stays words, whatever it holds.
+    assert all(t == "ytsearch16:bossa & nova" or t.endswith("search_query=bossa+%26+nova")
+               for t in results.asked)

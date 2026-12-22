@@ -22,13 +22,13 @@ log = logging.getLogger("nora.music.fetching")
 LEASE_SECONDS = 600.0
 #: Bytes put this recently are kept, so a sound another list just fetched is not taken from it.
 IDLE_SECONDS = 600.0
-#: A sound that failed this many times can never be had.
-MOST_ATTEMPTS = 4
+#: After this many failures, about a minute and a half, the list goes on without the song.
+MOST_ATTEMPTS = 6
 _RECENT = 50
 
 
 def _backoff(attempts: int) -> float:
-    return min(600.0, 15.0 * 2 ** max(0, attempts - 1))
+    return min(600.0, 3.0 * 2 ** max(0, attempts - 1))
 
 
 def _wanted(music: GroupMusic) -> set[str]:
@@ -94,7 +94,7 @@ class Fetching:
         made = await self._maker.make(song.locator)
         if not isinstance(made, Made):
             if made.never or work.attempts >= MOST_ATTEMPTS:
-                await self._pass_over(work, song)
+                await self._pass_over(work, song, never=made.never)
             else:
                 await self._store.later(work, _backoff(work.attempts))
             return
@@ -104,10 +104,11 @@ class Fetching:
                       sounds_to=made.sounds_to)
         await self._store.keep_sound(work, sound)
 
-    async def _pass_over(self, work: Work, song: StoredSong) -> None:
-        """Marks a song that can never be had, and moves the list past it."""
+    async def _pass_over(self, work: Work, song: StoredSong, *, never: bool) -> None:
+        """Moves the list past a song that cannot be had, and marks one that never can."""
         async with self._store.change(song.unit) as change:
-            await change.unplayable(song.id)
+            if never:
+                await change.unplayable(song.id)
             held = change.held
             music = held.music
             if music.now is not None and music.now.song.found.track == song.id:

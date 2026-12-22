@@ -50,15 +50,19 @@ class Source:
 
 @dataclass
 class Maker:
-    """Makes a small sound per address; `never` names addresses that can never be had."""
+    """Makes a small sound per address; `never` names addresses that can never be had, and
+    while `away` the source gives none."""
 
     never: set[str] = field(default_factory=set)
+    away: bool = False
     made: list[str] = field(default_factory=list)
 
     async def make(self, locator: str) -> Made | NotMade:
         self.made.append(locator)
         if locator in self.never:
             return NotMade(never=True)
+        if self.away:
+            return NotMade(never=False)
         return Made(data=b"sound of " + locator.encode(), levels=bytes(len(BANDS) * 3),
                     sounds_from=0.5, sounds_to=190.0)
 

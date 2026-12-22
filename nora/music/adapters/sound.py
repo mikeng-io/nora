@@ -28,9 +28,12 @@ log = logging.getLogger("nora.music.sound")
 #: The most a fetched stream or a made sound may weigh: a song of the longest length is ~20 MB.
 MOST_BYTES = 64 * 1024 * 1024
 _REDIRECTS = 5
+#: Fewer songs than this for some words, and the source is asked once more for short ones.
+_ENOUGH = 4
 #: How many times a stream address the source refused is asked for again, each a fresh one.
 _REFUSALS = 3
-_FETCH = aiohttp.ClientTimeout(total=300, sock_connect=20, sock_read=60)
+_RANGE = 10 * 1024 * 1024
+_FETCH = aiohttp.ClientTimeout(total=60, sock_connect=10, sock_read=20)
 _ENCODE_SECONDS = 300.0
 _PER_SECOND = 22_050
 #: How many times a second each band's power reaches Python; ffmpeg averages it down.
@@ -45,7 +48,9 @@ class Tracks(Protocol):
 
     async def resolve(self, *, query_or_url: str) -> Sequence[ResolvedTrack]: ...
 
-    async def search(self, *, words: str, limit: int) -> Sequence[ResolvedTrack]: ...
+    async def search(
+        self, *, words: str, limit: int, short: bool = False,
+    ) -> Sequence[ResolvedTrack]: ...
 
     async def related(self, *, locator: str) -> Sequence[ResolvedTrack]: ...
 
@@ -71,7 +76,8 @@ def _filters() -> str:
     n = _WHOLE + 1
     names = "".join(f"[b{i}]" for i in range(n))
     passes = [f"bandpass=f={hz}:width_type=q:width=1.4," for hz in BANDS] + [""]
-    powers = ";".join(f"[b{i}]{band}aeval=val(0)*val(0):c=same,aresample={POWER_RATE}[p{i}]"
+    powers = ";".join(f"[b{i}]{band}asplit=2[x{i}][y{i}];"
+                      f"[x{i}][y{i}]amultiply,aresample={POWER_RATE}[p{i}]"
                       for i, band in enumerate(passes))
     joined = "".join(f"[p{i}]" for i in range(n))
     return (f"[0:a:0]asplit=2[o][m];[m]aresample={_PER_SECOND},"
@@ -83,7 +89,8 @@ def encode_command(ffmpeg: str, source: Path, target: Path) -> list[str]:
     """One ffmpeg run: the sound as AAC in MP4, which every phone plays, and each band's power."""
     return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *_INPUT_GUARD,
             "-t", str(LONGEST_SECONDS), "-i", str(source), "-filter_complex", _filters(),
-            "-map", "[o]", "-vn", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
+            "-map", "[o]", "-vn", "-c:a", "aac", "-aac_coder", "fast",
+            "-b:a", "160k", "-movflags", "+faststart",
             "-f", "mp4", str(target), "-map", "[p]", "-f", "f32le", "pipe:1"]
 
 
@@ -96,6 +103,14 @@ def band_power(raw: bytes) -> list[array[float]]:
         samples.byteswap()
     n = _WHOLE + 1
     return [samples[b::n] for b in range(n)]
+
+
+def _whole(got: aiohttp.ClientResponse) -> int | None:
+    """How long the whole stream is, from an answer with all of it or one range."""
+    if got.status == 200:
+        return got.content_length
+    whole = got.headers.get("Content-Range", "").rpartition("/")[2]
+    return int(whole) if whole.isdecimal() else None
 
 
 def _made(target: Path) -> bytes | None:
@@ -117,7 +132,13 @@ class SourceSounds:
             found = await self._tracks.resolve(query_or_url=words)
         else:
             found = await self._tracks.search(words=words, limit=limit)
-        return [f for f in map(_found, found) if f is not None][:limit]
+            songs = {t.locator for t in found if 0 < (t.duration_seconds or 0) <= LONGEST_SECONDS}
+            if len(songs) < _ENOUGH:
+                # Broad words find mixes of hours, so what is as long as a song is asked for.
+                more = await self._tracks.search(words=words, limit=limit, short=True)
+                found = [*found, *(t for t in more if t.locator not in songs)]
+        kept = [f for f in map(_found, found) if f is not None and f.seconds <= LONGEST_SECONDS]
+        return kept[:limit]
 
     async def like(self, locator: str) -> Sequence[FoundTrack]:
         return [f for f in map(_found, await self._tracks.related(locator=locator)) if f]
@@ -143,35 +164,42 @@ class SourceSounds:
         return NotMade(never=False)
 
     async def _fetch(self, url: str, into: Path) -> Fetched:
+        """The stream in ranges: asked for whole, the source gives it only as fast as it plays."""
+        size = hops = 0
         try:
-            for _ in range(_REDIRECTS + 1):
-                if not self._tracks.streams_from(url):
-                    return "never"
-                async with self._session.get(url, allow_redirects=False, timeout=_FETCH) as got:
-                    if got.status in (301, 302, 303, 307, 308):
-                        url = urljoin(url, got.headers.get("Location", ""))
-                        continue
-                    if got.status == 403:
-                        return "refused"
-                    if got.status not in (200, 206):
+            with into.open("wb") as out:
+                while self._tracks.streams_from(url):
+                    asked = {"Range": f"bytes={size}-{size + _RANGE - 1}"}
+                    async with self._session.get(
+                        url, headers=asked, allow_redirects=False, timeout=_FETCH,
+                    ) as got:
+                        if got.status in (301, 302, 303, 307, 308):
+                            hops += 1
+                            if hops > _REDIRECTS:
+                                return "never"
+                            url = urljoin(url, got.headers.get("Location", ""))
+                            continue
+                        if got.status == 403:
+                            return "refused"
+                        # A whole answer to a later range would be written after what is there.
+                        if got.status != 206 and (got.status != 200 or size):
+                            return "failed"
+                        whole, before = _whole(got), size
+                        if (whole or 0) > MOST_BYTES:
+                            return "never"
+                        async for part in got.content.iter_chunked(1 << 16):
+                            size += len(part)
+                            if size > MOST_BYTES:
+                                return "never"
+                            out.write(part)
+                    if size == before:
                         return "failed"
-                    if (got.content_length or 0) > MOST_BYTES:
-                        return "never"
-                    return await self._write(got, into)
+                    if got.status == 200 or whole is None or size >= whole:
+                        return "ok"
         except (aiohttp.ClientError, TimeoutError) as exc:
             log.warning("music stream not fetched: %s", type(exc).__name__)
             return "failed"
         return "never"
-
-    async def _write(self, got: aiohttp.ClientResponse, into: Path) -> Fetched:
-        size = 0
-        with into.open("wb") as out:
-            async for part in got.content.iter_chunked(1 << 16):
-                size += len(part)
-                if size > MOST_BYTES:
-                    return "never"
-                out.write(part)
-        return "ok" if size else "failed"
 
     async def _encode(self, source: Path, target: Path) -> Made | NotMade:
         run = await asyncio.create_subprocess_exec(

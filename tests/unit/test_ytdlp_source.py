@@ -450,3 +450,9 @@ async def test_a_failed_resolve_logs_no_words_and_no_address(
 def test_a_stream_comes_only_from_the_sources_own_https_hosts(url: str, allowed: bool) -> None:
     source = YtDlpSource(extractor=_FakeExtractor(), flat_extractor=_FakeExtractor())
     assert source.streams_from(url) is allowed
+
+
+def test_a_mix_is_read_no_further_than_it_is_used() -> None:
+    from nora.infra.music import ytdlp_source
+
+    assert ytdlp_source._FLAT_YDL_OPTS["playlistend"] == ytdlp_source._MAX_PLAYLIST_TRACKS

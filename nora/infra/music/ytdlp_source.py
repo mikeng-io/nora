@@ -26,6 +26,8 @@ _ALLOWED_HOSTS = frozenset(
 )
 # Where the source serves a track's bytes from; the only hosts its stream addresses may name.
 _STREAM_HOST_SUFFIX = ".googlevideo.com"
+# Its results for words, videos of 4 to 20 minutes only.
+_SHORT_SEARCH = "https://www.youtube.com/results?sp=EgQQARgD&"
 
 # A link shared out of a 500-track "Mix" or someone's personal playlist must
 # not flood a guild's queue from one /music play call.
@@ -43,6 +45,8 @@ _YDL_OPTS: dict[str, Any] = {
 # List flat entries because resolving each stream upfront adds a network round trip per track.
 _FLAT_YDL_OPTS: dict[str, Any] = {
     "extract_flat": True,
+    # A Mix goes on for hundreds of tracks, a request for every few: read no more than is used.
+    "playlistend": _MAX_PLAYLIST_TRACKS,
     "quiet": True,
     "no_warnings": True,
     "skip_download": True,
@@ -158,9 +162,15 @@ class YtDlpSource:
         # something NEW, never re-queue the track that just finished.
         return tuple(t for t in tracks if t.source_id != video_id)
 
-    async def search(self, *, words: str, limit: int) -> Sequence[ResolvedTrack]:
-        """Up to `limit` tracks for words, listed flat: never an address, whatever they say."""
-        target = f"ytsearch{max(1, min(limit, _MAX_PLAYLIST_TRACKS))}:{words}"
+    async def search(
+        self, *, words: str, limit: int, short: bool = False,
+    ) -> Sequence[ResolvedTrack]:
+        """Up to `limit` tracks for words, listed flat: never an address, whatever they say.
+        `short` leaves out what is under 4 or over 20 minutes, as the source counts them."""
+        most = max(1, min(limit, _MAX_PLAYLIST_TRACKS))
+        target = f"ytsearch{most}:{words}"
+        if short:
+            target = _SHORT_SEARCH + urlencode({"search_query": words})
         try:
             info = await asyncio.to_thread(
                 self._flat_extractor.extract_info, target, download=False,
@@ -168,7 +178,7 @@ class YtDlpSource:
         except Exception as exc:  # noqa: BLE001 — never raises; its text may hold the words
             log.warning("yt-dlp could not search: %s", type(exc).__name__)
             return ()
-        return _tracks_from_flat_playlist(info)
+        return _tracks_from_flat_playlist(info)[:most]
 
     def streams_from(self, url: str) -> bool:
         """Whether `url` is an https address this source serves a track or its bytes from."""

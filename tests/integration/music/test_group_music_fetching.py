@@ -16,6 +16,7 @@ import sqlalchemy as sa
 from nora.domain.changes import CHANGES_CHANNEL
 from nora.infra.sql.changes import listen_dsn
 from nora.infra.sql.schema_group_music import MUSIC_LISTS, MUSIC_SONGS, MUSIC_WORK
+from nora.music.app.fetching import MOST_ATTEMPTS
 from nora.testing import FakeBlobStore
 from tests.integration.music.conftest import UNIT, World, as_, op, track
 
@@ -97,6 +98,27 @@ async def test_a_song_that_can_never_be_had_is_marked_and_passed_over(
     assert (unplayable, played_at) == (True, None)
     passed = await client.get(f"/v1/music/blobs/{songs[0]['id']}", headers=as_("mei"))
     assert passed.status == 404
+
+
+async def test_a_source_that_is_away_is_asked_again_and_then_passed_over_but_never_marked(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await aiohttp_client(world.door())
+    world.maker.away = True
+    songs = await _add(client, 1)
+    tries = 0
+    while await world.fetching().once():
+        tries += world.maker.made.count(track(1).locator) > tries
+        assert (await _list(client))["now"] is not None or tries == MOST_ATTEMPTS
+        await _sql(world, sa.update(MUSIC_WORK).values(not_before=sa.func.now()).returning(
+            MUSIC_WORK.c.kind))
+    assert (tries, (await _list(client))["now"]) == (MOST_ATTEMPTS, None)
+    world.maker.away = False
+    await client.post("/v1/music/operations", headers=as_("mei"),
+                      json=op("add", song=songs[0]["id"]))
+    await _drain(world)
+    got = await client.get(f"/v1/music/blobs/{songs[0]['id']}", headers=as_("mei"))
+    assert got.status == 200
 
 
 async def test_a_song_like_the_last_follows_when_nobody_added_what_comes_next(
