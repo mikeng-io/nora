@@ -390,16 +390,15 @@ class SqlBridgeStore:
         request_stored: dict[str, Any] | None = None,
     ) -> tuple[str, dict[str, Any] | None]:
         """Grant execution only on the atomic prepared-to-started transition because separate
-        reads can admit two executors. Hash the full request even when storing redacted OTP text
-        so different codes conflict.
-        """
-        digest = request_hash(request)
+        reads can admit two executors. Hash what is stored: an OTP send's text is redacted from
+        both, or the hash would give its code back. One challenge has one code and one send."""
+        stored = request if request_stored is None else request_stored
+        digest = request_hash(stored)
         await conn.execute(pg_insert(BRIDGE_ACTION).values(
             action_id=action_id, platform=platform, account_key=account_key,
             owner_kind=owner_kind, owner_id=owner_id,
             owner_generation=owner_generation, op=op,
-            request=request if request_stored is None else request_stored,
-            request_hash=digest, message_id=message_id,
+            request=stored, request_hash=digest, message_id=message_id,
         ).on_conflict_do_nothing())
         # The reservation IS the start: immutable binding fields ride the CAS
         # predicate so a stale owner or a different account/op/request can
