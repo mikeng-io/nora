@@ -108,7 +108,7 @@ async def every_form(door: Door, scenario: Any) -> dict[str, str]:
     await social_on(door, A)
     native = await message(scenario, "item:message", at=ago(minutes=10))
     nora = await message(scenario, "item:nora-message", "Nora's words", person=None,
-                         is_nora=1, at=ago(minutes=11))
+                         is_nora=1, delivery_status="sent", at=ago(minutes=11))
     keys = {"message": "item:message", "nora": "item:nora-message",
             "media": await media(scenario, "item:media", native, at=ago(minutes=12)),
             "reaction": await touch(scenario, "message_reaction", "item:reaction", native,
@@ -200,7 +200,7 @@ async def test_every_form_answers_as_the_table_says(door, scenario):
         keys["nora"]: ("sent", "Nora's words"),
         keys["media"]: ("sent", f"a picture: {keys['media']}"),
         keys["removed"]: ("none", None),
-        keys["exchange"]: ("sent", "A: words said"),
+        keys["exchange"]: ("none", None),
         keys["claim"]: ("sent", f"{SENTENCE}: {keys['claim']}"),
         **{keys[name]: ("none", None) for name in (
             "reaction", "edit", "removal", "page", "post", "change", "count", "object")},
@@ -266,15 +266,18 @@ async def test_a_direct_rooms_words_stay_in_it_for_its_holder_alone(door, scenar
     """Done when 3: the holder reads the row wordless, told apart from words not sent."""
     native = await message(scenario, "item:a-direct", "said to Nora alone", room=DM_A)
     await media(scenario, "item:a-direct-media", native, room=DM_A)
+    await touch(scenario, "message_reaction", "item:a-direct-reaction", native, room=DM_A,
+                emoji="+1")
     shared = await claim(scenario, "claim:a-direct", room=DM_A)
     page = await door.payload(until=_iso(NOW))
     listed = {item["id"]: (item["words"], item["text"], item["room"]) for item in page["items"]}
-    assert listed == dict.fromkeys(
-        ("item:a-direct", "item:a-direct-media", shared), ("not_sent", None, None))
-    words = await door.payload(ids="item:a-direct,item:a-direct-media," + shared)
+    asked = ("item:a-direct", "item:a-direct-media", "item:a-direct-reaction", shared)
+    assert listed == dict.fromkeys(asked, ("not_sent", None, None))
+    words = await door.payload(ids=",".join(asked))
+    # A reaction has no words to keep in the room: `none`, never `direct_room`.
     assert {item["id"]: (item["words"], item["text"]) for item in words["items"]} == {
         "item:a-direct": ("direct_room", None), "item:a-direct-media": ("direct_room", None),
-        shared: ("sent", f"{SENTENCE}: {shared}")}
+        "item:a-direct-reaction": ("none", None), shared: ("sent", f"{SENTENCE}: {shared}")}
     detail = await door.payload("/item:a-direct")
     assert (detail["words"], detail["text"], detail["by"]) == ("direct_room", None, A)
     _, body = await door.get("/item:a-direct", viewer=B)

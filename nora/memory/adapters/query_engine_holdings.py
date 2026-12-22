@@ -26,6 +26,7 @@ from nora.infra.sql.graph_time_schema import (
 )
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
+from nora.memory.adapters.query_engine_ranges import never_sent
 from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.domain.holdings import (
     LINE_TYPES,
@@ -33,6 +34,7 @@ from nora.memory.domain.holdings import (
     LINES_PER_PAGE,
     LINES_PER_ROW,
     Window,
+    sent_as,
 )
 from nora.memory.domain.member_scope import stored_room_refs
 from nora.memory.domain.query_engine import GraphEdge, GraphReadResult, GraphRow, GraphStop
@@ -65,6 +67,8 @@ def _paths(
         # A retired fact, trait or guess is never sent, nor another person's.
         extra = [sa.or_(c.part == "situation", c.state != "retired"),
                  sa.or_(c.part == "situation", c.identities.contained_by(sorted(viewer_ids)))]
+    if table is MESSAGES:
+        extra.append(sa.not_(never_sent(MESSAGES.c)))
     if "build_id" in table.c:
         # A count of a build that is no longer current is never opened.
         extra.append(table.c.build_id == current_build_id())
@@ -288,7 +292,9 @@ async def _admitted_lines(session: _MemberSession, ids: tuple[str, ...]) -> dict
     if not ids:
         return {}
     admitted, ends = await session._admit_with_endpoints(ids)
-    # A deleted source's tombstone says no more where it was said: no line is drawn to it.
-    gone = {key for key, (route, _, _) in ends.items() if route.tombstoned}
+    # A deleted source's tombstone says no more where it was said, and an end the read could
+    # never send would say it exists: no line is drawn to either.
+    shown = {key for key, row in session._structural_rows(ends).items()
+             if not row.deleted_source and sent_as(row) is not None}
     return {key: row.edge for key, row in session._structural_rows(admitted).items()
-            if row.edge is not None and row.state == "live" and row.edge.target not in gone}
+            if row.edge is not None and row.state == "live" and row.edge.target in shown}

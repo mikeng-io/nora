@@ -86,6 +86,7 @@ ENGINE_SQL_OWNERS = (
         for name in (
             "_about_items",
             "about_items",
+            "unsent_rows",
             "enrichment_keys",
             "occurrence_counts",
             "delivery_keys",

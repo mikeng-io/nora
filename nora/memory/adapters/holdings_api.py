@@ -105,8 +105,10 @@ class Holding(BaseModel):
     at: datetime | None = Field(None, description="When it happened: what the list orders by.")
     by: str | None = Field(None, description=(
         "Who said or did an item: the id of a person in `people`, `nora` for her own, "
-        "`unnamed` for a person who can no longer be named, and null for what came from "
-        "outside. Always null for an aggregate, a claim and an intention."))
+        "`unnamed` for a person who can no longer be named, and null for no named person: "
+        "what came from outside, a platform's report, or Nora's own reaction or removal, "
+        "which the store does not mark. Always null for an aggregate, a claim and an "
+        "intention."))
     people: list[HoldingPerson]
     room: HoldingRoom | None = None
     state: HoldingState | None = Field(None, description=(
@@ -124,7 +126,8 @@ class Holding(BaseModel):
         "the reader's own direct room, whose words stay there; `none`, no words to give."))
     text: str | None = Field(
         None, description="Nora's own sentence, or what was said: a message as it stands now, "
-                          "a picture's description, an exchange's text.")
+                          "or a picture's description. An exchange gives no words: its "
+                          "`cites` lines name its messages, read by id.")
 
 
 class HoldingDetail(Holding):

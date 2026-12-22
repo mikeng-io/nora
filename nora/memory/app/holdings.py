@@ -74,6 +74,9 @@ _FORMS = frozenset({"achieve", "maintain"})
 NORA, UNNAMED = "nora", "unnamed"
 #: Rows whose message is asked whether it is Nora's and stands removed, by its native id.
 _OF_MESSAGE = {"messages": "id", "media_item": "message_id", "message_edit": "message_id"}
+#: The items that give words by id. An exchange gives none: its lines name its messages,
+#: each read by id under every present rule.
+_WORDED = frozenset({"messages", "media_item"})
 
 HoldingKind = Literal["item", "aggregate", "claim", "intention"]
 #: What `text` holds: the words, words not sent in this answer, words that stay in a direct
@@ -352,6 +355,8 @@ class HoldingReads:
         """A row's words by id: her sentence, or what was said, which stays in a direct room."""
         if row.kind in ("claim", "intention"):
             raw = raw_text(row)
+        elif row.source not in _WORDED:
+            return None, "none"
         elif row.graph_id in found.direct:
             return None, "direct_room"
         else:
@@ -366,16 +371,14 @@ def _native(row: GraphRow) -> object:
 
 
 def _item_text(row: GraphRow, messages: Mapping[int, tuple[bool, bool]]) -> str | None:
-    """A message or its picture as it stands now, none once removed; an exchange's text."""
-    if row.source in ("messages", "media_item"):
-        native = _native(row)
-        if not isinstance(native, int) or messages.get(native, (False, True))[1]:
-            return None
-        if row.source == "messages":
-            return raw_text(row)
-        value = (row.image or {}).get("description")
-        return value if isinstance(value, str) else None
-    return raw_text(row) if row.source == "graph_exchange" else None
+    """A message or its picture as it stands now, none once removed."""
+    native = _native(row)
+    if not isinstance(native, int) or messages.get(native, (False, True))[1]:
+        return None
+    if row.source == "messages":
+        return raw_text(row)
+    value = (row.image or {}).get("description")
+    return value if isinstance(value, str) else None
 
 
 def _author(row: GraphRow, messages: Mapping[int, tuple[bool, bool]]) -> str | None:

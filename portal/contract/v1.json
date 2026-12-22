@@ -850,7 +850,7 @@
        }
       ],
       "default": null,
-      "description": "Who said or did an item: the id of a person in `people`, `nora` for her own, `unnamed` for a person who can no longer be named, and null for what came from outside. Always null for an aggregate, a claim and an intention.",
+      "description": "Who said or did an item: the id of a person in `people`, `nora` for her own, `unnamed` for a person who can no longer be named, and null for no named person: what came from outside, a platform's report, or Nora's own reaction or removal, which the store does not mark. Always null for an aggregate, a claim and an intention.",
       "title": "By"
      },
      "confidence": {
@@ -1003,7 +1003,7 @@
        }
       ],
       "default": null,
-      "description": "Nora's own sentence, or what was said: a message as it stands now, a picture's description, an exchange's text.",
+      "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives no words: its `cites` lines name its messages, read by id.",
       "title": "Text"
      },
      "words": {
@@ -1055,7 +1055,7 @@
        }
       ],
       "default": null,
-      "description": "Who said or did an item: the id of a person in `people`, `nora` for her own, `unnamed` for a person who can no longer be named, and null for what came from outside. Always null for an aggregate, a claim and an intention.",
+      "description": "Who said or did an item: the id of a person in `people`, `nora` for her own, `unnamed` for a person who can no longer be named, and null for no named person: what came from outside, a platform's report, or Nora's own reaction or removal, which the store does not mark. Always null for an aggregate, a claim and an intention.",
       "title": "By"
      },
      "confidence": {
@@ -1208,7 +1208,7 @@
        }
       ],
       "default": null,
-      "description": "Nora's own sentence, or what was said: a message as it stands now, a picture's description, an exchange's text.",
+      "description": "Nora's own sentence, or what was said: a message as it stands now, or a picture's description. An exchange gives no words: its `cites` lines name its messages, read by id.",
       "title": "Text"
      },
      "thread": {

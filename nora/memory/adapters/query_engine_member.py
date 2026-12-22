@@ -32,6 +32,7 @@ from nora.memory.adapters.query_engine_ranges import (
     newest_room_items,
     open_anchor_ids,
     recorded_room_kinds,
+    unsent_rows,
 )
 from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -163,6 +164,7 @@ class _MemberSession(SqlGraphRead):
         self._identity = access
         self._places: dict[str, Place] = {}
         self._unplaced: set[str] = set()
+        self._unsent: set[str] = set()
         self._accounts = False
 
     def from_direct_room(self, row: GraphRow) -> bool:
@@ -186,6 +188,8 @@ class _MemberSession(SqlGraphRead):
             blocked = await opted_out_rows(self._identity, versions, self._social)
         except Exception as exc:
             raise GraphReadError("access_view_unavailable") from exc
+        keys = tuple(key for key, (_, revoked) in versions.items() if not revoked)
+        self._unsent |= await unsent_rows(self._conn, self._unit, keys)
         for image, _ in versions.values():
             for ref in evidence_rooms(image.get("origin_room"), image.get("lineage")) or ():
                 self._place(ref)
@@ -205,7 +209,7 @@ class _MemberSession(SqlGraphRead):
             )
         return member_permits(
             self.scope, source=route.source, image=image, places=self._places,
-            removed=removed, social_blocked=social_blocked,
+            removed=removed, social_blocked=social_blocked, unsent=route.graph_id in self._unsent,
         )
 
     async def anchor_candidates(self) -> GraphReadResult[GraphRow]:
@@ -284,7 +288,7 @@ class _MemberSession(SqlGraphRead):
     async def holdings(
         self, span: Window, after: tuple[datetime, str] | None, limit: int,
     ) -> GraphReadResult[GraphRow]:
-        """The claims and intentions the member may be sent in `span`, newest first, after
+        """The rows of every kind the member may be sent in `span`, newest first, after
         `after`: at most `limit + 1`, so a caller knows whether more follow."""
         return await window_rows(self, span, after, limit, lambda row: sent_as(row) is not None)
 
