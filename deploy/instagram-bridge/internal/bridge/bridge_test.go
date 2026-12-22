@@ -1229,6 +1229,9 @@ func TestCustodyReusedAcrossKill(t *testing.T) {
 	if ref["attachment_key"] != key || ref["sha256"] != rec.SHA256 || ref["unavailable"] == true {
 		t.Fatalf("ref not rewired to durable handle: %v", ref)
 	}
+	if ref["platform_id"] != key {
+		t.Fatalf("platform_id = %v, want the key the app fetches by", ref["platform_id"])
+	}
 	if len(env.Attachments) != 1 || env.Attachments[0].Key != key {
 		t.Fatalf("attachments = %v, want the durable key", env.Attachments)
 	}
@@ -2137,6 +2140,11 @@ func TestMultiMediaTwoAttachmentsSpoolInOrder(t *testing.T) {
 		}
 		if ref["media_type"] != want {
 			t.Fatalf("ref %d media_type = %v, want %q", i, ref["media_type"], want)
+		}
+		// The app fetches GET /v1/attachments/{platform_id}, so that field must open the bytes.
+		id, _ := ref["platform_id"].(string)
+		if _, data, ok := cust.Get(id); !ok || string(data) != "bytes-of-"+[]string{"/one.jpg", "/two.mp4"}[i] {
+			t.Fatalf("ref %d platform_id %q opens no custody bytes", i, id)
 		}
 		if ref["unavailable"] == true {
 			t.Fatalf("ref %d marked unavailable on a successful fetch", i)
