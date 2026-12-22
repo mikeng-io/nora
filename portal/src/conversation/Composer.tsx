@@ -2,6 +2,7 @@ import { ComposerPrimitive, ThreadPrimitive, type TriggerAdapter } from "@assist
 import { useRouterState } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, AtSign, CornerDownRight, Reply, X } from "lucide-react";
 import { useMemo } from "react";
+import { sampled } from "../api/demo";
 import type { AskedAbout } from "../api/proposed";
 import { t, type MessageKey } from "../i18n";
 import { matching, useRecords } from "../shell/records";
@@ -10,6 +11,8 @@ import { talk } from "./state";
 
 /** Suggestions follow the place the conversation was opened over. */
 function suggestions(path: string): MessageKey[] {
+  // They ask about the sample's own people and places.
+  if (!sampled) return [];
   if (path.startsWith("/circle") || path.startsWith("/people")) return ["talk.suggest.nearest", "talk.suggest.leftHill"];
   if (path.startsWith("/you")) return ["talk.suggest.mornings"];
   return ["talk.suggest.whyHarbour", "talk.suggest.late"];

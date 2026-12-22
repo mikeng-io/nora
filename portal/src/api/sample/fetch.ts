@@ -1,7 +1,6 @@
-// Answers the client's requests from the sample, as the door would, for routes that exist
-// or are in review. What no route serves yet is answered in ./proposed.ts instead.
+// Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
 import { demo } from "../demo";
-import { nothing, ok, page } from "./common";
+import { nothing, ok, page, people } from "./common";
 import * as merged from "./merged";
 import { announce, sampleState } from "./state";
 import { sampleThreads } from "./threads";
@@ -58,6 +57,8 @@ export async function sampleFetch(input: Request): Promise<Response> {
   if (demo.offline.get()) throw new TypeError("offline");
   const signInStep = url.pathname.startsWith("/v1/sign-in/");
   if (!demo.signedIn.get() && !signInStep) return json({ error: "not signed in" }, 401);
+  const named = input.headers.get("Nora-Person");
+  if (named && named !== people.you.id) return json({ error: "different_person" }, 403);
   for (const [method, pattern, handle] of routes) {
     const match = pattern.exec(url.pathname);
     if (match && method === input.method) return handle(match, input, url);

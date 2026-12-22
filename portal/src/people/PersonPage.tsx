@@ -21,11 +21,11 @@ import { ThreadLinks } from "../threads/ThreadLinks";
 
 /** One person as the viewer may know them: where they are, their day, and what the two share. */
 export function PersonPage({ id }: { id: string }) {
-  const identities = useQuery(q.identities);
+  const people = useQuery(q.people);
   const rooms = useQuery(q.rooms);
   const me = useMe()?.person.id;
-  const person = identities.data?.payload?.items.find((p) => p.id === id);
-  const name = id === me ? t("people.you") : person?.display_name;
+  const person = people.data?.payload?.find((p) => p.id === id);
+  const name = id === me ? t("people.you") : person?.name;
   const week = useWeek();
   const track = week?.tracks(0).find((tr) => tr.person.id === id);
   const threads = useThreads();
@@ -41,17 +41,17 @@ export function PersonPage({ id }: { id: string }) {
         <ChevronLeft className="i" aria-hidden="true" />
         {t("nav.circle")}
       </Link>
-      <ReadNotice error={identities.error} what={t("read.people")} />
-      {identities.data && !person && <p className="soft">{t("person.notThere")}</p>}
+      <ReadNotice error={people.error} what={t("read.people")} />
+      {people.data && !person && <p className="soft">{t("person.notThere")}</p>}
       {person && name && (
         <>
           <div className="top" style={{ alignItems: "center" }}>
-            <Avatar person={{ id, name: person.display_name }} large />
+            <Avatar person={{ id, name: person.name }} large />
             <div>
               <h1>{name}</h1>
               {week && track ? <Whereabouts week={week} track={track} /> : <NotOnMap id={id} />}
             </div>
-            <button className="b" onClick={() => askAbout({ kind: "person", id, label: person.display_name })}>
+            <button className="b" onClick={() => askAbout({ kind: "person", id, label: person.name })}>
               <MessageCircle className="i" aria-hidden="true" />
               {t("person.ask")}
             </button>

@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
-import type { ThreadItem } from "../api/pending";
+import type { ThreadItem } from "../api/client";
 import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { AnswerChips, useInvite } from "../circle/Events";
