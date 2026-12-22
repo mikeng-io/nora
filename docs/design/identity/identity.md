@@ -96,6 +96,9 @@ an account name reaches a person entry through its verified binding.
   provider are two kinds, not interchangeable values.
 - An identifier has exactly one owner, enforced where the binding is written.
   Repeated and concurrent discovery returns the existing registration.
+- **An account's permanent identifier decides.** A platform may give some identifiers,
+  such as a phone number, to somebody else later. Every identifier a message arrives
+  with must name the same account; when they disagree, the sender is unresolved.
 - Resolving an identifier returns the exact account it names, never a preferred
   account of the identity, because that account is what a proof binds to.
 - The identifier Nora receives and the one an operator can read are often

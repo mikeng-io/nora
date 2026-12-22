@@ -5,7 +5,7 @@ owns:
   - admission
   - access model: "the one contract of who may do what: the resource registry and a set of statements, each allowing or denying a subject an action on a resource"
   - access statement: "a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance"
-  - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants and delegate"
+  - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants, manage rooms and delegate"
   - grant store: "the store that holds the statements in force as grants and evaluates every access question"
   - statement source: "how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict"
   - scoped authority
@@ -46,7 +46,8 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 | **direct** | have a [direct room](direct-messages.md) and talk with Nora in it | the primary unit only | the primary unit or its workspace |
 | **manage members** | register an observed account as a new identity, never onto an existing one ([linking](linking.md)), and keep the resource's rosters | any resource | any resource |
 | **manage grants** | write and retract statements of speak, view and direct for an identity, and allows of speak and view for *anyone* | any resource | any resource |
-| **delegate** | write and retract statements of the three management actions | any resource | any resource |
+| **manage rooms** | register a group room into a unit, remove one [registered from a chat](administration.md#registering-a-room), and change a room on its platform | any resource | any resource |
+| **delegate** | write and retract statements of the management actions | any resource | any resource |
 
 ### Evaluation
 
@@ -72,6 +73,10 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 - **A management action writes only within its reach.** Its holder writes
   statements on the resource where they hold it and below, never above, and
   `manage grants` never writes a management action.
+- **A management action admits reading what it manages**, on its resource and below:
+  the members and the accounts seen there, the statements, the rooms, or who holds the
+  management actions. It never admits an account seen only elsewhere, another unit, a
+  direct room, a choice that is its holder's own, or anything anyone said.
 
 ### Only statements
 
@@ -168,10 +173,10 @@ store on its own.
   invocation: a service acting within its approved sources, a holder, a scoped
   operator or the installation. A model argument or a quoted message never names
   the actor or widens a service's scope.
-- An explicit command and ordinary language express the same intent. A prefix
-  distinguishes a command from conversation and confers no authority. An ambiguous
-  target or an unstated consequential scope asks first; a quoted or forwarded
-  request is not a fresh instruction from its author.
+- In a chat, only a marked [administration request](administration.md) changes
+  anything; the mark confers no authority. An ambiguous target or an unstated
+  consequential scope asks first; a quoted or forwarded request is not a fresh
+  instruction from its author.
 - Operations carry an idempotency identity and the revisions they observed. Authority
   is checked again when the effect applies, so a revoked operator cannot act on an
   earlier interpretation, and a revocation invalidates cached decisions.
@@ -196,7 +201,8 @@ success is claimed only on read-back.
 
 ## Roster synchronisation
 
-An operator approves which platform collections may be onboarded. A bridge reports
+An operator approves which platform collections may be onboarded; registering a group
+room approves that room. A bridge reports
 accounts and membership with the provenance to interpret them; it cannot grant
 beyond that scope. Join, leave and role events keep membership current and
 reconciliation repairs missed events.
@@ -211,6 +217,8 @@ reconciliation repairs missed events.
   derived from that collection.
 - Registering an observed account grants no access and claims no other identity's
   account.
+- Where a platform cannot list a collection's members, an account is registered when it
+  first speaks there. That establishes who spoke, never who else is present.
 
 ## Live policy change
 

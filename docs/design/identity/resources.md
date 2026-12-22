@@ -48,7 +48,7 @@ platform adapter   transport for a network: receives, sends, reports health.
 | workspace | an authority scope, never a read boundary | its declared key | declared |
 | unit | the read boundary; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its declared key | declared |
 | space | a platform's container of channels; a grant scope, never a read boundary | platform and container id | declared |
-| room | one conversation, of one of two kinds ([rooms](rooms.md)) | a group room: platform and primary conversation id; a direct room: as [direct messages](direct-messages.md#keys-and-scope) keys it | a group room is declared or discovered in a space; a direct room is held for each identity allowed `direct` |
+| room | one conversation, of one of two kinds ([rooms](rooms.md)) | a group room: platform and primary conversation id; a direct room: as [direct messages](direct-messages.md#keys-and-scope) keys it | a group room is declared, registered from a chat or discovered in a space; a direct room is held for each identity allowed `direct` |
 
 - **An address is a kind and a stable key.** Workspaces and units carry the
   key the operator declared. Spaces carry a platform-scoped container id,
@@ -58,8 +58,9 @@ platform adapter   transport for a network: receives, sends, reports health.
   statement is never ambiguous. With no workspace declared, the installation has one
   default workspace holding every unit.
 - **Containment is verified, never supplied.** The registry places a resource from
-  Nora's own configuration and the platform's own report of where a channel lives,
-  never from a name a caller or a model passes. A channel of a declared space is a
+  Nora's own configuration, an administrator's recorded registration and the platform's
+  own report of where a channel lives, never from a name a caller or a model passes.
+  A channel of a declared space is a
   room of that space even when the operator also declares it, so one channel is
   never two resources.
 - **The primary unit** is a setting of exactly one unit. It holds the sealed
@@ -67,10 +68,12 @@ platform adapter   transport for a network: receives, sends, reports health.
   and its portal room, keyed as [direct messages](direct-messages.md#keys-and-scope)
   states; no statement names a direct room and none on the tree reaches one.
 
-## Declared and discovered
+## Declared, registered from a chat and discovered
 
 Workspaces, units, spaces and individually listed rooms are **declared** by the
-operator. A space's rooms are **discovered**: its platform adapter reports the
+operator. A group room may also be **registered from a chat** by an
+[administrator of its unit](administration.md#registering-a-room). A space's rooms are
+**discovered**: its platform adapter reports the
 channels the container holds, and each becomes a room of the space keyed by its
 channel id.
 
@@ -80,6 +83,13 @@ channel id.
 - **A declared channel shadows discovery.** When the operator also declares a
   channel of a space, the declaration supplies its settings; it stays a room of the
   space, and its access is statements like any room's.
+- **The registry keeps a registration made from a chat**, with who made it and when.
+  Nora never writes it into the configuration, which stays the operator's alone. The
+  room starts without tools, location disclosure or ambient recording.
+- **The configuration wins.** Once it declares such a room, the declaration holds it and
+  the registration from the chat has ended, so deleting the declaration removes the room.
+- **A removed room comes back only to the unit that held it.** Its history belongs to
+  that unit; placing it in another takes the operator's configuration.
 - An excluded channel is never registered, so no statement can reach it.
 - **The registry is durable.** A discovered room stays registered across restarts.
   A read that is stale, partial or failed removes nothing and leaves an unseen room
@@ -124,13 +134,15 @@ settings are its own.
 
 ## One registry
 
-The registry is Nora's, and the operator's configuration declares it. The grant
+The registry is Nora's. The operator's configuration declares it, and registrations from
+a chat add group rooms to it. The grant
 store receives the registry's containment, so its inheritance follows the same
 tree; it never creates a resource or a parent of its own.
 
 - A statement naming an address the registry has never held is refused, not stored.
-- A parent changes only in the registry: an operator edit for a declared resource,
-  the platform's report for a discovered one. Until the grant store reads back
+- A parent changes only in the registry: an operator edit for a declared resource or a
+  room registered from a chat, the platform's report for a discovered one. Until the
+  grant store reads back
   the new containment, the resource is unavailable, never denied and never answered
   from the old parent.
 

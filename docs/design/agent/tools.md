@@ -33,6 +33,9 @@ file owns the registry the surface is drawn from and the contract of a tool's re
   with no room admits no tool-server tool.
   Capabilities reserved for a person's turn, for a sub-agent or for one platform are removed before any
   prompt or loader sees them, so a surface cannot advertise what its permit refuses.
+- **Tools that administer are admitted to the [administration
+  pass](../identity/administration.md) alone**. That pass admits them, the
+  platforms' own reads and the reply, and nothing else.
 - **The tool pool** is that admitted set. The **surface** derives the resident tools, any shelf of
   deferred ones and the catalogue from it, so the three can never disagree.
 
@@ -43,6 +46,10 @@ file owns the registry the surface is drawn from and the contract of a tool's re
 | a catalogue line | what a capability is for and when to choose it | when something is deferred |
 | the schema | how to invoke it | on every call that offers the tool |
 | the result | what happened and what the reply may say | only for the tool that fired |
+
+A tool that fronts a table of operations, such as a [platform's
+own](../platform/administration.md), answers a request for help with the part of the table this pass
+may use. Its schema stays one line however long the table grows.
 
 A catalogue line is the opening of the tool's own description, spent on telling confusable siblings
 apart; it states no cap on the work. A fully resident surface already carries every description and

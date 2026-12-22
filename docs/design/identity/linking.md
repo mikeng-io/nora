@@ -1,7 +1,12 @@
 ---
 class: design
 subject: how two platform accounts become one identity, by both holders' consent
-owns: [account link, bilateral consent, canonical alias, unlink]
+owns:
+  - account link
+  - bilateral consent
+  - canonical alias
+  - unlink
+  - link code: "a short-lived, single-use code a person carries from one of their accounts to another, which brings the two into one link request and approves nothing"
 area: identity
 links:
   - {to: docs/design/identity/identity.md, rel: uses}
@@ -32,10 +37,32 @@ a shared server or an operator's suggestion prove nothing.
   replayed message approves nothing.
 - Proofs and approvals reach the holders privately, never in a shared room.
 
+## Carrying a code
+
+Nobody has to know an account's identifier to link it. A person starts from the private
+chat of an account they hold:
+
+1. They send `!!!link`, and Nora answers there with a **link code**.
+2. They send `!!!link` and the code from the private chat of their other account.
+3. Nora opens the request, naming both exact accounts, and tells each side the effect:
+   one identity and one private conversation with her.
+4. The account that brought the code approves, then the account that asked for it. Both
+   are told when it is done.
+
+- **The code only brings two accounts together.** Both approvals stand after it. Without
+  the first, a person could be talked into sending a stranger's code; without the second,
+  a code that leaked would let a stranger in.
+- An account that is not registered is first registered as an identity of its own, then
+  linked. Unless the holders name the other, the identity registered first survives.
+- A wrong, used or expired code gets no answer, so an unknown sender learns nothing. A
+  code that appears in a shared room is void.
+- Code reads every step. No model sees one, and none enters a transcript.
+- Nora never suggests a link and never asks whether two accounts are one person.
+
 ## Proof differs by platform, the contract does not
 
-Each platform proves control its own way: a private challenge delivered to the
-exact account on Signal, provider login on Discord and Telegram. The proof
+Each platform proves control its own way: a private exchange with the exact account
+where Nora can hold one, or provider login on Discord and Telegram. The proof
 records which exact account, which identifier and which authenticated surface
 carried it. A platform with neither a provider login nor private delivery to the
 exact account cannot link; it is unavailable, never approximated.
