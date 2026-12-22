@@ -358,6 +358,27 @@ async def test_a_peers_poll_never_waits_on_a_live_owners_lease(clean_pg_url):
         await locker.dispose()
 
 
+async def test_one_owners_renewals_lock_leases_in_one_order(clean_pg_url):
+    """The keeper and a delivery renew overlapping leases at once; taken in different orders,
+    each would wait on the other."""
+    a, locker = _store(clean_pg_url, "a"), create_sql_engine(clean_pg_url)
+    try:
+        low, high = sorted((_job(), _job()), key=lambda job: job.id)
+        await a.create(high)  # so table order is not key order
+        await a.create(low)
+        lock = "SELECT 1 FROM compute_job_lease WHERE job_id = :id FOR UPDATE"
+        async with locker.connect() as held:
+            await held.execute(sa.text(lock), {"id": low.id})
+            renewal = asyncio.create_task(a.renew())
+            await _until(_waiting(clean_pg_url, "%compute_job_lease%"))
+            await held.execute(sa.text(f"{lock} NOWAIT"), {"id": high.id})
+            await held.rollback()
+        assert await renewal == {low.id, high.id}
+    finally:
+        await a.aclose()
+        await locker.dispose()
+
+
 async def test_a_lease_filed_after_a_wait_runs_from_when_it_was_written(clean_pg_url):
     """The deferred filing's election may wait on its task row; the lease it then writes
     counts from that moment, not from when the transaction began."""
@@ -504,12 +525,7 @@ async def test_a_statement_cancelled_mid_flight_leaves_the_owner_able_to_renew_p
             await held.execute(sa.text(
                 "SELECT 1 FROM compute_job_lease WHERE job_id = :id FOR UPDATE"), {"id": first.id})
             renewal = asyncio.create_task(a.renew())
-
-            async def blocked() -> bool:
-                return bool(await _sql(clean_pg_url, "SELECT 1 FROM pg_stat_activity WHERE"
-                                       " wait_event_type = 'Lock' AND query LIKE 'UPDATE%'"))
-
-            await _until(blocked)
+            await _until(_waiting(clean_pg_url, "%compute_job_lease%"))
             renewal.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await renewal

@@ -167,8 +167,14 @@ class SqlComputeJobStore:
         where = [_LEASE.job_id == COMPUTE_JOBS.c.id, COMPUTE_JOBS.c.state.in_(_OPEN)]
         if job_ids is not None:
             where.append(_LEASE.job_id.in_(list(job_ids)))
+        # Lock in one order: the keeper and a delivery renew overlapping leases at once.
+        mine = (
+            sa.select(_LEASE.job_id).where(_LEASE.owner == self.lease.owner, *where)
+            .order_by(_LEASE.job_id).with_for_update(of=COMPUTE_JOB_LEASE)
+        )
         async with self._engine.begin() as conn:
-            return await _hold(conn, self.lease, *where)
+            held = (await conn.execute(mine)).scalars().all()
+            return await _hold(conn, self.lease, _LEASE.job_id.in_(held))
 
     async def release(self) -> None:
         async with self._engine.begin() as conn:
