@@ -59,6 +59,9 @@ _TRACE = "a log of what a turn or session was shown; nothing reads bytes through
 #: another name, and name no blob that must stay, and why.
 NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("music_lists", "state"): "songs and places on a list by id; music_sounds names the bytes",
+    ("face_reference", "picture_sha256"): "learned numbers outlive the picture they came from",
+    ("face_reference", "quality"): "how clear the face was, in numbers",
+    ("face_refusal", "picture_sha256"): "keeps a picture out of learning without holding it",
     ("graph_media_revocation", "sha256"): "denial digest records revocation without holding bytes",
     ("graph_replay_receipt", "inputs"): "graph identifiers and content digests",
     ("graph_replay_ready_state", "unavailable_inputs"): "counts of unprovable inputs by source",

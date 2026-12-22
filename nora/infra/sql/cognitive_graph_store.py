@@ -437,13 +437,17 @@ class SqlCognitiveGraph:
         retire: bool = False,
         merge: tuple[str, str] | None = None,
         topics: Sequence[AdmissionTopic] = (),
+        before_lock: Callable[[AsyncConnection], Awaitable[None]] | None = None,
         before_write: Callable[[AsyncConnection], Awaitable[None]] | None = None,
         after_write: Callable[[AsyncConnection], Awaitable[None]] | None = None,
     ) -> None:
-        """Write a model proposal and all its edges as one graph transaction."""
+        """Write a model proposal and all its edges as one graph transaction. `before_lock`
+        takes the locks that come before the unit's claim lock."""
         committing = False
         try:
             async with self._engine.begin() as conn:
+                if before_lock is not None:
+                    await before_lock(conn)
                 if table is CLAIM:
                     await lock_claim_unit(conn, row["unit"])
                 if before_write is not None:

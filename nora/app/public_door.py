@@ -27,9 +27,11 @@ from nora.app.api import (
     public_blobs,
     public_operations,
     public_routes,
+    recognition,
 )
 from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
+from nora.app.composition_recognition import recognition_erasers
 from nora.app.composition_stores import build_doctrine, circle_observations
 from nora.app.documents_service import room_label
 from nora.app.startup import StartupError
@@ -50,7 +52,12 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
-from nora.people import KratosSessionAuthority, SqlStatementReads, managed_services
+from nora.people import (
+    KratosSessionAuthority,
+    RecognitionOperations,
+    SqlStatementReads,
+    managed_services,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -104,6 +111,7 @@ class DoorParts:
     #: Each roster sync service with the platforms it stands for.
     roster_services: Mapping[str, frozenset[str]]
     portal_lines: SqlPortalLines
+    recognition: RecognitionOperations
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -164,6 +172,7 @@ async def _own_shared(
             record_circles=RecordingCircles(SqlRevisionStore(engine), metrics=metrics),
             freshness=ObservationFreshness(
                 max_age_ms=int(cfg.identity.onboarding.interval_seconds * 1000)),
+            recognition_erasers=recognition_erasers(),
         )
     except ValueError:
         raise PublicDoorError(
@@ -260,6 +269,7 @@ def _parts(
         portal_lines=SqlPortalLines(
             records=SqlRecordStore(engine),
             owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine))),
+        recognition=recognition(engine=engine, bindings=shared.managed.bindings),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
@@ -296,7 +306,7 @@ def public_door(parts: DoorParts) -> web.Application:
         direct_access=access, primary_unit=unit, transcript=parts.transcript,
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
         statement_reads=parts.statement_reads, statements=managed.statements,
-        roster_services=parts.roster_services, music=parts.music,
+        roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -305,6 +315,7 @@ def public_door(parts: DoorParts) -> web.Application:
         fresh_proof_seconds=parts.fresh_proof_seconds, portal_lines=parts.portal_lines,
         direct_access=access, primary_unit=unit, portal_answered=False,
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
+        recognition=parts.recognition,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,

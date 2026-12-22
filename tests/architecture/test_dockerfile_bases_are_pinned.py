@@ -109,6 +109,7 @@ def test_uv_bootstraps_copy_patched_binaries_before_using_them():
         "Dockerfile",
         "deploy/stt/Dockerfile",
         "deploy/voice-wake/Dockerfile",
+        "deploy/face-recogniser/Dockerfile",
         "deploy/computer/Dockerfile",
     ):
         recipe = (ROOT / name).read_text(encoding="utf-8")
@@ -127,7 +128,7 @@ def test_uv_bootstraps_copy_patched_binaries_before_using_them():
         first_use = re.search(r"^RUN uv\b", active, re.M)
         assert first_use is None or copy.end() < first_use.start(), name
         images.add(copy[1])
-    assert len(images) == 1, "all four images must use the same verified uv artifact"
+    assert len(images) == 1, "every image must use the same verified uv artifact"
 
 
 def test_workflow_installer_inputs_have_the_emsign_patch_floor():
