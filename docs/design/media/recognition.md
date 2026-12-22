@@ -1,0 +1,198 @@
+---
+class: design
+subject: recognition, naming the people and things a held picture shows, learned from pictures Nora already holds
+owns:
+  - recognition: "comparing the faces and things in a held picture with learned references, off the ingest path and beside its reading"
+  - reference: "the numbers made from one picture of a face or a thing Nora has learned, which later pictures are compared with"
+  - sighting: "the claim that a held item shows one person or thing, cited to the item"
+  - possible match: "a likeness too weak to be a sighting, worked out when a person opens a picture, shown to them alone and never stored"
+  - kept thing: "a pet, vehicle, bag or other object that keeps appearing in a member's pictures, an entity of its unit"
+area: media
+links:
+  - {to: docs/design/media/comprehension.md, rel: uses}
+  - {to: docs/design/media/custody.md, rel: uses}
+  - {to: docs/design/cognition/graph.md, rel: uses}
+  - {to: docs/design/cognition/claims.md, rel: uses}
+  - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/cognition/acts.md, rel: uses}
+  - {to: docs/design/identity/linking.md, rel: uses}
+  - {to: docs/design/identity/identity.md, rel: uses}
+---
+
+# Recognition
+
+## The gap it closes
+
+Friends go to dinner and nobody posts in the room. One of them puts up a story. The
+[reading](comprehension.md) says *four people at a hotpot*; recognition says which of
+them Nora knows. Everything after that, such as remembering who went, is the graph's
+ordinary work.
+
+A reading and a sighting answer different questions and never mix. A reading says what
+the bytes show, names nobody and is the same in every room. A sighting depends on whose
+references a unit holds, so it belongs to that unit.
+
+## How a picture is recognised
+
+| step | does |
+|---|---|
+| **find** | finds each face, and each animal, vehicle, bag or other belonging, in a picture or in frames sampled across a video |
+| **crop** | cuts each one out, because a whole busy picture resembles nothing |
+| **compare** | measures the crop against the references its unit holds |
+| **decide** | code turns the likeness into one of three answers |
+
+| answer | means | what follows |
+|---|---|---|
+| **sure** | clearly nearest to one person or thing | a sighting |
+| **possible** | near one of them, not near enough to say | nothing is claimed or kept |
+| **unknown** | near nobody | only that someone unrecognised was there |
+
+- Faces and things take the same steps and differ only in what finds them and what
+  measures them. A thing is measured by the embedder that already makes pictures
+  searchable.
+- One person seen many times in a video is one sighting.
+- It runs once when an item's bytes are held, beside the reading and off the ingest path. A
+  social item's perception is recorded, and so [raised](../cognition/observation.md#stimuli),
+  only once recognition has finished or run out of its bounded time, so the pass that looks at
+  the dinner has the names. A story's bytes expire, so a picture not recognised before then
+  never is.
+- A new reference applies to what arrives next, and to a bounded number of recent items
+  whose bytes are still held.
+- *Nobody was found*, *somebody unknown was found* and *it could not look* are three
+  different results. An outage is never an empty picture.
+
+## Where references come from
+
+**Nora learns whose face is whose by herself.** Nobody sends a picture, answers a question or
+tags anyone for her to begin. She already holds the evidence:
+
+| evidence | says |
+|---|---|
+| **whose account** a picture came from | the face that keeps appearing across a person's own posts is probably theirs |
+| **a face alone** in the picture | more likely the account's owner than one in a crowd |
+| **the same face in others' posts** | counts against it being this owner's, so a partner or friend is not mistaken for them |
+| **a profile picture** Nora holds | the same as one post of theirs showing a face alone |
+| **who the platform says is tagged** | whom to consider first, never which face is whose |
+
+- **She learns everyone together, not one by one.** A face belongs to at most one person and a
+  person to one face, so each face goes to whoever it fits best.
+- **Too little evidence learns nothing.** A person needs enough separate occasions, where copies
+  and pictures of one occasion count once, and a clear lead over the next face. Someone who
+  posts little stays unknown until there is more.
+- **She never learns from her own answers.** Learning weighs the evidence above, never a name
+  she gave, so one mistake does not teach the next.
+- **It runs again as pictures arrive**, over the pictures still held. A reference counts as the
+  post it came from, so it outlives an expired story. It goes when a better one takes its place,
+  its person removes it, or a later run gives its face to someone else or to nobody, and that last also
+  retires the sightings that rested on it. References are bounded in number and favour recent,
+  clear and varied pictures.
+- **Someone who turned recognition off is still weighed**, in memory and only so that their face
+  is not taken for someone else's. A face that fits them best is given to nobody. A person whose
+  posts may not be read cannot be weighed; the clear lead is then the only guard.
+- **A person's own word outranks what she learned**, and is optional. *That's me* names that
+  picture and counts as one more post of theirs. *Not me* takes the name off that picture for
+  good. Where the name was a sighting it also removes the reference that sighting came nearest
+  to, unless they had confirmed that one; where it was only possible it removes nothing. The
+  operator may correct a name at the host, but never puts back one its person refused.
+- **A thing** is learned the same way: a cat that keeps appearing in one person's posts is a
+  [kept thing](#in-the-graph). Its name, and whose it is, come only from what people say. Two
+  objects of the same make can look identical; a match that fits both is only possible.
+
+**People are told, not asked.** Nora says that she recognises people in pictures, and where to
+turn it off, as a [deterministic notification](../cognition/acts.md) in each room of the unit
+where she may speak, when recognition starts there and again when someone joins. **Nobody is
+learned or named until that notice has been delivered in a room they may view, after they could
+first view it.** A person no
+such room reaches stays unknown.
+
+## In the graph
+
+- A **sighting** is a [claim](../cognition/graph.md#five-kinds): inferred, citing the item
+  and about the person or thing. It is a perception claim like a reading, never
+  part of a profile, and needs no edge of its own. *That's me* makes it told by that person.
+- A **kept thing** is an entity admitted with a claim citing the pictures it keeps appearing
+  in. Appearing in someone's pictures never makes it theirs.
+- A correction and a removal are items of the person who did them. *Not me* hides the sighting
+  through the graph, in the same transaction that bars the name.
+- References are not graph rows. They are source evidence, like raw position fixes: no pass
+  reads, renders or searches them.
+- A sighting takes every limit of its item. One from a direct room follows that room's
+  [rule](../cognition/boundaries.md#scope), and its pictures are never learned from, whatever is
+  said about them.
+- The [reading join](comprehension.md#one-join-renders-it) puts the names a room may see
+  beside the reading. A sighting is context for a pass and never wakes one.
+
+**What a sighting does not say.** The picture may be old, and being in it is neither liking,
+owning nor living there ([claims](../cognition/claims.md#support-and-precedence)). That
+someone *was* at a place at a time needs other evidence, and that conclusion has location
+exposure.
+
+## Boundaries
+
+- **Of faces, only members' are ever named or kept.** Learning compares the faces in members'
+  held posts with each other, in memory, for one run. Every face it does not give to a member is
+  discarded with the run: a stranger's numbers are never stored, numbered or followed from one
+  run to the next. So she cannot remember that a stranger was once refused, and one who looks
+  like a member may be misnamed again in another picture.
+- **Off means off.** Turning recognition off deletes every reference to that person's face at once
+  and hides every sighting of them, and they stay off until they turn it on. The choice is held
+  [with their identity](../identity/identity.md#social-consent) and read on every use, and it is
+  complete only once the references are gone. A person who removes all of
+  their references under [You](../web/gallery.md) turns it off, recorded with their identity in the same transaction;
+  *not me* never does.
+- **Leaving the unit does the same**, for that unit.
+- **Removing one reference** deletes its numbers at once, not at a retention horizon, and the
+  unconfirmed sightings that came nearest to it. Its picture is not learned from again.
+- References keep no history. A restore applies again every removal and every choice to be off
+  made since, and both follow a person across [linked](../identity/linking.md) and retired
+  identities.
+- Hiding a sighting withdraws no claim already drawn from it. Those are disputed or forgotten
+  as [any claim](../cognition/claims.md#disputes-deletion-and-decay) is.
+- **A possible match is never stored.** It is worked out when a person opens a picture they may
+  see, against their own references only, and shown to that person alone. It leaves no trace in a
+  notice, log, metric or trace, and no outside client receives it.
+- References belong to one unit. A person in two is learned in each from what that unit may
+  read.
+- **A likeness is never proof of identity.** It signs nobody in, grants nothing and settles
+  no question of who is speaking: a picture can be held up to a camera.
+- Crops are not kept. They are cut again from held bytes when shown.
+
+## The matcher is replaceable
+
+Find and compare for faces sit behind one port. The default runs on the deployment's own
+hardware, so no face leaves it. Only the
+[cloud deployment lane](../../adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md)
+may bind a managed face service instead, under these rules:
+
+- no face is sent, for learning or comparing, before the notice above, which then says that
+  every face in a picture goes to that service, those of strangers and of people who are off
+  included;
+- it receives crops, never the whole picture, a name or an identity id, and keeps nothing of
+  an unknown face;
+- references from two matchers are never compared. A change of matcher learns again
+  from the pictures still held.
+
+Where *sure* and *possible* begin is set for each matcher on real pictures of the kind Nora
+receives, including the small and turned faces it does badly on. A matcher is judged first
+by how rarely it gives a wrong name, then by how many it finds.
+
+## Why this shape
+
+- **A miss is cheap and a wrong name is not.** A missed face leaves the reading as it was; a
+  wrong one enters memory about a person. So doubt is silent.
+- **Comparison, not training.** Adding a person or a cat is adding a reference. Nothing is
+  retrained, and removal really removes.
+- **Not the most seen face alone.** In a couple's posts that can be the other person, which is
+  why a face in others' posts counts against and everyone is learned together.
+- **Not a vision model asked "who is this?"** It would need everyone's face sent with every
+  picture and could not say how sure it was.
+- **Learned, not enrolled.** Nora serves the people she knows; feeding her pictures or
+  answering her questions would turn that round. What she needs is in what she already reads.
+
+**The reading that would reopen this**: on labelled real pictures, a person is learned as
+someone else, or wrong names cannot be kept rare without leaving most clear faces unknown.
+
+## Where it lives in the code
+
+`media/` owns finding, comparing and learning, beside reading. `memory/` admits
+sightings and kept things as it admits any claim or entity.
