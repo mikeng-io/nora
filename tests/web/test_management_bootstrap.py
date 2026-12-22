@@ -295,12 +295,13 @@ async def test_ory_boot_probes_receive_resolved_private_credentials(
     async def keto(request):
         if request.headers.get("Authorization") != "Bearer generated-keto-key":
             return web.json_response({"error": "unauthorized"}, status=401)
-        calls.append("keto")
-        return web.json_response({"results": [{"allowed": False}]})
+        calls.append(f"keto {request.method}")
+        return web.json_response({"results": [{"allowed": False}], "relation_tuples": []})
 
     app = web.Application()
     app.router.add_get("/admin/identities/by/external/boot-probe", kratos)
     app.router.add_post("/relation-tuples/batch/check", keto)
+    app.router.add_get("/relation-tuples", keto)
     server = await aiohttp_server(app)
     url = str(server.make_url("")).rstrip("/")
     settings = _point_ory_at(SETTINGS, url).replace(
@@ -317,7 +318,7 @@ async def test_ory_boot_probes_receive_resolved_private_credentials(
     wiring = None
     try:
         wiring = await managed_identity(cfg, None, Policy(conversations=()), engine)
-        assert calls == ["kratos", "keto"]
+        assert calls == ["kratos", "keto GET", "keto POST", "keto GET"]
     finally:
         if wiring is not None:
             await wiring.services.aclose()
@@ -353,15 +354,16 @@ async def test_selected_backend_refuses_unavailable_ory_instead_of_borrowing_fil
         return web.json_response({"error": "absent"},
             status=status if failed and failed_service == "kratos" else 404)
 
-    async def keto(_request):
-        calls.append("keto")
+    async def keto(request):
+        calls.append(f"keto {request.method}")
         if failed and failed_service == "keto":
             return web.json_response({"error": "unavailable"}, status=status)
-        return web.json_response({"results": [{"allowed": False}]})
+        return web.json_response({"results": [{"allowed": False}], "relation_tuples": []})
 
     app = web.Application()
     app.router.add_get("/admin/identities/by/external/boot-probe", kratos)
     app.router.add_post("/relation-tuples/batch/check", keto)
+    app.router.add_get("/relation-tuples", keto)
     server = await aiohttp_server(app)
     url = str(server.make_url("")).rstrip("/")
     settings = _point_ory_at(SETTINGS, url)
@@ -371,7 +373,7 @@ async def test_selected_backend_refuses_unavailable_ory_instead_of_borrowing_fil
     try:
         wiring = await managed_identity(cfg, None, Policy(conversations=()), engine)
         assert not wiring.services.access.is_file_backend
-        assert calls == ["kratos", "keto"]
+        assert calls == ["kratos", "keto GET", "keto POST", "keto GET"]
         await wiring.services.aclose()
         await wiring.session.close()
         wiring = None
@@ -379,7 +381,7 @@ async def test_selected_backend_refuses_unavailable_ory_instead_of_borrowing_fil
         calls.clear()
         with pytest.raises(StartupError, match=failed_service.title()):
             wiring = await managed_identity(cfg, None, Policy(conversations=()), engine)
-        assert failed_service in calls
+        assert calls == ["kratos", "keto GET"][:1 + (failed_service == "keto")]
     finally:
         if wiring is not None:
             await wiring.services.aclose()

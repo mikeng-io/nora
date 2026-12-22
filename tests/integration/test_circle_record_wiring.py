@@ -40,6 +40,9 @@ def _boundary() -> web.Application:
         asked = (await request.json())["tuples"]
         return web.json_response({"results": [{"allowed": False} for _ in asked]})
 
+    async def no_entries(request: web.Request) -> web.Response:
+        return web.json_response({"relation_tuples": []})
+
     async def memberships(request: web.Request) -> web.Response:
         return web.json_response({"circles": [{
             "circle_id": CIRCLE, "observed_ms": int(time.time() * 1000),
@@ -48,6 +51,7 @@ def _boundary() -> web.Application:
     app = web.Application()
     app.router.add_get("/admin/identities/by/external/{id}", absent)
     app.router.add_post("/relation-tuples/batch/check", denied)
+    app.router.add_get("/relation-tuples", no_entries)
     app.router.add_get("/memberships", memberships)
     return app
 
