@@ -1,11 +1,14 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
   Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Grant, Health, Lesson, Look, MapWeek, NoraState,
-  Offer, Passkey, PortalLine, PortalLines, Progress, Quoted, Read, Skill, ThreadExtra, Tool,
+  Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Card } from "../../cards/card";
+import type { SaidLine } from "../messages";
+import { en } from "../../i18n/en";
+import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
-import { ago, at, people, rooms } from "./common";
+import { ago, at, page, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
 import { announce, sampleState } from "./state";
 import { threadRoom } from "./threads";
@@ -22,15 +25,15 @@ const complete: Act = { outcome: "complete" };
 
 /* the portal room */
 
-type Said = { text: string; about: AskedAbout | null; quote: Quoted | null };
+type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_to"] | null };
 
 /** A card as Nora composes one: the parts under each other, records by their ids. */
 const card = (...children: Card["root"]["children"]): Card => ({ version: 1, root: { type: "Card", props: {}, children } });
 
-const line = (id: string, from: PortalLine["from"], at: string, text: string, more: Partial<PortalLine> = {}): PortalLine =>
-  ({ id, from, at, text, about: null, quote: null, card: null, ...more });
+const line = (id: string, said_by: SaidLine["said_by"], said_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
+  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, answer: said_by === "person" ? { state: "answered" } : null, ...more });
 
-let lines: PortalLine[] = [
+let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
   line("h2", "nora", ago(24 * 10 + 1.98), "He signed the lease this morning. February it is. I can find an evening for all of you before he leaves, when you want one."),
   line("h3", "person", ago(24 * 10 + 1.9), "not yet, let him pack first"),
@@ -62,14 +65,22 @@ let progress: Progress = null;
 let seq = 5;
 const drafts = new Map<string, Draft>();
 
-function reply({ text, about, quote }: Said): { text: string; card?: Card } {
-  const asked = text.toLowerCase();
+const SUGGESTED = (Object.keys(en) as MessageKey[]).filter((k) => k.startsWith("talk.suggest."));
+/** What was asked, in English when it is one of the suggestions in another language. */
+function inEnglish(text: string): string {
+  const key = SUGGESTED.find((k) => t(k) === text);
+  return key ? en[key] : text;
+}
+
+function reply({ text, about, reply_to }: Said): { text: string; card?: Card } {
+  const answers = reply_to ? reply_to.part ?? lines.find((l) => l.id === reply_to.message_id)?.text ?? "" : "";
+  const asked = inEnglish(text).toLowerCase();
   if (/late/.test(asked)) {
     const id = `draft-${seq}`;
     drafts.set(id, { id, room: rooms.hikers.name, text: `${you.name} will be about 20 minutes late on Wednesday. Start without waiting.`, state: "waiting" });
     return { text: "This is what I would send. Say yes and it goes exactly like this.", card: card({ type: "Draft", props: { id } }) };
   }
-  if (/why/.test(asked) && /harbour/.test(asked + `${about?.label ?? ""} ${quote?.text ?? ""}`.toLowerCase())) {
+  if (/why/.test(asked) && /harbour/.test(asked + `${about?.label ?? ""} ${answers}`.toLowerCase())) {
     return { text: "Mei asked for somewhere you can hear each other, and Harbour Lane is the only one of the two with a separate room." };
   }
   if (/morning/.test(asked)) return { text: "You answered me before eight on nine of the last ten days. It is a guess. Tell me if it is wrong." };
@@ -86,22 +97,54 @@ function reply({ text, about, quote }: Said): { text: string; card?: Card } {
       card: card({ type: "Moment", props: { at: clockNow().toISOString(), people: [theo.id] } }),
     };
   }
-  if (quote) return { text: "I said that from what the room told me. Open the thread and you can see each line it rests on." };
+  if (reply_to) return { text: "I said that from what the room told me. Open the thread and you can see each line it rests on." };
   if (about) return { text: "What would you like changed? I will tell you when it is." };
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
 }
 
-async function answer(said: Said) {
-  const steps: NonNullable<Progress>["step"][] = /late/i.test(said.text) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
+const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"]) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state } } : l)); };
+
+async function answer(said: Said, own: string) {
+  const steps: NonNullable<Progress>["step"][] = /late/i.test(inEnglish(said.text)) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
+  await pause(900);
+  stands(own, "working");
+  // She may let a thank-you stand.
+  if (/^(thanks|thank you|ok|多謝|谢谢)\W*$/i.test(said.text.trim())) {
+    announce("conversation");
+    await pause(1500);
+    stands(own, "ended");
+    announce("conversation");
+    return;
+  }
   for (const step of steps) {
     progress = { step };
     announce("conversation");
     await pause(1500);
   }
   progress = null;
+  stands(own, "answered");
   const { text, ...more } = reply(said);
   lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), text, more)];
   announce("conversation");
+}
+
+/** A page of the room, newest first, back from a line. */
+export function sampleLines(cursor: string | null) {
+  const end = cursor ? lines.findIndex((l) => l.id === cursor) : lines.length;
+  const from = Math.max(0, end - PAGE);
+  return { ...page(lines.slice(from, end).reverse(), "said_newest"), next_cursor: from > 0 ? lines[from]!.id : null };
+}
+
+/** Records the message once, then the sample answers it the way a pass would: step by step, then whole. */
+export function sampleSay({ id, text, about = null, reply_to = null }: { id: string; text: string } & Partial<Said>): { line: string; at: string } {
+  const own = `said-${id}`;
+  const had = lines.find((l) => l.id === own);
+  if (had) return { line: own, at: had.said_at };
+  const at = clockNow().toISOString();
+  lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting" } })];
+  announce("conversation");
+  void answer({ text, about, reply_to }, own);
+  return { line: own, at };
 }
 
 /* threads */
@@ -125,22 +168,8 @@ function offer(): Offer {
 }
 
 export const sampleProposed = {
-  async portalLines(before: string | null): Promise<Read<PortalLines>> {
-    const end = before ? lines.findIndex((l) => l.id === before) : lines.length;
-    const from = Math.max(0, end - PAGE);
-    return read({ lines: lines.slice(from, end), earlier: from > 0 });
-  },
   async progress(): Promise<Read<Progress>> {
     return { outcome: "ok", when: clockNow().toISOString(), payload: progress };
-  },
-  /** Records the message, then the sample answers it the way a pass would: step by step, then whole. */
-  async sendMessage({ id, ...said }: Said & { id: string }): Promise<Act> {
-    if (demo.offline.get()) return { outcome: "unavailable" };
-    if (lines.some((l) => l.id === id)) return complete;
-    lines = [...lines, line(id, "person", clockNow().toISOString(), said.text, { about: said.about, quote: said.quote })];
-    announce("conversation");
-    void answer(said);
-    return complete;
   },
   async draft(id: string): Promise<Read<Draft>> {
     return read(drafts.get(id) ?? null);

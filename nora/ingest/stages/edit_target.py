@@ -79,7 +79,10 @@ async def run(
     if not target.mentions_known:
         # Use original mentions for gating only. Keep the edit unknown so later comparisons cannot
         # treat guessed mentions as observed.
-        message = dataclasses.replace(message, mentions=original.mentions or frozenset())
+        message = dataclasses.replace(
+            message, mentions=original.mentions or frozenset(),
+            tags_everyone=bool(original.tags_everyone),
+        )
     return EditTargetResult(message=message, original=original, ending=None)
 
 

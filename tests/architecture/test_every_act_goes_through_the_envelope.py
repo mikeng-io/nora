@@ -162,6 +162,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'opentelemetry',
  'os',
  'pathlib',
+ 'pickle',  # The learning child's work and answer, both written by this process.
  'platform',
  'pgvector',
  'prometheus_client',
@@ -202,6 +203,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'urllib.request',
  'uuid',
  'wave',  # The WAV container around Vertex TTS PCM; no I/O of its own.
+ 'weakref',
  'xml',
  'yaml',
  'yarl',
@@ -355,6 +357,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
                                'PresenceStore.prune sa.delete PRESENCE_FIXES': 1},
  # A portal line's change notice is queued on the line's own transaction, part of that act.
  'infra/sql/record_insert.py': {'publish_portal_line publish': 1},
+ 'infra/sql/bridge_store.py': {'_tell_of_turns publish': 1},
  'infra/sql/snapshot_at.py': {'_copy_history src.stream': 1},
  'infra/sql/stimuli.py': {'SqlStimulusStore.record_outcome sa.delete STIMULUS_PENDING': 1,
                           'SqlStimulusStore.record_wake sa.delete STIMULUS_PENDING': 1,
@@ -376,6 +379,9 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'ingest/stages/media.py': {'_take blobs.put': 1},
  'ingest/stickers.py': {'StickerReader._read self._blobs.put': 1},
  # Reads faces from a picture; the service keeps nothing.
+ # Learns apart in a child of this process, over a pipe.
+ 'media/adapters/learning_process.py': {
+     'LearnApart.__call__ asyncio.create_subprocess_exec': 1},
  'media/adapters/face_finder.py': {'HttpFaceFinder.find_faces session.post self._url': 1},
  # Erasing face references is a row delete in Nora's own store, not an outward act.
  'media/adapters/face_references.py': {'FaceReferenceErasure.erase sa.delete FACE_REFERENCE': 1,
@@ -428,6 +434,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'platform/signal/self_id.py': {'_rpc_batch session.post url': 1},
  'platform/signal/send.py': {"SignalSender._rpc session.post f'{self._base_url}/api/v1/rpc'": 1,
                              'SignalSender.send self.send': 1},
+ 'platform/telegram/bot_api.py': {'BotApi.call session.post url': 1},
  'platform/whatsapp/adapter.py': {'WhatsAppAdapter.react self._reactor.react': 1,
                                   'WhatsAppAdapter.send self._sender.send': 1},
  'platform/whatsapp/react.py': {"WhatsAppReactor._post session.post f'{self._base_url}/react'": 1},

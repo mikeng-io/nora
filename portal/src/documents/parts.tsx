@@ -10,7 +10,7 @@ import type { Schemas } from "../api/client";
 import type { LngLat } from "../api/proposed";
 import { CityPicture } from "../circle/CityPicture";
 import { ownStorage } from "../conversation/unsent";
-import { locale, t, tn } from "../i18n";
+import { inLanguage, t, tn } from "../i18n";
 import { nowMs } from "../now";
 import { Digits } from "../shell/Digits";
 import type { components, Props } from "./catalog";
@@ -122,11 +122,11 @@ function Checklist({ props: { title, items } }: Part<"Checklist">) {
   );
 }
 
-const number = new Intl.NumberFormat(locale);
+const number = inLanguage((l) => new Intl.NumberFormat(l));
 function Progress({ props: { label, value, max, detail, tone } }: Part<"Progress">) {
   return (
     <div className="plate">
-      <p className="both"><b>{label}</b><span>{t("document.of", { value: number.format(value), max: number.format(max) })}</span></p>
+      <p className="both"><b>{label}</b><span>{t("document.of", { value: number().format(value), max: number().format(max) })}</span></p>
       <div className={`meter ${tone}`} role="progressbar" aria-label={label} aria-valuenow={Math.min(value, max)} aria-valuemin={0} aria-valuemax={max}>
         <i style={{ transform: `scaleX(${Math.min(1, value / max)})` }} />
       </div>

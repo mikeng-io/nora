@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
+import { refers } from "../api/messages";
 import { proposed, type Answer, type MapEvent } from "../api/proposed";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
@@ -18,7 +19,8 @@ export function eventTime({ event, day }: Coming): string {
   const at = beginsAt({ event, day });
   const evening = new Date(at).getHours() >= 18;
   const which = day ? weekdayOf(startOf(day), true) : t(evening ? "event.tonight" : "circle.today");
-  return `${which}, ${event.from ? (event.to ? t("event.span", { from: hourMinute(at), to: hourMinute(Date.parse(event.to)) }) : hourMinute(at)) : t("event.morning")}`;
+  const time = event.from ? (event.to ? t("event.span", { from: hourMinute(at), to: hourMinute(Date.parse(event.to)) }) : hourMinute(at)) : t("event.morning");
+  return t("event.when", { day: which, time });
 }
 
 function where(week: Week, event: MapEvent): string {
@@ -134,9 +136,9 @@ export function EventView({ week, coming }: { week: Week; coming: Coming }) {
       </Block>
       <div className="acts">
         <Link className="b" to="/threads/$id" params={{ id: event.thread }} viewTransition>{t("circle.openThread")}</Link>
-        <button className="ib" aria-label={t("circle.askThis")} onClick={() => askAbout({ kind: "thread", id: event.thread, label: event.title })}>
+        {refers && <button className="ib" aria-label={t("circle.askThis")} onClick={() => askAbout({ kind: "thread", id: event.thread, label: event.title })}>
           <MessageCircle className="i" aria-hidden="true" />
-        </button>
+        </button>}
       </div>
     </>
   );

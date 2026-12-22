@@ -8,8 +8,8 @@ export function ReadNotice({ error, what, shownAt }: { error: unknown; what: str
   if (!error) return null;
   if (error instanceof SignedOut) return <p className="note bad" role="status">{t("read.signedOut")}</p>;
   const lead = t(error instanceof Unavailable ? "read.cantRead" : "read.couldNotShow", { what });
-  const tail = shownAt ? ` ${t("read.shownAt", { time: clock(new Date(shownAt).toISOString()) })}` : "";
-  return <p className="note bad" role="status">{lead + tail}</p>;
+  const tail = shownAt && t("read.shownAt", { time: clock(new Date(shownAt).toISOString()) });
+  return <p className="note bad" role="status">{tail ? lead + t("join.sentences") + tail : lead}</p>;
 }
 
 type Reading<T> = { data?: { payload: T | null } | undefined; error: unknown; dataUpdatedAt: number };

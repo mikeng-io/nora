@@ -7,7 +7,7 @@ import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { AnswerChips, useInvite } from "../circle/Events";
 import { OfferChips } from "../cards/OfferChips";
-import { t } from "../i18n";
+import { listed, t } from "../i18n";
 import { Avatars, useNames } from "../shell/people";
 import { Pull } from "../thread/Pull";
 import { clock } from "../time";
@@ -41,7 +41,7 @@ function UnitChoice({ units, current }: { units: Unit[]; current: Unit | undefin
     <nav className="meta" aria-label={t("nav.group")}>
       {units.map((u) => (
         <Link key={u.id} to="/" search={{ unit: u.id }} className="tag" aria-current={u.id === current?.id ? "page" : undefined}>
-          {u.rooms.join(", ") || t("threads.ownUnit")}
+          {listed(u.rooms) || t("threads.ownUnit")}
         </Link>
       ))}
     </nav>
@@ -127,7 +127,7 @@ function ThreadRow({ thread: th, first, last }: { thread: ThreadItem; first: boo
           </span>
         </Link>
         {places.length > 0 && (
-          <Link className="thumb" to="/circle" search={invite ? { event: th.id } : { place: places[0]!.id }} aria-label={t("threads.onMap", { place: places.map((p) => p.name).join(", ") })} viewTransition>
+          <Link className="thumb" to="/circle" search={invite ? { event: th.id } : { place: places[0]!.id }} aria-label={t("threads.onMap", { place: listed(places.map((p) => p.name)) })} viewTransition>
             <CityPicture points={places.map((p) => p.at)} marks={places.map((p) => ({ key: p.id, at: p.at }))} tilt={places.length === 1} margin={30} closest={15.6} />
           </Link>
         )}

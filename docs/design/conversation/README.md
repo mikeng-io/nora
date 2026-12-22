@@ -36,7 +36,12 @@ reads the raw text again ([platform](../platform/README.md)). It carries:
 - the raw envelope, kept as provenance.
 
 A mention is structural: whether Nora is addressed is read from the mention
-list and reply relationships, never from a substring.
+list and reply relationships, never from a substring. Tagging everyone is
+structural too: where a platform can say it (Discord, WhatsApp and Instagram;
+Signal has no such tag), the parser records it as its own flag beside the
+mentions, and it wakes Nora as her own mention does, under the same sender and
+room rules, including for an edit that newly adds it. It never authorises an
+action that needs her to be named.
 
 ## Quotes
 

@@ -50,6 +50,7 @@ from nora.domain.summons import (
     SUMMONS_OUTCOMES,
 )
 from nora.domain.video import CLIP_KEEP_OUTCOMES, VIDEO_OUTCOMES
+from nora.obs.recognition_counters import RECOGNITION_COUNTERS
 
 _DEFAULT_BUCKETS: tuple[float, ...] = (0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30)
 
@@ -1113,14 +1114,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "and occasion.",
         ("network", "verb", "status", "occasion"),
     ),
-    *(_CounterSpec(f"nora_recognition_{name}_total", text, (label,)) for name, label, text in (
-        ("looks", "outcome", "Looks for faces in a social item: found, nothing_found, or "
-         "unavailable where any of it could not be looked at."),
-        ("faces", "answer", "Faces found in social items, and per unit those surely someone's "
-         "(sure) and all others (not_named, possible and unknown together)."),
-        ("people", "outcome", "People a learning run learned, or why it did not."),
-        ("runs", "outcome", "Learning runs: complete, stopped_early, unavailable or failed."),
-    )),
+    *(_CounterSpec(*counter) for counter in RECOGNITION_COUNTERS),
     _CounterSpec(
         "nora_perception_total",
         "Items whose media a perception pass took up, by source ("
@@ -1165,6 +1159,15 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "a fabricated zero.",
         ("platform", "result"),
     ),
+    _CounterSpec(
+        "nora_discord_thread_refusals_total",
+        "Discord thread events, commands and effects refused, by reason: private, or unknown when "
+        "the thread's privacy could not be read. It carries no thread id, name or content.",
+        ("reason",),
+    ),
+    _CounterSpec("nora_telegram_updates_total", "Telegram updates confirmed, by outcome "
+                 "(captured, denied, refused, uncaptured) and reason; no chat id or content.",
+                 ("outcome", "reason")),
     _CounterSpec(
         "nora_api_reads_total",
         "API reads by declared contract ("

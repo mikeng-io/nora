@@ -61,8 +61,8 @@ FormRefusal = Literal[
 ]
 WriteRefusal = Literal[
     "stale_base", "credential", "doctrine", "content", "unsafe_page_reference",
-    "unresolved_match", "not_open", "closing_evidence_not_met", "untyped_condition",
-    "duplicate_delivery",
+    "unresolved_match", "unrecorded_match", "not_open", "closing_evidence_not_met",
+    "untyped_condition", "duplicate_delivery",
     "already_delivered", "uncertain_prior",
     "not_this_delivery", "passive_commit_only", "citation_outside_pass",
     "not_a_commit", "room_busy", "occasion_part", "no_answer_due", "not_written_here",

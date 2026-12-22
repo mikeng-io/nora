@@ -136,6 +136,16 @@ class NormalizedMessage:
     thread: str = ""
     # None before admission, empty when admission found no enclosing unit.
     admitted_unit: str | None = field(default=None, compare=False, repr=False)
+    # The platform's own structured "everyone" tag, set by the parser and never read from the
+    # body. It names nobody, so it stays out of `mentions`.
+    tags_everyone: bool = False
+
+    def addressed_by_tag(self, self_ids: Collection[str]) -> Literal["mention", "everyone"] | None:
+        """The one rule for whether the message's own tags address Nora: her id among the
+        mentions, else the platform's tag-everyone. Every reader of "addressed" calls this."""
+        if any(m in self_ids for m in self.mentions):
+            return "mention"
+        return "everyone" if self.tags_everyone else None
 
     def target(self) -> ConversationTarget:
         return ConversationTarget(
@@ -395,6 +405,9 @@ class EditedMessage:
     # row is still on record, so a lookup still finds it; a stage that would attach
     # or fold something onto it must not (`nora.ingest.stages.edit_target`).
     hidden: bool = False
+    # Whether this version tagged everyone. None: unknown, a version stored before the flag was
+    # kept or an edit that could not carry tags, as with `mentions`.
+    tags_everyone: bool | None = None
 
 
 def mentions_json(mentions: frozenset[str]) -> str:
@@ -416,6 +429,36 @@ def parse_mentions_json(text: str | None) -> frozenset[str] | None:
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         return None
     return frozenset(value)
+
+
+#: The key under which a stored raw envelope keeps `NormalizedMessage.tags_everyone`.
+TAGS_EVERYONE_KEY = "tags_everyone"
+
+
+def recorded_raw_json(message: NormalizedMessage) -> str:
+    """The raw envelope as stored, with the typed tag-everyone flag beside it so a later read
+    (an edit's earlier version, a window) can recover what the parser concluded."""
+    return json.dumps({**message.raw, TAGS_EVERYONE_KEY: message.tags_everyone})
+
+
+def recorded_edit_raw_json(message: NormalizedMessage) -> str:
+    """As `recorded_raw_json`, but an edit that could not carry tags (`EditTarget.mentions_known`)
+    stores no flag, so a later comparison reads «unknown», not «false»."""
+    if message.edit_of is not None and not message.edit_of.mentions_known:
+        return json.dumps({k: v for k, v in message.raw.items() if k != TAGS_EVERYONE_KEY})
+    return recorded_raw_json(message)
+
+
+def parse_tags_everyone(raw_json: str | None) -> bool | None:
+    """The stored flag, total: None («unknown») for NULL, unreadable JSON or a row stored
+    without the key, never False."""
+    if raw_json is None:
+        return None
+    try:
+        value = json.loads(raw_json).get(TAGS_EVERYONE_KEY)
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return value if isinstance(value, bool) else None
 
 
 @dataclass(frozen=True)

@@ -32,12 +32,9 @@ const (
 // StoryIGID is the account MeasuredStoryJSON's reel belongs to.
 const StoryIGID = "246967358"
 
-// MeasuredStoryJSON is a two-frame story in the S0 shape: one image and one
-// video whose cover still is in `image_versions2`. The reel's own
-// `expiring_at` is null and each frame's is its `taken_at` + 86400, as S0
-// measured; `caption` is null on the video, an object on the image. One
-// unread key per level (`reel_type`, `has_liked`) stands for the ~60 the
-// bridge leaves unparsed.
+// MeasuredStoryJSON is a two-frame story in the S0 shape: one image, one video, the reel's
+// `expiring_at` null. `reel_type` and `has_liked` stand for unread keys. Tags and mention
+// stickers are not from S0: they are the publicly documented shape, with invented handles.
 const MeasuredStoryJSON = `{"data":{"xdt_api__v1__feed__reels_media":{"reels_media":[{
   "id": "246967358",
   "reel_type": "user_reel",
@@ -50,6 +47,8 @@ const MeasuredStoryJSON = `{"data":{"xdt_api__v1__feed__reels_media":{"reels_med
      "media_type": 1, "has_liked": false,
      "caption": {"text": "synthetic story caption"},
      "accessibility_caption": "a photo of a plate",
+     "usertags": {"in": [{"user": {"pk": "4001", "username": "synth.tagged"}, "position": [0.5, 0.5]}]},
+     "reel_mentions": [{"user": {"pk": "4002", "username": "synth_mentioned"}}],
      "story_locations": [{"x": 0.5, "y": 0.5, "location": {"pk": "3001", "name": " Placeholder Harbour ", "lat": 0.0, "lng": 0.0}}],
      "image_versions2": {"candidates": [
        {"width": 640, "height": 1136, "url": "https://cdn/small.jpg"},
@@ -69,15 +68,14 @@ const NoStoryJSON = `{"data":{"xdt_api__v1__feed__reels_media":{"reels_media":[]
 // TimelineOwnerIGID is the account the timeline pages below belong to.
 const TimelineOwnerIGID = "246967358"
 
-// TimelineFirstPageJSON is a page with more after it: a reel, a carousel
-// post, and a post with no caption, newest first. Each node names its owner
-// twice, in the `<pk>_<owner>` id and in `user.pk`. Their counts are the
-// three measured shapes (docs/design/cognition/loop.md): a null `media_repost_count`, a number, and
-// no key at all on a post whose author hid its likes.
+// TimelineFirstPageJSON is a page with more after it: a reel, a carousel, a post with no
+// caption, newest first. Counts take the three measured shapes (null, number, no key);
+// `usertags` are the publicly documented shape, with invented handles.
 const TimelineFirstPageJSON = `{"data":{"xdt_api__v1__feed__user_timeline_graphql_connection":{
   "edges": [
     {"node": {"code": "SynthReel01", "pk": "2001", "id": "2001_246967358", "user": {"pk": "246967358"}, "taken_at": 1790000300,
       "caption": {"text": "synthetic reel caption"}, "media_type": 2, "product_type": "clips",
+      "usertags": {"in": []},
       "like_count": 31, "comment_count": 4, "media_repost_count": null,
       "like_and_view_counts_disabled": false,
       "video_duration": 7.5,
@@ -91,10 +89,12 @@ const TimelineFirstPageJSON = `{"data":{"xdt_api__v1__feed__user_timeline_graphq
       "like_count": 12, "comment_count": 0, "media_repost_count": 2,
       "like_and_view_counts_disabled": false,
       "carousel_media": [
-        {"media_type": 1, "image_versions2": {"candidates": [
+        {"media_type": 1, "usertags": {"in": [{"user": {"username": "synth.tagged"}, "position": [0.2, 0.2]}]},
+         "image_versions2": {"candidates": [
           {"width": 320, "height": 320, "url": "https://cdn/c1-small.jpg"},
           {"width": 1080, "height": 1080, "url": "https://cdn/c1.jpg"}]}},
         {"media_type": 2, "video_duration": 3,
+         "usertags": {"in": [{"user": {"username": "Synth.Tagged"}}, {"user": {"username": "synth_other"}}]},
          "image_versions2": {"candidates": [{"width": 1080, "height": 1080, "url": "https://cdn/c2.jpg"}]},
          "video_versions": [{"width": 1080, "height": 1080, "url": "https://cdn/c2.mp4"}]},
         {"media_type": 1}]}},
