@@ -28,6 +28,7 @@ BUILDS = {
     'stt': ('deploy/stt', 'deploy/stt/Dockerfile'),
     'voice-sidecar': ('deploy/voice-sidecar', 'deploy/voice-sidecar/Dockerfile'),
     'voice-wake': ('deploy/voice-wake', 'deploy/voice-wake/Dockerfile'),
+    'face-recogniser': ('deploy/face-recogniser', 'deploy/face-recogniser/Dockerfile'),
     'signal-bridge': ('.', 'deploy/signal-bridge/Dockerfile'),
     'discord-bridge': ('.', 'deploy/discord-bridge/Dockerfile'),
     'whatsapp-bridge': ('deploy/whatsapp-bridge', 'deploy/whatsapp-bridge/Dockerfile'),
@@ -42,6 +43,7 @@ REUSE_RECIPES = {
     'stt': 'cc9aee2431d66a5369dcd0dbfb55f4510dd1186c89a3a556cf8a509286df9391',
     'voice-sidecar': 'b9522fffc7866c9ff3b8f8b3bbea252d81f61c70f46640d5ccdc952f4583ac87',
     'voice-wake': 'f5b69b959ef94c4b53eaad0cf8b12bd65e75e9ae63ccb8839a2191fbe2d93635',
+    'face-recogniser': '70e18df0c17c3c9bf3c6abd8461700b360f1613f975c6f57f8bec35a4d3624f8',
     'signal-bridge': '6a3accf1747617a9894c694d9d2235ecd1dc202f54c46912d76b9492983512dd',
     'discord-bridge': '0c7bb5990a3d21471e70b8fed628b64f20abf5df4c40b9fe0147adbe03ca6fb9',
     'whatsapp-bridge': '076dd48027782745daec772543832fadee9c42499e14dc6a534e4c9ffeab989f',
@@ -91,6 +93,8 @@ def validate_manifest(manifest: dict, *, previous: bool = False) -> None:
     builds = set(BUILDS)
     if previous and 'http-egress' not in services:
         builds.remove('http-egress')
+    if previous and 'face-recogniser' not in services:
+        builds.remove('face-recogniser')
     if previous and 'signal-cli' in services:
         builds = builds - {'signal-bridge', 'discord-bridge', 'bridge-projection'} | {'signal-cli'}
     if previous and 'alert-bridge' in services:
