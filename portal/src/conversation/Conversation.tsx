@@ -2,7 +2,7 @@ import { ActionBarPrimitive, AssistantRuntimeProvider, AuiIf, MessagePrimitive, 
 import { Check, Copy, Reply, X } from "lucide-react";
 import { LONGEST } from "../api/messages";
 import { CardView } from "../cards/CardView";
-import { t } from "../i18n";
+import { parts, t } from "../i18n";
 import { useOffline } from "../shell/online";
 import { session } from "../shell/session";
 import { About, Composer } from "./Composer";
@@ -53,7 +53,7 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
 
 function Line() {
   const hers = useAuiState((s) => s.message.role === "assistant");
-  const { day, when, about, refused, fresh, settled } = useAuiState((s) => s.message.metadata.custom) as Beside;
+  const { day, when, about, refused, fresh, settled, ended, again } = useAuiState((s) => s.message.metadata.custom) as Beside;
   return (
     <>
       {day && <h3 className="dayline">{day}</h3>}
@@ -61,8 +61,9 @@ function Line() {
         {about && <About about={about} />}
         <MessagePrimitive.Quote>{(quote) => <Answered {...quote} />}</MessagePrimitive.Quote>
         <MessagePrimitive.Parts components={{ Text: hers ? Hers : Mine, data: { by_name: { card: Attached } } }} />
-        <span className={refused ? "from bad" : "from"} role={refused ? "alert" : undefined}>{when}{hers && <Doing />}</span>
+        <span className={refused ? "from bad" : "from"} role={refused ? "alert" : undefined} data-aui-quote-selectable="false">{ended ? parts([when, t("talk.ended")]) : when}{hers && <Doing />}</span>
         {refused && <Refused />}
+        {again && <div className="quickopts"><button type="button" className="b q sm" onClick={again}>{t("talk.askAgain")}</button></div>}
       </MessagePrimitive.Root>
     </>
   );

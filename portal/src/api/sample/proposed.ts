@@ -31,7 +31,7 @@ type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_
 const card = (...children: Card["root"]["children"]): Card => ({ version: 1, root: { type: "Card", props: {}, children } });
 
 const line = (id: string, said_by: SaidLine["said_by"], said_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, answer: null, ...more });
+  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, answer: said_by === "person" ? { state: "answered" } : null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -102,14 +102,27 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Card } {
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
 }
 
-async function answer(said: Said) {
+const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"]) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state } } : l)); };
+
+async function answer(said: Said, own: string) {
   const steps: NonNullable<Progress>["step"][] = /late/i.test(inEnglish(said.text)) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
+  await pause(900);
+  stands(own, "working");
+  // She may let a thank-you stand.
+  if (/^(thanks|thank you|ok|多謝|谢谢)\W*$/i.test(said.text.trim())) {
+    announce("conversation");
+    await pause(1500);
+    stands(own, "ended");
+    announce("conversation");
+    return;
+  }
   for (const step of steps) {
     progress = { step };
     announce("conversation");
     await pause(1500);
   }
   progress = null;
+  stands(own, "answered");
   const { text, ...more } = reply(said);
   lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), text, more)];
   announce("conversation");
@@ -128,9 +141,9 @@ export function sampleSay({ id, text, about = null, reply_to = null }: { id: str
   const had = lines.find((l) => l.id === own);
   if (had) return { line: own, at: had.said_at };
   const at = clockNow().toISOString();
-  lines = [...lines, line(own, "person", at, text, { about, reply_to })];
+  lines = [...lines, line(own, "person", at, text, { about, reply_to, answer: { state: "waiting" } })];
   announce("conversation");
-  void answer({ text, about, reply_to });
+  void answer({ text, about, reply_to }, own);
   return { line: own, at };
 }
 
