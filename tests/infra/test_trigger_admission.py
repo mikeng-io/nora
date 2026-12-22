@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 
 import pytest
 import sqlalchemy as sa
@@ -10,7 +11,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from nora.config_reload import LivePolicy
 from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
-from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, ROLLUP_BUILD
+from nora.infra.sql.schema import (
+    PRESENCE_DERIVED_PLACES,
+    PRESENCE_FIXES,
+    ROLLUP_BUILD,
+    SOCIAL_POLL,
+)
 from nora.memory.app.admission import Stored
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import Condition, CreateIntention, Scope
@@ -21,8 +27,24 @@ from tests.infra.test_cognitive_graph_admission import PASS, PERSON, _authority
 from tests.infra.test_cognitive_graph_admission import engine as engine
 
 
+async def _record(engine) -> None:
+    """The person's position and Instagram posts are recorded; nothing else of theirs is."""
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(PRESENCE_FIXES).values(
+            circle_id="generated", person_id=PERSON.person_id, unit=PASS.unit, ts=1, lat=0.0,
+            lng=0.0, wire_state="live", recorded_at=1))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="generated-poll", unit=PASS.unit, kind="item", table_name="social_poll"))
+        await conn.execute(sa.insert(SOCIAL_POLL).values(
+            network="instagram", person=PERSON.person_id, stage="probe", outcome="unchanged",
+            unit=PASS.unit, graph_id="generated-poll",
+            asserted_at=datetime(2026, 1, 1, tzinfo=UTC)))
+
+
 async def _admit_trigger(engine, *, location: bool = True, about: str = PERSON.person_id,
-                         **value: object):
+                         recorded: bool = True, **value: object):
+    if recorded:
+        await _record(engine)
     persons, policy, guard = _authority()
     def held(location: bool) -> Policy:
         return Policy(tuple(
@@ -93,10 +115,10 @@ async def test_a_trigger_names_a_place_its_items_can_carry(engine, value, admitt
         else (Refusal("unresolved_match", "trigger.value.where"),))
 
 
-@pytest.mark.parametrize(("about", "admitted"), [
+@pytest.mark.parametrize(("about", "named"), [
     ("admitted-page", True), ("retired-page", False), ("The event page", False),
 ])
-async def test_a_watch_trigger_names_an_entity(engine, about, admitted) -> None:
+async def test_a_watch_trigger_needs_an_entity_and_a_watch_on_it(engine, about, named) -> None:
     async with engine.begin() as conn:
         for id_, state in (("admitted-page", "admitted"), ("retired-page", "retired")):
             await conn.execute(sa.insert(REGISTRY).values(
@@ -106,5 +128,24 @@ async def test_a_watch_trigger_names_an_entity(engine, about, admitted) -> None:
                 state=state, exposure="external", identities=[], lineage={}, writer="fixture",
                 source_ref_kind="page", source_ref_value="https://public.example/x"))
     assert await _admit_trigger(engine, family="watch", kind="changed", about=about) == (
-        (Stored("arrival"),) if admitted
+        (Refusal("unrecorded_match", "trigger.value.family"),) if named
         else (Refusal("unresolved_match", "trigger.value.about"),))
+
+
+@pytest.mark.parametrize(("recorded", "value", "admitted"), [
+    (True, {"kind": "stay_ended"}, True),
+    (False, {"kind": "stay_ended"}, False),
+    (True, {"family": "social", "kind": "post"}, True),
+    (True, {"family": "social", "kind": "post", "where": [
+        {"field": "network", "op": "equals", "value": "instagram"}]}, True),
+    (True, {"family": "social", "kind": "post", "where": [
+        {"field": "network", "op": "equals", "value": "x"}]}, False),
+    (False, {"family": "social", "kind": "post"}, False),
+], ids=["position", "no-position", "posts", "its-network", "another-network", "no-posts"])
+async def test_a_trigger_waits_only_for_what_something_records(
+    engine, recorded, value, admitted,
+) -> None:
+    """An alert on posts nobody records was accepted, promised and never came due."""
+    assert await _admit_trigger(engine, recorded=recorded, **value) == (
+        (Stored("arrival"),) if admitted
+        else (Refusal("unrecorded_match", "trigger.value.family"),))

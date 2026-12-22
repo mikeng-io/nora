@@ -64,6 +64,9 @@ _REFUSALS = {
         "nora or a shown person's entity handle or full ID.",
     "unresolved_match": "Name the place or watched entity by its shown handle or full ID, never "
         "by its name. A place must be one of that person's own places.",
+    "unrecorded_match": "Nothing records that, so it would never come due. Give a time instead, "
+        "repeating if needed, and look when it comes. If you could not see it then either, "
+        "say you can't.",
     "illegal_transition": "Read the current row. Choose an operation allowed in its state "
         "and keep its kind and form when revising it.",
     "pointer_entity": "Use the row you want to change as the base. A pointer entity itself "
@@ -191,12 +194,11 @@ def _make_graph_commit(deps):
         says something: that identity_event plus text, their exact message;
         on a recorded event: item_match, as arriving home (presence,
         stay_began, place equals their home's handle), leaving where they are now
-        (stay_ended, no where) or a member posting (social, post).
-        For recurrence, give every, optional interval, and inclusive until or count.
+        (stay_ended, no where) or a member's Instagram post (social, post, network equals
+        instagram). Recurrence: every, optional interval, inclusive until or count.
         A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
-        For a request, cite the person's ask and any message adding a detail.
-        Put message items in citations. rests_on takes only shown claims or aggregates,
-        serves only parent intentions.
+        Messages go in citations: for a request, the ask and any adding a detail.
+        rests_on takes only shown claims or aggregates, serves only parent intentions.
         Returns `status`: ok, refused or unavailable, with a `note`.
 
         Args:
