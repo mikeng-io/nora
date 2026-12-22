@@ -35,11 +35,11 @@ BUILDS = {
     'instagram-bridge': ('deploy/instagram-bridge', 'deploy/instagram-bridge/Dockerfile'),
     'bridge-projection': ('.', 'deploy/bridge-projection/Dockerfile'),
 }
-# Reviewed recipes: pinned external images, locked language dependencies, no
-# inputs outside their context. A changed recipe builds until reviewed here.
 # Built and pinned like the rest, but behind a Compose profile: `services` omits it, so the
 # deploy never pulls, starts or requires it. An operator starts it with its profile.
 OPT_IN = frozenset({'face-recogniser'})
+# Reviewed recipes: pinned external images, locked language dependencies, no
+# inputs outside their context. A changed recipe builds until reviewed here.
 REUSE_RECIPES = {
     'http-egress': 'e76622fa8e64ada65b2e3a0e73d69a59b9b257220295e545bc365e3767318e31',
     'app': '5aa537a6996d7bb0afe6be805f39b855d14f01a2df7f86bb3978a5316e02038b',

@@ -333,5 +333,3 @@ async def test_nobody_else_reads_the_field_or_that_it_is_missing(engine: AsyncEn
 
     assert other.outcome is ReadOutcome.NOTHING_FOUND and other.payload is None
     assert "recognition" not in elsewhere.model_dump(mode="json")
-
-
