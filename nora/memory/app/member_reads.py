@@ -62,7 +62,9 @@ def raw_text(row: GraphRow) -> str | None:
     """A row's words as stored: what was said, or Nora's own sentence."""
     image = row.image or {}
     if row.source == "messages":
-        value = image.get("current_body") or image.get("body")
+        if image.get("edit_withheld"):
+            return None  # The latest edit could not be applied: its words fail closed.
+        value = image["current_body"] if "current_body" in image else image.get("body")
     elif row.source == "claim":
         content = image.get("content")
         value = content.get("text") if isinstance(content, Mapping) else content

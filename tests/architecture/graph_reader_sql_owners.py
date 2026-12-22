@@ -86,6 +86,7 @@ ENGINE_SQL_OWNERS = (
         for name in (
             "_about_items",
             "about_items",
+            "unsent_rows",
             "enrichment_keys",
             "occurrence_counts",
             "delivery_keys",
@@ -107,10 +108,12 @@ ENGINE_SQL_OWNERS = (
             "exact_matches", "ranked_matches", "claim_seeds", "exchange_rows",
         )
     }
-    # The member's holdings range: candidates newest first per room, open rows by id, and the
-    # edges leaving a page, each admitted under the member rule on the same snapshot.
+    # The member's holdings range: candidates newest first per room, open rows by id, the
+    # edges leaving a page, each admitted under the member rule on the same snapshot, and of
+    # the messages of admitted rows only whether each is Nora's and stands removed.
     | {("nora.memory.adapters.query_engine_holdings", name)
-       for name in ("holding_candidates", "open_holding_ids", "outbound_edge_ids")}
+       for name in ("holding_candidates", "_paths", "open_holding_ids", "outbound_edge_ids",
+                    "message_facts")}
     | {("nora.memory.adapters.query_engine_places", name)
        for name in ("member_place_ids", "home_work_place_ids")}
     | {

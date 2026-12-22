@@ -639,4 +639,4 @@ class VideoReadingKey:
 
 
 #: Separate automatic reads from model requests so metrics reflect who initiated the fetch.
-MEDIA_FETCH_CALLERS: tuple[str, ...] = ("model", "instagram_read", "summons")
+MEDIA_FETCH_CALLERS: tuple[str, ...] = ("model", "social_fetch", "summons")

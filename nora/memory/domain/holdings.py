@@ -1,8 +1,9 @@
-"""Holdings: what Nora holds, her claims and intentions, as one member may see them over time.
+"""Holdings: what Nora holds, as one member may see it over time: what happened, what was
+counted, her claims and her intentions.
 
 Pure rules (docs/design/api/contracts.md «Reading»): the window a range reads, the cursor that
-walks it, and the state a row is sent as. Which rows a member may see is the member
-authority's alone.
+walks it, the word each row is sent as, and its state. Which rows a member may see is the
+member authority's alone.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from types import MappingProxyType
 from typing import Literal
 
 from nora.domain.api import InvalidCursorError, InvalidQueryError, decode_cursor, encode_cursor
@@ -32,7 +34,37 @@ LINES_PER_PAGE = 8000
 LINES_EXAMINED_PER_ROW = 1024
 
 HoldingState = Literal["current", "disputed", "settled", "open", "ended"]
-_SENT_PARTS = frozenset({"fact", "trait", "guess", "situation"})
+SENT_PARTS = frozenset({"fact", "trait", "guess", "situation"})
+
+#: The one word an item or an aggregate is sent as, by its table; never the table's name.
+ITEM_FORMS = MappingProxyType({
+    "messages": "message", "media_item": "media", "message_reaction": "reaction",
+    "message_edit": "edit", "message_delete": "removal", "fetched_pages": "page",
+    "social_item": "post", "platform_observation": "change",
+})
+AGGREGATE_FORMS = MappingProxyType({
+    "graph_exchange": "exchange", "rollup_response": "count", "platform_object_state": "object",
+})
+FORMS = MappingProxyType({**ITEM_FORMS, **AGGREGATE_FORMS})
+_PLAY = "rests on play: the member rule never shows it"
+_PRESENCE = "rests on presence: the member rule never shows it"
+_INTERNAL = "internal: the member rule never shows it"
+#: Every other item source and aggregate family, and why it is never sent.
+NOT_SENT = MappingProxyType({
+    "activity_event": _PLAY, "activity_session": _PLAY, "rollup_coplay": _PLAY,
+    "presence_event": _PRESENCE, "presence_stays": _PRESENCE, "presence_trips": _PRESENCE,
+    "presence_derived_places": _PRESENCE, "presence_occupancy": _PRESENCE,
+    "presence_place_rhythm": _PRESENCE, "presence_corridors": _PRESENCE,
+    "presence_places": _PRESENCE, "rollup_colocation": _PRESENCE, "rollup_outing": _PRESENCE,
+    "nora_act": _INTERNAL, "nora_act_outcome": _INTERNAL, "nora_pass_output": _INTERNAL,
+    "computer_events": _INTERNAL, "tool_call_log": _INTERNAL, "watch_result": _INTERNAL,
+    "forget_request": _INTERNAL, "dispute": _INTERNAL, "rollup_tie": _INTERNAL,
+    "rollup_daybook": _INTERNAL, "claim_support": _INTERNAL, "intention_verdict": _INTERNAL,
+    "lesson_tally": _INTERNAL, "graph_deed": "a deed: only its account is read, on a thread",
+    "social_item_count": "a reading of a post's counts, not something that happened",
+    "social_item_state": "a reading of a post's state at its source, not something that happened",
+    "social_poll": "Nora's check of an account's feed, not something that happened",
+})
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,9 +77,9 @@ class Window:
 
 @dataclass(frozen=True, slots=True)
 class Sent:
-    """The state a row is sent as, and when it ended where it did."""
+    """The state a row is sent as, none for an item or aggregate, and when it ended."""
 
-    state: HoldingState
+    state: HoldingState | None
     ended_at: datetime | None = None
 
 
@@ -65,11 +97,14 @@ def sent_as(row: GraphRow) -> Sent | None:
     """The state a row is sent as, or None for one the shape never sends."""
     if row.deleted_source or row.revoked:
         return None
+    if row.kind in ("item", "aggregate"):
+        # What happened, or what was counted, has no state of its own.
+        return Sent(None) if row.source in FORMS else None
     if row.kind == "intention":
         if row.state == "open":
             return Sent("open")
         return Sent("ended", row.ended_at) if row.state == "ended" else None
-    if row.kind != "claim" or row.part not in _SENT_PARTS:
+    if row.kind != "claim" or row.part not in SENT_PARTS:
         return None
     if row.state == "live":
         return Sent("current")
@@ -87,7 +122,7 @@ def sent_as(row: GraphRow) -> Sent | None:
 def is_open_holding(row: GraphRow) -> bool:
     """An open intention or a situation not yet closed: what `open=true` returns."""
     found = sent_as(row)
-    if found is None:
+    if found is None or found.state is None:
         return False
     return found.state == "open" or (row.part == "situation" and found.state == "current")
 

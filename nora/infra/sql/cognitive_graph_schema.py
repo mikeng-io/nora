@@ -797,4 +797,4 @@ for _table_name, _columns in _TOMBSTONE_NULLABLE.items():
     )
 
 
-attach_time_keys(CLAIM, INTENTION)
+attach_time_keys(CLAIM, INTENTION, METADATA)
