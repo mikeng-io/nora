@@ -151,7 +151,7 @@ async def _exercise_operations(
     # Archive, replay idempotently, restore to active, restore rev 1 -> rev 3.
     op_arch = str(uuid4())
     async with http.post(
-        f"{base}/v1/documents/operations",
+        f"{base}/v1/files/operations",
         json={"id": op_arch, "kind": "archive", "subject": str(doc_shared), "observed_revision": 2},
         headers=HEADERS_A,
     ) as r1:
@@ -160,14 +160,14 @@ async def _exercise_operations(
         assert b1["outcome"] == "complete" and b1["payload"]["state"] == "archived"
 
     async with http.post(
-        f"{base}/v1/documents/operations",
+        f"{base}/v1/files/operations",
         json={"id": op_arch, "kind": "archive", "subject": str(doc_shared), "observed_revision": 2},
         headers=HEADERS_A,
     ) as r_dup:
         assert r_dup.status == 200 and (await r_dup.json())["payload"] == b1["payload"]
 
     async with http.post(
-        f"{base}/v1/documents/operations",
+        f"{base}/v1/files/operations",
         json={"id": str(uuid4()), "kind": "restore", "subject": str(doc_shared),
               "observed_revision": 2},
         headers=HEADERS_A,
@@ -175,7 +175,7 @@ async def _exercise_operations(
         assert r_act.status == 200 and (await r_act.json())["payload"]["state"] == "active"
 
     async with http.post(
-        f"{base}/v1/documents/operations",
+        f"{base}/v1/files/operations",
         json={"id": str(uuid4()), "kind": "restore", "subject": str(doc_shared),
               "observed_revision": 2, "revision": 1},
         headers=HEADERS_A,
@@ -186,7 +186,7 @@ async def _exercise_operations(
 
     # Alice cannot change Bob's Room B document.
     async with http.post(
-        f"{base}/v1/documents/operations",
+        f"{base}/v1/files/operations",
         json={"id": str(uuid4()), "kind": "delete", "subject": str(doc_b), "observed_revision": 1},
         headers=HEADERS_A,
     ) as r_forbid:
@@ -204,7 +204,7 @@ async def _exercise_operations(
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
     async with http.post(
-        f"{base}/v1/documents/operations",
+        f"{base}/v1/files/operations",
         json={"id": str(uuid4()), "kind": "archive", "subject": str(doc_shared),
               "observed_revision": 3},
         headers=HEADERS_A,
@@ -217,17 +217,17 @@ async def _exercise_operations(
     _docker("stop", keto_container)
     outage_op = str(uuid4())
     async with http.post(
-        f"{base}/v1/documents/operations",
+        f"{base}/v1/files/operations",
         json={"id": outage_op, "kind": "archive", "subject": str(doc_b), "observed_revision": 1},
         headers=HEADERS_B,
     ) as r_503:
         b_503 = await r_503.json()
         assert r_503.status == 503 and b_503["outcome"] == "unavailable"
     assert (await store.get(document_id=doc_b)).summary.state == "active"
-    async with http.get(f"{base}/v1/documents/operations/{outage_op}", headers=HEADERS_B) as r_no:
+    async with http.get(f"{base}/v1/files/operations/{outage_op}", headers=HEADERS_B) as r_no:
         assert (await r_no.json())["outcome"] == "nothing_found"
 
-    async with http.get(f"{base}/v1/documents/operations/{op_arch}", headers=HEADERS_A) as r_own:
+    async with http.get(f"{base}/v1/files/operations/{op_arch}", headers=HEADERS_A) as r_own:
         b_own = await r_own.json()
         assert r_own.status == 200 and b_own["outcome"] == "ok"
         assert b_own["payload"] == b1["payload"]

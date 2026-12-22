@@ -157,7 +157,7 @@ class _Lingering:
 async def test_nothing_the_stream_started_is_alive_after_shutdown_with_a_check_in_flight() -> None:
     world = await _world()
     await _open(world)
-    world.hub.audiences[ContractName.DOCUMENTS] = _Lingering()  # after the baseline is set
+    world.hub.audiences[ContractName.FILES] = _Lingering()  # after the baseline is set
     world.hub.received(document_change(ROOM_A, WRITTEN_COLLECTIONS))
     await world.clock.advance_to(1.5)  # a decision's question is now in flight
     assert _ours()
@@ -184,7 +184,7 @@ async def test_a_check_that_resists_cancellation_moves_no_deadline() -> None:
     world = await _world()
     stubborn = _Stubborn()
     task = await _open(world)
-    world.hub.audiences[ContractName.DOCUMENTS] = stubborn  # after the baseline is set
+    world.hub.audiences[ContractName.FILES] = stubborn  # after the baseline is set
     stream = next(iter(world.hub._streams))
     try:
         await world.clock.advance_to(TIMINGS.check + TIMINGS.check_timeout - 0.01)

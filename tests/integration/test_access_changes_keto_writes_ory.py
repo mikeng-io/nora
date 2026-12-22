@@ -87,7 +87,7 @@ async def _run(urls: tuple[str, str], *, hold: bool) -> _Run:
         released.clear()
         audience = _Answered(DocumentChangeAudience(functools.partial(
             named_viewable_rooms, topology=topology, authority=authority)))
-        hub = ChangeHub({ContractName.DOCUMENTS: audience}, TIMINGS, clock)
+        hub = ChangeHub({ContractName.FILES: audience}, TIMINGS, clock)
         hub.listening(True)
         writing = None
         if hold:  # bob leaves room B; the patch waits in flight

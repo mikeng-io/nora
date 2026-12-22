@@ -1,4 +1,4 @@
-"""Web tests for the `documents` contract on Nora's public v1 API door."""
+"""Web tests for the `files` contract on Nora's public v1 API door."""
 
 from __future__ import annotations
 
@@ -215,11 +215,11 @@ async def test_contract_document_matches_router_and_rejects_malformed_inputs(
     }
     assert doc_pairs == router_pairs
     for expected in (
-        ("get", "/v1/documents/documents"),
-        ("get", "/v1/documents/documents/{id}"),
-        ("get", "/v1/documents/documents/{id}/revisions"),
-        ("get", "/v1/documents/documents/{id}/revisions/{n}"),
-        ("post", "/v1/documents/queries"),
+        ("get", "/v1/files/documents"),
+        ("get", "/v1/files/documents/{id}"),
+        ("get", "/v1/files/documents/{id}/revisions"),
+        ("get", "/v1/files/documents/{id}/revisions/{n}"),
+        ("post", "/v1/files/queries"),
     ):
         assert expected in doc_pairs
 
@@ -241,20 +241,20 @@ async def test_contract_document_matches_router_and_rejects_malformed_inputs(
         f"?cursor={_place('2026-12-21T00:00:00Z', walk_start='2026-12-20T00:00:00Z')}",
         f"?cursor={_place('2026-12-20T00:00:00Z', version=True)}",
     ):
-        bad = await client.get(f"/v1/documents/documents{bad_qs}", headers=HEADERS_A)
+        bad = await client.get(f"/v1/files/documents{bad_qs}", headers=HEADERS_A)
         assert bad.status == 400, bad_qs
         assert await bad.json() == {"error": "bad_request"}
 
     # Unknown query params on item and sub-collection routes -> 400.
     bad_item_qs = await client.get(
-        f"/v1/documents/documents/{uuid4()}?extra=1", headers=HEADERS_A,
+        f"/v1/files/documents/{uuid4()}?extra=1", headers=HEADERS_A,
     )
     assert bad_item_qs.status == 400
 
-    # POST /v1/documents/queries: bad JSON, unknown collection, blank query, oversize query,
+    # POST /v1/files/queries: bad JSON, unknown collection, blank query, oversize query,
     # extra field, bad limit -> 400; body > 4096 -> 413.
     bad_json = await client.post(
-        "/v1/documents/queries", data=b"{broken", headers=HEADERS_A,
+        "/v1/files/queries", data=b"{broken", headers=HEADERS_A,
     )
     assert bad_json.status == 400
     for payload in (
@@ -271,11 +271,11 @@ async def test_contract_document_matches_router_and_rejects_malformed_inputs(
         {"collection": "documents", "query": "hi", "limit": None},
         {"collection": "documents", "query": "hi", "cursor": "%%%"},
     ):
-        r = await client.post("/v1/documents/queries", json=payload, headers=HEADERS_A)
+        r = await client.post("/v1/files/queries", json=payload, headers=HEADERS_A)
         assert r.status == 400, payload
 
     too_big = await client.post(
-        "/v1/documents/queries",
+        "/v1/files/queries",
         data=b"{" + b" " * 5000 + b"}",
         headers=HEADERS_A,
     )
@@ -318,7 +318,7 @@ async def test_room_visibility_creator_visibility_and_not_found_parity(
     )
 
     # Alice lists documents: sees Room A docs, never Room B, never conversation_id.
-    listed = await client.get("/v1/documents/documents", headers=HEADERS_A)
+    listed = await client.get("/v1/files/documents", headers=HEADERS_A)
     assert listed.status == 200
     body = await listed.json()
     assert body["outcome"] == "ok"
@@ -335,7 +335,7 @@ async def test_room_visibility_creator_visibility_and_not_found_parity(
 
     # Open by UUID and by 12-char handle: both return detail with spec and media.
     for ref in (str(doc_own), handle_of(doc_own)):
-        opened = await client.get(f"/v1/documents/documents/{ref}", headers=HEADERS_A)
+        opened = await client.get(f"/v1/files/documents/{ref}", headers=HEADERS_A)
         assert opened.status == 200
         detail = (await opened.json())["payload"]
         assert detail["id"] == str(doc_own)
@@ -348,7 +348,7 @@ async def test_room_visibility_creator_visibility_and_not_found_parity(
         authority,
         Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.DENY, authored()),
     )
-    own_after_leave = await client.get(f"/v1/documents/documents/{doc_own}", headers=HEADERS_A)
+    own_after_leave = await client.get(f"/v1/files/documents/{doc_own}", headers=HEADERS_A)
     assert own_after_leave.status == 200
     after_detail = (await own_after_leave.json())["payload"]
     assert after_detail["room"] is None
@@ -357,18 +357,18 @@ async def test_room_visibility_creator_visibility_and_not_found_parity(
     # Bob's document and unknown UUID produce byte-equal answers (ignoring when and trace).
     unknown_id = uuid4()
     for not_yours, unknown in (
-        (f"/v1/documents/documents/{doc_b}", f"/v1/documents/documents/{unknown_id}"),
+        (f"/v1/files/documents/{doc_b}", f"/v1/files/documents/{unknown_id}"),
         (
-            f"/v1/documents/documents/{handle_of(doc_b)}",
-            f"/v1/documents/documents/{handle_of(unknown_id)}",
+            f"/v1/files/documents/{handle_of(doc_b)}",
+            f"/v1/files/documents/{handle_of(unknown_id)}",
         ),
         (
-            f"/v1/documents/documents/{doc_b}/revisions",
-            f"/v1/documents/documents/{unknown_id}/revisions",
+            f"/v1/files/documents/{doc_b}/revisions",
+            f"/v1/files/documents/{unknown_id}/revisions",
         ),
         (
-            f"/v1/documents/documents/{doc_b}/revisions/1",
-            f"/v1/documents/documents/{unknown_id}/revisions/1",
+            f"/v1/files/documents/{doc_b}/revisions/1",
+            f"/v1/files/documents/{unknown_id}/revisions/1",
         ),
     ):
         r1 = await client.get(not_yours, headers=HEADERS_A)
@@ -400,7 +400,7 @@ async def test_revisions_list_and_single_revision_show_writer_and_spec(
         revision=_rev("Alice v2", sha=SHA_2, media=(SHA_MEDIA,), written_by="portal:alice"),
     )
 
-    revs_resp = await client.get(f"/v1/documents/documents/{doc_own}/revisions", headers=HEADERS_A)
+    revs_resp = await client.get(f"/v1/files/documents/{doc_own}/revisions", headers=HEADERS_A)
     assert revs_resp.status == 200
     revs = (await revs_resp.json())["payload"]["items"]
     assert [(r["revision"], r["title"], r["written_by"]) for r in revs] == [
@@ -408,7 +408,7 @@ async def test_revisions_list_and_single_revision_show_writer_and_spec(
         (1, "Alice v1", "nora"),
     ]
     # The history is paged like any list: one revision a page, newest first.
-    base = f"/v1/documents/documents/{doc_own}/revisions"
+    base = f"/v1/files/documents/{doc_own}/revisions"
     page1 = (await (await client.get(f"{base}?limit=1", headers=HEADERS_A)).json())["payload"]
     assert [r["revision"] for r in page1["items"]] == [2] and page1["complete"] is False
     page2 = (await (await client.get(
@@ -419,7 +419,7 @@ async def test_revisions_list_and_single_revision_show_writer_and_spec(
                 f"?cursor={encode_cursor({'v': True, 'r': 2})}"):
         assert (await client.get(f"{base}{bad}", headers=HEADERS_A)).status == 400
     rev1_resp = await client.get(
-        f"/v1/documents/documents/{doc_own}/revisions/1", headers=HEADERS_A,
+        f"/v1/files/documents/{doc_own}/revisions/1", headers=HEADERS_A,
     )
     assert rev1_resp.status == 200
     rev1 = (await rev1_resp.json())["payload"]
@@ -430,8 +430,8 @@ async def test_revisions_list_and_single_revision_show_writer_and_spec(
 
     # Deleted document's revisions return nothing_found.
     assert await store.set_state(document_id=doc_own, state="deleted", set_by="alice")
-    gone_list = await client.get(f"/v1/documents/documents/{doc_own}/revisions", headers=HEADERS_A)
-    gone_one = await client.get(f"/v1/documents/documents/{doc_own}/revisions/1", headers=HEADERS_A)
+    gone_list = await client.get(f"/v1/files/documents/{doc_own}/revisions", headers=HEADERS_A)
+    gone_one = await client.get(f"/v1/files/documents/{doc_own}/revisions/1", headers=HEADERS_A)
     assert (await gone_list.json())["outcome"] == "nothing_found"
     assert (await gone_one.json())["outcome"] == "nothing_found"
 
@@ -479,12 +479,12 @@ async def test_losing_access_between_first_question_and_release_never_leaks(
     )
 
     routes_to_check: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
-        ("GET", "/v1/documents/documents", None),
-        ("POST", "/v1/documents/queries", {"collection": "documents", "query": "Shared"}),
-        ("GET", f"/v1/documents/documents/{doc_id}", None),
-        ("GET", f"/v1/documents/documents/{handle_of(doc_id)}", None),
-        ("GET", f"/v1/documents/documents/{doc_id}/revisions", None),
-        ("GET", f"/v1/documents/documents/{doc_id}/revisions/1", None),
+        ("GET", "/v1/files/documents", None),
+        ("POST", "/v1/files/queries", {"collection": "documents", "query": "Shared"}),
+        ("GET", f"/v1/files/documents/{doc_id}", None),
+        ("GET", f"/v1/files/documents/{handle_of(doc_id)}", None),
+        ("GET", f"/v1/files/documents/{doc_id}/revisions", None),
+        ("GET", f"/v1/files/documents/{doc_id}/revisions/1", None),
     )
 
     for method, path, payload in routes_to_check:
@@ -510,7 +510,7 @@ async def test_losing_access_between_first_question_and_release_never_leaks(
             assert resp.status == 503
             assert body["outcome"] == "unavailable"
             assert body["payload"] is None
-        elif method == "POST" or path == "/v1/documents/documents":
+        elif method == "POST" or path == "/v1/files/documents":
             assert resp.status == 200
             assert body["outcome"] == "ok"
             assert body["payload"]["items"] == []
@@ -529,16 +529,16 @@ async def test_a_page_whose_last_row_is_lost_gives_no_cursor_naming_it(aiohttp_c
         await store.create(document_id=doc_id, platform=ROOM_A[0], conversation_id=ROOM_A[1],
                            created_by=by, revision=_rev(f"by {by}"))
     grants.arm = True  # Alice loses Room A between the first check and release
-    resp = await client.get("/v1/documents/documents?limit=2", headers=HEADERS_A)
+    resp = await client.get("/v1/files/documents?limit=2", headers=HEADERS_A)
     body = await resp.json()
     assert resp.status == 503 and body["outcome"] == "unavailable"
     assert str(bobs) not in json.dumps(body)
 
 
 @pytest.mark.parametrize("method,path,payload", [
-    ("GET", "/v1/documents/documents", None),
-    ("POST", "/v1/documents/queries", {"collection": "documents", "query": "Shared"}),
-    ("GET", "/v1/documents/documents/{doc}", None),
+    ("GET", "/v1/files/documents", None),
+    ("POST", "/v1/files/queries", {"collection": "documents", "query": "Shared"}),
+    ("GET", "/v1/files/documents/{doc}", None),
 ])
 async def test_losing_access_while_creators_are_looked_up_never_leaks(
     aiohttp_client: Any, monkeypatch: pytest.MonkeyPatch,
@@ -587,25 +587,25 @@ async def test_anyone_viewable_room_gives_nobody_its_documents_except_creator(
     )
 
     # Bob sees nothing from the open room by list, query, id, handle or revisions.
-    bob_list = await client.get("/v1/documents/documents", headers=HEADERS_B)
+    bob_list = await client.get("/v1/files/documents", headers=HEADERS_B)
     assert (await bob_list.json())["payload"]["items"] == []
     bob_query = await client.post(
-        "/v1/documents/queries",
+        "/v1/files/queries",
         json={"collection": "documents", "query": "Open room"},
         headers=HEADERS_B,
     )
     assert (await bob_query.json())["payload"]["items"] == []
     for path in (
-        f"/v1/documents/documents/{open_doc}",
-        f"/v1/documents/documents/{handle_of(open_doc)}",
-        f"/v1/documents/documents/{open_doc}/revisions",
-        f"/v1/documents/documents/{open_doc}/revisions/1",
+        f"/v1/files/documents/{open_doc}",
+        f"/v1/files/documents/{handle_of(open_doc)}",
+        f"/v1/files/documents/{open_doc}/revisions",
+        f"/v1/files/documents/{open_doc}/revisions/1",
     ):
         r = await client.get(path, headers=HEADERS_B)
         assert (await r.json())["outcome"] == "nothing_found", path
 
     # Alice (who asked for it) still reads her own document; room name is withheld.
-    alice_open = await client.get(f"/v1/documents/documents/{open_doc}", headers=HEADERS_A)
+    alice_open = await client.get(f"/v1/files/documents/{open_doc}", headers=HEADERS_A)
     assert alice_open.status == 200
     alice_body = await alice_open.json()
     assert alice_body["outcome"] == "ok"
@@ -648,7 +648,7 @@ async def test_walking_pages_handles_ties_revision_hiding_and_foreign_cursor(
         store._revisions[doc_id][0] = (rev_in, at)
         store._rooms[doc_id] = (*store._rooms[doc_id][:3], at)
 
-    p1 = await (await client.get("/v1/documents/documents?limit=2", headers=HEADERS_A)).json()
+    p1 = await (await client.get("/v1/files/documents?limit=2", headers=HEADERS_A)).json()
     assert [i["id"] for i in p1["payload"]["items"]] == [str(ids[0]), str(ids[1])]
     cursor_1 = p1["payload"]["next_cursor"]
     assert cursor_1 is not None
@@ -662,7 +662,7 @@ async def test_walking_pages_handles_ties_revision_hiding_and_foreign_cursor(
 
     # Bob using Alice's cursor sees nothing of Alice's documents.
     bob_with_cursor = await (
-        await client.get(f"/v1/documents/documents?cursor={cursor_1}", headers=HEADERS_B)
+        await client.get(f"/v1/files/documents?cursor={cursor_1}", headers=HEADERS_B)
     ).json()
     assert bob_with_cursor["payload"]["items"] == []
 
@@ -675,7 +675,7 @@ async def test_walking_pages_handles_ties_revision_hiding_and_foreign_cursor(
     await store.set_state(document_id=ids[3], state="archived", set_by="alice")
 
     p2 = await (
-        await client.get(f"/v1/documents/documents?limit=2&cursor={cursor_1}", headers=HEADERS_A)
+        await client.get(f"/v1/files/documents?limit=2&cursor={cursor_1}", headers=HEADERS_A)
     ).json()
     assert [i["id"] for i in p2["payload"]["items"]] == [str(ids[2]), str(ids[4])]
     assert p2["payload"]["next_cursor"] is None
@@ -717,13 +717,13 @@ async def test_query_metacharacters_and_planted_phrase_absent_from_logs_metrics_
 
         with caplog.at_level(logging.DEBUG):
             ok_resp = await client.post(
-                "/v1/documents/queries",
+                "/v1/files/queries",
                 json={"collection": "documents", "query": f"% {planted}"},
                 headers=HEADERS_A,
             )
             # Also trigger a 400 carrying the planted phrase to confirm errors never log it.
             bad_resp = await client.post(
-                "/v1/documents/queries",
+                "/v1/files/queries",
                 json={"collection": "documents", "query": f"% {planted}", "bogus": 1},
                 headers=HEADERS_A,
             )
@@ -764,17 +764,17 @@ async def test_server_spans_name_the_route_template_never_the_path_or_query(
         # Set after the app is built, which initialises the instrumentation's own mode.
         monkeypatch.setattr(aiohttp_server, "_sem_conv_opt_in_mode", semconv)
         client = await aiohttp_client(app)
-        for path in ("/v1/documents/documents/planted-id", "/v1/nowhere/planted-id"):
+        for path in ("/v1/files/documents/planted-id", "/v1/nowhere/planted-id"):
             await client.get(f"{path}?unit=planted-query", headers=HEADERS_A)
 
         item, unmatched = exporter.get_finished_spans()
-        for span, route in ((item, "/v1/documents/documents/{id}"), (unmatched, "/{unmatched}")):
+        for span, route in ((item, "/v1/files/documents/{id}"), (unmatched, "/{unmatched}")):
             assert "planted" not in span.to_json()
             assert span.attributes["http.target"] == route
             assert span.attributes["http.url"].endswith(route)
             if semconv is _StabilityMode.HTTP_DUP:
                 assert span.attributes["url.path"] == route
-        assert item.name == "GET /v1/documents/documents/{id}"
+        assert item.name == "GET /v1/files/documents/{id}"
         assert unmatched.name == "GET"
     finally:
         provider.shutdown()
