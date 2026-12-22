@@ -33,7 +33,7 @@ def test_contract_and_outcome_vocabularies_match_design() -> None:
         "graph",
         "intake",
         "presence",
-        "documents",
+        "files",
         "management",
         "system",
         "platform",

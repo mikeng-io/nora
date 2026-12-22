@@ -143,7 +143,7 @@ def build_engagement(
     reasoning_strip_store: Any, registry: Any, room_commands: Any,
     rosters: Any, runner: Any,
     slots: Any, tag_trace_store: Any, tier: Any, tool_call_log_store: Any,
-    tool_registry: Any, graph: Any,
+    tool_registry: Any, graph: Any, engine: Any,
 ) -> EngagementWiring:
 
     engagement = EngagementPipeline(
@@ -187,6 +187,7 @@ def build_engagement(
         # `member_update` calls, so command and semantic tool share one
         # authenticated path.
         room_commands=room_commands,
+        portal_lines=SqlTranscriptHistory(engine),
     )
     return EngagementWiring(engagement=engagement)
 

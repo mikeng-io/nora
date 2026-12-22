@@ -81,7 +81,7 @@ function Picture({ props: { media, alt, caption } }: Part<"Image">) {
   return (
     <figure className="fig bare">
       {held && !gone
-        ? <img src={`/v1/documents/blobs/${encodeURIComponent(held.key)}`} alt={alt} loading="lazy" onError={() => setGone(true)} />
+        ? <img src={`/v1/files/blobs/${encodeURIComponent(held.key)}`} alt={alt} loading="lazy" onError={() => setGone(true)} />
         : <div className="nopic" role="img" aria-label={alt}>{t("document.noPicture")}</div>}
       {caption && <figcaption>{caption}</figcaption>}
     </figure>

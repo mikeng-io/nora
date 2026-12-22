@@ -143,7 +143,7 @@ async def _world() -> World:
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     named = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     assert await named("alice") == frozenset({ROOM_A})  # the rule, read from the real code
-    hub = ChangeHub({ContractName.DOCUMENTS: DocumentChangeAudience(named)}, TIMINGS, clock)
+    hub = ChangeHub({ContractName.FILES: DocumentChangeAudience(named)}, TIMINGS, clock)
     hub.listening(True)
     return World(clock, hub, bindings, sessions, grants, statements, authority)
 
@@ -265,8 +265,8 @@ async def test_a_visible_change_sends_one_notice_per_collection_and_keepalives_k
     world.hub.received(document_change(ROOM_A, ("documents",)))
     await world.clock.advance_to(25.0)
     assert world.frames == [  # decided at the grid point after it arrived
-        (4.0, notice_frame(ContractName.DOCUMENTS, "documents", CONTENT)
-         + notice_frame(ContractName.DOCUMENTS, "revisions", CONTENT)),
+        (4.0, notice_frame(ContractName.FILES, "documents", CONTENT)
+         + notice_frame(ContractName.FILES, "revisions", CONTENT)),
         (10.0, KEEPALIVE),
         (20.0, KEEPALIVE),
     ]
@@ -341,7 +341,7 @@ async def test_a_change_unanswerable_at_first_is_decided_at_the_next_fixed_check
     world.grants.down = False
     await world.clock.advance_to(TIMINGS.check)
     assert not task.done()
-    documents = notice_frame(ContractName.DOCUMENTS, "documents", CONTENT)
+    documents = notice_frame(ContractName.FILES, "documents", CONTENT)
     assert (TIMINGS.check, documents) in world.frames
     assert all(frame == KEEPALIVE for at, frame in world.frames if at < TIMINGS.check)
 

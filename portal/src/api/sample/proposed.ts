@@ -29,7 +29,7 @@ type Said = { text: string; about: AskedAbout | null; quote: Quoted | null };
 const card = (...children: Card["root"]["children"]): Card => ({ version: 1, root: { type: "Card", props: {}, children } });
 
 const line = (id: string, said_by: SaidLine["said_by"], said_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], ...more });
+  ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, ...more });
 
 let lines: SaidLine[] = [
   line("h1", "person", ago(24 * 10 + 2), "ravi just told me he's really going"),
@@ -296,7 +296,7 @@ export const sampleProposed = {
 
   async clients(): Promise<Read<ClientGrant[]>> {
     return read([
-      { id: "grant-cli", client: "nora on Ines's laptop", kinds: ["graph", "documents"], granted_at: ago(24 * 10), last_used: ago(5) },
+      { id: "grant-cli", client: "nora on Ines's laptop", kinds: ["graph", "files"], granted_at: ago(24 * 10), last_used: ago(5) },
     ].filter((g) => !sampleState.endedGrants.has(g.id)));
   },
   async endClient(id: string): Promise<Act> {

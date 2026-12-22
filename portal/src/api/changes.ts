@@ -5,7 +5,7 @@ import { attempt, store } from "../shell/store";
 /** Which reads a notice makes stale, by the contract and collection it names. */
 const READS: Record<string, string[][]> = {
   "graph/messages": [["portal-lines"]],
-  "documents/documents": [["documents"]],
+  "files/documents": [["documents"]],
 };
 
 /** An install may serve no notices at all, so a page that is refused soon asks for them only now and then. */

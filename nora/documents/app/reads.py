@@ -1,4 +1,4 @@
-"""Read use cases for the `documents` API contract: list, query, open and revision history."""
+"""Read use cases for the `files` API contract: list, query, open and revision history."""
 
 from __future__ import annotations
 
