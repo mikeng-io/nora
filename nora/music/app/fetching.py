@@ -22,8 +22,7 @@ log = logging.getLogger("nora.music.fetching")
 LEASE_SECONDS = 180.0
 #: Bytes put this recently are kept, so a sound another list just fetched is not taken from it.
 IDLE_SECONDS = 600.0
-#: After this many failures, about a minute, the list goes on without a song, if the source has
-#: given another meanwhile. While it gives none, every song waits for it.
+#: After this many failures, about a minute, a song may give way (`_gives_way`).
 MOST_ATTEMPTS = 6
 #: A song that did not come is not picked again for this long.
 REST = timedelta(hours=1)
@@ -99,8 +98,7 @@ class Fetching:
             return
         made = await self._maker.make(song.locator)
         if not isinstance(made, Made):
-            if made.never or (work.attempts >= MOST_ATTEMPTS
-                              and await self._store.made_since(work.began)):
+            if made.never or await self._gives_way(work, held.music):
                 await self._pass_over(work, song, never=made.never)
             else:
                 await self._store.later(work, _backoff(work.attempts))
@@ -110,6 +108,18 @@ class Fetching:
                       size=len(made.data), levels=made.levels, sounds_from=made.sounds_from,
                       sounds_to=made.sounds_to)
         await self._store.keep_sound(work, sound)
+
+    async def _gives_way(self, work: Work, music: GroupMusic) -> bool:
+        """Whether the list goes on without a song that does not come: the source has given another
+        since it first failed, or it holds up a next song that is already here."""
+        if work.attempts < MOST_ATTEMPTS:
+            return False
+        if work.failing_since is not None and await self._store.made_since(work.failing_since):
+            return True
+        holds_up = music.now is not None and music.now.song.found.track == work.subject
+        following = next((s for s in music.next if s.found.track != work.subject), None)
+        return (holds_up and following is not None
+                and await self._store.sound(following.found.track) is not None)
 
     async def _pass_over(self, work: Work, song: StoredSong, *, never: bool) -> None:
         """Moves the list past a song that cannot be had, and marks one that never can."""
@@ -157,7 +167,7 @@ class Fetching:
                else self._store.later(work, _backoff(work.attempts)))
 
     async def _drop(self, work: Work) -> None:
-        if await self._store.held_elsewhere(work.subject):
+        if await self._store.key_in_use(work.subject):
             await self._store.finish(work)
             return
         if self._blobs is None:

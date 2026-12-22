@@ -98,7 +98,8 @@ def _report_record(unit: str, revision: int, mark: ReportMark) -> OperationRecor
 
 def _work(row: Any) -> Work:
     return Work(kind=row.kind, subject=row.subject, unit=row.unit, detail=row.detail,
-                attempts=row.attempts, owner=row.owner, began=_utc(row.began))
+                attempts=row.attempts, owner=row.owner,
+                failing_since=row.failing_since and _utc(row.failing_since))
 
 
 def _notice(unit: str, *collections: str) -> Change:
@@ -362,7 +363,8 @@ class SqlMusicStore:
         wait = sa.func.make_interval(0, 0, 0, 0, 0, 0, delay_seconds)
         async with self._engine.begin() as conn:
             await conn.execute(sa.update(MUSIC_WORK).where(self._held_by(work)).values(
-                owner=None, expires=None, not_before=_CLOCK + wait))
+                owner=None, expires=None, not_before=_CLOCK + wait,
+                failing_since=sa.func.coalesce(_W.failing_since, _CLOCK)))
 
     async def keep_sound(self, work: Work, sound: Sound) -> bool:
         unit = work.unit or ""
@@ -384,11 +386,11 @@ class SqlMusicStore:
             await publish(conn, _notice(unit, "songs"))
         return True
 
-    async def made_since(self, began: datetime) -> bool:
+    async def made_since(self, moment: datetime) -> bool:
         async with self._engine.connect() as conn:
-            made = await conn.execute(sa.select(sa.literal(1)).where(_N.made_at > began).limit(1))
+            made = await conn.execute(sa.select(sa.literal(1)).where(_N.made_at > moment).limit(1))
             return made.first() is not None
 
-    async def held_elsewhere(self, key: str) -> bool:
+    async def key_in_use(self, key: str) -> bool:
         async with self._engine.connect() as conn:
             return bool(await held_elsewhere(conn, [key]))

@@ -123,7 +123,7 @@ class Sound:
 
 @dataclass(frozen=True, slots=True)
 class Work:
-    """One piece of recorded work, waiting since `began`, claimed by `owner` until its claim
+    """One piece of recorded work, failing since `failing_since`, claimed by `owner` until its claim
     expires."""
 
     kind: WorkKind
@@ -132,7 +132,7 @@ class Work:
     detail: str | None
     attempts: int
     owner: str
-    began: datetime
+    failing_since: datetime | None
 
 
 @dataclass(frozen=True, slots=True)

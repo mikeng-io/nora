@@ -123,11 +123,11 @@ class MusicStore(Protocol):
         """Records a song's sound and ends its work; False when the claim was lost."""
         ...
 
-    async def made_since(self, began: datetime) -> bool:
+    async def made_since(self, moment: datetime) -> bool:
         """Whether any song's sound was made since then: the source answers."""
         ...
 
-    async def held_elsewhere(self, key: str) -> bool:
+    async def key_in_use(self, key: str) -> bool:
         """Whether anything of Nora's, a song or not, still needs the bytes under this key."""
         ...
 

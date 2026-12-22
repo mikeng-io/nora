@@ -89,7 +89,7 @@ def upgrade() -> None:
         sa.Column("unit", sa.Text),
         sa.Column("detail", sa.Text),
         sa.Column("attempts", sa.Integer, nullable=False, server_default="0"),
-        sa.Column("began", sa.DateTime(timezone=True), nullable=False, server_default=_clock()),
+        sa.Column("failing_since", sa.DateTime(timezone=True)),
         sa.Column("not_before", sa.DateTime(timezone=True), nullable=False,
                   server_default=_clock()),
         sa.Column("owner", sa.Text),
