@@ -23,14 +23,15 @@ class TriggerTextPolicy:
 
 
 class MentionPolicy:
-    """Use structured mention IDs because Signal puts a placeholder in the text."""
+    """Use structured mention IDs because Signal puts a placeholder in the text. Tagging everyone
+    wakes her too, on every platform that can say it, under its own reason."""
 
     def __init__(self, self_ids: Set[str]) -> None:
         self._self_ids = self_ids
 
     async def should_engage(self, *, message: NormalizedMessage) -> EngageDecision:
-        if self._self_ids and (message.mentions & self._self_ids):
-            return EngageDecision(engage=True, reason="mention")
+        if tag := message.addressed_by_tag(self._self_ids):
+            return EngageDecision(engage=True, reason=tag)
         return EngageDecision(engage=False, reason="no_trigger")
 
 
