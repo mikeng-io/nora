@@ -111,8 +111,7 @@ async def _load_rows(
         )
     deliveries = await _occurrence_deliveries(read, base, scheduled)
     documents = await _document_entries(read, base)
-    deed_details = await _deed_details(read, base)
-    sighted = await sighted_people(read, base)
+    added = {**await _deed_details(read, base), **await sighted_people(read, base)}
     rows = []
     withheld = clock_projection() if read._time.event_ceiling is not None else None
     for row in base.values():
@@ -121,10 +120,7 @@ async def _load_rows(
             document_id, _, description = documents[graph_id].partition(" ")
             handle = handle_of(UUID(document_id))
             image = {**image, "result": f"Your document {handle} {description}"}
-        if graph_id in deed_details:
-            image = {**image, **deed_details[graph_id]}
-        if graph_id in sighted:
-            image = {**image, "sighted": sighted[graph_id]}
+        image = {**image, **added.get(graph_id, {})}
         if withheld is not None and image.get("open_unproven"):
             # Shown open because no version held at the clock records its end.
             withheld.note("open_unproven", (graph_id,))

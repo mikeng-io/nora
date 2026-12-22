@@ -254,8 +254,6 @@ class _Admission:
         if self.context.occasion == "review" and not review_operation(proposal):
             raise _RefusalError("occasion_basis", "basis")
         base, survivor = self._transition(proposal)
-        if misplaced_sighting(proposal, self.context.occasion, base):
-            raise _RefusalError("occasion_part", "part")
         if self.context.occasion == "operator" and (
             self.context.writer != "operator" or not isinstance(proposal, Retire)
             or base is None or base.kind != "claim" or base.part not in _OCCASION_PARTS["operator"]
@@ -277,9 +275,9 @@ class _Admission:
             if isinstance(data, AddEdge) and data.basis not in get_args(graph.GraphBasis):
                 raise _RefusalError("illegal_basis", "basis")
             raise _RefusalError("occasion_basis", "basis")
-        allowed_parts = _OCCASION_PARTS.get(self.context.occasion)
-        if (isinstance(data, CreateClaim) and allowed_parts is not None
-                and data.part not in allowed_parts):
+        parts = _OCCASION_PARTS.get(self.context.occasion)
+        if (isinstance(data, CreateClaim) and parts is not None
+                and data.part not in parts) or misplaced_sighting(proposal, self.context, base):
             raise _RefusalError("occasion_part", "part")
         evidence = self._citations(data, base.kind if survivor and base else kind)
         if echo_id := self_act_citation_refusal(data, evidence, base, self.rows):

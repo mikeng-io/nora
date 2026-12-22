@@ -28,12 +28,14 @@ _C = CLAIM.c
 _STANDING = ("live", "awaiting_weighing")
 
 
-def _cites(claim: Any, item: Any) -> sa.ColumnElement[bool]:
-    edge = EDGE.alias("sighting_cites").c
-    return sa.exists().where(
-        edge.unit == claim.unit, edge.src_id == claim.id, edge.type == "cites",
-        edge.dst_id == item,
-    )
+def _of_item(*which: sa.ColumnElement[bool]) -> sa.ColumnElement[bool]:
+    """Whether the claim cites one of the unit's social items that `which` selects."""
+    edge, item = EDGE.alias("sighting_cites"), SOCIAL_ITEM
+    return sa.exists(sa.select(1).select_from(edge.join(item, sa.and_(
+        item.c.unit == edge.c.unit, item.c.graph_id == edge.c.dst_id,
+    ))).where(
+        edge.c.unit == _C.unit, edge.c.src_id == _C.id, edge.c.type == "cites", *which,
+    ).correlate(CLAIM))
 
 
 async def hold_nameable(
@@ -57,7 +59,7 @@ async def hold_nameable(
     )
     if await conn.scalar(sa.select(sa.exists().where(
         _C.unit == unit, _C.part == SIGHTING_PART, _C.identities.overlap(list(ids)),
-        _cites(_C, item), sa.or_(_C.state.in_(_STANDING), said_no),
+        _of_item(SOCIAL_ITEM.c.graph_id == item), sa.or_(_C.state.in_(_STANDING), said_no),
     ))):
         raise AdmissionWriteRefusedError(Refusal("already_sighted", "citations", item))
     # The `about` edge every claim carries needs the person's own pointer entity.
@@ -76,10 +78,8 @@ class SightingErasure:
         self, conn: AsyncConnection, person_ids: tuple[str, ...], picture: str,
     ) -> None:
         """Hide the sightings that came nearest to `picture`, or that name the person in it."""
-        shown = sa.exists().where(
-            SOCIAL_ITEM.c.unit == _C.unit, _cites(_C, SOCIAL_ITEM.c.graph_id),
-            sa.func.string_to_array(SOCIAL_ITEM.c.media_ref, ",").contains(array([picture])),
-        )
+        shown = _of_item(
+            sa.any_(sa.func.string_to_array(SOCIAL_ITEM.c.media_ref, ",")) == picture)
         await self._hide(conn, person_ids, sa.or_(_C.trace == nearest_key(picture), shown))
 
     @staticmethod

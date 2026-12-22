@@ -28,6 +28,7 @@ from nora.infra.sql.schema import FACE_REFERENCE, PERSON_CONSENT
 from nora.infra.sql.schema_managed import MANAGED_ALIAS, MANAGED_PERSON
 from nora.media import FaceReferenceErasure, SqlFaceReferences
 from nora.media.domain.face_references import LearnedFace
+from nora.memory.wire import SightingErasure
 from nora.people import (
     IdentityItem,
     RecognitionOperations,
@@ -126,8 +127,12 @@ def _references(engine: AsyncEngine, notice: Any = None) -> SqlFaceReferences:
     return SqlFaceReferences(
         engine, choices=SqlRecognitionChoice(engine),
         notice=notice or _Told({PERSON: {UNIT: TOLD_AT}, OTHER: {UNIT: TOLD_AT}}),
-        identity_ids=bindings.identity_ids,
+        identity_ids=bindings.identity_ids, member_units=_in_unit, sightings=SightingErasure(),
     )
+
+
+async def _in_unit(person_id: str) -> tuple[str, ...]:
+    return (UNIT,)
 
 
 async def _count(engine: AsyncEngine, table: sa.Table) -> int:

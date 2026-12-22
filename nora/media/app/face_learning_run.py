@@ -170,9 +170,7 @@ class LearningRun:
         self, unit: str, learned: Learning, held: Sequence[tuple[FaceReference, Reference]],
         people: Mapping[str, PersonStanding], settings: MatcherSettings, *, unsure: bool,
     ) -> None:
-        """Replace the references of everyone who may be named, keeping the confirmed ones, and
-        end the sightings of anyone whose face went to someone else or to nobody. An `unsure` run
-        leaves whoever would lose one as they were."""
+        """Replace everyone's references and end the sightings that rested on a lost one."""
         nameable = {p.ids[0] for p in people.values() if p.standing == "nameable"}
         new = [ref for person, refs in learned.references.items() if person in nameable
                for ref in refs]
@@ -189,7 +187,7 @@ class LearningRun:
                      or self._names(own.face, known, settings) == person}
             lost = len(still) < len({own.face.picture for own in before})
             if lost and unsure:
-                continue
+                continue  # Something was not seen, so whoever would lose one stays as they were.
             still |= {face.picture_sha256 for face in faces}
             if lost:
                 # Ended before too, so a crash between the two leaves the next run the same loss.

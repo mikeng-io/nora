@@ -65,15 +65,14 @@ class RecognitionLoop:
                         self._completed[unit] = self._clock()
 
     async def _look_again(self) -> None:
-        """Look again at items nobody could look at, while their bytes are held. One that fails
-        without an outage is given up: nothing about it will change."""
+        """Look again at items nobody could look at, while their bytes are held."""
         waiting = await self._items.unlooked(limit=SECOND_LOOKS, without=self._given_up)
         for item in waiting:
             await self._turns.free()
             named = await self._naming.name(item)
             if named.outage:
                 return
-            if named.result == "unavailable":
+            if named.result == "unavailable":  # No outage, so nothing about it will change.
                 self._given_up.add(item.occasion)
             else:
                 await self._items.record_look(item, named.result)

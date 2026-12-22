@@ -1,0 +1,250 @@
+"""Learning runs: what a complete run learns and sets right, and what a partial one leaves."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from datetime import timedelta
+from typing import Any
+
+import pytest
+import sqlalchemy as sa
+
+from nora.domain.faces import FaceResult
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.schema import FACE_REFERENCE
+from nora.media.adapters.learning_lock import LearningLock
+from nora.media.adapters.learning_process import LearnApart, LearningFailedError
+from nora.media.app.face_learning_run import RunLimits
+from nora.media.app.recognition_loop import RecognitionLoop
+from tests.infra.recognition_world import FAMILY, FRIENDS, World, learn_here, policy_of
+from tests.unit.face_fixtures import SETTINGS, Album
+
+
+@pytest.fixture
+async def world(clean_pg_url: str) -> AsyncIterator[World]:
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        yield World(engine)
+    finally:
+        await engine.dispose()
+
+
+def _people(world: World, outcome: str) -> float:
+    return world.metrics.get("nora_recognition_people_total", outcome=outcome)
+
+
+async def test_a_run_learns_members_and_keeps_nothing_of_anyone_else(world: World) -> None:
+    await world.history("ada", "bea")
+    await world.post("party", "ada", world.picture("ada", "stranger"))
+    await world.history("cy", posts=3)
+    world.told.untold.add("bea")
+    assert await world.learning().run(FRIENDS) == "complete"
+
+    assert await world.held() == {"ada": 15}
+    assert (_people(world, "learned"), _people(world, "withheld"),
+            _people(world, "too_few_posts")) == (1, 1, 1)
+
+
+async def test_a_reference_outlives_its_picture_and_still_counts(world: World) -> None:
+    await world.learned("ada")
+    for sha in list(world.blobs.blobs)[:5]:
+        del world.blobs.blobs[sha]
+        deleted = await world.store.now()
+        await world.store.record_tombstone(sha256=sha, reason="hard_limit", deleted_at=deleted)
+    assert await world.learning().run(FRIENDS) == "complete"
+    assert await world.held() == {"ada": 14}
+
+
+@pytest.mark.parametrize("trouble", ["service", "time", "bytes", "learning"])
+async def test_a_partial_run_unlearns_nobody(world: World, trouble: str) -> None:
+    await world.learned("ada", "bea")
+    await world.post("both", "ada", world.picture("ada", "bea"))
+    await world.perception().tick()
+    before = await world.held()
+    learner: Any = learn_here
+    # Without her own posts a complete run would unlearn bea; here most cannot be seen.
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.delete(FACE_REFERENCE).where(
+            FACE_REFERENCE.c.person_id == "bea", FACE_REFERENCE.c.picture_sha256.not_in(
+                sa.select(FACE_REFERENCE.c.picture_sha256).where(
+                    FACE_REFERENCE.c.person_id == "bea").order_by(
+                    FACE_REFERENCE.c.picture_sha256).limit(3))))
+    before["bea"] = 3
+    if trouble == "service":
+        find, calls = world.finder.find_faces, iter(range(10_000))
+
+        async def failing(data: bytes) -> FaceResult:
+            if next(calls) >= 5:
+                return FaceResult("unavailable", reason="failed")
+            return await find(data)
+
+        world.finder.find_faces = failing  # type: ignore[method-assign]
+    elif trouble == "time":
+        world.limits = RunLimits(seconds=0.0)
+    elif trouble == "bytes":
+        held = {ref.face.picture_sha256 for ref in await world.references.held(FRIENDS)}
+        shown = {sha for item in await world.items.pictures(FRIENDS, limit=500)
+                 if item.poster == "bea" for sha in (medium.sha256 for medium in item.media)}
+        for sha in shown - held:
+            del world.blobs.blobs[sha]
+    else:
+        async def failing_learner(*_: Any, **__: Any) -> Any:
+            raise LearningFailedError("generated")
+
+        learner = failing_learner
+
+    outcome = await world.learning(learner).run(FRIENDS)
+
+    assert outcome == {"service": "unavailable", "time": "stopped_early", "bytes": "complete",
+                       "learning": "failed"}[trouble]
+    held = await world.held()
+    assert held["bea"] == 3
+    assert held["ada"] >= before["ada"]
+    assert await world.sighted("both") == ["ada", "bea"]
+    assert world.metrics.get("nora_recognition_runs_total", outcome=outcome) >= 1
+
+
+async def test_a_wrong_name_is_retired_by_the_run_that_gives_the_face_to_someone_else(
+    world: World,
+) -> None:
+    # Bea posts only pictures of a flatmate, so the flatmate's face is learned as hers.
+    for n in range(14):
+        await world.post(f"flat-{n}", "bea", world.picture("cy"), ago=timedelta(days=30 + n))
+    await world.learning().run(FRIENDS)
+    await world.post("dinner", "ada", world.picture("cy"))
+    await world.perception().tick()
+    assert await world.sighted("dinner") == ["bea"]
+
+    # The flatmate begins to post, far more often, and the face is theirs.
+    await world.history("cy", posts=40)
+    await world.learning().run(FRIENDS)
+    assert (await world.held()).keys() == {"cy"}
+    assert await world.sighted("dinner") == ["cy"]
+    assert "Nora recognised cy in this picture." in await world.item_line("dinner")
+
+
+async def test_a_better_reference_taking_a_place_retires_nothing(world: World) -> None:
+    await world.learned("ada")
+    await world.post("p1", "ada", world.picture("ada"))
+    await world.perception().tick()
+    for n in range(30):
+        await world.post(f"new-{n}", "ada", world.picture("ada"), ago=timedelta(minutes=n + 1))
+    assert await world.learning().run(FRIENDS) == "complete"
+    assert await world.held() == {"ada": 20}
+    assert await world.sighted("p1") == ["ada"]
+    assert await world.sighted("p1", state="retired") == []
+
+
+async def test_new_references_reach_the_newest_held_items(world: World) -> None:
+    await world.post("early", "ada", world.picture("bea"))
+    await world.perception().tick()
+    assert await world.sighted("early") == []
+    await world.learned("bea")
+    assert await world.sighted("early") == ["bea"]
+
+
+def _loop(world: World, learning: Any = None, *, lock: Any = None) -> RecognitionLoop:
+    return RecognitionLoop(
+        items=world.items, naming=world.naming, learning=learning or world.learning(),
+        lock=lock or LearningLock(world.engine), last_learned=world.references.last_learned,
+        metrics=world.metrics, turns=world.turns, clock=lambda: world.now,
+    )
+
+
+async def test_leaving_deletes_a_persons_references_and_hides_their_sightings_there(
+    world: World,
+) -> None:
+    await world.learned("ada", "bea", units=(FRIENDS, FAMILY))
+    await world.post("both", "ada", world.picture("ada", "bea"))
+    await world.perception().tick()
+    world.access = type(world.access)(
+        file_persons=world.persons,
+        file_policy=policy_of({FRIENDS: ("bea", "cy"), FAMILY: ("ada", "dee")}))
+    await _loop(world).tick()
+    assert "ada" not in await world.held(FRIENDS)
+    assert (await world.held(FAMILY))["ada"] == 14
+    assert await world.sighted("both", FRIENDS) == ["bea"]
+    assert await world.sighted("both", FAMILY) == ["ada"]
+
+
+async def test_an_outage_is_looked_at_again_and_what_never_opens_is_given_up(
+    world: World,
+) -> None:
+    await world.learned("ada")
+    await world.post("broken", "ada", b"not a picture")
+    world.finder.down = True
+    await world.post("outage", "ada", world.picture("ada"))
+    await world.perception().tick()
+    loop = _loop(world)
+    await loop.tick()
+    assert await world.looks("outage") == ["unavailable"], "still down: nothing new to record"
+
+    world.finder.down = False
+    await loop.tick()
+    assert (await world.looks("outage"))[-1] == "found"
+    assert await world.sighted("outage") == ["ada"]
+    world.finder.calls.clear()
+    await loop.tick()
+    await loop.tick()
+    assert world.finder.calls == []
+
+
+async def test_a_run_comes_daily_or_after_enough_new_items(world: World) -> None:
+    runs: list[str] = []
+
+    class Counted:
+        async def run(self, unit: str) -> str:
+            runs.append(unit)
+            return "complete"
+
+        async def forget_leavers(self, unit: str) -> None: ...
+
+    await world.post("p0", "cy", world.picture("cy"))
+    loop = _loop(world, Counted())
+    await loop.tick()
+    world.now += timedelta(hours=2)
+    await loop.tick()
+    assert runs == [FRIENDS], "one new item does not bring a run forward"
+    world.now += timedelta(days=1)
+    await loop.tick()
+    assert runs == [FRIENDS] * 2
+
+    world.now = await world.clock() - timedelta(hours=3)
+    early = _loop(world, Counted())
+    await early.tick()
+    for n in range(20):
+        await world.post(f"more-{n}", "cy", world.picture("cy"))
+    await early.tick()
+    assert runs == [FRIENDS] * 3, "never twice within the hour"
+    world.now += timedelta(hours=2)
+    await early.tick()
+    assert runs == [FRIENDS] * 4
+
+
+async def test_one_run_at_a_time_across_processes(world: World) -> None:
+    async with LearningLock(world.engine)() as first, LearningLock(world.engine)() as second:
+        assert (first, second) == (True, False)
+    async with LearningLock(world.engine)() as again:
+        assert again is True
+
+
+async def test_learning_waits_while_an_arriving_item_is_named(world: World) -> None:
+    await world.history("ada")
+    with world.turns.naming():
+        run = asyncio.create_task(world.learning().run(FRIENDS))
+        for _ in range(20):
+            await asyncio.sleep(0.01)
+        assert world.finder.calls == []
+    assert await run == "complete"
+
+
+async def test_learning_apart_gives_the_same_answer_and_never_outlasts_its_time() -> None:
+    album = Album()
+    album.posts("ada", 14, "ada")
+    evidence: dict[str, Any] = {"confirmed": [], "refused": [], "withheld": set()}
+    here = await learn_here(album.faces, SETTINGS, **evidence)
+    assert here.references
+    assert await LearnApart(timeout_seconds=60)(album.faces, SETTINGS, **evidence) == here
+    with pytest.raises(LearningFailedError):
+        await LearnApart(timeout_seconds=0.01)(album.faces, SETTINGS, **evidence)

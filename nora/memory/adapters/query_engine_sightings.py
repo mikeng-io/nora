@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping
+from typing import Any
 
 import sqlalchemy as sa
 
@@ -16,18 +17,26 @@ from nora.memory.domain.sightings import SIGHTING_PART
 
 async def sighted_people(
     read: SqlGraphRead, selected: Mapping[str, GraphRow],
-) -> dict[str, tuple[str, ...]]:
+) -> dict[str, dict[str, Any]]:
     """Whom the selected social items show, by the sightings this audience may open."""
     items = [key for key, row in selected.items()
              if row.source == "social_item" and not row.deleted_source]
     if not items:
         return {}
     c, e = CLAIM.c, EDGE.c
+    ceiling, past = read._time.event_ceiling, read._time.system_at is not None
+    standing = c.state == "live"
+    if ceiling is not None:
+        # Ended after this moment, so it still stood then.
+        later = CLAIM.alias("sighting_ending").c
+        standing |= (c.state == "superseded") & sa.exists().where(
+            later.unit == c.unit, later.replaces == c.id, later.asserted_at > ceiling)
     cited = defaultdict(list)
     for claim, item in (await read._conn.execute(sa.select(c.id, e.dst_id).join_from(
         CLAIM, EDGE, sa.and_(e.unit == c.unit, e.src_id == c.id, e.type == "cites"),
     ).where(
         c.unit == read.unit, c.part == SIGHTING_PART, e.dst_id.in_(items),
+        *(() if past else (standing,)),
     ).order_by(c.id).limit(read._budget.candidates))).all():
         cited[claim].append(item)
     people: dict[str, set[str]] = defaultdict(set)
@@ -35,8 +44,8 @@ async def sighted_people(
     if opened.status == "unavailable" and opened.cause != "tombstoned_since":
         raise RetrievalUnavailableError(opened.cause or "sightings_unavailable")
     for row in opened.values:
-        if row.image is None or row.deleted_source or row.state != "live":
+        if row.image is None or row.deleted_source or (past and row.state != "live"):
             continue
         for item in cited[row.graph_id]:
             people[item].update(filter(None, row.image.get("identities") or ()))
-    return {item: tuple(sorted(names)) for item, names in people.items()}
+    return {item: {"sighted": tuple(sorted(names))} for item, names in people.items()}

@@ -12,6 +12,7 @@ from uuid import uuid4
 from nora.domain.sightings import Sighting
 from nora.memory.domain.admission_proposals import (
     CreateClaim,
+    PassContext,
     Proposal,
     Retire,
     Revise,
@@ -62,11 +63,13 @@ def nearest_picture(key: str | None) -> str:
     return (key or "").removeprefix(_NEAREST)
 
 
-def misplaced_sighting(proposal: Proposal, occasion: str, base: RowFacts | None) -> bool:
+def misplaced_sighting(
+    proposal: Proposal, context: PassContext, base: RowFacts | None,
+) -> bool:
     """Whether a sighting is touched by any other occasion, or recognition by any other part."""
     data = proposal.replacement if isinstance(proposal, Revise) else proposal
     part = data.part if isinstance(data, CreateClaim) else base.part if base is not None else None
-    if occasion == RECOGNITION:
+    if context.occasion == RECOGNITION:
         return part != SIGHTING_PART or not isinstance(proposal, (CreateClaim, Retire))
     return part == SIGHTING_PART
 

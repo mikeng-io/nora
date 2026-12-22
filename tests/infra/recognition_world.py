@@ -136,11 +136,15 @@ class World:
 
     @property
     def sightings(self) -> Any:
+        return self.book(self.references)
+
+    def book(self, consent: Any) -> Any:
+        """Memory's sightings, asking `consent` who may be named."""
         guard = LeakGuard(Doctrine((), "", "", "fixture-sha", "", 0), "fixture-canary")
         return wire.sightings(self.engine, wire.admission(
             self.engine, self.persons, self.policy, guard, access=self.access,
             room_slots=FakeRoomSlots({}), content_checks=False, metrics=self.metrics,
-            consent=self.references,
+            consent=consent,
         ))
 
     @property
