@@ -15,9 +15,10 @@ vi.mock("../api/proposed", () => ({
 
 /** An audio element as far as the speaker knows one. */
 class Sound extends EventTarget {
-  static last: Sound;
+  static all: Sound[] = [];
   src = ""; paused = true; ended = false; currentTime = 0; preload = "";
-  constructor() { super(); Sound.last = this; }
+  constructor() { super(); Sound.all.push(this); }
+  load() {}
   async play() { this.paused = false; this.ended = false; }
   pause() { this.paused = true; }
   end() { this.paused = this.ended = true; this.dispatchEvent(new Event("ended")); }
@@ -25,14 +26,14 @@ class Sound extends EventTarget {
 const settle = () => vi.advanceTimersByTimeAsync(1);
 const add = (id: string) => { held = step(held, { do: "add", id, found: { track: id, title: id, by: null, seconds: 200 } }, you, Date.now()); };
 
-beforeEach(() => { vi.useFakeTimers(); vi.resetModules(); vi.stubGlobal("Audio", Sound); vi.stubGlobal("fetch", async () => { throw new TypeError("no network"); }); said.length = 0; slow = null; held = silent(Date.now()); add("a"); add("b"); add("c"); });
+beforeEach(() => { vi.useFakeTimers(); vi.resetModules(); vi.stubGlobal("Audio", Sound); vi.stubGlobal("fetch", async () => { throw new TypeError("no network"); }); said.length = Sound.all.length = 0; slow = null; held = silent(Date.now()); add("a"); add("b"); add("c"); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 async function started() {
   const speaker = await import("./speaker");
   const done = speaker.playHere(view(held, Date.now()));
   // The touch itself has to start the sound, before Nora has answered.
-  expect(Sound.last).toMatchObject({ src: "/a", paused: false });
+  expect(Sound.all[0]!).toMatchObject({ src: "/a", paused: false });
   expect(await done).toBe(true);
   return speaker;
 }
@@ -42,14 +43,14 @@ test("the next song starts in the moment one ends, without waiting for an answer
   const old = view(held, Date.now());
   let answer = () => {};
   slow = new Promise((r) => { answer = r; });
-  Sound.last.end();
-  expect(Sound.last).toMatchObject({ src: "/b", paused: false });
+  Sound.all[0]!.end();
+  expect(Sound.all[0]!).toMatchObject({ src: "/b", paused: false });
   speaker.follow({ ...old, turn: old.turn + 1 });
-  expect(Sound.last.src).toBe("/b");
+  expect(Sound.all[0]!.src).toBe("/b");
   answer();
   await settle();
   expect(said.at(-1)).toEqual({ do: "past", song: "a" });
-  expect([Sound.last.src, held.now!.song.id]).toEqual(["/b", "b"]);
+  expect([Sound.all[0]!.src, held.now!.song.id]).toEqual(["/b", "b"]);
 });
 
 test("the next song is held whole before its turn, and is played from there", async () => {
@@ -59,29 +60,50 @@ test("the next song is held whole before its turn, and is played from there", as
   await started();
   await settle();
   expect(asked).toEqual(["/b"]);
-  Sound.last.end();
-  expect(Sound.last).toMatchObject({ src: "blob:/b", paused: false });
+  const [one, other] = Sound.all as [Sound, Sound];
+  expect(other).toMatchObject({ src: "blob:/b" });
+  one.end();
+  expect([one.paused, other.src, other.paused]).toEqual([true, "blob:/b", false]);
   await settle();
   expect(asked).toEqual(["/b", "/c"]);
+  // Back again for the one after, and the element that has fallen silent says nothing.
+  expect(one.src).toBe("blob:/c");
+  const before = said.length;
+  one.dispatchEvent(new Event("pause"));
+  expect(said.length).toBe(before);
+  other.end();
+  expect([one.src, one.paused]).toEqual(["blob:/c", false]);
+});
+
+test("where a phone refuses the second element, the first one plays the song it held", async () => {
+  vi.stubGlobal("fetch", async (url: string) => new Response(url));
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:b", revokeObjectURL: () => {} }));
+  const speaker = await started();
+  await settle();
+  const [one, other] = Sound.all as [Sound, Sound];
+  other.play = async () => { throw new DOMException("", "NotAllowedError"); };
+  one.end();
+  await settle();
+  expect([speaker.here.get(), one.src, one.paused]).toEqual([true, "blob:b", false]);
 });
 
 test("a skip and a pause made on another phone are heard from the sound's own clock", async () => {
   await started();
   held = step(held, { do: "past", song: "a" }, you, Date.now());
   vi.setSystemTime(Date.now() + 2_500);
-  Sound.last.dispatchEvent(new Event("timeupdate"));
+  Sound.all[0]!.dispatchEvent(new Event("timeupdate"));
   await settle();
-  expect(Sound.last).toMatchObject({ src: "/b", paused: false });
+  expect(Sound.all[0]!).toMatchObject({ src: "/b", paused: false });
   held = step(held, { do: "pause" }, you, Date.now());
   vi.setSystemTime(Date.now() + 2_500);
-  Sound.last.dispatchEvent(new Event("timeupdate"));
+  Sound.all[0]!.dispatchEvent(new Event("timeupdate"));
   await settle();
-  expect(Sound.last).toMatchObject({ src: "/b", paused: true });
+  expect(Sound.all[0]!).toMatchObject({ src: "/b", paused: true });
 });
 
 test("it falls silent when the music is moved to another device", async () => {
   const speaker = await started();
   held = step(held, { do: "play_here", device: "other" }, you, Date.now() + 10);
   speaker.follow(view(held, Date.now()));
-  expect([speaker.here.get(), Sound.last.paused]).toEqual([false, true]);
+  expect([speaker.here.get(), Sound.all[0]!.paused]).toEqual([false, true]);
 });

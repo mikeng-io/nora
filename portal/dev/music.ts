@@ -143,6 +143,7 @@ export function music(): Plugin {
       "Content-Type": "audio/mp4", "Accept-Ranges": "bytes", "Content-Length": to - from + 1,
       ...(asked && { "Content-Range": `bytes ${from}-${to}/${size}` }),
     });
+    say("sound", req.method, track, req.headers.range ?? "whole");
     if (req.method === "HEAD") return void res.end();
     createReadStream(path, { start: from, end: to }).pipe(res);
   };

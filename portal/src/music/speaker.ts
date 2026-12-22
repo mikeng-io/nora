@@ -15,6 +15,8 @@ const EVERY = 2_000;
 const NOTHING = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 
 let audio: HTMLAudioElement | null = null;
+/** A second element that holds the next song ready. An iPhone takes seconds to open even a song it already has. */
+let spare: HTMLAudioElement | null = null;
 let playing: Song | null = null;
 let after: Song | null = null;
 /** The song this device went on from by itself. An answer sent before Nora heard of it still names it. */
@@ -25,6 +27,7 @@ let ahead: Whole | null = null;
 /** The whole song that sounds now, if it was held before its turn. */
 let sounding: Whole | null = null;
 let turn = 0, start = 0, spoke = 0, timer: ReturnType<typeof setInterval> | undefined, whose: string | null = null;
+let retried = false;
 let told: (m: Music) => void = () => {};
 
 /** Where what Nora answers goes, besides here. */
@@ -52,17 +55,15 @@ function speak() {
 function make(): HTMLAudioElement {
   const a = new Audio();
   a.preload = "auto";
-  a.addEventListener("timeupdate", speak);
-  a.addEventListener("loadedmetadata", () => { if (start > 1) a.currentTime = start; });
-  a.addEventListener("ended", onward);
+  // The two change places, so each listens only while it is the one that sounds.
+  const on = (what: string, then: () => void) => a.addEventListener(what, () => { if (a === audio) then(); });
+  on("timeupdate", speak);
+  on("loadedmetadata", () => { if (start > 1) a.currentTime = start; });
+  on("ended", onward);
   // Paused or resumed from the lock screen, a headset or a phone call: the others are told.
-  a.addEventListener("pause", () => { if (here.get() && playing && !a.ended) void tell({ do: "pause" }); });
-  a.addEventListener("play", () => { if (here.get() && playing) void tell({ do: "resume" }); });
-  a.addEventListener("error", () => void failed());
-  const keys = navigator.mediaSession;
-  keys?.setActionHandler("play", () => void a.play());
-  keys?.setActionHandler("pause", () => a.pause());
-  keys?.setActionHandler("nexttrack", onward);
+  on("pause", () => { if (here.get() && playing && !a.ended) void tell({ do: "pause" }); });
+  on("play", () => { if (here.get() && playing) void tell({ do: "resume" }); });
+  on("error", () => void failed());
   return a;
 }
 
@@ -73,8 +74,9 @@ async function fetchAhead(track: string) {
   const mine: Whole = (ahead = { track, url: null });
   const whole = await fetch(soundOf(track)).then((r) => (r.ok ? r.blob() : null), () => null);
   if (ahead !== mine) return;
-  if (whole) mine.url = URL.createObjectURL(whole);
-  else ahead = null;
+  if (!whole) { ahead = null; return; }
+  spare!.src = mine.url = URL.createObjectURL(whole);
+  spare!.load();
 }
 function drop(one: Whole | null) {
   if (one?.url) URL.revokeObjectURL(one.url);
@@ -84,18 +86,32 @@ function load(song: Song, at: number) {
   playing = song;
   after = null;
   start = at;
+  retried = false;
   const was = sounding;
   sounding = ahead?.track === song.track && ahead.url ? ahead : null;
-  if (sounding) ahead = null;
-  audio!.src = sounding?.url ?? soundOf(song.track);
+  if (sounding) {
+    ahead = null;
+    [audio, spare] = [spare, audio];
+    spare!.pause();
+    if (at > 1) audio!.currentTime = at;
+  } else audio!.src = soundOf(song.track);
   drop(was);
   sound();
   if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: song.by ?? "" });
 }
 
 function sound() {
-  // Refused, because no touch on this page allowed sound: then this device is not the one that plays.
-  audio!.play().catch((e: unknown) => { if ((e as Error).name === "NotAllowedError") stopHere(); });
+  const one = audio!;
+  one.play().catch((e: unknown) => {
+    if ((e as Error).name !== "NotAllowedError" || one !== audio) return;
+    // Refused with the screen off, perhaps, where the element that sounded until now may go on.
+    if (sounding?.url && one.src === sounding.url && !retried) {
+      retried = true;
+      [audio, spare] = [spare, audio];
+      audio!.src = sounding.url;
+      sound();
+    } else stopHere(); // No touch on this page allowed sound: then this device is not the one that plays.
+  });
 }
 
 /** The next song starts in the same moment, before anyone is asked: a locked phone may not wait for an answer. */
@@ -147,8 +163,17 @@ function quiet() {
 
 /** Makes this the device that plays. It must be called by the touch itself, or an iPhone allows no sound. */
 export async function playHere(m: Music | undefined): Promise<boolean> {
-  audio ??= make();
+  if (!audio) {
+    audio = make();
+    spare = make();
+    const keys = navigator.mediaSession;
+    keys?.setActionHandler("play", () => void audio!.play());
+    keys?.setActionHandler("pause", () => audio!.pause());
+    keys?.setActionHandler("nexttrack", onward);
+  }
   past = null;
+  spare!.src = NOTHING;
+  void spare!.play().catch(() => {});
   if (m?.now) load(m.now.song, m.now.at);
   else { audio.src = NOTHING; void audio.play().catch(() => {}); }
   whose = session.get().person;

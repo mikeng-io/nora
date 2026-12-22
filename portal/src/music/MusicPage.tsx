@@ -20,7 +20,11 @@ export default function MusicPage() {
   const music = read.data?.payload;
   const { act, failure } = useAct();
   const say = useCallback((d: Do) => void act(async () => ({ outcome: (await tell(d)) ? "complete" : "unavailable" })), [act]);
-  const add = (found: Found) => say({ do: "add", id: crypto.randomUUID(), found });
+  const add = (found: Found, first = false) => void act(async () => {
+    const id = crypto.randomUUID();
+    const done = await tell({ do: "add", id, found }) && (!first || await tell({ do: "sooner", song: id }));
+    return { outcome: done ? "complete" : "unavailable" };
+  });
   return (
     <div className="in wide"><div className="mus">
       <div className="mus-top">
@@ -28,7 +32,7 @@ export default function MusicPage() {
         <ReadNotice error={read.error} what={t("read.music")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
       </div>
       {/* Adding is what most people come for, so on a phone it is what they meet first. */}
-      {read.data && <Add add={add} />}
+      {read.data && <Add add={add} busy={!!music!.now} />}
       <section className="mus-now" aria-label={t("music.now")}>
         {read.data && <Deck music={music!} told={read.dataUpdatedAt} say={say} act={act} />}
         {failure}
@@ -138,7 +142,8 @@ function Line({ song, note, children }: { song: Found; note: ReactNode; children
 
 const noted = (song: Found) => [song.by, length(song.seconds)].filter(Boolean).join(" · ");
 
-function Add({ add }: { add: (f: Found) => void }) {
+/** `busy` is while a song plays: only then does it matter which song comes first after it. */
+function Add({ add, busy }: { add: (f: Found, first?: boolean) => void; busy: boolean }) {
   const [text, setText] = useState("");
   const [asked, setAsked] = useState("");
   const [added, setAdded] = useState<string[]>([]);
@@ -163,9 +168,11 @@ function Add({ add }: { add: (f: Found) => void }) {
           <ul className="list">
             {found.data?.payload?.map((f) => {
               const done = added.includes(f.track);
+              const take = (first: boolean) => { add(f, first); setAdded([...added, f.track]); };
               return (
                 <Line key={f.track} song={f} note={noted(f)}>
-                  <button className="b sm" disabled={done} onClick={() => { add(f); setAdded([...added, f.track]); }} aria-label={t(done ? "music.addedOne" : "music.addOne", { title: f.title })}>
+                  {busy && !done && <button className="ib" onClick={() => take(true)} aria-label={t("music.sooner", { title: f.title })} title={t("music.soonerShort")}><ArrowUpToLine className="i" aria-hidden="true" /></button>}
+                  <button className="b sm" disabled={done} onClick={() => take(false)} aria-label={t(done ? "music.addedOne" : "music.addOne", { title: f.title })}>
                     {done ? <Check className="i" aria-hidden="true" /> : <Plus className="i" aria-hidden="true" />}{t(done ? "music.added" : "music.addShort")}
                   </button>
                 </Line>
