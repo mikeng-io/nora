@@ -211,7 +211,7 @@ function Devices() {
 }
 
 /** What a client may read, in words; a kind this list does not know is shown as it came. */
-const KINDS: Record<string, MessageKey> = { graph: "you.kind.graph", documents: "you.kind.documents" };
+const KINDS: Record<string, MessageKey> = { graph: "you.kind.graph", files: "you.kind.documents" };
 
 function Clients() {
   const clients = useQuery(q.clients);

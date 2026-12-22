@@ -145,7 +145,7 @@ def _widget_route() -> CollectionRoute[_Widget]:
         )
 
     return CollectionRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         collection="widgets",
         stable_name="gadgets",
         item_type=_Widget,
@@ -346,7 +346,7 @@ async def test_client_discovers_custom_collection_and_maps_exit_codes(tmp_path: 
         assert (
             metrics.get(
                 "nora_api_reads_total",
-                contract="documents",
+                contract="files",
                 collection="widgets",
                 outcome="nothing_found",
             )
@@ -435,7 +435,7 @@ async def test_auth_middleware_enforces_401_and_503_on_every_path(
         trace_id=lambda: None,
     )
     broken_client = await aiohttp_client(broken_app)
-    for asked in (path, "/v1/documents/widgets", "/v1/documents/widgets/w-1"):
+    for asked in (path, "/v1/files/widgets", "/v1/files/widgets/w-1"):
         resp_503 = await broken_client.get(asked, headers=OP_HEADERS)
         assert resp_503.status == 503
         assert await resp_503.json() == {"error": "unavailable"}
@@ -551,7 +551,7 @@ async def test_raising_handler_answers_unavailable_503_without_logging_request_v
 def test_duplicate_stable_name_or_path_refuses_to_build() -> None:
     route_a = _widget_route()
     dup_name = CollectionRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         collection="other_widgets",
         stable_name="gadgets",
         item_type=_Widget,
@@ -559,7 +559,7 @@ def test_duplicate_stable_name_or_path_refuses_to_build() -> None:
         list_handler=route_a.list_handler,
     )
     dup_path = CollectionRoute(
-        contract=ContractName.DOCUMENTS,
+        contract=ContractName.FILES,
         collection="widgets",
         stable_name="other_name",
         item_type=_Widget,

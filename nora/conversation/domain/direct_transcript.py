@@ -22,8 +22,12 @@ class DirectAccess(Protocol):
 
 
 class TranscriptRows(Protocol):
-    """The direct-line read by owner (`SqlTranscriptHistory.direct_rows`)."""
+    """The direct-line reads by owner (`SqlTranscriptHistory`)."""
 
     async def direct_rows(
         self, owners: frozenset[str], *, portal: bool, end_ms: int, as_of_ms: int, limit: int,
     ) -> tuple[tuple[RecordHit, ...], bool, bool]: ...
+
+    async def direct_lines(
+        self, owners: frozenset[str], ids: frozenset[int], *, as_of_ms: int,
+    ) -> tuple[RecordHit, ...]: ...

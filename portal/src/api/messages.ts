@@ -28,7 +28,7 @@ export async function portalLines(cursor: string | null): Promise<Read<PortalLin
 /** Says it to Nora in this person's name. The same id sent again is the same message; `line` is what the room calls it. */
 export async function send(person: string, { id, text, about, quote }: { id: string; text: string } & Omit<Extras, "card">): Promise<Act & { line?: string }> {
   const answer = await api.POST("/v1/intake/operations", {
-    params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, ...(refers && { about, quote }) },
+    params: { header: { "Nora-Person": person } }, body: { id, kind: "message", text, reply_to: null, ...(refers && { about, quote }) },
   });
   const act = await acted(Promise.resolve(answer));
   const said = answer.data?.payload;

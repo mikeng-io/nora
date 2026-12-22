@@ -27,6 +27,8 @@ class TimeTrigger:
     recurrence: RecurrenceRule | None = None
     series_anchor: datetime | None = None
     series_offset: int = 0
+    #: A repeating look: its first fulfilling delivery ends it, whatever its silent looks.
+    stop_after_delivery: bool = False
 
     def occurrence(self, index: int) -> datetime | None:
         rule = self.recurrence
@@ -80,12 +82,12 @@ def decode_time_trigger(value: object) -> TimeTrigger | None:
             return None
         rule = _rule(zone, recurrence)
         anchor, offset = recurrence.get("anchor"), recurrence.get("offset", 0)
-        start = aware_instant(anchor)
-        if type(offset) is not int or offset < 0:
+        start, stops = aware_instant(anchor), recurrence.get("stop_after_delivery", False)
+        if type(offset) is not int or offset < 0 or type(stops) is not bool:
             return None
         if start is None and (anchor is not None or offset):
             return None
-        return TimeTrigger(at, zone, rule, start, offset)
+        return TimeTrigger(at, zone, rule, start, offset, stops)
     except (ValueError, ZoneInfoNotFoundError):
         return None
 
@@ -112,6 +114,8 @@ def time_trigger_field(value: Mapping[str, object]) -> str | None:
             _rule(zone, alone)
         except ValueError:
             return f"trigger.recurrence.{key}"
+    if type(recurrence.get("stop_after_delivery", False)) is not bool:
+        return "trigger.recurrence.stop_after_delivery"
     return "trigger.recurrence"
 
 

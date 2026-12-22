@@ -140,6 +140,9 @@ opt-out recorded on either applies after linking. A missing or malformed
 preference is unavailable to the reader, and a changed preference stops later
 input from reaching a model. Only the holder may clear their preference.
 
+The choice to be off [recognition](../media/recognition.md#boundaries) is held and read
+the same way, and only its holder may turn it on again.
+
 ## Lifecycle
 
 Leaving a room or unit ends that membership, not the identity. Revoking a binding

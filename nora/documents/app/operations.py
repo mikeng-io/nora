@@ -1,4 +1,4 @@
-"""Operation use cases for the `documents` API contract: archive, delete, restore and read-back."""
+"""Operation use cases for the `files` API contract: archive, delete, restore and read-back."""
 
 from __future__ import annotations
 

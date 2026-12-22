@@ -52,6 +52,20 @@ export function useConversation(waits: boolean) {
     if (done.length) drop(...done);
   }, [written, recorded, room.dataUpdatedAt]);
 
+  // It takes the place of a read that was under way, which may have been for something new.
+  const readOn = async () => {
+    const cut = room.isRefetching;
+    await room.fetchNextPage();
+    if (cut) void room.refetch();
+  };
+  // As many pages are read again as before, so new lines push the oldest out: where the person had gone back, it reads on until it is there again.
+  const reached = useRef(Infinity);
+  useEffect(() => {
+    const first = recorded[0] && room.data!.pages.length > 1 ? Date.parse(recorded[0].at) : null;
+    if (first !== null && first > reached.current && room.hasNextPage) void readOn();
+    reached.current = first === null ? Infinity : Math.min(first, reached.current);
+  }, [recorded]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Her rosette answers with her: a line that arrives while the page is open, not those it opened with.
   const hers = recorded.findLast((l) => l.from === "nora")?.id;
   const heard = useRef<string | undefined>(undefined);
@@ -89,12 +103,7 @@ export function useConversation(waits: boolean) {
     convertMessage: asMessage,
     onNew: take,
     hasEarlier: room.hasNextPage,
-    onLoadEarlier: async () => {
-      // It takes the place of a read that was under way, which may have been for something new.
-      const cut = room.isRefetching;
-      await room.fetchNextPage();
-      if (cut) void room.refetch();
-    },
+    onLoadEarlier: readOn,
   });
 
   // What is typed is kept on the device as it is typed, and comes back when its writer does.
@@ -114,10 +123,6 @@ export function useConversation(waits: boolean) {
   return { runtime, over, unavailable: room.isError };
 }
 
-/** Runs it when no other open page of this browser is at the same work. */
-const inTurn = (name: string, signal: AbortSignal, work: () => Promise<void>) =>
-  (navigator.locks ? navigator.locks.request(name, { signal }, work).catch(() => {}) : work());
-
 /** Sends what waits, one at a time and oldest first, whichever page it was written in. Sent again after no answer or a closed page, it is still one message. */
 function useSending(waits: boolean) {
   const client = useQueryClient();
@@ -129,8 +134,9 @@ function useSending(waits: boolean) {
     let again: ReturnType<typeof setTimeout>;
     const left = new AbortController();
     const goOn = () => setAttempt((n) => n + 1);
-    void inTurn(`nora/${who}/sending`, left.signal, async () => {
-      const first = oldest();
+    // Only one open page of this browser is at it at a time.
+    void navigator.locks.request(`nora/${who}/sending`, { signal: left.signal }, async () => {
+      const first = oldest(who);
       if (left.signal.aborted || !first) return;
       const { outcome, line } = await send(who, first).catch((e): Act & { line?: string } => {
         // Somebody else is signed in by now, or nobody: it stays with its writer.
@@ -142,7 +148,7 @@ function useSending(waits: boolean) {
       if (outcome === "complete") { took(first.id, line); void client.invalidateQueries({ queryKey: q.portalLines.queryKey }); }
       else refuse(first.id);
       goOn();
-    });
+    }).catch(() => {});
     return () => { left.abort(); clearTimeout(again); };
   }, [waits, who, next, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 }

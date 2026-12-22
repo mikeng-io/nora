@@ -194,7 +194,7 @@ class SqlIntentionBatch:
     async def _series_pending(self, intention: Mapping[str, Any]) -> bool:
         """A closed claim counts only if its pass delivered; silence also closes one."""
         schedule = decode_time_trigger(intention["trigger"])
-        if schedule is None or schedule.recurrence is None:
+        if schedule is None or schedule.recurrence is None or schedule.stop_after_delivery:
             return False
         stimulus, claim = GRAPH_STIMULUS.c, GRAPH_STIMULUS_CLAIM.c
         # The act read's own filters, then its latest outcome: done, not uncertain or failed.
