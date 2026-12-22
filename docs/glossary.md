@@ -193,6 +193,7 @@
 | live structured data |  |  | [design/location/README.md](design/location/README.md) |
 | location reads |  |  | [design/location/README.md](design/location/README.md) |
 | loop suite | the cases that measure one production loop's own decisions: the reflection suite or the engagement suite |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
+| Manage | the place in the portal that shows the people and rooms of a unit with every access statement that stands there, and where whoever may write one does so |  | [design/web/manage.md](design/web/manage.md) |
 | management operation |  |  | [design/identity/access.md](design/identity/access.md) |
 | management subjects | the holders of access statements within one resource of a person's management reach, each with every statement there that person may read |  | [design/api/contracts.md](design/api/contracts.md) |
 | many accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |

@@ -3,7 +3,7 @@ import { api, every, read, Unavailable } from "./client";
 import { sampled } from "./demo";
 import { portalLines } from "./messages";
 import { liveMusic } from "./sample/music";
-import { proposed, type Me, type Read } from "./proposed";
+import { proposed, readable, type Me, type Read, type Statement } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
 export async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
@@ -77,5 +77,14 @@ export const q = {
   /** They are worked out while the song is fetched, so a new one may take a moment. */
   musicLevels: (track: string) => queryOptions({ queryKey: ["music-levels", track], queryFn: () => proposal(proposed.musicLevels(track)), staleTime: Infinity }),
   health: queryOptions({ queryKey: ["health"], queryFn: () => proposal(proposed.health()) }),
-  grants: queryOptions({ queryKey: ["grants"], queryFn: () => proposal(proposed.grants()) }),
+  /** What the one who asks manages, with every statement on it that they may read: a place at a time, and shown only once all of it is there. Statements do not say where they stand, so the page keeps it with them. */
+  managed: queryOptions({
+    queryKey: ["managed", "places"],
+    queryFn: async () => {
+      const { payload: places, ...answer } = await proposal(proposed.resources());
+      const each = await Promise.all((places ?? []).filter(readable).map(async ({ id }) => ((await proposal(proposed.statements(id))).payload ?? []).map((s): Statement => ({ ...s, place: id }))));
+      return { ...answer, payload: places && { places, statements: each.flat() } };
+    },
+  }),
+  managedPeople: (within: string) => queryOptions({ queryKey: ["managed", "people", within], queryFn: () => proposal(proposed.managedPeople(within)) }),
 };

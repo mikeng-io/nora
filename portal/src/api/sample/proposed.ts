@@ -1,6 +1,6 @@
 // Sample answers for what the API does not serve yet (see ../proposed.ts).
 import type {
-  Act, Answer, Holdings, HoldingsAsked, HoldingWhole, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Grant, Health, Lesson, Look, MapWeek, NoraState,
+  Act, Answer, Holdings, HoldingsAsked, HoldingWhole, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Health, Lesson, Look, MapWeek, NoraState,
   Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Card } from "../../cards/card";
@@ -11,6 +11,7 @@ import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
 import { sampleMusic } from "./music";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
+import { sampleManage } from "./manage";
 import { announce, sampleState } from "./state";
 import { threadRoom } from "./threads";
 import { now as clockNow } from "../../now";
@@ -383,17 +384,5 @@ export const sampleProposed = {
       { part: "Sign-in", detail: "Ory", state: "working", since: null },
     ]);
   },
-  async grants(): Promise<Read<Grant[]>> {
-    return read([
-      { person: you, action: "Manage people and access", where: "Sunday hikers" },
-      { person: theo, action: "Talk with Nora", where: "Sunday hikers, Flat 12" },
-      { person: mei, action: "Talk with Nora", where: "Sunday hikers" },
-      { person: ravi, action: "Talk with Nora", where: "Sunday hikers" },
-    ]);
-  },
-  async admit(name: string): Promise<Act> {
-    await pause(300);
-    return name.trim() ? complete : { outcome: "rejected", reason: "no_name" };
-  },
+  ...sampleManage,
 };
-
