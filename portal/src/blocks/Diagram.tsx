@@ -90,7 +90,7 @@ function Drawing({ source, caption }: Props<"Diagram">) {
   const words = drawn === null && (failed || paper);
   return (
     <>
-      {words && <><p className="soft">{t("block.noDiagram")}</p><pre tabIndex={0} dir="auto">{source}</pre></>}
+      {words && <div className={failed ? undefined : "late"}><p className="soft">{t(failed ? "block.noDiagram" : "block.lateDiagram")}</p><pre tabIndex={0} dir="auto">{source}</pre></div>}
       <div className="bk-drawn" role="img" aria-label={caption} tabIndex={0} hidden={words} ref={frame} data-drawing={(!failed && drawn !== dark) || undefined} data-dark={drawn || undefined} />
     </>
   );

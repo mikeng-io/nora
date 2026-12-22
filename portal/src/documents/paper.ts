@@ -2,16 +2,27 @@ import { useEffect } from "react";
 import { flushSync } from "react-dom";
 import { markLinksForPrint } from "../../../app/src/lib/documents/print";
 import { onPaper } from "../shell/dark";
+import { store } from "../shell/store";
 
-/** How long a map or a diagram may take before the page is printed without waiting for it. */
-const PATIENCE = 8_000;
+/** How long nothing more may come of the maps and diagrams before the page is printed without the rest. */
+const PATIENCE = 15_000;
+/** Whether what goes on paper is still being drawn. */
+export const preparing = store(false);
 
-/** Opens the browser's print once everything that has to be drawn is there, and drawn light. */
+/** Opens the browser's print once everything that has to be drawn is there, and drawn light, unless the page is left first. */
 export async function print() {
+  if (preparing.get()) return;
+  preparing.set(true);
   onPaper.set(true);
-  const until = Date.now() + PATIENCE;
-  do await new Promise((r) => setTimeout(r, 120)); while (Date.now() < until && document.querySelector(".docsheet [data-drawing]"));
-  window.print();
+  let left = Infinity, came = Date.now();
+  do {
+    await new Promise((r) => setTimeout(r, 120));
+    const now = document.querySelectorAll(".docsheet [data-drawing]").length;
+    if (now < left) came = Date.now();
+    left = now;
+  } while (onPaper.get() && left && Date.now() - came < PATIENCE);
+  preparing.set(false);
+  if (onPaper.get()) window.print();
 }
 
 /** While a document is open, whichever way the browser's print is reached, it gets the whole of it: light, with nothing left closed. Says whether that is now. */

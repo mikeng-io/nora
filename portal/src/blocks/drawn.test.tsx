@@ -70,9 +70,24 @@ test("what is not drawn when it is put on paper is there in its words, and leave
   await act(async () => { await new Promise((r) => setTimeout(r)); });
   expect(box.textContent).not.toContain("Harbour");
   await act(async () => onPaper.set(true));
-  expect([box.textContent!.includes("A-->Harbour"), box.textContent!.includes(NONE), box.querySelector<HTMLElement>(".bk-drawn")!.hidden]).toEqual([true, true, true]);
+  const late = () => [...box.querySelectorAll(".late")].map((el) => el.textContent);
+  // It is only late. That it cannot be drawn would not be true.
+  expect(late()).toEqual(["This diagram was not ready when this was printed. This is what it says.flowchart LR\n  A-->Harbour", "The map was not ready when this was printed."]);
+  expect([box.textContent!.includes("can't be drawn"), box.querySelector<HTMLElement>(".bk-drawn")!.hidden]).toEqual([false, true]);
   await act(async () => { done(); await new Promise((r) => setTimeout(r)); });
-  expect([box.textContent!.includes("Harbour"), box.textContent!.includes(NONE), box.querySelector<HTMLElement>(".bk-drawn")!.hidden]).toEqual([false, false, false]);
+  expect([box.textContent!.includes("Harbour"), late(), box.querySelector<HTMLElement>(".bk-drawn")!.hidden]).toEqual([false, [], false]);
+});
+
+test("what cannot be drawn says so on the screen and on paper", async () => {
+  drawing.wait = Promise.reject(new Error("no picture"));
+  drawing.wait.catch(() => {});
+  await act(async () => (root = createRoot(box)).render(<Drawn of={{ type: "Section", props: {}, children: [{ type: "Diagram", props: { source: "flowchart LR\n  A-->Harbour", caption: "c" } }, { type: "Map", props: { caption: "c", places: [at("Here", 5)] } }] } as Node} />));
+  await act(async () => { await new Promise((r) => setTimeout(r)); });
+  const said = () => [box.textContent!.includes("This diagram can't be drawn."), box.textContent!.includes(NONE), box.querySelector(".late")];
+  expect(said()).toEqual([true, true, null]);
+  await act(async () => onPaper.set(true));
+  await act(async () => { await new Promise((r) => setTimeout(r)); });
+  expect(said()).toEqual([true, true, null]);
 });
 
 test("a part of a document that nobody comes near is drawn once the page is calm, and one on a card waits for its reader", async () => {

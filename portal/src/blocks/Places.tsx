@@ -47,7 +47,7 @@ function Ground({ pins, way, loose = false, on, choose }: { pins: Pin[]; way: Ln
     <div className="bk-ground" aria-hidden="true">
       <Near high={0}>
         <CityPicture
-          points={[...pins.map((p) => p.at), ...way]} tilt margin={44} closest={15.2} none={<span className="bk-lost">{t("block.noMap")}</span>}
+          points={[...pins.map((p) => p.at), ...way]} tilt margin={44} closest={15.2} none={(late) => <span className={late ? "bk-lost late" : "bk-lost"}>{t(late ? "block.lateMap" : "block.noMap")}</span>}
           way={way.length > 1 ? { through: way, drawn: loose ? soft : straight } : undefined}
           marks={pins.map((p) => ({ key: String(p.key), at: p.at, pin: (
             <span className={loose ? "bk-pin" : "bk-pin set"} data-on={on === p.key || undefined} onPointerEnter={() => choose(p.key)} onPointerLeave={() => choose(null)} onClick={() => choose(p.key)}>{p.sign}</span>

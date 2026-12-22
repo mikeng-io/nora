@@ -109,6 +109,19 @@ test("paper gets what nobody came near and what is closed, and the page is as it
   expect([sheet(), box.querySelector(".docsheet")!.hasAttribute("data-paper")]).toEqual([was, false]);
 });
 
+test("the button says that the page is made ready for paper, and once somebody leaves nothing is printed", async () => {
+  const printed = vi.fn();
+  vi.stubGlobal("print", printed);
+  await open("/documents/doc-hill");
+  await shows(() => expect(named("Print")).toBeDefined());
+  await press(named("Print"));
+  expect([named("Getting it ready…").getAttribute("aria-busy"), named("Print")]).toEqual(["true", undefined]);
+  await press(named("Documents"));
+  await shows(() => expect(box.textContent).toBe("the list"));
+  await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+  expect(printed).not.toHaveBeenCalled();
+});
+
 test("slides are walked by the keyboard, are where the address says, and give the page back", async () => {
   const { at } = await open("/documents/doc-hill");
   await shows(() => expect(named("Slides")).toBeDefined());

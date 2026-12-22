@@ -56,7 +56,7 @@ format, none is stored, and there is no second renderer on the server.
 | **page** | the whole document on one sheet |
 | **contents** | the sections of a long document, to go to one and to see which one is being read |
 | **slides** | the opening, then one top-level section a slide, over the whole screen. The address names the slide, so it can be shared and returned to |
-| **paper** | the browser's own print, which is also how a document becomes a PDF: light whatever the theme, everything closed opened, nothing cut off, addresses written out. Printed from the page it waits until everything is drawn. The browser's own menu waits for nothing, so a map or a diagram that is not drawn by then is there in its words |
+| **paper** | the browser's own print, which is also how a document becomes a PDF: light whatever the theme, everything closed opened, nothing cut off, addresses written out. Printed from the page it waits until everything is drawn, for as long as one part after another comes, and says so meanwhile. The browser's own menu waits for nothing. A map or a diagram that is not drawn by then is there in its words, which say that it was not ready |
 | **an older version** | a revision as it was, which says that it is one and leads back to the current one |
 
 - **The page is the reader's, the words are the writer's.** Dates, counts and every word the
