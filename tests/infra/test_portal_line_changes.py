@@ -330,11 +330,11 @@ async def test_live_changes_has_both_audiences_when_given_the_direct_access() ->
     both = live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                         authority=None, direct_access=direct, primary_unit=unit)  # type: ignore[arg-type]
     audiences = both.hub.audiences
-    assert isinstance(audiences[ContractName.DOCUMENTS], DocumentChangeAudience)
+    assert isinstance(audiences[ContractName.FILES], DocumentChangeAudience)
     assert isinstance(audiences[ContractName.GRAPH], DirectChangeAudience)
     alone = live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                          authority=None)  # type: ignore[arg-type]
-    assert set(alone.hub.audiences) == {ContractName.DOCUMENTS}
+    assert set(alone.hub.audiences) == {ContractName.FILES}
     with pytest.raises(ValueError):
         live_changes(database_url="postgresql+asyncpg://x/y", topology=None,  # type: ignore[arg-type]
                      authority=None, direct_access=direct)  # type: ignore[arg-type]
@@ -346,22 +346,22 @@ async def test_one_stream_hears_of_documents_and_lines_each_on_its_own(live: Liv
     async def rooms(_person: str) -> frozenset[tuple[str, str]]:
         return frozenset({room})
 
-    live.hub.audiences[ContractName.DOCUMENTS] = DocumentChangeAudience(rooms)
+    live.hub.audiences[ContractName.FILES] = DocumentChangeAudience(rooms)
     task, ada = await live.stream(OTHER)
     live.access.denied.add(OTHER)
 
     # Losing `direct` is told for the messages alone.
     assert await asyncio.wait_for(ada.get(), 15) == ACCESS_FRAME
     async with live.scenario.engine.begin() as conn:
-        await publish(conn, Change(ContractName.DOCUMENTS, ("documents",), room))
+        await publish(conn, Change(ContractName.FILES, ("documents",), room))
     await _line(live.scenario, OTHER, "Generated words she is not told of")
     assert await asyncio.wait_for(ada.get(), 15) == notice_frame(
-        ContractName.DOCUMENTS, "documents", ChangeKind.CONTENT_CHANGED)
+        ContractName.FILES, "documents", ChangeKind.CONTENT_CHANGED)
     await live.quiet(ada)
     assert not task.done()
 
 
-async def test_the_contract_document_lists_the_graph_notice_beside_the_documents_one(
+async def test_the_contract_document_lists_the_graph_notice_beside_the_files_one(
     live: Live,
 ) -> None:
     paths: dict[str, Any] = {}
@@ -375,7 +375,7 @@ async def test_the_contract_document_lists_the_graph_notice_beside_the_documents
     listed = paths["/v1/changes"]["get"]["responses"]["200"]["content"]["text/event-stream"]
     assert [part["$ref"] for part in listed["schema"]["anyOf"]] == [
         "#/components/schemas/changes.notice", "#/components/schemas/changes.line_notice"]
-    for name, contract in (("notice", "documents"), ("line_notice", "graph")):
+    for name, contract in (("notice", "files"), ("line_notice", "graph")):
         assert schemas[f"changes.{name}"]["properties"]["contract"]["const"] == contract
     assert schemas["changes.line_notice"]["properties"]["collection"]["const"] == "messages"
     assert schemas["changes.notice"]["properties"]["collection"]["enum"] == [

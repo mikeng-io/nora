@@ -168,7 +168,7 @@ async def _access() -> dict[str, Any]:
 async def _start(url: str, dsn: str | None = None, **listener: Any) -> Live:
     access = await _access()
     named = access["named"]
-    hub = ChangeHub({ContractName.DOCUMENTS: DocumentChangeAudience(named)}, TIMINGS)
+    hub = ChangeHub({ContractName.FILES: DocumentChangeAudience(named)}, TIMINGS)
     heard = _Heard(hub)
     settings = {"health_interval": 0.2, "health_timeout": 1.0, "backoff": (0.05,), **listener}
     changes = ChangeListener(dsn or listen_dsn(url), heard, **settings)
@@ -241,7 +241,7 @@ async def _v1(live: Live, aiohttp_client: Any) -> Any:
 
 
 async def _submit(client: Any, body: dict[str, Any]) -> str:
-    resp = await client.post("/v1/documents/operations", json={"id": str(uuid4()), **body},
+    resp = await client.post("/v1/files/operations", json={"id": str(uuid4()), **body},
                              headers={"Authorization": f"Bearer {TOKEN}"})
     return str((await resp.json())["outcome"])
 
@@ -256,7 +256,7 @@ async def test_each_operation_publishes_exactly_its_collections_and_a_read_after
     async def told() -> bytes:
         return await asyncio.wait_for(sent.get(), 15)
 
-    both = b"".join(notice_frame(ContractName.DOCUMENTS, c, CONTENT) for c in WRITTEN_COLLECTIONS)
+    both = b"".join(notice_frame(ContractName.FILES, c, CONTENT) for c in WRITTEN_COLLECTIONS)
     document_id = await _create(live)
     assert await told() == both
     revised = await live.store.add_revision(document_id=document_id, base_revision=1,
@@ -277,7 +277,7 @@ async def test_each_operation_publishes_exactly_its_collections_and_a_read_after
         heard = await asyncio.wait_for(live.heard.changes.get(), 15)
         assert heard == document_change(ROOM_A, collections)
         assert await told() == b"".join(
-            notice_frame(ContractName.DOCUMENTS, c, CONTENT) for c in collections)
+            notice_frame(ContractName.FILES, c, CONTENT) for c in collections)
         after = await live.store.get(document_id=document_id)  # a read after the notice
         assert after is not None and after.summary.state == state
     assert await live.until_marker() == []
@@ -378,7 +378,7 @@ async def test_a_change_in_a_room_that_names_nobody_reaches_no_stream_even_its_m
     for document_id, by in ((mine, "alice"), (theirs, "bob")):  # the positive controls
         await live.store.change_state(document_id=document_id, state="archived", set_by=by)
     # A notice of the open room's document would add a revisions frame, merged or before.
-    documents_only = notice_frame(ContractName.DOCUMENTS, "documents", CONTENT)
+    documents_only = notice_frame(ContractName.FILES, "documents", CONTENT)
     assert await asyncio.wait_for(alice_sent.get(), 15) == documents_only
     assert await asyncio.wait_for(bob_sent.get(), 15) == documents_only
 
@@ -391,7 +391,7 @@ async def test_a_stalled_client_blocks_no_write_and_no_one_else_and_holds_no_poo
     _, stalled, _ = await _stream(live, "alice", stall=stall)
     _, flowing, _ = await _stream(live, "alice", sent=sent)
     _, _, _ = await _stream(live, "bob")
-    both = b"".join(notice_frame(ContractName.DOCUMENTS, c, CONTENT) for c in WRITTEN_COLLECTIONS)
+    both = b"".join(notice_frame(ContractName.FILES, c, CONTENT) for c in WRITTEN_COLLECTIONS)
     for n in range(TIMINGS.slow_bound + 2):
         await asyncio.wait_for(_create(live, title=f"doc {n}"), 15)  # the write completes
         assert await asyncio.wait_for(sent.get(), 15) == both  # and the other stream is told
@@ -431,7 +431,7 @@ async def test_a_dropped_listener_closes_every_stream_refuses_new_ones_and_recov
     _reopens(live)
 
 
-@pytest.mark.parametrize("payload", ["not json", json.dumps({"contract": "documents"})])
+@pytest.mark.parametrize("payload", ["not json", json.dumps({"contract": "files"})])
 async def test_an_unreadable_payload_closes_the_streams_and_listening_goes_on(
     live: Live, payload: str,
 ) -> None:

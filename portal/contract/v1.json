@@ -998,6 +998,17 @@
       "title": "Platform",
       "type": "string"
      },
+     "reply_to": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MessageReplyTo"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "said_at": {
       "format": "date-time",
       "title": "Said At",
@@ -1063,6 +1074,32 @@
      "recorded_at"
     ],
     "title": "MessageOperationItem",
+    "type": "object"
+   },
+   "MessageReplyTo": {
+    "description": "The line of hers a person's portal line answers, and the part it kept while that line is\nstill shown and still says it.",
+    "properties": {
+     "message_id": {
+      "title": "Message Id",
+      "type": "string"
+     },
+     "part": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Part"
+     }
+    },
+    "required": [
+     "message_id"
+    ],
+    "title": "MessageReplyTo",
     "type": "object"
    },
    "OperationOutcome": {
@@ -1615,6 +1652,36 @@
      "complete"
     ],
     "title": "ReadSourcePayload",
+    "type": "object"
+   },
+   "ReplyTo": {
+    "additionalProperties": false,
+    "description": "The line of hers a message answers, by the id `GET /v1/graph/messages` gives it, and the\npart of it that was picked, kept as sent: never trimmed.",
+    "properties": {
+     "message_id": {
+      "maxLength": 20,
+      "title": "Message Id",
+      "type": "string"
+     },
+     "part": {
+      "anyOf": [
+       {
+        "maxLength": 4000,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Part"
+     }
+    },
+    "required": [
+     "message_id"
+    ],
+    "title": "ReplyTo",
     "type": "object"
    },
    "RoomItem": {
@@ -3714,6 +3781,17 @@
       "title": "Kind",
       "type": "string"
      },
+     "reply_to": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ReplyTo"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "text": {
       "title": "Text",
       "type": "string"
@@ -4316,7 +4394,7 @@
     "summary": "Nora API contract document"
    }
   },
-  "/v1/documents/blobs/{key}": {
+  "/v1/files/blobs/{key}": {
    "get": {
     "operationId": "get_document_blobs",
     "parameters": [
@@ -4576,7 +4654,7 @@
      "person"
     ],
     "x-nora-collection": "blobs",
-    "x-nora-contract": "documents",
+    "x-nora-contract": "files",
     "x-nora-kind": "blob",
     "x-nora-name": "document_blobs",
     "x-nora-outcomes": [
@@ -4586,7 +4664,7 @@
     ]
    }
   },
-  "/v1/documents/documents": {
+  "/v1/files/documents": {
    "get": {
     "operationId": "list_documents",
     "parameters": [
@@ -4701,7 +4779,7 @@
      "person"
     ],
     "x-nora-collection": "documents",
-    "x-nora-contract": "documents",
+    "x-nora-contract": "files",
     "x-nora-kind": "list",
     "x-nora-name": "documents",
     "x-nora-outcomes": [
@@ -4711,7 +4789,7 @@
     ]
    }
   },
-  "/v1/documents/documents/{id}": {
+  "/v1/files/documents/{id}": {
    "get": {
     "operationId": "get_documents",
     "parameters": [
@@ -4801,7 +4879,7 @@
      "person"
     ],
     "x-nora-collection": "documents",
-    "x-nora-contract": "documents",
+    "x-nora-contract": "files",
     "x-nora-kind": "item",
     "x-nora-name": "documents",
     "x-nora-outcomes": [
@@ -4811,7 +4889,7 @@
     ]
    }
   },
-  "/v1/documents/documents/{id}/revisions": {
+  "/v1/files/documents/{id}/revisions": {
    "get": {
     "operationId": "list_document_revisions",
     "parameters": [
@@ -4920,7 +4998,7 @@
      "person"
     ],
     "x-nora-collection": "revisions",
-    "x-nora-contract": "documents",
+    "x-nora-contract": "files",
     "x-nora-kind": "sub_list",
     "x-nora-name": "document_revisions",
     "x-nora-outcomes": [
@@ -4931,7 +5009,7 @@
     "x-nora-parent": "documents"
    }
   },
-  "/v1/documents/documents/{id}/revisions/{n}": {
+  "/v1/files/documents/{id}/revisions/{n}": {
    "get": {
     "operationId": "get_document_revisions",
     "parameters": [
@@ -5029,7 +5107,7 @@
      "person"
     ],
     "x-nora-collection": "revisions",
-    "x-nora-contract": "documents",
+    "x-nora-contract": "files",
     "x-nora-kind": "sub_item",
     "x-nora-name": "document_revisions",
     "x-nora-outcomes": [
@@ -5040,7 +5118,7 @@
     "x-nora-parent": "documents"
    }
   },
-  "/v1/documents/exports": {
+  "/v1/files/exports": {
    "get": {
     "operationId": "list_computer_exports",
     "parameters": [
@@ -5141,7 +5219,7 @@
      "person"
     ],
     "x-nora-collection": "exports",
-    "x-nora-contract": "documents",
+    "x-nora-contract": "files",
     "x-nora-kind": "list",
     "x-nora-name": "computer_exports",
     "x-nora-outcomes": [
@@ -5151,7 +5229,7 @@
     ]
    }
   },
-  "/v1/documents/exports/{id}": {
+  "/v1/files/exports/{id}": {
    "get": {
     "operationId": "get_computer_exports",
     "parameters": [
@@ -5241,7 +5319,7 @@
      "person"
     ],
     "x-nora-collection": "exports",
-    "x-nora-contract": "documents",
+    "x-nora-contract": "files",
     "x-nora-kind": "item",
     "x-nora-name": "computer_exports",
     "x-nora-outcomes": [
@@ -5251,7 +5329,7 @@
     ]
    }
   },
-  "/v1/documents/operations": {
+  "/v1/files/operations": {
    "post": {
     "operationId": "submit_document_operations",
     "parameters": [
@@ -5425,7 +5503,7 @@
     "x-nora-callers": [
      "person"
     ],
-    "x-nora-contract": "documents",
+    "x-nora-contract": "files",
     "x-nora-fresh-proof": [],
     "x-nora-kind": "operation",
     "x-nora-name": "document_operations",
@@ -5448,7 +5526,7 @@
     ]
    }
   },
-  "/v1/documents/operations/{id}": {
+  "/v1/files/operations/{id}": {
    "get": {
     "operationId": "get_document_operations",
     "parameters": [
@@ -5539,7 +5617,7 @@
      "person"
     ],
     "x-nora-collection": "operations",
-    "x-nora-contract": "documents",
+    "x-nora-contract": "files",
     "x-nora-kind": "operation_record",
     "x-nora-name": "document_operations",
     "x-nora-outcomes": [
@@ -5549,9 +5627,9 @@
     ]
    }
   },
-  "/v1/documents/queries": {
+  "/v1/files/queries": {
    "post": {
-    "operationId": "query_documents",
+    "operationId": "query_files",
     "requestBody": {
      "content": {
       "application/json": {
@@ -5659,7 +5737,7 @@
     "x-nora-collections": [
      "documents"
     ],
-    "x-nora-contract": "documents",
+    "x-nora-contract": "files",
     "x-nora-kind": "query",
     "x-nora-outcomes": [
      "ok",

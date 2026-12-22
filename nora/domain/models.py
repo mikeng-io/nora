@@ -44,6 +44,9 @@ class Quote:
     # The quoting sender's unverified copy; never rendered to the model.
     text: str
     quoted_ts: int
+    # Set only by code: a portal message's line by its row id, and the part of it that line says.
+    row_id: int | None = None
+    part: str | None = None
 
 
 @dataclass(frozen=True)
@@ -521,5 +524,8 @@ class TagContext:
     # The deeper quote-read rows when the prompt shows fewer. Empty means use
     # `transcript`.
     lookup_transcript: tuple[TranscriptRow, ...] = ()
+    # The line a portal message answers, read by its row id as the turn runs; None when it is
+    # gone or could not be read. Beside the transcript, never in it.
+    quoted: TranscriptRow | None = None
 
 

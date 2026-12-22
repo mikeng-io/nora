@@ -15,11 +15,8 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from os.path import realpath
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, cast
+from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
-
-if TYPE_CHECKING:
-    pass
 
 import aiohttp
 from aiohttp import typedefs, web
@@ -56,7 +53,7 @@ from nora.platform.bridge.wire import attachment_key_ok
 
 from . import music_messages as m
 from .adapter import DiscordAdapter
-from .channels import ClientChannelDirectory
+from .channels import ClientChannelDirectory, Placement, event_channel, placement_of
 from .command_acts import DiscordCommandActs
 from .discord_presence import DiscordPresence
 from .listener import DiscordListener
@@ -431,15 +428,22 @@ class DiscordBridge:
             return True
         return bool({str(s) for s in sender_ids} & granted)
 
-    def _room_id_for(self, guild_id: str, channel: Any) -> str:
-        """Use the parent channel for threads to match parsed room IDs."""
-        ctype = getattr(getattr(channel, "type", None), "value", None)
-        parent = getattr(channel, "parent_id", None)
-        room = (
-            str(parent) if ctype in (10, 11, 12) and parent is not None
-            else str(getattr(channel, "id", ""))
-        )
-        return f"{guild_id}/{room}"
+    def _counted(self, place: Placement) -> Placement:
+        """Count a refused thread by its reason alone, never its id, name or content."""
+        if place.refused is not None and self._metrics is not None:
+            self._metrics.inc("nora_discord_thread_refusals_total", reason=place.refused)
+        return place
+
+    async def _place(self, guild_id: Any, channel_id: Any, channel: Any = None) -> Placement:
+        room = self._admit_room(f"{guild_id}/{channel_id}")
+        return self._counted(await self._channels.place(
+            channel_id=str(channel_id), channel=channel, room=room))
+
+    async def _message_place(self, raw: Any) -> Placement:
+        channel_id = getattr(getattr(raw, "channel", None), "id", None)
+        guild_id = getattr(getattr(raw, "guild", None), "id", None)
+        room = self._admit_room(f"{guild_id}/{channel_id}")
+        return self._counted(await self._channels.place_message(raw, room=room))
 
     async def _slash_admission(self, interaction: Any) -> bool:
         """Slash commands require both capture scope and the room's sender grant."""
@@ -448,14 +452,11 @@ class DiscordBridge:
             with contextlib.suppress(Exception):
                 await self._command_acts.denied(interaction, m.music_not_in_server_line())
             return False
-        channel = getattr(interaction, "channel", None)
         channel_id = getattr(interaction, "channel_id", None)
-        if channel is None and channel_id is not None:
-            channel = self._channel(channel_id)
-        conv_id = (
-            self._room_id_for(str(guild_id), channel)
-            if channel is not None
-            else f"{guild_id}/{channel_id}")
+        place = await self._place(guild_id, channel_id, getattr(interaction, "channel", None))
+        if place.refused is not None:
+            return False   # a private thread gets no answer, and no denial is recorded
+        conv_id = f"{guild_id}/{place.parent or channel_id}"
         user_id = str(getattr(getattr(interaction, "user", None), "id", "") or "")
         admitted = self._admit_room(conv_id)
         if admitted and self._admit_requester(conv_id, (user_id,)):
@@ -577,6 +578,8 @@ class DiscordBridge:
     # ---- inbound capture (durable queue — core worker's wire, unchanged) ----
 
     async def _capture_message(self, raw: Any) -> None:
+        if (await self._message_place(raw)).refused is not None:
+            return
         msg = parse_discord_message(raw, own_id=self.self_id)
         # Message-carried observations ride the utterance's own envelope — ONE durable source
         # obligation, one wake: a poll created as a message, a forward's origin metadata.
@@ -607,15 +610,17 @@ class DiscordBridge:
                         trace=dict(carrier))
 
     async def _capture_edit(self, raw_message: Any) -> None:
-        msg = parse_discord_edit(raw_message, own_id=self.self_id)
-        closes = parse_discord_poll_close(
-            raw_message, account_key=self._account_key)
         # EVERY MESSAGE_UPDATE dispatch must consume its own wire frame —
         # a fingerprint FIFO stays aligned only when a non-edit update pops
         # its frame too, even when nothing is captured from it.
         fp = _frame_key("MESSAGE_UPDATE",
                         {"id": str(getattr(raw_message, "id", "") or "")})
         frame = self._pop_frame(fp)
+        if (await self._message_place(raw_message)).refused is not None:
+            return
+        msg = parse_discord_edit(raw_message, own_id=self.self_id)
+        closes = parse_discord_poll_close(
+            raw_message, account_key=self._account_key)
         if msg is None and not closes:
             return
         async with self._capture_lock:
@@ -642,8 +647,11 @@ class DiscordBridge:
                             o, upstream=upstream, trace=dict(carrier))
 
     async def _capture_touch(self, kind: str, payload: Any) -> None:
-        channel_id = str(getattr(payload, "channel_id", "") or "")
-        parent = self._channels.parent_channel(channel_id=channel_id) if channel_id else None
+        place = await self._place(
+            getattr(payload, "guild_id", None), getattr(payload, "channel_id", None))
+        if place.refused is not None:
+            return
+        parent = place.parent
         if kind == "delete":
             msg = parse_discord_delete(payload, room_channel_id=parent)
         elif kind in ("reaction_add", "reaction_remove"):
@@ -922,21 +930,15 @@ class DiscordBridge:
         return ok
 
     def _observation_events(
-        self, kind: str, payload: Any,
+        self, kind: str, payload: Any, parent: str | None = None,
     ) -> tuple[tuple[Any, dict[str, Any]], ...]:
         """Pair observations with frame fingerprints and durable transition keys."""
         ak = self._account_key
-
-        def _room(channel_id: Any) -> str | None:
-            cid = str(channel_id or "")
-            return (self._channels.parent_channel(channel_id=cid)
-                    if cid else None)
-
         if kind in ("poll_vote_add", "poll_vote_remove"):
             added = kind == "poll_vote_add"
             obs = parse_discord_poll_vote(
                 payload, own_id=self.self_id, account_key=ak, added=added,
-                room_channel_id=_room(getattr(payload, "channel_id", None)))
+                room_channel_id=parent)
             if obs is None:
                 return ()
             fp = _frame_key(
@@ -959,7 +961,7 @@ class DiscordBridge:
                      if by_emoji else "")
             obs = parse_discord_reaction_clear(
                 payload, account_key=ak, emoji=emoji,
-                room_channel_id=_room(getattr(payload, "channel_id", None)))
+                room_channel_id=parent)
             if obs is None:
                 return ()
             fp = _frame_key(
@@ -1166,8 +1168,12 @@ class DiscordBridge:
 
     async def _capture_observation(self, kind: str, payload: Any) -> None:
         """Observation envelopes carry message=None and use frame or ledger identity."""
+        scoped = event_channel(kind, payload)
+        place = await self._place(*scoped) if scoped is not None else Placement()
+        if place.refused is not None:
+            return
         try:
-            events = self._observation_events(kind, payload)
+            events = self._observation_events(kind, payload, place.parent)
         except Exception as exc:  # noqa: BLE001 — parse boundary; logged by type
             log.error("%s observation parse raised: %s",
                       kind, type(exc).__name__)
@@ -1367,14 +1373,10 @@ class DiscordBridge:
         return web.json_response(out)
 
     async def get_channel(self, req: web.Request) -> web.Response:
-        ch = self._channel(req.match_info["channel_id"])
-        if ch is None:
+        found = self._read_channel(req.match_info["channel_id"])
+        if found is None:
             return web.json_response({"error": "unknown channel"}, status=404)
-        return web.json_response({
-            "id": str(ch.id), "name": getattr(ch, "name", ""),
-            "guild_id": str((getattr(ch, "guild", None) and ch.guild.id) or ""),
-            "parent_id": str(getattr(ch, "parent_id", None) or "") or None,
-            "type": str(ch.type)})
+        return web.json_response(found)
 
     async def get_presence(self, req: web.Request) -> web.Response:
         guild = self._guild(req.match_info["guild_id"])
@@ -1428,7 +1430,7 @@ class DiscordBridge:
                     return reply(False, None, "cache_unavailable")
                 return reply(True, {
                     "channels": channels,
-                    "threads": self._guild_threads(guild_id)})
+                    "threads": self._channels.guild_threads(guild_id=guild_id)})
             if op == "channel":
                 # `available` is "the cache could be read"; `value` None is a
                 # real "not found". A dead client is not a missing channel.
@@ -1462,21 +1464,10 @@ class DiscordBridge:
     def _member_rows(self, guild_id: str) -> list[dict] | None:
         return held_member_rows(self.current_client(), self._listener, guild_id)
 
-    def _guild_threads(self, guild_id: str) -> dict[str, str]:
-        """Supply thread parents for the app's channel directory snapshot."""
-        guild = self._guild(guild_id)
-        if guild is None:
-            return {}
-        return {
-            str(t.id): str(t.parent_id)
-            for t in getattr(guild, "threads", ()) or ()
-            if getattr(t, "parent_id", None) is not None
-        }
-
     def _read_channel(self, channel_id: str) -> dict[str, Any] | None:
         ch = self._channel(channel_id)
-        if ch is None:
-            return None
+        if ch is None or getattr(placement_of(ch), "refused", None) is not None:
+            return None   # a private thread is never read, not even its name
         return {
             "id": str(ch.id), "name": getattr(ch, "name", ""),
             "guild_id": str((getattr(ch, "guild", None) and ch.guild.id) or ""),
@@ -1660,6 +1651,9 @@ class DiscordRestActionService:
         aid = str(action.get("action_id") or "")
         op = str(action.get("op") or "")
         target = self._target(r.get("target"))
+        guild_id = target.conversation_id.partition("/")[0]
+        if target.thread and (await bridge._place(guild_id, target.thread)).refused:
+            return ActionReply("rejected", kind="thread_refused", message="thread not admitted")
         try:
             if op == "send":
                 result = await bridge._sender.send(

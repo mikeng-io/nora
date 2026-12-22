@@ -4362,7 +4362,7 @@
     "symbol": "SqlIntentionBatch._series_pending",
     "fingerprint": "6a97c1532fd88fbcc1db",
     "count": 1,
-    "owner": "79582676124b3f0f69c3",
+    "owner": "5e45c07dabfb6b2d5a36",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Counts a series' published occurrences and those whose closed proactive claim's pass holds a matching delivery with a done latest outcome, keyed by the exact series; returns two counts."
@@ -4372,7 +4372,7 @@
     "symbol": "SqlIntentionBatch._series_pending",
     "fingerprint": "bc88a09b6c82f18b4e2e",
     "count": 1,
-    "owner": "79582676124b3f0f69c3",
+    "owner": "5e45c07dabfb6b2d5a36",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Tests whether the claiming pass holds a live, visible act matching the intention's own delivery, found by unit and pass; returns one yes or no inside the series count."
@@ -4382,7 +4382,7 @@
     "symbol": "SqlIntentionBatch._series_pending",
     "fingerprint": "b11ab0ecf5fafc48c89a",
     "count": 1,
-    "owner": "79582676124b3f0f69c3",
+    "owner": "5e45c07dabfb6b2d5a36",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reads that act's latest registered, visible outcome verdict; returns one verdict inside the series count."
@@ -4487,7 +4487,7 @@
       "to": "excused",
       "reason": "Delivery arbitration combines authority identity, mechanical destination and outcome verdict/lifecycle with the revocation bit.",
       "proof_kind": "structural-columns",
-      "owner": "394daac76b0950941fb2"
+      "owner": "c378ac8285c2d56497dd"
     },
     "excuse": "operational-metadata",
     "replacement_reason": "Exclude non-answers and treat legacy success as uncertain for duplicate arbitration.",
@@ -4508,7 +4508,7 @@
       "to": "excused",
       "reason": "The lateral prior-outcome read selects only verdict and assertion lifecycle by exact act and unit.",
       "proof_kind": "structural-columns",
-      "owner": "394daac76b0950941fb2"
+      "owner": "c378ac8285c2d56497dd"
     },
     "excuse": "operational-metadata"
   },
@@ -5304,13 +5304,45 @@
   {
     "module": "nora.memory.adapters.proactive_claims",
     "symbol": "_available",
-    "fingerprint": "7057492511f1539f66dc",
+    "fingerprint": "1492637f9e13a1eb200a",
     "count": 1,
-    "tables": "graph_stimulus, intention, graph_stimulus_claim",
-    "purpose": "Pending eligible intention heads; claim's final row lock separate. **Cross-unit workflow.** Bind the unit for both due discovery and the exact claim.",
+    "owner": "ecfc7e8e0b9d00c795cd",
     "guard": "guarded",
-    "replacement_reason": "Distinguish a witnessed condition from a clock occurrence on the same visible intention.",
-    "replaces": "8505ab6c60f7d94a55cb"
+    "reachable_from": null,
+    "proof": "Lists due occurrences of open, visible intentions without a proactive claim or with a released one, less a repeating look that has told its person; returns scheduling keys, the delivery room and who is owed."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "_look_told",
+    "fingerprint": "3cd93622edb77cb29cd9",
+    "count": 1,
+    "owner": "cd5ed95e679b26da2994",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether a repeating look has a fulfilling delivery of its own whose latest outcome is done, by exact unit and intention; returns one yes or no to the due list."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "_look_told",
+    "fingerprint": "d86d75d6ba83a8c7fffa",
+    "count": 1,
+    "owner": "cd5ed95e679b26da2994",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Projects a constant for a fulfilling delivery of the exact unit and intention whose latest outcome is done."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "_look_told",
+    "fingerprint": "02d6b6cc562fb64892f3",
+    "count": 1,
+    "owner": "cd5ed95e679b26da2994",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the latest outcome verdict of that exact delivery; compared inside the test and never returned."
   },
   {
     "module": "nora.memory.adapters.proactive_claims",

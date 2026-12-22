@@ -45,7 +45,9 @@ def message_to_dict(m: NormalizedMessage) -> dict[str, Any]:
         "tags_everyone": m.tags_everyone,
         "quote": ({"quoted_ts": m.quote.quoted_ts,
                    "author_id": m.quote.author_id,
-                   "text": m.quote.text} if m.quote else None),
+                   "text": m.quote.text,
+                   **({"row_id": m.quote.row_id, "part": m.quote.part}
+                      if m.quote.row_id is not None else {})} if m.quote else None),
         "media": [{"platform_id": r.platform_id, "media_type": r.media_type,
                    "filename": r.filename, "size": r.size,
                    "voice_note": r.voice_note, "sticker": r.sticker,
@@ -73,7 +75,9 @@ def message_from_dict(d: dict[str, Any]) -> NormalizedMessage:
         # Strictly true: an envelope from before the flag has no key and reads as not tagging.
         tags_everyone=d.get("tags_everyone") is True,
         quote=(Quote(quoted_ts=int(q["quoted_ts"]), author_id=q["author_id"],
-                     text=q.get("text") or "") if q else None),
+                     text=q.get("text") or "",
+                     row_id=None if q.get("row_id") is None else int(q["row_id"]),
+                     part=q.get("part")) if q else None),
         media=tuple(MediaRef(
             platform_id=str(a["platform_id"]), media_type=a.get("media_type", ""),
             filename=a.get("filename"), size=a.get("size"),
