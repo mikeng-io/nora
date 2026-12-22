@@ -95,11 +95,13 @@ async def test_a_portal_turn_reads_its_rooms_lines_by_owner(world):
     await _said(world, PORTAL, PERSON, "dm", PERSON, "Fixture asked", at_ms=MS - 20)
     await _said(world, PORTAL, PERSON, "dm", "fixture-nora", "Fixture she said", at_ms=MS - 10,
                 nora=True)
-    model = Reads(({"limit": 60},))
+    model = Reads(({"limit": 60}, {"limit": 60, "kind": "text"}, {"limit": 60, "kind": "image"}))
     await _turn(world, model)
 
-    assert _bodies(model.answers[0]) == [
+    whole, text, image = model.answers
+    assert _bodies(whole) == _bodies(text) == [
         "Fixture before merge", "Fixture asked", "Fixture she said", "Fixture question"]
+    assert _bodies(image) == []  # the portal holds no media
 
 
 async def test_paging_back_from_a_shown_line_reaches_the_lines_before_the_first_page(world):
