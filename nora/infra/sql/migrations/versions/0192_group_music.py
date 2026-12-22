@@ -7,8 +7,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql as pg
 
-revision = "0191_group_music"
-down_revision = "0190_drop_recognition_notice"
+revision = "0192_group_music"
+down_revision = "0191_graph_notices"
 branch_labels = None
 depends_on = None
 

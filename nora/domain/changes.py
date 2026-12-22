@@ -1,7 +1,8 @@
 """Change notices: what a write publishes, how it crosses Postgres, and what a stream asks.
 
-A published change names its contract, its collections and that contract's own scope. Whoever
-listens learns only that something changed there; the contract's audience decides who is told.
+A published change names its contract, its collections, the scope of the feed it belongs to and,
+when it is a loss, its kind. Whoever listens learns only that something changed there; the feed's
+audience decides who is told.
 """
 
 from __future__ import annotations
@@ -30,11 +31,13 @@ class ChangeKind(StrEnum):
 
 @dataclass(frozen=True)
 class Change:
-    """One published change: a contract, the collections it touched and the contract's scope."""
+    """One published change: a contract, the collections it touched, its feed's scope, and
+    whether whoever is told of it may see less than before."""
 
     contract: ContractName
     collections: tuple[str, ...]
     scope: tuple[str, ...]
+    kind: ChangeKind = ChangeKind.CONTENT_CHANGED
 
     def __post_init__(self) -> None:
         if not isinstance(self.contract, ContractName):
@@ -46,30 +49,60 @@ class Change:
 
 
 FilesCollection = Literal["documents", "revisions"]
-GraphCollection = Literal["messages"]
+LinesCollection = Literal["messages"]
+HoldingsCollection = Literal["holdings", "threads"]
 MusicCollection = Literal["lists", "songs"]
+
+#: The most audience keys one holdings change names: a NOTIFY payload holds fewer.
+MAX_HOLDING_KEYS = 4000
+
+
+class ChangeFeed(StrEnum):
+    """One stream of a contract's changes, with its own collections, scope and audience. A
+    contract's first feed is named by the contract."""
+
+    FILES = ContractName.FILES.value
+    LINES = ContractName.GRAPH.value
+    HOLDINGS = "graph.holdings"
+    MUSIC = ContractName.MUSIC.value
 
 
 @dataclass(frozen=True)
 class ChangeShape:
-    """What one contract's changes may name: its closed collections and its scope's part count."""
+    """What one feed's changes may name: its contract, closed collections, scope's parts and the
+    kinds it publishes."""
 
+    contract: ContractName
     collections: frozenset[str]
-    scope_parts: int
+    scope_parts: range
+    kinds: frozenset[ChangeKind] = frozenset({ChangeKind.CONTENT_CHANGED})
 
     def admits(self, change: Change) -> bool:
-        """Whether `change` names only this contract's collections and a scope of its shape."""
-        return set(change.collections) <= self.collections and len(change.scope) == self.scope_parts
+        """Whether `change` names only this feed's collections and kinds, and a scope of its
+        shape."""
+        return (change.contract is self.contract and set(change.collections) <= self.collections
+                and len(change.scope) in self.scope_parts and change.kind in self.kinds)
 
 
-# Every contract that publishes changes. Any role that can log in may NOTIFY, so a payload naming
-# anything outside these shapes is unreadable; a files scope is (platform, conversation id),
-# a graph scope is the one person whose direct line changed, a music scope the unit.
-CHANGE_SHAPES: Mapping[ContractName, ChangeShape] = MappingProxyType({
-    ContractName.FILES: ChangeShape(frozenset(get_args(FilesCollection)), 2),
-    ContractName.GRAPH: ChangeShape(frozenset(get_args(GraphCollection)), 1),
-    ContractName.MUSIC: ChangeShape(frozenset(get_args(MusicCollection)), 1),
+# Any role that can log in may NOTIFY, so a payload outside these shapes is unreadable. Scopes:
+# files (platform, conversation id); lines, the person whose direct line changed; music, a unit;
+# holdings, a unit and the member rule's inputs of each row (`holding_notices`).
+CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
+    ChangeFeed.FILES: ChangeShape(
+        ContractName.FILES, frozenset(get_args(FilesCollection)), range(2, 3)),
+    ChangeFeed.LINES: ChangeShape(
+        ContractName.GRAPH, frozenset(get_args(LinesCollection)), range(1, 2)),
+    ChangeFeed.HOLDINGS: ChangeShape(
+        ContractName.GRAPH, frozenset(get_args(HoldingsCollection)),
+        range(2, MAX_HOLDING_KEYS + 2), frozenset(ChangeKind)),
+    ChangeFeed.MUSIC: ChangeShape(
+        ContractName.MUSIC, frozenset(get_args(MusicCollection)), range(1, 2)),
 })
+
+
+def feed_of(change: Change) -> ChangeFeed | None:
+    """The one feed whose shape admits `change`; feeds of a contract share no collection."""
+    return next((feed for feed, shape in CHANGE_SHAPES.items() if shape.admits(change)), None)
 
 
 def line_change(owner: str) -> Change:
@@ -79,31 +112,32 @@ def line_change(owner: str) -> Change:
 
 def encode_change(change: Change) -> str:
     """The NOTIFY payload; one too long to send becomes the marker that notices were missed."""
-    payload = json.dumps(
-        {"contract": change.contract.value, "collections": list(change.collections),
-         "scope": list(change.scope)},
-        separators=(",", ":"), ensure_ascii=False,
-    )
+    body: dict[str, Any] = {"contract": change.contract.value,
+                            "collections": list(change.collections), "scope": list(change.scope)}
+    if change.kind is not ChangeKind.CONTENT_CHANGED:
+        body["kind"] = change.kind.value
+    payload = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
     if len(payload.encode("utf-8")) >= NOTIFY_PAYLOAD_LIMIT:
         return MISSED_PAYLOAD
     return payload
 
 
 def decode_change(payload: str) -> Change | None:
-    """The change a payload names, in its contract's shape; None when it cannot be read, so
+    """The change a payload names, in one feed's shape; None when it cannot be read, so
     notices count as missed."""
     try:
         raw: Any = json.loads(payload)
-        if not isinstance(raw, dict) or set(raw) != {"contract", "collections", "scope"}:
+        if not isinstance(raw, dict) or not {"contract", "collections", "scope"} <= set(raw) or (
+                set(raw) - {"contract", "collections", "scope", "kind"}):
             return None
         collections, scope = raw["collections"], raw["scope"]
         if not isinstance(collections, list) or not isinstance(scope, list):
             return None
-        change = Change(ContractName(raw["contract"]), tuple(collections), tuple(scope))
+        kind = ChangeKind(raw.get("kind", ChangeKind.CONTENT_CHANGED.value))
+        change = Change(ContractName(raw["contract"]), tuple(collections), tuple(scope), kind)
     except (ValueError, TypeError):
         return None
-    shape = CHANGE_SHAPES.get(change.contract)
-    return change if shape is not None and shape.admits(change) else None
+    return change if feed_of(change) is not None else None
 
 
 class ChangeView(Protocol):

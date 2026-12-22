@@ -218,7 +218,9 @@ class Deliverer(PollActs):
             self._last_outcome = "cap_spent"
             return False
         failure = ""
-        scanned = (*texts, "\n".join(texts)) if len(texts) > 1 else texts
+        drafted = (*texts, "\n".join(texts)) if len(texts) > 1 else texts
+        # Both forms, as `deliver` checks them: Markdown can split an identifier or uncover one.
+        scanned = tuple(f for t in drafted for f in (t, render_markdown(t).text))
         kinds = (internal_span(t) or scan_reply(t, content_checks=self._content_checks)
                  for t in scanned)
         if not all(t.strip() for t in texts):

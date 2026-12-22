@@ -4165,6 +4165,35 @@
     "title": "ReadEnvelope[PagePayload[AccountItem]]",
     "type": "object"
    },
+   "changes.holdings_notice": {
+    "additionalProperties": false,
+    "description": "A `graph` notice: something Nora holds that the caller may see, a claim, an intention or\none of their lines, changed, so the holdings and the threads that show it may have.",
+    "properties": {
+     "collection": {
+      "enum": [
+       "holdings",
+       "threads"
+      ],
+      "title": "Collection",
+      "type": "string"
+     },
+     "contract": {
+      "const": "graph",
+      "title": "Contract",
+      "type": "string"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/ChangeKind"
+     }
+    },
+    "required": [
+     "contract",
+     "collection",
+     "kind"
+    ],
+    "title": "HoldingsNotice",
+    "type": "object"
+   },
    "changes.line_notice": {
     "additionalProperties": false,
     "description": "A `graph` notice: a line of the caller's own direct room changed.",
@@ -4193,7 +4222,7 @@
    },
    "changes.notice": {
     "additionalProperties": false,
-    "description": "A files notice, one of the two shapes a stream's `data:` line carries.",
+    "description": "A files notice, one of the shapes a stream's `data:` line carries.",
     "properties": {
      "collection": {
       "enum": [
@@ -7236,6 +7265,9 @@
           },
           {
            "$ref": "#/components/schemas/changes.line_notice"
+          },
+          {
+           "$ref": "#/components/schemas/changes.holdings_notice"
           }
          ]
         }

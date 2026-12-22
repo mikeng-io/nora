@@ -324,6 +324,7 @@ def public_door(parts: DoorParts) -> web.Application:
                          music=parts.music)
     changes = live_changes(database_url=parts.database_url, topology=topology,
                            authority=authority, direct_access=access, primary_unit=unit,
+                           thread_graph=parts.thread_graph,
                            music=parts.music and parts.music.audience)
     return build_public_door(
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
