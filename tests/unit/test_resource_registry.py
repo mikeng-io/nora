@@ -233,7 +233,7 @@ def test_an_unchanged_directory_is_read_into_rooms_once_for_many_look_ups(shape)
 
 
 def test_a_look_up_sees_what_another_registry_recorded_during_an_outage(shape):
-    path, channels, directory = shape
+    path, _, directory = shape
     sightings = DiscoveredRooms()
     down = load_policy(path, channels=StaticChannelDirectory({}), discovery=sightings)
     assert down.conversation("discord", CID) is None
