@@ -12,7 +12,8 @@ import pytest
 from nora.music.domain.rules import Found, GroupMusic, Song
 
 START = datetime(2026, 12, 22, 20, 0, tzinfo=UTC)
-CASES = json.loads((Path(__file__).parents[2] / "fixtures" / "group_music.json").read_text())["cases"]
+SHARED = Path(__file__).parents[2] / "fixtures" / "group_music.json"
+CASES = json.loads(SHARED.read_text())["cases"]
 
 
 def _song(song_id: str, added_by: str | None = "mei") -> Song:
