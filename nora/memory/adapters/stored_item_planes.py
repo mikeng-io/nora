@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql import FromClause, Select
 
+from nora.domain.lineage import room_key
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.item_registration import RegistrationScope, item_graph_id_in
 from nora.infra.sql.schema import MESSAGES, SOCIAL_ITEM
@@ -107,8 +108,9 @@ class ItemPlanes:
         room = None
         people: Sequence[str | None] = ()
         if name in {"messages", "platform_observation", *_TOUCH}:
-            platform, room, *sender = fields
-            unit = self.scope.room_unit(platform, room)
+            platform, conversation, *sender = fields
+            unit = self.scope.room_unit(platform, conversation)
+            room = room_key(platform, conversation)
             units = (unit,) if unit else ()
             if name == "messages":
                 people = (sender[0] or await self.scope.person_id(platform, sender[1]),)

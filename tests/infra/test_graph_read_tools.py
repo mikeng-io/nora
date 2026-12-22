@@ -157,7 +157,7 @@ async def test_literal_candidate_cap_reports_a_lower_bound(scenario, monkeypatch
 async def test_single_exact_term_at_a_replay_clock_returns_within_budget(scenario):
     term = "observatory"
     await scenario.claim("claim:observatory", content={"text": term})
-    context = replace(PASS, unit=UNIT, room=ROOM, occasion="wake", ceiling=NOW)
+    context = replace(PASS, unit=UNIT, room=f"signal:{ROOM}", occasion="wake", ceiling=NOW)
     scans = []
 
     def observe_scan(conn, cursor, statement, parameters, context, executemany):
@@ -188,7 +188,7 @@ async def test_exact_scan_timeout_leaves_a_distinct_cause(scenario, monkeypatch,
     from nora.memory.adapters import retrieval_store
 
     monkeypatch.setattr(retrieval_store, "RETRIEVAL_TIMEOUT_SECONDS", 1)
-    context = replace(PASS, unit=UNIT, room=ROOM, occasion="wake", ceiling=NOW)
+    context = replace(PASS, unit=UNIT, room=f"signal:{ROOM}", occasion="wake", ceiling=NOW)
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.text("LOCK TABLE graph_search IN ACCESS EXCLUSIVE MODE"))
         with act_event(context.pass_id, ActAuthority(UNIT, pass_context=context)):
@@ -229,7 +229,7 @@ async def test_reflection_delivers_whole_rows_and_only_those_rows_are_citable(sc
     await scenario.claim(root)
     for item in items:
         await write_edge(scenario, root, item, "cites")
-    context = replace(PASS, unit=UNIT, room=ROOM, clock=NOW)
+    context = replace(PASS, unit=UNIT, room=f"signal:{ROOM}", clock=NOW)
     tools = specs(scenario)
     with act_event(context.pass_id, ActAuthority(UNIT, pass_context=context)):
         if verb == "graph_search":

@@ -586,6 +586,9 @@ def _require_same_classifications(
             Site("nora.infra.sql.snapshot_at", "seed", "df74ea054ba4b3ebdd16"),
             Site("nora.infra.sql.revisions", "SqlRevisionStore.history_sizes",
                  "60ef0716c3b7416b7be6"),
+            # The head write names its full room; the re-read it owns is unchanged.
+            Site("nora.infra.sql.observation_heads", "SqlObservationHeadWriter._head_values",
+                 "f262f835a7679dcf000c"),
             *(Site(*entry) for entry in UNCHANGED_SIBLING_SITES), *backfill.REVIEWED_OWNER_CHANGES,
         }:
             proof, held = previous["reclassification"], entry["reclassification"]

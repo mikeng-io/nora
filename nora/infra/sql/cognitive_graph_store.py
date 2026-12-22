@@ -253,6 +253,29 @@ def pointer_id(unit: str, kind: str, ref: str) -> str:
     return f"{unit}:{kind}:{key}"
 
 
+def room_hub_ref(room: str) -> str:
+    """The ref of a recorded room's hub: hubs are keyed by the room's bare id."""
+    return split_room(room)[1]
+
+
+async def followed_room_hub(
+    conn: AsyncConnection, unit: str, room: str | None, sources: Sequence[str],
+) -> str | None:
+    """An aggregate is about its room's hub only when a row it rests on is. Each item's
+    registration decides whether its room may have a hub, so an aggregate never decides again."""
+    if not room or not sources:
+        return None
+    hub = pointer_id(unit, "room", room_hub_ref(room))
+    e = EDGE.c
+    linked = await conn.scalar(sa.select(sa.exists().where(
+        e.unit == unit, e.src_id.in_(tuple(sources)), e.dst_id == hub,
+        e.type == "about", e.state == "live",
+        # Two rooms can share a bare id; an edge recorded before the platform names only that.
+        e.origin_room.in_((room, room_hub_ref(room))),
+    )))
+    return hub if linked else None
+
+
 async def _insert_computed_in(
     conn: AsyncConnection, table: sa.Table, rows: list[dict[str, Any]], *,
     historical: bool,

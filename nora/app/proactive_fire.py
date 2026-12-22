@@ -227,7 +227,7 @@ class ProactiveFire:
     def _authority(
         self, claim: ProactiveClaim, target: ConversationTarget | None, doctrine: str,
     ) -> ActAuthority:
-        room = target.conversation_id if target is not None else None
+        room = room_key(target.platform, target.conversation_id) if target is not None else None
         revs = self._agent.revisions()
         context = PassContext(
             claim.due.unit, room, target is not None and target.conversation_type == "dm",

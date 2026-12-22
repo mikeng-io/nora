@@ -51,7 +51,7 @@ async def test_released_proactive_claim_keeps_waiting(scenario):
     assert second is not None and second.pass_id != first.pass_id
     _, store = wiring(scenario)
     context = replace(CONTEXT, pass_id=second.pass_id, occasion="proactive")
-    authority = ActAuthority(UNIT, intention=due.intention, room=ROOM, pass_context=context)
+    authority = ActAuthority(UNIT, intention=due.intention, room=context.room, pass_context=context)
     await ActEnvelope(store).record_silence(authority, reason="deliberate")
     assert await claims.settle(second, DUE) == "closed"
     settled = await graph.wait(_DRIVER, "proactive_settled", "due", 1)
@@ -355,7 +355,7 @@ async def test_intention_ending_requires_the_expected_ending_and_witness(scenari
 async def test_failed_act_check_rejects_an_intention_that_ended(scenario):
     await seed_due(scenario, "promised")
     context = replace(CONTEXT, occasion="called")
-    authority = ActAuthority(UNIT, intention="promised", room=ROOM, pass_context=context)
+    authority = ActAuthority(UNIT, intention="promised", room=context.room, pass_context=context)
     act = Act(ActIdentity("platform.reply", context.pass_id, 0), "delivery",
               f"signal:{ROOM}", authority, "unknown")
     _, store = wiring(scenario)
@@ -490,7 +490,7 @@ async def test_window_capture_rejects_future_messages_unowned_passes_and_batch_a
     await seed_due(scenario, "promised")
     batch_id = "batch-p1"
     context = replace(CONTEXT, pass_id=batch_id, occasion="wake")
-    authority = ActAuthority(UNIT, intention="promised", room=ROOM, pass_context=context)
+    authority = ActAuthority(UNIT, intention="promised", room=context.room, pass_context=context)
     act = Act(
         ActIdentity("platform.reply", context.pass_id, 0), "delivery",
         f"signal:{ROOM}", authority, "unknown",
@@ -633,7 +633,7 @@ async def test_intentions_set_check_reads_due_times_done_condition_ending_and_de
     # Only the first reminder is delivered; both then close achieved.
     delivery_id = "delivery-1"
     context = replace(CONTEXT, pass_id=delivery_id, occasion="wake")
-    authority = ActAuthority(UNIT, intention="first", room=ROOM, pass_context=context)
+    authority = ActAuthority(UNIT, intention="first", room=context.room, pass_context=context)
     act = Act(ActIdentity("platform.reply", context.pass_id, 0), "delivery",
               f"signal:{ROOM}", authority, "unknown", fulfils=True)
     _, store = wiring(scenario)

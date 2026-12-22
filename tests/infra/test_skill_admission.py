@@ -115,8 +115,8 @@ async def achieved_deed(
             await write_edge(scenario, want, rest_on, "rests_on")
     _, store = wiring(scenario, clock=lambda: AT)
     envelope = ActEnvelope(store)
-    context = replace(CONTEXT, pass_id=f"pass:{key}", room=room)
-    auth = ActAuthority(UNIT, room=room, intention=want or None, pass_context=context)
+    context = replace(CONTEXT, pass_id=f"pass:{key}", room=f"signal:{room}")
+    auth = ActAuthority(UNIT, room=context.room, intention=want or None, pass_context=context)
     with act_pass(auth, envelope):
         if request is not None:
             await record_pass_started_by(request)

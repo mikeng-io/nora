@@ -16,6 +16,7 @@ from nora.analytics.units import PersonScope
 from nora.config import AnalyticsConfig
 from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
+from nora.domain.lineage import room_key
 from nora.domain.models import NormalizedMessage, Quote, parse_mentions_json
 from nora.domain.social_stream import HIDING_STATES
 from nora.infra.sql.cognitive_graph_schema import (
@@ -133,8 +134,8 @@ async def _messages(
         cues = () if own else await message_graph_cues(conn, msg, self_ids(row.platform))
         stimulus = item_stimulus(
             MESSAGES.name, unit=unit, graph_id=row.graph_id, at=row.at,
-            room=row.origin_room or row.conversation_id, identity=row.person_id,
-            cues=cues, own=own, platform=row.platform,
+            room=row.origin_room or room_key(row.platform, row.conversation_id),
+            identity=row.person_id, cues=cues, own=own, platform=row.platform,
         )
         if stimulus is not None:
             yield row.id, stimulus
@@ -177,8 +178,8 @@ async def _edits(
         cues = () if own else await message_graph_cues(conn, msg, self_ids(row.platform))
         stimulus = item_stimulus(
             MESSAGE_EDIT.name, unit=unit, graph_id=row.graph_id, at=row.at,
-            room=row.origin_room or row.conversation_id, identity=row.person_id,
-            cues=cues, own=own, platform=row.platform,
+            room=row.origin_room or room_key(row.platform, row.conversation_id),
+            identity=row.person_id, cues=cues, own=own, platform=row.platform,
         )
         if stimulus is not None:
             yield row.id, stimulus
@@ -204,8 +205,8 @@ async def _touches(
         cues = graph_item_cues(None, addressed=(row.conversation_type == "dm"))
         stimulus = item_stimulus(
             table.name, unit=unit, graph_id=row.graph_id, at=row.at,
-            room=row.origin_room or row.conversation_id, identity=row.person_id,
-            cues=cues, own=own, platform=row.platform,
+            room=row.origin_room or room_key(row.platform, row.conversation_id),
+            identity=row.person_id, cues=cues, own=own, platform=row.platform,
         )
         if stimulus is not None:
             yield row.id, stimulus
