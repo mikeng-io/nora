@@ -1,0 +1,41 @@
+"""Ask, in one question, whose direct lines a person may be told of, for the graph notices."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+
+from nora.conversation.domain.changes import OwnLinesView
+from nora.conversation.domain.direct_transcript import DirectAccess
+from nora.domain.managed import Verdict
+from nora.domain.management import Scope, ScopeKind
+
+log = logging.getLogger("nora.conversation.audience")
+
+
+class DirectChangeAudience:
+    """Satisfies `nora.domain.changes.ChangeAudience` for the graph contract: a person is told of
+    their own lines, under their canonical or a former id, while `direct` is allowed on the
+    primary unit. Denied reaches nothing; an access answer that is neither is no reach."""
+
+    def __init__(self, access: DirectAccess, primary_unit: Callable[[], str | None]) -> None:
+        self._access = access
+        self._primary_unit = primary_unit
+
+    async def reach(self, person_id: str) -> OwnLinesView | None:
+        try:
+            unit = self._primary_unit()
+            if unit is None:
+                return OwnLinesView(frozenset())
+            result = await self._access.check(
+                scope=Scope(ScopeKind.UNIT, unit), person_id=person_id, permit="direct",
+            )
+            if result.verdict is Verdict.DENIED:
+                return OwnLinesView(frozenset())
+            if result.verdict is not Verdict.ALLOWED:
+                return None
+            former = await self._access.former_persons(person_id)
+            return OwnLinesView(frozenset({person_id, *former}))
+        except Exception as exc:  # noqa: BLE001 — no answer is no reach; names no person
+            log.info("direct audience unanswered: %s", type(exc).__name__)
+            return None
