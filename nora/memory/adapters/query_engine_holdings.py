@@ -118,7 +118,9 @@ async def outbound_edge_ids(
         e.unit == unit, e.src_id == keys.c.src, e.type.in_(LINE_TYPES), e.state == "live",
         e.id > keys.c.after,
     ).order_by(e.id).limit(cap).correlate(keys).lateral()
-    statement = sa.select(keys.c.src, leaving.c.id).select_from(keys.join(leaving, sa.true()))
+    # Ordered here too: the walk goes on after the last id of each source.
+    statement = sa.select(keys.c.src, leaving.c.id).select_from(
+        keys.join(leaving, sa.true())).order_by(leaving.c.id)
     return tuple((src, key) for src, key in await conn.execute(statement))
 
 
