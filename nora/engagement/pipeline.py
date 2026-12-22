@@ -57,6 +57,7 @@ from nora.tag import Debounce
 
 from .graph_context import EngagementGraph
 from .mentions import MentionRenderer
+from .portal_records import PortalRoomRecords
 from .slots import ConversationSlots, Key
 from .stages import admission, command, deliver, indicate, invoke
 from .stages.admission import Admission
@@ -175,10 +176,12 @@ class EngagementPipeline:
         decisions: DecisionLogRecorder | None = None,
         clock: Callable[[], datetime] | None = None,
         room_commands: Any = None,
+        portal_lines: Any = None,
     ) -> None:
         # Replies must leave on the originating platform.
         self._adapters = adapters
         self._audit, self._persons = audit, persons
+        self._portal_lines = portal_lines
         self._access = access or IdentityAccess.for_files(persons, policy)
         self._doctrine_store, self._context = doctrine_store, context_assembler
         self._runner, self._tool_registry = runner, tool_registry
@@ -240,6 +243,13 @@ class EngagementPipeline:
                 f"no platform adapter is wired for {platform!r} — "
                 f"wired: {sorted(self._adapters)}"
             ) from None
+
+    def _tool_store(self, msg: NormalizedMessage) -> Any:
+        """The store a turn's tools read: a portal room's by owner, any other as recorded."""
+        if msg.platform != PORTAL:
+            return self._audit
+        return PortalRoomRecords(
+            self._audit, self._portal_lines, self._access, msg.conversation_id)
 
     async def run(self, request: EngagementRequest) -> None:
         """Admit, queue or drop the tag using the adapter's memoized identity."""
@@ -481,7 +491,7 @@ class EngagementPipeline:
                 defer=self._defer_tools,
                 # Keep voice tools resident to avoid an audible pause for loading.
                 occasion=turn_occasion(voice=msg.voice),
-                store=self._audit, conversation_id=msg.conversation_id,
+                store=self._tool_store(msg), conversation_id=msg.conversation_id,
                 conversation_type=msg.conversation_type,
                 persons=self._access.persons_view(),
                 deliverer=handle.deliverer,

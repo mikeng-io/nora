@@ -780,7 +780,7 @@ async def _compose_dependencies(
         slots=slots,
         tag_trace_store=tag_trace_store,
         tier=tier,
-        tool_call_log_store=tool_call_log_store, tool_registry=tool_registry,
+        tool_call_log_store=tool_call_log_store, tool_registry=tool_registry, engine=engine,
     )
     engagement = _pipelines_engagement.engagement
     _fire_recover = await build_recover(

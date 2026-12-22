@@ -165,7 +165,7 @@ def build_offline_pipeline(
         # optional collaborator here. A caller that wants to assert on retained
         # `TagTrace`s (e.g. the integration suite) passes its own.
         tag_trace_store=tag_trace_store,
-        room_commands=room_commands,
+        room_commands=room_commands, portal_lines=portal_lines,
     )
     dispatcher = Dispatcher(
         ingest=ingest, engagement=engagement, background=background,
