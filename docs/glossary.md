@@ -114,7 +114,8 @@
 | DM admission |  |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | doctrine | the authored law, seed and practice kept outside the graph and changed only by the operator, which learned content never loosens |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | document | a small closed JSON specification the portal renders with its own primitives and theme |  | [design/documents/README.md](design/documents/README.md) |
-| document catalog | the one source of the envelope, the component vocabulary, the checker, the renderer and the model's guidance |  | [design/documents/catalog.md](design/documents/catalog.md) |
+| document block | one kind of content a document or a card may hold, with a purpose, closed typed inputs and one way to be drawn |  | [design/documents/catalog.md](design/documents/catalog.md) |
+| document catalog | the closed vocabulary a document is written in, with the one definition its checker, its guidance and its drawing all read |  | [design/documents/catalog.md](design/documents/catalog.md) |
 | document check | the container-side pipeline that normalises then validates a document before anything is stored |  | [design/documents/catalog.md](design/documents/catalog.md) |
 | document class |  |  | [engineering/documents.md](engineering/documents.md) |
 | document frontmatter |  |  | [engineering/documents.md](engineering/documents.md) |
@@ -355,6 +356,7 @@
 | trace roots own their stages | one root span per entry point, its stages and actions its children; spawned work attaches its intended context explicitly |  | [design/obs/README.md](design/obs/README.md) |
 | track source |  |  | [design/voice/music.md](design/voice/music.md) |
 | train ride on the map | a ride worked out from stations, drawn along the rail line and never past the next station |  | [design/web/map.md](design/web/map.md) |
+| translator | the total reading of a stored document into blocks, which refuses nothing the checker accepted and loses nothing |  | [design/documents/catalog.md](design/documents/catalog.md) |
 | travel mode |  |  | [design/presence/README.md](design/presence/README.md) |
 | trial | one execution of one case under one run plan |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | trial roll-up | the ordered reduction of one trial's check and judge outcomes to ERROR, FAIL, UNKNOWN or PASS |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
@@ -372,6 +374,7 @@
 | wake gate |  |  | [design/voice/README.md](design/voice/README.md) |
 | watch | an outside source polled on behalf of a maintain intention while it holds, its results recorded as items |  | [design/agenda/README.md](design/agenda/README.md) |
 | wayfinding |  |  | [design/location/README.md](design/location/README.md) |
+| ways to read | the views the portal gives of one document: page, slides, paper, an older version and its list of contents, none of them another format |  | [design/documents/README.md](design/documents/README.md) |
 | whatsapp bridge | the service that holds the dedicated account's companion session and normalises its native events |  | [design/platform/whatsapp.md](design/platform/whatsapp.md) |
 | where each identity fact is held |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | woken utterance |  |  | [design/voice/README.md](design/voice/README.md) |
