@@ -10,16 +10,16 @@
       "status": "active",
       "eyes": "no-eyes",
       "parents": [
-        "assets/nora-emblem.svg"
+        "assets/nora-emblem-small.svg"
       ],
       "recipe": "app-icons",
       "consumers": [
         "app/public/offline.html (URL /favicon.ico)",
         "app/public/sw.js (URL /favicon.ico)"
       ],
-      "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by app/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
+      "provenance": "The clasp emblem drawn for small sizes (assets/nora-emblem-small.svg; docs/design/appearance/identity.md and components.md), rendered by app/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
       "unchanged_reason": null,
-      "sha256": "ceb9e8eaa6dc4f4a5bf674130c29372fe1cdbe92423229f9c78a0b8fc7436b1f",
+      "sha256": "9a7a7dae61b895eddb550939ef1d2766df36b8019704257cca8a8c31fd6a44db",
       "size": [
         48,
         48
@@ -43,7 +43,7 @@
       ],
       "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by app/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
       "unchanged_reason": null,
-      "sha256": "d47ad3cfca966c41f29b2d736ca4510ab05e3d73edada7135929455ccd66fc04",
+      "sha256": "e34fb69c19f226baa8aac398adc5ad1a589ba9f99c239368d0e6c699b0e9fb73",
       "size": [
         180,
         180
@@ -69,7 +69,7 @@
       ],
       "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by app/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
       "unchanged_reason": null,
-      "sha256": "6bf92f1e5c370ecca2365df344964411303224a428aca4cf14b598991cd1db34",
+      "sha256": "4905354f4ba36bee7d7523b74743706a0d77dd856c1127ad5844608f05be46ba",
       "size": [
         192,
         192
@@ -95,7 +95,7 @@
       ],
       "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by app/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
       "unchanged_reason": null,
-      "sha256": "f5d4d41ae87b0b0c411c7450dfad4c2fd08e5c2b32196ee5405fd3e347464721",
+      "sha256": "76a7366d73a8acd1a2acb6885be53a58f7a219caf38f00b293eb5198d63791c3",
       "size": [
         512,
         512
@@ -119,7 +119,7 @@
       ],
       "provenance": "The clasp emblem (assets/nora-emblem.svg, the canonical mark; docs/design/appearance/identity.md and components.md), rendered by app/scripts/make-icons.py with rsvg-convert; paper square where a platform forbids transparency.",
       "unchanged_reason": null,
-      "sha256": "b932a3f843258a78e0d4b791a0db2034a607f6e5c889778c001f043c97694c8b",
+      "sha256": "5d9e7b01606c84a68f75c80ebe28a57f4e6b160aa160707e0671591c699175ba",
       "size": [
         512,
         512
@@ -421,6 +421,31 @@
       "mode": "RGB"
     },
     {
+      "id": "assets.nora-emblem-small",
+      "path": "assets/nora-emblem-small.svg",
+      "form": "ui",
+      "role": "derivative",
+      "status": "active",
+      "eyes": "no-eyes",
+      "parents": [
+        "nora-assets:assets/nora-emblem-small.svg@e29b4d3c2"
+      ],
+      "recipe": "copy",
+      "consumers": [
+        "portal/index.html (favicon)",
+        "app/scripts/make-icons.py (favicon)",
+        "docs/design/appearance/identity.md (explicit path reference)"
+      ],
+      "provenance": "The clasp emblem drawn for 48px and under: the same flower with fuller petals and heavier stamens, so the cut stays open.",
+      "unchanged_reason": null,
+      "sha256": "9aa29404a08986f0b14ad81c2bb8c0f6ad7acb60979c09c71243305d93059b50",
+      "size": [
+        100,
+        100
+      ],
+      "mode": "vector"
+    },
+    {
       "id": "assets.nora-emblem",
       "path": "assets/nora-emblem.svg",
       "form": "ui",
@@ -428,18 +453,19 @@
       "status": "active",
       "eyes": "no-eyes",
       "parents": [
-        "nora-assets:assets/nora-emblem.svg@b97e1939e"
+        "nora-assets:assets/nora-emblem.svg@e29b4d3c2"
       ],
       "recipe": "copy",
       "consumers": [
         "app/src/assets/nora-emblem.svg (copy for the portal)",
         "docs/design/appearance/identity.md (explicit path reference)",
         "README.md (project mark)",
-        "app/scripts/make-icons.py (favicon, app icons)"
+        "app/scripts/make-icons.py (app icons)",
+        "portal/src (the mark, her avatar and her rosette)"
       ],
-      "provenance": "The project's canonical mark, the clasp emblem: her five-petal Bauhinia clasp with one copper thread tied off, drawn as vector (docs/design/appearance/identity.md: the project's mark, never her face). Chosen by the operator from three rendered candidates; made canonical by the operator.",
+      "provenance": "The project's canonical mark, the clasp emblem: her Bauhinia clasp as a crest, one shape in petal with three stamens in one cut, drawn as vector (docs/design/appearance/identity.md). Chosen by the operator from two rendered candidates.",
       "unchanged_reason": null,
-      "sha256": "226340b9d5685634e28134e859689569985f8b8cedbc561ce14483b20e467df5",
+      "sha256": "4b26e213e62cdaf633e76488bb3b61e7b7634c19d68ab085e876c6c15c4d6b3b",
       "size": [
         100,
         100
@@ -462,7 +488,7 @@
       ],
       "provenance": "Byte copy of the canonical clasp emblem for the portal's bundle.",
       "unchanged_reason": null,
-      "sha256": "226340b9d5685634e28134e859689569985f8b8cedbc561ce14483b20e467df5",
+      "sha256": "4b26e213e62cdaf633e76488bb3b61e7b7634c19d68ab085e876c6c15c4d6b3b",
       "size": [
         100,
         100

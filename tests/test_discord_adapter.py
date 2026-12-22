@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 from aiohttp import web
 
@@ -25,6 +26,7 @@ class FakeGuild:
 @dataclass
 class FakeChannel:
     id: int
+    type: SimpleNamespace = field(default_factory=lambda: SimpleNamespace(value=0))
 
 
 @dataclass
@@ -144,9 +146,8 @@ async def test_a_reaction_and_a_delete_reach_the_same_callback_as_touches(monkey
     """The adapter wires the listener's touch
     callback and parses each raw event into a `Touch`; Nora's own reaction
     never reaches ingest (R-12)."""
-    from types import SimpleNamespace
-
     from nora.domain.models import EditTarget
+    from tests.fakes import FakeDiscordChannel, FakeDiscordClient, FakeDiscordGuild
 
     adapter = DiscordAdapter("tok")
     adapter._identity = PlatformIdentity(platform="discord", primary="999")
@@ -158,6 +159,9 @@ async def test_a_reaction_and_a_delete_reach_the_same_callback_as_touches(monkey
     async def _fake_listen(self, on_message_cb, on_edit_cb=None,
                            on_touch_cb=None, on_observation_cb=None):
         assert on_touch_cb is not None, "the adapter must wire the touch callback"
+        cached = FakeDiscordGuild(1)
+        cached.channels.append(FakeDiscordChannel(2, "general", cached, 0))
+        adapter._current_client = FakeDiscordClient([cached])   # raw events place via the cache
         await on_touch_cb("reaction_add", own)
         await on_touch_cb("reaction_add", reaction)
         await on_touch_cb("reaction_remove", reaction)

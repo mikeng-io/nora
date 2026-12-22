@@ -20,7 +20,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { decryptPollVote, proto } from '@whiskeysockets/baileys';
+import {
+  cleanMessage, decryptPollVote, generateWAMessageFromContent, proto,
+} from '@whiskeysockets/baileys';
 
 import { extractMessageEvent, createRecentMessageCache, cacheEntryMatchesKey } from './bridge_helpers.js';
 import {
@@ -205,6 +207,47 @@ test('an encrypted vote decrypts through the real util into a voter revise', () 
   assert.equal(o.coverage.complete, true);
   assert.equal(ev.upstream, 'v:3EB0POLL01:3EB0VOTE01');
 });
+
+// Her own poll, built by Baileys as a send returns it: the author is on the stanza, not its key.
+for (const [where, room, voter] of [
+  ['a group', GROUP, { remoteJid: GROUP, participant: '15550100022@s.whatsapp.net' }],
+  ['a DM', '15550100022@s.whatsapp.net', { remoteJid: '15550100022@s.whatsapp.net' }],
+]) {
+  test(`her own poll in ${where} is hers, and a member's vote in it is readable`, () => {
+    const me = '15550100099:7@s.whatsapp.net';
+    const herJid = '15550100099@s.whatsapp.net';
+    const secret = randomBytes(32);
+    const sent = generateWAMessageFromContent(room, {
+      messageContextInfo: { messageSecret: secret },
+      pollCreationMessageV3: { name: 'Dinner?', selectableOptionsCount: 1,
+        options: [{ optionName: 'Ramen' }, { optionName: 'Sushi' }] },
+    }, { userJid: me });
+    const cache = createRecentMessageCache(100);
+    cache.remember(sent);
+    const ctx = { ...baseCtx, recentCache: cache, self: { phone: '15550100099', lid: null } };
+
+    const [created] = stanzaObservations(sent, ctx);
+    assert.equal(created.observation.operation, 'create');
+    assert.equal(created.observation.actor_id, '+15550100099');
+    assert.equal(created.conversation_id, room);
+
+    const ramen = createHash('sha256').update('Ramen', 'utf8').digest();
+    const vote = {
+      key: { ...voter, id: 'VOTE1', fromMe: false }, messageTimestamp: 1790000700,
+      message: { pollUpdateMessage: {
+        // As the voter's phone writes it: the poll is somebody else's.
+        pollCreationMessageKey: { remoteJid: room === GROUP ? GROUP : herJid, id: sent.key.id,
+          fromMe: false, ...(room === GROUP ? { participant: herJid } : {}) },
+        vote: encryptVote({ secret, pollMsgId: sent.key.id, pollCreatorJid: herJid,
+          voterJid: '15550100022@s.whatsapp.net', selected: [ramen] }),
+        senderTimestampMs: 1790000700000 } },
+    };
+    cleanMessage(vote, me, undefined);
+    const [ev] = stanzaObservations(vote, ctx);
+    assert.deepEqual(ev.observation.payload.selected, [ramen.toString('hex')]);
+    assert.equal(ev.observation.payload.voter_ref, '+15550100022');
+  });
+}
 
 test('a vote whose creation secret is missing records explicit unavailable coverage', () => {
   const msg = fixture('upsert-poll-update-encrypted.json');
@@ -995,4 +1038,39 @@ test('UNKNOWN (0) and out-of-vocabulary responses are coverage-stated, never con
   // No decoded response at all: state untouched (no response key), gap said.
   assert.equal('response' in byActor['+15550100033'].payload.metadata, false);
   assert.equal(byActor['+15550100033'].coverage.complete, false);
+});
+
+test('her own Baileys-built poll records its definition and a member vote on it decrypts', async () => {
+  const { generateWAMessageContent } = await import('@whiskeysockets/baileys');
+  const me = '15550100099@s.whatsapp.net';
+  const sent = {
+    key: { remoteJid: GROUP, fromMe: true, id: '3EB0OWNPOLL', participant: me },
+    message: await generateWAMessageContent(
+      { poll: { name: 'Dinner?', values: ['Ramen', 'Sushi'], selectableCount: 1 } }, {}),
+    messageTimestamp: 1790000800,
+  };
+  const cache = createRecentMessageCache(100);
+  cache.remember(sent);
+  const [own] = stanzaObservations(sent, { ...baseCtx, recentCache: cache });
+  assertWireObservation(own.observation, 'own poll');
+  assert.equal(own.observation.object_ref, 'poll:3EB0OWNPOLL');
+  assert.equal(own.observation.actor_id, '+15550100099');
+  assert.deepEqual(own.observation.payload.options.map((o) => o.label), ['Ramen', 'Sushi']);
+
+  // Baileys rewrites a received vote's creation key to her own perspective (fromMe: true).
+  const sushi = createHash('sha256').update('Sushi', 'utf8').digest();
+  const vote = {
+    key: { remoteJid: GROUP, fromMe: false, id: '3EB0VOTEOWN', participant: '15550100022@s.whatsapp.net' },
+    message: { pollUpdateMessage: {
+      pollCreationMessageKey: { remoteJid: GROUP, fromMe: true, id: '3EB0OWNPOLL', participant: me },
+      vote: encryptVote({ secret: cache.get('3EB0OWNPOLL').message_secret, pollMsgId: '3EB0OWNPOLL',
+        pollCreatorJid: me, voterJid: '15550100022@s.whatsapp.net', selected: [sushi] }),
+      senderTimestampMs: 1790000900000 } },
+    messageTimestamp: 1790000900,
+  };
+  const [ev] = stanzaObservations(vote, { ...baseCtx, recentCache: cache });
+  assert.equal(ev.observation.object_ref, 'poll:3EB0OWNPOLL');
+  assert.deepEqual(ev.observation.payload.selected, [sushi.toString('hex')]);
+  const sushiRef = own.observation.payload.options.find((o) => o.label === 'Sushi').ref;
+  assert.equal(sushiRef, sushi.toString('hex'));
 });

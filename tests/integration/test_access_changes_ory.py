@@ -218,7 +218,7 @@ async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentSto
         return str(document_id)
 
     async def rooms_read() -> dict[str, Any]:
-        async with http.get(f"{base}/v1/documents/documents", headers=auth) as resp:
+        async with http.get(f"{base}/v1/files/documents", headers=auth) as resp:
             assert resp.status == 200
             return {item["id"]: item["room"] for item in (await resp.json())["payload"]["items"]}
 

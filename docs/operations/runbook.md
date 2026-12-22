@@ -385,6 +385,55 @@ delivered to the Discord review channel; there is no host watchdog script). `dro
 while Nora was disconnected — audit rows were lost; that is counted, never
 silent.
 
+## 4b-2. Telegram (telegram-bridge)
+
+The bridge (`deploy/telegram-bridge/`, docs/design/platform/telegram.md) is the
+bot's only reader. It is off by default and not in `docker-compose.yml`; its
+service is the overlay `deploy/telegram-bridge/compose.yaml`. It publishes no
+port: it long-polls the Bot API over outbound HTTPS. This version receives and
+answers text; media arrives as sent and unavailable.
+
+**Setup:**
+
+1. In @BotFather: `/newbot`, then keep the token it prints. The token is the
+   bot's whole credential: put it in `.env` as `TELEGRAM_BOT_TOKEN`, never in a
+   file in the repo, a ticket or a chat.
+2. In @BotFather: `/mybots` → the bot → Bot Settings → Group Privacy → Turn
+   off. With privacy on, the bot receives only what is addressed to it, so the
+   room's record is never complete. The bridge's `/v1/health` reports
+   `privacy_mode`.
+3. Add the bot to the group. Open the group at `web.telegram.org/a/` and copy
+   the number after `#` in the address, minus sign included (the `/k/` version
+   drops part of it). The bridge cannot tell you the id: a room that is not
+   admitted yet leaves no trace. Add a
+   `[[conversations]]` entry with `platform = "telegram"` to policy.toml
+   through [nora-deploy step 3](../../.agents/skills/nora-deploy/SKILL.md#3-config-change).
+   A group that becomes a supergroup gets a new id: list the old one in
+   `also_ids`. A person who may write to her privately needs their numeric
+   `user_id` (the positive number the same address shows for them) under `[[persons.<id>.telegram]]` in identity.toml and a grant.
+4. Set `TELEGRAM_BRIDGE_ACCOUNT_KEY` in `.env` and the same value as
+   `[platforms.telegram] account_key` in config.toml, with `enabled = true`.
+5. Start it with the overlay:
+   `docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --build telegram-bridge bridge-projection`,
+   then restart `nora` so the app reads the new platform.
+
+**Not on a Komodo-managed host yet.** The release pipeline neither builds this
+service nor knows the overlay, so the next release would recreate
+`bridge-projection` without the Telegram leg and every Telegram message would
+then be refused.
+
+| `/v1/health` | Meaning | Action |
+|---|---|---|
+| `token: refused` | Telegram refused the bot token; the app refuses to start with it | replace `TELEGRAM_BOT_TOKEN`, recreate the bridge |
+| `reading: unreachable` | Telegram cannot be reached; retried with backoff, Telegram only degraded | wait; check the host's egress |
+| `reading: conflict`, `conflict: webhook` | a webhook is set on the bot, so updates cannot be read | remove it yourself if it is not wanted (the bridge never does), recreate the bridge |
+| `reading: conflict`, `conflict: second_reader` | another process reads this bot's updates | stop the other reader, recreate the bridge |
+| `reading: admission_unavailable` | `/bridge-projection/telegram.json` is missing or unreadable; the update is held, not refused | check `bridge-projection` runs with `TELEGRAM_BRIDGE_ACCOUNT_KEY` set |
+| `reading: standby` | another copy of the bridge holds the reader lock in `./state/bridge/telegram` | expected during a replacement; otherwise stop the other copy |
+| `journal: failed` | the journal cannot append; reading stopped and nothing more is confirmed | free disk or fix permissions on `./state/bridge/telegram`, recreate the bridge |
+
+Telegram keeps unconfirmed updates for a day; a longer stop is a gap.
+
 ## 4c. "Nora says everyone is home" — Life360 refused the collector's login
 
 The presence collector stops recording, and every `location_read`/`location_query`

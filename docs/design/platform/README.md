@@ -17,8 +17,8 @@ links:
 
 # Platform
 
-A platform is where people talk to Nora: Signal, Discord, WhatsApp and
-Instagram messaging. Each has a **bridge**, an independent process that owns the
+A platform is where people talk to Nora: Signal, Discord, WhatsApp, Telegram
+and Instagram messaging. Each has a **bridge**, an independent process that owns the
 platform account and session. Nora's app never speaks a native protocol. One
 platform failing, restarting or logging out cannot take the others, or the app,
 with it.
@@ -104,6 +104,14 @@ lane cannot repeat an effect under a stale claim.
   uncertain delivery mints no handle and claims no count.
 - A decoration a platform cannot show degrades to plain text; unsupported media
   or a reaction a platform cannot carry fails visibly and never fakes success.
+- A bridge can create a native poll and cast Nora's vote in one, where its
+  platform allows. A poll is speech: its question and options pass the same
+  outbound checks as a reply, each alone and all together. A turn posts one when
+  a member asks for it, and a proactive pass when its due intention does. Each
+  platform's own limits are checked before the call, and a platform that cannot
+  carry the act refuses it before any effect.
+  A confirmed poll or vote of hers is captured by its bridge as the
+  [observation](observations.md) a member's would be.
 - Roster, channel and presence reads carry their observation time. A roster
   that cannot be read in full is unavailable, never a smaller list.
 
@@ -147,6 +155,7 @@ recovery.
 | [discord](discord.md) | Discord |
 | [whatsapp](whatsapp.md) | WhatsApp |
 | [instagram](instagram.md) | Instagram messaging |
+| [telegram](telegram.md) | Telegram |
 
 [Observations](observations.md) defines native events beyond speech;
 [liveness](liveness.md) defines degraded and recovered platforms.

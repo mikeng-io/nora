@@ -61,6 +61,9 @@ function mentionJids(mentions) {
   return out;
 }
 
+/** WhatsApp Help Center: 2 to 12 options of up to 100 characters, a question of up to 255. */
+const POLL = { minOptions: 2, maxOptions: 12, optionMax: 100, questionMax: 255 };
+
 /**
  * Op executors. `ctx`: { sock, sendWithTimeout, attachments, recentMessages,
  * self {phone,lid} }. Validation throws ActionRejected BEFORE the wire;
@@ -145,6 +148,27 @@ export const executors = {
     }
     const sent = await ctx.sendWithTimeout(jid, { react: { text: remove ? '' : emoji, key } });
     return { platform_ref: sent?.key?.id || toMessageId, platform_ms: timestampMs(sent?.messageTimestamp) };
+  },
+
+  async poll(request, ctx) {
+    const jid = targetJid(request);
+    const name = typeof request.question === 'string' ? request.question : '';
+    const values = Array.isArray(request.options) ? request.options.map(String) : [];
+    if (!name.trim() || name.length > POLL.questionMax || values.length < POLL.minOptions
+        || values.length > POLL.maxOptions || values.some((v) => !v || v.length > POLL.optionMax)) {
+      throw new ActionRejected('bad_request', 'poll outside limits');
+    }
+    // selectableCount 1 is single choice; the option count lets each person pick any number.
+    const selectableCount = request.multiple ? values.length : 1;
+    const sent = await ctx.sendWithTimeout(jid, { poll: { name, values, selectableCount } });
+    const id = sent?.key?.id ? String(sent.key.id) : null;
+    if (id) {
+      // Her own send is never upserted as `notify`: cache its secret so members' votes decrypt,
+      // and record the definition through the same normaliser a member's poll goes through.
+      if (ctx.recentMessages) ctx.recentMessages.remember(sent);
+      await ctx.captureOwn?.(sent);
+    }
+    return { platform_ref: id, platform_refs: id ? [id] : [], platform_ms: timestampMs(sent?.messageTimestamp) };
   },
 
   async edit(request, ctx) {

@@ -9,6 +9,7 @@ from __future__ import annotations
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import EngageDecision, EngagePolicy
 from nora.ingest.policy import (
+    MentionPolicy,
     TriggerTextPolicy,
     VoiceWakePolicy,
 )
@@ -95,3 +96,43 @@ async def test_typed_message_with_same_body_does_not_engage() -> None:
     decision = await policy.should_engage(message=_msg("喂Nora你好"))
     assert decision.engage is False
     assert decision.reason == "no_trigger"
+
+
+# ── tagging everyone ─────────────────────────────────────────────────────────
+
+NORA_ID = "a1000000-0000-4000-8000-000000000000"
+
+
+def _tagged(*, everyone: bool, mentions: frozenset[str] = frozenset()) -> NormalizedMessage:
+    return NormalizedMessage(
+        platform="discord", conversation_id="g1/c1", conversation_type="group",
+        sender_id="42", sender_name="Miles", timestamp=1, body="@everyone hi", raw={},
+        mentions=mentions, tags_everyone=everyone,
+    )
+
+
+async def test_tagging_everyone_engages_under_its_own_reason():
+    decision = await MentionPolicy(frozenset({NORA_ID})).should_engage(
+        message=_tagged(everyone=True))
+    assert decision.engage is True
+    assert decision.reason == "everyone"
+
+
+async def test_the_same_text_without_the_platforms_flag_does_not_engage():
+    decision = await MentionPolicy(frozenset({NORA_ID})).should_engage(
+        message=_tagged(everyone=False))
+    assert decision.engage is False
+    assert decision.reason == "no_trigger"
+
+
+async def test_her_own_tag_keeps_its_reason_when_everyone_is_tagged_too():
+    decision = await MentionPolicy(frozenset({NORA_ID})).should_engage(
+        message=_tagged(everyone=True, mentions=frozenset({NORA_ID})))
+    assert decision.reason == "mention"
+
+
+async def test_tagging_everyone_is_not_a_mention_of_her_id():
+    """The flag stands beside `mentions`; nobody's id is added to fake it."""
+    message = _tagged(everyone=True)
+    assert message.mentions == frozenset()
+    assert message.addressed_by_tag(frozenset({NORA_ID})) == "everyone"

@@ -45,7 +45,7 @@ class Change:
             raise ValueError("a change's collections and scope are non-empty strings")
 
 
-DocumentsCollection = Literal["documents", "revisions"]
+FilesCollection = Literal["documents", "revisions"]
 GraphCollection = Literal["messages"]
 
 
@@ -62,10 +62,10 @@ class ChangeShape:
 
 
 # Every contract that publishes changes. Any role that can log in may NOTIFY, so a payload naming
-# anything outside these shapes is unreadable; a documents scope is (platform, conversation id),
+# anything outside these shapes is unreadable; a files scope is (platform, conversation id),
 # a graph scope is the one person whose direct line changed.
 CHANGE_SHAPES: Mapping[ContractName, ChangeShape] = MappingProxyType({
-    ContractName.DOCUMENTS: ChangeShape(frozenset(get_args(DocumentsCollection)), 2),
+    ContractName.FILES: ChangeShape(frozenset(get_args(FilesCollection)), 2),
     ContractName.GRAPH: ChangeShape(frozenset(get_args(GraphCollection)), 1),
 })
 

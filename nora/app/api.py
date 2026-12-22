@@ -20,6 +20,7 @@ from nora.computer import (
 from nora.conversation import (
     DirectAccess,
     DirectChangeAudience,
+    OwedTurns,
     PortalLines,
     TranscriptRows,
     message_operations_route,
@@ -35,7 +36,7 @@ from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, ContractNam
 from nora.domain.changes import ChangeAudience
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
-from nora.domain.managed_ports import BindingStore, TopologySource
+from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
 from nora.infra.sql.changes import ChangeListener, listen_dsn
@@ -45,6 +46,7 @@ from nora.memory import (
     MemoryOperations,
     SubjectClaimsRead,
     claims_route,
+    holdings_route,
     intake_operations_route,
     threads_route,
 )
@@ -60,6 +62,7 @@ from nora.people import (
     FreshProof,
     Issuer,
     SessionAuthority,
+    StatementRecord,
     accounts_route,
     identify_bearer,
     identify_operator,
@@ -69,9 +72,12 @@ from nora.people import (
     named_viewable_rooms,
     register_issuer_hand_offs,
     resource_metadata,
+    resources_route,
     rooms_route,
     sessions_route,
     sign_in_steps,
+    statements_route,
+    unavailable_sign_in_steps,
     viewer_scopes,
 )
 from nora.policy import Policy
@@ -86,6 +92,7 @@ from nora.web.v1 import (
     build_door,
 )
 from nora.web.v1.changes import Clock
+from nora.web.v1.services import Services, service_reach
 
 log = logging.getLogger("nora.app.api")
 
@@ -131,19 +138,26 @@ def build_private_door(
     routes: Sequence[CollectionRoute[Any]],
     metrics: Metrics,
     token: str,
+    operations: Sequence[OperationRoute] = (),
+    services: Services | None = None,
 ) -> web.Application:
-    """Build the instrumented private door over the routes it is given. It takes no sign-in
-    step and ignores browser cookies."""
+    """Build the instrumented private door over the routes it is given: the operator, and each
+    registered service within its registration. It takes no sign-in step and ignores cookies."""
+    known = services if services is not None else Services()
+    known.check_served(operations)
 
     def _identify(authorization: str | None) -> Caller | None:
-        return identify_operator(authorization, token=token)
+        return identify_operator(authorization, token=token) or known.identify(authorization)
 
     app = build_door(
         routes=routes,
         identify=_identify,
         record=_make_recorder(metrics),
         trace_id=current_trace_id,
+        operations=operations,
+        record_operation=_make_operation_recorder(metrics),
     )
+    app.middlewares.append(service_reach)
     instrument_aiohttp_app(app)
     return app
 
@@ -155,6 +169,7 @@ def build_public_door(
     bindings: BindingStore,
     sessions: SessionAuthority,
     sign_in: CodeSignIn | None = None,
+    sign_in_unavailable: bool = False,
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
@@ -166,8 +181,10 @@ def build_public_door(
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
 ) -> web.Application:
     """Build the instrumented public door for person routes: a session (cookie or bearer, never
-    both), optional sign-in steps bound to `portal_origin`, and with an `issuer` its tokens for
-    `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
+    both), sign-in steps bound to `portal_origin` (by `sign_in`, or each unavailable), and with an
+    `issuer` its tokens for `resource_url`, its hand-offs and the metadata naming `issuer_url`."""
+    if sign_in is not None and sign_in_unavailable:
+        raise ValueError("sign_in and sign_in_unavailable are exclusive")
     if (issuer is None) != (issuer_url is None) or (issuer is None) != (resource_url is None):
         raise ValueError("issuer, issuer_url and resource_url must be set together")
     if issuer is not None and not (issuer_url and resource_url):
@@ -200,7 +217,8 @@ def build_public_door(
             sessions=sessions,
         )
 
-    steps = sign_in_steps(sign_in) if sign_in is not None else ()
+    steps = (sign_in_steps(sign_in) if sign_in is not None
+             else unavailable_sign_in_steps() if sign_in_unavailable else ())
     close_hooks = (sign_in.close,) if sign_in is not None else ()
 
     app = build_door(
@@ -275,7 +293,11 @@ def public_routes(
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
     transcript: TranscriptRows | None = None,
+    owed_turns: OwedTurns | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
+    statement_reads: StatementReads | None = None,
+    statements: StatementRecord | None = None,
+    roster_services: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -349,31 +371,56 @@ def public_routes(
                 room_label=room_label,
             )
         )
-    if direct_access is not None or transcript is not None:
+    if any(dep is not None for dep in (direct_access, transcript, owed_turns)):
         if direct_access is None or primary_unit is None or transcript is None or screen is None:
             raise ValueError(
                 "direct_access, primary_unit, transcript and screen must be provided together"
             )
         routes.append(messages_route(
             access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
+            turns=owed_turns,
         ))
     if thread_graph is not None:
         if screen is None or topology is None or authority is None:
             raise ValueError("thread_graph, screen, topology and authority go together")
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
-        routes.append(threads_route(graph=thread_graph(access), bindings=bindings,
-                                    viewer_access=access, screen=screen,
-                                    room_label=room_label))
-    if topology is not None and authority is not None and room_label is not None:
-        routes.append(
-            rooms_route(
-                bindings=bindings,
-                topology=topology,
-                authority=authority,
-                room_label=room_label,
-            )
-        )
+        graph = thread_graph(access)
+        for route in (threads_route, holdings_route):
+            routes.append(route(graph=graph, bindings=bindings, viewer_access=access,
+                                screen=screen, room_label=room_label))
+    routes += _management_routes(
+        bindings=bindings, topology=topology, authority=authority, room_label=room_label,
+        statement_reads=statement_reads, statements=statements, roster_services=roster_services,
+    )
     return tuple(routes)
+
+
+def _management_routes(
+    *,
+    bindings: BindingStore,
+    topology: TopologySource | None,
+    authority: AuthorityService | None,
+    room_label: Callable[[str, str], str] | None,
+    statement_reads: StatementReads | None,
+    statements: StatementRecord | None,
+    roster_services: Mapping[str, frozenset[str]] | None,
+) -> list[CollectionRoute[Any]]:
+    """The rooms a person may view, what they manage, and the statements standing there."""
+    routes: list[CollectionRoute[Any]] = []
+    if topology is not None and authority is not None and room_label is not None:
+        routes.append(rooms_route(
+            bindings=bindings, topology=topology, authority=authority, room_label=room_label,
+        ))
+    if topology is not None and authority is not None:
+        routes.append(resources_route(topology=topology, authority=authority))
+    if statement_reads is not None or statements is not None:
+        if statement_reads is None or statements is None or topology is None or authority is None:
+            raise ValueError("statement_reads, statements, topology and authority go together")
+        routes.append(statements_route(
+            topology=topology, authority=authority, reads=statement_reads, record=statements,
+            bindings=bindings, services=roster_services,
+        ))
+    return routes
 
 
 def public_operations(
@@ -467,7 +514,7 @@ def live_changes(
     is given, and its one listening connection, which opens and closes with the door."""
     named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     audiences: dict[ContractName, ChangeAudience] = {
-        ContractName.DOCUMENTS: DocumentChangeAudience(named_rooms)}
+        ContractName.FILES: DocumentChangeAudience(named_rooms)}
     if (direct_access is None) != (primary_unit is None):
         raise ValueError("direct_access and primary_unit must be provided together")
     if direct_access is not None and primary_unit is not None:
@@ -481,7 +528,7 @@ def live_changes(
 
 
 def _documents_blobs(documents: BlobRoute, exports: BlobRoute) -> BlobRoute:
-    """One `documents` blob route for two owners, chosen by key shape; each checks access."""
+    """One `files` blob route for two owners, chosen by key shape; each checks access."""
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
         owner = exports if is_export_blob_key(key) else documents
@@ -527,16 +574,18 @@ async def open_private_door(
     *,
     token: str,
     port: int = PRIVATE_API_PORT,
+    services: Services | None = None,
 ) -> web.AppRunner | None:
-    """Open the private door when there is an operator token. A port it cannot have leaves the
-    door closed and Nora running: nobody's conversation depends on it."""
-    if not token:
+    """Open the private door when there is an operator token or a registered service. A port it
+    cannot have leaves the door closed and Nora running: nobody's conversation depends on it."""
+    if not token and not services:
         log.info("private api door not opened: %s is unset", OPERATOR_TOKEN_ENV)
         return None
     app = build_private_door(
         routes=private_routes(deps),
         metrics=deps.metrics,
         token=token,
+        services=services,
     )
     try:
         runner = await serve(app, port, host=PRIVATE_API_HOST)

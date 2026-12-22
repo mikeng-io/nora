@@ -25,6 +25,7 @@ _PORTAL_SHARES = (
     "app/src/components/documents/",
     "app/public/icons/",
     "assets/nora-emblem.svg",
+    "assets/nora-emblem-small.svg",
 )
 JOBS = (
     "python",

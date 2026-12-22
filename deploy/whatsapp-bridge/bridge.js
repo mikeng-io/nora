@@ -249,6 +249,12 @@ const actionCtx = {
   attachments: null,          // filled by initDurable
   recentMessages,
   get selfAliases() { return selfAliases(); },
+  // A capture failure never unsends her poll; a broken journal still stops the bridge.
+  captureOwn: (msg) => (pipeline
+    ? onChain(async () => {
+      for (const ev of stanzaObservations(msg, obsCtx)) await pipeline.capture(ev, msg);
+    }).catch(captureDied)
+    : Promise.resolve()),
 };
 
 // The pure-observation extractor context: live LID maps (they rebuild on
@@ -259,6 +265,7 @@ const obsCtx = {
   accountKey: ACCOUNT_KEY,
   get lidToPhone() { return lidToPhone; },
   get phoneToLid() { return phoneToLid; },
+  get self() { return selfForms(); },
   recentCache: recentMessages,
   decryptPollVote,
 };

@@ -40,9 +40,9 @@ from tests.unit.test_live_change_streams import (
     _world,
 )
 
-ACCESS = b"".join(notice_frame(ContractName.DOCUMENTS, c, ChangeKind.ACCESS_CHANGED)
+ACCESS = b"".join(notice_frame(ContractName.FILES, c, ChangeKind.ACCESS_CHANGED)
                   for c in WRITTEN_COLLECTIONS)
-CONTENT = b"".join(notice_frame(ContractName.DOCUMENTS, c, ChangeKind.CONTENT_CHANGED)
+CONTENT = b"".join(notice_frame(ContractName.FILES, c, ChangeKind.CONTENT_CHANGED)
                    for c in WRITTEN_COLLECTIONS)
 CHECK = TIMINGS.check
 Event = Callable[[World], Awaitable[None]]

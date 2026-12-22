@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -17,7 +17,9 @@ from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.changes import line_change
 from nora.domain.lineage import PORTAL
+from nora.infra.sql.changes import publish
 from nora.infra.sql.engine import sql_clock
 
 from .schema import (
@@ -76,6 +78,13 @@ def request_hash(request: dict[str, Any]) -> str:
     return hashlib.sha256(
         json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+async def _tell_of_turns(conn: AsyncConnection, *changed: Mapping[Any, Any]) -> None:
+    """Tell each portal turn's person, as a new line does, that where its answer stands changed."""
+    for holder in {row["conversation_id"] for row in changed
+                   if row["kind"] == "turn" and row["platform"] == PORTAL}:
+        await publish(conn, line_change(holder))
 
 
 class SqlBridgeStore:
@@ -251,6 +260,7 @@ class SqlBridgeStore:
                 leased_until=sa.func.now() + sa.text(
                     f"interval '{int(lease_seconds)} seconds'"),
                 updated_at=sql_clock(conn, sa.func.now())))
+            await _tell_of_turns(conn, row)
             return _work({**row, "generation": new_generation})
 
     async def repark_work(self, work_id: int, *, generation: int,
@@ -259,7 +269,7 @@ class SqlBridgeStore:
         `seconds=None` (half the row's age, 1 to 60 s) or a `waiting_for`, which the row keeps for
         its next claim, the claim's attempt is handed back."""
         async with self._engine.begin() as conn:
-            await conn.execute(sa.text(
+            parked = await conn.execute(sa.text(
                 "UPDATE bridge_work SET state='pending',"
                 " generation = generation + 1,"
                 " attempts = attempts - CAST(:waiting AS int),"
@@ -271,11 +281,12 @@ class SqlBridgeStore:
                 "   || jsonb_build_object('waiting_for', CAST(:waiting_for AS text)) END,"
                 " updated_at = coalesce(CAST(:observed_at AS timestamptz), now())"
                 " WHERE id = :id AND generation = :g"
-                " AND state = 'running'"),
+                " AND state = 'running' RETURNING kind, platform, conversation_id"),
                 {"s": seconds, "id": work_id, "g": generation,
                  "waiting": int(seconds is None or waiting_for is not None),
                  "waiting_for": waiting_for,
                  "observed_at": sql_clock(conn, None)})
+            await _tell_of_turns(conn, *parked.mappings())
 
     async def finish_work(self, conn: AsyncConnection, work_id: int, *,
                           generation: int, state: str,
@@ -298,8 +309,13 @@ class SqlBridgeStore:
             .concat(sa.cast(result or {}, pg.JSONB)),
             lease_owner=None, leased_until=None,
             updated_at=sql_clock(conn, sa.func.now()),
-            completed_at=sql_clock(conn, sa.func.now()) if state in WORK_TERMINAL else None))
-        return res.rowcount == 1
+            completed_at=sql_clock(conn, sa.func.now()) if state in WORK_TERMINAL else None)
+            .returning(BRIDGE_WORK.c.kind, BRIDGE_WORK.c.platform, BRIDGE_WORK.c.conversation_id))
+        ended = res.mappings().one_or_none()
+        if ended is None:
+            return False
+        await _tell_of_turns(conn, ended)
+        return True
 
     async def record_admission(self, conn: AsyncConnection, work_id: int, *,
                                generation: int, admission: dict[str, Any]) -> bool:
@@ -341,8 +357,11 @@ class SqlBridgeStore:
                 "     AND l.objid = hashtext("
                 "       bridge_work.platform || ':' ||"
                 "       bridge_work.conversation_id)::oid"
-                " )"), {"ns": SPEAK_LOCK_NS, "observed_at": sql_clock(conn, None)})
-            return res.rowcount or 0
+                " ) RETURNING kind, platform, conversation_id"),
+                {"ns": SPEAK_LOCK_NS, "observed_at": sql_clock(conn, None)})
+            expired = res.mappings().all()
+            await _tell_of_turns(conn, *expired)
+            return len(expired)
 
     async def renew_lease(self, work_id: int, *, generation: int,
                           owner: str, lease_seconds: int) -> bool:
@@ -371,16 +390,15 @@ class SqlBridgeStore:
         request_stored: dict[str, Any] | None = None,
     ) -> tuple[str, dict[str, Any] | None]:
         """Grant execution only on the atomic prepared-to-started transition because separate
-        reads can admit two executors. Hash the full request even when storing redacted OTP text
-        so different codes conflict.
-        """
-        digest = request_hash(request)
+        reads can admit two executors. Hash what is stored: an OTP send's text is redacted from
+        both, or the hash would give its code back. One challenge has one code and one send."""
+        stored = request if request_stored is None else request_stored
+        digest = request_hash(stored)
         await conn.execute(pg_insert(BRIDGE_ACTION).values(
             action_id=action_id, platform=platform, account_key=account_key,
             owner_kind=owner_kind, owner_id=owner_id,
             owner_generation=owner_generation, op=op,
-            request=request if request_stored is None else request_stored,
-            request_hash=digest, message_id=message_id,
+            request=stored, request_hash=digest, message_id=message_id,
         ).on_conflict_do_nothing())
         # The reservation IS the start: immutable binding fields ride the CAS
         # predicate so a stale owner or a different account/op/request can
@@ -447,6 +465,16 @@ class SqlBridgeStore:
                 BRIDGE_ACTION.c.owner_kind == owner_kind,
                 BRIDGE_ACTION.c.owner_id == owner_id))
             return [dict(r) for r in rows.mappings()]
+
+    async def vote_count(self, platform: str, account_key: str, poll: str) -> int:
+        """Votes this account has started on one poll, the one being cast included."""
+        async with self._engine.connect() as conn:
+            return int((await conn.execute(sa.select(sa.func.count()).where(
+                BRIDGE_ACTION.c.platform == platform,
+                BRIDGE_ACTION.c.account_key == account_key,
+                BRIDGE_ACTION.c.op == "vote",
+                BRIDGE_ACTION.c.request["poll"].astext == poll,
+                BRIDGE_ACTION.c.state.in_(("started", "confirmed", "uncertain"))))).scalar_one())
 
     async def work_generation(self, conn: AsyncConnection,
                               work_id: str) -> int | None:
