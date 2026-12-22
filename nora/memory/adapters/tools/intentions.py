@@ -400,7 +400,7 @@ async def submit_operations(
                 and isinstance(entry, (CreateIntention, Revise))):
             created.add(outcome.id)
         claim = not isinstance(entry, Refusal) and isinstance(fields(entry), CreateClaim)
-        result = operation_result(outcome, raw, claim=claim)
+        result = _entry(outcome, raw, claim=claim)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -496,9 +496,7 @@ def _repair(outcome: Refusal, raw: dict, claim: bool) -> str:
     return _REFUSALS.get(outcome.reason, "This operation was refused.")
 
 
-def operation_result(
-    outcome: Stored | Refusal | Unavailable, raw: dict, *, claim: bool = False,
-) -> dict:
+def _entry(outcome: Stored | Refusal | Unavailable, raw: dict, *, claim: bool = False) -> dict:
     if isinstance(outcome, Refusal):
         repair = _repair(outcome, raw, claim)
         return {

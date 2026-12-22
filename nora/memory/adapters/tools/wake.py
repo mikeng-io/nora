@@ -14,7 +14,7 @@ from nora.agent.room import Room
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 from nora.memory.adapters.tools.intentions import (
-    operation_result,
+    _entry,
     resolve_operation_handles,
     submit_operations,
 )
@@ -105,7 +105,7 @@ def _grade_result(outcome: Refusal | Unavailable | None, raw: Any) -> dict:
     """One proposed grade's outcome, with what the judge can do about a refusal."""
     if outcome is None:
         return {"status": "staged", "note": "Kept for admission when the review ends."}
-    result = operation_result(outcome, raw, claim=True)
+    result = _entry(outcome, raw, claim=True)
     if not isinstance(outcome, Refusal):
         return result
     expired = isinstance(raw, Mapping) and raw.get("grade") == "expired"
