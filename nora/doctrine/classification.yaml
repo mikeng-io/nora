@@ -97,7 +97,7 @@ files:
     Language and register:
       bucket: seed
       reason: Audience and requested language guide register.
-      sha: b3e49b290d72
+      sha: c937eb4b20c9
   rooms/conduct.md:
     Reading your context:
       bucket: practice

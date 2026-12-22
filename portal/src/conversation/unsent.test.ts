@@ -40,13 +40,13 @@ describe("what is written and not sent", () => {
     expect(p.holdsText(p.unsent.get())).toBe(false);
   });
 
-  it("keeps the record and the line it was about, never their words", async () => {
+  it("keeps which record it was about and where in her line the picked words stand, never what either says", async () => {
     const p = await page();
     p.writtenBy("a");
-    p.say("why?", { kind: "row", id: "claim-1", label: "You prefer mornings." }, { line: "l7", text: "She told me so" });
+    p.say("why?", { kind: "row", id: "claim-1", label: "You prefer mornings." }, { line: "l7", part: [4, 11] });
     expect(device()).toContain("claim-1");
-    expect(device()).toContain("l7");
-    expect(device()).not.toMatch(/mornings|told me/);
+    expect(device()).toContain('{"line":"l7","part":[4,11]}');
+    expect(device()).not.toMatch(/mornings/);
   });
 
   it("stays when she would not take it, with whatever was being typed", async () => {
@@ -54,11 +54,11 @@ describe("what is written and not sent", () => {
     p.writtenBy("a");
     p.say("first", null);
     p.type("half a thought");
-    p.refuse(p.unsent.get().waiting[0]!.id);
-    expect(p.unsent.get()).toMatchObject({ draft: "half a thought", waiting: [{ text: "first", refused: true }] });
+    p.refuse(p.unsent.get().waiting[0]!.id, "rejected");
+    expect(p.unsent.get()).toMatchObject({ draft: "half a thought", waiting: [{ text: "first", refused: "rejected" }] });
     const reopened = await page();
     reopened.writtenBy("a");
-    expect(reopened.unsent.get()).toMatchObject({ draft: "half a thought", waiting: [{ text: "first", refused: true }] });
+    expect(reopened.unsent.get()).toMatchObject({ draft: "half a thought", waiting: [{ text: "first", refused: "rejected" }] });
   });
 
   it("is not lost or sent again because a second page is open", async () => {
@@ -86,11 +86,23 @@ describe("what is written and not sent", () => {
     vi.setSystemTime(5_010);
     two.say("second", null);
     vi.setSystemTime(1_000);
-    two.say("third", null);
+    one.say("third", null);
     vi.useRealTimers();
     const order = [];
-    for (let next = two.oldest(); next; next = two.oldest()) { order.push(next.text); two.took(next.id); }
+    for (let next = two.oldest("a"); next; next = two.oldest("a")) { order.push(next.text); two.took(next.id); }
     expect(order).toEqual(["first", "second", "third"]);
+    expect(two.oldest("b")).toBeUndefined();
+  });
+
+  it("is not sent again once refused, also by a page that had not heard of it yet", async () => {
+    const one = await page();
+    one.writtenBy("a");
+    const two = await page();
+    two.writtenBy("a");
+    one.say("no", null);
+    two.refuse(two.oldest("a")!.id, "rejected");
+    expect([two.oldest("a"), one.oldest("a")]).toEqual([undefined, undefined]);
+    expect(one.unsent.get().waiting).toMatchObject([{ text: "no", refused: "rejected" }]);
   });
 
   it("cannot be written while it is not known who writes", async () => {
@@ -109,7 +121,7 @@ describe("what is written and not sent", () => {
     const { id } = p.unsent.get().waiting[0]!;
     p.writtenBy("b");
     p.say("from b", null);
-    p.refuse(id);
+    p.refuse(id, "rejected");
     p.took(id);
     expect(p.unsent.get().waiting).toMatchObject([{ text: "from b" }]);
     expect(p.unsent.get().waiting[0]).not.toHaveProperty("refused");

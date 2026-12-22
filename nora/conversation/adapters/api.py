@@ -15,7 +15,13 @@ from nora.conversation.app.direct_transcript import (
     ShownMessage,
     TextScreen,
 )
-from nora.conversation.domain.direct_transcript import DirectAccess, DirectRoomName, TranscriptRows
+from nora.conversation.domain.direct_transcript import (
+    AnswerState,
+    DirectAccess,
+    DirectRoomName,
+    OwedTurns,
+    TranscriptRows,
+)
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     CallerKind,
@@ -42,6 +48,20 @@ class MessageAttachment(BaseModel):
     media_type: str
 
 
+class MessageReplyTo(BaseModel):
+    """The line of hers a person's portal line answers, and the part it kept while that line is
+    still shown and still says it."""
+
+    message_id: str
+    part: str | None = None
+
+
+class MessageAnswer(BaseModel):
+    """Where the answer a person's portal line is owed stands; never why it ended."""
+
+    state: AnswerState
+
+
 class MessageItem(BaseModel):
     """One line of the direct room that was read: the viewer's or Nora's."""
 
@@ -52,6 +72,10 @@ class MessageItem(BaseModel):
     person_id: str | None = None
     platform: str
     attachments: list[MessageAttachment]
+    #: On the person's own portal lines; null on every other line.
+    reply_to: MessageReplyTo | None = None
+    #: On the person's own portal lines; null on every other line.
+    answer: MessageAnswer | None = None
 
 
 def _to_item(shown: ShownMessage) -> MessageItem:
@@ -65,6 +89,9 @@ def _to_item(shown: ShownMessage) -> MessageItem:
         attachments=[
             MessageAttachment(key=a.key, media_type=a.media_type) for a in shown.attachments
         ],
+        reply_to=None if shown.reply_to is None else MessageReplyTo(
+            message_id=shown.reply_to.message_id, part=shown.reply_to.part),
+        answer=None if shown.answer is None else MessageAnswer(state=shown.answer),
     )
 
 
@@ -78,12 +105,14 @@ def messages_route(
     primary_unit: Callable[[], str | None],
     rows: TranscriptRows,
     screen: TextScreen,
+    turns: OwedTurns | None = None,
     clock: Callable[[], datetime] = _now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> CollectionRoute[MessageItem]:
-    """Declare the `graph` `messages` collection: one of the caller's own direct rooms, paged."""
+    """Declare the `graph` `messages` collection: one of the caller's own direct rooms, paged.
+    Without `turns`, a person's portal lines read `unknown` and the page partial."""
     reads = DirectTranscriptReads(
-        access=access, primary_unit=primary_unit, rows=rows, screen=screen,
+        access=access, primary_unit=primary_unit, rows=rows, screen=screen, turns=turns,
         clock=clock, read_timeout=read_timeout,
     )
 

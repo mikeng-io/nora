@@ -72,8 +72,9 @@ chooses or widens its authority.
   ([roster synchronisation](../identity/access.md#roster-synchronisation),
   [answers](../api/conventions.md#answers)).
 - A fact, trait or guess about a person other than the viewer never passes for a
-  member, even when it is also about them; one about no person, any situation and
-  a learned skill are judged by their evidence alone. A lesson is the operator's
+  member, even when it is also about them; one about no person, any situation, a
+  [sighting](../media/recognition.md#in-the-graph) and a learned skill are judged by their
+  evidence alone. A lesson is the operator's
   ([contracts](../api/contracts.md#reading)).
 - Member passes only external and location rows. A [deed](observation.md#deeds)
   stays internal: its account, its sentence, outcome and time, is read apart under

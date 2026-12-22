@@ -17,7 +17,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(
 
 const from = { source: "conversation.messages", complete: true, failed: [] };
 const item = (id: string, said_by: string, text: string | null, attachments: unknown[] = []) => ({ id, said_by, text, said_at: "2026-12-22T10:00:00Z", platform: "portal", person_id: null, attachments });
-const said = { id: "op", text: "hello", about: { kind: "thread" as const, id: "t", label: "Dinner" }, quote: null };
+const said = { id: "op", text: "hello", about: { kind: "thread" as const, id: "t", label: "Dinner" }, answers: null };
 
 test("the room is read newest first and shown in the order it was said", async () => {
   const { portalLines, asked } = await room([[200, { outcome: "ok", when: "w", from, payload: { items: [item("b", "nora", null, [{ key: "k", media_type: "image/png" }]), item("a", "person", "hi")], order: "", complete: true, next_cursor: "older" } }]]);
@@ -48,6 +48,50 @@ test("a message goes in its writer's name with nothing Nora would refuse, and co
   await expect(send("a", said)).resolves.toEqual({ outcome: "complete", line: "line-7" });
   expect(asked[0]).toMatchObject({ person: "a", body: { id: "op", kind: "message", text: "hello" } });
   expect(asked[0]!.body).not.toHaveProperty("about");
+});
+
+test("a message names the line of hers it answers and the words picked, and so does what is read back", async () => {
+  const reply_to = { message_id: "7", part: "at nine" };
+  const { portalLines, send, asked } = await room([
+    [200, { outcome: "complete", when: "w", from, payload: { id: "op", kind: "message", message_id: "8", recorded_at: "w" } }],
+    [200, { outcome: "ok", when: "w", from, payload: { items: [{ ...item("8", "person", "why?"), reply_to }, item("7", "nora", "Monday at nine.")], order: "", complete: true, next_cursor: null } }],
+  ]);
+  await send("a", { ...said, answers: { line: "7", part: "at nine" } });
+  expect(asked[0]!.body).toMatchObject({ reply_to });
+  const { payload } = await portalLines(null);
+  expect(payload!.lines.map((l) => l.answers)).toEqual([null, { line: "7", part: "at nine" }]);
+});
+
+test("the picked words come out of her line again, however far back it is, and without it only the line is named", async () => {
+  const page = (id: string, text: string, next_cursor: string | null) => [200, { outcome: "ok", when: "w", from, payload: { items: [item(id, "nora", text)], order: "", complete: true, next_cursor } }] as [number, unknown];
+  const { pickedAgain, portalLines, asked } = await room([page("9", "Later.", "older"), page("9", "Later.", "older"), page("7", "Monday at nine.", null), page("9", "Later.", null)]);
+  const atHand = (await portalLines(null)).payload!.lines;
+  await expect(pickedAgain({ line: "9", part: [0, 5] }, atHand)).resolves.toEqual({ line: "9", part: "Later" });
+  expect(asked).toHaveLength(1);
+  await expect(pickedAgain({ line: "7", part: [7, 14] }, atHand)).resolves.toEqual({ line: "7", part: "at nine" });
+  await expect(pickedAgain({ line: "7", part: [7, 14] }, atHand)).resolves.toEqual({ line: "7", part: null });
+  expect(asked).toHaveLength(4);
+});
+
+test("while the room cannot be read the picked words are not given up", async () => {
+  const { pickedAgain } = await room([[503, { outcome: "unavailable", when: "w", from, payload: null }]]);
+  await expect(pickedAgain({ line: "7", part: [7, 14] }, [])).rejects.toMatchObject({ message: "unavailable" });
+});
+
+test("an answer to her that she calls rejected is looked up first, since she may have it from an earlier try", async () => {
+  const rejected: [number, unknown] = [200, { outcome: "rejected", when: "w", from, payload: null }];
+  const { send, asked } = await room([
+    rejected, [200, { outcome: "ok", when: "w", from, payload: { id: "op", kind: "message", message_id: "8", recorded_at: "w" } }],
+    rejected, [200, { outcome: "nothing_found", when: "w", from, payload: null }],
+    rejected, [503, { outcome: "unavailable", when: "w", from, payload: null }], rejected,
+  ]);
+  const reply = { ...said, answers: { line: "7", part: null } };
+  await expect(send("a", reply)).resolves.toEqual({ outcome: "complete", line: "8" });
+  expect(asked[1]!.url.pathname).toBe("/v1/intake/operations/op");
+  await expect(send("a", reply)).resolves.toEqual({ outcome: "rejected" });
+  await expect(send("a", reply)).rejects.toMatchObject({ message: "unavailable" });
+  await expect(send("a", said)).resolves.toEqual({ outcome: "rejected" });
+  expect(asked).toHaveLength(7);
 });
 
 test("an answer that never comes ends as none, so the message can be sent again", async () => {

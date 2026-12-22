@@ -28,18 +28,18 @@ export const q = {
   positions: queryOptions({ queryKey: ["positions"], queryFn: () => read(api.GET("/v1/presence/positions")) }),
   claims: (unit: string) =>
     queryOptions({ queryKey: ["claims", unit], queryFn: () => read(api.GET("/v1/graph/claims", { params: { query: { unit } } })) }),
-  documents: queryOptions({ queryKey: ["documents"], queryFn: () => every((cursor) => read(api.GET("/v1/documents/documents", { params: { query: cursor ? { cursor } : {} } }))) }),
+  documents: queryOptions({ queryKey: ["documents"], queryFn: () => every((cursor) => read(api.GET("/v1/files/documents", { params: { query: cursor ? { cursor } : {} } }))) }),
   documentSearch: (query: string) =>
     queryOptions({
       queryKey: ["documents", "search", query],
-      queryFn: () => read(api.POST("/v1/documents/queries", { body: { collection: "documents", query, cursor: null, limit: 25, state: "active" } })),
+      queryFn: () => read(api.POST("/v1/files/queries", { body: { collection: "documents", query, cursor: null, limit: 25, state: "active" } })),
     }),
   document: (id: string) =>
-    queryOptions({ queryKey: ["documents", id], queryFn: () => read(api.GET("/v1/documents/documents/{id}", { params: { path: { id } } })) }),
+    queryOptions({ queryKey: ["documents", id], queryFn: () => read(api.GET("/v1/files/documents/{id}", { params: { path: { id } } })) }),
   revisions: (id: string) =>
     queryOptions({
       queryKey: ["documents", id, "revisions"],
-      queryFn: () => read(api.GET("/v1/documents/documents/{id}/revisions", { params: { path: { id } } })),
+      queryFn: () => read(api.GET("/v1/files/documents/{id}/revisions", { params: { path: { id } } })),
     }),
 
   /** How those the viewer may see chose to be drawn. */

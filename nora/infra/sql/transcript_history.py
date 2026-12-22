@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.lineage import PORTAL, UNRESOLVED, Lineage
+from nora.domain.media import TranscriptKind
 from nora.domain.models import RowReactions
 from nora.domain.transcript_history import (
     RECORD_QUERY_MAX,
@@ -33,7 +34,9 @@ from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION
 
 __all__ = ["WORD_SIMILARITY_MIN", "SqlTranscriptHistory"]
 
-_EARLIEST_MS = -(2**63)
+_EARLIEST_MS, _LATEST_MS = -(2**63), 2**62
+#: Her lines one read of a page's turns returns, far above what they say.
+_TURN_LINES_MAX = 1000
 
 #: Lower the trigram threshold because embedded Chinese names can score below PostgreSQL's
 #: default.
@@ -73,16 +76,17 @@ class SqlTranscriptHistory:
 
     async def direct_rows(
         self, owners: frozenset[str], *, portal: bool, end_ms: int, as_of_ms: int, limit: int,
+        kind: TranscriptKind = "all",
     ) -> tuple[tuple[RecordHit, ...], bool, bool]:
-        """Direct lines whose address one of `owners` held when each was written, in their portal
-        room or else on their accounts: the newest `limit` before `end_ms` as known at `as_of_ms`,
-        whether more exist, and whether any such line one of `owners` wrote has no owner."""
+        """Direct lines one of `owners` held the address of when written, in their portal room or
+        else on their accounts: the newest `limit` of `kind` before `end_ms` as known at
+        `as_of_ms`, whether more exist, and whether any such line they wrote has no owner."""
         if not owners or limit <= 0:
             return (), False, False
         lines = RecordQuery((), _EARLIEST_MS, end_ms, limit=limit)
         hits, more, _ = await self._query(
             lines, as_of_ms=as_of_ms, limit=limit, known_before=as_of_ms, owners=owners,
-            portal=portal,
+            portal=portal, kind=kind,
         )
         whole = RecordQuery((), _EARLIEST_MS, as_of_ms + 1, limit=1)
         unowned, _, _ = await self._query(
@@ -90,6 +94,35 @@ class SqlTranscriptHistory:
             unowned=True, portal=portal,
         )
         return hits, more, bool(unowned)
+
+    async def direct_lines(
+        self, owners: frozenset[str], ids: frozenset[int], *, as_of_ms: int,
+    ) -> tuple[RecordHit, ...]:
+        """Portal lines among `ids` whose address one of `owners` held, as known at `as_of_ms`,
+        through the same guarded select as `direct_rows`."""
+        if not owners or not ids:
+            return ()
+        lines = RecordQuery((), _EARLIEST_MS, as_of_ms + 1, limit=len(ids))
+        hits, _, _ = await self._query(
+            lines, as_of_ms=as_of_ms, limit=len(ids), known_before=as_of_ms, owners=owners,
+            portal=True, row_ids=ids,
+        )
+        return hits
+
+    async def turn_lines(
+        self, owners: frozenset[str], turns: frozenset[int], *, since_ms: int,
+    ) -> tuple[RecordHit, ...]:
+        """Her lines of portal `turns` said since `since_ms`, by their handle `turn:<id>:<n>`, as
+        they are now and through the same guarded select as `direct_rows`."""
+        if not owners or not turns:
+            return ()
+        lines = RecordQuery((), since_ms, _LATEST_MS, limit=_TURN_LINES_MAX)
+        hits, more, _ = await self._query(
+            lines, as_of_ms=None, limit=_TURN_LINES_MAX, owners=owners, portal=True, turns=turns,
+        )
+        if more:
+            raise RuntimeError("more lines of hers than one read of turns returns")
+        return hits
 
     async def _query(
         self,
@@ -104,12 +137,16 @@ class SqlTranscriptHistory:
         owners: frozenset[str] | None = None,
         unowned: bool = False,
         portal: bool = False,
+        kind: TranscriptKind = "all",
+        row_ids: frozenset[int] | None = None,
+        turns: frozenset[int] | None = None,
     ) -> tuple[tuple[RecordHit, ...], bool, frozenset[int]]:
         if not (q.rooms or owners) or limit == 0 or q.end_ms <= q.start_ms:
             return (), False, frozenset()
         latest = _latest_edit(edits_before=as_of_ms, known_before=known_before)
         if owners:
-            in_rooms = _owned_lines(latest, owners, unowned=unowned, portal=portal)
+            in_rooms = _owned_lines(
+                latest, owners, unowned=unowned, portal=portal, ids=row_ids, turns=turns)
         else:
             in_rooms = sa.or_(*(
                 sa.and_(MESSAGES.c.platform == platform, MESSAGES.c.conversation_id == cid)
@@ -119,7 +156,8 @@ class SqlTranscriptHistory:
             in_rooms = sa.and_(in_rooms, MESSAGES.c.unit == unit)
         fields, filters = _wake_projection(latest, wake_rooms, direct=direct)
         stmt = (
-            transcript_select(edits_before=as_of_ms, known_before=known_before, latest=latest)
+            transcript_select(
+                edits_before=as_of_ms, known_before=known_before, latest=latest, kind=kind)
             .add_columns(
                 MESSAGES.c.platform, MESSAGES.c.conversation_id, MESSAGES.c.graph_id, *fields,
             )
@@ -345,8 +383,11 @@ class SqlTranscriptHistory:
 
 def _owned_lines(
     latest: Any, owners: frozenset[str], *, unowned: bool, portal: bool,
+    ids: frozenset[int] | None = None, turns: frozenset[int] | None = None,
 ) -> sa.ColumnElement[bool]:
-    # Live direct lines one of `owners` held the address of; with `unowned`, their own unowned.
+    # Live direct lines one of `owners` held the address of; with `unowned`, their own unowned;
+    # with `ids`, only those rows; with `turns`, only hers under a handle `turn:<id>:<n>`.
+    handle = MESSAGES.c.platform_message_id
     owned = (
         sa.and_(MESSAGES.c.direct_owner.is_(None), MESSAGES.c.is_nora == 0,
                 MESSAGES.c.person_id.in_(sorted(owners)))
@@ -358,6 +399,10 @@ def _owned_lines(
         MESSAGES.c.state == "live",
         MESSAGES.c.exposure != "operator",
         sa.or_(latest.c.ts.is_(None), latest.c.exposure != "operator"),
+        sa.true() if ids is None else MESSAGES.c.id.in_(sorted(ids)),
+        sa.true() if turns is None else sa.and_(
+            MESSAGES.c.is_nora == 1, handle.startswith("turn:"),
+            sa.func.split_part(handle, ":", 2).in_(sorted(str(turn) for turn in turns))),
     )
 
 

@@ -8,6 +8,7 @@ from typing import Protocol
 from nora.domain.doctrine_check import CheckSubject, CheckVerdict, LawRule, Tension
 from nora.memory.domain.admission import Admitted, Refusal
 from nora.memory.domain.admission_proposals import PassContext, RowFacts
+from nora.memory.domain.conditions import ItemMatch
 from nora.memory.domain.lesson_admission import LessonInventory
 from nora.memory.domain.skill_admission import DeedRecord, SkillInventory, SkillRules
 
@@ -70,6 +71,8 @@ class AdmissionStore(Protocol):
     ) -> Mapping[str, DeedRecord]: ...
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]: ...
+
+    async def recorded(self, unit: str, intention: str, condition: ItemMatch) -> bool: ...
 
     async def confirmed(
         self, context: PassContext, graph_id: str, witness: str | None,

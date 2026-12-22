@@ -479,6 +479,8 @@ a.li:hover, button.li:hover { background: var(--p4); }
 @media (hover: hover) { .m:not(:hover, :focus-within) .doing { opacity: 0; } }
 .about { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); min-width: 0; max-width: 100%; }
 .about svg, .ctx > .i { width: 16px; height: 16px; flex: none; }
+.about.back { min-height: 32px; border-radius: 8px; cursor: pointer; }
+.about.back:hover { color: var(--ink); }
 .about > span, .about q, .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toend { position: absolute; z-index: 2; left: calc(50% - 22px); bottom: calc(100% + 12px); background: var(--raised); border: 1px solid var(--p6); box-shadow: var(--shadow); transition: opacity .16s var(--in), transform .16s var(--in); }
 .toend:disabled { opacity: 0; transform: translateY(8px); pointer-events: none; }

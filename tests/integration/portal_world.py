@@ -56,11 +56,12 @@ DIRECT_TOOLS, DIRECT_TOOL = "fixture-direct", "fixture_direct_lookup"
 
 
 class Echo(FakeAgentRunner):
-    """Answers `reply-to-<body>`, or says each of `texts`, through the real `message_send`.
-    Records what each call was shown; a call waits on `hold` when one is set. Unguarded, it
+    """Answers `reply-to-<body>`, or says each of `texts` (a text, or a call's arguments), through
+    the real `message_send`. Records what each call was shown and waits on `hold`. Unguarded, it
     skips the reply guard's own check so the deliverer's guards are what refuse."""
 
-    def __init__(self, *, hold: asyncio.Event | None = None, texts: tuple[str, ...] = (),
+    def __init__(self, *, hold: asyncio.Event | None = None,
+                 texts: tuple[str | dict[str, Any], ...] = (),
                  guarded: bool = True) -> None:
         super().__init__([])
         self.shown: list[dict[str, Any]] = []
@@ -76,10 +77,11 @@ class Echo(FakeAgentRunner):
         if self.hold is not None:
             await self.hold.wait()
         send = {t.tool_name: t for t in tools}["message_send"]
-        for text in self.texts or (f"reply-to-{ctx.message.body}",):
-            if self.guarded and guard.evaluate("message_send", {"text": text}) is not None:
+        for said in self.texts or (f"reply-to-{ctx.message.body}",):
+            arguments = said if isinstance(said, dict) else {"text": said}
+            if self.guarded and guard.evaluate("message_send", arguments) is not None:
                 continue
-            result = send(text=text)
+            result = send(**arguments)
             if hasattr(result, "__await__"):
                 await result
             guard.record("message_send")
@@ -166,8 +168,9 @@ class Process:
 
 
 def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeStore | None = None,
-            access: Any = None) -> Process:
-    """One Nora process: its own slots and pipeline over the world's database."""
+            access: Any = None, lines: SqlTranscriptHistory | None = None) -> Process:
+    """One Nora process: its own slots and pipeline over the world's database; `lines` is its
+    reader of the portal room's lines."""
     metrics = Metrics()
     world.metrics.append(metrics)
     store = world.record_store(acts)
@@ -180,7 +183,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     _, engagement, background = build_offline_pipeline(
         world.cfg, adapter=sink, audit=store, access=access, doctrine_store=world.doctrine,
         runner=model, metrics=metrics, room_policy=world.policy, tool_registry=registry,
-        portal_lines=SqlTranscriptHistory(world.engine))
+        portal_lines=lines or SqlTranscriptHistory(world.engine))
     runner = WorkRunner(
         store=bridge, redis=None, ingest=None, engagement=engagement,
         slots=engagement._slots, db_locks=DbSpeakingLocks(bridge),
