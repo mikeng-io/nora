@@ -1,10 +1,8 @@
 """Find every face in one still image with YuNet and measure each with SFace.
 
-The settings reproduce the trial that chose these models: detection on a copy whose longest
-side is at most 1280 px, score threshold 0.8, faces under 32 px dropped, and SFace's own
-five-landmark alignment cut from the full-resolution image. Any change to them, to the decode
-or to the models is a different matcher: bump PREPROCESSING so its vectors are never compared
-with the old ones.
+The settings reproduce the trial that chose these models (see README.md). Any change to them, to
+the decode or to the models is a different matcher: bump PREPROCESSING so its vectors are never
+compared with the old ones.
 """
 
 from __future__ import annotations

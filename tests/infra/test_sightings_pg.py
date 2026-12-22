@@ -58,8 +58,7 @@ async def _claim(world: World, item_id: str = "dinner", unit: str = FRIENDS) -> 
 async def _reads(
     world: World, item: str, claim: str, *, at: datetime | None = None,
 ) -> set[str]:
-    """Which reads show that Bea is in the post: by the claim's id, beside the item, and by
-    searching the words of the claim."""
+    """Which reads show Bea in the post: the claim's id, beside the item, the claim's words."""
     now = await world.clock()
     retrieval = wire.retrieval(
         world.engine, world.access, world.lineage(), FakeQueryEmbedder(), None)

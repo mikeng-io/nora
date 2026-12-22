@@ -1,10 +1,9 @@
 """The `management` operations «turn recognition off» and «turn it on», and the holder's own
 recognition state.
 
-The subject is always the caller. Off is recorded and everything learned of the person erased
-in one transaction; the journal is written apart from it, so an off sent again after a crash
-between them applies again, erases nothing more and completes. An on left pending is never
-applied again: it answers uncertain."""
+The subject is always the caller. Off and the erasure are one transaction; the journal is apart, so
+an off sent again after a crash applies again, erases nothing more and completes. An on left
+pending is never applied again: it answers uncertain."""
 
 from __future__ import annotations
 

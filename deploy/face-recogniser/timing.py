@@ -2,10 +2,8 @@
 
     python timing.py
 
-Each case runs in a fresh process so its peak resident memory is its own: the image is
-generated in the parent (drawn faces, see synthetic.py) and passed on stdin, the child loads
-the models, reads it once to warm up and then five times. A number is only true of the
-machine it ran on.
+Each case runs in a fresh process, so its peak memory is its own, on a drawn image (synthetic.py),
+once to warm up and then five times. A number is only true of the machine it ran on.
 """
 
 from __future__ import annotations
