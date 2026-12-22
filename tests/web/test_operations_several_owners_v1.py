@@ -254,7 +254,7 @@ async def test_two_concurrent_submissions_of_one_identity_to_two_owners_apply_on
     first = asyncio.create_task(submit(client, "note", op_id))
     await notes.entered.wait()
     second = asyncio.create_task(submit(client, "seal", op_id))
-    key = (ContractName.INTAKE, CallerKind.PERSON, "ada", op_id)
+    key = (ContractName.INTAKE, "ada", op_id)
     async with asyncio.timeout(5):  # until the second waits on the identity, or got through
         while not second.done() and locks.held.get(key, (None, 0))[1] < 2:  # noqa: ASYNC110 — a waiter on the door's own lock
             await asyncio.sleep(0)
