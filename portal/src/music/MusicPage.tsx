@@ -12,6 +12,7 @@ import type { Do, Found, Music, Song } from "./queue";
 import { here, playHere, position, stopHere, tell } from "./speaker";
 
 const length = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+const SEARCH = "music-search";
 const playing = (m: Music | null | undefined) => !!m?.now && !m.now.paused && !!m.player && !m.player.quiet;
 
 export default function MusicPage() {
@@ -22,15 +23,18 @@ export default function MusicPage() {
   const add = (found: Found) => say({ do: "add", id: crypto.randomUUID(), found });
   return (
     <div className="in wide"><div className="mus">
-      <section className="mus-now" aria-label={t("music.now")}>
+      <div className="mus-top">
         <h1>{t("music.title")}</h1>
         <ReadNotice error={read.error} what={t("read.music")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
+      </div>
+      {/* Adding is what most people come for, so on a phone it is what they meet first. */}
+      {read.data && <Add add={add} />}
+      <section className="mus-now" aria-label={t("music.now")}>
         {read.data && <Deck music={music!} told={read.dataUpdatedAt} say={say} act={act} />}
         {failure}
       </section>
       {read.data && (
         <div className="mus-list">
-          <Add add={add} />
           <Next music={music!} say={say} />
           <Played songs={music!.before} add={add} />
         </div>
@@ -70,7 +74,9 @@ function Deck({ music, told, say, act }: { music: Music; told: number; say: (d: 
       <div className="mus-keys">
         {alone ? (
           <button className="b pri" onClick={play}><Volume2 className="i" aria-hidden="true" />{t("music.here")}</button>
-        ) : now && (
+        ) : !now ? (
+          <button className="b pri" onClick={() => document.getElementById(SEARCH)?.focus()}><Plus className="i" aria-hidden="true" />{t("music.add")}</button>
+        ) : (
           <button className="mus-play" onClick={() => say({ do: now.paused ? "resume" : "pause" })} aria-label={t(now.paused ? "music.resume" : "music.pause")}>
             {now.paused ? <Play className="i" aria-hidden="true" /> : <Pause className="i" aria-hidden="true" />}
           </button>
@@ -143,11 +149,11 @@ function Add({ add }: { add: (f: Found) => void }) {
   const wanted = asked.length > 1;
   const found = useQuery({ ...q.musicFind(asked), enabled: wanted });
   return (
-    <section>
+    <section className="mus-add">
       <div className="search">
         <Search className="i" aria-hidden="true" />
-        <label className="sr" htmlFor="music-search">{t("music.add")}</label>
-        <input id="music-search" className="input" type="search" enterKeyHint="search" autoComplete="off" placeholder={t("music.search")} value={text} onChange={(e) => setText(e.target.value)} />
+        <label className="sr" htmlFor={SEARCH}>{t("music.add")}</label>
+        <input id={SEARCH} className="input" type="search" enterKeyHint="search" autoComplete="off" placeholder={t("music.search")} value={text} onChange={(e) => setText(e.target.value)} />
       </div>
       {wanted && (
         <div aria-live="polite">

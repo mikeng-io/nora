@@ -23,7 +23,7 @@ export type Music = {
   now: { song: Song; at: number; paused: boolean } | null;
   next: Song[];
   before: Song[];
-  /** The device that plays. `quiet` when it should be playing and has not been heard from. */
+  /** The device that plays. `quiet` when it has not been heard from; one that is paused has nothing to say. */
   player: { device: string; person: Person; quiet: boolean } | null;
 };
 
@@ -58,7 +58,7 @@ export function view(s: Held, now: number): Music {
   return {
     turn: s.turn, next: s.next, before: s.before,
     now: s.now && { song: s.now.song, at: reached(s, now), paused: s.now.paused },
-    player: s.player && { device: s.player.device, person: s.player.person, quiet: !!s.now && !s.now.paused && now - lastHeard(s) > PATIENCE },
+    player: s.player && { device: s.player.device, person: s.player.person, quiet: !s.now?.paused && now - lastHeard(s) > PATIENCE },
   };
 }
 

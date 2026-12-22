@@ -54,7 +54,7 @@ export function music(): Plugin {
       const path = join(folder, `${track}.m4a`);
       const fetch = () => run(YT_DLP, [...YT_ARGS, "--no-warnings", "--no-playlist", "-q", "-f", "bestaudio[ext=m4a]", "-o", path, "--", `https://www.youtube.com/watch?v=${track}`], { timeout: 120_000 });
       // YouTube now and then refuses an address it has just given out; asked again it gives another.
-      file = fetch().catch(fetch).then(() => (say("fetched", track), path));
+      file = fetch().catch(fetch).catch(fetch).then(() => (say("fetched", track), path));
       file.catch((e: Error) => { say("NOT FETCHED", track, e.message.split("\n").at(-2)); files.delete(track); });
       files.set(track, file);
     }
@@ -111,7 +111,7 @@ export function music(): Plugin {
     const [, what, track = ""] = url.pathname.split("/");
     if (what === "state" && req.method === "POST") {
       const d = await body(req);
-      if (d.do === "add" && !(TRACK.test(d.found.track) && d.found.seconds <= LONGEST)) return json(res, {}, 400);
+      if (d.do === "add" && !(TRACK.test(d.found.track) && d.found.seconds <= LONGEST)) return say("REFUSED", JSON.stringify(d.found)), json(res, {}, 400);
       const was = held;
       held = step(held, d, WHO, Date.now());
       const screen = url.searchParams.get("screen");
@@ -125,8 +125,11 @@ export function music(): Plugin {
     if (what === "find") {
       const text = (url.searchParams.get("q") ?? "").trim().slice(0, 200);
       const id = linked(text);
-      if (id === "refused" || !text) return json(res, []);
-      return json(res, await listed(id ? `https://www.youtube.com/watch?v=${id}` : `ytsearch8:${text}`));
+      if (id === "refused" || !text) return say("looked for", JSON.stringify(text), "not a song's address"), json(res, []);
+      // Asked for more than are shown, because mixes of hours are left out.
+      const songs = (await listed(id ? `https://www.youtube.com/watch?v=${id}` : `ytsearch20:${text}`)).slice(0, 8);
+      say("looked for", JSON.stringify(text), songs.length, "found");
+      return json(res, songs);
     }
     if (!TRACK.test(track)) return json(res, {}, 404);
     if (what === "levels") return void res.writeHead(200, { "Content-Type": "application/octet-stream" }).end(await measure(track));

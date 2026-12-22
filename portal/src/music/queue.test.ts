@@ -43,6 +43,11 @@ test("a song moves only while a device plays it, and goes on from there on anoth
   expect(step(moved, { do: "heard", device: "one", song: "a", at: 99 }, mei, T + 96_000)).toBe(moved);
 });
 
+test("a device that left before any song was added does not stay the one that plays", () => {
+  const s = after([{ do: "play_here", device: "one" }]);
+  expect([view(s, T + 5_000).player!.quiet, view(s, T + 20_000).player!.quiet]).toEqual([false, true]);
+});
+
 test("a device that falls silent is said to be quiet, and the song goes no further than it was heard", () => {
   const s = after([add("a")], [{ do: "play_here", device: "one" }]);
   expect(view(s, T + 10_000).player!.quiet).toBe(false);
