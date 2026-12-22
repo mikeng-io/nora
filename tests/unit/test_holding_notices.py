@@ -60,6 +60,8 @@ HIDDEN = {
     "internal": _key(_row(exposure="internal")),
     "operator": _key(_row(exposure="operator")),
     "a lesson": _key(_row(part="lesson")),
+    "a sighting, never sent": _key(_row(part="sighting", identities=("ada",))),
+    "a grade, never sent": _key(_row(part="grade", identities=("ada",))),
     "location where location is off": _key(_row(exposure="location")),
     "social evidence": _key(_row(lineage=[["social", "ben", None]])),
     "a room nobody listed": _key(_row("signal:unlisted")),

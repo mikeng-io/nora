@@ -32,7 +32,7 @@ LINES_PER_PAGE = 8000
 LINES_EXAMINED_PER_ROW = 1024
 
 HoldingState = Literal["current", "disputed", "settled", "open", "ended"]
-_SENT_PARTS = frozenset({"fact", "trait", "guess", "situation"})
+SENT_PARTS = frozenset({"fact", "trait", "guess", "situation"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +69,7 @@ def sent_as(row: GraphRow) -> Sent | None:
         if row.state == "open":
             return Sent("open")
         return Sent("ended", row.ended_at) if row.state == "ended" else None
-    if row.kind != "claim" or row.part not in _SENT_PARTS:
+    if row.kind != "claim" or row.part not in SENT_PARTS:
         return None
     if row.state == "live":
         return Sent("current")

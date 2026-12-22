@@ -14,6 +14,7 @@ from typing import Any
 
 from nora.domain.api import ContractName
 from nora.domain.changes import Change, ChangeView
+from nora.memory.domain.holdings import SENT_PARTS
 from nora.memory.domain.member_scope import (
     MemberScope,
     Place,
@@ -40,6 +41,8 @@ def _image(raw: Any) -> tuple[str, dict[str, Any]] | None:
 
 
 def _shown(scope: MemberScope, kind: str, image: Mapping[str, Any]) -> bool:
+    if kind == "claim" and image.get("part") not in SENT_PARTS:
+        return False  # Never sent: a sighting, a grade, a lesson or a skill.
     refs = evidence_rooms(image.get("origin_room"), image.get("lineage")) or frozenset()
     places: dict[str, Place] = {}
     for ref in refs:
