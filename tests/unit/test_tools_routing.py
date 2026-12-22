@@ -45,6 +45,7 @@ def test_every_declared_tool_is_built(wiring):
         # The room tools.
         "room_list",
         "member_update",
+        "recognition_cancel",
         # The observation Record's task reads (docs/design/platform/observations.md
         # 05): built like every closure; with no observation store wired they
         # answer `unavailable` rather than `nothing_found`.

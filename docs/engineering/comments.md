@@ -42,7 +42,7 @@ description budget and structure. The content rules still apply.
 | Review or incident stories such as “the reviewer found”, “found in review”, “the fix”, “regression”, or “incident” | PR or commit body |
 | Measurement narratives such as “measured”, “we saw”, or “benchmarked” | PR or eval record |
 | Named tests and test paths, such as a Python path under the tests directory or a pytest node selector | The test's name |
-| TODO, FIXME, XXX, or HACK markers | Linear |
+| TODO, FIXME, XXX, or HACK markers | A work issue |
 
 Use units and bounds such as “30 s” and “at most 3 lines”. A comparison such
 as “no longer than three lines” states a bound.

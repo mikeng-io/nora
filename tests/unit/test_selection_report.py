@@ -49,9 +49,8 @@ def test_mismatched_duration_hash_is_refused(tmp_path, capsys, monkeypatch):
 
 
 def test_all_selection_counts_as_the_entire_suite(tmp_path):
-    _write_tree(tmp_path, {"nora/conftest.py": "", "tests/test_first.py": ""})
+    _write_tree(tmp_path, {"nora/first.py": "", "tests/test_first.py": "def ?"})
     usage = FixtureUsage()
-    usage.conftests = {"nora/conftest.py": file_hash(tmp_path / "nora/conftest.py")}
     usage.tests = {"tests/test_first.py": (file_hash(tmp_path / "tests/test_first.py"), set())}
     assert selection_report.measure(tmp_path, {"tests/test_first.py": 1}, usage) == {
         "modules": 1, "median_pct": 100.0, "p75_pct": 100.0, "all": 1,

@@ -599,6 +599,7 @@ async def test_a_failed_listing_of_one_space_is_partial_and_leaves_the_rest_inta
     assert partial["outcome"] == "ok"
     assert partial["from"] == {"source": "people.resources", "complete": False,
                                "failed": ["people.discovery"]}
+    assert (whole["payload"]["complete"], partial["payload"]["complete"]) == (True, False)
     before = {item["id"]: item for item in whole["payload"]["items"]}
     after = {item["id"]: item for item in partial["payload"]["items"]}
     assert after.pop(rid[SPACE_B])["listing"] == "unavailable"
@@ -701,10 +702,9 @@ async def test_answers_page_and_a_cursor_minted_for_another_resource_is_refused(
         while True:
             page = (await get(path, "spaceadmin"))["payload"]
             walked += page["items"]
+            assert page["complete"] is True
             if page["next_cursor"] is None:
-                assert page["complete"] is True
                 break
-            assert page["complete"] is False
             path = f"{first_path}&cursor={page['next_cursor']}"
         assert walked == whole
     page = (await get(_statements(rid[HALL]) + "&limit=1", "spaceadmin"))["payload"]

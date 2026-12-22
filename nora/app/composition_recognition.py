@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from nora.domain.live import LiveSet
-from nora.infra.sql.recognition_notice import SqlRecognitionNotice
 
 
 def recognition_erasers() -> tuple[Any, ...]:
@@ -26,10 +25,20 @@ def face_references(cfg: Any, engine: Any, access: Any) -> Any:
         return None
     people = importlib.import_module("nora.people")
     return importlib.import_module("nora.media").SqlFaceReferences(
-        engine, choices=people.SqlRecognitionChoice(engine), notice=SqlRecognitionNotice(engine),
+        engine, choices=people.SqlRecognitionChoice(engine),
         identity_ids=access.identity_ids, member_units=access.member_units,
         sightings=importlib.import_module("nora.memory").wire.SightingErasure(),
     )
+
+
+def recognition_off(cfg: Any, engine: Any, access: Any) -> Any:
+    """Turn one person's recognition off from chat. None while nobody is recognised."""
+    if not cfg.media.recognition.enabled:
+        return None
+    people = importlib.import_module("nora.people")
+    return people.RecognitionOff(
+        choices=people.SqlRecognitionChoice(engine), erasers=recognition_erasers(),
+        identity_ids=access.identity_ids)
 
 
 @dataclass(frozen=True)
