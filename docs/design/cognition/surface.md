@@ -90,7 +90,7 @@ beside it.
 | **look** | nothing; a lookup its platform reports to its subject is declared so by its adapter and refused unless a person asked | yes | yes | yes |
 | **workspace** | her own computer, browser and files | yes | yes | yes |
 | **shared work** | what a room keeps: creating, revising, archiving, restoring and removing [documents](../documents/lifecycle.md); sharing one with the unit only when a person asks | yes | yes | no |
-| **noticed** | people, at once: a message, reaction, image, exported file, music, a social action | yes | as each tool's permits allow unasked; music never | no |
+| **noticed** | people, at once: a message, reaction, image, exported file, music, a social action | yes | as each tool's permits allow unasked; music and poll votes never | no |
 | **delegation** | work that reports later: a sub-agent job, a service job such as a video, or stopping a queued computer task | yes | no, while a job reports to a requester | no |
 | **people** | who someone is; a person's dispute | on the asker's own authority | no | no |
 | **administration** | who is admitted, which rooms she is in, or a room itself | only a marked [administration request](../identity/administration.md), which then holds this class and the reply alone | no | no |

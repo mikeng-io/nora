@@ -161,7 +161,7 @@ def test_replies_end_the_turn_at_the_cap_not_before():
 
 def test_reply_verbs_are_terminal():
     assert ToolRegistry().terminal_tools() == frozenset(
-        {"message_send"}
+        {"message_send", "poll_create"}
     )
 
 
