@@ -248,3 +248,43 @@ async def test_what_a_phone_did_by_itself_told_late_is_answered_with_the_list_an
     behind = await _submit(client, "mei", op("go_past", entry=entry))
     assert behind["outcome"] == "complete"
     assert behind["payload"]["list"]["revision"] == behind["payload"]["revision"]
+
+
+async def test_a_report_old_equal_under_another_identity_of_an_ended_or_anothers_playing_is_refused(
+    aiohttp_client: Any, world: World,
+) -> None:
+    client = await _client(aiohttp_client, world)
+    await _three(client)
+    playing = op("play_on", device="one")
+    entry = (await _submit(client, "mei", playing))["payload"]["list"]["now"]["song"]["id"]
+    kept = op("report", playing=playing["id"], number=5, entry=entry, at=30.0)
+    assert (await _submit(client, "mei", kept))["outcome"] == "complete"
+    store = world.store()
+    before = await store.held(UNIT)
+    refused = [
+        ("mei", op("report", playing=playing["id"], number=4, entry=entry, at=90.0),
+         "stale_report"),
+        ("mei", op("report", playing=playing["id"], number=5, entry=entry, at=90.0),
+         "stale_report"),
+        ("theo", op("report", playing=playing["id"], number=6, entry=entry, at=90.0),
+         "ended_playing"),
+    ]
+    for person, report, reason in refused:
+        answer = await _submit(client, person, report)
+        assert (answer["outcome"], answer["payload"]["reason"]) == ("rejected", reason)
+        assert answer["payload"]["list"]["player"]["device"] == "one"
+        back = await client.get(f"/v1/music/operations/{report['id']}", headers=as_(person))
+        assert (await back.json())["outcome"] == "nothing_found"
+    after = await store.held(UNIT)
+    assert after == before and after is not None and after.music.now is not None
+    assert (after.music.now.at, after.report and after.report.id) == (30.0, kept["id"])
+    await _submit(client, "theo", op("play_on", device="two"))
+    ended = await _submit(client, "mei", op("report", playing=playing["id"], number=7,
+                                            entry=entry, at=90.0))
+    assert (ended["payload"]["reason"], ended["payload"]["list"]["player"]["device"]) == (
+        "ended_playing", "two")
+    moved = await store.held(UNIT)
+    assert moved is not None and moved.music.now is not None and moved.report is None
+    assert moved.music.now.at < 90.0
+    first = await client.get(f"/v1/music/operations/{kept['id']}", headers=as_("mei"))
+    assert (await first.json())["outcome"] == "nothing_found"
