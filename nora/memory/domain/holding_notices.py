@@ -1,8 +1,8 @@
 """Who is told that something Nora holds changed: whoever the member rule shows the row to.
 
 A change names a unit and each row's `[kind, part, exposure, origin room, identities, lineage]`,
-ids only (a line carries the row it leaves too). `member_permits` itself decides, under the scope
-the member authority minted: no second rule (cognition/query-engine.md «Authority»).
+ids only; a line carries the row it leaves, never its far end, which is not checked. The member
+rule itself decides, under the scope the member authority minted (query-engine.md «Authority»).
 """
 
 from __future__ import annotations
@@ -27,11 +27,15 @@ _KINDS = frozenset({"claim", "intention", "edge"})
 
 
 def _image(raw: Any) -> tuple[str, dict[str, Any]] | None:
-    """A row's source and the image the member rule reads, or None when it is not one."""
-    if not isinstance(raw, list) or len(raw) != 6 or raw[0] not in _KINDS:
+    """A row's source and the image the member rule reads, or None."""
+    # None when any part is not of the type the trigger publishes: a forged key is never read.
+    if not isinstance(raw, list) or len(raw) != 6:
         return None
     kind, part, exposure, room, identities, lineage = raw
-    if not isinstance(identities, list):
+    if not (isinstance(kind, str) and kind in _KINDS and isinstance(exposure, str)
+            and all(value is None or isinstance(value, str) for value in (part, room))
+            and isinstance(identities, list) and all(isinstance(p, str) for p in identities)
+            and isinstance(lineage, list | dict)):
         return None
     image: dict[str, Any] = {"exposure": exposure, "origin_room": room,
                              "identities": identities, "lineage": lineage}
@@ -56,18 +60,16 @@ def _shown(scope: MemberScope, kind: str, image: Mapping[str, Any]) -> bool:
 
 
 def key_shown(scope: MemberScope, key: str) -> bool:
-    """Whether every row of one published key is one the member rule shows under `scope`."""
+    """Whether every row of one published key is one the member rule shows under `scope`; a key
+    that is not JSON, or nested past reading, shows nothing."""
     try:
         rows = json.loads(key)
-    except ValueError:
-        return False
-    if not isinstance(rows, list) or not rows:
-        return False
-    for raw in rows:
-        found = _image(raw)
-        if found is None or not _shown(scope, *found):
+        if not isinstance(rows, list) or not rows:
             return False
-    return True
+        images = [_image(raw) for raw in rows]
+        return all(found is not None and _shown(scope, *found) for found in images)
+    except (ValueError, RecursionError):
+        return False
 
 
 def _reach(scope: MemberScope) -> tuple[frozenset[str], ...]:

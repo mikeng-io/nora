@@ -71,6 +71,13 @@ HIDDEN = {
     "words in place of an image": '["Generated words"]',
     "not a key": "not json",
     "an unknown kind": _key(_row(kind="messages")),
+    "a list where the kind belongs": _key([["claim"], *_row()[1:]]),
+    "an object where the part belongs": _key([_row()[0], {"part": "fact"}, *_row()[2:]]),
+    "a list where the room belongs": _key([*_row()[:3], [GROUP], *_row()[4:]]),
+    "a list where the exposure belongs": _key([*_row()[:2], ["external"], *_row()[3:]]),
+    "nested identities": _key(_row(identities=(["ada"],))),  # type: ignore[arg-type]
+    "a lineage that is a word": _key([*_row()[:5], "message"]),
+    "nested past reading": "[" * 5000 + "]" * 5000,
 }
 
 
@@ -121,6 +128,44 @@ def test_a_loss_is_published_and_read_back_as_its_kind() -> None:
     assert decode_change(payload) == _change(SHOWN["a fact about them"],
                                              kind=ChangeKind.ACCESS_CHANGED)
     assert decode_change(payload.replace('"kind"', '"kinds"')) is None
+
+
+@pytest.mark.parametrize("payload", [
+    {"contract": "files", "collections": ["documents"], "scope": ["signal", "room"]},
+    {"contract": "graph", "collections": ["messages"], "scope": ["ada"]},
+])
+def test_only_the_holdings_feed_publishes_a_loss(payload: dict[str, Any]) -> None:
+    assert decode_change(json.dumps(payload)) is not None
+    assert decode_change(json.dumps(payload | {"kind": "access_changed"})) is None
+
+
+class _Counted:
+    """Ada's scope at once, counting every question."""
+
+    def __init__(self) -> None:
+        self.asked = 0
+
+    async def reach(self, _person_id: str) -> HoldingsView:
+        self.asked += 1
+        return HoldingsView({UNIT: SCOPE})
+
+
+async def test_a_change_the_baseline_does_not_show_asks_nothing() -> None:
+    world = await _world()
+    audience = _Counted()
+    world.hub.audiences[ChangeFeed.HOLDINGS] = audience
+    task = await _open(world)
+    opened = audience.asked
+    for at, name in ((2.5, "a fact about somebody else"), (3.5, "another person's direct room"),
+                     (4.5, "a list where the kind belongs")):
+        await world.clock.advance_to(at)
+        world.hub.received(_change(HIDDEN[name]))
+    await world.clock.advance_to(9.0)
+    assert audience.asked == opened and world.frames == []
+    world.hub.received(_change(SHOWN["a fact about them"]))
+    await world.clock.advance_to(11.0)
+    assert audience.asked == opened + 1
+    assert world.frames[-1][1].startswith(b"data: ") and not task.done()
 
 
 class _SlowView:

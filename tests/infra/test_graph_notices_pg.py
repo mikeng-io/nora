@@ -7,7 +7,9 @@ reads up to it, then lets the stream's grid and a check run before it looks.
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
+import re
 from collections.abc import AsyncIterator, Awaitable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -18,12 +20,13 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.api import Caller, CallerKind, ContractName
-from nora.domain.changes import Change, ChangeFeed, ChangeKind
+from nora.domain.changes import CHANGES_CHANNEL, Change, ChangeFeed, ChangeKind
 from nora.infra.sql.changes import ChangeListener, listen_dsn, publish
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.memory import HoldingChangeAudience
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.admission_proposals import CreateClaim, Retire, Scope
+from nora.memory.domain.holdings import LINE_TYPES, SENT_PARTS
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.web.v1 import ChangeHub, ChangeTimings
 from nora.web.v1.changes import ChangeStream, notice_frame
@@ -269,3 +272,69 @@ async def test_a_forgotten_an_erased_and_a_hidden_row_are_access_changed_for_who
     erased = await live.told(ada, _admit(w, _claim("A situation", (said,)), ROOM, (said,)))
     await live.told(ada, live.world.scenario.graph.tombstone(
         CLAIM, row_id=erased, unit=UNIT, content_hash="0" * 64), ACCESS)
+
+
+# --- what the read sends, and forged keys (round 1) ---------------------------
+
+
+async def test_the_triggers_publish_the_parts_and_lines_the_read_sends(live: Live) -> None:
+    migration = importlib.import_module("nora.infra.sql.migrations.versions.0189_graph_notices")
+    assert frozenset(migration.SENT_PARTS) == SENT_PARTS
+    assert tuple(migration.LINE_TYPES) == LINE_TYPES
+    async with live.engine.connect() as conn:
+        parts = re.findall(r"'(\w+)'", await conn.scalar(sa.text(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_claim_part'")))
+        for part in parts:
+            for state in ("live", "awaiting_weighing", "retired"):
+                shown = await conn.scalar(sa.text(
+                    "SELECT nora_graph_notice_shown('claim', :state, 'external', :part)"),
+                    {"state": state, "part": part})
+                assert shown is (part in SENT_PARTS and (
+                    state != "retired" or part == "situation")), (part, state)
+
+
+async def test_a_fact_retired_in_place_is_content_and_a_skill_publishes_nothing(
+    live: Live,
+) -> None:
+    w = live.world
+    _, ada = await live.stream(A)
+    said = await _said(w)
+    fact = await live.told(ada, _admit(w, _claim("Ada cooks", (said,), part="fact",
+                                                 identities=(A,)), ROOM, (said,)))
+
+    async def retire() -> None:
+        async with live.engine.begin() as conn:
+            await conn.execute(sa.update(CLAIM).where(CLAIM.c.id == fact).values(
+                state="retired"))
+
+    await live.told(ada, retire())
+    async with live.engine.begin() as conn:
+        await conn.execute(sa.update(CLAIM).where(CLAIM.c.id == fact).values(
+            part="skill", state="live"))
+    assert [c for c in await live.settle() if c != "missed"] == []
+    assert ada.empty()
+
+
+def _image(**changes: Any) -> list[Any]:
+    row: dict[str, Any] = {"kind": "claim", "part": "situation", "exposure": "external",
+                           "room": f"signal:{ROOM}", "identities": [], "lineage": []}
+    row |= changes
+    return [row["kind"], row["part"], row["exposure"], row["room"], row["identities"],
+            row["lineage"]]
+
+
+async def test_a_forged_key_closes_no_stream_and_a_visible_one_beside_it_arrives(
+    live: Live,
+) -> None:
+    task, ada = await live.stream(A)
+    forged = [json.dumps([_image(kind=["claim"])]), json.dumps([_image(part={"p": 1})]),
+              json.dumps([_image(identities=[[A]])]), "[" * 3000 + "]" * 3000]
+    visible = json.dumps([_image()])
+    for scope in ([UNIT, *forged], [UNIT, *forged, visible]):
+        async with live.engine.begin() as conn:
+            await conn.execute(sa.text("SELECT pg_notify(:channel, :payload)"), {
+                "channel": CHANGES_CHANNEL, "payload": json.dumps(
+                    {"contract": "graph", "collections": list(COLLECTIONS), "scope": scope})})
+    assert await asyncio.wait_for(ada.get(), 15) == CONTENT
+    await live.settle()  # past a fixed check, which reads what was held
+    assert ada.empty() and not task.done()

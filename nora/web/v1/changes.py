@@ -241,7 +241,12 @@ class ChangeStream:
                 if feed is not None:
                     feeds.setdefault(feed, set()).add(change)
             for feed, part in feeds.items():
-                self._keep(_detached(self._decide_part(feed, part, at + timings.check_timeout)))
+                # What the baseline does not show is never sent (`_admit` needs both answers),
+                # and a check that widens the baseline sends content changed itself: ask nothing.
+                shown = {change for change in part if _baseline_shows(self._baseline, change)}
+                if shown:
+                    self._keep(_detached(self._decide_part(
+                        feed, shown, at + timings.check_timeout)))
 
     async def _decide_part(self, feed: ChangeFeed, part: set[Change], by: float) -> None:
         """Release what `part` may show, or hold it for the next fixed check if unanswered."""
@@ -271,7 +276,7 @@ class ChangeStream:
             of_kind = [c for c in shown if c.kind is kind]
             if of_kind:
                 keys = [(c.contract, name) for c in of_kind for name in c.collections]
-                self._queue(keys, kind, len(of_kind))
+                self._queue(keys, kind, _count(of_kind))
 
     def _queue(self, keys: Iterable[OutKey], kind: ChangeKind, count: int) -> None:
         """Wait to be sent; access changed replaces content changed, never the reverse."""
@@ -333,6 +338,22 @@ class ChangeStream:
         if not await self._session_holds():
             return None
         return await self._views(self.hub.audiences)
+
+
+def _count(changes: list[Change]) -> int:
+    """What a batch adds to the undelivered count."""
+    # A write's holdings come in as many payloads as their size needs, so all of a batch's count
+    # once; every other change counts on its own.
+    holdings = sum(feed_of(change) is ChangeFeed.HOLDINGS for change in changes)
+    return len(changes) - holdings + min(holdings, 1)
+
+
+def _baseline_shows(baseline: Views, change: Change) -> bool:
+    try:
+        return _shows(baseline, change)
+    except Exception as exc:  # noqa: BLE001 — a change no rule can read is shown to nobody
+        log.info("change unreadable by its view: %s", type(exc).__name__)
+        return False
 
 
 def _shows(views: Views, change: Change) -> bool:

@@ -105,23 +105,44 @@ _REGISTER = """
     INSERT INTO registry (id, unit, kind, table_name)
     SELECT :p || g, :u, 'claim', 'claim' FROM generate_series(1, :n) g
 """
+#: `n` claims, alike or each read from its own speaker; the last is a shared situation when
+#: `situation` is set, and each sits in a room of its own when `rooms` is.
 _CLAIMS = """
         INSERT INTO claim (id, unit, kind, basis, reasoning, confidence, part, content, state,
-                           writer, exposure, origin_room, lineage)
-        SELECT :p || g, :u, 'claim', 'inferred', 'told', 'high', 'situation',
+                           writer, exposure, origin_room, lineage, identities)
+        SELECT :p || g, :u, 'claim', 'inferred', 'told', 'high',
+               CASE WHEN CAST(:situation AS boolean) AND g = :n THEN 'situation'
+                    ELSE CAST(:part AS text) END,
                jsonb_build_object('text', 'Generated ' || g), 'live', 'fixture', 'external',
-               CAST(:room AS text), CASE WHEN CAST(:d AS boolean) THEN jsonb_build_array(
-                   jsonb_build_array('message', 'fixture-speaker-' || g, CAST(:room AS text)))
-                   ELSE '[]'::jsonb END
-          FROM generate_series(1, :n) g
+               r.room, CASE WHEN CAST(:d AS boolean) THEN jsonb_build_array(
+                   jsonb_build_array('message', 'fixture-speaker-' || g, r.room))
+                   ELSE '[]'::jsonb END,
+               CASE WHEN CAST(:situation AS boolean) AND g = :n THEN '{}'
+                    ELSE CAST(:ids AS text[]) END
+          FROM generate_series(1, :n) g,
+               LATERAL (SELECT CASE WHEN CAST(:rooms AS boolean)
+                                    THEN 'signal:fixture-room-' || g
+                                    ELSE CAST(:room AS text) END AS room) r
 """
 
 
-async def _bulk(conn: Any, prefix: str, count: int, *, distinct: bool) -> None:
-    """`count` claims in one statement, alike or each read from its own speaker."""
-    params = {"p": prefix, "u": UNIT, "n": count, "room": f"signal:{ROOM}", "d": distinct}
+def _params(prefix: str, count: int, *, distinct: bool, part: str = "situation",
+            ids: tuple[str, ...] = (), situation: bool = False, rooms: bool = False,
+            ) -> dict[str, Any]:
+    return {"p": prefix, "u": UNIT, "n": count, "room": f"signal:{ROOM}", "d": distinct,
+            "part": part, "ids": list(ids), "situation": situation, "rooms": rooms}
+
+
+async def _bulk(conn: Any, prefix: str, count: int, *, distinct: bool, **shape: Any) -> None:
+    """`count` claims in one statement (`_CLAIMS`)."""
+    params = _params(prefix, count, distinct=distinct, **shape)
     await conn.execute(sa.text(_REGISTER), params)
     await conn.execute(sa.text(_CLAIMS), params)
+
+
+def _keys(payloads: list[str], kind: str | None = None) -> list[str]:
+    return [key for payload in payloads for key in json.loads(payload)["scope"][1:]
+            if json.loads(payload).get("kind") == kind]
 
 
 @asynccontextmanager
@@ -138,7 +159,7 @@ async def _payloads(url: str) -> AsyncIterator[list[str]]:
 
 async def _trigger_time(engine: Any, prefix: str, *, distinct: bool) -> float:
     """Seconds the notice trigger took over 10,000 rows, as Postgres's explain times it."""
-    params = {"p": prefix, "u": UNIT, "n": 10_000, "room": f"signal:{ROOM}", "d": distinct}
+    params = _params(prefix, 10_000, distinct=distinct)
     async with engine.begin() as conn:
         await conn.execute(sa.text(_REGISTER), params)
         plan = [row[0] for row in await conn.execute(sa.text(f"EXPLAIN ANALYZE {_CLAIMS}"),
@@ -160,6 +181,7 @@ async def test_a_transaction_of_ten_thousand_rows_sends_bounded_payloads_and_one
             for index in range(20):  # past the transaction's bound
                 await _bulk(conn, f"claim:more-{index}-", 2, distinct=True)
         await live.settle()
+    heard[:] = [payload for payload in heard if UNIT in payload]  # not the settling marker
     alike, apart = heard[0], heard[1:]
     assert len(json.loads(alike)["scope"]) == 2  # a unit and the one input all rows share
     assert 1 <= len(apart) <= 16
@@ -174,6 +196,60 @@ async def test_a_transaction_of_ten_thousand_rows_sends_bounded_payloads_and_one
         print(f"10k rows in one statement (distinct inputs: {distinct}): "
               f"the notice trigger took {spent * 1000:.1f} ms")
         assert spent < 0.5
+
+
+# --- what fits (round 1) -----------------------------------------------------
+
+
+async def test_one_visible_row_beside_hundreds_hidden_in_one_statement_is_told(
+    live: Any, clean_pg_url: str,
+) -> None:
+    task, ada = await live.stream(A)
+    async with _payloads(clean_pg_url) as heard:
+        async with live.engine.begin() as conn:  # B's facts sort first, Ada's situation last
+            await _bulk(conn, "claim:beside-", 501, distinct=True, part="fact", ids=(B,),
+                        situation=True)
+        assert await asyncio.wait_for(ada.get(), 15) == CONTENT
+    keys = _keys(heard)
+    print(f"501 rows in one statement: {len(heard)} payloads, {len(keys)} keys, "
+          f"{max(len(k) for k in keys)} bytes the longest key")
+    assert len(keys) == 501 and len(heard) <= 16 and not task.done()
+
+
+async def test_a_loss_of_three_hundred_rooms_reaches_every_room(
+    live: Any, clean_pg_url: str,
+) -> None:
+    async with live.engine.begin() as conn:
+        await _bulk(conn, "claim:rooms-", 300, distinct=False, rooms=True)
+    async with _payloads(clean_pg_url) as heard:
+        async with live.engine.begin() as conn:
+            await conn.execute(sa.text("UPDATE claim SET state = 'hidden' WHERE id LIKE :p"),
+                               {"p": "claim:rooms-%"})
+        await live.settle()
+    rooms = {json.loads(key)[0][3] for key in _keys(heard, "access_changed")}
+    assert len(rooms) == 300
+
+
+async def test_only_a_new_payload_spends_the_transaction_and_a_loss_is_never_crowded_out(
+    live: Any, clean_pg_url: str,
+) -> None:
+    async with live.engine.begin() as conn:
+        await _bulk(conn, "claim:hide-", 1, distinct=False)
+    async with _payloads(clean_pg_url) as heard:
+        async with live.engine.begin() as conn:
+            for index in range(30):  # equal payloads: one costs the budget
+                await _bulk(conn, f"claim:same-{index}-", 1, distinct=False)
+            await _bulk(conn, "claim:other-", 1, distinct=False, part="fact", ids=(A,))
+            for index in range(20):  # content past its budget
+                await _bulk(conn, f"claim:many-{index}-", 1, distinct=False,
+                            ids=(f"fixture-{index}",))
+            await conn.execute(sa.text("UPDATE claim SET state = 'hidden' WHERE id = :id"),
+                               {"id": "claim:hide-1"})
+        await live.settle()
+    content = [payload for payload in heard
+               if UNIT in payload and "kind" not in json.loads(payload)]
+    assert any('\\"fact\\"' in payload for payload in content)
+    assert len(content) == 16 and len(_keys(heard, "access_changed")) == 1
 
 
 # --- done when 6 -------------------------------------------------------------
@@ -246,6 +322,23 @@ async def test_a_pass_of_fifty_rows_asks_each_of_a_hundred_streams_once(
         assert audience.questions <= 100 * points  # one a stream and decision, none per row
         # Scopes are minted a few at a time, so the streams never take the pool from a turn.
         assert audience.most < world.scenario.engine.sync_engine.pool.size()
+        for queue in queues:  # a pass over two decision points may tell a stream twice
+            while not queue.empty():
+                assert queue.get_nowait() == CONTENT
+        # A row only Ada's streams may see: nobody else's stream asks anything.
+        audience.questions = 0
+        started = time.perf_counter()
+        about = _claim("Generated fact about A", (said,), part="fact", identities=(A,))
+        await world.admit(about, ROOM, (said,), wake=True)
+        mine = [queue for index, queue in enumerate(queues) if index % 2 == 0]
+        assert all(frame == CONTENT for frame in await asyncio.wait_for(
+            asyncio.gather(*(queue.get() for queue in mine)), 60))
+        told = time.perf_counter() - started
+        await asyncio.sleep(timings.decide * 3)
+        print(f"one row only A sees: {audience.questions} questions, A's 50 streams told "
+              f"{told:.3f}s after the write began")
+        assert audience.questions == 50  # one a stream of A, one commit
+        assert all(queue.empty() for queue in queues[1::2])  # B's streams heard nothing
         assert not any(task.done() for task in tasks)
     finally:
         await hub.shutdown()

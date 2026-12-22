@@ -54,6 +54,8 @@ $$;
 $$;
 $$;
 $$;
+$$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -64,9 +66,9 @@ $_$;
 $_$;
 $_$;
 $q$, CASE TG_OP WHEN 'INSERT' THEN 'new_rows' ELSE 'old_rows' END) INTO keys;
-$q$, new_key, TG_TABLE_NAME) INTO content;
-$q$, old_key, TG_TABLE_NAME) INTO access;
-$q$, old_key, new_key, TG_TABLE_NAME) INTO content, access;
+$q$, new_key, TG_TABLE_NAME, new_part) INTO content;
+$q$, old_key, TG_TABLE_NAME, old_part) INTO access;
+$q$, old_key, new_key, TG_TABLE_NAME, old_part, new_part) INTO content, access;
 $q$, rows_query) INTO content;
 '%s.identities, %s.lineage)';
 '(SELECT * FROM new_rows LIMIT 10000)' END;
@@ -406,8 +408,6 @@ $q$, rows_query) INTO content;
 );
 );
 );
-+ octet_length(tail) + 1 >= 7900;
->= 16
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -1373,7 +1373,7 @@ AND (r.id IN (p_started, p_intention) OR r.id IN (
 AND (source = ANY(source_ids) OR source = ANY(context_ids))
 AND EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_id
 AND EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_id
-AND NOT (now IS NULL AND now_state IS NOT DISTINCT FROM 'superseded'))
+AND NOT (now IS NULL
 AND NOT nora_graph_revoked(p_unit, p_id, 'messages', image->>'message_id')
 AND NOT nora_graph_revoked(p_unit, p_id, p_source, p_image->>'id')
 AND NOT nora_graph_revoked(s.unit, place.graph_id)
@@ -1392,8 +1392,10 @@ AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR 
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR (p_subject = ANY(a.persons))) AND (NULL IS NULL OR p_end IS NULL OR NULL <= p_end) AND (NULL IS NULL OR p_start IS NULL OR NULL >= p_start))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR (p_subject IN (a.person_a, a.person_b))) AND (NULL IS NULL OR p_end IS NULL OR NULL <= p_end) AND (NULL IS NULL OR p_start IS NULL OR NULL >= p_start))
 AND c.state = 'hidden'
+AND cardinality(nora_graph_notice_sent('content_changed')) >= 16
 AND coalesce((SELECT state FROM document_state WHERE document_id = d.id
 AND coalesce(h.image->>'graph_id', h.image->>'id') = p_graph
+AND coalesce(now_state IN ('superseded', 'retired'), false)))
 AND e.type IN ('rests_on', 'cites')
 AND e.type IN ('rests_on', 'cites') AND e.state = 'live')))
 AND entry->0 = '"message"'::jsonb
@@ -1403,9 +1405,10 @@ AND image ->> 'state' NOT IN ('tombstoned', 'hidden')
 AND jsonb_typeof(entry->1) IN ('null', 'string')
 AND jsonb_typeof(entry->2) = 'string'
 AND mi.unit = NEW.unit AND mi.sha256 = NEW.sha256;
-AND nora_graph_notice_shown('claim', c.state, c.exposure)
-AND nora_graph_notice_shown('intention', i.state, i.exposure)
+AND nora_graph_notice_shown('claim', c.state, c.exposure, c.part)
+AND nora_graph_notice_shown('intention', i.state, i.exposure, NULL)
 AND nora_graph_revoked(p_unit, e.dst_id))
+AND now_state IN ('superseded', 'retired')
 AND o.key_value = m.id::text
 AND o.key_value = p_key)
 AND o.verdict = 'done' AND (nora_document_anchor(a.destination)).graph_id = p_id
@@ -1474,6 +1477,8 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
@@ -1483,6 +1488,7 @@ AS $_$
 AS $_$
 AS $_$
 AS $_$
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -1584,8 +1590,8 @@ CASE
 CASE TG_OP WHEN 'INSERT' THEN 'access_changed' ELSE 'content_changed' END, keys);
 CASE WHEN jsonb_typeof(data) = 'array' THEN data ELSE '[]'::jsonb END
 CASE WHEN length(p_object->>'content') > 1000
-CASE WHEN nora_graph_notice_shown(%3$L, n.state, n.exposure)
-CASE WHEN nora_graph_notice_shown(%3$L, o.state, o.exposure)
+CASE WHEN nora_graph_notice_shown(%3$L, n.state, n.exposure, %5$s)
+CASE WHEN nora_graph_notice_shown(%3$L, o.state, o.exposure, %4$s)
 COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
 COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';
 CONSTRAINT ck_access_statement_action CHECK ((action = ANY (ARRAY['speak'::text, 'view'::text, 'direct'::text, 'manage_members'::text, 'manage_grants'::text, 'delegate'::text]))),
@@ -2361,6 +2367,7 @@ CONSTRAINT standing_working_set_fits_the_ceiling_check CHECK (((jsonb_array_leng
 CONSTRAINT tag_trace_outcome_check CHECK ((outcome = ANY (ARRAY['send_reply'::text, 'recovered'::text, 'silent'::text, 'vetoed'::text, 'timeout'::text, 'llm_error'::text])))
 CONSTRAINT turn_verdict_grounded_has_no_unsupported_check CHECK ((NOT (grounded AND (cardinality(unsupported) > 0)))),
 CONSTRAINT turn_verdict_unsupported_fits_the_list_check CHECK ((cardinality(unsupported) <= 10))
+CONTINUE WHEN octet_length(first) + octet_length(piece) >= room;
 CREATE CONSTRAINT TRIGGER graph_route_compatible_insert AFTER INSERT ON public.registry DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.table_name IS NULL)) EXECUTE FUNCTION public.nora_graph_route_compatible_insert();
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
@@ -2388,7 +2395,9 @@ CREATE FUNCTION public.nora_graph_inherit_claim_hide() RETURNS trigger
 CREATE FUNCTION public.nora_graph_line_notices() RETURNS trigger
 CREATE FUNCTION public.nora_graph_lineage_room(lineage jsonb) RETURNS text
 CREATE FUNCTION public.nora_graph_notice_image(p_kind text, p_part text, p_exposure text, p_room text, p_identities text[], p_lineage jsonb) RETURNS jsonb
-CREATE FUNCTION public.nora_graph_notice_shown(p_kind text, p_state text, p_exposure text) RETURNS boolean
+CREATE FUNCTION public.nora_graph_notice_send(p_kind text, p_payload text) RETURNS boolean
+CREATE FUNCTION public.nora_graph_notice_sent(p_kind text) RETURNS text[]
+CREATE FUNCTION public.nora_graph_notice_shown(p_kind text, p_state text, p_exposure text, p_part text) RETURNS boolean
 CREATE FUNCTION public.nora_graph_notice_spent() RETURNS boolean
 CREATE FUNCTION public.nora_graph_notify(p_kind text, p_keys jsonb) RETURNS void
 CREATE FUNCTION public.nora_graph_receipt_membership() RETURNS trigger
@@ -3161,6 +3170,7 @@ DECLARE
 DECLARE
 DECLARE
 DECLARE
+DECLARE
 DECLARE candidate graph_search;
 DECLARE retired bigint[];
 DECLARE row record;
@@ -3233,8 +3243,13 @@ END
 END
 END
 END
+END
 END $$;
 END $$;
+END IF;
+END IF;
+END IF;
+END IF;
 END IF;
 END IF;
 END IF;
@@ -3326,8 +3341,6 @@ EXECUTE format($q$
 EXECUTE format($q$
 EXECUTE format('SELECT to_jsonb(t) FROM %I t WHERE unit = $1 AND graph_id = $2 '
 EXISTS (SELECT FROM graph_claim_revocation
-EXIT WHEN octet_length(head) + octet_length(body) + octet_length(piece)
-EXIT WHEN sent >= 16;
 FOR piece IN
 FOR place IN SELECT DISTINCT e->>0 FROM jsonb_array_elements(p_keys) e ORDER BY 1 LOOP
 FOR row IN EXECUTE format(
@@ -3388,6 +3401,7 @@ IF NEW.state = 'live' AND (
 IF NEW.status = 'current' AND OLD.status IS DISTINCT FROM NEW.status THEN
 IF NOT EXISTS (SELECT FROM registry WHERE id = NEW.id AND unit = NEW.unit
 IF NOT EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_graph) THEN
+IF NOT nora_graph_notice_send(p_kind, head || body || tail) THEN
 IF NOT p_restored THEN
 IF NOT visible THEN
 IF OLD.build_id IS DISTINCT FROM current_build THEN RETURN NULL; END IF;
@@ -3420,10 +3434,11 @@ IF TG_TABLE_NAME = 'graph_claim_revocation' THEN
 IF TG_TABLE_NAME = 'messages' THEN
 IF TG_TABLE_NAME = 'nora_act_outcome' THEN
 IF anchor.graph_id IS NOT NULL THEN
-IF body <> first THEN
+IF body <> first AND NOT nora_graph_notice_send(p_kind, head || body || tail) THEN
 IF candidate.text IS NULL THEN
 IF candidate.text IS NULL THEN
 IF cardinality(candidates) = 1 THEN
+IF cardinality(sent) >= 16 THEN
 IF current_setting('nora.row_history', true) <> 'off'
 IF current_setting('nora.row_history', true) = 'off' THEN
 IF current_setting('nora.row_history', true) = 'off' THEN
@@ -3436,12 +3451,14 @@ IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
 IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
 IF current_setting('nora.row_history', true) = 'off' THEN RETURN NULL; END IF;
 IF dest IS NULL THEN RETURN NULL; END IF;
+IF digest = ANY(sent) THEN
 IF item IS NULL THEN
 IF members IS NULL THEN RETURN; END IF;
 IF new_image IS NOT NULL THEN
 IF nora_graph_notice_spent() THEN
 IF nora_graph_notice_spent() THEN
 IF nora_graph_notice_spent() THEN
+IF octet_length(body) + octet_length(piece) >= room THEN
 IF old_image IS NOT NULL THEN
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
@@ -3575,6 +3592,7 @@ LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
+LANGUAGE plpgsql
 LANGUAGE plpgsql STRICT
 LANGUAGE sql
 LANGUAGE sql
@@ -3586,6 +3604,7 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
@@ -3743,6 +3762,7 @@ ON CONFLICT (unit, family, native_key) DO UPDATE SET
 ON CONFLICT DO NOTHING;
 ON CONFLICT DO NOTHING;
 ON CONFLICT DO NOTHING;
+OR (p_state = 'retired' AND p_part = 'situation'))
 OR EXISTS (SELECT FROM edge e
 OR EXISTS (SELECT FROM forget_request
 OR EXISTS (SELECT FROM graph_restore_revocation r
@@ -3799,8 +3819,8 @@ PERFORM pg_advisory_xact_lock(190203);
 PERFORM pg_advisory_xact_lock(190203);
 PERFORM pg_advisory_xact_lock(hashtextextended(NEW.unit, 190193));
 PERFORM pg_advisory_xact_lock(hashtextextended(p_unit, 190193));
-PERFORM pg_notify('nora_changes', head || body || tail);
-PERFORM set_config('nora.graph_notices', sent::text, true);
+PERFORM pg_notify('nora_changes', p_payload);
+PERFORM set_config('nora.graph_notices_' || p_kind,
 PERFORM set_config('nora.row_history', 'off', true);
 PERFORM set_config('nora.row_history', coalesce(history_setting, ''), true);
 RAISE EXCEPTION USING
@@ -3842,6 +3862,11 @@ RETURN NULL;
 RETURN NULL;
 RETURN NULL;
 RETURN OLD;
+RETURN false;
+RETURN true;
+RETURN true;
+RETURN;
+RETURN;
 RETURN;
 RETURN;
 RETURN;
@@ -3882,6 +3907,7 @@ SELECT array_agg(member.graph_id) AS ids
 SELECT array_agg(route) INTO candidates FROM (SELECT 'claim' AS route WHERE NEW.kind = 'claim' AND EXISTS (SELECT FROM claim WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'edge' AS route WHERE NEW.kind = 'edge' AND EXISTS (SELECT FROM edge WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'entity' AS route WHERE NEW.kind = 'entity' AND EXISTS (SELECT FROM entity WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'intention' AS route WHERE NEW.kind = 'intention' AND EXISTS (SELECT FROM intention WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'messages' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM messages WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'message_edit' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM message_edit WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'message_reaction' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM message_reaction WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'message_delete' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM message_delete WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'fetched_pages' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM fetched_pages WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_item' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_item WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_item_count' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_item_count WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_item_state' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_item_state WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_poll' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_poll WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'platform_observation' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM platform_observation WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'watch_result' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM watch_result WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'nora_act' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM nora_act WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'nora_act_outcome' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM nora_act_outcome WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'nora_pass_output' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM nora_pass_output WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'computer_events' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM computer_events WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'tool_call_log' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM tool_call_log WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'forget_request' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM forget_request WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'dispute' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM dispute WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_stays' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_stays WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_trips' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_trips WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_derived_places' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_derived_places WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_occupancy' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_occupancy WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_place_rhythm' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_place_rhythm WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_corridors' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_corridors WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_colocation' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_colocation WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_outing' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_outing WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_response' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_response WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_tie' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_tie WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_daybook' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_daybook WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_places' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_places WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'platform_object_state' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM platform_object_state WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'claim_support' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM claim_support WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'intention_verdict' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM intention_verdict WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'lesson_tally' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM lesson_tally WHERE unit = NEW.unit AND graph_id = NEW.id)) possible;
 SELECT c.id FROM claim c JOIN family f ON c.replaces = f.id
 SELECT c.replaces FROM claim c JOIN preceding p ON c.id = p.id
+SELECT cardinality(nora_graph_notice_sent('access_changed')) >= 16
 SELECT coalesce(a.unit, p_unit, ''), 'presence_corridors', a.id::text, a.build_id, p_at,
 SELECT coalesce(a.unit, p_unit, ''), 'presence_derived_places', a.id::text, a.build_id, p_at,
 SELECT coalesce(a.unit, p_unit, ''), 'presence_occupancy', a.id::text, a.build_id, p_at,
@@ -3896,7 +3922,7 @@ SELECT coalesce(a.unit, p_unit, ''), 'rollup_response', a.id::text, a.build_id, 
 SELECT coalesce(a.unit, p_unit, ''), 'rollup_tie', a.id::text, a.build_id, p_at,
 SELECT coalesce(a.unit, p_unit, ''), 'rollup_tie', a.id::text, a.build_id, p_at,
 SELECT coalesce(n.unit, o.unit) AS unit, n.state AS now_state,
-SELECT coalesce(nullif(current_setting('nora.graph_notices', true), ''), '0')::integer
+SELECT coalesce(string_to_array(
 SELECT concat(p.platform, ':', p.room), d.ts FROM parent p
 SELECT concat(p.platform, ':', p.room), e.ts FROM parent p
 SELECT concat(p.platform, ':', p.room), r.ts FROM parent p
@@ -4121,7 +4147,7 @@ WHEN 'INSERT' THEN 'SELECT * FROM new_rows LIMIT 10000'
 WHEN 'activity_event' THEN ARRAY['graph_id', 'activity', 'title'] WHEN 'nora_act_outcome' THEN ARRAY['graph_id', 'document'] WHEN 'presence_stays' THEN ARRAY['graph_id', 'subject_id', 'place_label', 'valid_from', 'valid_to']
 WHEN 'activity_session' THEN ARRAY['graph_id', 'activity', 'title']
 WHEN 'claim' THEN ARRAY['id', 'content']
-WHEN 'claim' THEN p_state IN ('live', 'awaiting_weighing', 'retired')
+WHEN 'claim' THEN p_part IN ('fact', 'trait', 'guess', 'situation') AND (p_state IN ('live', 'awaiting_weighing')
 WHEN 'edge' THEN p_state = 'live'
 WHEN 'entity' THEN ARRAY['id', 'name', 'aliases'] ELSE NULL END;
 WHEN 'fetched_pages' THEN ARRAY['graph_id', 'url']
@@ -4167,7 +4193,7 @@ WHERE c.unit = p_unit
 WHERE c.unit = p_unit AND c.replaces IS NOT NULL
 WHERE current_setting('nora.graph_visibility', true) IS DISTINCT FROM 'held'
 WHERE e->>0 = place ORDER BY 1
-WHERE e.type IN ('cites', 'draws_on', 'rests_on', 'serves', 'closed_by') AND nora_graph_notice_shown('edge', e.state, e.exposure)
+WHERE e.type IN ('cites', 'draws_on', 'rests_on', 'serves', 'closed_by') AND nora_graph_notice_shown('edge', e.state, e.exposure, NULL)
 WHERE e.unit = p_unit AND e.src_id = p_intention
 WHERE e.unit = p_unit AND e.src_id = p_intention AND e.state = 'live'
 WHERE extraction_id = ANY(retired) AND retired_at IS NULL;
@@ -4182,11 +4208,11 @@ WHERE m.id = (item->>'message_id')::bigint;
 WHERE m.unit = p_unit AND m.graph_id = ANY(p_targets)
 WHERE mi.unit = p_unit AND mi.graph_id = p_id AND mi.state = 'live';
 WHERE n.state = 'live' LIMIT 10000) t
-WHERE nora_graph_notice_shown(%L, n.state, n.exposure)
-WHERE nora_graph_notice_shown(%L, o.state, o.exposure)
-WHERE nora_graph_notice_shown('claim', c.state, c.exposure)
-WHERE nora_graph_notice_shown('intention', i.state, i.exposure);
-WHERE nora_graph_notice_shown('intention', i.state, i.exposure);
+WHERE nora_graph_notice_shown(%L, n.state, n.exposure, %s)
+WHERE nora_graph_notice_shown(%L, o.state, o.exposure, %s)
+WHERE nora_graph_notice_shown('claim', c.state, c.exposure, c.part)
+WHERE nora_graph_notice_shown('intention', i.state, i.exposure, NULL);
+WHERE nora_graph_notice_shown('intention', i.state, i.exposure, NULL);
 WHERE nora_graph_revoked(p_unit, item.id))
 WHERE nora_graph_revoked(p_unit, member.id)
 WHERE o.state = 'live' LIMIT 10000) t
@@ -4217,7 +4243,7 @@ WHERE unit = NEW.unit AND pass_id = NEW.pass_id AND NOT (NEW.inputs ? graph_id);
 WHERE unit = p_unit AND graph_id = ANY(members);
 WHERE unit = p_unit AND id = ANY(members) AND state = 'hidden')
 WHERE unit = p_unit AND state = 'live' AND targets && members) THEN
-WHERE was IS NOT NULL AND now IS NULL AND now_state = 'superseded'
+WHERE was IS NOT NULL AND now IS NULL
 WHERE was IS NOT NULL AND was IS DISTINCT FROM now
 WITH ORDINALITY AS headings(node, ord)),
 WITH RECURSIVE preceding(id) AS (
@@ -4285,6 +4311,7 @@ anchor_entity_ids text[] DEFAULT '{}'::text[] NOT NULL,
 anchor_entity_ids text[] DEFAULT '{}'::text[] NOT NULL,
 announced_at timestamp with time zone NOT NULL,
 applied integer DEFAULT 0 NOT NULL,
+array_to_string(sent || digest, ','), true);
 artifact_id text,
 artifact_id text,
 as_of bigint,
@@ -4445,6 +4472,7 @@ blob_key text,
 blob_key text,
 blocked jsonb DEFAULT '[]'::jsonb NOT NULL,
 body := body || ',' || piece;
+body := first;
 body := first;
 body text NOT NULL,
 body text NOT NULL,
@@ -4785,6 +4813,7 @@ detail jsonb DEFAULT '{}'::jsonb NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
 detail text DEFAULT ''::text NOT NULL,
+digest constant text := md5(p_payload);
 digest text NOT NULL,
 digest text NOT NULL,
 digest.digest AS sha256,
@@ -5688,6 +5717,7 @@ new_image jsonb;
 new_key := new_key || jsonb_build_object(col, new_image -> col);
 new_key constant text := format(image, TG_TABLE_NAME, format(part, 'n'), 'n', 'n', 'n', 'n');
 new_key jsonb := '{}'::jsonb;
+new_part constant text := format(part, 'n');
 new_unit := NEW.unit;
 new_unit text;
 next_targets := NEW.targets;
@@ -5711,6 +5741,7 @@ notify_channel_id text NOT NULL,
 now_playing_locator text,
 now_playing_source text,
 now_playing_title text,
+nullif(current_setting('nora.graph_notices_' || p_kind, true), ''), ','), '{}')
 nullif(p_object->'provenance'->>'media_caveat', '') AS caveat
 object text NOT NULL,
 object_entity_id uuid,
@@ -5836,6 +5867,7 @@ old_image jsonb;
 old_key := old_key || jsonb_build_object(col, old_image -> col);
 old_key constant text := format(image, TG_TABLE_NAME, format(part, 'o'), 'o', 'o', 'o', 'o');
 old_key jsonb := '{}'::jsonb;
+old_part constant text := format(part, 'o');
 oldest_pending_ms bigint,
 op text NOT NULL,
 op text NOT NULL,
@@ -6751,6 +6783,7 @@ revoked_at timestamp with time zone NOT NULL,
 revoked_at timestamp with time zone,
 role text CONSTRAINT relation_evidence_role_not_null NOT NULL,
 role text DEFAULT ''::text NOT NULL,
+room constant integer := 7900 - octet_length(head) - octet_length(tail) - 1;
 room text CONSTRAINT graph_arrival_room_not_null NOT NULL,
 room text,
 room_key text DEFAULT ''::text NOT NULL,
@@ -6803,8 +6836,7 @@ sender_id text NOT NULL,
 sender_name text,
 sense text NOT NULL,
 sense text NOT NULL,
-sent := sent + 1;
-sent integer := coalesce(nullif(current_setting('nora.graph_notices', true), ''), '0')::integer;
+sent constant text[] := nora_graph_notice_sent(p_kind);
 sent_message_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
 sent_ts bigint NOT NULL,
 seq bigint NOT NULL,

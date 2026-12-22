@@ -51,7 +51,6 @@ class Change:
 FilesCollection = Literal["documents", "revisions"]
 LinesCollection = Literal["messages"]
 HoldingsCollection = Literal["holdings", "threads"]
-GraphCollection = Literal[LinesCollection, HoldingsCollection]
 
 #: The most audience keys one holdings change names: a NOTIFY payload holds fewer.
 MAX_HOLDING_KEYS = 4000
@@ -68,16 +67,19 @@ class ChangeFeed(StrEnum):
 
 @dataclass(frozen=True)
 class ChangeShape:
-    """What one feed's changes may name: its contract, closed collections and scope's parts."""
+    """What one feed's changes may name: its contract, closed collections, scope's parts and the
+    kinds it publishes."""
 
     contract: ContractName
     collections: frozenset[str]
     scope_parts: range
+    kinds: frozenset[ChangeKind] = frozenset({ChangeKind.CONTENT_CHANGED})
 
     def admits(self, change: Change) -> bool:
-        """Whether `change` names only this feed's collections and a scope of its shape."""
+        """Whether `change` names only this feed's collections and kinds, and a scope of its
+        shape."""
         return (change.contract is self.contract and set(change.collections) <= self.collections
-                and len(change.scope) in self.scope_parts)
+                and len(change.scope) in self.scope_parts and change.kind in self.kinds)
 
 
 # Any role that can log in may NOTIFY, so a payload outside these shapes is unreadable. Scopes:
@@ -90,7 +92,7 @@ CHANGE_SHAPES: Mapping[ChangeFeed, ChangeShape] = MappingProxyType({
         ContractName.GRAPH, frozenset(get_args(LinesCollection)), range(1, 2)),
     ChangeFeed.HOLDINGS: ChangeShape(
         ContractName.GRAPH, frozenset(get_args(HoldingsCollection)),
-        range(2, MAX_HOLDING_KEYS + 2)),
+        range(2, MAX_HOLDING_KEYS + 2), frozenset(ChangeKind)),
 })
 
 
