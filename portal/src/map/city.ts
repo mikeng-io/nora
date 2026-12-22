@@ -114,11 +114,9 @@ export class City {
 
   setGround(ground: Ground) {
     if (ground === this.ground) return;
-    const stood = this.ground !== "flat";
     this.ground = ground;
     this.turning();
-    // From one standing view to the other the camera stays as it was turned.
-    if (ground === "flat" || !stood) this.go({ ...(this.aim ?? this.read()), ...this.stance() });
+    this.go({ ...(this.aim ?? this.read()), ...this.stance() });
     this.when(() => { this.restyle(); this.setHills(); });
   }
 
@@ -228,23 +226,15 @@ export class City {
   /** What the ground chosen and being under it change in the style. */
   private paint() {
     const on = this.under ? 1 : 0;
-    const [flat, photo] = [this.ground === "flat", this.ground === "photo"];
+    const flat = this.ground === "flat";
     const c = paperOf(this.dark);
-    this.map.setLayoutProperty("photo", "visibility", photo ? "visible" : "none");
-    this.map.setPaintProperty("photo", "raster-opacity", 1 - 0.7 * on);
-    this.map.setLayoutProperty("blocks", "visibility", photo ? "none" : "visible");
     this.map.setPaintProperty("blocks", "fill-extrusion-opacity", on ? 0.1 : 1);
     if (flat) for (const side of ["height", "base"] as const) this.map.setPaintProperty("blocks", `fill-extrusion-${side}`, 0);
     if (flat) this.map.setPaintProperty("blocks", "fill-extrusion-color", c.street);
     this.map.setPaintProperty("relief", "hillshade-exaggeration", (this.dark ? 0.5 : 0.42) * (1 - 0.7 * on) * (flat ? 0.5 : 1));
-    for (const l of ["lanes", "streets", "rail"]) this.map.setPaintProperty(l, "line-opacity", photo ? (l === "streets" ? 0.4 : 0) : 1 - 0.65 * on);
+    for (const l of ["lanes", "streets", "rail"]) this.map.setPaintProperty(l, "line-opacity", 1 - 0.65 * on);
     this.map.setPaintProperty("green", "fill-opacity", 1 - 0.65 * on);
-    if (photo) for (const l of ["street-names", "water-names", "places", "towns"]) {
-      this.map.setPaintProperty(l, "text-color", "#FFFFFF");
-      this.map.setPaintProperty(l, "text-halo-color", "rgb(10 14 24 / .8)");
-      this.map.setPaintProperty(l, "text-halo-width", 1.4);
-    }
-    this.shade.quiet(!!on || flat || photo);
+    this.shade.quiet(!!on || flat);
     this.map.setPaintProperty("land", "fill-color", on ? c.under : c.land);
     for (const l of ["tunnel", "tunnel-edge"]) this.map.setPaintProperty(l, "line-opacity", on);
     this.map.setPaintProperty("stations", "circle-opacity", on);

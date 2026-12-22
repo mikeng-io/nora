@@ -41,9 +41,6 @@ awk -v box="$BOX" 'BEGIN {
 function row(lat, r) { r = lat * pi / 180; return int((1 - log(sin(r) / cos(r) + 1 / cos(r)) / pi) / 2 * n) }' |
   xargs -P 8 -I '{}' curl -fsS --retry 3 --create-dirs -o "$out/terrain/{}" "$HILLS/{}"
 
-# The mark that must stand beside photographs from the air.
-curl -fsS --retry 3 -o "$out/landsd.jpg" https://api.hkmapservice.gov.hk/mapapi/landsdlogo.jpg
-
 letters="$work/letters"
 git clone --quiet --filter=blob:none --no-checkout https://github.com/protomaps/basemaps-assets.git "$letters"
 git -C "$letters" sparse-checkout set "fonts/Noto Sans Medium" "fonts/Noto Sans Italic"

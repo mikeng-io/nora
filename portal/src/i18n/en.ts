@@ -197,7 +197,6 @@ export const en = {
   "ground.flatShort": "2D",
   "ground.city": "3D, with buildings and hills",
   "ground.cityShort": "3D",
-  "ground.photo": "Satellite",
   "circle.notSharing": "Not sharing where they are",
   "circle.cantCheck": "Can't check right now",
   "circle.cantCheckNow": "Can't check now",
