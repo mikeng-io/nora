@@ -21,6 +21,8 @@ from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.condition_matcher import SqlIntentionBatch
+from nora.memory.adapters.delivery_arbitration import SqlDeliveryHistory
+from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.app.condition_matcher import ConditionMatcher
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
 from nora.memory.wire import condition_matcher
@@ -122,6 +124,29 @@ async def test_a_repeating_look_ends_with_its_first_fulfilling_delivery(
     await _series(engine, (*occurrences, ()), rule={"count": 9, "stop_after_delivery": True})
     await condition_matcher(engine).run_once()
     assert await _endings(engine) == {"series": ending}
+
+
+@pytest.mark.parametrize(("stops", "sent", "prior"), [
+    (True, _DELIVERED, "already_delivered"),
+    (True, _UNCERTAIN, None),
+    (True, _HEADS_UP, None),
+    (False, _DELIVERED, None),
+], ids=["look-told", "look-uncertain", "look-heads-up", "reminder-every-time"])
+async def test_a_look_that_has_told_starts_no_later_pass_before_it_is_ended(
+    engine, stops, sent, prior,
+):
+    """Two looks queued together: the second ran after the first had told the person."""
+    await _series(engine, ((sent,),), rule={"count": 2, "stop_after_delivery": stops})
+    second = _FIRST + timedelta(hours=1)
+    async with engine.begin() as conn:
+        await SqlGraphStimuli.append_in(conn, GraphStimulus(
+            _UNIT, "intention_due", "series", second, "clock", occurrence=second.isoformat()))
+    due = await SqlProactiveClaims(engine).due_intentions(second)
+    assert [row.occurrence for row in due] == ([] if prior else [second.isoformat()])
+    evidence = await SqlDeliveryHistory(engine).read(
+        _UNIT, "series", f"signal:{_ROOM}", occurrence=second.isoformat())
+    assert evidence is not None and evidence.current
+    assert evidence.prior == prior
 
 
 async def test_a_revoked_delivery_outcome_leaves_its_occurrence_owed(engine):

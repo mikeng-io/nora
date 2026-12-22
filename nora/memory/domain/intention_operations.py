@@ -96,7 +96,8 @@ RepeatUnit = Literal["minutely", "hourly", "daily", "weekly", "monthly", "yearly
 
 class RecurrenceInput(TypedDict):
     """How often it comes due. To keep looking until you have something to tell, set
-    stop_after_delivery true: a look that finds nothing stays silent, and telling them ends it."""
+    stop_after_delivery true: a look that finds nothing stays silent, and telling them ends it.
+    Leave it out of a reminder they want every time, such as daily medicine."""
 
     every: RepeatUnit
     count: NotRequired[int]
@@ -447,9 +448,10 @@ def _recurs(trigger: object) -> bool:
         trigger.get("recurrence"))
 
 
-def _each_occurrence(condition: Condition, trigger: Mapping[str, object]) -> bool:
+def _each_occurrence(condition: Condition, trigger: object) -> bool:
     """A series achieves only by its own deliveries; untyped never does, so none stops on one."""
-    value, recurrence = condition.value, trigger.get("recurrence")
+    value = condition.value
+    recurrence = trigger.get("recurrence") if isinstance(trigger, Mapping) else None
     stops = isinstance(recurrence, Mapping) and recurrence.get("stop_after_delivery") is True
     return (condition.form == "untyped" and not stops) or (
         condition.form == "act_event" and isinstance(value, Mapping)
