@@ -42,6 +42,14 @@ class MessageAttachment(BaseModel):
     media_type: str
 
 
+class MessageReplyTo(BaseModel):
+    """The line of hers a person's portal line answers, and the part it kept while that line is
+    still shown and still says it."""
+
+    message_id: str
+    part: str | None = None
+
+
 class MessageItem(BaseModel):
     """One line of the direct room that was read: the viewer's or Nora's."""
 
@@ -52,6 +60,8 @@ class MessageItem(BaseModel):
     person_id: str | None = None
     platform: str
     attachments: list[MessageAttachment]
+    #: On the person's own portal lines; null on every other line.
+    reply_to: MessageReplyTo | None = None
 
 
 def _to_item(shown: ShownMessage) -> MessageItem:
@@ -65,6 +75,8 @@ def _to_item(shown: ShownMessage) -> MessageItem:
         attachments=[
             MessageAttachment(key=a.key, media_type=a.media_type) for a in shown.attachments
         ],
+        reply_to=None if shown.reply_to is None else MessageReplyTo(
+            message_id=shown.reply_to.message_id, part=shown.reply_to.part),
     )
 
 

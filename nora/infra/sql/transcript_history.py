@@ -91,6 +91,20 @@ class SqlTranscriptHistory:
         )
         return hits, more, bool(unowned)
 
+    async def direct_lines(
+        self, owners: frozenset[str], ids: frozenset[int], *, as_of_ms: int,
+    ) -> tuple[RecordHit, ...]:
+        """Portal lines among `ids` whose address one of `owners` held, as known at `as_of_ms`,
+        through the same guarded select as `direct_rows`."""
+        if not owners or not ids:
+            return ()
+        lines = RecordQuery((), _EARLIEST_MS, as_of_ms + 1, limit=len(ids))
+        hits, _, _ = await self._query(
+            lines, as_of_ms=as_of_ms, limit=len(ids), known_before=as_of_ms, owners=owners,
+            portal=True, row_ids=ids,
+        )
+        return hits
+
     async def _query(
         self,
         q: RecordQuery,
@@ -104,12 +118,13 @@ class SqlTranscriptHistory:
         owners: frozenset[str] | None = None,
         unowned: bool = False,
         portal: bool = False,
+        row_ids: frozenset[int] | None = None,
     ) -> tuple[tuple[RecordHit, ...], bool, frozenset[int]]:
         if not (q.rooms or owners) or limit == 0 or q.end_ms <= q.start_ms:
             return (), False, frozenset()
         latest = _latest_edit(edits_before=as_of_ms, known_before=known_before)
         if owners:
-            in_rooms = _owned_lines(latest, owners, unowned=unowned, portal=portal)
+            in_rooms = _owned_lines(latest, owners, unowned=unowned, portal=portal, ids=row_ids)
         else:
             in_rooms = sa.or_(*(
                 sa.and_(MESSAGES.c.platform == platform, MESSAGES.c.conversation_id == cid)
@@ -345,8 +360,10 @@ class SqlTranscriptHistory:
 
 def _owned_lines(
     latest: Any, owners: frozenset[str], *, unowned: bool, portal: bool,
+    ids: frozenset[int] | None = None,
 ) -> sa.ColumnElement[bool]:
-    # Live direct lines one of `owners` held the address of; with `unowned`, their own unowned.
+    # Live direct lines one of `owners` held the address of; with `unowned`, their own unowned;
+    # with `ids`, only those rows.
     owned = (
         sa.and_(MESSAGES.c.direct_owner.is_(None), MESSAGES.c.is_nora == 0,
                 MESSAGES.c.person_id.in_(sorted(owners)))
@@ -358,6 +375,7 @@ def _owned_lines(
         MESSAGES.c.state == "live",
         MESSAGES.c.exposure != "operator",
         sa.or_(latest.c.ts.is_(None), latest.c.exposure != "operator"),
+        sa.true() if ids is None else MESSAGES.c.id.in_(sorted(ids)),
     )
 
 

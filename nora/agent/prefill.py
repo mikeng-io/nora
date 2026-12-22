@@ -32,7 +32,7 @@ from ..domain.framing import (
 )
 from ..domain.lineage import room_key
 from ..domain.models import TagContext, TranscriptRow
-from ..domain.prompt import escape, event_time
+from ..domain.prompt import contains_source_span, escape, event_time
 from ..domain.quote_window import first_by_ts
 from ..domain.self_presence import KnownRoom, Presence
 from ..language.catalogue_render import render_tool_catalogue
@@ -42,6 +42,7 @@ from ..language.documents_render import render_documents
 from ..language.presence_render import render_presence
 from ..language.subagents_render import render_subagents
 from .clock import local_now, state_time
+from .egress import mask_coordinates
 
 # Keep framing strings together in the domain so all prompts share one vocabulary.
 __all__ = ["TAG_HEADER", "engagement_floor", "engagement_prefill", "escape", "render_transcript"]
@@ -233,11 +234,29 @@ def _spoken_turn_block(ctx: TagContext) -> ContextBlock | None:
     return _block("voice_and_text", body=compose_body(SPOKEN_TURN))
 
 
-def _replying_to_block(ctx: TagContext) -> ContextBlock | None:
+def _portal_quote_block(ctx: TagContext, now: datetime) -> ContextBlock:
+    """Her line as read by its row id when the turn ran, with the picked part apart from the
+    whole while the line still says it; unavailable, naming nothing, when it is gone."""
+    line, part = ctx.quoted, ctx.message.quote.part if ctx.message.quote else None
+    if line is None:
+        return ContextBlock(name="quoted_message", attrs=(("status", "unavailable"),),
+                            body=compose_body(""), when_empty="self_close")
+    whole = escape(render_file_links(line.body or ""))
+    if part is not None and contains_source_span(part, mask_coordinates(line.body or "")):
+        whole = f"<picked>{escape(part)}</picked>\n<whole>{whole}</whole>"
+    return ContextBlock(
+        name="quoted_message", attrs=(("author", "nora"), ("at", event_time(line.ts, now))),
+        body=compose_body(whole),
+    )
+
+
+def _replying_to_block(ctx: TagContext, now: datetime) -> ContextBlock | None:
     """Use only resolved parent text because the quoting sender controls the inline quote."""
     quote = ctx.message.quote
     if quote is None:
         return None
+    if quote.row_id is not None:
+        return _portal_quote_block(ctx, now)
     # The SAME resolver `_transcript_block` uses, so the quoted text and the
     # `reply_to_number` pointer name one message rather than two (`_by_ts`).
     parent = _by_ts(ctx.transcript).get(quote.quoted_ts)
@@ -260,7 +279,10 @@ def _tag_block(ctx: TagContext, now: datetime, quote: str = "") -> ContextBlock:
         ("room_id", room_handle(_room_key(ctx))), ("at", event_time(ctx.message.timestamp, now)),
     )
     if ctx.message.quote:
-        parent = _by_ts(ctx.transcript).get(ctx.message.quote.quoted_ts)
+        parent = (_by_ts(ctx.transcript).get(ctx.message.quote.quoted_ts)
+                  if ctx.message.quote.row_id is None else next(
+                      (row for row in ctx.transcript
+                       if ctx.quoted is not None and row.id == ctx.quoted.id), None))
         if parent:
             attrs += (("reply_to_number", str(ctx.transcript.index(parent) + 1)),)
     return ContextBlock(
@@ -292,7 +314,7 @@ def engagement_floor(
         render_reads((_room_key(ctx),)),
         _presence_block(ctx),
         _transcript_block(ctx, display_name, now, context_window, due=due),
-        _replying_to_block(ctx) if not proactive_event else None,
+        _replying_to_block(ctx, now) if not proactive_event else None,
         _spoken_turn_block(ctx) if not proactive_event else None,
         ContextBlock("clock", compose_body(clock)),
         None if due else _tag_block(ctx, now),
