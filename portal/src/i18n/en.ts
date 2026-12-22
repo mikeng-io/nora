@@ -781,6 +781,7 @@ export const en = {
   "manage.more.other": "Show {count} more people",
   "manage.searching": "Looking for that name…",
   "manage.noneFound": "Nobody here has that name.",
+  "manage.lacks": "Part of this list can't be read right now, so somebody may be missing from it.",
   "manage.others": "Show more people",
   "manage.onlyGiven": "Only people who were given something are listed here.",
   "manage.given.talk": "Talk",
