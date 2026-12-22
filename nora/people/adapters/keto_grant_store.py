@@ -116,8 +116,7 @@ def _desired_tuples(
 
 
 def _reach(rows: Iterable[RelationTuple]) -> frozenset[str | None]:
-    """The counters a write moves: everyone's when it can change everyone's answer (`anyone` on
-    speak or view, or containment), else its subject's."""
+    """The counters a write moves: everyone's if it can change everyone's answer, or its own."""
     # In strict mode a permit matches only the asker's own id in a statement relation, so an
     # entry Nora never wrote reaches the id it names, and one naming a set reaches nobody.
     reached: set[str | None] = set()
