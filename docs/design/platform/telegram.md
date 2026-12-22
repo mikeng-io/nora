@@ -72,6 +72,8 @@ stop is a [gap](liveness.md#gaps-and-visibility).
 A message is captured with its text, its mentions, the message it answers and
 its topic. Nora is addressed by a mention of her username, a reply to her or a
 command that names her, read from Telegram's own marks and never from the text.
+A forwarded message is marked as one and calls nobody: the person who passed it
+on did not write it.
 
 ## Outbound effects and receipts
 
