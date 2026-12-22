@@ -325,6 +325,7 @@ async def test_an_old_session_with_a_second_factor_is_asked_for_that_factor(
         consent = await world.alpha.to_consent(flow["verification_uri"], flow["user_code"])
         await _enroll_totp(kratos, public_url=world.kratos_url, token=world.alpha.token)
         decision = {"challenge": consent, "client_id": client["client_id"], "approve": True}
+        await asyncio.sleep(0.2)  # a container's clock may run some milliseconds ahead
         assert await world.stale.post("decision", decision) == (
             403, {"error": "fresh_proof_required", "step": "second_factor"})
         waiting = await world.poll(client["client_id"], flow["device_code"])
