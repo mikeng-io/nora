@@ -599,6 +599,8 @@ async def import_graph(
             await check_existing_references(source_conn, target_conn)
 
             await target_conn.exec_driver_sql("SET LOCAL nora.row_history = 'off'")
+            # The document trigger ignores that setting and would take one lock per document.
+            await target_conn.exec_driver_sql("SELECT nora_graph_visibility_hold()")
             reg_inserted, tombstones = await write_owned_registry(source_conn, target_conn)
             tomb_inserted, new_tombstones = await resolve_missing_refs(
                 source_conn, target_conn, import_now, tombstones,

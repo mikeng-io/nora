@@ -111,21 +111,31 @@ def plan_reminders(
     return ReminderPlan(tuple(owed), tuple(sorted(asked)), proactive)
 
 
-def require_ruled(
+def _answered(rulings: SettleRulings) -> set[SettleQuestion]:
+    return {SettleQuestion("due", key) for key in rulings.due} | {
+        SettleQuestion("dispute", key) for key in rulings.disputes
+    }
+
+
+def waiting(
     questions: Iterable[SettleQuestion], rulings: SettleRulings,
-) -> None:
-    """Refuse an unanswered question, and a ruling no question asked for."""
-    asked = set(questions)
-    answered = {SettleQuestion("due", key) for key in rulings.due}
-    answered |= {SettleQuestion("dispute", key) for key in rulings.disputes}
-    open_ = sorted(q for q in asked - answered if q.question != "no_room")
-    rooms = sorted(q for q in asked if q.question == "no_room")
-    if open_ or rooms:
+) -> tuple[SettleQuestion, ...]:
+    """The cases still without a ruling. No ruling answers a room no unit holds."""
+    return tuple(sorted(set(questions) - _answered(rulings)))
+
+
+def require_ruled(questions: Iterable[SettleQuestion], rulings: SettleRulings) -> None:
+    """Refuse an unanswered question."""
+    if left := waiting(questions, rulings):
         raise GraphImportError(
-            "unruled", f"{len(open_) + len(rooms)} case(s) wait for the operator",
-            details=tuple(f"{q.question}:{q.row}" for q in (*open_, *rooms)),
+            "unruled", f"{len(left)} case(s) wait for the operator",
+            details=tuple(f"{q.question}:{q.row}" for q in left),
         )
-    wrong = sorted(answered - asked)
+
+
+def refuse_wrong_rulings(questions: Iterable[SettleQuestion], rulings: SettleRulings) -> None:
+    """Refuse a ruling no question asked for, and a word that isn't one of the rulings."""
+    wrong = sorted(_answered(rulings) - set(questions))
     wrong += [SettleQuestion("due", k) for k, v in rulings.due.items() if v not in ("sent", "send")]
     if wrong:
         raise GraphImportError(
