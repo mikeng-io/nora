@@ -66,7 +66,7 @@
 | check expectation | a deterministic outcome or tools assertion in an expectation |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | checkpoint | a job's own record of what is done, doing, next and decided, kept apart from what code observed |  | [design/subagents/README.md](design/subagents/README.md) |
 | claim | an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites |  | [design/cognition/graph.md](design/cognition/graph.md) |
-| clasp emblem | the project's mark, Nora's five-petal Bauhinia clasp with one copper thread tied off, never drawn as her |  | [design/appearance/identity.md](design/appearance/identity.md) |
+| clasp emblem | the project's mark, Nora's Bauhinia clasp as a crest: one shape in petal with its stamens in one cut, never drawn as her |  | [design/appearance/identity.md](design/appearance/identity.md) |
 | client sign-in | what a client other than the browser holds to call one Nora for a person: standard OAuth issued by that Nora's own Ory Hydra, approved by the person in the browser, listed with their devices and ended there |  | [design/api/callers.md](design/api/callers.md) |
 | cognition | the Cognitive Graph worked by its two loops; the graph alone neither thinks nor acts |  | [design/cognition/README.md](design/cognition/README.md) |
 | Cognitive Graph | Nora's one cognitive state and only memory: rows and edges, each with a basis, a scope and provenance |  | [design/cognition/README.md](design/cognition/README.md) |

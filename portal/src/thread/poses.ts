@@ -41,7 +41,7 @@ export function poseFromCord([x, y]: [number, number], width: number, height: nu
   };
 }
 
-/** From the loose end of her clasp: what she holds, going out across the top of her page. */
+/** From a stamen of her clasp: what she holds, going out across the top of her page. */
 export function poseFromClasp([x, y]: [number, number], { left, width, height }: Box): Pose {
   // On a phone there is little way to go before the edge, so it goes there almost straight.
   const narrow = width < 640;

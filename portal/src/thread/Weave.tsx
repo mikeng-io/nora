@@ -18,8 +18,8 @@ function wanted(path: string): Pose {
   const main = document.querySelector(".main")?.getBoundingClientRect();
   const box = { left: main?.left ?? 0, top: 0, width: main?.width ?? innerWidth, height: innerHeight };
   const clasp = path === "/nora" && document.querySelector(".hail .rosette img")?.getBoundingClientRect();
-  // The end of the thread that leaves the emblem, where the drawing has it.
-  if (clasp && clasp.width) return poseFromClasp([clasp.left + clasp.width * 0.86, clasp.top + scrollY + clasp.height * 0.61], box);
+  // The tip of the emblem's right stamen, where the drawing has it.
+  if (clasp && clasp.width) return poseFromClasp([clasp.left + clasp.width * 0.72, clasp.top + scrollY + clasp.height * 0.43], box);
   return poseFor(path, box);
 }
 

@@ -84,13 +84,10 @@ p { text-wrap: pretty; }
 .rosette > * { grid-area: 1 / 1; }
 .rosette canvas { width: 100%; height: 100%; }
 .rosette img { width: 46%; height: 46%; }
-.rosette[data-mood=thinking] img { animation: winds 4.6s infinite; }
+.rosette[data-mood=thinking] img { animation: sways 4.6s ease-in-out infinite; }
 .rosette[data-mood=speaking] img { animation: glad .7s cubic-bezier(.3, 1.7, .5, 1); }
 @keyframes glad { 40% { scale: 1.22; } }
-@keyframes winds {
-  0% { rotate: 0deg; } 11%, 20% { rotate: 72deg; } 31%, 40% { rotate: 144deg; } 51%, 60% { rotate: 216deg; } 71%, 80% { rotate: 288deg; } 91%, 100% { rotate: 360deg; }
-  0%, 20%, 40%, 60%, 80% { animation-timing-function: cubic-bezier(.4, 1.7, .5, 1); }
-}
+@keyframes sways { 25% { rotate: 9deg; } 75% { rotate: -9deg; } }
 .rosette[data-mood=away] { color: var(--p8); }
 .rosette[data-mood=away] img { filter: saturate(.3); }
 /* Nora's own page */
