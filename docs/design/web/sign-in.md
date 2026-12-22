@@ -38,7 +38,8 @@ the same answer whoever it belongs to.
   opened.
 - Nora records which account each session was opened with. Where an act needs proof
   of one exact account, as [linking](../identity/linking.md) does, a session opened
-  another way is not that proof.
+  another way is not that proof. The one exception is an
+  [administrator's own side of a link](../identity/linking.md#carrying-a-code).
 
 ## A sign-in code
 
@@ -49,7 +50,7 @@ lapses. Nora checks the code, and only then has Kratos open a session for that p
 - A request answers the same, at the same pace, whether or not the account is known, so
   the roster cannot be probed. The answer never waits for the sending.
 - A code is short-lived, used once, limited in attempts and sent only to an account
-  already bound. Sending one is a deterministic notification, and it never appears in a
+  already bound, at its [permanent identifier](../identity/identity.md#identifiers). Sending one is a deterministic notification, and it never appears in a
   transcript a pass reads.
 - The account is checked again when the code comes back. A binding or a person that changed
   meanwhile opens nothing.
@@ -92,9 +93,22 @@ Some acts must not be possible on a phone left on a table. Every management oper
 person makes needs fresh proof, except ending their own session or client sign-in and
 turning their own [recognition](../media/recognition.md#boundaries) off.
 Approving a client sign-in, forgetting, unlinking, and adding or removing a passkey also
-need it. It is a proof made moments ago. A person who has set up a second factor or a
+need it. A management operation asked for in a chat is proved by its own message instead, and
+is limited to [what a chat may change](../identity/administration.md#what-it-may-change).
+Fresh proof is a proof made moments ago. A person who has set up a second factor or a
 passkey proves themselves again with it; one who has not signs in again. A missing or old proof asks for one; it is never
 waived because the check could not be made.
+
+**An administrator's proof is never a code sent to a chat account**, because whoever holds
+the phone receives it.
+
+- An identity is given a [management action](../identity/access.md#the-access-model) only
+  once it has a passkey or a second factor, and it keeps at least one while it holds any.
+  Whoever gives the action first confirms with the person which of them are theirs; any
+  other is removed, because it may have been added from a borrowed phone.
+- From then on its fresh proof is one of those, and so is the proof for adding another.
+- The first administrator's is set up with the operator at the host, and so is a
+  replacement when every one is lost.
 
 Ending one's own session or client sign-in, signing out included, needs none: it only takes
 access away, so a borrowed device gains nothing by it. Turning recognition off is the same: it

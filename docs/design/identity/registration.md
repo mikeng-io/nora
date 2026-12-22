@@ -1,0 +1,60 @@
+---
+class: design
+subject: "which people are registered as identities without anyone's work, and when, on every platform"
+owns:
+  - automatic registration: "making an observed account an identity of its own, from a member list or on first speaking, which allows nothing by itself"
+  - list limit: "the largest member list registered as a whole, one number for every platform"
+area: identity
+links:
+  - {to: docs/design/identity/access.md, rel: uses}
+  - {to: docs/design/identity/administration.md, rel: uses}
+  - {to: docs/design/identity/identity.md, rel: uses}
+---
+
+# Registration
+
+Nobody registers members one by one. The rule is the same on every platform, and it goes
+by the kind and size of the collection, never by which platform it is on:
+
+| collection | its people are registered |
+|---|---|
+| a group nobody can join without being let in, up to the list limit | from its member list, and as they join |
+| a server, a group that is public or whose link lets people straight in, or any collection over the limit | each when they first speak in a registered room |
+| any collection whose member list cannot be read | each when they first speak in a registered room |
+
+- **An administrator may name one observed account** at any time
+  ([administration](administration.md#what-it-may-change)).
+- **The list limit is one number for every platform**, no larger than the largest member
+  list whose registration has been measured.
+- **A group is open when its platform says strangers can walk in**: it is public, or its
+  join link is on and needs no approval. Where the platform cannot say whether a link is in
+  use, as on WhatsApp, the group counts as closed here, because the limit still holds and
+  the administrator is told what whoever joins will see before the
+  [room is registered](administration.md#registering-a-room).
+- **Speaking is sending a message of one's own**, a voice note included. A join notice, a
+  reaction, a vote or an edit is not speaking.
+- **First speaking registers the account the platform names as the sender**, on its
+  [permanent identifier](identity.md#identifiers). A message that names none, such as one
+  sent as a channel or by an anonymous administrator, registers nobody. Neither does a
+  private message by itself.
+- It says who spoke, never who else is present. A member who is not registered still counts
+  in a room's audience as somebody unknown.
+- **Where the list is not used, no statement is derived from it.** A large server is opened
+  with one authored statement that lets *anyone* speak on its space or a channel, never
+  with one for each member. Letting *anyone* view as well shows it in the portal to
+  everybody Nora knows, so it is a choice of its own.
+- **A collection that grows past the limit** keeps everybody already registered and
+  registers the rest as they speak. A statement derived earlier still ends when its
+  identity leaves.
+
+## What each platform can report
+
+| platform | member list | joins and leaves |
+|---|---|---|
+| Signal | a group's | seen by reading the list again |
+| WhatsApp | a group's | reported |
+| Instagram | a group thread's | reported |
+| Discord | the server's, never one channel's | reported |
+| Telegram | none for a bot | never enough to build a list |
+
+A new platform adds a row here and no rule of its own.

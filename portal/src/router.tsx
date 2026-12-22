@@ -18,6 +18,7 @@ import { YouPage } from "./you/YouPage";
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
 const DocumentPage = lazyRouteComponent(() => import("./documents/DocumentPage"));
+const GraphPage = lazyRouteComponent(() => import("./graph/GraphPage"));
 const MusicPage = lazyRouteComponent(() => import("./music/MusicPage"));
 
 /** One ribbon of thread lies behind every page, and moves to where the next one wants it. */
@@ -55,6 +56,18 @@ const circle = createRoute({
     Object.fromEntries((["who", "place", "event", "at"] as const).flatMap((k) => (typeof s[k] === "string" ? [[k, s[k]]] : []))),
   component: function Circle() {
     return <CirclePage search={circle.useSearch()} />;
+  },
+});
+/** The page the graph was opened from: its ribbon of thread is what the graph unwinds from. */
+let before = "/";
+const graph = createRoute({
+  getParentRoute: () => frame,
+  path: "/graph",
+  loader: () => GraphPage.preload?.(),
+  validateSearch: (s: Record<string, unknown>): { row?: string; tell?: string } =>
+    Object.fromEntries((["row", "tell"] as const).flatMap((k) => (typeof s[k] === "string" ? [[k, s[k]]] : []))),
+  component: function Graph() {
+    return <GraphPage search={graph.useSearch()} came={before} />;
   },
 });
 const person = createRoute({
@@ -99,7 +112,7 @@ const manage = createRoute({ getParentRoute: () => frame, path: "/manage", compo
 
 const routeTree = root.addChildren([
   signIn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, person, room, nora, music, documents, document_, you, settings, manage]),
+  frame.addChildren([threads, thread, circle, graph, person, room, nora, music, documents, document_, you, settings, manage]),
 ]);
 
 export const router = createRouter({
@@ -113,7 +126,11 @@ export const router = createRouter({
 // conversation and the menu, which stay on screen from page to page.
 const left = new Map<string, number>();
 history.scrollRestoration = "manual";
-router.subscribe("onBeforeLoad", ({ fromLocation }) => { if (fromLocation) left.set(fromLocation.pathname, scrollY); });
+router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
+  if (!fromLocation) return;
+  left.set(fromLocation.pathname, scrollY);
+  if (toLocation.pathname === "/graph" && fromLocation.pathname !== "/graph") before = fromLocation.pathname;
+});
 router.subscribe("onRendered", ({ toLocation }) => scrollTo(0, left.get(toLocation.pathname) ?? 0));
 
 declare module "@tanstack/react-router" {

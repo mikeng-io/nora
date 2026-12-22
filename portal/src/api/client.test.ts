@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acted, api, read, SignedOut, Unavailable } from "./client";
+import { acted, api, every, read, SignedOut, Unavailable } from "./client";
 
 const envelope = (outcome: "ok" | "nothing_found" | "unavailable") => ({
   outcome,
@@ -54,5 +54,17 @@ describe("acted", () => {
     }));
     await expect(end("person-theo")).rejects.toBeInstanceOf(SignedOut);
     await expect(ended(401, { error: "not signed in" })).rejects.toBeInstanceOf(SignedOut);
+  });
+});
+
+describe("every", () => {
+  const list = (...complete: boolean[]) => every(async (cursor) => {
+    const at = Number(cursor ?? 0);
+    return { payload: { items: [at], complete: complete[at]!, next_cursor: at + 1 < complete.length ? String(at + 1) : null } };
+  });
+
+  it("holds the rows of every page, and is complete only if each of them was", async () => {
+    await expect(list(true, true, true)).resolves.toMatchObject({ payload: { items: [0, 1, 2], complete: true } });
+    await expect(list(true, false, true)).resolves.toMatchObject({ payload: { items: [0, 1, 2], complete: false } });
   });
 });

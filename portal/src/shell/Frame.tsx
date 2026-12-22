@@ -15,7 +15,7 @@ import { language, t, type MessageKey } from "../i18n";
 import { Glaze } from "./Glaze";
 import { clock } from "../time";
 import { unitsOf } from "../threads/data";
-import { Spool } from "./icons";
+import { Arches, Spool } from "./icons";
 import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
 import { doubt, onOthers, present, recall, session, useMe } from "./session";
@@ -25,12 +25,13 @@ import { Avatar, useLooks } from "./people";
 import { setTheme, theme, type Theme } from "./theme";
 import { Rosette } from "../thread/Rosette";
 
-type Place = { to: "/" | "/circle" | "/music" | "/documents" | "/you" | "/manage"; label: MessageKey; icon: ReactNode; under: string[] };
+type Place = { to: "/" | "/circle" | "/graph" | "/music" | "/documents" | "/you" | "/manage"; label: MessageKey; icon: ReactNode; under: string[] };
 
 const icon = (I: typeof UsersRound) => <I className="i" aria-hidden="true" />;
 const PLACES: Place[] = [
   { to: "/", label: "nav.threads", icon: <Spool />, under: ["/threads/"] },
   { to: "/circle", label: "nav.circle", icon: icon(UsersRound), under: ["/people/", "/rooms/"] },
+  { to: "/graph", label: "nav.graph", icon: <Arches />, under: [] },
   { to: "/music", label: "nav.music", icon: icon(Music2), under: [] },
   { to: "/documents", label: "nav.documents", icon: icon(FileText), under: ["/documents/", "/files"] },
   { to: "/you", label: "nav.you", icon: icon(UserRound), under: [] },
@@ -222,7 +223,8 @@ const Go = ({ href, ...rest }: { href: string } & Record<string, unknown>) => <L
 /** On a phone the places are a bar of glass over the page. Nora is among them, and opens over whatever is there. */
 function Tabs({ path }: { path: string }) {
   const open = talk.open.use();
-  const places = PLACES.filter((p) => p.to !== "/manage");
+  // Six fit and no more; Threads and You lead to the graph.
+  const places = PLACES.filter((p) => p.to !== "/manage" && p.to !== "/graph");
   const here = places.find((p) => path === p.to || p.under.some((u) => path.startsWith(u)));
   return (
     <TabBar
