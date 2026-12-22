@@ -23,6 +23,7 @@ from .app.api import open_private_door
 from .app.composition import Dependencies, build_dependencies
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
+from .app.service_credentials import service_directory
 from .app.startup import StartupError as StartupError
 from .config import ConfigError
 from .obs.errors import setup_errors
@@ -318,7 +319,8 @@ class App:
         """Start the health listener and, when configured, the loopback private API door."""
         self._health_runner = await serve(health_app, self.cfg.obs.metrics.port)
         self._api_runner = await open_private_door(
-            self.deps, token=self.cfg.credentials.get(OPERATOR_TOKEN_ENV, ""))
+            self.deps, token=self.cfg.credentials.get(OPERATOR_TOKEN_ENV, ""),
+            services=service_directory(self.cfg))
 
     def _start_clocks(self) -> None:
         deps = self.deps

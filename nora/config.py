@@ -24,6 +24,7 @@ from pydantic import (
     model_validator,
 )
 
+from nora.config_api import ApiConfig
 from nora.config_google_cloud import (
     GoogleCloudConfig,
     VertexImageGenConfig,
@@ -1971,6 +1972,7 @@ class Config(BaseModel):
     # `[identity]` — backend selection: `file` (default, unchanged
     # identity.toml/policy.toml) or `managed` (Kratos+Keto+PostgreSQL).
     identity: IdentityBackendConfig = IdentityBackendConfig()
+    api: ApiConfig = ApiConfig()
     obs: ObsConfig
     evals: EvalsConfig
 
