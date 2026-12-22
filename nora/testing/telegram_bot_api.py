@@ -1,12 +1,8 @@
 """Serve the Telegram Bot API over aiohttp so the bridge's real client runs against it.
 
-It answers the way the server does, wrong calls included: a token it does not
-know is 401, an unknown method 404, `getUpdates` while a webhook is set or while
-another poll is open is 409 (the older poll is the one terminated), a private
-chat the user never opened is 403, a missing topic or empty or overlong text is
-400. An update is confirmed only by a later `getUpdates` with a higher offset.
-`drop_next_send` performs the send and then severs the connection: the answer is
-lost after the effect. Values are generated, never real ids, names or tokens."""
+It answers wrong calls the way the server does. An update is confirmed only by a later
+`getUpdates` with a higher offset. `drop_next_send` performs the send, then severs the
+connection. Values are generated, never real ids, names or tokens."""
 
 from __future__ import annotations
 

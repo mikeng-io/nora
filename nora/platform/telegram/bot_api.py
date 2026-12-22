@@ -1,10 +1,8 @@
 """Call the Telegram Bot API without ever letting the bot token leave this module.
 
-The Bot API carries the token in the request path, and aiohttp quotes that URL in
-its exceptions, so every failure is re-raised as one of three typed errors that
-name only the method and Telegram's own error code, with the original exception
-dropped: raised outside the handler, it carries no `__context__`. No client
-tracing is attached to the session."""
+The token is in the request path and aiohttp quotes that URL in its exceptions, so every
+failure becomes a typed error naming only the method and Telegram's code. It is raised
+outside the handler, so no `__context__` keeps the original; no client tracing is attached."""
 
 from __future__ import annotations
 

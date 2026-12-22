@@ -1,13 +1,8 @@
-"""Turn one Bot API update into the shared typed message, or into the reason it was not captured.
+"""Turn one Bot API update into the shared typed message, or into why it was not captured.
 
-A chat is one room: a private chat is its sender's account room and a group or
-supergroup is one group room, whatever its topics. Channels, a channel's direct
-messages chat, business and guest messages are refused on their own fields,
-never on the chat id, because Telegram can give them the id of an admitted chat.
-Media is recorded as sent and unavailable: the bridge holds no bytes.
-A message sent on behalf of a chat names no person: Telegram's stand-in `from`
-user is ignored. Nora is addressed only through Telegram's entities, whose
-offsets count UTF-16 code units."""
+Channels, business and guest messages are refused on their own fields, because Telegram can
+give them an admitted chat's id. `from` is a stand-in when a chat speaks, so it is ignored.
+Nora is addressed only through entities, whose offsets count UTF-16 code units."""
 
 from __future__ import annotations
 

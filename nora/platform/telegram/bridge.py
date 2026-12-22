@@ -1,14 +1,8 @@
 """The telegram bridge: the only reader of Nora's bot, its capture, queueing and action API.
 
-Reading takes an exclusive lock beside the journal first, so two copies of the
-bridge never read together, including while one replaces the other. The bot's
-identity is read before anything is captured. An update is confirmed (the next
-`getUpdates` carries a higher offset) only after its journal append synced or
-admission refused it; a crash in between redelivers it and its source key
-recognises the repeat. A journal that cannot append stops the reading, and an
-admission file that cannot be read holds the update rather than refusing it. A refused
-token is misconfiguration, an unreachable Telegram is retried, and a second
-reader or a webhook stops capture and is reported, never removed."""
+An update is confirmed by the next `getUpdates` only once it is journaled or refused. An
+admission file that cannot be read holds it, and a broken journal stops the reading. The
+rest of the contract is docs/design/platform/telegram.md."""
 
 from __future__ import annotations
 

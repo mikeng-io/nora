@@ -1,11 +1,7 @@
 """Perform Nora's text sends on Telegram and classify each answer for the durable action ledger.
 
-Text over Telegram's limit is several posts of one act, quoting only on the first,
-and every confirmed post's handle is kept in order. A refusal before any post is
-`rejected`; a 429 says when a retry may help. An answer lost after the request
-left is `uncertain` and nothing is resent, and so is a later post failing after an
-earlier one landed, because a resend would repeat the landed part. Any other
-effect, and any send with attachments, is `unsupported` before a call is made.
+Once one post of an act has landed, any later failure is `uncertain`, because a resend would
+repeat the landed part. Other effects and attachments are `unsupported` before any call.
 Mentions, styles and previews degrade to the plain text."""
 
 from __future__ import annotations

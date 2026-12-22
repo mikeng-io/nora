@@ -1,11 +1,7 @@
-"""telegram-bridge — composition root for the Telegram bridge (docs/design/platform/telegram.md).
+"""Start the Telegram bridge (docs/design/platform/telegram.md).
 
-Reads its settings from the process environment, never from config.toml: the
-bot token (TELEGRAM_BOT_TOKEN), the bearer the app presents, the stream's
-account leg, the journal and projection paths, Redis, the action ledger's
-database and the event-id correlation key. The bot token is registered with the
-log redactor before anything can log.
-"""
+Settings come from the process environment, never from config.toml. The bot
+token is registered with the log redactor before anything can log."""
 
 from __future__ import annotations
 
