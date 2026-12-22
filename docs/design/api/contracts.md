@@ -46,7 +46,7 @@ of several owners; a collection is never shared by two.
 
 | contract | collections | operation kinds | owner |
 |---|---|---|---|
-| `graph` | threads, claims, situations | none | memory |
+| `graph` | threads, claims, situations, holdings | none | memory |
 | | lessons, read by the operator | none | memory |
 | | messages, rooms as a reader sees them | none | conversation |
 | `intake` | | message, pick, approval | conversation |
@@ -81,6 +81,11 @@ one's exact name and shape.
   member and subject authorities for a person.
 - A thread is one of Nora's own [presentations](../cognition/graph.md#presentations),
   so it is a resource of `graph`. A page is not.
+- **Holdings** are what Nora holds, her claims and intentions, for drawing over time.
+  Their shape says what a row is, when, whose, where and what it rests on, and carries no
+  words; the words are read by id. A row is in it only when the member authority admits
+  it, and a line between two rows only when both ends are admitted: nothing new decides
+  who sees a row.
 - **The unit bounds the whole answer.** What someone wrote or owns is found in the unit
   it belongs to, and is not a way to see it from another.
 - A coordinate is returned by one read only, the [map read](../location/README.md#the-map-read).
