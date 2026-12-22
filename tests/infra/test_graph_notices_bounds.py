@@ -135,8 +135,7 @@ def _params(prefix: str, count: int, *, distinct: bool, part: str = "situation",
 
 @asynccontextmanager
 async def _without_row_triggers(conn: Any) -> AsyncIterator[None]:
-    """Claims' other triggers off within this transaction: at 10,000 rows they take half a
-    minute, and what is measured here is the notice's own statement trigger."""
+    """Claims' own row triggers off in this transaction: at 10,000 rows they take minutes."""
     names = ("graph_claim_revocation_insert", "graph_search_sync", "nora_row_history")
     for name in names:
         await conn.execute(sa.text(f"ALTER TABLE claim DISABLE TRIGGER {name}"))
