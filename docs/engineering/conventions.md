@@ -60,7 +60,8 @@ editing, new commits and label changes. Its PR content check runs in the require
 `pr-metadata` job on the current PR head. Titles reuse the commit checker; bodies
 require populated `What`, `Gate on the merged tree` and `Produced by` sections,
 template heading order and no unfilled prompts. Comments and fenced examples are
-ignored. This checks structure, not the truth of a claimed gate result.
+ignored. This checks structure, not the truth of a claimed gate result. On a draft
+the job is named `pr-metadata on a draft` and reports misses without failing.
 
 Release Please and Dependabot PRs use their generated formats only when authored
 by the recognized bot on a branch in this repository. A fork cannot claim that
