@@ -270,6 +270,8 @@ async def followed_room_hub(
     linked = await conn.scalar(sa.select(sa.exists().where(
         e.unit == unit, e.src_id.in_(tuple(sources)), e.dst_id == hub,
         e.type == "about", e.state == "live",
+        # Two rooms can share a bare id; an edge recorded before the platform names only that.
+        e.origin_room.in_((room, room_hub_ref(room))),
     )))
     return hub if linked else None
 

@@ -24,7 +24,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
     REGISTRY,
 )
-from nora.infra.sql.cognitive_graph_store import pointer_id, room_hub_ref
+from nora.infra.sql.cognitive_graph_store import followed_room_hub, pointer_id, room_hub_ref
 from nora.infra.sql.item_registration import ItemPointers, RegistrationScope
 from nora.infra.sql.migrations_runner import sync_url_for
 from nora.infra.sql.schema import MESSAGES
@@ -164,6 +164,17 @@ async def test_a_message_its_exchange_and_a_deed_join_only_their_own_listed_room
         is (conversation == _ROOM)
     linking = {"messages", "graph_exchange", "graph_deed"}
     assert (await _hub_sources(engine) >= linking) if linked else not await _hub_sources(engine)
+
+
+async def test_a_row_of_the_listed_room_brings_no_other_room_to_its_hub(engine):
+    await SqlRecordStore(engine, registration=_registration()).append(message=NormalizedMessage(
+        "signal", _ROOM, "group", "test-author", None, _MS, "Generated", {},
+    ), person_id=_PERSON)
+    async with engine.connect() as conn:
+        listed = [await conn.scalar(sa.select(MESSAGES.c.graph_id))]
+        assert await followed_room_hub(conn, _UNIT, _FULL, listed) \
+            == pointer_id(_UNIT, "room", _ROOM)
+        assert await followed_room_hub(conn, _UNIT, f"discord:{_ROOM}", listed) is None
 
 
 async def test_an_old_bare_exchange_of_a_listed_room_keeps_its_hub_when_refolded(engine):
