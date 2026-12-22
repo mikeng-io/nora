@@ -140,7 +140,11 @@ def test_logout_calls_nothing_named_by_a_file_others_can_write(
     assert "may still be live" in out.getvalue()
 
 
-@pytest.mark.parametrize("content", ["not json", "[]", "{}"])
+@pytest.mark.parametrize("content", [
+    "not json", "[]", "{}",
+    '{"registration_client_uri": "", "registration_access_token": "t"}',
+    '{"registration_client_uri": "https://nora.example/r/c", "registration_access_token": ""}',
+])
 def test_logout_forgets_a_sign_in_that_names_no_registration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str,
 ) -> None:

@@ -335,9 +335,11 @@ def _record_to_end(path: Path) -> dict[str, Any] | None:
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    named = isinstance(record, dict) and all(
-        isinstance(record.get(key), str)
-        for key in ("registration_client_uri", "registration_access_token"))
+    if not isinstance(record, dict):
+        return None
+    uri, token = record.get("registration_client_uri"), record.get("registration_access_token")
+    named = isinstance(uri, str) and uri.startswith(("http://", "https://")) \
+        and isinstance(token, str) and bool(token)
     return record if named else None
 
 
