@@ -7,16 +7,16 @@ import { onAnnounce, type Topic } from "../api/sample/state";
 
 /** Which reads each of the sample's own notices makes stale. */
 const READS: Record<Topic, string[][]> = {
-  threads: [["threads"], ["thread"], ["thread-extra"]],
+  threads: [["threads"], ["thread"], ["thread-extra"], ["graph"]],
   conversation: [["portal-lines"], ["progress"], ["draft"]],
-  offers: [["offer"], ["thread"], ["threads"]],
+  offers: [["offer"], ["thread"], ["threads"], ["graph"]],
   you: [["claims"], ["sessions"], ["clients"], ["passkeys"], ["choices"]],
   manage: [["health"], ["grants"]],
   documents: [["documents"], ["files"]],
   positions: [["positions"]],
   people: [["looks"]],
   music: [["music"], ["music-songs"]],
-  map: [["map-week"], ["threads"], ["thread"], ["thread-extra"]],
+  map: [["map-week"], ["threads"], ["thread"], ["thread-extra"], ["graph"]],
 };
 
 /** Reads again whatever a change notice makes stale; what is on screen stays until it answers. */
@@ -25,6 +25,8 @@ export function useLiveChanges() {
   useEffect(
     () => onAnnounce((topic) => {
       for (const key of READS[topic]) void client.invalidateQueries({ queryKey: key });
+      // What somebody calls wrong about them is not there any more, so nothing that was read may stay.
+      if (topic === "you") void client.resetQueries({ queryKey: ["graph"] });
     }),
     [client],
   );

@@ -5,6 +5,7 @@ import { attempt, store } from "../shell/store";
 /** Which reads a notice makes stale, by the contract and collection it names. */
 const READS: Record<string, string[][]> = {
   "graph/messages": [["portal-lines"]],
+  "graph/holdings": [["graph"]],
   "files/documents": [["documents"]],
   "music/lists": [["music"]],
   "music/songs": [["music-songs"], ["music-loudness"]],
