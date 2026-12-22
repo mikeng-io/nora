@@ -451,6 +451,37 @@ async def test_a_window_read_as_of_an_instant_leaves_out_rows_received_after_it(
     assert list(found) == [early]
 
 
+async def test_a_read_as_of_a_millisecond_holds_what_was_received_within_it(store):
+    """The clock's millisecond drops the microseconds that the database stamp keeps."""
+    at = 1_800_000_000_000
+    row = await store.append(message=_msg(body="first", ts=at))
+    async with store._engine.begin() as conn:
+        await conn.execute(sa.text(
+            "INSERT INTO message_reaction (message_id, sender_id, emoji, removed, ts) "
+            "VALUES (:id, 's1', '👍', 0, :ts)"), {"id": row, "ts": at})
+        await conn.execute(sa.text(
+            "INSERT INTO message_edit (message_id, ts, body) VALUES (:id, :ts, 'edited')"),
+            {"id": row, "ts": at})
+
+    async def read(micros, *, message=None):
+        async with store._engine.begin() as conn:
+            for table, column in (("messages", "created_at"), ("message_reaction", "created_at"),
+                                  ("message_edit", "recorded_at")):
+                kind = "text" if column == "created_at" else "timestamptz"
+                await conn.execute(sa.text(
+                    f"UPDATE {table} SET {column} = "  # noqa: S608
+                    f"(to_timestamp(:s) + :us * interval '1 microsecond')::{kind}"),
+                    {"s": at // 1000,
+                     "us": micros if table != "messages" or message is None else message})
+        rows = await store.recent(conversation_id="g1", limit=10, as_of_ms=at)
+        seen = await store.room_activity(conversation_id="g1", since_ts=at, as_of_ms=at)
+        return [(r.body, bool(r.reactions and r.reactions.label)) for r in rows], seen.count
+
+    assert await read(999) == ([("edited", True)], 1)
+    assert await read(1_000, message=999) == ([("first", False)], 1)
+    assert await read(1_000) == ([], 0)
+
+
 async def test_a_window_read_as_of_an_instant_ends_at_it(store):
     await _seed_window(store)
     rows = await store.recent_before(

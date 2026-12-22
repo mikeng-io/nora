@@ -49,3 +49,11 @@ def attach_deed_keys(table: sa.Table) -> None:
         sa.func.coalesce(table.c.occurred_at, table.c.asserted_at).desc(),
         table.c.graph_id,
     )
+    sa.Index(
+        "idx_graph_deed_intention",
+        table.c.unit,
+        table.c.intention_id,
+        sa.func.coalesce(table.c.occurred_at, table.c.asserted_at).desc(),
+        table.c.graph_id,
+        postgresql_where=table.c.intention_id.is_not(None),
+    )

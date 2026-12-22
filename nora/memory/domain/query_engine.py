@@ -6,13 +6,14 @@ from collections.abc import Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Generic, Literal, Protocol, TypeVar
+from typing import Any, Generic, Literal, Protocol, TypeVar
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.memory.domain.graph import EdgeType, Kind, PointerKind
+from nora.memory.domain.member_scope import MemberScope
 from nora.memory.domain.retrieval import ReadingRoom
 
-ReadAuthority = Literal["audience", "subject", "mechanical", "operator"]
+ReadAuthority = Literal["audience", "subject", "member", "mechanical", "operator"]
 ReadStatus = Literal["ok", "partial", "unavailable"]
 ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "range", "page"]
 ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time",
@@ -136,6 +137,8 @@ class GraphRow:
     valid_to: datetime | None = None
     #: A claim's part, so a read can keep learned skills to the passes that list them.
     part: str | None = None
+    #: When an intention ended; a structure read carries it, so an order never needs content.
+    ended_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +229,48 @@ class GraphReadSession(Protocol):
     ) -> GraphReadResult[int]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class DeedAccount:
+    """What a member may be told of a deed: never the deed row, which stays internal."""
+
+    intention: str
+    text: str | None
+    outcome: str | None
+    incomplete: bool
+    at: datetime | None
+
+
+class MemberGraphRead(Protocol):
+    """A member-authority read: rows are admitted one by one under the member rule, or absent."""
+
+    scope: MemberScope
+    snapshot: Any
+
+    async def open_rows(
+        self, graph_ids: tuple[str, ...], *, projection: ReadProjection = "content",
+    ) -> GraphReadResult[GraphRow]: ...
+
+    async def edge_batch(
+        self, endpoints: tuple[str, ...], types: tuple[EdgeType, ...] = (),
+    ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]: ...
+
+    async def anchor_candidates(self) -> GraphReadResult[GraphRow]: ...
+
+    async def deed_accounts(
+        self, intentions: tuple[str, ...], *, projection: ReadProjection = "content",
+    ) -> GraphReadResult[DeedAccount]: ...
+
+    async def current(
+        self, graph_ids: tuple[str, ...],
+    ) -> GraphReadResult[tuple[str, GraphRow]]: ...
+
+    async def items_since(
+        self, room: str, since: tuple[datetime, ...],
+    ) -> GraphReadResult[int | None]: ...
+
+    def from_direct_room(self, row: GraphRow) -> bool: ...
+
+
 class GraphQueryEngine(Protocol):
     def open_audience(
         self,
@@ -242,3 +287,7 @@ class GraphQueryEngine(Protocol):
     def open_operator(
         self, unit: str, time: GraphReadTime, budget: GraphReadBudget,
     ) -> AbstractAsyncContextManager[GraphReadSession]: ...
+
+    def open_member(
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+    ) -> AbstractAsyncContextManager[MemberGraphRead]: ...

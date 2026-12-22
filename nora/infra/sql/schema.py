@@ -278,6 +278,11 @@ IDX_MESSAGE_DELETE_MESSAGE = sa.Index("idx_message_delete_message", MESSAGE_DELE
 # Declare after the table because the descending expression needs its column object.
 IDX_CONV_TS = sa.Index("idx_messages_conv_ts", MESSAGES.c.conversation_id, sa.text("ts DESC"))
 IDX_IS_NORA = sa.Index("idx_messages_is_nora", MESSAGES.c.is_nora)
+#: What a room is, read by the member authority: one probe per conversation and kind.
+IDX_MESSAGES_ROOM_KIND = sa.Index(
+    "idx_messages_room_kind",
+    MESSAGES.c.conversation_id, MESSAGES.c.platform, MESSAGES.c.conversation_type,
+)
 IDX_MESSAGES_DIRECT_OWNER = sa.Index(
     "idx_messages_direct_owner", MESSAGES.c.direct_owner, MESSAGES.c.ts, MESSAGES.c.id,
     postgresql_where=MESSAGES.c.direct_owner.is_not(None),

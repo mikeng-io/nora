@@ -24,7 +24,7 @@ from tests.infra.test_retrieval_scope import scenario as scenario
     {"reaction": "👍", "reply_to": 1},
 ], ids=["heads-up", "reaction"])
 async def test_only_the_answer_settles_a_delivery(scenario, progress):
-    scheduled = await seed_due(scenario, done_when={"own_delivery": True})
+    scheduled = await seed_due(scenario, done_when={"own_delivery": True}, exposure="external")
     await scenario.item("question")
     sender = SinkSender()
     sender.react = AsyncMock(return_value=ReactionResult(ok=True, supported=True))
@@ -52,6 +52,8 @@ async def test_only_the_answer_settles_a_delivery(scenario, progress):
         await matcher.run_once()
         [row] = (await _rows(scenario.engine, INTENTION)).values()
         assert row["state"] == ("open" if expected_prior is None else "ended")
+    # Nora's own delivery into the intention's room leaves it as members saw it while open.
+    assert row["exposure"] == "external"
 
     assert len(runner.calls) == 2 and sender.texts[-1] == _SEND[1]["text"]
     async with scenario.engine.connect() as conn:

@@ -45,3 +45,14 @@ def lid_form(digits: str) -> str:
     already declares. A LID is NOT a phone number and never gets a `+`:
     conflating the two would let one account's LID match another's phone."""
     return digits.strip().lstrip("+")
+
+
+def direct_identifier(platform: str, address: str) -> str | None:
+    """The identifier a direct conversation's address names: WhatsApp's jid in phone or
+    LID form, any other platform's address as it is."""
+    if platform != "whatsapp":
+        return address
+    jid = parse_jid(address)
+    if jid is None or jid.server not in (PHONE_SERVER, LID_SERVER):
+        return None
+    return phone_form(jid.user) if jid.server == PHONE_SERVER else lid_form(jid.user)

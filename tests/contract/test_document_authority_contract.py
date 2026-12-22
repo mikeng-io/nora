@@ -46,3 +46,20 @@ async def test_autonomous_document_index_respects_known_at_cutoff(store):
     )
     assert hidden == () and len(current) == 1
 
+
+async def test_a_document_written_in_the_cutoffs_own_millisecond_is_known(store):
+    await _make(store, created_by="ken", room=ROOM, title="Generated just now")
+
+    async def titles(as_of_ms):
+        found = await store.list_room(
+            platform=ROOM[0], conversation_ids=frozenset({ROOM[1]}), limit=5,
+            person_id=DocumentAuthority("u", frozenset({ROOM}), 42, as_of_ms=as_of_ms),
+            rooms=frozenset({ROOM}),
+        )
+        return [d.title for d in found], found
+
+    _, (row,) = await titles(None)
+    written_ms = int(row.updated_at.timestamp() * 1000)
+    assert (await titles(written_ms))[0] == ["Generated just now"]
+    assert (await titles(written_ms - 1))[0] == []
+

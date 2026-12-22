@@ -758,14 +758,8 @@ class SqlGraphRead:
         state = "tombstoned" if route.tombstoned else image.get("state", "hidden")
         if removed:
             return GraphRow(
-                self._unit,
-                route.graph_id,
-                route.kind,
-                route.source,
-                state,
-                None,
-                replaces=image.get("replaces"),
-                edge=edge, revoked=True,
+                self._unit, route.graph_id, route.kind, route.source, state, None,
+                replaces=image.get("replaces"), edge=edge, revoked=True,
             )
         valid_to = _instant(image.get("valid_to"))
         at = self._time.event_ceiling or self._time.system_at or self._time.clock
@@ -797,4 +791,5 @@ class SqlGraphRead:
             image.get("origin_room"),
             image.get("exposure"),
             image.get("possible_successor"), valid_to=valid_to, part=image.get("part"),
+            ended_at=_instant(image.get("ended_at")),
         )

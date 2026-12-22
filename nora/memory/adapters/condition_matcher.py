@@ -166,7 +166,7 @@ class SqlIntentionBatch:
     ) -> Evaluation:
         unit = intention["unit"]
         stmt = (
-            sa.select(NORA_ACT_OUTCOME, _ACT.executor, _ACT.destination)
+            sa.select(NORA_ACT_OUTCOME, _ACT.executor, _ACT.destination, _ACT.act_kind)
             .join(NORA_ACT, sa.and_(_ACT.id == _OUTCOME.act_id, _ACT.unit == _OUTCOME.unit))
             .where(
                 _OUTCOME.unit == unit, self._sources.act_match(intention, condition),
