@@ -41,3 +41,9 @@ def is_person_mention(range_type: object) -> bool:
     if range_type is None or range_type == "":
         return True
     return range_type == PROFILE_RANGE_TYPE
+
+
+def is_everyone_mention(range_type: object) -> bool:
+    """Whether a mention entry is Instagram's tag-everyone: the THREAD range, whose fbid is the
+    chat's id and so is never a person (`is_person_mention` refuses it)."""
+    return range_type == THREAD_RANGE_TYPE
