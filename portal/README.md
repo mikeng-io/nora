@@ -94,6 +94,16 @@ so that every open page of the device asks again.
 Every word the portal shows is in `src/i18n/en.ts`, read through `t()`. Another
 language is a second catalogue with the same keys.
 
+## The graph
+
+`src/graph/` draws what Nora holds ([design](../docs/design/web/graph.md)). `model.ts` turns the rows into
+places and lines, `cloth.ts` those into numbers, and `loom.ts` draws them in WebGL 2. `eye.ts` is where it
+is looked at from, both ways: a row to its point on the page and a point to its day. `scene.ts` holds the
+camera, what is lit and when a frame is due, by the same `pace.ts` as every thread. What does not move is
+drawn once and kept, so at rest a frame costs only the open threads. Words are text on the page, never in
+the drawing. The rows are read from a proposal until a route serves them; `src/api/sample/graph.ts` tells
+half a year of them from a fixed seed.
+
 ## The map
 
 Circle and every small map draw one city: its streets, buildings, water and railway from

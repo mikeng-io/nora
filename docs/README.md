@@ -21,7 +21,7 @@
 | design | [design/appearance/components.md](design/appearance/components.md) | interface components and how Nora appears in them |
 | design | [design/appearance/identity.md](design/appearance/identity.md) | Nora's visual identity, one Nora in two forms, her canonical image and her emblem |
 | design | [design/appearance/modeling.md](design/appearance/modeling.md) | modeling references, the evidence each modeled form needs before it is claimed |
-| design | [design/appearance/motion.md](design/appearance/motion.md) | motion, how the desk confirms and the stage lives |
+| design | [design/appearance/motion.md](design/appearance/motion.md) | motion, how the desk confirms and its one thread lives, and how the stage lives |
 | design | [design/appearance/stage.md](design/appearance/stage.md) | the stage, the world, its motifs and the story the landing page tells |
 | design | [design/appearance/typography.md](design/appearance/typography.md) | typography, shape and depth |
 | design | [design/cognition/README.md](design/cognition/README.md) | how Nora holds and works what she knows: one Cognitive Graph worked by two loops |
@@ -87,7 +87,8 @@
 | design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her |
 | design | [design/web/cards.md](design/web/cards.md) | cards: the interactive part of Nora's message, the offers she makes on them and the drafts a person approves |
 | design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications |
-| design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, and where what is coming will be |
+| design | [design/web/graph.md](design/web/graph.md) | the graph place: what Nora holds for one person, drawn as cloth and thread along time, and how one thing in it is told |
+| design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, where what is coming will be, and the places you keep |
 | design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
 | design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |
 | design | [design/web/venue.md](design/web/venue.md) | the venue, singing together in the world, aligned by song position |
@@ -139,6 +140,8 @@
 | adr | [adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md](adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md) | The portal is rebuilt as a static app that calls Nora's own API; every installation signs in through Ory |
 | adr | [adr/0045-nora-has-one-api-and-every-client-derives-from-it.md](adr/0045-nora-has-one-api-and-every-client-derives-from-it.md) | Nora has one API; the portal, the command line and MCP are callers of it, derived from one contract document |
 | adr | [adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md](adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md) | Nora runs in two deployment lanes, local self-hosted and serverless AWS, to scale elastically on demand over one cloud-agnostic cognitive core |
+| adr | [adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md](adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md) | The portal's controls are plain elements in Nora's own look, and its conversation runs on assistant-ui's unstyled parts |
+| adr | [adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md](adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md) | What floats over the portal's pages is glass, drawn with its switches and choices by the Glisse library |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |
