@@ -21,7 +21,7 @@ let root: Root | undefined, box: HTMLElement;
 type StatementItem = Omit<Statement, "resource">;
 type Reads = { places?: (all: Place[]) => Place[]; statements?: (all: Statement[], place: string) => StatementItem[]; people?: (all: Managed[]) => Managed[] | null };
 /** The page over a fresh sample, or over what is made of it, whose person proved who they are just now unless said otherwise. */
-async function open(view: View = "people", { proven = true, until = ".soul, .room, .vitals", places, statements, people }: Reads & { proven?: boolean; until?: string } = {}) {
+async function open(view: View = "people", { proven = true, until = ".soul, .room, .weft", places, statements, people }: Reads & { proven?: boolean; until?: string } = {}) {
   const { ManagePage } = await import("./ManagePage");
   const { session } = await import("../shell/session");
   const { sampleProposed: nora } = await import("../api/sample/proposed");
@@ -73,6 +73,7 @@ async function real(reads: Reads, instead: (url: URL, body: string) => Response 
 beforeEach(() => {
   vi.resetModules();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   // The sample takes its time as Nora would; here it takes a fifth of it.
   const real = setTimeout;
   vi.stubGlobal("setTimeout", (does: () => void, ms = 0) => real(does, ms / 5));
@@ -514,7 +515,7 @@ test("whoever looks after a server alone is not told to register a room to it", 
 });
 
 test("whoever manages a workspace that has no unit in it is told that there is nothing here", async () => {
-  await open("health", { places: () => [WORK] });
+  await open("status", { places: () => [WORK] });
   await act(async () => root!.unmount());
   const { ManagePage } = await import("./ManagePage");
   root = createRoot(box);
@@ -640,4 +641,10 @@ test("a room that is gone is no column, and is said to be gone among the rooms",
   const gone = [...box.querySelectorAll(".room")].find((r) => r.querySelector("b")?.textContent === "summer-trip")!;
   expect(gone.textContent).toContain("No longer there");
   expect(box.querySelector(".room")!.textContent).toContain("Signal, takes in everything said");
+});
+
+test("the page's own tab shows whether all of Nora works, in words as well", async () => {
+  await open("rooms");
+  await sees(() => expect(box.querySelector(".tabs .lamp")!.getAttribute("aria-label")).toBe("Social reading is slow."));
+  expect(box.querySelector<HTMLElement>(".tabs .lamp")!.dataset.state).toBe("degraded");
 });

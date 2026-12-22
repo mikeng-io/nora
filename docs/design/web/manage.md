@@ -9,6 +9,7 @@ links:
   - {to: docs/design/identity/resources.md, rel: uses}
   - {to: docs/design/identity/linking.md, rel: uses}
   - {to: docs/design/web/sign-in.md, rel: uses}
+  - {to: docs/design/web/status.md, rel: uses}
   - {to: docs/design/web/README.md, rel: uses}
 ---
 
@@ -65,7 +66,7 @@ statements.
 |---|---|
 | **people** | everyone in reach whom Nora knows, which need not be all the members of a server, and *anyone*, against every room. One opened in their row shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after, in the unit and further in |
 | **rooms** | each room and server, whether it was [declared or discovered](../identity/resources.md#declared-and-discovered), its [settings](../identity/resources.md#settings) to read, and rooms that are gone |
-| **Nora's parts** | which of them work, which do not answer, and which cannot be checked |
+| **[status](status.md)** | whether each of Nora's parts works, since when, and what a fault means for people |
 
 ## What can be changed
 
