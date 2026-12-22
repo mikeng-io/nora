@@ -273,3 +273,23 @@ async def test_a_ruling_on_a_claim_the_unit_lacks_refuses_before_the_mark(result
         await settle(engine, inputs, wrong)
     assert refused.value.code == "invalid_ruling"
     assert (await settle(engine, inputs, RULINGS)).owed == 2
+
+
+async def test_the_search_rebuild_holds_one_lock_however_many_rows_there_are(
+    result, monkeypatch,
+) -> None:
+    engine, inputs = result.engine, _inputs(result)
+    for n in range(40):
+        await result.claim(f"many-{n}")
+    rebuild = cutover_settle.rebuild_graph_search
+    locks: list[int] = []
+
+    async def spy(conn, unit) -> None:
+        await rebuild(conn, unit)
+        locks.append(await conn.scalar(sa.text(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()",
+        )))
+
+    monkeypatch.setattr(cutover_settle, "rebuild_graph_search", spy)
+    await settle(engine, inputs, RULINGS)
+    assert locks and max(locks) < 10
