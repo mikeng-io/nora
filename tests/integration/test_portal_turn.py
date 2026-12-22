@@ -97,6 +97,10 @@ async def test_an_owed_portal_turn_answers_once_in_its_room_and_nowhere_else(wor
     assert all(outcome == "answered" and not owed for outcome, owed in deeds)
 
 
+def _said(lines: list[dict]) -> list[tuple[str, str]]:
+    return [(line["body"], line["delivery_status"]) for line in lines]
+
+
 class _DiesObserving(SqlActStore):
     """Its process stops after her line, before the reply's act records its outcome."""
 
@@ -134,8 +138,8 @@ async def test_a_turn_whose_process_died_before_the_model_call_is_reclaimed_and_
         assert (await nora.run_next()).id == turn_id
     finally:
         await nora.close()
-    assert [line["body"] for line in await portal_lines(world)] == [
-        "Fixture question", "reply-to-Fixture question"]
+    assert _said(await portal_lines(world)) == [
+        ("Fixture question", "sent"), ("reply-to-Fixture question", "sent")]
     assert (dead.model.invocations, nora.model.invocations) == (0, 1)
     assert (await turn_row(world, turn_id))["state"] == "done"
 
@@ -166,7 +170,7 @@ async def test_a_turn_whose_process_died_after_her_line_ends_with_one_line_and_i
             await running
         await dead.close()
         await nora.close()
-    assert [line["body"] for line in lines] == ["Fixture question", "reply-to-Fixture question"]
+    assert _said(lines) == [("Fixture question", "sent"), ("reply-to-Fixture question", "sent")]
     assert (dead.model.invocations, nora.model.invocations) == (1, 0)  # no second model call
     assert acts_done == ["done"]
     assert row["state"] == "done" and row["result"]["disposition"] == "answered"
