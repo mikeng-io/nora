@@ -570,17 +570,19 @@ async def _collect_and_assign_history_ids(
         sa.bindparam("t", type_=pg.ARRAY(sa.Text)),
         sa.bindparam("ok", type_=pg.ARRAY(sa.Text)),
     )
+    # `orig_key` alone would sort by the text it is read as, while the page starts by the JSONB:
+    # number keys sort differently in the two, so a page would skip rows.
     while True:
         if last_hk is None:
             hk_batch = (await target_conn.execute(sa.text(
-                "SELECT table_name, orig_key::text FROM _cutover_hist_keys "
-                "ORDER BY table_name, orig_key LIMIT :lim"
+                "SELECT k.table_name, k.orig_key::text FROM _cutover_hist_keys k "
+                "ORDER BY k.table_name, k.orig_key LIMIT :lim"
             ), {"lim": HISTORY_BATCH_SIZE})).all()
         else:
             hk_batch = (await target_conn.execute(sa.text(
-                "SELECT table_name, orig_key::text FROM _cutover_hist_keys "
-                "WHERE (table_name, orig_key) > (:t, CAST(:k AS jsonb)) "
-                "ORDER BY table_name, orig_key LIMIT :lim"
+                "SELECT k.table_name, k.orig_key::text FROM _cutover_hist_keys k "
+                "WHERE (k.table_name, k.orig_key) > (:t, CAST(:k AS jsonb)) "
+                "ORDER BY k.table_name, k.orig_key LIMIT :lim"
             ), {"t": last_hk[0], "k": last_hk[1], "lim": HISTORY_BATCH_SIZE})).all()
         if not hk_batch:
             break
