@@ -1,6 +1,6 @@
 ---
 name: nora-decision
-description: Records Nora decisions, ADRs, GitHub reports/roadmap and Linear execution work. Allocates DEC/R/ADR numbers from git history at merge time and checks duplicates. Load for filing, planning, citing or reversing them; nora-design owns design bundles, nora-land owns landing and nora-tool owns tool text.
+description: Records Nora decisions, ADRs, GitHub reports/roadmap and work issues. Allocates DEC/R/ADR numbers from git history at merge time and checks duplicates. Load for filing, planning, citing or reversing them; nora-design owns design bundles, nora-land owns landing and nora-tool owns tool text.
 ---
 
 # Recording a decision
@@ -17,9 +17,9 @@ allocates numbers and reads back. Run from the branch's worktree.
 |---|---|
 | a defect you can fix in this session | nothing new: fix it; the PR is the record |
 | a change to the system's design | the bundle, rewritten in place (`nora-design`) |
-| executable work or a bounded investigation | a Linear issue, reusing its existing home |
+| executable work or a bounded investigation | a work issue, reusing its existing home |
 | capability direction or roadmap outcome | a GitHub Project roadmap item linking execution |
-| a repository defect/problem report | a GitHub issue; link any implementation work in Linear |
+| a repository defect/problem report | a GitHub issue; link any work issue that implements it |
 | a decision that will look wrong to someone who does not know what it replaced | an ADR |
 | a landed rule and the test that enforces it | a decision-index row |
 
@@ -28,17 +28,17 @@ allocates numbers and reads back. Run from the branch's worktree.
 1. **Can you finish it within the agreed slice?** Then do it (`nora-land`,
    `nora-prove-fix`); a small direct change uses its PR as the record. Creating
    a ticket is not delivery. Tiny residues belong in PR limitations.
-2. **Look for a home first.** Search Linear for execution, GitHub Project for roadmap
-   outcomes, and GitHub Issues for reports. Keep one work identity; do not create a
-   GitHub Issue to make a Linear task eligible for execution.
+2. **Look for a home first.** Search both homes of [work issues](../../../docs/engineering/conventions.md#work-issues)
+   for execution, GitHub Project for roadmap outcomes, and this repository's Issues for
+   reports. Keep one work identity; a report is never opened to make work eligible.
 3. **Select the destination.** GitHub reports use `.github/ISSUE_TEMPLATE/`
-   and the form conventions. Linear execution follows the [execution convention](../../../docs/engineering/conventions.md#linear-execution).
+   and the form conventions. Work follows the [work issue convention](../../../docs/engineering/conventions.md#work-issues).
 4. **Scrub before writing.** No private conversations, identities, credentials
-   or production rows in either service. Link permitted source/evidence rather
+   or production rows in a report or a work issue, private repository or not. Link permitted source/evidence rather
    than copying logs. Read the actual draft for private values.
-5. **Write and read back.** Confirm the intended workspace/team, work/report
-   identity, description and native relations. A missing connector is blocked;
-   do not silently fall back to a new GitHub execution issue. For a GitHub report
+5. **Write and read back.** Confirm the intended repository, work/report
+   identity, description and native relations. No access to the work repository is blocked;
+   never fall back to an issue on this public one. For a GitHub report
    from the CLI, pass the form's own shape label (`bug`, `enhancement`,
    `design-anchored` or `freeform`, from its `labels:`), and check the read-back
    carries it:
@@ -47,9 +47,9 @@ allocates numbers and reads back. Run from the branch's worktree.
    gh issue view <N> --json title,body,labels
    ```
 
-Update the current Linear description in place. Comments are discussion or
+Update the current work issue's description in place. Comments are discussion or
 precise evidence, not a growing queue. Never hide current completion conditions
-in an archive. A GitHub defect can link its Linear work without mirroring it.
+in an archive. A GitHub defect can link its work issue without mirroring it.
 Existing work moves only after its successor, active owner and holds are read
 back; preserve history and use a cross-link instead of bulk-copying comments.
 

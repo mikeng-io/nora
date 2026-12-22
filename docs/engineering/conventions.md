@@ -90,9 +90,9 @@ assertion or fake stays green with the fix reverted.
 
 ## Issues
 
-GitHub Issues hold repository defect/problem reports and community requests.
+This repository's GitHub Issues hold defect/problem reports and community requests.
 They are not the engineering execution queue. GitHub Project owns roadmap;
-Linear owns execution priorities, dependencies and completion; a report can link its Linear work without
+[work issues](#work-issues) own execution priorities, dependencies and completion; a report can link its work issue without
 copying the task description or status back and forth. Small direct changes
 need no ticket: the PR records the operator's intent and result.
 
@@ -105,7 +105,7 @@ SECURITY.md for vulnerabilities.
 
 The **freeform** and **design-anchored** forms remain supported for reports
 and retained references. They do not create an execution plan or dispatch
-authority. Internal work uses Linear even when it links one of these reports.
+authority. Internal work uses a work issue even when it links one of these reports.
 
 **Title** (freeform and design-anchored forms) — `<Area>: <the gap>`, stated as a fact about what is wrong or
 missing, not as a task: *"Note tier: discharge pipeline — route settled note
@@ -123,13 +123,13 @@ content on close"*, not *"Add discharge pipeline"*.
 
 ## What's specified (decided, not open)
 <the design-anchored discrepancy and expected behavior, with its design link;
-link admitted Linear execution acceptance rather than duplicating it>
+link the admitted work issue's acceptance rather than duplicating it>
 
 ## Not built
 <what does not exist yet — "nothing" is a valid answer>
 
 ## Depends on / feeds
-<related reports or admitted Linear work, if any; no placeholder issues>
+<related reports or admitted work issues, if any; no placeholder issues>
 ```
 
 *Freeform*, when this issue is proposing the decision:
@@ -166,17 +166,17 @@ forms. Required form fields do not replace review of the issue's substance.
 ## The flow: work → branch → PR → merge
 
 Follow the [workflow](orchestration.md) for the working branch, draft PR
-and final review. Link any existing Linear issue to the PR. The owner verifies
+and final review. Cite the work issue in the PR. The owner verifies
 the result against the request after integration.
 
 For a real GitHub report, use `Closes #N` only when the PR fully resolves that
 report; otherwise link it without closing. Close superseded/not-planned reports
 with their reason and successor when present. Do not close retained planning
-issues during migration until roadmap/report identity and any Linear execution
+issues during migration until roadmap/report identity and any work-issue
 successors, obligations and active owners have been read back. Never delete issue/PR history to reset a board.
 
-Branches follow [Contributing](../../CONTRIBUTING.md#branch-naming); link Linear
-by PR URL/body rather than requiring a ticket-shaped branch name. ADRs link the relevant work/report; decision rows
+Branches follow [Contributing](../../CONTRIBUTING.md#branch-naming); cite the
+work issue in the PR body rather than requiring a ticket-shaped branch name. ADRs link the relevant work/report; decision rows
 link their enforcing tests. No new task database or status-sync daemon.
 
 ## Issue → ADR → decision row
@@ -185,7 +185,7 @@ These artifacts have different jobs; confusing them loses the intent:
 
 | artifact | records | lives in |
 |---|---|---|
-| **Linear work brief** | a proposed outcome and its completion boundary | Linear |
+| **work issue** | a proposed outcome and its completion boundary | `mikeng-io/nora-work` (private); older work in Linear |
 | **GitHub issue** | a repository defect/problem report | `mikeng-io/nora` |
 | **ADR** | a *decision with a cost* — an alternative rejected, a trade accepted | `docs/adr/NNNN-*.md` |
 | **decision row** | a *landed* decision and the test that enforces it | `docs/design/decisions.md` |
@@ -251,7 +251,7 @@ their existing validated reload.
 ## Roadmap
 
 GitHub Universal Roadmap owns capability outcomes and sequence. Each item keeps
-only intent, a high-level success signal, product, horizon and Linear execution
+only intent, a high-level success signal, product, horizon and work-issue
 links. It contains no worker assignments, repair queue or copied task checklist.
 Reuse existing outcome items; new outcomes may be Project draft items rather
 than repository issues. Drafts need a product field and views that include them:
@@ -260,9 +260,9 @@ repository filters alone omit drafts. Verify this before any cutover.
 Use the board's existing outcome states (Proposed, Planned, In progress,
 Validating, Achieved, On hold) and Now/Next/Later horizons. They describe the
 capability, not individual task status. Dates are optional committed dates.
-An outcome links zero or more Linear projects/issues; routine fixes need no
-roadmap item. Linear projects group bounded delivery work, not portfolio intent;
-do not mirror this board as Linear initiatives or permanent product projects.
+An outcome links zero or more milestones or work issues; routine fixes need no
+roadmap item. A milestone groups bounded delivery work, not portfolio intent;
+do not mirror this board in the work repository.
 
 Reconcile at execution start, a material blocker/scope change, delivery or
 handoff. Keep outcome state unchanged unless new evidence changes it. Achieved
@@ -274,7 +274,14 @@ anchors until their successor links and view visibility are verified. Do not
 reset Universal Roadmap, close its backing issues, or import every bug/PR/task.
 Retire only obsolete execution views after preserving owners, holds and evidence.
 
-## Linear execution
+## Work issues
+
+A work issue is an issue in the private repository `mikeng-io/nora-work`. It is
+cited as `mikeng-io/nora-work#12`. Work opened before that repository existed is
+in Linear, cited as `NOR-12`; such an issue stays valid where it is until it is
+moved, and its number always means the Linear issue. New work never opens in
+Linear. A moved issue ends its title with its old number, `(NOR-12)`, and the
+Linear issue links its successor before it closes.
 
 One issue is one bounded executable outcome, not a roadmap capability or copied
 GitHub report. Title the concrete result, not a phase or label. Its description
@@ -284,26 +291,34 @@ added as comments in his words, so a widened scope shows who widened it. Link
 the working PR. Only the operator changes the agreed outcome. A delegated unit
 is a sub-issue whose description is the prompt as sent.
 
-Use a project for several separately owned outcomes. Record actual dependencies
-with blocks relations. The project owner checks the integrated result. Only
-the orchestrator writes Linear. See [handoffs](../../.agents/skills/nora-dispatch/SKILL.md).
+Use a milestone for several separately owned outcomes. Record actual dependencies
+with blocked-by relations. The milestone's owner checks the integrated result. Only
+the orchestrator writes work issues. See [handoffs](../../.agents/skills/nora-dispatch/SKILL.md).
 
 | property | convention |
 |---|---|
-| team | use the owning domain; Nora execution uses the existing `nora` / `NOR` team |
 | owner | one accountable assignee; a delegate or session thread is the executor |
-| status | Backlog: deferred; Todo: bounded/ready; In Progress: executing, reviewing or blocked with cause; Done: evidenced completion; Canceled/Duplicate: reason/canonical link |
-| priority | set on every open issue (Urgent, High, Medium or Low), distinct from roadmap horizon |
-| type | one label from the **Type** group on every issue: Bug, Feature or Improvement |
-| area | one label from the **Area** group, one per code area in `docs/engineering/code-map.md` (`cognition` covers `docs/design/cognition/` and its loops); a new Area label only with a new code area |
-| relations | a project, with a milestone per phase, for a split outcome; blocks for dependencies |
+| status | GitHub's issue status. Backlog: deferred; Todo: bounded/ready; In progress: executing or blocked with cause; In review; Done: evidenced completion; Not planned/Duplicate: reason/canonical link |
+| priority | one label on every open issue: `priority: urgent`, `high`, `medium` or `low`, distinct from roadmap horizon |
+| type | one label on every issue: `type: bug`, `type: feature` or `type: improvement` |
+| area | one `area: ` label, one per code area in `docs/engineering/code-map.md` (`area: cognition` covers `docs/design/cognition/` and its loops); a new one only with a new code area |
+| relations | sub-issues for delegated units, blocked-by for dependencies, a milestone for a split outcome |
 | references | roadmap item and GitHub report when applicable; repository/base, session thread, PR and evidence as execution produces them |
 
-Do not duplicate team, status, priority, worker or roadmap horizon as labels.
-The current Nora team has no separate review/blocked state; use its existing
-workflow and a concise next action/blocker, not an invented state or label.
-Issues in a project have independently verifiable outcomes; do not ticket every
-test, commit or review finding. Update the project after accepting results.
+Every runtime reads and writes them with `gh`, naming the repository, because
+the checkout's default is this public one:
+
+```bash
+gh issue create -R mikeng-io/nora-work --title "<result>" --body-file <brief> \
+  --label "type: <type>" --label "priority: <priority>" [--parent <n>] [--blocked-by <n>]
+gh api -X PATCH repos/mikeng-io/nora-work/issues/<n> -f status="In progress"
+gh issue view <n> -R mikeng-io/nora-work --comments
+```
+
+Do not duplicate status, worker or roadmap horizon as labels. Record a blocker as
+a concise next action, not an invented label. Issues in a milestone have
+independently verifiable outcomes; do not ticket every test, commit or review
+finding.
 
 Deferred review work needs an accountable owner, a next action and a concrete
 revisit trigger (for example, before the linked dependent task starts). That
@@ -314,15 +329,17 @@ receipt instead of creating a task; do not turn every finding into Backlog.
 ## Cross-service links
 
 A GitHub report owns the problem/request, reproduction and public disposition.
-Linear owns implementation intent, acceptance, assignment and execution. Link
-both ways when work is admitted; several reports may share work and one report
-may require several work items. Keep unselected reports in GitHub, not in a
-bulk-synced Linear backlog. Internal work need not create a GitHub report.
+A work issue owns implementation intent, acceptance, assignment and execution. Link
+the report from the work issue when work is admitted; several reports may share work
+and one report may require several work issues. Keep unselected reports as reports,
+not in a bulk-copied backlog. Internal work need not create a GitHub report.
 
-A PR links its Linear work and any actual GitHub report. Until PR status rules
-are verified, use `Related to NOR-123` for a Linear relation without status
-changes. Reserve `Closes #N` for a fully resolved GitHub report. Do not treat
-`Refs NOR-123` as status-neutral or assume merge satisfies runtime acceptance.
-Use PR linkage without GitHub Issue sync; Project custom fields are not an
-execution sync channel. Read back links after writes. Configure no automation,
-label sync or trigger merely because these conventions describe a relationship.
+A PR cites its work issue and any actual GitHub report. The PR is public: cite the
+number, never the brief's private content. Merging a PR that says
+`Closes mikeng-io/nora-work#12` closes the issue, so write it only when the merge
+completes Done-when; write `Part of mikeng-io/nora-work#12` when parts, a deploy or a
+runtime read-back remain. Use `Related to NOR-123` for a Linear issue, and do not
+treat `Refs NOR-123` as status-neutral. Reserve `Closes #N` for a fully resolved
+GitHub report. A merge never satisfies runtime acceptance. Read back links after
+writes. Configure no automation, label sync or trigger merely because these
+conventions describe a relationship.

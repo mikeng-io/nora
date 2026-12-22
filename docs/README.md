@@ -149,6 +149,7 @@
 | adr | [adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md](adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md) | The portal's controls are plain elements in Nora's own look, and its conversation runs on assistant-ui's unstyled parts |
 | adr | [adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md](adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md) | What floats over the portal's pages is glass, drawn with its switches and choices by the Glisse library |
 | adr | [adr/0049-people-administer-nora-by-a-marked-message-and-platform-operations-are-forwarded-from-a-table.md](adr/0049-people-administer-nora-by-a-marked-message-and-platform-operations-are-forwarded-from-a-table.md) | People administer Nora by a marked message in ordinary language, and each platform's own operations are forwarded from a closed table |
+| adr | [adr/0050-work-issues-live-in-a-private-github-repository.md](adr/0050-work-issues-live-in-a-private-github-repository.md) | work issues live in a private GitHub repository, not in Linear or a self-hosted tracker |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |

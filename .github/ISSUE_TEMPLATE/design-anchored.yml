@@ -1,5 +1,5 @@
 name: Maintainers — Gap (design-anchored — a design document already specified this)
-description: "Maintainers only: The bundle and section exist; report a concrete discrepancy against that design; Linear owns execution."
+description: "Maintainers only: The bundle and section exist; report a concrete discrepancy against that design; work issues own execution."
 title: "Area: "
 labels: ["design-anchored"]
 body:
@@ -81,6 +81,6 @@ body:
     id: depends
     attributes:
       label: Depends on / feeds
-      description: Related reports or admitted Linear work, if any; do not create placeholder issues.
+      description: Related reports or admitted work issues, if any; do not create placeholder issues.
     validations:
       required: true

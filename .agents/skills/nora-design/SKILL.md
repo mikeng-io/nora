@@ -40,9 +40,9 @@ Check: the PR's «Architecture» section is filled as
 | In the bundle | Elsewhere |
 |---|---|
 | The parts, what each is responsible for, how they connect | **Implementation detail** (fields, schemas, values, config keys, signatures): code and tests |
-| The model and its terms: a glossary-level contract | **Work brief** (intent, completion conditions, scope): Linear; native tasks/dependencies express execution |
+| The model and its terms: a glossary-level contract | **Work brief** (intent, completion conditions, scope): the work issue; native tasks/dependencies express execution |
 | Boundaries and invariants | **Log** (dates, reviews, measurements, "supersedes", deprecation): git and the PRs |
-| Why it is shaped this way: rationale, alternatives rejected | **Delivery progress**: Linear execution and GitHub roadmap; code/PR/runtime evidence establishes what exists |
+| Why it is shaped this way: rationale, alternatives rejected | **Delivery progress**: work issues and GitHub roadmap; code/PR/runtime evidence establishes what exists |
 
 A contract stays at the level of terms and promises. *"An intention is what
 Nora has committed to; it closes only by a recorded outcome; the model
@@ -102,11 +102,11 @@ docs/design/<topic>/
    not only additions; a purely additive diff needs a new subject to justify it.
 3. **Abandoned design is deleted**, not marked. The commit says what replaced it.
 4. **Move non-design content out** as you meet it: execution work to
-   Linear and roadmap outcomes to GitHub Project (`nora-decision`);
+   work issues and roadmap outcomes to GitHub Project (`nora-decision`);
    delete detail the code already holds.
 5. **Design behind the code** (a pre-existing gap: earlier code changed the
    architecture without the bundle): bring the bundle up to the code in the same
-   PR, or record the gap in its Linear work brief. A change that introduces the
+   PR, or record the gap in its work issue. A change that introduces the
    drift now updates the bundle in its own PR (§1).
 
 ## 5. Reading a bundle
