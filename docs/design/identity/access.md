@@ -223,8 +223,46 @@ reconciliation repairs missed events.
   derived from that collection.
 - Registering an observed account grants no access and claims no other identity's
   account.
-- Where a platform cannot list a collection's members, an account is registered when it
-  first speaks there. That establishes who spoke, never who else is present.
+
+### Who is registered, and when
+
+Nobody registers members one by one. The rule is the same on every platform, and it goes
+by the kind and size of the collection, never by which platform it is on:
+
+| collection | its people are registered |
+|---|---|
+| a group people are let into, up to the list limit | from its member list, and as they join |
+| a server, a group its platform marks as public, or any collection over the limit | each when they first speak in a registered room |
+| any collection whose member list cannot be read | each when they first speak in a registered room |
+
+- **An administrator may name one observed account** at any time
+  ([administration](administration.md#what-it-may-change)).
+- **The list limit is one number for every platform**, no larger than the largest member
+  list whose registration has been measured. The operator may choose the member list for a
+  server, and the limit still holds.
+- **First speaking registers the account the platform names as the sender**, on its
+  permanent identifier. A message that names none, such as one sent as a channel or by an
+  anonymous administrator, registers nobody. Neither does a private message by itself.
+- It says who spoke, never who else is present. A member who is not registered still counts
+  in a room's audience as somebody unknown.
+- **Where the list is not used, no statement is derived from it.** A large server is opened
+  with one authored statement for *anyone* on its space or a channel, never with one for
+  each member.
+- **A collection that grows past the limit** keeps everybody already registered and
+  registers the rest as they speak. A statement derived earlier still ends when its
+  identity leaves.
+
+What each platform can report:
+
+| platform | member list | joins and leaves |
+|---|---|---|
+| Signal | a group's | seen by reading the list again |
+| WhatsApp | a group's | reported |
+| Instagram | a group thread's | reported |
+| Discord | the server's, never one channel's | reported |
+| Telegram | none for a bot | never enough to build a list |
+
+A new platform adds a row here and no rule of its own.
 
 ## Live policy change
 

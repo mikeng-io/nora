@@ -38,6 +38,9 @@ A room joined Nora only when the operator edited a file on the host.
    never an administrator's proof and never adds one.
 7. **Each platform has one tool, offered either to read or to change, which forwards the platform's own calls from a closed table** of
    operations and parameters. The tool answers a request for help from that table.
+8. **People are registered from the member list only in a small private group.** In a server, a
+   public group, a large group, or where the platform gives no list, each is registered on first
+   speaking. The rule is the same on every platform.
 
 The design is in [administration](../design/identity/administration.md),
 [platform operations](../design/platform/administration.md) and
@@ -57,6 +60,8 @@ The design is in [administration](../design/identity/administration.md),
 - **Nobody can be made an administrator before setting up a passkey or a second factor**, and one
   who loses every one needs the operator at the host.
 - **The model must know several platforms' vocabularies.** Asking for help costs one more call.
+- **In a large server Nora knows only who has spoken.** Somebody silent has no identity to link,
+  deny or name in the portal until they speak or an administrator names them.
 - **Whoever can add members to a registered group decides who may talk with Nora there.**
 - **Somebody holding an administrator's unlocked phone can do from a chat what its owner may.**
   Its changes are recorded and can be taken back; making administrators and joining their identity
@@ -77,7 +82,11 @@ The design is in [administration](../design/identity/administration.md),
   what she knows.
 - **Writing the registration into the configuration file.** The operator edits it by hand, and a
   process that reads chats would be rewriting its own admission.
+- **Registering every member of a large server.** Most never speak to her. Each costs an identity,
+  and the whole list is worked through again at every reconciliation while other access changes
+  wait. The largest list measured is 240 members: 8 seconds to register, 6 to reconcile.
 - **Linking accounts by a matching phone number or an administrator's word.** Numbers pass to other
   people, and a wrong link joins two people's private conversations.
 
-Reopen the seventh decision if most operations turn out to need code of their own.
+Reopen the seventh decision if most operations turn out to need code of their own. Raise the limit
+in the eighth when a larger list has been measured.
