@@ -31,7 +31,7 @@ two kinds:
 | **group room** | a platform chat or channel Nora takes part in | its platform and primary conversation id |
 | **direct room** | one identity's private conversation with Nora: its account room across its accounts, or its [portal room](direct-messages.md#the-portal-room) on her own surface | that identity, as [direct messages](direct-messages.md#keys-and-scope) keys each |
 
-A direct room is the same room whoever writes first and whichever platform carries
+An account room is the same room whoever writes first and whichever platform carries
 the message; another identity's direct room is a different room. A conversation
 between two people that does not include Nora is no room of hers. A platform may
 change the id that arrives in a group room (a group upgrade).
@@ -50,16 +50,16 @@ change the id that arrives in a group room (a group upgrade).
   the guards ([boundaries](../cognition/boundaries.md)); a room's transcript is never
   fed into another room.
 - A unit has at most one home room.
-- **A direct message happens in a direct room**: a sealed room of the primary unit
-  keyed on one identity ([direct messages](direct-messages.md)). A **voice channel is
-  a surface of a room**, not a room ([voice](../voice/README.md)).
+- **A direct message happens in a direct room**: a sealed room of the primary unit held
+  by one identity, [keyed](direct-messages.md#keys-and-scope) by what carries it. A
+  **voice channel is a surface of a room**, not a room ([voice](../voice/README.md)).
 
 ## Room resolution
 
-A message resolves once, at arrival: its platform and conversation id name its
-room, and the room names its unit. A direct message resolves through its sender's
-identity to that identity's direct room. An id no room carries is not a room of any
-unit, and nothing infers one.
+A message resolves once, at arrival: its platform and conversation id name its room, and
+the room names its unit. A direct message resolves through its sender's identity: from a
+platform, to that identity's account room; from Nora's own surface, to its portal room.
+An id no room carries is not a room of any unit, and nothing infers one.
 
 ## Addressing and relay
 
