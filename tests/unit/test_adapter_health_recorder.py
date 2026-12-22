@@ -3,15 +3,35 @@ state TRANSITION."""
 
 from __future__ import annotations
 
+import pytest
+
 from nora.app.source_health import AdapterHealthRecorder
 from nora.domain.ports import AdapterHealth
 from nora.obs.metrics import Metrics
 from nora.testing.stimuli import InMemorySourceHealthLog
+from tests.fakes import FakeClock
 
 
 def _recorder(log=None):
     log = log if log is not None else InMemorySourceHealthLog()
     return AdapterHealthRecorder(log=log, metrics=Metrics(), clock=lambda: 1_790_000_000.0), log
+
+
+@pytest.mark.parametrize("health", [
+    AdapterHealth(platform="signal", connected=True),
+    AdapterHealth(platform="signal", connected=True, last_event_age_seconds=30_000),
+    AdapterHealth(platform="signal", connected=False),
+    AdapterHealth(platform="signal", connected=False, degraded=True),
+], ids=["up", "stale", "down", "degraded"])
+async def test_a_steady_state_is_recorded_once_a_minute_whatever_it_is(health):
+    """Silence in the record must mean that nothing was recorded, a fault's included."""
+    log, clock = InMemorySourceHealthLog(), FakeClock(1_790_000_000.0)
+    rec = AdapterHealthRecorder(log=log, metrics=Metrics(), clock=clock)
+    for _ in range(13):  # every 10 s for two minutes
+        await rec.sample(health)
+        clock.advance(10)
+    assert [row.event for row in log.rows] == ["transition", "poll", "poll"]
+    assert len(set(log.outcomes("signal"))) == 1
 
 
 async def test_the_first_sample_and_every_change_are_recorded_and_a_steady_state_is_not():
