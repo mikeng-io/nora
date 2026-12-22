@@ -315,7 +315,7 @@ def hand_over_health(
     report = publisher.report() if publisher is not None else {}
     if not report:
         return health
-    refused = report.pop("intake_refused", None)
+    refused = report.get("intake_refused")
     out = {**health, **report}
     if refused:
         out["degraded"] = True

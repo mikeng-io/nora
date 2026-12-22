@@ -4,6 +4,7 @@ route below stays importable by the composition root without the tool adapter tr
 from typing import Any
 
 from nora.conversation.adapters.api import messages_route as messages_route
+from nora.conversation.adapters.bridge_event import ENVELOPE_MAX_BYTES as ENVELOPE_MAX_BYTES
 from nora.conversation.adapters.bridge_event import (
     bridge_event_operations_route as bridge_event_operations_route,
 )

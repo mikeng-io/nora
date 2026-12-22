@@ -4,10 +4,14 @@ Fixtures are generated: ids in reserved-looking ranges, placeholder names."""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
 
+from nora.conversation import ENVELOPE_MAX_BYTES
+from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
+from nora.platform.bridge.rehydrate import message_to_dict
 from nora.platform.telegram.parser import (
     BotSelf,
     Captured,
@@ -210,3 +214,22 @@ def test_a_channels_post_in_its_discussion_group_is_the_channel_speaking():
                          forward_origin={"type": "channel", "chat": channel, "message_id": 7,
                                          "date": 1766000000}))
     assert (msg.sender_id, msg.body) == ("chat:-1009000000009", "news")
+
+
+def test_a_longest_message_replying_to_a_longest_one_fits_the_intake_envelope_limit():
+    """4,096 UTF-16 units of astral text (the costliest to escape as JSON), replying to the same,
+    quoting 1,024 units of it, with 100 entities on each: the envelope stays under 256 KiB."""
+    text = "\U0001F600" * 2048
+    marks = [{"type": "bold", "offset": 2 * i, "length": 2} for i in range(100)]
+    replied = _msg(message_id=40, text=text, entities=marks)
+    message = _captured(_msg(text=text, entities=marks, reply_to_message=replied,
+                             quote={"text": text[:512], "position": 0, "entities": marks}))
+    source = canonical_source_key("telegram", "acct-1", message.conversation_id, "message", "41")
+    envelope = Envelope(
+        platform="telegram", account_key="acct-1", kind="message", source_key=source,
+        event_id=event_id(source, key=b"generated", key_version=1),
+        conversation_id=message.conversation_id, conversation_type=message.conversation_type,
+        sender_id=message.sender_id, sender_name=message.sender_name, sent_ms=1,
+        received_ms=1, queued_ms=1, time_quality="upstream", message=message_to_dict(message))
+    size = len(json.dumps(envelope.to_fields(), separators=(",", ":")).encode())
+    assert 100_000 < size <= ENVELOPE_MAX_BYTES

@@ -100,6 +100,7 @@ BOT_TOKEN = os.environ["DISCORD_BOT_TOKEN"]
 DATABASE_URL = os.environ["DATABASE_URL"]
 PORT = int(os.environ.get("NORA_BRIDGE_PORT", "18093"))
 JOURNAL = Journal(Path(os.environ["NORA_BRIDGE_JOURNAL"]))
+INTAKE = IntakeSettings.from_env(os.environ)  # None: the queue; both or neither: no start
 PROJ_DIR = Path(os.environ.get("NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection"))
 CUSTODY_DIR = (
     Path(os.environ["NORA_BRIDGE_ATTACH_DIR"])
@@ -208,9 +209,8 @@ async def main() -> None:
     hub, manager, consumer = _voice_graph(cfg, engine, effects)
     voice_guild_ids = hub.guild_ids if hub is not None else frozenset()
 
-    intake = IntakeSettings.from_env(os.environ)
     producer: StreamProducer | IntakeProducer = (
-        intake.producer(Path(os.environ["NORA_BRIDGE_JOURNAL"])) if intake is not None
+        INTAKE.producer(Path(os.environ["NORA_BRIDGE_JOURNAL"])) if INTAKE is not None
         else StreamProducer(aioredis.from_url(os.environ["NORA_REDIS_URL"]), STREAM))
     metrics = Metrics()
     # The shared durable halves (nora.platform.bridge.service) — the same
