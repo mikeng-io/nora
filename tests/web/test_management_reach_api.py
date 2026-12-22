@@ -138,8 +138,15 @@ def policy_text(*, other_unit: bool, second_space: bool, twin: bool = False) -> 
 
 async def ids_of(get: Get) -> dict[ResourceAddress, str]:
     """Every id as the workspace administrator's own answer gives it, found by kind and name."""
-    body = await get("/v1/management/resources", "wsadmin")
-    by_name = {(item["kind"], item.get("name")): item["id"] for item in body["payload"]["items"]}
+    items: list[dict[str, Any]] = []
+    path = "/v1/management/resources?limit=50"
+    while True:
+        page = (await get(path, "wsadmin"))["payload"]
+        items += page["items"]
+        if page["next_cursor"] is None:
+            break
+        path = f"/v1/management/resources?limit=50&cursor={page['next_cursor']}"
+    by_name = {(item["kind"], item.get("name")): item["id"] for item in items}
     return {address: by_name[named] for address, named in NAMES.items() if named in by_name}
 
 
@@ -284,7 +291,7 @@ def _getter(client: Any) -> Get:
 
 async def _raw(client: Any, path: str, person: str) -> tuple[int, bytes]:
     response = await client.get(path, headers=_h(person))
-    return response.status, _VOLATILE.sub(b"", await response.read())
+    return response.status, _VOLATILE.sub(rb'"\1":"-"', await response.read())
 
 
 async def _every_answer(client: Any, person: str, ids: list[str]) -> dict[str, tuple[int, bytes]]:
