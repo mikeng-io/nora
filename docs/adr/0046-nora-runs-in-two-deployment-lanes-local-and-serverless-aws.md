@@ -88,7 +88,8 @@ scales on demand.
      receive-count DLQs never drop human input during an outage.
    - The change feed (`nora/infra/sql/changes.py`) holds a `LISTEN` connection, which keeps the
      database awake and is lost when a function freezes. This ADR proposes no live stream on AWS:
-     the portal reads at intervals, as it does whenever it has none.
+     a client that cannot hold a connection asks at intervals
+     ([conventions](../design/api/conventions.md)).
    - Today's bridges hand events over through Redis. They must first move to `intake`
      ([contracts](../design/api/contracts.md)), which this lane depends on.
    - **EventBridge Scheduler** drives mutable due intentions, reminders, and scheduled reviews
@@ -164,7 +165,7 @@ scales on demand.
 
 - Nora scales elastically across concurrent rooms, units, and parallel computer/eval runs without
   forking her codebase or leaking AWS dependencies into `domain/` or `app/`.
-- Moving room-slot locks to PostgreSQL and making boot recovery peer-safe strengthens correctness
+- Moving the room slot to a PostgreSQL lease and making boot recovery peer-safe strengthens correctness
   even for local upgrades and multi-worker testing.
 - Dropping RDS Proxy and running Ory on a minimal VPC-local Fargate task cuts fixed monthly floor
   costs while keeping identity inside AWS and letting the database pause when idle.
