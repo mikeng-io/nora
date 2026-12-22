@@ -1,9 +1,9 @@
 """The member's range over holdings: candidates by an indexed path, confirmed, then admitted.
 
-Candidates come newest first from one ordered read per room the viewer could be shown a row
-from, and one for roomless rows, merged in one statement; never a list of rooms that sorts a
-room's history. Each batch is admitted under the member rule, so a row the viewer may not see
-never takes a place on the page (cognition/query-engine.md «Cost»).
+Candidates of every kind come newest first from one ordered read per table and room the
+viewer could be shown a row from, and one for roomless rows, merged in one statement; never a
+list of rooms that sorts a room's history. Each batch is admitted under the member rule, so a
+row the viewer may not see never takes a place on the page (cognition/query-engine.md «Cost»).
 """
 
 from __future__ import annotations
@@ -17,7 +17,15 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
-from nora.infra.sql.graph_time_schema import holding_rows, row_time
+from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_time_schema import (
+    HOLDING_ITEM_TABLES,
+    holding_rows,
+    row_key,
+    row_time,
+)
+from nora.infra.sql.mobility import current_build_id
+from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
 from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.domain.holdings import (
     LINE_TYPES,
@@ -45,36 +53,59 @@ def _rooms(table: sa.Table, refs: tuple[str, ...], roomless: bool) -> list[Any]:
     return [*rooms, table.c.origin_room.is_(None)] if roomless else rooms
 
 
+def _paths(
+    table: sa.Table, unit: str, refs: tuple[str, ...], roomless: bool,
+    viewer_ids: Collection[str], span: Window, after: Key | None, cap: int,
+) -> list[sa.Select[Any]]:
+    """One ordered read of `table` per room, and one for its roomless rows."""
+    at, key, shown = row_time(table), row_key(table), holding_rows(table)
+    extra: list[Any] = []
+    if table is CLAIM:
+        c = CLAIM.c
+        # A retired fact, trait or guess is never sent, nor another person's.
+        extra = [sa.or_(c.part == "situation", c.state != "retired"),
+                 sa.or_(c.part == "situation", c.identities.contained_by(sorted(viewer_ids)))]
+    if "build_id" in table.c:
+        # A count of a build that is no longer current is never opened.
+        extra.append(table.c.build_id == current_build_id())
+    if after is not None:
+        extra += [at <= after[0], sa.or_(at < after[0], key > after[1])]
+    return [
+        sa.select(key.label("id"), at.label("at"))
+        .where(table.c.unit == unit, room, shown, at > span.since, at <= span.until, *extra)
+        # The room is one value here; naming it keeps a roomless read in key order too.
+        .order_by(table.c.origin_room, at.desc(), key).limit(cap)
+        for room in _rooms(table, refs, roomless)
+    ]
+
+
 async def holding_candidates(
     conn: AsyncConnection, unit: str, refs: tuple[str, ...], roomless: bool,
     viewer_ids: Collection[str], span: Window, after: Key | None, cap: int,
 ) -> tuple[Key, ...]:
-    """Up to `cap` claims and intentions a member could be sent, by (time desc, id), after
-    `after`: one ordered read per room and one for roomless rows, merged."""
-    paths = []
-    for table in (CLAIM, INTENTION):
-        at, shown = row_time(table), holding_rows(table)
-        extra: list[Any] = []
-        if table is CLAIM:
-            c = CLAIM.c
-            # A retired fact, trait or guess is never sent, nor another person's.
-            extra = [sa.or_(c.part == "situation", c.state != "retired"),
-                     sa.or_(c.part == "situation", c.identities.contained_by(sorted(viewer_ids)))]
-        if after is not None:
-            extra += [at <= after[0], sa.or_(at < after[0], table.c.id > after[1])]
-        for room in _rooms(table, refs, roomless):
-            paths.append(
-                sa.select(table.c.id.label("id"), at.label("at"))
-                .where(table.c.unit == unit, room, shown, at > span.since, at <= span.until,
-                       *extra)
-                # The room is one value here; naming it keeps a roomless read in key order too.
-                .order_by(table.c.origin_room, at.desc(), table.c.id).limit(cap)
-            )
+    """Up to `cap` rows a member could be sent, of every kind, by (time desc, id), after
+    `after`: one ordered read per room and table, and one for roomless rows, merged."""
+    tables = (CLAIM, INTENTION, *(METADATA.tables[name] for name in HOLDING_ITEM_TABLES))
+    paths = [path for table in tables
+             for path in _paths(table, unit, refs, roomless, viewer_ids, span, after, cap)]
     if not paths:
         return ()
     union = sa.union_all(*paths).subquery()
     statement = sa.select(union.c.id, union.c.at).order_by(union.c.at.desc(), union.c.id)
     return tuple((at, key) for key, at in await conn.execute(statement.limit(cap)))
+
+
+async def message_facts(
+    conn: AsyncConnection, unit: str, native_ids: tuple[int, ...],
+) -> dict[int, tuple[bool, bool]]:
+    """Of each message `native_ids` names: whether it is Nora's, and whether a removal of it
+    stands. Only ever asked about the messages of rows already admitted."""
+    if not native_ids:
+        return {}
+    m, d = MESSAGES.c, MESSAGE_DELETE.c
+    removed = sa.exists(sa.select(d.id).where(d.message_id == m.id, graph_visible(MESSAGE_DELETE)))
+    statement = sa.select(m.id, m.is_nora, removed).where(m.unit == unit, m.id.in_(native_ids))
+    return {key: (bool(nora), bool(gone)) for key, nora, gone in await conn.execute(statement)}
 
 
 async def open_holding_ids(

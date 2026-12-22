@@ -21,6 +21,7 @@ from nora.app.api import build_public_door
 from nora.domain.authentication import PersonSession
 from nora.domain.managed import check_unavailable
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, FORGET_REQUEST, INTENTION, REGISTRY
+from nora.infra.sql.schema import MESSAGES
 from nora.memory import holdings_route
 from nora.memory.app.threads import ThreadReads
 from nora.obs.metrics import Metrics
@@ -127,6 +128,11 @@ async def make_door(
     engine: Callable[[Any], Any] | None = None,
 ) -> Door:
     """The door over `scenario`; `names` answers who people are, `engine` wraps the engine."""
+    async with scenario.engine.begin() as conn:
+        # Each room's recorded line tells what it is; it happened before any window a test
+        # reads, so a window holds only what the test writes.
+        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id.like("line:%"))
+                           .values(occurred_at=ago(days=800)))
     graph = _Graph(scenario)
     sessions = FakeSessionAuthority()
     for person, token in TOKENS.items():

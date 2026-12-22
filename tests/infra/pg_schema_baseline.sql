@@ -2494,9 +2494,11 @@ CREATE INDEX idx_q_edge_dst_id_time ON public.edge USING btree (unit, dst_id, ty
 CREATE INDEX idx_q_edge_src_id_time ON public.edge USING btree (unit, src_id, type, occurred_at, id);
 CREATE INDEX idx_q_entity_pointer ON public.entity USING btree (unit, pointer_kind, pointer_ref);
 CREATE INDEX idx_q_fetched_pages_graph ON public.fetched_pages USING btree (unit, graph_id);
+CREATE INDEX idx_q_fetched_pages_holdings ON public.fetched_pages USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_forget_request_graph ON public.forget_request USING btree (unit, graph_id);
 CREATE INDEX idx_q_graph_deed_graph ON public.graph_deed USING btree (unit, graph_id);
 CREATE INDEX idx_q_graph_exchange_graph ON public.graph_exchange USING btree (unit, graph_id);
+CREATE INDEX idx_q_graph_exchange_holdings ON public.graph_exchange USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_history_graph_at ON public.row_history USING btree (table_name, ((image ->> 'unit'::text)), COALESCE((image ->> 'graph_id'::text), (image ->> 'id'::text)), recorded_at);
 CREATE INDEX idx_q_intention_holdings ON public.intention USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, id) WHERE ((state = ANY (ARRAY['open'::text, 'ended'::text])) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_intention_review ON public.intention USING btree (unit, state, review_time, id);
@@ -2506,9 +2508,13 @@ CREATE INDEX idx_q_lesson_tally_graph ON public.lesson_tally USING btree (unit, 
 CREATE INDEX idx_q_live_situation ON public.claim USING btree (unit, id, valid_to) WHERE ((part = 'situation'::text) AND (state = 'live'::text));
 CREATE INDEX idx_q_live_skill ON public.claim USING btree (unit, asserted_at DESC, id) WHERE ((part = 'skill'::text) AND (state = 'live'::text));
 CREATE INDEX idx_q_media_item_graph ON public.media_item USING btree (unit, graph_id);
+CREATE INDEX idx_q_media_item_holdings ON public.media_item USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_message_delete_graph ON public.message_delete USING btree (unit, graph_id);
+CREATE INDEX idx_q_message_delete_holdings ON public.message_delete USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_message_edit_graph ON public.message_edit USING btree (unit, graph_id);
+CREATE INDEX idx_q_message_edit_holdings ON public.message_edit USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_message_reaction_graph ON public.message_reaction USING btree (unit, graph_id);
+CREATE INDEX idx_q_message_reaction_holdings ON public.message_reaction USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_messages_graph ON public.messages USING btree (unit, graph_id);
 CREATE INDEX idx_q_messages_room_time ON public.messages USING btree (unit, origin_room, occurred_at, graph_id);
 CREATE INDEX idx_q_messages_subjects ON public.messages USING gin (identities);
@@ -2517,7 +2523,9 @@ CREATE INDEX idx_q_nora_act_outcome_graph ON public.nora_act_outcome USING btree
 CREATE INDEX idx_q_nora_pass_output_graph ON public.nora_pass_output USING btree (unit, graph_id);
 CREATE INDEX idx_q_nora_pass_output_room_time ON public.nora_pass_output USING btree (unit, origin_room, occurred_at, graph_id);
 CREATE INDEX idx_q_platform_object_state_graph ON public.platform_object_state USING btree (unit, graph_id);
+CREATE INDEX idx_q_platform_object_state_holdings ON public.platform_object_state USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_platform_observation_graph ON public.platform_observation USING btree (unit, graph_id);
+CREATE INDEX idx_q_platform_observation_holdings ON public.platform_observation USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_presence_corridors_graph ON public.presence_corridors USING btree (unit, graph_id);
 CREATE INDEX idx_q_presence_derived_places_graph ON public.presence_derived_places USING btree (unit, graph_id);
 CREATE INDEX idx_q_presence_event_graph ON public.presence_event USING btree (unit, graph_id);
@@ -2532,9 +2540,11 @@ CREATE INDEX idx_q_rollup_coplay_graph ON public.rollup_coplay USING btree (unit
 CREATE INDEX idx_q_rollup_daybook_graph ON public.rollup_daybook USING btree (unit, graph_id);
 CREATE INDEX idx_q_rollup_outing_graph ON public.rollup_outing USING btree (unit, graph_id);
 CREATE INDEX idx_q_rollup_response_graph ON public.rollup_response USING btree (unit, graph_id);
+CREATE INDEX idx_q_rollup_response_holdings ON public.rollup_response USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_rollup_tie_graph ON public.rollup_tie USING btree (unit, graph_id);
 CREATE INDEX idx_q_social_item_count_graph ON public.social_item_count USING btree (unit, graph_id);
 CREATE INDEX idx_q_social_item_graph ON public.social_item USING btree (unit, graph_id);
+CREATE INDEX idx_q_social_item_holdings ON public.social_item USING btree (unit, origin_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) WHERE ((state = 'live'::text) AND (exposure = ANY (ARRAY['external'::text, 'location'::text])));
 CREATE INDEX idx_q_social_item_state_graph ON public.social_item_state USING btree (unit, graph_id);
 CREATE INDEX idx_q_social_poll_graph ON public.social_poll USING btree (unit, graph_id);
 CREATE INDEX idx_q_tool_call_log_graph ON public.tool_call_log USING btree (unit, graph_id);
