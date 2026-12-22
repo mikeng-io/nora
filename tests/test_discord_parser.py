@@ -90,6 +90,8 @@ class FakeMessage:
     embeds: list = field(default_factory=list)
     poll: object = None
     message_snapshots: list = field(default_factory=list)
+    # discord.py's own flag: true for @everyone and @here, and only when the sender may use them.
+    mention_everyone: bool = False
 
 
 def _message(**overrides) -> FakeMessage:
@@ -143,6 +145,22 @@ def test_mentions_are_collected_as_ids():
     result = parse_discord_message(msg, own_id=OWN_ID)
 
     assert result.mentions == frozenset({"7", "8"})
+
+
+def test_the_platforms_everyone_flag_is_tags_everyone_and_names_nobody():
+    """@everyone and @here both arrive as `mention_everyone`, which puts no id in `mentions`."""
+    result = parse_discord_message(
+        _message(content="@everyone dinner?", mention_everyone=True), own_id=OWN_ID)
+
+    assert result.tags_everyone is True
+    assert result.mentions == frozenset()
+
+
+def test_the_words_everyone_without_the_platforms_flag_tag_nobody():
+    """A sender who may not use @everyone gets the same text and no flag: text is never read."""
+    for words in ("@everyone dinner?", "@here dinner?"):
+        result = parse_discord_message(_message(content=words), own_id=OWN_ID)
+        assert result.tags_everyone is False
 
 
 def test_inbound_mention_syntax_is_rewritten_to_a_display_name():
