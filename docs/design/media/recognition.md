@@ -100,7 +100,7 @@ tags anyone for her to begin. She already holds the evidence:
 
 **People are told, not asked.** Nora says that she recognises people in pictures, and where to
 turn it off, as a [deterministic notification](../cognition/acts.md) in each room of the unit
-where she may speak, when recognition starts there and again when someone joins. **Nobody is
+where she may speak unprompted, when recognition starts there and again when someone joins. **Nobody is
 learned or named until that notice has been delivered in a room they may view, after they could
 first view it.** A person no
 such room reaches stays unknown.

@@ -258,6 +258,8 @@ secret_key_env = "RUSTFS_ROOT_PASSWORD"
 
 [media.recognition]
 enabled = false            # learns the unit's members and names them in social posts
+notice_enabled = false     # tells each group once in its rooms; nobody is learned untold
+# notice_quiet_seconds = 600   # wait this long after the last newcomer before a notice
 url = "http://face-recogniser:8000"   # compose profile `face-recogniser`
 timeout_seconds = 15
 

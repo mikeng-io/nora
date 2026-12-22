@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from nora.domain.live import LiveSet
-from nora.domain.recognition import NoticeNotWired
+from nora.infra.sql.recognition_notice import SqlRecognitionNotice
 
 
 def recognition_erasers() -> tuple[Any, ...]:
@@ -26,7 +26,7 @@ def face_references(cfg: Any, engine: Any, access: Any) -> Any:
         return None
     people = importlib.import_module("nora.people")
     return importlib.import_module("nora.media").SqlFaceReferences(
-        engine, choices=people.SqlRecognitionChoice(engine), notice=NoticeNotWired(),
+        engine, choices=people.SqlRecognitionChoice(engine), notice=SqlRecognitionNotice(engine),
         identity_ids=access.identity_ids, member_units=access.member_units,
         sightings=importlib.import_module("nora.memory").wire.SightingErasure(),
     )

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Final, Literal, Protocol
 from uuid import uuid4
 
-from nora.domain.recognition import Sighting
+from nora.domain.sightings import Sighting
 from nora.memory.domain.admission_proposals import (
     CreateClaim,
     Proposal,

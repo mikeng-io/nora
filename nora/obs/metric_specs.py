@@ -171,7 +171,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "row's act turn, docs/design/cognition/loop.md — | \"summons\" — a public "
         "Instagram summons, whose reply is held and published by its own flush, never a room "
         "adapter — | "
-        "\"one-time-code\" — a fixed sign-in message).",
+        "\"one-time-code\" — a fixed sign-in message — | \"recognition-notice\" — a room notice).",
         # Split shared delivery failures by audience to keep each alert's numerator
         # aligned with its traffic.
         ("reason", "platform", "audience"),

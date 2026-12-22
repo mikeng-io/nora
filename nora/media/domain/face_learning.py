@@ -1,8 +1,8 @@
 """Learning whose face is whose from the posts Nora holds, everyone together.
 
-Groups from each person's posts are joined, halves of one face too; faces go to the nearest group
-and groups are given one to one; a face not given to a member leaves nothing. Still possible:
-a partner who never posts, alone more often than the poster over 12+ occasions, is learned as them.
+Groups from each person's own posts are joined, every face goes to its nearest group, and groups
+are given one to one; a face not given to a member leaves nothing. Still possible: a partner who
+never posts and is alone more often than the poster, over 12 or more occasions, is learned as them.
 """
 
 from __future__ import annotations
@@ -46,12 +46,15 @@ def learn(
     people = run.people
     scores = [[run.score(person, faces_in) for faces_in in matched] for person in people]
     weights = [[s if eligible else 0.0 for s, eligible in row] for row in scores]
+    best = _total(weights)
     given = dict(best_assignment(weights))
     blocked = set(withheld)
     references: dict[str, tuple[Reference, ...]] = {}
     not_learned: Counter[NotLearned] = Counter()
     for p, person in enumerate(people):
         reason = _reason(person, run.posts(person), scores[p], given.get(p), blocked, settings)
+        if reason is None and not _clear_lead(weights, p, given[p], best, settings):
+            reason = "no_clear_lead"
         if reason is None:
             g = given[p]
             refs = run.references(person, matched[g], groups[g])
@@ -89,11 +92,24 @@ def _reason(
         return "too_few_occasions"
     if given is None:
         return "no_clear_lead"
-    top = scores[given][0]
-    rest = max(max((s for g, (s, _) in enumerate(scores) if g != given), default=0.0), 0.0)
-    if top - rest < settings.min_lead or rest > settings.max_runner_up_share * top:
-        return "no_clear_lead"
     return None
+
+
+def _clear_lead(
+    weights: list[list[float]], p: int, g: int, best: float, settings: MatcherSettings
+) -> bool:
+    """Whether the whole assignment loses enough if person `p` may not have group `g`."""
+    # Judged jointly because groups are given jointly: a partner's face that is this person's
+    # runner-up costs nothing to pass over when it goes to the partner.
+    without = [list(row) for row in weights]
+    without[p][g] = 0.0
+    lead = best - _total(without)
+    return lead >= settings.min_lead and lead >= settings.min_lead_share * weights[p][g]
+
+
+def _total(weights: list[list[float]]) -> float:
+    """The greatest total weight of a one-to-one assignment."""
+    return sum(weights[r][c] for r, c in best_assignment(weights))
 
 
 class _Run:
@@ -129,7 +145,7 @@ class _Run:
 
     def groups(self) -> list[tuple[list[float], int]]:
         """One summed vector and size per face group, found in each person's own evidence."""
-        seeds: list[_Group] = []
+        seeds: list[tuple[list[float], int]] = []
         for person in self.people:
             pool = [f for f in self.held if self.is_evidence_of(f, person)]
             for members in average_linkage(
@@ -139,13 +155,14 @@ class _Run:
                     len({self.occasion[pool[i].occasion] for i in members})
                     >= self.settings.min_occasions
                 ):
-                    seeds.append(_group(pool[i] for i in members))
+                    seeds.append((_summed(pool[i].vector for i in members), len(members)))
         joined = average_linkage(
-            [s for s, _, _ in seeds], [n for _, n, _ in seeds], self.settings.group_distance
+            [s for s, _ in seeds], [n for _, n in seeds], self.settings.group_distance
         )
-        groups = [_joined([seeds[i] for i in members]) for members in joined]
-        halves = _join_halves(groups, self.settings.same_face_similarity)
-        return [(total, size) for total, size, _ in halves]
+        return [
+            (_summed(seeds[i][0] for i in members), sum(seeds[i][1] for i in members))
+            for members in joined
+        ]
 
     def match(self, groups: list[tuple[list[float], int]]) -> list[list[Face]]:
         """Every held face in its nearest group, when its average similarity reaches the cut."""
@@ -232,44 +249,6 @@ def _occasion_classes(held: list[Face]) -> dict[str, str]:
         if a != b:
             parent[max(a, b)] = min(a, b)
     return {occasion: root(occasion) for occasion in list(parent)}
-
-
-_Group = tuple[list[float], int, frozenset[str]]
-
-
-def _group(faces: Iterable[Face]) -> _Group:
-    """A group's summed vector, its size and the pictures its faces are in."""
-    members = list(faces)
-    return _summed(f.vector for f in members), len(members), frozenset(f.picture for f in members)
-
-
-def _joined(groups: list[_Group]) -> _Group:
-    """Several groups as one."""
-    return (
-        _summed(g[0] for g in groups),
-        sum(g[1] for g in groups),
-        frozenset().union(*(g[2] for g in groups)),
-    )
-
-
-def _join_halves(groups: list[_Group], min_similarity: float) -> list[_Group]:
-    """Join groups with alike centres and no shared picture, most alike first, until none are."""
-    groups = list(groups)
-    while True:
-        best: tuple[float, int, int] | None = None
-        for i, (a, _, seen) in enumerate(groups):
-            for j in range(i + 1, len(groups)):
-                b, _, other = groups[j]
-                if seen & other:  # one face is never twice in one picture
-                    continue
-                cosine = math.sumprod(a, b) / math.sqrt(math.sumprod(a, a) * math.sumprod(b, b))
-                if cosine >= min_similarity and (best is None or cosine > best[0]):
-                    best = (cosine, i, j)
-        if best is None:
-            return groups
-        _, i, j = best
-        groups[i] = _joined([groups[i], groups[j]])
-        del groups[j]
 
 
 def _summed(vectors: Iterable[Iterable[float]]) -> list[float]:

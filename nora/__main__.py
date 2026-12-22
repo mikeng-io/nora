@@ -326,6 +326,8 @@ class App:
         deps.background.spawn(runtime.event_loop_lag_loop(deps.metrics))
         if self.cfg.heartbeat.enabled and not self.driven:
             deps.background.spawn(deps.proactive_poller.run())
+        if deps.recognition_notifier is not None and not self.driven:
+            deps.background.spawn(deps.recognition_notifier.run())
         if deps.graph_observe is not None and not self.driven:
             deps.background.spawn(deps.graph_observe.run())
 

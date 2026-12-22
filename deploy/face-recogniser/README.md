@@ -29,7 +29,7 @@ four. **Vectors with different fingerprints are never compared.**
 ## How it finds and measures
 
 The settings of the trial that chose these models, reproduced exactly
-(`tests/test_engine.py::test_results_match_the_trial_settings` runs the trial's own code beside
+(`test_results_match_the_trial_settings` in this service's own tests runs the trial's own code beside
 it): detect on a copy whose longest side is at most 1280 px (`INTER_AREA`), YuNet score threshold
 0.8, NMS 0.3, faces under 32 px dropped, SFace's own five-landmark alignment cut from the
 full-resolution picture, the vector normalised. One addition: at most 64 faces are measured, the

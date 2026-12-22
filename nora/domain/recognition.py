@@ -1,12 +1,14 @@
-"""What recognition shares between areas: who has been told, and the sightings media finds and
-memory keeps."""
+"""The recognition notice: who has been told, and the attempts that told them."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol
+from uuid import UUID
+
+from nora.domain.models import DeliveryStatus
 
 
 class RecognitionNotice(Protocol):
@@ -18,36 +20,46 @@ class RecognitionNotice(Protocol):
         ...
 
 
-class NoticeNotWired:
-    """Where the notice is not built, nobody has been told anywhere."""
+@dataclass(frozen=True)
+class NoticeAttempt:
+    """One notice about to be sent to one room, with the people who could view it just before."""
 
-    async def told(self, person_ids: tuple[str, ...]) -> Mapping[str, datetime]:
-        return {}
+    id: UUID
+    unit: str
+    platform: str
+    conversation_id: str
+    viewers: tuple[str, ...]
+    read_at: datetime
+
+    @property
+    def tag_id(self) -> str:
+        """The stable identity its outbound message carries."""
+        return f"recognition-notice-{self.id}"
 
 
-@dataclass(frozen=True, slots=True)
-class Sighting:
-    """One sure answer: the item, by its graph id in the unit, the person, and the picture of
-    the reference their face came nearest to, which finds the sighting if that one is lost."""
+@dataclass(frozen=True)
+class NoticeEvidence:
+    """What is known of one open attempt: the outbound line it was stored as, None if it never
+    was, and the bridge's own record of sending that line, None where the bridge has none."""
 
-    item: str
-    person_id: str
-    reference: str
-    matcher: str
+    message_id: int | None
+    ledger: str | None = None
+    ledger_at: datetime | None = None
 
 
-class SightingBook(Protocol):
-    """The sightings a unit holds. Every method raises when it cannot answer."""
+NoticeOutcome = Literal["told", "not_sent", "open"]
 
-    async def record(self, unit: str, sightings: Sequence[Sighting]) -> int:
-        """Keep each sighting once. One whose person may not be named now is dropped, as is one
-        already held or taken back by a person. How many are new."""
-        ...
 
-    async def retire(self, unit: str, person_id: str, *, still: Collection[str]) -> int:
-        """End a person's sightings whose reference is from no picture in `still`. How many."""
-        ...
-
-    async def people(self, unit: str) -> frozenset[str]:
-        """Everyone a standing sighting of the unit names."""
-        ...
+def notice_outcome(
+    evidence: NoticeEvidence, *, delivery: DeliveryStatus | None, ledgered: bool,
+) -> NoticeOutcome:
+    """Settle an attempt by proof; anything unproved stays open. `delivery` is the send's answer
+    in this process. `ledgered`: the bridge records every send before making it, and has had
+    time to, so having no record proves it never left."""
+    if evidence.ledger == "confirmed" or delivery is DeliveryStatus.SENT:
+        return "told"
+    if evidence.message_id is None or evidence.ledger == "rejected":
+        return "not_sent"
+    if evidence.ledger is None and (delivery is DeliveryStatus.FAILED or ledgered):
+        return "not_sent"
+    return "open"

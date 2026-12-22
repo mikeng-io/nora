@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 from typing import Literal
 
-from nora.domain.recognition import SightingBook
+from nora.domain.sightings import SightingBook
 from nora.media.app.face_look import PASSING, FaceLook, measured
 from nora.media.app.face_naming import FaceNaming, Turns
 from nora.media.domain.face_decision import decide

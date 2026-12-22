@@ -28,10 +28,9 @@ def unit(values: list[float]) -> tuple[float, ...]:
 class Album:
     """Builds posts of generated identities and remembers which identity each face is."""
 
-    def __init__(self, seed: int = 7, matcher: str = MATCHER, noise: float = _NOISE) -> None:
+    def __init__(self, seed: int = 7, matcher: str = MATCHER) -> None:
         self.rng = random.Random(seed)
         self.matcher = matcher
-        self.noise = noise
         self.bases: dict[str, tuple[float, ...]] = {}
         self.truth: dict[FaceKey, str] = {}
         self.faces: list[Face] = []
@@ -43,18 +42,7 @@ class Album:
         return self.bases[who]
 
     def photo(self, who: str) -> tuple[float, ...]:
-        return unit([b + self.rng.gauss(0, self.noise) for b in self.base(who)])
-
-    def alike(self, who: str, of: str, similarity: float) -> None:
-        """Give `who` a base at exactly `similarity` to the base of `of`."""
-        known = self.base(of)
-        other = [self.rng.gauss(0, 1) for _ in range(DIM)]
-        along = math.fsum(x * k for x, k in zip(other, known, strict=True))
-        apart = unit([x - along * k for x, k in zip(other, known, strict=True)])
-        rest = math.sqrt(1.0 - similarity * similarity)
-        self.bases[who] = unit(
-            [similarity * k + rest * a for k, a in zip(known, apart, strict=True)]
-        )
+        return unit([b + self.rng.gauss(0, _NOISE) for b in self.base(who)])
 
     def post(
         self,

@@ -8,7 +8,7 @@ import logging
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 
-from nora.domain.recognition import Sighting, SightingBook
+from nora.domain.sightings import Sighting, SightingBook
 from nora.media.app.face_look import FaceLook, Seen, measured
 from nora.media.domain.face_decision import decide
 from nora.media.domain.face_references import as_reference
