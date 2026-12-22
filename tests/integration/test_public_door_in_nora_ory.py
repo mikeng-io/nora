@@ -711,8 +711,7 @@ _OPAQUE = (str, bytes, int, float, bool, type(None), type, types.ModuleType,
 
 
 def _ungated(root: object, own: set[int]) -> list[str]:
-    """Each path from `root` to a database engine or HTTP session that is not the door's own,
-    through no gate of the share: one is a way into her pool or her Ory session unbounded."""
+    """Each path from `root` to a pool or session not the door's own that passes no gate."""
     found: list[str] = []
     seen: set[int] = set()
     stack: list[tuple[object, str]] = [(root, "door")]

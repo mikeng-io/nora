@@ -19,11 +19,9 @@ from nora.web.v1.responses import unavailable_auth
 
 T = TypeVar("T")
 
-#: Calls into what she holds the door runs at once. Each holds at most one of her database or Ory
-#: connections at a time, as none of her parts runs two of its own at once, but a block of her
-#: bindings' `mutation`: it holds its lock's connection and one more, and her store runs one such
-#: block at a time. So the door holds at most 3 + 1 + `MESSAGE_WRITES` = 5 of her database
-#: connections, a third of her pool's 15, and 3 of her Ory connections.
+#: Calls into her at once, each holding one of her connections at a time; a block of her bindings'
+#: `mutation` holds one more, and she runs one at a time. So the door holds at most 3 + 1 +
+#: `MESSAGE_WRITES` = 5 of her 15 database connections, a third, and 3 of her Ory connections.
 PERMITS = 3
 #: Portal messages the door writes at once through her record store, apart from the permits:
 #: one waits on her room's lock as long as a turn there writes.
