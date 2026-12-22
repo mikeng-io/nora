@@ -500,10 +500,26 @@ test('extracts a group text message with LID sender resolved to phone', () => {
     text: 'hello',
     timestamp_ms: 1756963200000,
     mentioned: [],
+    tags_everyone: false,
     quoted: null,
     media: [],
     edit_of: null,
   });
+});
+
+test('a tag-all (contextInfo.nonJidMentions of 1) is tags_everyone and names nobody', () => {
+  const tagged = (contextInfo) => extractMessageEvent({
+    key: { id: 'M2', remoteJid: '152099000000000000@g.us', participant: '60000000000001@lid', fromMe: false },
+    messageTimestamp: 1756963200,
+    message: { extendedTextMessage: { text: '@all hi', contextInfo } },
+  }, { lidToPhone: LID_MAP });
+
+  assert.equal(tagged({ nonJidMentions: 1 }).tags_everyone, true);
+  assert.deepEqual(tagged({ nonJidMentions: 1 }).mentioned, []);
+  // The same words without the platform's count tag nobody.
+  assert.equal(tagged({}).tags_everyone, false);
+  assert.equal(tagged({ nonJidMentions: 0 }).tags_everyone, false);
+  assert.equal(tagged({ mentionedJid: ['85239145793@s.whatsapp.net'] }).tags_everyone, false);
 });
 
 test('1:1 sender is the chat JID; mentions resolve to phone and lid forms', () => {

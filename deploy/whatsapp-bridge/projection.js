@@ -111,7 +111,7 @@ export class Projection {
   /**
    * Queued-receipt eligibility: sender authorization AND deterministic
    * addressed-ness under the current enabled policy. `msg` is the
-   * normalized message dict (its `mentions`/`quote.author_id`/`body` are the
+   * normalized message dict (its `mentions`/`tags_everyone`/`quote.author_id`/`body` are the
    * only inputs — no model, no policy re-evaluation).
    */
   addressed(msg) {
@@ -129,7 +129,8 @@ export class Projection {
       ? p.room_receipt_senders[msg.conversation_id] : null;
     if (!Array.isArray(grants)) return false;
     if (!(grants.includes('*') || grants.includes(msg.sender_id))) return false;
-    // Then deterministic addressed-ness: mention, self-reply, or trigger.
+    // Then deterministic addressed-ness: tag-everyone, mention, self-reply, or trigger.
+    if (msg.tags_everyone === true) return true;
     const aliases = new Set(Array.isArray(p.self_aliases) ? p.self_aliases : []);
     if (aliases.size) {
       if (Array.isArray(msg.mentions) && msg.mentions.some((m) => aliases.has(m))) return true;

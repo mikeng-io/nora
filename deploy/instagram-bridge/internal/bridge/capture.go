@@ -1130,8 +1130,9 @@ func stringList(v any) []string {
 
 // receiptAddressed is the deterministic half of receipt eligibility: the
 // normalized message must name Nora — a person-mention of a self alias, a
-// reply quoting a self alias, or a deterministic trigger string in the
-// body. Returns the channel ("mention"|"reply"|"trigger") or "" — no
+// tag-everyone, a reply quoting a self alias, or a deterministic trigger
+// string in the body. Returns the channel ("mention"|"everyone"|"reply"|
+// "trigger") or "" — no
 // inference, no model judgement: a miss is a deny.
 func receiptAddressed(env *Envelope, p *Projection) string {
 	if p == nil {
@@ -1141,6 +1142,9 @@ func receiptAddressed(env *Envelope, p *Projection) string {
 		if member(p.SelfAliases, m) {
 			return "mention"
 		}
+	}
+	if everyone, _ := env.Message["tags_everyone"].(bool); everyone {
+		return "everyone"
 	}
 	if q, ok := env.Message["quote"].(map[string]any); ok {
 		if member(p.SelfAliases, str(q, "author_id")) {

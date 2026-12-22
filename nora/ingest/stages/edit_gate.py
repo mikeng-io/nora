@@ -23,9 +23,14 @@ async def run(
         return EngageDecision(engage=False, reason="edit_already_addressed")
     if previous.mentions is None:
         return EngageDecision(engage=False, reason="edit_previous_unknown")
+    if message.tags_everyone and previous.tags_everyone is None:
+        # Whether the earlier version already tagged everyone was never kept; adding the tag
+        # cannot be told from keeping it, and a missed turn is safer than a second answer.
+        return EngageDecision(engage=False, reason="edit_previous_unknown")
     before = await gate_stage.run(
         message=dataclasses.replace(
             message, body=previous.body or "", mentions=previous.mentions,
+            tags_everyone=bool(previous.tags_everyone),
         ),
         policy=policy, metrics=metrics,
     )

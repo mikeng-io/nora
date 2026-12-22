@@ -178,6 +178,8 @@ def parse_event(event: dict) -> NormalizedMessage | None:
             body=" ".join(parts),
             raw=event,
             mentions=_mentioned_ids(event.get("mentioned")),
+            # The bridge read `contextInfo.nonJidMentions`; an event from before it has no key.
+            tags_everyone=event.get("tags_everyone") is True,
             quote=_quoted(event.get("quoted")),
             media=refs,
             # The bridge's stanza id — what `POST /react` addresses a message

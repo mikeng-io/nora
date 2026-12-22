@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from evals.case import Anchor, Replay
-from nora.domain.models import NormalizedMessage, Quote
+from nora.domain.models import NormalizedMessage, Quote, parse_tags_everyone
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import Envelope, JourneyDriver, message_from_dict, message_to_dict
 from nora.subject.sandbox_restore import RestoreRevocations, acquire_replay_revocations
@@ -90,6 +90,7 @@ def _stored_message(row: Any) -> NormalizedMessage:
         row["sender_id"], row["sender_name"], row["ts"], row["body"] or "",
         json.loads(row["raw_json"] or "{}"),
         mentions=frozenset(json.loads(row["mentions_json"] or "[]")),
+        tags_everyone=parse_tags_everyone(row["raw_json"]) is True,
         message_id=row["platform_message_id"] or "",
     )
 
