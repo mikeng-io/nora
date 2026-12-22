@@ -89,9 +89,11 @@ async def delivery_stores(request: Any) -> AsyncIterator[Any]:
         yield FakeComputerTaskStore(outbox=jobs), jobs
         return
     engine = create_sql_engine(request.getfixturevalue("_tasks_db"))
+    jobs = SqlComputeJobStore(engine)
     try:
-        yield SqlComputerTaskStore(engine), SqlComputeJobStore(engine)
+        yield SqlComputerTaskStore(engine), jobs
     finally:
+        await jobs.aclose()  # its owner connection and locks; the engine reconnects below
         async with engine.begin() as conn:
             await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
             await conn.execute(sa.text("TRUNCATE computer_tasks, compute_jobs"))

@@ -126,7 +126,8 @@ class ComputeJobStore(Protocol):
         ...
 
     async def release(self, job_id: UUID) -> None:
-        """Give up a held row that was never written (its election was lost or failed)."""
+        """Give up a held row its writer did not write (an insert or election that lost or
+        failed); a row that was written keeps its owner, even when its writer was cancelled."""
         ...
 
     async def get(self, job_id: UUID) -> ComputeJob | None: ...

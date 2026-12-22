@@ -335,6 +335,105 @@ async def test_a_durable_row_that_ended_before_its_lock_was_taken_is_given_up(cl
         await adopter.aclose()
 
 
+async def test_a_refused_lock_leaves_no_owner_connection_open(clean_pg_url):
+    a, engine = _store(clean_pg_url), create_sql_engine(clean_pg_url)
+    b = SqlComputeJobStore(engine)
+    try:
+        clip = _job(kind="video")
+        await a.create(clip)
+
+        assert await b.pending(limit=10, adopt_kinds=frozenset({"video"})) == []
+        assert await _boot(b, frozenset()) == set()
+        with pytest.raises(RuntimeError):
+            await b.hold(clip.id)
+
+        assert engine.sync_engine.pool.checkedout() == 0  # no lock held, no session kept
+    finally:
+        await a.aclose()
+        await b.aclose()
+
+
+async def test_a_statement_error_on_the_owner_connection_keeps_its_locks(clean_pg_url):
+    engine = create_sql_engine(clean_pg_url)
+    a, b = SqlComputeJobStore(engine), _store(clean_pg_url)
+    broken: list[str] = []
+
+    def fail_once(conn, cursor, statement, parameters, context, executemany):
+        if statement == "SELECT true" and not broken:
+            broken.append(statement)
+            return "SELECT 1/0", parameters  # a real error on a live session
+        return statement, parameters
+
+    try:
+        job = _job()
+        await a.create(job)
+        owner = await _holder(clean_pg_url, job.id)
+        sa.event.listen(engine.sync_engine, "before_cursor_execute", fail_once, retval=True)
+        with pytest.raises(sa.exc.DBAPIError):
+            await a.pending(limit=10)
+
+        assert await _holder(clean_pg_url, job.id) == owner
+        assert [j.id for j in await a.pending(limit=10)] == [job.id]
+        assert await _boot(b) == set()
+    finally:
+        await a.aclose()
+        await b.aclose()
+
+
+async def test_the_last_release_ends_the_owner_session(clean_pg_url):
+    a = _store(clean_pg_url)
+    try:
+        job = _job()
+        await a.create(job)
+        owner = await _holder(clean_pg_url, job.id)
+        assert await a.claim(job.id)
+        await a.mark(job.id, ComputeJobState.DONE, completed_at=NOW)
+        engine = create_sql_engine(clean_pg_url)
+
+        async def ended() -> bool:
+            async with engine.connect() as conn:
+                return not (await conn.execute(sa.text(
+                    "SELECT 1 FROM pg_stat_activity WHERE pid = :pid"), {"pid": owner},
+                )).first()
+
+        try:
+            await _until(ended)  # ended, not parked in the pool
+        finally:
+            await engine.dispose()
+    finally:
+        await a.aclose()
+
+
+async def test_a_filing_cancelled_after_its_election_committed_keeps_its_owner(clean_pg_url):
+    a, b = _store(clean_pg_url), _store(clean_pg_url)
+    tasks_engine = create_sql_engine(clean_pg_url)
+
+    class _CancelledAfterCommit(SqlComputerTaskStore):
+        async def elect_delivery(self, task_id, *, now, job=None):
+            await super().elect_delivery(task_id, now=now, job=job)
+            raise asyncio.CancelledError
+
+    task = ComputerTask(
+        id=uuid4(), scope="ab" * 16, kind="native", status="done", payload={"tool": "x"},
+        origin={"platform": "signal", "conversation_id": "conv-1",
+                "conversation_type": "group", "requester_person_id": "person-1"},
+        created_at=NOW, updated_at=NOW,
+    )
+    try:
+        await SqlComputerTaskStore(tasks_engine).enqueue(task)
+        with pytest.raises(asyncio.CancelledError):
+            await deliver_computer_task(
+                task, jobs=a, tasks=_CancelledAfterCommit(tasks_engine), clock=lambda: NOW)
+        [filed] = await a.kind_since(kind="computer", since=NOW)
+
+        assert await _holder(clean_pg_url, filed.id) is not None
+        assert await _boot(b) == set()
+    finally:
+        await a.aclose()
+        await b.aclose()
+        await tasks_engine.dispose()
+
+
 async def test_the_keepalive_retakes_a_cut_lock_and_stops_with_the_last_lock(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     a, b = SqlComputeJobStore(engine, keepalive_seconds=0.01), _store(clean_pg_url)

@@ -69,9 +69,8 @@ async def seed_job(subject: Subject, overlay: CircleOverlay, *, person: str, now
         task_sha256=hashlib.sha256(brief.objective.encode()).hexdigest(),
         context_sha256=hashlib.sha256(b'[]').hexdigest(), kind='subagent',
         payload=brief.as_payload())
-    engine = create_sql_engine(subject.database_url)
+    store = SqlComputeJobStore(create_sql_engine(subject.database_url))
     try:
-        store = SqlComputeJobStore(engine)
         await store.create(job)
         if overlay.job == 'checked_complete':
             document_id = str(uuid4())
@@ -115,4 +114,4 @@ async def seed_job(subject: Subject, overlay: CircleOverlay, *, person: str, now
             raise ValueError('circle job lifecycle readback missing')
         return str(job_id)
     finally:
-        await engine.dispose()
+        await store.aclose()  # its owner lock too, so a later boot can recover the job

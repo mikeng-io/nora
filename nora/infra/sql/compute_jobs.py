@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 from uuid import UUID
 
@@ -31,7 +32,6 @@ OWNER_NS = "nora.compute_job.owner"
 _TRY = sa.text("SELECT pg_try_advisory_lock(hashtext(:ns), hashtext(:k))")
 _UNLOCK = sa.text("SELECT pg_advisory_unlock(hashtext(:ns), hashtext(:k))")
 _LIVE = sa.text("SELECT true")
-_LOST = (sa.exc.SQLAlchemyError, OSError)
 #: While any lock is held its connection runs a query this often, so no server closes it as
 #: idle; with none held it runs nothing.
 KEEPALIVE_SECONDS = 60.0
@@ -97,16 +97,27 @@ class SqlComputeJobStore:
         self._keepalive_seconds = keepalive_seconds
         self._keepalive: asyncio.Task[None] | None = None
 
-    async def _on_owner(self, stmt: sa.TextClause, job_id: UUID | None = None) -> bool:
-        # A lost owner connection lost its locks: reconnect, take each held row again, retry once.
-        params = {"ns": OWNER_NS, "k": str(job_id)}
+    async def _turn(self, step: Callable[[], Awaitable[bool]]) -> bool:
+        """One step on the owner connection; it stays open only while a lock is held."""
         async with self._owner_turn:
             try:
-                return bool((await (await self._owner_conn()).execute(stmt, params)).scalar())
-            except _LOST:
-                log.warning("compute job owner connection lost; taking its locks again")
-                await self._reconnect()
-                return bool((await (await self._owner_conn()).execute(stmt, params)).scalar())
+                return await step()
+            finally:
+                if not self._held:
+                    await self._close_owner()
+
+    async def _run(self, stmt: sa.TextClause, job_id: UUID | None = None) -> bool:
+        # A dropped owner connection lost its locks: reconnect, take each held row again, retry
+        # once. Any other error leaves the session and its locks as they are, and is raised.
+        params = {"ns": OWNER_NS, "k": str(job_id)}
+        try:
+            return bool((await (await self._owner_conn()).execute(stmt, params)).scalar())
+        except (sa.exc.DBAPIError, OSError) as exc:
+            if isinstance(exc, sa.exc.DBAPIError) and not exc.connection_invalidated:
+                raise
+            log.warning("compute job owner connection lost; taking its locks again")
+            await self._reconnect()
+            return bool((await (await self._owner_conn()).execute(stmt, params)).scalar())
 
     async def _owner_conn(self) -> AsyncConnection:
         if self._owner is None:
@@ -126,13 +137,27 @@ class SqlComputeJobStore:
                 self._held.discard(job_id)
                 log.error("compute job %s: owner lock taken by another process", job_id)
 
+    async def _close_owner(self) -> None:
+        """End the owner session: invalidated, never returned to the pool with locks on it."""
+        old, self._owner = self._owner, None
+        if old is not None:
+            with contextlib.suppress(Exception):
+                await old.invalidate()
+            with contextlib.suppress(Exception):
+                await old.close()
+
     async def _take(self, job_id: UUID) -> bool:
         """This store holds the row: already, or by taking its free lock now."""
-        if job_id not in self._held and await self._on_owner(_TRY, job_id):
-            self._held.add(job_id)
-            if self._keepalive is None or self._keepalive.done():
-                self._keepalive = asyncio.create_task(self._keep_alive())
-        return job_id in self._held
+        async def take() -> bool:
+            if job_id not in self._held and await self._run(_TRY, job_id):
+                self._held.add(job_id)
+            return job_id in self._held
+
+        if not await self._turn(take):
+            return False
+        if self._keepalive is None or self._keepalive.done():
+            self._keepalive = asyncio.create_task(self._keep_alive())
+        return True
 
     async def _keep_alive(self) -> None:
         # Beat while a lock is held, so a lost connection is noticed and its locks taken
@@ -141,30 +166,35 @@ class SqlComputeJobStore:
             await asyncio.sleep(self._keepalive_seconds)
             if self._held:
                 try:
-                    await self._on_owner(_LIVE)
+                    await self._turn(lambda: self._run(_LIVE))
                 except Exception:  # the database is away; the next beat retries
                     log.exception("compute job owner keepalive failed")
+
+    async def _prove(self) -> None:
+        """Prove the owner connection, or take its locks again, before acting on a held row."""
+        if self._held:
+            await self._turn(lambda: self._run(_LIVE))
 
     async def hold(self, job_id: UUID) -> None:
         if not await self._take(job_id):
             raise RuntimeError(f"compute job {job_id}: another process holds its owner lock")
 
     async def release(self, job_id: UUID) -> None:
-        if job_id not in self._held:
-            return
-        self._held.discard(job_id)
-        async with self._owner_turn:
-            if self._owner is not None:
-                with contextlib.suppress(*_LOST):  # a dead connection freed it already
-                    await self._owner.execute(_UNLOCK, {"ns": OWNER_NS, "k": str(job_id)})
-            if not self._held:
-                await self._close_owner()  # the last lock: nothing stays open, the database idles
+        # A written row keeps its owner. A check that fails or is cancelled keeps the lock:
+        # a stray hold beats an open row with no owner.
+        if job_id in self._held and await self.get(job_id) is None:
+            await self._release(job_id)
 
-    async def _close_owner(self) -> None:
-        old, self._owner = self._owner, None
-        if old is not None:
-            with contextlib.suppress(*_LOST):
-                await old.close()
+    async def _release(self, job_id: UUID) -> None:
+        async def unlock() -> bool:
+            if job_id in self._held:
+                self._held.discard(job_id)
+                if self._owner is not None:
+                    await self._owner.execute(_UNLOCK, {"ns": OWNER_NS, "k": str(job_id)})
+            return True
+
+        with contextlib.suppress(sa.exc.DBAPIError, OSError):  # a dead session freed it
+            await self._turn(unlock)
 
     async def create(self, job: ComputeJob) -> None:
         open_row = job.state in (ComputeJobState.PENDING, ComputeJobState.FIRING)
@@ -187,8 +217,7 @@ class SqlComputeJobStore:
     async def pending(
         self, *, limit: int, adopt_kinds: frozenset[str] = frozenset(),
     ) -> list[ComputeJob]:
-        if self._held:  # prove the owner connection, or take its locks again, before acting
-            await self._on_owner(_LIVE)
+        await self._prove()
         mine = [COMPUTE_JOBS.c.id.in_(sorted(self._held, key=str))] if self._held else []
         if adopt_kinds:
             mine.append(COMPUTE_JOBS.c.kind.in_(sorted(adopt_kinds)))
@@ -220,11 +249,10 @@ class SqlComputeJobStore:
         async with self._engine.connect() as conn:
             ended = (await conn.execute(stmt)).scalars().all()
         for job_id in ended:
-            await self.release(job_id)
+            await self._release(job_id)
 
     async def owned(self, job_ids: list[UUID]) -> set[UUID]:
-        if self._held:
-            await self._on_owner(_LIVE)
+        await self._prove()
         mine = [job_id for job_id in job_ids if job_id in self._held]
         if not mine:
             return set()
@@ -331,7 +359,7 @@ class SqlComputeJobStore:
         stmt = sa.update(COMPUTE_JOBS).where(COMPUTE_JOBS.c.id == job_id).values(**values)
         async with self._engine.begin() as conn:
             result = await conn.execute(stmt)
-        await self.release(job_id)
+        await self._release(job_id)
         return bool(result.rowcount)
 
     async def sweep_firing(self, *, now: Any) -> list[ComputeJob]:
@@ -377,7 +405,7 @@ class SqlComputeJobStore:
                 rows = (await conn.execute(stmt.returning(*COMPUTE_JOBS.c))).all()
         finally:
             for job_id in taken:
-                await self.release(job_id)
+                await self._release(job_id)
         return [_row_to_job(r) for r in rows]
 
     async def aclose(self) -> None:
