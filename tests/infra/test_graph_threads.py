@@ -151,10 +151,21 @@ async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
     )
     policy = Policy(rooms, _by_id={("signal", room.primary_id): room for room in rooms})
     persons = Persons(people, {("signal", DM_A): A, ("signal", DM_B): B})
+    scenario = Scenario(engine, persons, policy)
     try:
-        yield Scenario(engine, persons, policy)
+        await record_lines(scenario, {ROOM: A, OTHER_ROOM: B}, {DM_A: A, DM_B: B})
+        yield scenario
     finally:
         await engine.dispose()
+
+
+async def record_lines(
+    scenario: Scenario, shared: dict[str, str], direct: dict[str, str] | None = None,
+) -> None:
+    """One recorded line per room, as every room Nora is in has: what tells what it is."""
+    for room, person in {**shared, **(direct or {})}.items():
+        await scenario.item(f"line:{room}", "Hello", room=room, person=person,
+                            dm=room in (direct or {}), origin_room=f"signal:{room}")
 
 
 @dataclass

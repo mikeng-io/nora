@@ -30,6 +30,7 @@ from nora.memory import (
     ReadOperation,
     ReadProjection,
     RetrievalUnavailableError,
+    decide_rooms,
     full_room_refs,
 )
 from nora.testing.graph_member_read import FakeMemberRead
@@ -156,6 +157,14 @@ class FakeGraphQueryEngine:
                 room_key(*room) for room, holder in self._holders.items() if holder == viewer
             ) & direct,
         )
+        # What each room is comes from its recorded lines, hidden ones too, as in the engine.
+        recorded: dict[str, frozenset[str]] = {}
+        for version in self.versions:
+            row, said = version.row, (version.row.image or {}).get("conversation_type")
+            key = known.get(row.origin_room or "")
+            if row.unit == unit and row.source == "messages" and said in ("dm", "group") and key:
+                recorded[key] = recorded.get(key, frozenset()) | {str(said)}
+        scope = decide_rooms(scope, recorded)
         rows = tuple(
             version.row for version in self.versions
             if version.row.unit == unit and version.superseded_at is None

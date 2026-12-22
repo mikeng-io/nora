@@ -2446,6 +2446,7 @@ CREATE INDEX idx_messages_conv_ts ON public.messages USING btree (conversation_i
 CREATE INDEX idx_messages_direct_owner ON public.messages USING btree (direct_owner, ts, id) WHERE (direct_owner IS NOT NULL);
 CREATE INDEX idx_messages_dream_lag ON public.messages USING btree (conversation_id, id) WHERE (is_nora = 0);
 CREATE INDEX idx_messages_is_nora ON public.messages USING btree (is_nora);
+CREATE INDEX idx_messages_room_kind ON public.messages USING btree (conversation_id, platform, conversation_type);
 CREATE INDEX idx_messages_unowned_direct ON public.messages USING btree (person_id) WHERE ((conversation_type = 'dm'::text) AND (direct_owner IS NULL));
 CREATE INDEX idx_nora_act_outcome_act ON public.nora_act_outcome USING btree (act_id, id);
 CREATE INDEX idx_nora_act_pass ON public.nora_act USING btree (unit, pass);

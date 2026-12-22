@@ -9,7 +9,7 @@ out. A deed's account is judged apart and leaves only as that account (observati
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from nora.domain.lineage import MESSAGE, UNRESOLVED, Lineage, RoomFacts, room_key
@@ -65,6 +65,17 @@ def full_room_refs(rooms: Iterable[RoomFacts]) -> dict[str, str]:
         room_key(room.platform, ref): room_key(room.platform, room.primary_id)
         for room in rooms for ref in room.ids
     }
+
+
+def decide_rooms(scope: MemberScope, recorded: Mapping[str, frozenset[str]]) -> MemberScope:
+    """What a room is comes from its recorded lines, who holds it from access. A room held now
+    or recorded `dm` is direct; one recorded `group` and never `dm` is shared; one with no
+    recorded line is neither, so no member is shown its rows. `recorded` gives each room key
+    the kinds its lines say, hidden and deleted lines too."""
+    direct = scope.direct_rooms | frozenset(
+        key for key, kinds in recorded.items() if "dm" in kinds)
+    shared = frozenset(key for key, kinds in recorded.items() if "group" in kinds) - direct
+    return replace(scope, rooms=scope.rooms & shared, direct_rooms=direct)
 
 
 #: Where a stored room reference was said: its room key, and for a direct room the viewer

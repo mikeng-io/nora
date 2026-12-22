@@ -11,6 +11,7 @@ from uuid import NAMESPACE_DNS, uuid4, uuid5
 
 import aiohttp
 import pytest
+import sqlalchemy as sa
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -47,6 +48,7 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.migrations_runner import run_migrations
+from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.memory import wire as memory_wire
 from nora.memory.domain.threads import thread_address
@@ -163,6 +165,14 @@ async def _intention(graph: SqlCognitiveGraph, key: str, room: str, text: str, *
 
 async def _seed(engine: AsyncEngine) -> None:
     graph = SqlCognitiveGraph(engine)
+    # One recorded line per room tells what it is: shared on `group`, direct on `dm`.
+    async with engine.begin() as conn:
+        for room, kind in ((ROOM_GROUP[1], "group"), (ROOM_OPEN[1], "group"),
+                           (ROOM_OTHER[1], "group"), (DM_A, "dm"), (DM_B, "dm")):
+            await conn.execute(sa.insert(MESSAGES).values(
+                platform="signal", conversation_id=room, conversation_type=kind,
+                sender_id="generated-sender", ts=int(NOW.timestamp() * 1000), body="Hello",
+            ))
     await _intention(graph, "intention:group", ROOM_GROUP[1], "Group errand")
     await _intention(graph, "intention:open", ROOM_OPEN[1], "Open room errand")
     await _intention(graph, "intention:own-dm", DM_A, "My own errand")

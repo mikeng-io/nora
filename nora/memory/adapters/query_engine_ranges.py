@@ -241,6 +241,33 @@ async def newest_room_items(
     return tuple((key, at) for key, at in await conn.execute(statement))
 
 
+async def recorded_room_kinds(
+    conn: AsyncConnection, rooms: tuple[tuple[str, str], ...],
+) -> dict[tuple[str, str], frozenset[str]]:
+    """What each conversation's recorded lines say it is, `dm` or `group`. Hidden and deleted
+    lines count too, since a room's kind is not its content."""
+    if not rooms:
+        return {}
+    m = MESSAGES.c
+
+    def kind(platform: str, ref: str, pick: Any) -> sa.ScalarSelect[Any]:
+        # A line says `dm` or `group`, so the least and the greatest kind tell both; each is
+        # one probe of `idx_messages_room_kind`, never a scan of the room's history.
+        return sa.select(pick(m.conversation_type)).where(
+            m.conversation_id == ref, m.platform == platform,
+        ).scalar_subquery()
+
+    statement = sa.union_all(*(
+        sa.select(sa.literal(platform), sa.literal(ref),
+                  kind(platform, ref, sa.func.min), kind(platform, ref, sa.func.max))
+        for platform, ref in rooms
+    ))
+    return {
+        (platform, ref): frozenset(found for found in (least, greatest) if found is not None)
+        for platform, ref, least, greatest in await conn.execute(statement)
+    }
+
+
 async def deed_ids_serving(
     conn: AsyncConnection, unit: str, intentions: tuple[str, ...], cap: int,
     rooms: tuple[str, ...],

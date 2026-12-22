@@ -65,6 +65,7 @@ from nora.memory.domain.intention_operations import (
 )
 from nora.memory.domain.member_scope import MemberScope as MemberScope
 from nora.memory.domain.member_scope import Place as Place
+from nora.memory.domain.member_scope import decide_rooms as decide_rooms
 from nora.memory.domain.member_scope import deed_account_permits as deed_account_permits
 from nora.memory.domain.member_scope import evidence_rooms as evidence_rooms
 from nora.memory.domain.member_scope import full_room_refs as full_room_refs

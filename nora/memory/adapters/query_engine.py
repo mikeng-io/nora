@@ -17,6 +17,7 @@ from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_member import (
     MemberAccess,
     SqlMemberRead,
+    decided_scope,
     member_read,
     member_scope,
 )
@@ -115,6 +116,8 @@ class SqlGraphQueryEngine:
                     self._viewer_access, self._access, unit, viewer,
                 )
             async with _read_snapshot(self._engine) as conn:
+                async with asyncio.timeout_at(deadline):
+                    scope = await decided_scope(conn, scope)
                 session = member_read(
                     conn, scope, snapshot, self._access.access, time, budget, deadline,
                 )

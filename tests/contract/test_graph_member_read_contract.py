@@ -36,7 +36,27 @@ async def _no_access(viewer):
     raise RuntimeError("access unavailable")
 
 
-def _member_backend(kind, scenario, viewer_access=_viewer):
+async def _member_backend(kind, scenario, viewer_access=_viewer):
+    backend = _backend(kind, scenario, viewer_access)
+    await _record_lines(scenario, backend, {ROOM: "group", OTHER_ROOM: "group", DM: "dm"})
+    return backend
+
+
+async def _record_lines(scenario, backend, rooms):
+    """One recorded line per room, which is what tells a shared room from a direct one."""
+    for room, kind in rooms.items():
+        if isinstance(backend, FakeGraphQueryEngine):
+            backend.versions.append(FakeGraphVersion(GraphRow(
+                UNIT, f"line:{room}", "item", "messages", "live", AT, asserted_at=AT,
+                origin_room=f"signal:{room}", exposure="external",
+                image={"conversation_type": kind, "lineage": []},
+            ), recorded_at=AT))
+        else:
+            await scenario.item(f"line:{room}", room=room, dm=kind == "dm",
+                                origin_room=f"signal:{room}")
+
+
+def _backend(kind, scenario, viewer_access):
     if kind == "sql":
         _, access = managed_member_access(scenario.persons)
         lineage = LineagePolicy.from_policy(scenario.policy, access=access)
@@ -85,7 +105,7 @@ async def _member_row(scenario, backend, graph_id, *, kind="claim", room=f"signa
 
 @pytest.mark.parametrize("kind", ["sql", "fake"])
 async def test_a_member_read_shows_only_what_the_member_rule_admits(kind, scenario):
-    backend = _member_backend(kind, scenario)
+    backend = await _member_backend(kind, scenario)
     await _member_row(scenario, backend, "shown")
     await _member_row(scenario, backend, "own-direct", room=f"signal:{DM}")
     await _member_row(scenario, backend, "internal", exposure="internal")
@@ -104,7 +124,7 @@ async def test_a_member_read_shows_only_what_the_member_rule_admits(kind, scenar
 
 @pytest.mark.parametrize("kind", ["sql", "fake"])
 async def test_a_member_is_told_a_deed_only_as_its_account(kind, scenario):
-    backend = _member_backend(kind, scenario)
+    backend = await _member_backend(kind, scenario)
     await _member_row(scenario, backend, "plan", kind="intention")
     words = {"text": "Called pass: ended answered.", "outcome": "answered"}
     await _member_row(scenario, backend, "deed", kind="graph_deed", intention_id="plan", **words)
@@ -121,7 +141,7 @@ async def test_a_member_is_told_a_deed_only_as_its_account(kind, scenario):
 
 @pytest.mark.parametrize("kind", ["sql", "fake"])
 async def test_a_member_read_is_unavailable_without_an_answer_from_access(kind, scenario):
-    backend = _member_backend(kind, scenario, viewer_access=_no_access)
+    backend = await _member_backend(kind, scenario, viewer_access=_no_access)
     with pytest.raises(RetrievalUnavailableError, match="member_access_unavailable"):
         async with backend.open_member(UNIT, OTHER, GraphReadTime(AT), _BUDGET):
             pytest.fail("a read opened without an answer from managed access")
@@ -129,7 +149,7 @@ async def test_a_member_read_is_unavailable_without_an_answer_from_access(kind, 
 
 @pytest.mark.parametrize("kind", ["sql", "fake"])
 async def test_a_structure_read_keeps_what_orders_a_thread_and_no_content(kind, scenario):
-    backend = _member_backend(kind, scenario)
+    backend = await _member_backend(kind, scenario)
     end = AT + timedelta(hours=1)
     await _member_row(scenario, backend, "plan", kind="intention", ended=end)
     await _member_row(scenario, backend, "deed", kind="graph_deed", intention_id="plan",
@@ -144,7 +164,7 @@ async def test_a_structure_read_keeps_what_orders_a_thread_and_no_content(kind, 
 
 @pytest.mark.parametrize("kind", ["sql", "fake"])
 async def test_a_repeated_id_is_one_and_a_closed_read_counts_nothing(kind, scenario):
-    backend = _member_backend(kind, scenario)
+    backend = await _member_backend(kind, scenario)
     await _member_row(scenario, backend, "plan", kind="intention")
     async with backend.open_member(UNIT, OTHER, GraphReadTime(AT), _BUDGET) as read:
         current = await read.current(("plan", "plan"))
@@ -167,12 +187,13 @@ async def test_items_since_counts_every_full_id_of_the_room_and_no_bare_one(kind
         rooms, _by_id={("signal", ref): room for room in rooms for ref in room.ids},
     ))
     if kind == "sql":
-        backend = _member_backend(kind, scenario)
+        backend = await _member_backend(kind, scenario)
     else:
         backend = FakeGraphQueryEngine(
             {("signal", ROOM): UNIT}, viewer_access=_viewer,
             also_ids={("signal", ROOM): frozenset({_ALSO})},
         )
+        await _record_lines(scenario, backend, {ROOM: "group"})
     # A thread counts after the situation it shows, so the room is placed by then.
     await _member_row(scenario, backend, "situation")
     said = AT + timedelta(minutes=1)

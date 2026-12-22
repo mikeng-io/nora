@@ -25,6 +25,7 @@ from nora.memory.adapters.query_engine_ranges import (
     deed_ids_serving,
     newest_room_items,
     open_anchor_ids,
+    recorded_room_kinds,
 )
 from nora.memory.adapters.query_engine_rows import GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -33,6 +34,7 @@ from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.member_scope import (
     MemberScope,
     Place,
+    decide_rooms,
     deed_account_permits,
     evidence_rooms,
     full_room_refs,
@@ -347,6 +349,17 @@ class SqlMemberRead:
 
     def close(self) -> None:
         self._session.close()
+
+
+async def decided_scope(conn: Any, scope: MemberScope) -> MemberScope:
+    """The scope with each listed room decided from its recorded lines, read in the snapshot."""
+    refs = tuple(sorted({(platform, ref) for platform, _, ref in (
+        key.partition(":") for key in scope.known)}))
+    recorded: dict[str, frozenset[str]] = {}
+    for (platform, ref), kinds in (await recorded_room_kinds(conn, refs)).items():
+        key = scope.known[room_key(platform, ref)]
+        recorded[key] = recorded.get(key, frozenset()) | kinds
+    return decide_rooms(scope, recorded)
 
 
 def member_read(
