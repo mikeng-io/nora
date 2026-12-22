@@ -127,6 +127,17 @@ class InstagramPlatformConfig(BaseModel):
     account_key: str = "default"
 
 
+class TelegramPlatformConfig(BaseModel):
+    """Telegram runs only through its bridge, which holds the bot token; the app never does."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+    base_url: str = "http://telegram-bridge:18094"
+    mode: Literal["bridge"] = "bridge"
+    account_key: str = "default"
+
+
 class BridgesConfig(BaseModel):
     """Bridge mode requires the shared Redis stream. Name its environment variable
     here to keep credentials out of config."""
@@ -148,6 +159,7 @@ class PlatformsConfig(BaseModel):
     discord: DiscordPlatformConfig = Field(default_factory=DiscordPlatformConfig)
     whatsapp: WhatsAppPlatformConfig = Field(default_factory=WhatsAppPlatformConfig)
     instagram: InstagramPlatformConfig = Field(default_factory=InstagramPlatformConfig)
+    telegram: TelegramPlatformConfig = Field(default_factory=TelegramPlatformConfig)
 
 
 class LimitsConfig(BaseModel):
