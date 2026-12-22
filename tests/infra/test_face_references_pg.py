@@ -262,6 +262,30 @@ async def test_a_leave_during_a_learning_write_leaves_no_reference(engine: Async
     assert await _held(engine) == []
 
 
+@pytest.mark.parametrize("write", ["reference", "name"])
+async def test_a_link_to_an_id_that_is_off_during_a_write_leaves_nothing(
+    engine: AsyncEngine, write: str,
+) -> None:
+    refs, choices = _references(engine), SqlRecognitionChoice(engine)
+    bindings = SqlBindingStore(engine)
+    await refs.replace(UNIT, PERSON, [_face(1)])
+    await choices.turn_off(("person-face-c",), set_by="person-face-c", erasers=())
+    before = await bindings.identity_ids(PERSON)
+    await bindings.add_alias(former_id="person-face-c", person_id=PERSON)
+    read, stale = refs._identity_ids, [before]
+
+    async def ids_read_before_the_link(person_id: str) -> tuple[str, ...] | None:
+        return stale.pop() if stale else await read(person_id)
+
+    refs._identity_ids = ids_read_before_the_link
+    if write == "reference":
+        assert await refs.replace(UNIT, PERSON, [_face(2)]) == 0
+    else:
+        async with engine.begin() as conn:
+            assert await refs.nameable(conn, unit=UNIT, person_id=PERSON, item="item-1",
+                                       reference=_face(1).picture_sha256) is None
+
+
 @pytest.mark.parametrize("how", ["accounts", "former id"])
 @pytest.mark.parametrize("off", [True, False])
 async def test_linking_an_id_that_is_off_erases_what_was_learned_of_either(

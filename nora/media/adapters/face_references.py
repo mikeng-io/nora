@@ -90,14 +90,19 @@ class SqlFaceReferences:
         async with self._engine.begin() as conn:
             return await self.replace_on(conn, unit, ids, faces)
 
+    async def _holdable(self, conn: AsyncConnection, unit: str, ids: tuple[str, ...]) -> bool:
+        """Lock the person, then ask whether anything may be held of them in `unit`. A leave, an
+        off and a link take the same lock, so what they changed since `ids` were read is seen."""
+        await lock_people(conn, ids)
+        return (await self._identity_ids(ids[0]) == ids
+                and unit in await self._member_units(ids[0])
+                and not await self._choices.off_among(conn, ids))
+
     async def replace_on(
         self, conn: AsyncConnection, unit: str, ids: tuple[str, ...], faces: Sequence[LearnedFace],
     ) -> int:
-        """`replace` inside the caller's transaction. Membership and the choice are read under
-        the lock a leave and an off take, so neither can end in between."""
-        await lock_people(conn, ids)
-        if (unit not in await self._member_units(ids[0])
-                or await self._choices.off_among(conn, ids)):
+        """`replace` inside the caller's transaction, under the person's lock."""
+        if not await self._holdable(conn, unit, ids):
             return 0
         refused = set(await conn.scalars(
             sa.select(_X.picture_sha256).where(_X.person_id.in_(ids))))
@@ -178,9 +183,7 @@ class SqlFaceReferences:
         ids = await self._identity_ids(person_id)
         if not ids:
             return None
-        await lock_people(conn, ids)
-        if (unit not in await self._member_units(ids[0])
-                or await self._choices.off_among(conn, ids)):
+        if not await self._holdable(conn, unit, ids):
             return None
         i = SOCIAL_ITEM.c
         refused = sa.exists().where(
