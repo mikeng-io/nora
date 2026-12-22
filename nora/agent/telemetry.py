@@ -284,10 +284,7 @@ def _model_error(error: BaseException) -> str:
     for cause in _exception_chain(error):
         status = getattr(cause, "status_code", None)
         if type(status) is not int:
-            response = getattr(cause, "response", None)
-            status = (response.get("ResponseMetadata", {}).get("HTTPStatusCode")
-                      if isinstance(response, dict)  # botocore's error shape
-                      else getattr(response, "status_code", None))
+            status = getattr(getattr(cause, "response", None), "status_code", None)
         if type(status) is int:
             return f"{name} (HTTP {status})"
     return name

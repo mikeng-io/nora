@@ -25,15 +25,18 @@ class ProviderConfig(BaseModel):
 
     @model_validator(mode="after")
     def _has_what_its_api_needs(self) -> ProviderConfig:
-        keyed: tuple[str, ...] = ("base_url", "api_key_env")
-        signed: tuple[str, ...] = ("region",)
-        needed, unused = (signed, keyed) if self.api == BEDROCK else (keyed, signed)
-        for name in needed:
-            if not getattr(self, name):
-                raise ValueError(f'a provider with api = "{self.api}" requires {name}')
-        for name in unused:
-            if getattr(self, name):
-                raise ValueError(f'a provider with api = "{self.api}" takes no {name}')
+        if self.api == BEDROCK:
+            missing = [] if self.region else ["region"]
+            unused = [name for name in ("base_url", "api_key_env") if getattr(self, name)]
+        else:
+            # Present but empty is allowed: the block may be a placeholder nothing uses.
+            missing = [name for name in ("base_url", "api_key_env")
+                       if name not in self.model_fields_set]
+            unused = ["region"] if self.region else []
+        if missing:
+            raise ValueError(f'a provider with api = "{self.api}" requires {missing[0]}')
+        if unused:
+            raise ValueError(f'a provider with api = "{self.api}" takes no {unused[0]}')
         if self.region and not _REGION.fullmatch(self.region):
             raise ValueError(f"region = {self.region!r} is not an AWS Region name")
         return self

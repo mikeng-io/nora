@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import threading
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import aclosing
@@ -14,13 +15,14 @@ from contextvars import ContextVar
 from typing import Any
 
 import boto3
+import botocore.session
 from botocore.config import Config as BotocoreConfig
-from botocore.exceptions import ClientError, HTTPClientError
+from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotocoreConnectionError
 from strands.models.bedrock import BedrockModel
-from strands.types.exceptions import ModelThrottledException
+from strands.types.exceptions import ContextWindowOverflowException, ModelThrottledException
 
-from nora.domain.run_budget import RunBudget, active_run_budget
+from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 
 from .bedrock_models import ModelChoiceError, ModelFacts, facts_for
 from .punctuation import _clean
@@ -32,6 +34,10 @@ ADMISSION_TIMEOUT_SECONDS = 30
 
 class CallEndedError(RuntimeError):
     """The model call was cancelled before its request was sent."""
+
+
+class BedrockCallError(RuntimeError):
+    """A failed call, in words that hold nothing from the request or the sign-in."""
 
 
 class _Call:
@@ -123,12 +129,40 @@ def _whole_input(usage: Mapping[str, Any]) -> dict[str, Any]:
     return {**usage, "inputTokens": total, "totalTokens": total + usage["outputTokens"]}
 
 
-def _is_transient(error: Exception) -> bool:
+def _is_transient(error: BaseException, status: Any) -> bool:
     """A failure the chat-completions client also retries: no answer, or a server-side one."""
-    if not isinstance(error, ClientError):
-        return isinstance(error, HTTPClientError | BotocoreConnectionError)
-    status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
-    return status in (408, 409, 429) or status >= 500
+    if isinstance(error, ClientError):
+        return isinstance(status, int) and (status in (408, 409, 429) or status >= 500)
+    # A bare HTTPClientError is a request that could not be built, such as a malformed token.
+    return (isinstance(error, HTTPClientError | BotocoreConnectionError)
+            and type(error) is not HTTPClientError)
+
+
+#: AWS's documented wording for a request field a model does not take. Only the field is quoted.
+_UNSUPPORTED_FIELD = re.compile(r"This model doesn't support the ([A-Za-z.]{1,80}) field")
+
+
+def _safe_error(error: Exception, *, started: bool) -> Exception:
+    """The failure retold without its text: AWS and botocore quote headers and request words."""
+    known = isinstance(error, ModelThrottledException | ContextWindowOverflowException)
+    cause = (error.__cause__ or error) if known else error
+    status = None
+    text = f"the Bedrock call failed: {type(cause).__name__}"
+    if isinstance(cause, ClientError):
+        details, meta = cause.response.get("Error", {}), cause.response.get("ResponseMetadata", {})
+        status = meta.get("HTTPStatusCode")
+        text = (f"Bedrock refused the call: {details.get('Code')} "
+                f"(HTTP {status}, request {meta.get('RequestId')})")
+        if field := _UNSUPPORTED_FIELD.search(str(details.get("Message"))):
+            text += f"; the model does not support {field[1]}"
+    safe: Any = BedrockCallError(text)
+    if isinstance(error, ContextWindowOverflowException):
+        safe = ContextWindowOverflowException(text)
+    elif not started and (known or _is_transient(cause, status)):
+        # The one error Nora's retry policy retries, inside the turn's own deadline.
+        safe = ModelThrottledException(text)
+    safe.status_code = status
+    return safe.with_traceback(error.__traceback__)
 
 
 def _tool_choice(choice: Any) -> dict[str, Any]:
@@ -167,11 +201,11 @@ class ConverseModel(BedrockModel):
         params = model_config.pop("params", None)
         if params is not None:
             facts, effort = self._facts, params["reasoning_effort"]
-            facts.check(max_tokens=params["max_tokens"], effort=effort,
-                        tool_choice=params["tool_choice"])
+            facts.check(max_tokens=params["max_tokens"], temperature=params["temperature"],
+                        effort=effort, tool_choice=params["tool_choice"])
             self._params = dict(params)
             model_config["max_tokens"] = params["max_tokens"]
-            if facts.sends_temperature:
+            if facts.temperature:
                 model_config["temperature"] = params["temperature"]
             if facts.sends_effort and effort != "none":
                 model_config["additional_request_fields"] = {
@@ -192,7 +226,9 @@ class ConverseModel(BedrockModel):
         choice = self._params["tool_choice"]
         if tool_choice is None:
             tool_choice = _tool_choice(choice)
-            if choice == "none":  # Converse has no such choice, so she is offered no tool
+            if choice == "none":
+                # Converse has no such choice, so Nora's tools are withheld. The SDK still sends
+                # one `noop` tool when the history holds tool blocks, because AWS requires a list.
                 tool_specs = None
         request = super().format_request(
             messages, tool_specs, system_prompt_content, tool_choice, *args, **kwargs)
@@ -207,6 +243,7 @@ class ConverseModel(BedrockModel):
                      **kwargs: Any) -> AsyncGenerator[Any, None]:
         call: Any = _Call(cancel_signal)
         started = False
+        failure: Exception | None = None
         try:
             async with aclosing(super().stream(
                 messages, tool_specs, system_prompt, cancel_signal=call, **kwargs,
@@ -219,13 +256,16 @@ class ConverseModel(BedrockModel):
                         call.settle(usage)
                     yield event
             call.require_settled()
-        except (ClientError, HTTPClientError, BotocoreConnectionError) as exc:
-            if started or not _is_transient(exc):
-                raise
-            # The one error Nora's retry policy retries, inside the turn's own deadline.
-            raise ModelThrottledException(str(exc)) from exc
+        except (RunBudgetError, CallEndedError) as exc:
+            exc.__cause__ = exc.__context__ = None
+            failure = exc
+        except Exception as exc:  # noqa: BLE001 — whatever it is, its text may hold the sign-in
+            failure = _safe_error(exc, started=started)
         finally:
             call.finish()
+        # Raised out here so the original is not chained: a log prints the whole chain.
+        if failure is not None:
+            raise failure
 
     def _stream(self, callback: Any, *args: Any, **kwargs: Any) -> None:
         """The SDK's worker-thread half: bind this call to every request the thread sends."""
@@ -237,16 +277,25 @@ class BedrockConnection:
     """One Region's client, shared by every model built on it."""
 
     def __init__(self, *, region: str, timeout_seconds: float) -> None:
-        session = boto3.Session(region_name=region)
-        if not os.environ.get("AWS_BEARER_TOKEN_BEDROCK") and session.get_credentials() is None:
+        failed, signed_in = "", bool(os.environ.get("AWS_BEARER_TOKEN_BEDROCK"))
+        try:
+            core = botocore.session.get_session()
+            # Words and sign-in go to AWS only, whatever address the environment or profile names.
+            # Set on the session so the role exchange obeys it too.
+            core.set_config_variable("ignore_configured_endpoint_urls", True)
+            session = boto3.Session(botocore_session=core, region_name=region)
+            signed_in = signed_in or session.get_credentials() is not None
+            # One attempt: a retry inside botocore would sleep outside the turn's deadline.
+            self.client: Any = session.client("bedrock-runtime", config=BotocoreConfig(
+                connect_timeout=CONNECT_TIMEOUT_SECONDS, read_timeout=timeout_seconds,
+                retries={"total_max_attempts": 1}))
+        except BotoCoreError as exc:
+            failed = f" ({type(exc).__name__})"
+        if failed or not signed_in:
             raise ModelChoiceError(
-                "no AWS sign-in found for the bedrock-converse provider: give this process a "
-                "role, a profile or AWS's own environment variables")
+                f"no AWS sign-in found for the bedrock-converse provider{failed}: give this "
+                "process a role, a profile or AWS's own environment variables")
         self.region = region
-        # One attempt: a retry inside botocore would sleep outside the turn's deadline.
-        self.client: Any = session.client("bedrock-runtime", config=BotocoreConfig(
-            connect_timeout=CONNECT_TIMEOUT_SECONDS, read_timeout=timeout_seconds,
-            retries={"total_max_attempts": 1}))
         self.client.meta.events.register("before-send.bedrock-runtime", _guard_dispatch)
 
     def model(self, *, model_id: str, params: dict[str, Any]) -> ConverseModel:
@@ -255,8 +304,9 @@ class BedrockConnection:
 
     @property
     def chat(self) -> Any:
-        raise RuntimeError("a bedrock-converse provider has no chat completions: name an "
-                           "openai-chat-completions provider for this purpose")
+        raise RuntimeError(
+            "reading pictures, audio and video is not available on a bedrock-converse provider: "
+            "name an openai-chat-completions provider in [model_routes.vision]")
 
     async def close(self) -> None:
         await asyncio.to_thread(self.client.close)

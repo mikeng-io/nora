@@ -29,9 +29,10 @@ def _header(name: str, value: str) -> bytes:
 def frame(event: Event) -> bytes:
     """One `application/vnd.amazon.eventstream` message."""
     name, payload = event
+    kind = "exception" if name.endswith("Exception") else "event"
     body = json.dumps(payload).encode()
-    headers = (_header(":event-type", name) + _header(":content-type", "application/json")
-               + _header(":message-type", "event"))
+    headers = (_header(f":{kind}-type", name) + _header(":content-type", "application/json")
+               + _header(":message-type", kind))
     prelude = struct.pack("!II", 16 + len(headers) + len(body), len(headers))
     head = prelude + struct.pack("!I", crc32(prelude)) + headers + body
     return head + struct.pack("!I", crc32(head))
@@ -74,11 +75,13 @@ class _Raw:
 
 
 class BedrockWire:
-    """Answers each HTTP attempt with the next reply: events, `(status, code)`, or an exception."""
+    """Answers each HTTP attempt with the next reply: events, `(status, code, message)` (the
+    message is optional), or an exception."""
 
     def __init__(self, *replies: Any, region: str = REGION) -> None:
         self.replies = list(replies)
         self.requests: list[dict[str, Any]] = []
+        self.headers: list[dict[str, str]] = []
         self.sizes: list[int] = []
         self.bodies: list[_Raw] = []
         self.arrived = threading.Event()
@@ -89,13 +92,16 @@ class BedrockWire:
     def _answer(self, request: Any, **_: Any) -> AWSResponse:
         self.requests.append(json.loads(request.body))
         self.sizes.append(len(request.body))
+        self.headers.append({
+            key.lower(): value.decode() if isinstance(value, bytes) else str(value)
+            for key, value in request.headers.items()})
         self.arrived.set()
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
         if isinstance(reply, tuple):
-            status, code = reply
-            raw = _Raw([json.dumps({"message": "refused"}).encode()])
+            status, code, *message = reply
+            raw = _Raw([json.dumps({"message": message[0] if message else "refused"}).encode()])
             return AWSResponse(request.url, status, {
                 "x-amzn-errortype": code, "content-type": "application/json"}, raw)
         chunks: Callable[[], Iterable[bytes]] = (

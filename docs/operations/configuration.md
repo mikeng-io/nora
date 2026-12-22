@@ -238,22 +238,33 @@ max_tokens = 16000
 
 It takes no `base_url` and no `api_key_env`: AWS's own sign-in chain is used (a
 role, a profile, or AWS's environment variables), and Nora refuses to start
-when that chain finds nothing. A model is named by its inference profile id.
+when that chain finds nothing. That sign-in decides which AWS account pays, and
+the account may keep prompts if it logs model invocations. AWS's proxy and CA
+variables are honoured. Its endpoint overrides are not: requests go only to the
+configured Region's own Bedrock address.
+
+A model is named by its inference profile id. A `global.` profile may process a
+request in any AWS Region that supports the model. From `ap-southeast-1` both
+models below offer only that.
 
 It carries the purposes that run an agent: tag, proactive, summons, dreamer,
 subagent and lesson_check. When the default provider is Bedrock, reactions,
 model speech formatting, browsing and media comprehension must each be off or
-routed to an `openai-chat-completions` provider.
+routed to an `openai-chat-completions` provider. Reading pictures, audio and
+video is not available on Bedrock: with comprehension off, asking Nora to read
+one answers unavailable unless `[model_routes.vision]` names such a provider.
 
 What each model accepts, with the AWS page for each fact, is in
 `nora/agent/bedrock_models.py`. A setting a model does not accept stops the
 start:
 
 - **Nova 2 Lite**: conversation turns need `reasoning_effort = "none"`; elsewhere
-  `low` and `medium` work too. At most 64000 output tokens.
+  `low` and `medium` work too. At most 64000 output tokens, and a temperature
+  from 0 to 1.
 - **Ergo 1.0**: not for conversation turns. `max_tokens` from 8192 to 131072,
   any effort but `none`, and the effort changes nothing. Its temperature is never
-  sent.
+  sent. A summons takes `[llm] reasoning_effort`, so it cannot run on Ergo while
+  the conversation runs on Nova.
 
 ## Video reads and message reactions
 

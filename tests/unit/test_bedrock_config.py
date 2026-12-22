@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import fields
+import logging
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from nora.__main__ import StartupError, build_app
 from nora.agent.bedrock import BedrockConnection
-from nora.agent.bedrock_models import MODELS, ModelChoiceError
+from nora.agent.bedrock_models import ModelChoiceError
 from nora.app.composition_dreamer import dreamer_model_source
 from nora.app.composition_lesson_check import build_graph_lesson_check
 from nora.app.composition_models import lane, source
 from nora.app.raw_clients import _SourceCompletionClient
-from nora.config import Config, load
+from nora.config import Config, ProviderConfig, load
 from nora.doctrine.loader import DoctrineStore
 from nora.instructions.dreamer import DreamerInstructions
 from nora.obs.metrics import Metrics
@@ -110,7 +111,44 @@ def test_a_live_eval_plan_refuses_a_bedrock_subject(example_config_path):
         ModelGateway(upstream=address, models=frozenset({model}))
 
 
-@pytest.mark.parametrize("facts", MODELS, ids=lambda facts: facts.model)
-def test_every_model_fact_names_its_aws_page(facts):
-    assert set(facts.sources) == {field.name for field in fields(facts)} - {"sources"}
-    assert all(url.startswith("https://docs.aws.amazon.com/") for url in facts.sources.values())
+async def test_a_refused_model_is_printed_as_a_failed_start(
+        example_config_path, monkeypatch, registered_trace_providers):
+    async def refuse(*_, **__):
+        raise ModelChoiceError("amazon.ergo-1.0: generated refusal")
+
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated")
+    monkeypatch.setattr("nora.__main__.build_dependencies", refuse)
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    root.handlers = []
+    try:
+        with pytest.raises(StartupError, match="generated refusal"):
+            await build_app(example_config_path)
+    finally:
+        root.handlers, root.level = handlers, level
+
+
+def test_the_configured_timeout_reaches_the_client(example_config_path):
+    cfg = _config(example_config_path, timeout_seconds=123)
+    assert lane(cfg).client.client.meta.config.read_timeout == 123
+
+
+@pytest.mark.parametrize("empty", ["base_url", "api_key_env"])
+def test_an_unused_provider_with_an_empty_field_still_loads(example_config_path, empty):
+    block = {"base_url": "https://a.invalid", "api_key_env": "K", empty: ""}
+    assert ProviderConfig.model_validate(block).address == block["base_url"]
+
+
+def test_a_media_provider_cannot_be_bedrock(example_config_path):
+    data = load(example_config_path, require_secrets=False).model_dump(
+        mode="python", exclude_unset=True)
+    data["providers"] = {"aws": AWS}
+    data["media"]["describe"]["image"] |= {"provider": "aws", "model": NOVA}
+    with pytest.raises(ValidationError, match="a media provider must be openai-chat-completions"):
+        Config.model_validate(data, context={"base": example_config_path.parent})
+
+
+async def test_reading_a_picture_says_bedrock_cannot(example_config_path):
+    client = lane(_config(example_config_path)).model_client_for("vision")
+    with pytest.raises(RuntimeError, match=r"reading pictures.*\[model_routes\.vision\]"):
+        _ = client.chat

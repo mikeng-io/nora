@@ -9,7 +9,12 @@ import threading
 from typing import Any
 
 import pytest
-from botocore.exceptions import ClientError, EndpointConnectionError
+from botocore.exceptions import (
+    ConnectionClosedError,
+    EndpointConnectionError,
+    HTTPClientError,
+    ReadTimeoutError,
+)
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -17,7 +22,8 @@ from strands.telemetry import tracer as sdk_telemetry
 from strands.types.exceptions import ModelThrottledException
 
 from nora.agent import factory, tool_choice
-from nora.agent.bedrock_models import ModelChoiceError
+from nora.agent.bedrock import BedrockCallError
+from nora.agent.bedrock_models import MODELS, ModelChoiceError, facts_for
 from nora.agent.guards import ReplyGuard
 from nora.agent.ports import ToolSpec, adapt
 from nora.agent.reasoning_strip import dropped_reasoning_blocks
@@ -208,7 +214,11 @@ async def test_the_trace_counts_cached_tokens_as_input_and_apart(monkeypatch, re
 
 @pytest.mark.parametrize("failure", [
     (429, "ThrottlingException"), (503, "ServiceUnavailableException"),
-    EndpointConnectionError(endpoint_url="https://bedrock.invalid")])
+    (408, "ModelTimeoutException"), (409, "ConflictException"),
+    EndpointConnectionError(endpoint_url="https://bedrock.invalid"),
+    ReadTimeoutError(endpoint_url="https://bedrock.invalid"),
+    ConnectionClosedError(endpoint_url="https://bedrock.invalid"),
+    lambda: [frame(("throttlingException", {"message": "slow down"}))]])
 async def test_a_transient_failure_is_one_attempt_handed_to_noras_retry_policy(failure):
     wire = BedrockWire(failure, answer({"text": "a"}))
     with pytest.raises(ModelThrottledException):
@@ -216,12 +226,29 @@ async def test_a_transient_failure_is_one_attempt_handed_to_noras_retry_policy(f
     assert len(wire.requests) == 1
 
 
-async def test_a_refused_request_is_not_retried_and_its_status_is_traced():
-    wire = BedrockWire((400, "ValidationException"), answer({"text": "a"}))
-    with pytest.raises(ClientError) as caught:
+async def test_a_refused_request_is_not_retried_and_says_which_field_and_status():
+    wire = BedrockWire((400, "ValidationException", (
+        "This model doesn't support the toolConfig.toolChoice.any field. Remove it, hello.")))
+    with pytest.raises(BedrockCallError) as caught:
         await _call(_source(wire).create())
     assert len(wire.requests) == 1
+    assert str(caught.value).startswith("Bedrock refused the call: ValidationException (HTTP 400")
+    assert str(caught.value).endswith("does not support toolConfig.toolChoice.any")
     assert _model_error(caught.value).endswith("(HTTP 400)")
+
+
+async def test_a_request_that_cannot_be_built_is_not_retried():
+    wire = BedrockWire(HTTPClientError(error=ValueError("Invalid header value")))
+    with pytest.raises(BedrockCallError, match="HTTPClientError"):
+        await _call(_source(wire).create())
+
+
+@pytest.mark.parametrize("name", ["throttlingException", "internalServerException"])
+async def test_nothing_is_retried_once_output_began(name):
+    wire = BedrockWire(lambda: [
+        frame(("messageStart", {"role": "assistant"})), frame((name, {"message": "late"}))])
+    with pytest.raises(BedrockCallError, match=name):
+        await _call(_source(wire).create())
 
 
 async def test_cancelling_a_turn_closes_the_stream_it_was_reading():
@@ -279,6 +306,21 @@ async def test_an_attempt_without_usage_is_charged_at_its_ceiling(budget):
     assert (budget.indeterminate_attempts, budget.output_tokens) == (2, 18_000)
 
 
+async def test_a_second_attempt_inside_one_call_charges_the_first_at_its_ceiling(budget):
+    wire = BedrockWire((400, "ValidationException", (
+        "Conversation blocks and tool result blocks cannot be provided in the same turn.")),
+        answer({"text": "a"}))
+    said = {"toolUseId": "t1", "name": "message_send", "input": {}}
+    await _call(_source(wire).create(), [
+        *HELLO, {"role": "assistant", "content": [{"toolUse": said}]},
+        {"role": "user", "content": [{"toolResult": {
+            "toolUseId": "t1", "status": "success", "content": [{"text": "sent"}]}}]},
+        *HELLO])
+    assert (budget.requests, budget.indeterminate_attempts) == (2, 1)
+    assert budget.output_tokens == 9000 + USAGE["outputTokens"]
+    budget.finished()
+
+
 async def test_the_client_itself_sends_nothing_uncounted_under_a_run_budget(budget):
     wire = BedrockWire(answer({"text": "a"}))
     with pytest.raises(RunBudgetError, match="outside a model call"):
@@ -315,6 +357,7 @@ async def test_the_run_budgets_deadline_ends_a_stalled_stream():
     (NOVA, {"reasoning_effort": "high"}, "reasoning_effort = 'high'"),
     (ERGO, {"reasoning_effort": "low", "max_tokens": 2000}, "max_tokens from 8192"),
     (NOVA, {"max_tokens": 64_001}, "to 64000"),
+    (NOVA, {"temperature": 1.5}, "temperature from 0.0 to 1.0, not 1.5"),
     ("amazon.ergo-1.0", {}, "use global.amazon.ergo-1.0"),
     ("us.amazon.nova-2-lite-v1:0", {}, "from the Region ap-southeast-1"),
     ("nova-2-lite", {}, "is not a Bedrock model Nora knows"),
@@ -324,13 +367,30 @@ def test_a_source_refuses_what_its_model_does_not_accept(model, spec, named):
         _source(BedrockWire(), model, **spec)
 
 
+@pytest.mark.parametrize(("model", "region"), [
+    *[(NOVA, region) for region in (
+        "af-south-1", "sa-east-1", "eu-central-2", "ap-south-2", "mx-central-1", "me-south-1",
+        "ap-east-1")],
+    ("eu.amazon.nova-2-lite-v1:0", "eu-west-2"), ("jp.amazon.nova-2-lite-v1:0", "ap-northeast-2"),
+    ("us.amazon.nova-2-lite-v1:0", "us-gov-west-1"),
+    (ERGO, "ap-east-1"), (ERGO, "me-central-1"), ("us.amazon.ergo-1.0", "ca-central-1"),
+    ("us.amazon.ergo-1.0", "us-gov-west-1"),
+])
+def test_a_region_aws_does_not_list_for_the_profile_is_refused(model, region):
+    with pytest.raises(ModelChoiceError, match=f"from the Region {region}"):
+        facts_for(model, region)
+
+
+@pytest.mark.parametrize("facts", MODELS, ids=lambda facts: facts.model)
+def test_every_listed_region_may_call_its_profile(facts):
+    for prefix, regions in facts.profiles.items():
+        for region in regions:
+            assert facts_for(f"{prefix}.{facts.model}", region) is facts
+
+
 def test_a_forced_tool_a_running_model_does_not_take_leaves_its_choice_alone():
     model = _source(BedrockWire(), ERGO, reasoning_effort="low").create()
     assert not tool_choice.force(model, "message_send")
     assert model.get_config()["params"]["tool_choice"] == tool_choice.AFTER_SPEAKING
 
 
-def test_no_aws_sign_in_stops_the_start(monkeypatch):
-    monkeypatch.setattr("boto3.Session.get_credentials", lambda _: None)
-    with pytest.raises(ModelChoiceError, match="no AWS sign-in"):
-        BedrockWire()

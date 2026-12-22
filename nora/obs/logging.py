@@ -184,6 +184,10 @@ def drop_http_client_url_queries() -> None:
         target.addFilter(_DropUrlQueries())
 
 
+#: SDK loggers whose DEBUG lines print whole signed AWS requests: headers, sign-in and words.
+_NEVER_DEBUG = ("botocore", "strands.models.bedrock")
+
+
 def setup_logging(*, level: str, format: str, secrets: list[str]) -> None:
     # `format` mirrors LoggingConfig.format. Only JSON exists, so it is a
     # validated precondition rather than an accepted-and-ignored parameter:
@@ -209,6 +213,8 @@ def setup_logging(*, level: str, format: str, secrets: list[str]) -> None:
 
     root = logging.getLogger()
     root.setLevel(level)
+    for name in _NEVER_DEBUG:
+        logging.getLogger(name).setLevel(max(root.level, logging.INFO))
     for h in root.handlers[:]:
         root.removeHandler(h)
         h.close()
