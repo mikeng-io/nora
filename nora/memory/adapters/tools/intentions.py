@@ -186,7 +186,8 @@ def _make_graph_commit(deps):
         that room. Trigger, at a time: {kind: time, at, zone}. Trigger, when a
         person says something: that identity_event plus text, their exact message.
         Trigger, on a recorded event: item_match, as arriving home (presence,
-        stay_began, place equals their home's handle) or a member posting (social, post).
+        stay_began, place equals their home's handle), leaving where they are now
+        (stay_ended, no where) or a member posting (social, post).
         For recurrence, give every, optional interval, and inclusive until or count.
         A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
         Opening or revising for a request, cite the person's ask and any message adding a detail.

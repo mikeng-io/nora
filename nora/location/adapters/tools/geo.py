@@ -39,9 +39,9 @@ def _make__place_by_coordinate(deps):
             _record(metrics, "place_read", "not_found")
             return {
                 "status": "not_found",
-                "note": "There is no address for that spot. Say where they are by a place name "
-                "another location result gave, or that you don't have one. Never write the "
-                "coordinate, and do not guess a place.",
+                "note": "There is no address for that spot. Name it only from a stay that covers "
+                "the time of the reading; a place they often go is not where they are now. "
+                "Otherwise say you don't have its name. Never write the coordinate.",
             }
         _record(metrics, "place_read", "ok")
         # Screen addresses resolved this turn as stored positions so untrusted rooms cannot route
