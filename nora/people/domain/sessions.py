@@ -1,11 +1,11 @@
-"""Session-authority, session-opener and sign-in-code ports for signed-in API callers."""
+"""Session-authority, session-opener, issuer and sign-in-code ports for signed-in API callers."""
 
 from __future__ import annotations
 
 import uuid
 from typing import Protocol, runtime_checkable
 
-from nora.domain.authentication import OpenedSession, PersonSession
+from nora.domain.authentication import ConsentRequest, IssuedToken, OpenedSession, PersonSession
 from nora.domain.managed import Outcome
 from nora.domain.otp_account import VerifiedAccountCode
 
@@ -34,6 +34,40 @@ class SessionAuthority(Protocol):
     async def second_factor(self, *, external_id: str) -> tuple[Outcome, bool | None]:
         """Whether the person identified by `external_id` has set up a second factor or a
         passkey; an identity nobody holds is denied."""
+        ...
+
+
+@runtime_checkable
+class Issuer(Protocol):
+    """The issuer of client sign-ins (Ory Hydra). It knows no person: Nora answers its
+    hand-offs, each named by a challenge, and asks it about every token presented."""
+
+    async def introspect(self, token: str) -> tuple[Outcome, IssuedToken | None]:
+        """What a presented access token is, or denied when it is not a live one."""
+        ...
+
+    async def accept_code(self, *, challenge: str, user_code: str) -> tuple[Outcome, str | None]:
+        """Join the browser to the waiting request whose code was typed; where it goes next."""
+        ...
+
+    async def accept_login(self, *, challenge: str, subject: str) -> tuple[Outcome, str | None]:
+        """Tell the issuer which person is signed in; where the browser goes next."""
+        ...
+
+    async def consent_request(self, *, challenge: str) -> tuple[Outcome, ConsentRequest | None]:
+        """The client sign-in waiting for approval."""
+        ...
+
+    async def accept_consent(
+        self, *, challenge: str, scopes: tuple[str, ...], audience: tuple[str, ...],
+        approved_with: str,
+    ) -> tuple[Outcome, str | None]:
+        """Approve `scopes` for `audience`, recording the approving session and marking
+        every token of the approval."""
+        ...
+
+    async def refuse_consent(self, *, challenge: str) -> tuple[Outcome, str | None]:
+        """Refuse it."""
         ...
 
 

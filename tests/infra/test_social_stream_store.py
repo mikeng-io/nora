@@ -260,14 +260,18 @@ async def test_a_post_shows_what_its_pictures_show(scenario) -> None:
     [forgotten_reel] = await rows(engine, "forgotten-reel")
     before = await store.now()
 
-    async def rendered(graph_id, clock=None, *, reading=READ, system_time=False):
-        now = clock or await store.now()
+    async def read(graph_id, clock=None, *, reading=READ, system_time=False):
         ceiling = None if system_time else clock
         result = await scenario.service().retrieve(
             reading, RetrievalAnchors(graph_ids=(graph_id,)),
-            declaration("wake").bounds(now, clock=ceiling), as_of=clock if system_time else None,
+            declaration("wake").bounds(clock or await store.now(), clock=ceiling),
+            as_of=clock if system_time else None,
         )
-        [row] = [row for row in result.rows if row.graph_id == graph_id]
+        return [row for row in result.rows if row.graph_id == graph_id]
+
+    async def rendered(graph_id, clock=None, **how):
+        now = clock or await store.now()
+        [row] = await read(graph_id, clock, **how)
         room = RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON}))
         return render_graph_row(row, now=now, reading_room=room, dm_rooms=frozenset())
 
@@ -328,10 +332,11 @@ async def test_a_post_shows_what_its_pictures_show(scenario) -> None:
         all_forgotten = await rendered(forgotten_reel.graph_id, clock)
         assert "reel" in all_forgotten and "media" not in all_forgotten
     assert "New tag" not in await rendered(record.graph_id)
-    await store.record_state(network="instagram", item_id=story.item_id, state="hidden")
-    for clock in (None, read_at):
-        hidden = await rendered(record.graph_id, clock)
-        assert "A blue plate" not in hidden and "New tag" not in hidden
+    for state, post in (("hidden", record), ("gone", empty)):
+        assert await read(post.graph_id) and await read(post.graph_id, read_at)
+        await store.record_state(network="instagram", item_id=post.item_id, state=state)
+        assert await read(post.graph_id) == await read(post.graph_id, read_at) == []
+        assert await read(post.graph_id, read_at, system_time=True) == []
 
 
 @pytest.mark.parametrize("later", ("delete", "save"))
