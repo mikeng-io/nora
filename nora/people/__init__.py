@@ -63,6 +63,7 @@ from nora.people.app.holder_link import (
     LinkActionResult as LinkActionResult,
 )
 from nora.people.app.identity_resolution import IdentityResolver as IdentityResolver
+from nora.people.app.managed import ManagedServices as ManagedServices
 from nora.people.app.managed_authority import AuthorityService as AuthorityService
 from nora.people.app.managed_profile import ProfileService as ProfileService
 from nora.people.app.management_invocation import HumanManagement as HumanManagement
