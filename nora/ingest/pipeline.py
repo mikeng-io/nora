@@ -159,7 +159,9 @@ class IngestPipeline:
             "ingest",
             **{TRACE_KIND: "plumbing",
                "nora.platform": message.platform,
-               "nora.conversation_id": message.conversation_id,
+               # A private chat's id is somebody's number.
+               **({} if message.conversation_type == "dm"
+                  else {"nora.conversation_id": message.conversation_id}),
                "nora.conversation_type": message.conversation_type,
                "nora.attachments": len(message.media)},
         ):

@@ -18,7 +18,7 @@ from .domain.identity import (
     metadata_keys,
 )
 from .domain.models import ConversationTarget, NormalizedMessage, PersonRef, TranscriptRow
-from .domain.whatsapp_jid import LID_SERVER, PHONE_SERVER, parse_jid
+from .domain.whatsapp_jid import parse_jid
 from .persons_file import PLATFORM_FIELDS, _PersonsFile
 
 
@@ -67,10 +67,13 @@ def _direct_address(platform: str, id_value: str) -> str | None:
 
 def names_private_chat(platform: str, conversation_id: str) -> bool:
     """Whether a conversation id is one person's address, so the chat is private, not a room."""
-    if platform == "whatsapp":
-        jid = parse_jid(conversation_id)
-        return jid is not None and jid.server in (PHONE_SERVER, LID_SERVER)
-    return _direct_address(platform, conversation_id) is not None
+    address = conversation_id.strip()
+    if platform == "whatsapp" and (jid := parse_jid(address)) is not None:
+        # Every WhatsApp server but the group one names an account or a feed, never a room.
+        return jid.server.lower() != "g.us"
+    if platform == "signal":
+        address = re.sub(r"^(PNI|ACI):", "", address, flags=re.IGNORECASE)
+    return _direct_address(platform, address) is not None
 
 
 def _target_from_ids(platform: str, values: Iterable[str]) -> ConversationTarget | None:

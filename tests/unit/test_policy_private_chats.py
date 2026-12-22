@@ -14,7 +14,10 @@ def _file(tmp_path, body):
 @pytest.mark.parametrize(("platform", "private"), [
     ("signal", "+85200000001"), ("signal", "a0000000-0000-4000-8000-000000000001"),
     ("whatsapp", "85200000011@s.whatsapp.net"), ("whatsapp", "85200000011:3@s.whatsapp.net"),
-    ("whatsapp", "100000000011@lid"),
+    ("signal", "PNI:a0000000-0000-4000-8000-000000000001"), ("signal", " +85200000001 "),
+    ("whatsapp", "100000000011@lid"), ("whatsapp", "85200000011@S.WHATSAPP.NET"),
+    ("whatsapp", "85200000011@c.us"), ("whatsapp", "85200000011@hosted"),
+    ("whatsapp", "100000000011@hosted" + ".lid"), ("whatsapp", "+85200000011"),
 ])
 @pytest.mark.parametrize("listed", ['id = "{0}"', 'id = "a-room"\nalso_ids = ["{0}"]'])
 def test_a_private_chat_is_refused_as_a_room_without_repeating_its_id(
@@ -40,3 +43,14 @@ def test_a_shared_room_of_every_platform_is_still_listed(tmp_path, platform, roo
         'label = "Room"\npersons = ["miles"]\n'
     )))
     assert policy.conversation(platform, room) is not None
+
+
+@pytest.mark.parametrize("extra", [
+    'id = "+85200000001"\nignore = ["channel"]', 'id = "+85200000001"\nambient = ["channel"]',
+    'id = 85200000001', 'id = "a-room"\nalso_ids = "+85200000001"',
+])
+def test_no_other_refusal_of_an_entry_repeats_a_private_address(tmp_path, extra):
+    body = 'default = "deny"\n[[conversations]]\nplatform = "signal"\npersons = ["miles"]\n'
+    with pytest.raises(PolicyError) as refused:
+        load_policy(_file(tmp_path, body + extra + "\n"))
+    assert "85200000001" not in str(refused.value)

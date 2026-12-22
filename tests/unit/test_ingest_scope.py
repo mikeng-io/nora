@@ -6,14 +6,18 @@ answering, so an unrecognised sender in an ALLOWED room is still audited —
 which is exactly what `nora persons pending` reads.
 """
 
+import dataclasses
 from pathlib import Path
 
 import pytest
 
 from nora.domain.models import NormalizedMessage
+from nora.ingest.policy import TriggerTextPolicy
 from nora.ingest.stages import scope
 from nora.obs.metrics import Metrics
+from nora.obs.tracing import TRACE_KIND, span
 from nora.policy import load_policy
+from tests.unit import test_ingest_pipeline as pipelines
 
 ALLOWED = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
 
@@ -79,3 +83,17 @@ async def test_a_private_message_is_never_recorded_even_in_a_listed_room(
     assert metrics.get("nora_denied_conversations_total", platform=platform) == 1
     assert "private message" in caplog.text
     assert room not in caplog.text and "+85200000001" not in caplog.text
+
+
+@pytest.mark.parametrize(("kind", "named"), [("dm", False), ("group", True)])
+async def test_a_private_messages_trace_does_not_name_its_chat(exported_spans, kind, named):
+    pipeline = pipelines._pipeline(
+        persons=pipelines._known_persons(), policy=TriggerTextPolicy("nora.000"),
+        spawn=lambda c: c.close(), allowlist=pipelines._policy_of())
+    message = dataclasses.replace(
+        pipelines._msg(), conversation_id="+85200000001", conversation_type=kind)
+    with span("kept", **{TRACE_KIND: "generation"}):  # an ingest alone is exported only on error
+        await pipeline.run(message=message)
+    spans = exported_spans.get_finished_spans()
+    assert "ingest" in {s.name for s in spans}
+    assert ("+85200000001" in str([dict(s.attributes or {}) for s in spans])) is named

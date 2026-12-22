@@ -340,7 +340,11 @@ def load_policy(
     try:
         parsed = _PolicyFile.model_validate(data)
     except ValidationError as exc:
-        raise PolicyError(str(exc)) from exc
+        # Without the rejected values: a misplaced one may be somebody's number.
+        raise PolicyError("\n".join(
+            f"{'.'.join(map(str, error['loc']))}: {error['msg']}"
+            for error in exc.errors(include_input=False, include_url=False)
+        )) from None
 
     conversations, by_id, by_guild = _conversation_entries(parsed.conversations)
     _check_space_units(conversations, by_guild)
@@ -464,6 +468,14 @@ def _conversation_entries(
             by_guild[key] = convo
             conversations.append(convo)
             continue
+        # First of the entry's checks, because the others name it by its id: somebody's number.
+        named = (entry.id or "", *entry.also_ids)
+        if any(names_private_chat(entry.platform, cid) for cid in named):
+            raise PolicyError(
+                f"a {entry.platform} [[conversations]] entry names a private chat. "
+                "An entry is a room, which others in its unit may be allowed to "
+                "view; a private chat is only ever its person's. Remove the entry."
+            )
         if entry.ignore or isinstance(entry.ambient, list):
             raise PolicyError(
                 f"{entry.label or entry.id!r} sets ignore/ambient on a "
@@ -477,13 +489,6 @@ def _conversation_entries(
                 "guild id"
             )
         ids = frozenset([entry.id, *entry.also_ids])
-        if any(names_private_chat(entry.platform, cid) for cid in ids):
-            # The id is somebody's number, so the message never repeats it.
-            raise PolicyError(
-                f"a {entry.platform} [[conversations]] entry names a private chat. "
-                "An entry is a room, which others in its unit may be allowed to "
-                "view; a private chat is only ever its person's. Remove the entry."
-            )
         convo = Conversation(
             platform=entry.platform, ids=ids, persons=persons, label=entry.label,
             tools=frozenset(entry.tools), location=entry.location,
