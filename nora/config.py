@@ -348,14 +348,23 @@ class RustfsBlobConfig(BaseModel):
 
 
 class RecognitionConfig(BaseModel):
-    """The face recogniser service. Off until recognition is wired and its notice is sent."""
+    """The face recogniser service, and the notice without which nobody is learned or named."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
+    # Separate, so the service can run without anybody being messaged.
+    notice_enabled: bool = False
+    # How long a room waits after the last newcomer, so people joining together get one notice.
+    notice_quiet_seconds: float = Field(default=600.0, ge=0)
     url: str = "http://face-recogniser:8000"
     # The service's own limit is 10 s per picture, waiting for a slot included.
     timeout_seconds: float = Field(default=15.0, gt=0)
+
+    @property
+    def matcher_is_local(self) -> bool:
+        """Whether `url` is known to be on this machine: the compose service or loopback."""
+        return urlsplit(self.url).hostname in ("face-recogniser", "localhost", "127.0.0.1", "::1")
 
 
 class MediaConfig(BaseModel):
