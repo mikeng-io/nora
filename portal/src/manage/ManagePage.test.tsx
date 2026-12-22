@@ -39,7 +39,9 @@ async function open(view: View = "people", { proven = true, until = ".soul, .roo
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
   await act(async () => root!.render(<QueryClientProvider client={client}><ManagePage view={view} /></QueryClientProvider>));
-  await sees(() => expect(box.querySelector(until)).not.toBeNull());
+  // Who is there and what stands for them are two reads, and the page shows the first that comes.
+  await sees(() => { expect(box.querySelector(until)).not.toBeNull(); expect(client.isFetching()).toBe(0); });
+  await act(async () => { await new Promise((told) => setTimeout(told)); });
   return { manage: vi.spyOn(nora, "manage"), nora, standing, client };
 }
 const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
