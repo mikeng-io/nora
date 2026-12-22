@@ -1,0 +1,88 @@
+# Portal
+
+The signed-in web app: a static app that calls Nora's API on its own origin
+([design](../docs/design/web/README.md), [ADR 0044](../docs/adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md)).
+The old portal in `../app/` stays until this one replaces it.
+
+```bash
+npm ci
+npm run dev      # sample data, at http://127.0.0.1:5173
+npm run check    # types from the contract, type check, tests
+npm run build    # static files in dist/
+```
+
+## Types from the contract
+
+`contract/v1.json` is the public door's contract document. After a change to a
+public route, rewrite it from the repository root:
+
+```bash
+NORA_WRITE_PORTAL_CONTRACT=1 uv run pytest tests/web/test_portal_contract.py
+```
+
+`npm run contract` turns it into `src/api/contract.gen.ts`, which is not
+committed. Routes still in review are typed in `src/api/pending.ts`, each
+under its pull request, and move to the generated types when it merges.
+
+## Data
+
+Until sign-in is wired, every screen reads sample data: invented people and places
+(`src/api/sample/`), answered through the same client in the contract's exact shape.
+`VITE_NORA_DATA=api` sends the reads to the door instead; with `NORA_API` naming a door
+on this machine, the dev server forwards `/v1` to it, so the browser still talks only to
+its own origin.
+
+What a screen needs that no route serves yet is typed in `src/api/proposed.ts`: a
+proposal for the API, answered from the sample. When a route merges, the screen moves
+to the generated types and its entry there goes.
+
+Settings has switches for the sample: another person answering an offer, a phone losing
+signal, location stopping, and going offline, so each state a screen must show can be
+seen. In the sample, the sign-in code is 246810.
+
+## Documents, cards and the conversation
+
+A document and the card on a message are specifications Nora writes, drawn by json-render. What a
+document may hold is defined once, in `../app/src/lib/documents/catalog.ts`, which Nora's checker
+reads too; `src/documents/parts.tsx` draws each component in the portal's look, and
+`src/cards/card.ts` adds the few that name a record. Whatever a checker refuses is not drawn. The
+catalogue moves here when the old portal goes; `tsconfig.json` and `vite.config.ts` point its
+imports at this folder's packages until then.
+
+The conversation is `src/conversation/`: assistant-ui's unstyled parts for behaviour
+([ADR 0047](../docs/adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md)),
+given its lines by `runtime.ts`. Diagrams, the conversation and documents load when first needed.
+
+## On the device
+
+The build is an app a person can install: `installable.ts` writes its manifest, its icons and
+the list of files that `worker.js` keeps, so it opens with no network; what draws diagrams is
+kept once one has been seen. The worker never keeps an answer from `/v1`. What someone wrote and has not sent stays in the browser's storage under
+who wrote it (`src/conversation/unsent.ts`), and signing out throws it away after saying so.
+`src/shell/session.ts` holds who that is, and `Frame.tsx` opens no page before Nora has said it. Whatever
+signs someone in or out calls its `signedOut` first, a page that another service sends them back to included,
+so that every open page of the device asks again.
+`npm run build && npm run preview` shows all of it; the dev server has no worker.
+
+## Language
+
+Every word the portal shows is in `src/i18n/en.ts`, read through `t()`. Another
+language is a second catalogue with the same keys.
+
+## The map
+
+Circle and every small map draw one city: its streets, buildings, water and railway from
+OpenStreetMap (a Protomaps extract), its hills from the Mapzen terrain tiles, drawn by MapLibre
+in Nora's own colours. `src/map/` is that drawing and knows nothing of people; `src/circle/`
+puts one moment of the room's week on it.
+
+The tiles, the hills and the letters are served from the portal's own origin, so no map
+provider learns who looks where. They are not in git; fetch them once with
+
+```
+scripts/basemap.sh
+```
+
+(it needs the go-pmtiles command or Docker; give it a `west,south,east,north` box for another
+city). Without them the page says the map could not be drawn, and the list beside it still
+says where everyone is.

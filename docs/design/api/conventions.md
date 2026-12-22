@@ -76,6 +76,10 @@ A read ends in one of three outcomes:
   record; the same identity with a different effect is refused and changes nothing.
 - An operation has a closed kind per contract and the typed payload of that kind. It
   names its subject; Nora stamps the actor and the scope.
+- A client may say whom it acts for. When somebody else is signed in, the operation is
+  refused before it is read, with an answer that says so and nothing recorded, so work
+  that waited on a shared device is never done in another person's name. It is a check:
+  the actor still comes from the sign-in alone.
 - One that changes stored state names the revision it observed, and is rejected with
   the current one if that has moved. The current one is named only to a caller who could
   read both; an owner that cannot tell says there is no such thing, as claims always do.

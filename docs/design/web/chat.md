@@ -62,6 +62,14 @@ Code resolves the reference under what that person may see, and it anchors the
 pass the way a quoted message does. So *why?* and *move it an hour* have a subject,
 and Nora is never asked to guess what the screen showed.
 
+In the message box, typing `@` names a thread, a person, a place or a document out of
+what the person may see, and sets the same reference. The words themselves carry no
+code for it.
+
+A message may also **answer one of her lines**, whole or in part. It carries the line as
+its reference and the part that was picked; code keeps the part only if that line says
+it. So her own words can be put back to her and never words she did not write.
+
 A reference that no longer resolves is shown to her as unavailable. Asking is
 offered only where the portal room can read: what belongs to an affiliate unit is
 shown there but cannot be asked about, because a direct room

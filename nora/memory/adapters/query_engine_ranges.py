@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
     CLAIM_SUPPORT,
     EDGE,
     GRAPH_DEED,
@@ -198,6 +199,92 @@ def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Selec
         c.unit == unit, c.state == "open",
         (c.origin_room.is_(None) | c.origin_room.in_(rooms)),
     ).order_by(c.id).limit(cap)
+
+
+async def open_anchor_ids(
+    conn: AsyncConnection, unit: str, at: datetime, cap: int, rooms: tuple[str, ...],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """A unit's open intentions and its situations not closed at `at` that a member could be
+    shown: roomless or from `rooms`, never internal. By id, each kind capped on its own."""
+    i, c = INTENTION.c, CLAIM.c
+    shown = ("external", "location")
+    intentions = sa.select(i.id).where(
+        i.unit == unit, i.state == "open", i.exposure.in_(shown),
+        i.origin_room.is_(None) | i.origin_room.in_(rooms),
+    ).order_by(i.id)
+    situations = sa.select(c.id).where(
+        c.unit == unit, c.part == "situation", c.state == "live", c.exposure.in_(shown),
+        c.valid_to.is_(None) | (c.valid_to > at),
+        c.origin_room.is_(None) | c.origin_room.in_(rooms),
+    ).order_by(c.id)
+    return (tuple(await conn.scalars(intentions.limit(cap))),
+            tuple(await conn.scalars(situations.limit(cap))))
+
+
+async def newest_room_items(
+    conn: AsyncConnection, unit: str, refs: tuple[str, ...], since: datetime,
+    until: datetime, cap: int,
+) -> tuple[tuple[str, datetime], ...]:
+    """A room's items after `since`, newest first, at most `cap` of them, with their times."""
+    queries = []
+    for name in ITEM_SOURCES:
+        item = METADATA.tables[name].c
+        at = sa.func.coalesce(item.occurred_at, item.asserted_at)
+        marker = (item.output_kind != "started",) if name == "nora_pass_output" else ()
+        queries.append(sa.select(item.graph_id, at.label("at")).where(
+            item.unit == unit, item.origin_room.in_(refs), item.graph_id.is_not(None),
+            at > since, at <= until, *marker,
+        ).order_by(at.desc()).limit(cap))
+    union = sa.union_all(*queries).subquery()
+    statement = sa.select(union.c.graph_id, union.c.at).order_by(
+        union.c.at.desc(), union.c.graph_id).limit(cap)
+    return tuple((key, at) for key, at in await conn.execute(statement))
+
+
+async def recorded_room_kinds(
+    conn: AsyncConnection, rooms: tuple[tuple[str, str], ...],
+) -> dict[tuple[str, str], frozenset[str]]:
+    """What each conversation's recorded lines say it is, `dm` or `group`. Hidden and deleted
+    lines count too, since a room's kind is not its content."""
+    if not rooms:
+        return {}
+    m = MESSAGES.c
+
+    def kind(platform: str, ref: str, pick: Any) -> sa.ScalarSelect[Any]:
+        # A line says `dm` or `group`, so the least and the greatest kind tell both; each is
+        # one probe of `idx_messages_room_kind`, never a scan of the room's history.
+        return sa.select(pick(m.conversation_type)).where(
+            m.conversation_id == ref, m.platform == platform,
+        ).scalar_subquery()
+
+    statement = sa.union_all(*(
+        sa.select(sa.literal(platform), sa.literal(ref),
+                  kind(platform, ref, sa.func.min), kind(platform, ref, sa.func.max))
+        for platform, ref in rooms
+    ))
+    return {
+        (platform, ref): frozenset(found for found in (least, greatest) if found is not None)
+        for platform, ref, least, greatest in await conn.execute(statement)
+    }
+
+
+async def deed_ids_serving(
+    conn: AsyncConnection, unit: str, intentions: tuple[str, ...], cap: int,
+    rooms: tuple[str, ...],
+) -> tuple[tuple[str, str], ...]:
+    """Deeds said in `rooms` of passes that served any of `intentions`, newest first, each
+    with the intention it served."""
+    if not intentions:
+        return ()
+    d = GRAPH_DEED.c
+    at = sa.func.coalesce(d.occurred_at, d.asserted_at)
+    rows = await conn.execute(
+        sa.select(d.graph_id, d.intention_id).where(
+            d.unit == unit, d.intention_id.in_(intentions), d.state == "live",
+            d.graph_id.is_not(None), d.origin_room.in_(rooms),
+        ).order_by(at.desc(), d.graph_id).limit(cap),
+    )
+    return tuple((str(key), str(intention)) for key, intention in rows)
 
 
 async def settled_candidates(

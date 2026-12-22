@@ -73,6 +73,7 @@ _EXTRA_SCOPE = {
     "edge": ("src_id", "dst_id", "type"),
     "entity": ("pointer_kind", "pointer_ref"),
     "claim": ("part",),
+    "intention": ("ended_at",),
     "nora_pass_output": ("output_kind",),
 }
 

@@ -38,6 +38,7 @@ from nora.memory import (
     SubjectClaimsRead,
     claims_route,
     intake_operations_route,
+    threads_route,
 )
 from nora.obs.health import serve
 from nora.obs.health_api import health_route
@@ -266,6 +267,7 @@ def public_routes(
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
     transcript: TranscriptRows | None = None,
+    thread_graph: Callable[[Any], Any] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -347,6 +349,12 @@ def public_routes(
         routes.append(messages_route(
             access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
         ))
+    if thread_graph is not None:
+        if screen is None or topology is None or authority is None:
+            raise ValueError("thread_graph, screen, topology and authority go together")
+        access = functools.partial(viewer_scopes, topology=topology, authority=authority)
+        routes.append(threads_route(graph=thread_graph(access), bindings=bindings,
+                                    viewer_access=access, screen=screen))
     if topology is not None and authority is not None and room_label is not None:
         routes.append(
             rooms_route(

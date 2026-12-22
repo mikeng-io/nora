@@ -41,6 +41,17 @@ log = logging.getLogger("nora.web.v1.operations")
 PayloadT = TypeVar("PayloadT")
 
 _KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_PERSON_HEADER = "Nora-Person"
+_PERSON_PARAMETER: dict[str, Any] = {
+    "name": _PERSON_HEADER,
+    "in": "header",
+    "required": False,
+    "description": (
+        "The person the client acts for. The operation is refused when somebody else is "
+        "signed in. It never sets the actor."
+    ),
+    "schema": {"type": "string"},
+}
 _REF_TEMPLATE = "#/components/schemas/{model}"
 _UNIDENTIFIED: dict[str, Any] = {
     "type": "object",
@@ -54,7 +65,9 @@ _UNAUTHORIZED: dict[str, Any] = {
 _REFUSED: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "error": {"type": "string", "enum": ["forbidden", "fresh_proof_required"]},
+        "error": {
+            "type": "string", "enum": ["forbidden", "different_person", "fresh_proof_required"],
+        },
         "step": {"type": "string", "enum": [step.value for step in FreshProofStep]},
     },
     "required": ["error"],
@@ -266,6 +279,8 @@ def _make_submit_view(
             origins = request.headers.getall("Origin", [])
             if portal_origin is None or len(origins) != 1 or origins[0] != portal_origin:
                 return web.json_response({"error": "forbidden"}, status=403)
+        if any(named != caller.person_id for named in request.headers.getall(_PERSON_HEADER, [])):
+            return web.json_response({"error": "different_person"}, status=403)
         if request.query:
             return web.json_response({"error": "bad_request"}, status=400)
         raw = await read_bounded_body(request)
@@ -429,6 +444,7 @@ def add_operation_paths(
                 "x-nora-operation-kinds": [k.kind for k in route.kinds],
                 "x-nora-fresh-proof": [k.kind for k in route.kinds if k.fresh_proof],
                 "x-nora-outcomes": list(OPERATION_OUTCOMES),
+                "parameters": [_PERSON_PARAMETER],
                 "requestBody": {
                     "required": True,
                     "content": {"application/json": {"schema": body_schema}},
@@ -445,8 +461,9 @@ def add_operation_paths(
                     "401": _UNAUTHORIZED,
                     "403": {
                         "description": (
-                            "Request origin refused for a browser session, or a kind needing "
-                            "fresh proof without it: `step` names the one to take."
+                            "Request origin refused for a browser session; `different_person` when "
+                            "`Nora-Person` names somebody else; or a kind needing fresh proof "
+                            "without it: `step` names the one to take."
                         ),
                         "content": {"application/json": {"schema": _REFUSED}},
                     },
