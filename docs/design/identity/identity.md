@@ -155,7 +155,8 @@ preference is unavailable to the reader, and a changed preference stops later
 input from reaching a model. Only the holder may clear their preference.
 
 The choice to be off [recognition](../media/recognition.md#boundaries) is held and read
-the same way, and only its holder may turn it on again.
+the same way. Its holder may turn it off from any room by asking Nora, and only they may turn
+it on again.
 
 ## Lifecycle
 

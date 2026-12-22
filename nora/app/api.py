@@ -42,9 +42,7 @@ from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
-from nora.domain.recognition import RecognitionNotice
 from nora.infra.sql.changes import ChangeListener, listen_dsn
-from nora.infra.sql.recognition_notice import SqlRecognitionNotice
 from nora.location import positions_route
 from nora.memory import (
     ClaimActing,
@@ -269,12 +267,13 @@ def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> st
 
 
 def recognition(
-    *, engine: Any, bindings: BindingStore, notice: RecognitionNotice | None = None,
+    *, engine: Any, bindings: BindingStore, running: bool,
 ) -> RecognitionOperations:
-    """People's recognition choice, erasing what the other areas learned."""
+    """People's recognition choice, erasing what the other areas learned. `running`: whether
+    this deployment recognises anyone."""
     return RecognitionOperations(
         bindings=bindings, choices=SqlRecognitionChoice(engine),
-        erasers=recognition_erasers(), notice=notice or SqlRecognitionNotice(engine),
+        erasers=recognition_erasers(), running=running,
     )
 
 
