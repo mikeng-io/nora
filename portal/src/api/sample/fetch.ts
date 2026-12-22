@@ -1,6 +1,7 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
 import { demo } from "../demo";
 import { nothing, ok, page, people } from "./common";
+import { holderList, resourceList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
 import { sampleLines, sampleSay } from "./proposed";
@@ -11,6 +12,9 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
+/** One page of a list, or that the place to go on from is gone. */
+const paged = (answer: unknown) => (answer ? json(answer) : json({ error: "invalid_cursor" }, 400));
+
 type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<Response> | Response;
 
 /** What the sample answers, by the paths of the contract. */
@@ -20,6 +24,13 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/identities$/, () => json(merged.identities())],
   ["GET", /^\/v1\/management\/accounts$/, () => json(merged.accounts())],
   ["GET", /^\/v1\/management\/sessions$/, () => json(merged.sessions())],
+  ["GET", /^\/v1\/management\/resources$/, () => json(resourceList())],
+  ["GET", /^\/v1\/management\/statements$/, (_m, _r, url) => json(statementList(url.searchParams.get("resource")!))],
+  ["GET", /^\/v1\/management\/subjects$/, (_m, _r, url) => paged(holderList(url.searchParams.get("within")!, { action: url.searchParams.getAll("action"), cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
+  ["POST", /^\/v1\/management\/queries$/, async (_m, r) => {
+    const { within, q, cursor, limit } = (await r.json()) as { within: string; q: string; cursor: string | null; limit: number };
+    return paged(holderList(within, { named: q, cursor, limit }));
+  }],
   ["GET", /^\/v1\/graph\/claims$/, () => json(merged.claims())],
   ["GET", /^\/v1\/presence\/positions$/, () => json(merged.positions())],
   ["GET", /^\/v1\/files\/documents$/, () => json(merged.documents())],

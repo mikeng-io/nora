@@ -1337,6 +1337,7 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 .manage-legend li { display: inline-flex; align-items: center; gap: 8px; }
 .manage-page .search { margin: 12px 0; }
 .reachw { --hole: var(--raised); overflow-x: auto; overscroll-behavior-x: contain; margin-top: 14px; padding: 6px 10px 8px; border-radius: 22px; border: 1px solid var(--p6); background: var(--raised); scrollbar-width: thin; scrollbar-color: var(--p7) transparent; }
+.reachw ~ * { margin-top: 12px; }
 table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px)); border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 15px; }
 .reach .per { width: var(--cell, 84px); }
 .reach th, .reach td { padding: 0; border: 0; vertical-align: middle; }

@@ -2,6 +2,7 @@
 // It is a proposal for the API, answered from the sample until a route exists: when one
 // merges, the screen moves to the generated types and its entry here goes.
 import { demo, sampled } from "./demo";
+import type { Action } from "./managed";
 import { sampleProposed } from "./sample/proposed";
 
 
@@ -81,8 +82,8 @@ export type ThreadExtra = {
 /** How a person chose to be drawn, for everyone who may see them. What they left open their id decides. */
 export type Look = { hue: number | null; shape: string | null; eyes: string | null; mouth: string | null };
 
-/** Who is signed in, which Nora says, and what they may open, which she does not say yet. */
-export type Me = { person: Person; may_manage: boolean; operator: boolean };
+/** Who is signed in, which Nora says, and whether they are the operator, which she does not say yet. */
+export type Me = { person: Person; operator: boolean };
 
 export type NoraState = {
   state: "awake" | "resting" | "unavailable";
@@ -124,33 +125,7 @@ export type HealthPart = {
 /** A stretch that was not well, or not known, newest first. What is not listed was well, from the first record on. */
 export type Interruption = { state: Exclude<PartState, "ok">; reason: Reason | null; from: string; until: string | null };
 
-/* What whoever looks after something reads there (docs/design/web/manage.md), in the shape of `GET /v1/management/resources`
-   and `/statements?resource=`, which are on their way to master. They hold statements and never a verdict. */
-
-/** What a statement allows or denies, as docs/design/identity/access.md names them. */
-export type Action = "speak" | "view" | "direct" | "manage_members" | "manage_grants" | "delegate";
-/** One place that the one who asks manages, with the management actions they hold there. One whose parent is not theirs has none, so there may be several tops. */
-export type Place = {
-  id: string; kind: "workspace" | "unit" | "space" | "room"; name?: string | null; parent: string | null; platform?: string | null;
-  actions: ("delegate" | "manage_grants" | "manage_members")[];
-  /** Named in the settings file, or found in its server. A retired one is no longer there and keeps its statements. */
-  origin: "declared" | "discovered"; retired: boolean;
-  /** Of a server, whether its rooms could be listed. */
-  listing?: "complete" | "unavailable" | null; settings?: RoomSettings | null;
-  /** Of a unit, whether it is the one where private messages are allowed. */
-  primary?: boolean | null;
-};
-/** Whether the one who asks may read there who may talk and look. Who looks after it is read only with `delegate`. */
-export const readable = (place: Place) => place.actions.some((action) => action !== "manage_members");
-/** What Nora does in a room: takes in what is not said to her, says where people are, is where she writes from for the unit and does so unasked, and hears its server's voice channels. */
-export type RoomSettings = { purpose?: string | null; ambient: boolean; tools: string[]; location_disclosure: boolean; home_room: boolean; proactive: boolean; voice: boolean };
-/** Somebody's own act or a member list, which names whose it is only where the one who asks manages that. */
-export type Source = { kind: "authored" | "member_list"; resource?: string | null };
-export type StatementItem = { subject: { id: string; name?: string | null } | "anyone"; action: Action; effect: "allow" | "deny"; sources: Source[]; since: string; in_force: boolean };
-/** One statement with the place it stands on. It stands while any of its sources holds it; one that is not in force is written and has no effect yet, or none any more. */
-export type Statement = StatementItem & { place: string };
-
-/* What nobody can ask of Nora yet: who is in reach, and changing any of it. */
+/* What nobody can ask of Nora yet in Manage: who is in reach and holds nothing, their accounts, and changing any of it. */
 
 /** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must. Null is what is not known. */
 export type Managed = { person: Person; suspended: boolean | null; ready: boolean | null; accounts: { platform: string; label: string | null }[] };

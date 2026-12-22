@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Action, Managed, Place, Statement, StatementItem } from "../api/proposed";
+import type { Action, Place, Statement } from "../api/managed";
+import type { Managed } from "../api/proposed";
 import type { View } from "./views";
 
 type Items = { items: { value: string; label: ReactNode }[]; value: string | null; onValueChange: (v: string) => void };
@@ -16,29 +17,32 @@ vi.mock("glisse", () => ({
 }));
 
 let root: Root | undefined, box: HTMLElement;
+/** A statement without the place that it stands on. */
+type StatementItem = Omit<Statement, "resource">;
 type Reads = { places?: (all: Place[]) => Place[]; statements?: (all: Statement[], place: string) => StatementItem[]; people?: (all: Managed[]) => Managed[] | null };
 /** The page over a fresh sample, or over what is made of it, whose person proved who they are just now unless said otherwise. */
-async function open(view: View = "people", { proven = true, places, statements, people }: Reads & { proven?: boolean } = {}) {
+async function open(view: View = "people", { proven = true, until = ".soul, .room, .weft", places, statements, people }: Reads & { proven?: boolean; until?: string } = {}) {
   const { ManagePage } = await import("./ManagePage");
   const { session } = await import("../shell/session");
   const { sampleProposed: nora } = await import("../api/sample/proposed");
+  const { standing } = await import("../api/sample/manage");
   const { onAnnounce } = await import("../api/sample/state");
   if (proven) await nora.prove();
   const read = <T,>(payload: T | null) => ({ outcome: payload ? "ok" as const : "unavailable" as const, when: "2026-12-01T00:00:00Z", payload });
-  const { resources, statements: standing, managedPeople } = nora;
-  if (places) vi.spyOn(nora, "resources").mockImplementation(async () => read(places((await resources()).payload!)));
-  if (statements) vi.spyOn(nora, "statements").mockImplementation(async (at) => read(statements((await standing(at)).payload!, at) as Statement[]));
+  const { managedPeople } = nora, { places: all, on } = standing;
+  if (places) vi.spyOn(standing, "places").mockImplementation(() => places(all()));
+  if (statements) vi.spyOn(standing, "on").mockImplementation((at) => statements(on(at), at).map((s) => ({ ...s, resource: at })));
   if (people) vi.spyOn(nora, "managedPeople").mockImplementation(async (within) => read(people((await managedPeople(within)).payload!)));
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, may_manage: true, operator: false } });
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   onAnnounce(() => void client.invalidateQueries());
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
   await act(async () => root!.render(<QueryClientProvider client={client}><ManagePage view={view} /></QueryClientProvider>));
   // Who is there and what stands for them are two reads, and the page shows the first that comes.
-  await sees(() => { expect(box.querySelector(".soul, .room, .weft")).not.toBeNull(); expect(client.isFetching()).toBe(0); });
+  await sees(() => { expect(box.querySelector(until)).not.toBeNull(); expect(client.isFetching()).toBe(0); });
   await act(async () => { await new Promise((told) => setTimeout(told)); });
-  return { manage: vi.spyOn(nora, "manage"), nora };
+  return { manage: vi.spyOn(nora, "manage"), nora, standing, client };
 }
 const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
 const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
@@ -49,6 +53,22 @@ const knots = (name: string, what = "data-given") => [...row(name).querySelector
 /** The choice for one place in the opened row. */
 const at = (place: string) => [...box.querySelectorAll(".where > li")].find((li) => li.querySelector("b")?.textContent === place)!;
 const chosen = (place: string) => at(place).querySelector("[aria-checked=true]")?.textContent;
+
+const souls = () => [...box.querySelectorAll(".soul:not(.any) b")].map((b) => b.textContent);
+const find = (name: string) => act(async () => {
+  const field = box.querySelector<HTMLInputElement>("input[type=search]")!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, name);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+});
+/** What the people's part says of what is going on, but for what is wrong with it. */
+const said = () => [...box.querySelectorAll(".blk > [role=status]:not(.note)")].map((p) => p.textContent);
+/** The page with Nora herself asked, who answers as the sample would unless `instead` does. */
+async function real(reads: Reads, instead: (url: URL, body: string) => Response | Promise<Response | null> | null = () => null, until?: string) {
+  const asked: string[] = [];
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  vi.stubGlobal("fetch", async (request: Request) => { asked.push(request.url); return (await instead(new URL(request.url), await request.clone().text())) ?? (await import("../api/sample/fetch")).sampleFetch(request); });
+  return { asked, ...(await open("people", { ...reads, proven: false, ...(until && { until }) })) };
+}
 
 beforeEach(() => {
   vi.resetModules();
@@ -63,6 +83,7 @@ afterEach(async () => {
   await act(async () => root?.unmount());
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 const NONE = Array(6).fill("none");
@@ -178,11 +199,11 @@ test("a change that stops half way says that part of it was done", async () => {
 
 /** One person's statement as Nora gives it. */
 const says = (name: string, action: Action, more: Partial<StatementItem> = {}): StatementItem =>
-  ({ subject: { id: `person-${name.toLowerCase()}`, name }, action, effect: "allow", sources: [{ kind: "authored" }], since: "2026-12-01T00:00:00Z", in_force: true, ...more });
+  ({ subject: { id: `person-${name.toLowerCase()}`, name }, action, effect: "allow", sources: [{ kind: "authored", resource: null }], since: "2026-12-01T00:00:00Z", in_force: true, ...more });
 const both = (name: string, more: Partial<StatementItem> = {}) => (["view", "speak"] as const).map((action) => says(name, action, more));
 /** Nothing but these statements, by the place they stand on. */
 const only = (all: Record<string, StatementItem[]>) => (_: Statement[], at: string) => all[at] ?? [];
-const WORK: Place = { id: "place-work", kind: "workspace", name: "Home", parent: null, actions: ["delegate", "manage_grants"], origin: "declared", retired: false };
+const WORK: Place = { id: "place-work", kind: "workspace", name: "Home", parent: null, actions: ["delegate", "manage_grants"], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null };
 const under = (all: Place[]) => [...all.map((p) => (p.kind === "unit" ? { ...p, parent: WORK.id } : p)), WORK];
 /** What is drawn of the line through each room, from the stretches that each path has. */
 const line = (name: string) => {
@@ -224,14 +245,130 @@ test("the rooms of one server stand together, however the answer orders them", a
 });
 
 test("many people are drawn a page at a time, and one can be found among all of them", async () => {
-  const crowd = Array.from({ length: 120 }, (_, i): Managed => ({ person: { id: `person-${i}`, name: `Person ${i}` }, suspended: false, ready: true, accounts: [] }));
-  await open("people", { people: () => crowd, statements: only({}) });
+  const many = Array.from({ length: 120 }, (_, i): Managed => ({ person: { id: `person-${i}`, name: `Person ${i}` }, suspended: false, ready: true, accounts: [] }));
+  await open("people", { people: () => many, statements: only({}) });
   expect(box.querySelectorAll(".soul:not(.any)")).toHaveLength(50);
   await press(button(box, "Show 70 more people"));
   expect(box.querySelectorAll(".soul:not(.any)")).toHaveLength(100);
-  const field = box.querySelector<HTMLInputElement>("input[type=search]")!;
-  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "person 119"); field.dispatchEvent(new Event("input", { bubbles: true })); });
-  expect([...box.querySelectorAll(".soul:not(.any) b")].map((b) => b.textContent)).toEqual(["Person 119"]);
+  await find("person 119");
+  expect(souls()).toEqual(["Person 119"]);
+});
+
+/** So many people, each with something in one room. */
+const crowd = (n: number) => Array.from({ length: n }, (_, i) => both(`Person ${String(i).padStart(3, "0")}`)).flat();
+
+test("of a great many people so many are read at a time, nobody moves meanwhile, and one not read yet is asked for by name", async () => {
+  const { asked } = await real({ statements: only({ "room-flat": crowd(120), "place-friends": [says("Person 119", "delegate")] }) });
+  const first = souls();
+  expect(first).toHaveLength(50);
+  // Whoever looks after it is said though their own row was not read yet.
+  await sees(() => expect(box.querySelector(".top")!.textContent).toContain("Looked after by Person 119"));
+  expect(box.textContent).toContain("Only people who were given something are listed here");
+  expect(asked.filter((url) => url.includes("cursor"))).toEqual([]);
+  await find("person 119");
+  await sees(() => expect(souls()).toEqual(["Person 119"]));
+  expect(knots("Person 119")[1]).toBe("talk");
+  // A name is in no address, for those are logged.
+  expect(asked.some((url) => /119/.test(decodeURIComponent(url)))).toBe(false);
+  await find("nobody");
+  await sees(() => expect(said()).toEqual(["Nobody here has that name."]));
+  await find("");
+  expect(souls()).toEqual(first);
+  await press(button(box, "Show more people"));
+  await sees(() => expect(souls()).toHaveLength(100));
+  await press(button(box, "Show more people"));
+  await sees(() => expect(souls()).toHaveLength(120));
+  expect(souls().slice(0, 50)).toEqual(first);
+  expect(button(box, "Show more people")).toBeUndefined();
+});
+
+test("that nobody has a name is said only once Nora has answered for that name", async () => {
+  let answer = () => {};
+  await real({ statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes("Person 11") ? new Promise((done) => { answer = () => done(null); }) : null));
+  await find("nobody");
+  await sees(() => expect(said()).toEqual(["Nobody here has that name."]));
+  await find("Person 11");
+  // Until then those who were read already are looked through, and it is said that she is asked.
+  expect([souls(), said()]).toEqual([[], ["Looking for that name…"]]);
+  expect(button(box, "Show more people")).toBeUndefined();
+  await act(async () => answer());
+  await sees(() => expect(souls()).toHaveLength(10));
+  expect(said()).toEqual([]);
+});
+
+test("a name that could not be asked for is not said to be nobody's", async () => {
+  await real({ statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body ? new Response("", { status: 503 }) : null));
+  await find("Person 11");
+  await sees(() => expect(box.querySelector(".blk .note.bad")).not.toBeNull());
+  expect(said()).toEqual([]);
+});
+
+test("that no more of those with a name can be read is said once, where the button is", async () => {
+  await real({ statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes('"cursor":"') ? new Response("", { status: 503 }) : null));
+  await find("person");
+  await sees(() => expect(said()).toEqual([]));
+  await press(button(box, "Show more people"));
+  await sees(() => expect(box.querySelectorAll(".blk .note.bad")).toHaveLength(1));
+  expect(button(box, "Show more people")!.previousElementSibling!.className).toBe("note bad");
+});
+
+test("where it cannot be read who looks after the unit, that is said", async () => {
+  await real({}, (url) => (url.searchParams.has("action") ? new Response("", { status: 503 }) : null));
+  await sees(() => expect(box.querySelector(".top .note.bad")!.textContent).toBe("Who looks after it can't be read right now."));
+  expect(box.querySelector(".top")!.textContent).not.toContain("Looked after by");
+  expect(knots("Lin")[1]).toBe("talk");
+});
+
+test("whoever may only add people is not shown an empty board as if nobody were there", async () => {
+  await real({ places: (all) => all.map((p) => ({ ...p, actions: ["manage_members"] })) }, undefined, ".blk .note");
+  expect(box.querySelector(".blk .note")!.textContent).toContain("shown only to those who decide it");
+  expect([box.querySelector(".reach"), box.textContent!.includes("Only people who were given something")]).toEqual([null, false]);
+});
+
+test("a unit without a name is spoken of all the same", async () => {
+  await open("people", { places: (all) => all.map((p) => (p.kind === "unit" ? { ...p, name: null } : p)) });
+  expect(row("Theo").textContent).toContain("All of this place");
+  await press(row("Theo").querySelector("button"));
+  expect(box.querySelector(".person1")!.textContent).toContain("Looks after this place");
+});
+
+test("where the place to go on from is gone, that is said, and the next try begins again and goes on", async () => {
+  // The last one of the first page holds nothing any more once the next page is asked for.
+  let all = crowd(60);
+  const { asked } = await real({ statements: (_, at) => (at === "room-flat" ? all : []) });
+  all = all.filter((s) => s.subject !== "anyone" && s.subject.id !== "person-person 049");
+  asked.length = 0;
+  await press(button(box, "Show more people"));
+  // Said where the button is, for the top of the list is far away by then.
+  await sees(() => expect(button(box, "Show more people")!.previousElementSibling!.className).toBe("note bad"));
+  expect(box.querySelectorAll(".blk .note.bad")).toHaveLength(1);
+  // Refused, it would be refused again.
+  expect(asked.filter((url) => url.includes("cursor"))).toHaveLength(1);
+  expect(souls()).toHaveLength(50);
+  await press(button(box, "Show more people"));
+  await sees(() => expect(souls()).toHaveLength(59));
+  expect(box.querySelector(".blk .note.bad")).toBeNull();
+});
+
+test("nobody is drawn before what stands around the unit is read, for they may be denied there", async () => {
+  let down = true;
+  const { client } = await real({ places: under, statements: only({ "place-work": both("Lin", { effect: "deny" }), "room-flat": both("Lin") }) }, (url) => (url.searchParams.get("resource") === "place-work" && down ? new Response("", { status: 503 }) : null), ".note.bad");
+  expect(box.querySelector(".reach")).toBeNull();
+  down = false;
+  await act(async () => void client.invalidateQueries());
+  await sees(() => expect(knots("Lin", "data-over")).toEqual(Array(6).fill("shut")));
+  expect(box.querySelector(".note.bad")).toBeNull();
+});
+
+test("somebody who may only have nothing yet is not drawn as that before all are read", async () => {
+  await open("people", { statements: only({ "room-flat": [...crowd(60), ...both("Tobias"), { ...says("x", "speak"), subject: "anyone" }] }) });
+  // Anyone is one of the first fifty, so there is room for one more.
+  expect(souls()).toHaveLength(49);
+  expect(souls().filter((name) => !name!.startsWith("Person"))).toEqual([]);
+  await press(button(box, "Show more people"));
+  await sees(() => expect(souls()).toContain("Tobias"));
+  expect(knots("Tobias")[1]).toBe("talk");
+  expect(row("Jonas").textContent).toContain("Nothing yet");
 });
 
 test("somebody shut out of a room who is let look there still may not talk, though they may in the rest of the server", async () => {
@@ -266,7 +403,7 @@ test("a deny of one of the two is said as that, is not drawn as a shut-out, and 
 });
 
 test("what a list holds and is denied already is said to stay, and only what would be denied is asked about", async () => {
-  const held: Partial<StatementItem> = { sources: [{ kind: "member_list" }] };
+  const held: Partial<StatementItem> = { sources: [{ kind: "member_list", resource: null }] };
   const { manage } = await open("people", { statements: only({ "room-flat": both("Lin", held), "room-kyoto": [...both("Lin", held), ...both("Lin", { effect: "deny" })] }) });
   await press(row("Lin").querySelector("button"));
   await press(button(at("Kyoto in March"), "Not set"));
@@ -281,7 +418,7 @@ test("what a list holds and is denied already is said to stay, and only what wou
 
 test("what stands on the workspace counts for the unit, and is not changed from here", async () => {
   await open("people", { places: under, statements: only({ "place-work": [says("Theo", "manage_grants"), says("Theo", "direct", { effect: "deny" })], "place-friends": [says("Theo", "direct")] }) });
-  expect(box.textContent).toContain("Looked after by Theo");
+  await sees(() => expect(box.textContent).toContain("Looked after by Theo"));
   expect(row("Theo").querySelector("b .i")).not.toBeNull();
   await press(row("Theo").querySelector("button"));
   const kept = [...box.querySelectorAll(".kept")].map((k) => k.textContent!);
@@ -387,26 +524,19 @@ test("whoever manages a workspace that has no unit in it is told that there is n
 });
 
 test("a server whose rooms cannot be listed says so, over the people and among the rooms", async () => {
-  const { nora } = await open();
+  const { standing } = await open();
   expect(box.querySelector(".note.bad")).toBeNull();
-  const places = (await nora.resources()).payload!.map((p) => (p.kind === "space" ? { ...p, listing: "unavailable" as const } : p));
+  const places = standing.places().map((p) => (p.kind === "space" ? { ...p, listing: "unavailable" as const } : p));
+  vi.spyOn(standing, "places").mockReturnValue(places);
   for (const view of ["people", "rooms"] as const) {
     await act(async () => root!.unmount());
-    vi.spyOn(nora, "resources").mockResolvedValue({ outcome: "ok", when: "w", payload: places });
     await open(view);
     expect(box.textContent).toContain(view === "people" ? "Some rooms of Crag club may be missing here" : "Its rooms can't be listed right now");
   }
 });
 
 test("where another place's member list holds it, that place is named", async () => {
-  const { nora } = await open();
-  const { statements } = nora;
-  await act(async () => root!.unmount());
-  vi.spyOn(nora, "statements").mockImplementation(async (place) => {
-    const read = await statements(place);
-    return { ...read, payload: read.payload!.map((s) => ({ ...s, sources: [{ kind: "member_list" as const, resource: "place-crag" }] })) };
-  });
-  await open();
+  await open("people", { statements: (all) => all.map((s) => ({ ...s, sources: [{ kind: "member_list", resource: "place-crag" }] })) });
   await press(row("Jonas").querySelector("button"));
   expect(at("lifts").textContent).toContain("From the member list of Crag club");
 });
@@ -495,7 +625,7 @@ test("those a statement names are there though nobody can say who else is", asyn
 });
 
 test("somebody Nora gives no name for is there all the same", async () => {
-  await open("people", { people: () => null, statements: only({ "room-flat": both("Lin").map((s) => ({ ...s, subject: { id: "person-x" } })) }) });
+  await open("people", { people: () => null, statements: only({ "room-flat": both("Lin").map((s) => ({ ...s, subject: { id: "person-x", name: null } })) }) });
   expect(knots("Somebody without a name")[1]).toBe("talk");
 });
 
