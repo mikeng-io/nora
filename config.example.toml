@@ -256,6 +256,11 @@ bucket = "nora-media"
 access_key_env = "RUSTFS_ROOT_USER"      # RustFS root credentials, by env var name
 secret_key_env = "RUSTFS_ROOT_PASSWORD"
 
+[media.recognition]
+enabled = false            # finds and measures faces; nothing calls it yet
+url = "http://face-recogniser:8000"   # compose profile `face-recogniser`
+timeout_seconds = 15
+
 [media.describe.image]
 enabled = true
 model = "ollamacloud/glm-5.3-flash"

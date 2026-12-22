@@ -39,6 +39,7 @@ updates:
   - /deploy/bridge-projection
   - /deploy/computer
   - /deploy/discord-bridge
+  - /deploy/face-recogniser
   - /deploy/instagram-bridge
   - /deploy/http-egress
   - /deploy/komodo
@@ -82,6 +83,7 @@ updates:
 - package-ecosystem: uv
   directories:
   - /
+  - /deploy/face-recogniser
   - /deploy/stt
   - /deploy/voice-wake
   schedule:

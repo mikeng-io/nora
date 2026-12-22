@@ -49,7 +49,9 @@ The owned cohort is every repository-built service, plus `presence` and
 `analytics` sharing Nora's image. Those three share one artifact; other services
 change independently.
 Third-party database, object storage, embedder and monitoring images are excluded
-from automatic recreation; `--no-deps` prevents implicit upgrades. The separately
+from automatic recreation; `--no-deps` prevents implicit upgrades. A built service
+behind an opt-in profile (`face-recogniser`, the wrapper's `OPT_IN`) is pinned in
+the release but never pulled, started or verified by it; start it with its profile. The separately
 managed computer service is outside this root Compose project.
 
 ## Manual Deploy master
@@ -199,7 +201,7 @@ The generated Compose file removes `build` entries and doctrine/Dreamer source
 mounts. The image's own instructions become authoritative. Relative host binds
 become `${NORA_RUNTIME_ROOT:?}/...`, preserving the existing runtime directory,
 private config and transport account stores outside Komodo's managed clone.
-The default native monitoring exclusions are `embedder` and the four
+The default native monitoring exclusions are `embedder`, `face-recogniser` and the four
 `firecrawl-*` services, since the secret-safe discovery pass includes inactive
 profiles. Remove one only where that separate infrastructure profile is already
 running.
