@@ -89,6 +89,7 @@
 | design | [design/web/cards.md](design/web/cards.md) | cards: the interactive part of Nora's message, the offers she makes on them and the drafts a person approves |
 | design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications |
 | design | [design/web/gallery.md](design/web/gallery.md) | the gallery, the pictures a person may see and who and what Nora recognised in them |
+| design | [design/web/manage.md](design/web/manage.md) | Manage, the place where somebody who looks after a unit sees who may do what with Nora there, why, and changes it |
 | design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, where what is coming will be, and the places you keep |
 | design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
 | design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |

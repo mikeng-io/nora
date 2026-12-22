@@ -11,7 +11,7 @@ const READS: Record<Topic, string[][]> = {
   conversation: [["portal-lines"], ["progress"], ["draft"]],
   offers: [["offer"], ["thread"], ["threads"]],
   you: [["claims"], ["sessions"], ["clients"], ["passkeys"], ["choices"]],
-  manage: [["health"], ["grants"]],
+  manage: [["health"], ["managed"]],
   documents: [["documents"], ["files"]],
   positions: [["positions"]],
   people: [["looks"]],

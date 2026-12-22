@@ -107,7 +107,54 @@ export type ClientGrant = { id: string; client: string; kinds: string[]; granted
 export type Passkey = { id: string; label: string; added_at: string };
 export type Choices = { social_reading: boolean };
 export type Health = { part: string; detail: string; state: "working" | "down" | "unknown"; since: string | null };
-export type Grant = { person: Person; action: string; where: string };
+
+/* What whoever looks after a unit reads and changes there (docs/design/web/manage.md). Every read holds only what the one
+   who asks may manage, and each verdict is Nora's own. */
+
+/** What a statement allows or denies, as docs/design/identity/access.md names them. */
+export type Action = "speak" | "view" | "direct" | "manage_members" | "manage_grants" | "delegate";
+/** A unit, a server in it, or a room. Everything but the unit is in one other. */
+export type Place = {
+  id: string; kind: "unit" | "space" | "room"; name: string | null; parent: string | null; platform: string | null;
+  /** The management actions that the one who asks holds there. */
+  yours: Action[];
+  /** Whether private messages with Nora are allowed or denied here: in the primary unit alone. */
+  primary: boolean;
+  room: RoomFacts | null;
+};
+export type RoomFacts = {
+  /** Written in the settings file, found in its server, or registered from inside the room. */
+  from: "file" | "found" | "room"; by: Person | null; at: string | null;
+  /** How many people are in it; null when its list cannot be read, which is not the same as nobody. */
+  members: number | null;
+  /** Whether she takes in everything said there or only what is said to her, what she may use there, and whether she may say there where people are. */
+  hears: "all" | "addressed"; tools: string[]; tells_where: boolean;
+};
+/** One statement that decides a verdict, and how it came to be held: somebody gave it, or a room's list did. */
+export type Reason = {
+  effect: "allow" | "deny"; place: string; to: "person" | "anyone";
+  source: { kind: "given"; by: Person | null; at: string } | { kind: "list"; room: string };
+};
+/** What was decided for one action in one place, with every statement it rests on, nearest first. One nobody ever allowed is not there. */
+export type Verdict = { place: string; action: Action; allowed: boolean; because: Reason[] };
+export type Member = { person: Person; accounts: { platform: string; label: string | null }[]; suspended: boolean; verdicts: Verdict[] };
+/** What anyone at all may do, known to Nora or not. */
+export type Access = { members: Member[]; anyone: Verdict[] };
+/** An account that was seen in a room and belongs to nobody Nora knows. */
+export type SeenAccount = { id: string; platform: string; label: string; room: string; since: string };
+/** What was changed, by whom and from where. No row ever says that two accounts are one person. */
+export type Change = {
+  id: string; at: string; by: Person | null; from: "portal" | "chat" | "host"; outcome: "complete" | "incomplete";
+  kind: "register" | "allow" | "deny" | "retract_allow" | "retract_deny" | "register_room" | "remove_room" | "rename_room";
+  person: Person | "anyone" | null; actions: Action[]; place: string | null; name: string | null;
+};
+export type ManageOp =
+  | { kind: "register"; account: string; name: string }
+  | { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; person: string | "anyone"; actions: Action[]; place: string }
+  | { kind: "rename_room"; place: string; name: string }
+  | { kind: "remove_room"; place: string };
+/** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old, `platform` when the platform refused. `subject` is whom a registration made. */
+export type Managed = { outcome: Act["outcome"] | "incomplete"; reason?: string; subject?: string };
 
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {
