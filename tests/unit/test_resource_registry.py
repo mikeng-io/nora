@@ -15,7 +15,12 @@ from nora.domain.access_contract import (
     Verdict,
     evaluate,
 )
-from nora.domain.resource_registry import DiscoveredRooms, room_address, space_address
+from nora.domain.resource_registry import (
+    ChannelObservation,
+    DiscoveredRooms,
+    room_address,
+    space_address,
+)
 from nora.obs.metrics import Metrics
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Conversation, Policy, PolicyError, load_policy
@@ -237,6 +242,17 @@ def test_a_look_up_sees_what_another_registry_recorded_during_an_outage(shape):
 
     assert down.conversation("discord", CID) is not None
     assert not down.registry.discovery_complete
+
+
+def test_a_look_up_sees_the_rooms_restored_after_the_first_reading(shape):
+    path, _, _ = shape
+    sightings = DiscoveredRooms()
+    policy = load_policy(path, channels=StaticChannelDirectory({}), discovery=sightings)
+    assert policy.conversation("discord", CID) is None
+
+    sightings.restore([ChannelObservation(FIRST_GUILD, DISCOVERED, "Projects", registered=True)])
+
+    assert policy.conversation("discord", CID) is not None
 
 
 def _reload_files(path, directory):

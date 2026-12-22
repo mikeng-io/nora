@@ -327,8 +327,7 @@ class PolicyRegistry:
         return self._read_directory().rooms
 
     def _read_directory(self) -> _Reading:
-        """Ask the directory for every space's channels; while neither they nor the sightings
-        changed, the last reading stands, so looking up many rooms does not read each anew."""
+        """Ask for every space's channels, and build the rooms anew only when something changed."""
         listings = tuple(self._listing(guild_id) for _, guild_id in self._spaces)
         self._discovery_complete = None not in listings
         if not self._discovery_complete:
