@@ -109,11 +109,9 @@ export type Choices = { social_reading: boolean };
 export type Health = { part: string; detail: string; state: "working" | "down" | "unknown"; since: string | null };
 export type Grant = { person: Person; action: string; where: string };
 
-/* What Nora holds for the one who asks (docs/design/web/graph.md): one collection of a unit, whose rows are read without
-   their words first. `GET /v1/graph/holdings?unit&since&until&cursor&limit` is every row of a stretch of time, newest first;
-   `since` is in the stretch and `until` is not. With `open=true` and no stretch it is whatever is still open, however old. A
-   page may hold fewer rows than it was asked for. `?unit&ids=`, at most 50, answers the same rows with their words, and
-   `GET /v1/graph/holdings/{id}` one of them with its thread. One that may not be seen is missing, like one that never was. */
+/* `GET /v1/graph/holdings` answers the rows of one unit, newest first and without their words (docs/design/web/graph.md).
+   With `ids`, at most 50, it answers those rows with their words; `/{id}` is one of them with its thread. A row that may
+   not be seen is missing, like one that never was. */
 
 type Named = { id: string; name: string };
 export type HoldingKind = "item" | "aggregate" | "claim" | "intention";
@@ -143,8 +141,11 @@ export type Holding = {
 };
 /** One row alone, with the address of its thread where it has one. */
 export type HoldingWhole = Holding & { thread: string | null };
+/** A page may hold fewer rows than it was asked for. */
 export type Holdings = { items: Holding[]; order: "newest"; complete: boolean; next_cursor: string | null };
+/** A stretch of time, from `since` and up to but without `until`, or whatever is still open, however old. */
 export type HoldingsAsked = { unit: string; cursor: string | null; limit: number } & ({ since: string; until?: string } | { open: true });
+
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {
   get(calls, name: keyof typeof sampleProposed) {
