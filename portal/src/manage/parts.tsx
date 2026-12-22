@@ -1,6 +1,7 @@
 import { Check, Copy } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { proposed, type Action, type ManageOp } from "../api/proposed";
+import type { Action } from "../api/managed";
+import { proposed, type ManageOp } from "../api/proposed";
 import { t } from "../i18n";
 import { useAct } from "../shell/act";
 import { withProof } from "../shell/proof";

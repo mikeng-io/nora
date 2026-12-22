@@ -1,6 +1,7 @@
 import { KeyRound, Slash, X } from "lucide-react";
 import { Fragment, memo, type CSSProperties, type ReactNode } from "react";
-import type { Managed, Place, Statement } from "../api/proposed";
+import type { Place, Statement } from "../api/managed";
+import type { Managed } from "../api/proposed";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
 import { Avatar, hue, useNames } from "../shell/people";
@@ -9,8 +10,10 @@ import { above, allows, denied, given, looksAfter, type Given, type Stands, type
 export const GIVEN: Record<Given, MessageKey> = {
   talk: "manage.given.talk", speak: "manage.given.speak", look: "manage.given.look", mute: "manage.only.speak", blind: "manage.only.view", none: "manage.given.none", shut: "manage.given.shut",
 };
+/** A place by its name, which not every one of them has. */
+export const nameOf = (place: Place) => place.name ?? t(place.kind === "room" ? "room.unnamed" : "manage.unnamedPlace");
 /** How a place is called where it stands for all that is in it. */
-export const called = (place: Place) => (place.kind === "room" ? place.name ?? t("room.unnamed") : t("manage.allOf", { place: place.name ?? "" }));
+export const called = (place: Place) => (place.kind === "room" ? nameOf(place) : t("manage.allOf", { place: nameOf(place) }));
 /** The deny of one thing that stands beside an allow of the other, in words. */
 export function partly(own: Statement[]) {
   const [one] = denied(own);
@@ -22,7 +25,7 @@ const told = (own: Statement[]) => parts([given(own) !== "none" && t(GIVEN[given
 export const around = (stands: Stands, who: Who, places: Place[], place: Place) =>
   above(places, place).flatMap((by) => {
     const own = talking(stands(who, by.id));
-    return own.length ? [parts([t("manage.over", { what: told(own), place: by.name ?? "" }), waits(own) && t("manage.notYet")])] : [];
+    return own.length ? [parts([t("manage.over", { what: told(own), place: nameOf(by) }), waits(own) && t("manage.notYet")])] : [];
   });
 
 const talking = (own: Statement[]) => own.filter((s) => s.action === "speak" || s.action === "view");
@@ -80,7 +83,7 @@ const Row = memo(function Row({ member, stands, unit, rooms, places, open, onOpe
         <button type="button" aria-expanded={open}>
           {person ? <Avatar person={person} /> : <span className="av none" aria-hidden="true" />}
           <span>
-            <b>{person ? names([person]) : t("manage.anyone")}{person && looksAfter(stands, who, places, unit) && <KeyRound className="i" aria-label={t("manage.keeps", { unit: unit.name ?? "" })} />}</b>
+            <b>{person ? names([person]) : t("manage.anyone")}{person && looksAfter(stands, who, places, unit) && <KeyRound className="i" aria-label={t("manage.keeps", { unit: nameOf(unit) })} />}</b>
             <span className="small soft">{!person ? t("manage.anyoneNote") : member.suspended ? t("manage.suspended") : rooms.length > 0 && sum(stands, who, places)}</span>
           </span>
         </button>
@@ -111,7 +114,7 @@ const TAUT = 28, SLACK = 40;
 /** Each room has its own stretch, from half way to the room before to half way to the next, so one that stands alone has its line too. All that look the same are one path. */
 function Line({ cells }: { cells: Cell[] }) {
   const y = (c: Cell) => (c.here === "none" && !allows(c.over) ? SLACK : TAUT);
-  const from = (c: Cell) => c.wide.map((s) => s.place).join();
+  const from = (c: Cell) => c.wide.map((s) => s.resource).join();
   const drawn = new Map<string, { over: Given; pending: boolean; d: string }>();
   cells.forEach((c, i) => {
     const before = cells[i - 1] ?? c, after = cells[i + 1] ?? c, x = i * 100, at = y(c), a = (y(before) + at) / 2, b = (at + y(after)) / 2, pending = waits(c.wide);
@@ -147,6 +150,6 @@ function groups(rooms: Place[], places: Place[]) {
 function sum(stands: Stands, who: Who, places: Place[]): string {
   const where = places.filter((p) => !p.retired).map((p) => ({ p, g: given(stands(who, p.id)) }));
   const out = where.find(({ p, g }) => p.kind !== "room" && g === "shut");
-  if (out) return t("manage.shutFrom", { place: out.p.name ?? "" });
+  if (out) return t("manage.shutFrom", { place: nameOf(out.p) });
   return listed(where.filter(({ g }) => allows(g)).map(({ p }) => called(p))) || t("manage.nowhere");
 }

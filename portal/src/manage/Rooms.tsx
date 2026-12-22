@@ -1,6 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
-import type { Place, RoomSettings } from "../api/proposed";
+import type { Place, RoomSettings } from "../api/managed";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t } from "../i18n";
 import { platformName } from "../shell/people";
@@ -17,7 +17,7 @@ export function Rooms({ unit, places }: { unit: Place; places: Place[] }) {
           ? <li key={p.id} className="server"><Brand of={p.platform ?? ""} /><h3>{p.name}</h3><span className="small soft">{t(p.retired ? "manage.retired" : `manage.from.${p.origin}`)}</span>{p.listing === "unavailable" && <span className="small danger">{t("manage.notListed")}</span>}</li>
           : <Room key={p.id} room={p} inside={places.find((s) => s.id === p.parent)?.kind === "space"} open={open === p.id} onOpen={() => setOpen(open === p.id ? null : p.id)} />))}
       </ul>
-      {unit.kind === "unit" && <ToSay title={t("manage.addRoom")} note={t("manage.addRoomNote")} words={t("manage.registerWords", { unit: unit.name ?? "" })} />}
+      {unit.kind === "unit" && unit.name && <ToSay title={t("manage.addRoom")} note={t("manage.addRoomNote")} words={t("manage.registerWords", { unit: unit.name })} />}
     </>
   );
 }

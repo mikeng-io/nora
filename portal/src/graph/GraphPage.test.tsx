@@ -47,7 +47,7 @@ beforeEach(() => {
     return this.classList.contains("convo") ? new DOMRect(1050, 0, 390, 900) : new DOMRect(0, 0, 1440, 900);
   });
   vi.stubGlobal("getComputedStyle", (el: HTMLElement) => ({ color: "rgb(1, 2, 3)", position: el.style.position, visibility: el.style.visibility }));
-  session.set({ ...session.get(), sure: true, me: { person: ben, may_manage: false, operator: false } });
+  session.set({ ...session.get(), sure: true, me: { person: ben, operator: false } });
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {
