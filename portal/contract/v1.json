@@ -1923,6 +1923,44 @@
     "title": "PagePayload[PositionItem]",
     "type": "object"
    },
+   "PagePayload_ResourceItem_": {
+    "properties": {
+     "complete": {
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ResourceItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[ResourceItem]",
+    "type": "object"
+   },
    "PagePayload_RoomItem_": {
     "properties": {
      "complete": {
@@ -1997,6 +2035,44 @@
      "complete"
     ],
     "title": "PagePayload[SessionItem]",
+    "type": "object"
+   },
+   "PagePayload_StatementItem_": {
+    "properties": {
+     "complete": {
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/StatementItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[StatementItem]",
     "type": "object"
    },
    "PagePayload_ThreadItem_": {
@@ -2186,6 +2262,133 @@
     "title": "ReplyTo",
     "type": "object"
    },
+   "ResourceItem": {
+    "description": "One resource within the caller's management reach; `parent` is null when the parent is\noutside it, and nothing outside it is named.",
+    "properties": {
+     "actions": {
+      "items": {
+       "enum": [
+        "delegate",
+        "manage_grants",
+        "manage_members"
+       ],
+       "type": "string"
+      },
+      "title": "Actions",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "workspace",
+       "unit",
+       "space",
+       "room"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "listing": {
+      "anyOf": [
+       {
+        "enum": [
+         "complete",
+         "unavailable"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Listing"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Name"
+     },
+     "origin": {
+      "enum": [
+       "declared",
+       "discovered"
+      ],
+      "title": "Origin",
+      "type": "string"
+     },
+     "parent": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent"
+     },
+     "platform": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Platform"
+     },
+     "primary": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Primary"
+     },
+     "retired": {
+      "title": "Retired",
+      "type": "boolean"
+     },
+     "settings": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RoomSettingsItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "parent",
+     "actions",
+     "origin",
+     "retired"
+    ],
+    "title": "ResourceItem",
+    "type": "object"
+   },
    "RoomItem": {
     "description": "One group room the asking person may view: carries no conversation or guild id.",
     "properties": {
@@ -2220,6 +2423,60 @@
      "unit"
     ],
     "title": "RoomItem",
+    "type": "object"
+   },
+   "RoomSettingsItem": {
+    "description": "A room's settings; none holds a secret or a platform id.",
+    "properties": {
+     "ambient": {
+      "title": "Ambient",
+      "type": "boolean"
+     },
+     "home_room": {
+      "title": "Home Room",
+      "type": "boolean"
+     },
+     "location_disclosure": {
+      "title": "Location Disclosure",
+      "type": "boolean"
+     },
+     "proactive": {
+      "title": "Proactive",
+      "type": "boolean"
+     },
+     "purpose": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Purpose"
+     },
+     "tools": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Tools",
+      "type": "array"
+     },
+     "voice": {
+      "title": "Voice",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ambient",
+     "tools",
+     "location_disclosure",
+     "home_room",
+     "proactive",
+     "voice"
+    ],
+    "title": "RoomSettingsItem",
     "type": "object"
    },
    "ScopeKind": {
@@ -2289,6 +2546,124 @@
      "current"
     ],
     "title": "SessionItem",
+    "type": "object"
+   },
+   "SourceItem": {
+    "description": "`member_list` names its resource only when that is within the caller's reach.",
+    "properties": {
+     "kind": {
+      "enum": [
+       "authored",
+       "member_list"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "resource": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Resource"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "SourceItem",
+    "type": "object"
+   },
+   "StatementItem": {
+    "description": "One statement standing on the asked resource, never a verdict; `in_force` is false\nwhile its publishing waits or its resource is retired.",
+    "properties": {
+     "action": {
+      "enum": [
+       "speak",
+       "view",
+       "direct",
+       "manage_members",
+       "manage_grants",
+       "delegate"
+      ],
+      "title": "Action",
+      "type": "string"
+     },
+     "effect": {
+      "enum": [
+       "allow",
+       "deny"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "in_force": {
+      "title": "In Force",
+      "type": "boolean"
+     },
+     "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "sources": {
+      "items": {
+       "$ref": "#/components/schemas/SourceItem"
+      },
+      "title": "Sources",
+      "type": "array"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SubjectItem"
+       },
+       {
+        "const": "anyone",
+        "type": "string"
+       }
+      ],
+      "title": "Subject"
+     }
+    },
+    "required": [
+     "subject",
+     "action",
+     "effect",
+     "sources",
+     "since",
+     "in_force"
+    ],
+    "title": "StatementItem",
+    "type": "object"
+   },
+   "SubjectItem": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "SubjectItem",
     "type": "object"
    },
    "ThreadClosed": {
@@ -4586,6 +4961,118 @@
     "title": "ReadEnvelope[PagePayload[PositionItem]]",
     "type": "object"
    },
+   "resources.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ResourceItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[ResourceItem]",
+    "type": "object"
+   },
+   "resources.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_ResourceItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[ResourceItem]]",
+    "type": "object"
+   },
    "rooms.item": {
     "properties": {
      "from": {
@@ -4887,6 +5374,62 @@
      "expires_at"
     ],
     "title": "SignInSessionResponse",
+    "type": "object"
+   },
+   "statements.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_StatementItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[StatementItem]]",
     "type": "object"
    },
    "threads.item": {
@@ -8198,6 +8741,217 @@
     ]
    }
   },
+  "/v1/management/resources": {
+   "get": {
+    "operationId": "list_resources",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/resources.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/resources.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "resources",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "resources",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/resources/{id}": {
+   "get": {
+    "operationId": "get_resources",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/resources.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/resources.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "resources",
+    "x-nora-contract": "management",
+    "x-nora-kind": "item",
+    "x-nora-name": "resources",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/management/rooms": {
    "get": {
     "operationId": "list_rooms",
@@ -8571,6 +9325,128 @@
     "x-nora-contract": "management",
     "x-nora-kind": "item",
     "x-nora-name": "sessions",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/statements": {
+   "get": {
+    "operationId": "list_statements",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "resource",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Resource",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/statements.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/statements.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "statements",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "statements",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",
