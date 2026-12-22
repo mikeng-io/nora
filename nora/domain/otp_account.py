@@ -43,6 +43,7 @@ class WaitingCode:
     purpose: str
     platform: str
     account: CodeAccount | None
+    expires_at: datetime
 
 
 @dataclass(frozen=True)

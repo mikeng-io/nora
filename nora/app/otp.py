@@ -1,7 +1,7 @@
 """Record a request without its code; the process holding the platform makes the code and sends
-it, so the code exists only in that send. Send only to the selected account, checked again at the
-claim and at redemption. Blank the audited code and store only its HMAC. Return a challenge ID even
-for unknown and rate-limited accounts to prevent enumeration through the response."""
+it, so the code exists only in that send. Send only to the selected account, checked again before
+the claim and at redemption. Blank the audited code and store only its HMAC. Return a challenge ID
+even for unknown and rate-limited accounts to prevent enumeration through the response."""
 
 from __future__ import annotations
 
@@ -31,6 +31,8 @@ log = logging.getLogger("nora.app.otp")
 _CODE = re.compile(r"[0-9]{6}")
 # One tick claims at most this many; the rest wait for the next tick.
 _SEND_BATCH = 16
+# A code with less than this left is not sent: there would be no time to type it in.
+_SEND_FLOOR = timedelta(seconds=30)
 
 _MESSAGES = {
     "sign_in": "{code} is your Nora sign-in code. It expires in {lifetime}. "
@@ -38,6 +40,12 @@ _MESSAGES = {
     "adopt": "{code} is your Nora confirmation code. It expires in {lifetime}. "
              "Nobody will ever ask you for it, not even Nora.",
 }
+
+
+def _in_words(left: timedelta) -> str:
+    """What is left, rounded down, in words: whole minutes, or seconds below two."""
+    seconds = int(left.total_seconds())
+    return f"{seconds // 60} minutes" if seconds >= 120 else f"{seconds} seconds"
 
 
 class OtpService:
@@ -62,11 +70,11 @@ class OtpService:
         self._max_per_hour = max_per_hour
         self._max_per_day = max_per_day
         self._clock = clock
-
-    def _lifetime(self) -> str:
-        """`ttl` in words for the message: whole minutes, or seconds below two."""
-        seconds = int(self._ttl.total_seconds())
-        return f"{seconds // 60} minutes" if seconds >= 120 else f"{seconds} seconds"
+        self._floor = min(_SEND_FLOOR, ttl / 2)
+        # Requests this process could not check, counted once each; and whether the sender is
+        # failing, so an outage logs once and its end once, not every tick.
+        self._unchecked: set[uuid.UUID] = set()
+        self._failing = False
 
     def _hash(self, challenge_id: uuid.UUID, code: str) -> str:
         """Bind the secret hash to its challenge so repeated codes cannot be correlated."""
@@ -130,44 +138,75 @@ class OtpService:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         """Send waiting codes every `interval_seconds` until cancelled."""
+        if not self._held():
+            log.warning("one-time code sender holds no platform; nothing is sent from here")
+            return
         while True:
             try:
                 await self.send_waiting()
             except Exception as error:  # noqa: BLE001 — the next tick tries again
-                log.error("one-time code sending unavailable: %s", type(error).__name__)
+                self._trouble(error)
             await sleep(interval_seconds)
 
+    def _held(self) -> list[str]:
+        return [platform for platform in DIRECT_PLATFORMS if platform in self._adapters]
+
+    def _trouble(self, error: BaseException) -> None:
+        if not self._failing:
+            log.error("one-time code sending unavailable: %s", type(error).__name__)
+        self._failing = True
+
     async def send_waiting(self) -> None:
-        """Claim and send each waiting request on a platform this process holds."""
-        held = [platform for platform in DIRECT_PLATFORMS if platform in self._adapters]
+        """Check, claim and send each waiting request on a platform this process holds."""
+        held = self._held()
         if not held:
             return
-        for waiting in await self._store.unclaimed(
-                now=self._clock(), platforms=held, limit=_SEND_BATCH):
-            code = f"{secrets.randbelow(10**6):06d}"
-            # The claim spends the request: a send that fails or dies after it is never retried.
-            if not await self._store.claim(challenge_id=waiting.challenge_id,
-                                           code_hash=self._hash(waiting.challenge_id, code),
-                                           now=self._clock()):
-                continue
-            outcome = await self._send(waiting, code)
-            self._metrics.inc("nora_otp_sends_total", platform=waiting.platform, outcome=outcome)
+        unchecked: set[uuid.UUID] = set()
+        for request in await self._store.unclaimed(
+                now=self._clock(), floor=self._floor, platforms=held, limit=_SEND_BATCH):
+            outcome = await self._send(request)
+            if outcome == "unavailable":
+                unchecked.add(request.challenge_id)
+                if request.challenge_id in self._unchecked:
+                    continue
+            if outcome is not None:
+                self._metrics.inc("nora_otp_sends_total", platform=request.platform,
+                                  outcome=outcome)
+        self._unchecked = unchecked
+        if self._failing and not unchecked:
+            log.info("one-time code sending available again")
+            self._failing = False
 
-    async def _send(self, waiting: WaitingCode, code: str) -> str:
-        proof = waiting.account
+    async def _send(self, request: WaitingCode) -> str | None:
+        """Check the account, then claim, then send: None when another sender took it first."""
+        proof = request.account
         try:
             recipient = (None if proof is None else
-                         await self._identities.resolve(waiting.platform, proof.account.value))
+                         await self._identities.resolve(request.platform, proof.account.value))
         except Exception as error:  # noqa: BLE001 — never log challenge, account or code
-            log.error("one-time code account check unavailable: %s", type(error).__name__)
+            # Nothing is claimed: the request waits for the next tick.
+            self._trouble(error)
             return "unavailable"
         target = None if recipient is None else direct_account_target(recipient.account)
         if (recipient is None or target is None or recipient.proof != proof
-                or recipient.account.person_id != waiting.person_id):
-            return "changed"
-        adapter = self._adapters[waiting.platform]
-        challenge_id = waiting.challenge_id
-        text = _MESSAGES[waiting.purpose].format(code=code, lifetime=self._lifetime())
+                or recipient.account.person_id != request.person_id):
+            # Closed without a code: never sent, never valid, and not looked at again.
+            closed = await self._store.claim(challenge_id=request.challenge_id, code_hash=None,
+                                             now=self._clock())
+            return "changed" if closed else None
+        left = request.expires_at - self._clock()
+        if left < self._floor:
+            return None
+        code = f"{secrets.randbelow(10**6):06d}"
+        # The claim spends the request: a send that fails or dies after it is never retried.
+        if not await self._store.claim(challenge_id=request.challenge_id,
+                                       code_hash=self._hash(request.challenge_id, code),
+                                       now=self._clock()):
+            return None
+        lifetime = _in_words(left)
+        adapter = self._adapters[request.platform]
+        challenge_id = request.challenge_id
+        text = _MESSAGES[request.purpose].format(code=code, lifetime=lifetime)
         try:
             identity = await adapter.resolve_identity()
             # The claim is committed before sending because the bridge revalidates that durable
@@ -186,8 +225,7 @@ class OtpService:
             )
             sent = await handle.deliverer.deliver(
                 text, source=ONE_TIME_CODE,
-                record_text=_MESSAGES[waiting.purpose].format(
-                    code="······", lifetime=self._lifetime()),
+                record_text=_MESSAGES[request.purpose].format(code="······", lifetime=lifetime),
             )
         except Exception as error:  # noqa: BLE001 — never log challenge, account or code on failure
             log.error("one-time code send failed: %s", type(error).__name__)

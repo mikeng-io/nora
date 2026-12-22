@@ -15,7 +15,8 @@ pytestmark = pytest.mark.fresh_database
 
 _BEFORE = "0183_portal_operation"
 T0 = datetime(2026, 10, 5, 9, 0, tzinfo=UTC)
-CODED, CLAIMED, WAITING = (f"0000000{n}-0000-4000-8000-000000000000" for n in (1, 2, 3))
+CODED, CLAIMED, WAITING, CLOSED = (
+    f"0000000{n}-0000-4000-8000-000000000000" for n in (1, 2, 3, 5))
 
 
 def _challenge(conn: sa.Connection, challenge_id: str, code_hash: str | None) -> None:
@@ -45,17 +46,20 @@ def test_a_request_without_its_code_survives_the_migration_down_and_up(clean_pg_
             _challenge(conn, CODED, "b" * 64)
             _challenge(conn, CLAIMED, None)
             _challenge(conn, WAITING, None)
-            conn.execute(sa.text("INSERT INTO otp_claim (challenge_id, code_hash) "
-                                 "VALUES (:id, :hash)"), {"id": CLAIMED, "hash": "c" * 64})
+            _challenge(conn, CLOSED, None)
+            for claimed, code_hash in ((CLAIMED, "c" * 64), (CLOSED, None)):
+                conn.execute(sa.text("INSERT INTO otp_claim (challenge_id, code_hash) "
+                                     "VALUES (:id, :hash)"), {"id": claimed, "hash": code_hash})
         command.downgrade(alembic_config(clean_pg_url), _BEFORE)
         with engine.connect() as conn:
-            assert _hashes(conn) == {CODED: "b" * 64, CLAIMED: "c" * 64, WAITING: "0" * 64}
+            assert _hashes(conn) == {CODED: "b" * 64, CLAIMED: "c" * 64, WAITING: "0" * 64,
+                                     CLOSED: "0" * 64}
             assert not _nullable(conn)
             assert conn.execute(sa.text("SELECT to_regclass('otp_claim')")).scalar_one() is None
         command.upgrade(alembic_config(clean_pg_url), "head")
         with engine.begin() as conn:
             assert _nullable(conn)
-            assert len(_hashes(conn)) == 3
+            assert len(_hashes(conn)) == 4
             _challenge(conn, "00000004-0000-4000-8000-000000000000", None)
     finally:
         engine.dispose()

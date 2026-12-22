@@ -4329,7 +4329,7 @@ closing_condition text,
 coalesce(item->>'ended_ts', item->>'last_seen_ts')::bigint,
 coalesce(item->>'started_ts', item->>'first_seen_ts')::bigint,
 coalesce(nullif(p_object->>'description', ''),
-code_hash text NOT NULL,
+code_hash text,
 code_hash text,
 code_version text NOT NULL,
 col text;

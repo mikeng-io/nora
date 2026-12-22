@@ -16,6 +16,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
+from nora.app.otp import OtpService
 from nora.doctrine.loader import DoctrineStore
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
@@ -238,3 +239,41 @@ async def test_a_code_for_the_second_account_is_not_sent_to_the_owners_first_acc
     assert target.conversation_type == "dm"
     assert await service.verify(challenge_id=challenge, code=_code(adapter),
                                 purpose="sign_in") == "generated_person"
+
+
+MOVED = f"""
+[persons.miles]
+name = "Miles"
+[[persons.miles.discord]]
+user_id = "223456789012345678"
+
+[persons.ada]
+name = "Ada"
+[[persons.ada.signal]]
+phone = "+85212345678"
+uuid = "{ACI}"
+"""
+
+
+async def test_a_phone_moved_to_another_person_before_the_send_gets_nothing(
+    parts, store, tmp_path,
+):
+    """In file identity the account proof has no binding, so the person is what changes."""
+    service, adapter, _, metrics, clock = parts
+    await service.record_request(challenge_id=uuid.uuid4(), identifier="+85212345678",
+                                 platform="signal", purpose="sign_in")
+    moved = tmp_path / "moved.toml"
+    moved.write_text(MOVED)
+    sender_adapter = FakeAdapter()
+    sender = OtpService(
+        store=store, persons=load_persons(moved), adapters={"signal": sender_adapter},
+        records=FakeRecordStore(),
+        doctrine_store=DoctrineStore(tmp_path / "doctrine", canary="CANARY-1",
+                                     display_name="Nora", metrics=metrics),
+        canary="CANARY-1", metrics=metrics, secret=b"k" * 32,
+        ttl=timedelta(minutes=5), max_attempts=3, max_per_hour=2, max_per_day=3,
+        clock=clock,
+    )
+    await sender.send_waiting()
+    assert sender_adapter.sent == [] and adapter.sent == []
+    assert metrics.get("nora_otp_sends_total", platform="signal", outcome="changed") == 1

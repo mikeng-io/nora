@@ -1,4 +1,5 @@
-"""A code request is recorded without its code; the sender that makes the code claims it here."""
+"""A code request is recorded without its code; the sender that makes the code claims it here,
+or closes it without one when the account changed."""
 
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ def upgrade() -> None:
     op.create_table(
         "otp_claim",
         sa.Column("challenge_id", pg.UUID(as_uuid=True), nullable=False),
-        sa.Column("code_hash", sa.Text, nullable=False),
+        sa.Column("code_hash", sa.Text, nullable=True),
         sa.Column(
             "recorded_at", sa.DateTime(timezone=True), nullable=False,
             server_default=sa.text("clock_timestamp()"),
@@ -32,7 +33,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # A claimed code goes back on its challenge; one never claimed gets a hash no HMAC matches.
+    # A claimed code goes back on its challenge; one never claimed, or closed, gets a hash no HMAC
+    # matches.
     op.execute("""
         UPDATE otp_challenge c
            SET code_hash = coalesce(

@@ -49,13 +49,14 @@ IDX_OTP_CHALLENGE_WAITING = sa.Index(
     postgresql_where=OTP_CHALLENGE.c.code_hash.is_(None),
 )
 
-# One row per challenge a sender took: the primary key lets one sender, once, make its code.
+# One row per challenge a sender decided: the primary key lets one sender, once, make its code.
+# No hash closes the request without one, because its account changed: never sent, never valid.
 OTP_CLAIM = sa.Table(
     "otp_claim",
     METADATA,
     # No foreign key, for the reason `otp_attempt` gives.
     sa.Column("challenge_id", pg.UUID(as_uuid=True), primary_key=True),
-    sa.Column("code_hash", sa.Text, nullable=False),
+    sa.Column("code_hash", sa.Text),
     _recorded_at(),
     sa.CheckConstraint("code_hash ~ '^[0-9a-f]{64}$'", name="ck_otp_claim_code_hash"),
 )

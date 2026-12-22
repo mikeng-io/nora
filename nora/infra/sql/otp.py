@@ -11,7 +11,7 @@ import hmac
 import uuid
 from collections.abc import Sequence
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import sqlalchemy as sa
 from pydantic import TypeAdapter
@@ -21,7 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.domain.otp_account import CodeAccount, CodeAttempt, WaitingCode
 from nora.infra.sql.schema import OTP_ATTEMPT, OTP_CHALLENGE, OTP_CLAIM
 
-_ISSUE_LOCK = "otp_challenge:"
+#: The advisory lock one person's request takes while its caps are counted.
+CAPS_LOCK = "otp_challenge:"
 
 
 def _proof(raw: object) -> CodeAccount | None:
@@ -43,8 +44,9 @@ def _superseded() -> sa.ColumnElement[bool]:
 class SqlOtpStore:
     """The `otp_challenge`, `otp_claim` and `otp_attempt` tables."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, lock_timeout_ms: int = 2000) -> None:
         self._engine = engine
+        self._lock_timeout = f"{lock_timeout_ms}ms"
 
     async def issue(
         self, *, challenge_id: uuid.UUID, person_id: str, purpose: str, platform: str,
@@ -57,8 +59,11 @@ class SqlOtpStore:
         c = OTP_CHALLENGE
         async with self._engine.begin() as conn:
             if limits:
+                # A lock held too long raises instead of queueing every request behind it.
+                await conn.execute(sa.select(sa.func.set_config(
+                    "lock_timeout", self._lock_timeout, True)))
                 await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
-                    sa.func.hashtextextended(_ISSUE_LOCK + person_id, 0))))
+                    sa.func.hashtextextended(CAPS_LOCK + person_id, 0))))
             for since, cap in limits:
                 issued = (await conn.execute(sa.select(sa.func.count()).select_from(c).where(
                     c.c.person_id == person_id, c.c.issued_at >= since))).scalar_one()
@@ -73,15 +78,17 @@ class SqlOtpStore:
         return True
 
     async def unclaimed(
-        self, *, now: datetime, platforms: Sequence[str], limit: int,
+        self, *, now: datetime, floor: timedelta, platforms: Sequence[str], limit: int,
     ) -> list[WaitingCode]:
-        """Live, unsuperseded requests on `platforms` that no sender has claimed, oldest first."""
+        """Unsuperseded requests on `platforms` with more than `floor` left that no sender has
+        claimed or closed, oldest first."""
         c = OTP_CHALLENGE
         stmt = (
             sa.select(c.c.challenge_id, c.c.person_id, c.c.purpose, c.c.platform,
-                      c.c.account_proof)
+                      c.c.account_proof, c.c.expires_at)
             .where(
-                c.c.code_hash.is_(None), c.c.expires_at > now, c.c.platform.in_(platforms),
+                c.c.code_hash.is_(None), c.c.expires_at > now + floor,
+                c.c.platform.in_(platforms),
                 ~sa.exists().where(OTP_CLAIM.c.challenge_id == c.c.challenge_id),
                 ~_superseded(),
             )
@@ -90,13 +97,17 @@ class SqlOtpStore:
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
         return [WaitingCode(r.challenge_id, r.person_id, r.purpose, r.platform,
-                            _proof(r.account_proof)) for r in rows]
+                            _proof(r.account_proof), r.expires_at) for r in rows]
 
-    async def claim(self, *, challenge_id: uuid.UUID, code_hash: str, now: datetime) -> bool:
-        """Record the hash of the code a sender made, once: True for the one sender whose row
-        went in, False when another claimed it first or the request expired or was superseded."""
+    async def claim(
+        self, *, challenge_id: uuid.UUID, code_hash: str | None, now: datetime,
+    ) -> bool:
+        """Record the hash of the code a sender made, or with None close the request without
+        one, once: True for the one sender whose row went in, False when another decided it
+        first or the request expired or was superseded."""
         c = OTP_CHALLENGE
-        source = sa.select(c.c.challenge_id, sa.literal(code_hash)).where(
+        value = sa.null() if code_hash is None else sa.literal(code_hash, sa.Text)
+        source = sa.select(c.c.challenge_id, value).where(
             c.c.challenge_id == challenge_id, c.c.code_hash.is_(None), c.c.expires_at > now,
             ~_superseded(),
         )
