@@ -106,9 +106,14 @@ taken back by any administrator.
 
 Taking an action away retracts the person's own allow of it there and always writes a deny,
 because another statement, such as an allow for *anyone*, may still let them in. Giving it
-back retracts that deny and writes the allow. She answers with what was changed, never with
-a computed verdict, which could tell of statements above the asker's
-[reach](access.md#reading-access).
+back retracts that deny, and restores an allow of their own only if taking it away had
+retracted one, so what came from a member list still ends when they leave. For somebody
+with no deny there, giving writes the allow.
+
+She answers with what was changed and any deny within the asker's
+[reach](access.md#reading-access) that still stands against it. She adds in every answer
+that a statement elsewhere may still decide, and never a computed verdict, which could
+tell of statements above that reach.
 
 ## Registering a room
 

@@ -90,7 +90,8 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 - **Several sources may hold one statement.** It stays in force while any source
   holds it. Whoever holds the management action for it, within reach, retracts the
   authored hold, whoever authored it. A derived hold ends only when its roster no
-  longer reports the identity; until then a deny overrides it.
+  longer reports the identity or its room is [registered
+  again](administration.md#registering-a-room) from a chat; until then a deny overrides it.
 - **An administrator is statements.** Administering a resource is being allowed the
   management actions on it; speaking there is a separate statement.
 - **Restricting is statements.** Shutting an identity out of a resource is a deny of
