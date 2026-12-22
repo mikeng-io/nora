@@ -105,6 +105,13 @@ learned or named until that notice has been delivered in a room they may view, a
 first view it.** A person no
 such room reaches stays unknown.
 
+The choice to be off is the person's, across every unit; the notice counts for the unit it was
+given in. So learning and matching always ask about the unit a picture belongs to, and what a
+person is shown as their own state, on once any unit has told them, never decides either.
+
+The notice also says that a picture still goes to the model that
+[reads](comprehension.md) it, wherever that model runs.
+
 ## In the graph
 
 - A **sighting** is a [claim](../cognition/graph.md#five-kinds): inferred, citing the item
