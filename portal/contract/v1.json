@@ -998,6 +998,17 @@
       "title": "Platform",
       "type": "string"
      },
+     "reply_to": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MessageReplyTo"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "said_at": {
       "format": "date-time",
       "title": "Said At",
@@ -1063,6 +1074,32 @@
      "recorded_at"
     ],
     "title": "MessageOperationItem",
+    "type": "object"
+   },
+   "MessageReplyTo": {
+    "description": "The line of hers a person's portal line answers, and the part it kept while that line is\nstill shown and still says it.",
+    "properties": {
+     "message_id": {
+      "title": "Message Id",
+      "type": "string"
+     },
+     "part": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Part"
+     }
+    },
+    "required": [
+     "message_id"
+    ],
+    "title": "MessageReplyTo",
     "type": "object"
    },
    "OperationOutcome": {
@@ -1615,6 +1652,36 @@
      "complete"
     ],
     "title": "ReadSourcePayload",
+    "type": "object"
+   },
+   "ReplyTo": {
+    "additionalProperties": false,
+    "description": "The line of hers a message answers, by the id `GET /v1/graph/messages` gives it, and the\npart of it that was picked, kept as sent: never trimmed.",
+    "properties": {
+     "message_id": {
+      "maxLength": 20,
+      "title": "Message Id",
+      "type": "string"
+     },
+     "part": {
+      "anyOf": [
+       {
+        "maxLength": 4000,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Part"
+     }
+    },
+    "required": [
+     "message_id"
+    ],
+    "title": "ReplyTo",
     "type": "object"
    },
    "RoomItem": {
@@ -3713,6 +3780,17 @@
       "const": "message",
       "title": "Kind",
       "type": "string"
+     },
+     "reply_to": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ReplyTo"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "text": {
       "title": "Text",
