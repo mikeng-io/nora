@@ -6,8 +6,8 @@ owns: []
 
 # Test selection
 
-Five hosted runs cover a change. Each judges its own result; only the CI
-workflow's `checks` join and `pr-metadata` are required to merge
+Five hosted runs cover a change. Each judges its own result; the CI
+workflow's `checks` join, Affected's `acceptance` and `pr-metadata` are required to merge
 ([Merge rules](../operations/github.md#merge-rules)).
 
 | Run | Trigger | Selection | Skipped when |
