@@ -593,9 +593,6 @@ async def test_media_custody_roundtrips_through_the_app_source(bridge_app):
     assert got.available is True and got.data == b"payload-bytes"
     absent = await source.fetch(ref=MediaRef(platform_id="nope1"))
     assert absent.available is False and absent.reason == "absent"
-    # A key that names another path of the bridge is never asked for.
-    elsewhere = await source.fetch(ref=MediaRef(platform_id="../health"))
-    assert elsewhere.available is False and elsewhere.reason == "absent"
 
 
 @pytest.mark.parametrize("result_shape", ["object", "string"])

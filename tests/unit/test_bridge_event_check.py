@@ -24,6 +24,8 @@ from nora.domain.api import (
     OperationRequest,
     ServiceRegistration,
 )
+from nora.domain.media import MediaRef
+from nora.platform.bridge.client import BridgeEndpoint, BridgeMediaSource
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
 
 REAL = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "bridge_envelopes.json")
@@ -146,3 +148,10 @@ async def test_nora_refuses_what_she_cannot_store_whatever_the_bridge_checked(fi
 async def test_a_message_time_out_of_a_bigint_or_not_an_integer_is_broken(value) -> None:
     fields = _set(_message(), "message.timestamp", value)
     assert await _answer(fields) == (OperationOutcome.REJECTED, "broken")
+
+
+async def test_a_key_that_names_another_path_of_the_bridge_is_never_asked_for() -> None:
+    # Nothing listens there, so a request would come back as `bridge_unreachable`.
+    source = BridgeMediaSource("signal", BridgeEndpoint(base_url="http://127.0.0.1:9", token="t"))  # noqa: S106
+    got = await source.fetch(ref=MediaRef(platform_id="../health"))
+    assert (got.available, got.reason) == (False, "absent")
