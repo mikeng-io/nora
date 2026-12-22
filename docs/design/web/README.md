@@ -44,7 +44,7 @@ what a person does in it is that person's own recorded act. Its look is
 | **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
 | **Graph** | how it all hangs together: what happened, what Nora made of it and what she means to do, as one [picture](graph.md) along time |
 | **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading and [recognition](../media/recognition.md), your signed-in devices and the outside clients you allowed; and your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
-| **Manage** | for those allowed a management action, what was given to whom in the unit they look after, its rooms, and whether Nora's parts are healthy ([manage](manage.md)) |
+| **Manage** | for those allowed a management action, what was given to whom in the unit they look after, its rooms, and whether all of Nora works ([manage](manage.md), [status](status.md)) |
 
 A document and a file keep the address Nora gave for them, for as long as they are held: links
 to them are already in people's chats. The privacy and terms pages are fixed text that anyone
@@ -164,5 +164,6 @@ forget who that was, and a change on one open page reaches the others.
 | [gallery](gallery.md) | the pictures a person may see, who and what is named in them, and putting a name right |
 | [graph](graph.md) | what Nora holds as one picture along time, how a row is read in it, how one thing is told |
 | [manage](manage.md) | what was given to whom in a unit, how statements are drawn, changed and asked first, what it never shows |
+| [status](status.md) | whether every part of Nora works, what a fault means for people, the last ninety days |
 | [sign-in](sign-in.md) | ways in, the session, fresh proof, what happens when sign-in is down |
 | [world](world.md), [venue](venue.md) | the shared 3D place and its first building |
