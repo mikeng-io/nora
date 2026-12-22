@@ -293,6 +293,48 @@ async def test_a_job_a_peer_recovered_while_the_owner_was_cut_off_is_told_once(c
         await b.aclose()
 
 
+async def test_a_lock_taken_again_on_a_row_a_peer_swept_is_given_up(clean_pg_url):
+    a, b = _store(clean_pg_url), _store(clean_pg_url)
+    try:
+        job, unwritten = _job(), uuid4()
+        await a.create(job)
+        await a.hold(unwritten)  # held before its insert, like a filing mid-election
+        await _terminate(clean_pg_url, await _holder(clean_pg_url, job.id))
+        assert await _boot(b) == {job.id}  # B swept it and freed its lock
+
+        assert await a.pending(limit=10) == []  # A reconnects and takes the free lock again ...
+
+        assert await _holder(clean_pg_url, job.id) is None  # ... then gives it up
+        assert await _holder(clean_pg_url, unwritten) is not None
+    finally:
+        await a.aclose()
+        await b.aclose()
+    assert await _owner_locks(clean_pg_url) == 0
+
+
+async def test_a_durable_row_that_ended_before_its_lock_was_taken_is_given_up(clean_pg_url):
+    owner = _store(clean_pg_url)
+    clip = _job(kind="video")
+
+    class _EndsFirst(SqlComputeJobStore):
+        """The live owner ends the row between this store's read and its lock."""
+
+        async def _take(self, job_id):
+            if job_id == clip.id and await owner.claim(job_id):
+                await owner.mark(job_id, ComputeJobState.DONE, completed_at=NOW)
+            return await super()._take(job_id)
+
+    adopter = _EndsFirst(create_sql_engine(clean_pg_url))
+    try:
+        await owner.create(clip)
+
+        assert await adopter.pending(limit=10, adopt_kinds=frozenset({"video"})) == []
+        assert await _owner_locks(clean_pg_url) == 0
+    finally:
+        await owner.aclose()
+        await adopter.aclose()
+
+
 async def test_the_keepalive_retakes_a_cut_lock_and_stops_with_the_last_lock(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
     a, b = SqlComputeJobStore(engine, keepalive_seconds=0.01), _store(clean_pg_url)

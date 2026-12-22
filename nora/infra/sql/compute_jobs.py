@@ -204,7 +204,23 @@ class SqlComputeJobStore:
         )
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
-        return [job for job in map(_row_to_job, rows) if await self._take(job.id)]
+        taken = [job for job in map(_row_to_job, rows) if await self._take(job.id)]
+        await self._release_ended()
+        return [job for job in taken if job.id in self._held]
+
+    async def _release_ended(self) -> None:
+        """Give up held rows that already ended; one held before its insert has no row and stays."""
+        if not self._held:
+            return
+        stmt = sa.select(COMPUTE_JOBS.c.id).where(
+            COMPUTE_JOBS.c.id.in_(sorted(self._held, key=str)),
+            COMPUTE_JOBS.c.state.notin_(
+                (ComputeJobState.PENDING.value, ComputeJobState.FIRING.value)),
+        )
+        async with self._engine.connect() as conn:
+            ended = (await conn.execute(stmt)).scalars().all()
+        for job_id in ended:
+            await self.release(job_id)
 
     async def owned(self, job_ids: list[UUID]) -> set[UUID]:
         if self._held:
