@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from nora.domain import otp
 from nora.domain.api import CONTRACT_NAMES, OPERATION_OUTCOMES, READ_OUTCOMES
 from nora.domain.assess import DQ_CHECKS
 from nora.domain.config_reload import RELOAD_OUTCOMES
@@ -21,9 +22,6 @@ from nora.domain.memory_index import (
     NODE_KINDS,
     PROJECTION_OUTCOMES,
 )
-from nora.domain.otp import CHECK_OUTCOMES as OTP_CHECK_OUTCOMES
-from nora.domain.otp import REQUEST_OUTCOMES as OTP_REQUEST_OUTCOMES
-from nora.domain.otp import SEND_OUTCOMES as OTP_SEND_OUTCOMES
 from nora.domain.platform_state import PLATFORM_STATES
 from nora.domain.reasoning_strip import (
     PATHS_HELP,
@@ -987,18 +985,18 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_otp_requests_total",
         "Requests for a one-time code, by platform and outcome ("
-        + " / ".join(OTP_REQUEST_OUTCOMES) + ").",
+        + " / ".join(otp.REQUEST_OUTCOMES) + ").",
         ("platform", "outcome"),
     ),
     _CounterSpec(
         "nora_otp_sends_total",
         "Recorded code requests a sender claimed, by platform and outcome ("
-        + " / ".join(OTP_SEND_OUTCOMES) + ").",
+        + " / ".join(otp.SEND_OUTCOMES) + ").",
         ("platform", "outcome"),
     ),
     _CounterSpec(
         "nora_otp_checks_total",
-        "Checks of a one-time code, by outcome (" + " / ".join(OTP_CHECK_OUTCOMES) + ").",
+        "Checks of a one-time code, by outcome (" + " / ".join(otp.CHECK_OUTCOMES) + ").",
         ("outcome",),
     ),
     # A rejected shared refresh token can disable all Google integrations
