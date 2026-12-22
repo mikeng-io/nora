@@ -24,6 +24,7 @@ from pydantic import (
     model_validator,
 )
 
+from nora.config_api import ApiConfig
 from nora.config_google_cloud import (
     GoogleCloudConfig,
     VertexImageGenConfig,
@@ -1971,6 +1972,7 @@ class Config(BaseModel):
     # `[identity]` — backend selection: `file` (default, unchanged
     # identity.toml/policy.toml) or `managed` (Kratos+Keto+PostgreSQL).
     identity: IdentityBackendConfig = IdentityBackendConfig()
+    api: ApiConfig = ApiConfig()
     obs: ObsConfig
     evals: EvalsConfig
 
@@ -2136,7 +2138,7 @@ def load(path: Path, *, require_secrets: bool = True, source: bytes | None = Non
             "base_url": provider.base_url, "api_key_env": provider.api_key_env,
         })})
     cfg._secret_path = path.parent / "secret.toml"
-    from nora.secret import SecretError, read, require
+    from nora.secret import read, require
     try:
         cfg._credentials = read(path.parent / "secret.toml") if require_secrets else None
         if require_secrets:
@@ -2145,6 +2147,7 @@ def load(path: Path, *, require_secrets: bool = True, source: bytes | None = Non
             for route in cfg.model_routes.values():
                 if route.provider:
                     require(cfg.credentials, cfg.providers[route.provider].api_key_env)
-    except SecretError as exc:
+            cfg.api.check_secrets(cfg.credentials)
+    except ValueError as exc:  # a SecretError, or a service secret `check_secrets` refuses
         raise ConfigError(str(exc)) from None
     return cfg

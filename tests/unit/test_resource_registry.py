@@ -15,7 +15,12 @@ from nora.domain.access_contract import (
     Verdict,
     evaluate,
 )
-from nora.domain.resource_registry import room_address, space_address
+from nora.domain.resource_registry import (
+    ChannelObservation,
+    DiscoveredRooms,
+    room_address,
+    space_address,
+)
 from nora.obs.metrics import Metrics
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Conversation, Policy, PolicyError, load_policy
@@ -202,6 +207,52 @@ def test_a_complete_read_retires_and_revives(shape):
     assert policy.registry.lookup(CHANNEL) == RegisteredResource(CHANNEL, SPACE)
     assert evaluate(question, grants, policy.registry) is Verdict.ALLOWED
     assert policy.conversation("discord", CID).label == "Projects renamed"
+
+
+def test_an_unchanged_directory_is_read_into_rooms_once_for_many_look_ups(shape):
+    path, channels, directory = shape
+    applied = []
+
+    class Sightings(DiscoveredRooms):
+        def apply_listing(self, guild_id, listing):
+            applied.append(guild_id)
+            super().apply_listing(guild_id, listing)
+
+    channels[FIRST_GUILD].update({f"chan-{n}": f"Room {n}" for n in range(40)})
+    policy = load_policy(path, channels=directory, discovery=Sightings())
+    policy.rooms()
+    applied.clear()
+
+    for n in range(40):
+        assert policy.conversation("discord", f"{FIRST_GUILD}/chan-{n}").label == f"Room {n}"
+    assert applied == []
+
+    channels[FIRST_GUILD]["chan-40"] = "Room 40"
+    assert policy.conversation("discord", f"{FIRST_GUILD}/chan-40") is not None
+    assert sorted(applied) == sorted([FIRST_GUILD, SECOND_GUILD])
+
+
+def test_a_look_up_sees_what_another_registry_recorded_during_an_outage(shape):
+    path, channels, directory = shape
+    sightings = DiscoveredRooms()
+    down = load_policy(path, channels=StaticChannelDirectory({}), discovery=sightings)
+    assert down.conversation("discord", CID) is None
+
+    load_policy(path, channels=directory, discovery=sightings).rooms()
+
+    assert down.conversation("discord", CID) is not None
+    assert not down.registry.discovery_complete
+
+
+def test_a_look_up_sees_the_rooms_restored_after_the_first_reading(shape):
+    path, _, _ = shape
+    sightings = DiscoveredRooms()
+    policy = load_policy(path, channels=StaticChannelDirectory({}), discovery=sightings)
+    assert policy.conversation("discord", CID) is None
+
+    sightings.restore([ChannelObservation(FIRST_GUILD, DISCOVERED, "Projects", registered=True)])
+
+    assert policy.conversation("discord", CID) is not None
 
 
 def _reload_files(path, directory):
