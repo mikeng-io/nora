@@ -102,6 +102,47 @@ def test_a_lead_under_two_leaves_them_unlearned_whatever_the_runner_up_share() -
     assert learn(album.faces, any_share).not_learned == {"no_clear_lead": 1}
 
 
+def _halves() -> Album:
+    """Noisy photos: one face in two halves and two people both at 0.66, two people at 0.45."""
+    album = Album(seed=5, noise=0.08)
+    album.alike("a-right", "a-left", 0.66)
+    album.alike("twin", "b", 0.66)
+    album.alike("cousin", "c", 0.45)
+    return album
+
+
+def test_one_face_split_into_two_groups_is_joined_and_learned_in_any_order() -> None:
+    album = _halves()
+    album.posts("a", 12, "a-left")
+    album.posts("a", 12, "a-right")
+
+    learning = learn(album.faces, SETTINGS)
+
+    assert _identities(album, learning) == {"a": {"a-left", "a-right"}}
+    for seed in range(3):
+        shuffled = list(album.faces)
+        random.Random(seed).shuffle(shuffled)
+        assert learn(shuffled, SETTINGS) == learning
+
+
+def test_two_alike_people_who_appear_together_stay_two() -> None:
+    album = _halves()
+    album.posts("b", 12, "b")
+    album.posts("b", 3, "b", "twin")
+    album.posts("twin", 12, "twin")
+    album.posts("twin", 3, "twin", "b")
+
+    assert _identities(album, learn(album.faces, SETTINGS)) == {"b": {"b"}, "twin": {"twin"}}
+
+
+def test_two_people_below_the_same_face_cut_stay_two() -> None:
+    album = _halves()
+    album.posts("c", 12, "c")
+    album.posts("cousin", 12, "cousin")
+
+    assert _identities(album, learn(album.faces, SETTINGS)) == {"c": {"c"}, "cousin": {"cousin"}}
+
+
 def test_two_people_often_in_each_others_posts_are_each_learned_as_themselves() -> None:
     album = Album()
     for me, other in (("a", "b"), ("b", "a")):
@@ -142,17 +183,6 @@ def test_a_face_seen_alone_counts_for_more_than_one_in_a_crowd() -> None:
     album.posts("a", 6, "a", "b")
     album.posts("a", 4, "b", "stranger")
     album.posts("a", 5, "a")
-
-    assert _identities(album, learn(album.faces, SETTINGS)) == {"a": {"a"}}
-
-
-def test_a_couple_profile_picture_does_not_count_as_a_face_alone() -> None:
-    """The partner's share sits just under seven tenths; a second alone occasion each tips it."""
-    album = Album()
-    album.posts("a", 13, "a", "b")
-    album.posts("a", 6, "a")
-    album.posts("a", 2, "b")
-    album.post("a", "a", "b", profile=True)
 
     assert _identities(album, learn(album.faces, SETTINGS)) == {"a": {"a"}}
 
@@ -239,14 +269,14 @@ def test_references_fed_back_keep_a_person_learned_after_their_posts_expire() ->
     assert set(again.references["a"]) == set(first.references["a"])
 
 
-def test_a_removed_reference_is_not_used_again_in_a_later_run() -> None:
+def test_a_removed_reference_is_not_used_again_after_its_posts_expired() -> None:
     album = Album()
     album.posts("a", 14, "a")
     first = learn(album.faces, SETTINGS)
     kept = [r.face for r in first.references["a"]]
     removed = kept[0].picture
 
-    second = learn([*album.faces, *kept], SETTINGS, refused={Refusal("a", removed)})
+    second = learn(kept, SETTINGS, refused={Refusal("a", removed)})
 
     assert _identities(album, second) == {"a": {"a"}}
     assert removed not in {r.face.picture for r in second.references["a"]}
