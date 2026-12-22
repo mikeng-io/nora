@@ -63,7 +63,8 @@ chat of an account they hold:
   linked.
 - **The identity registered first survives**, and only the portal lets the holders name the
   other. An identity that holds a management action always survives one that does not;
-  between two that do, the survivor keeps the passkeys and second factors of both.
+  between two that do, the survivor keeps the passkeys and second factors of both. When only
+  one does, the other's are removed, because nobody confirmed them for an administrator.
 - An unregistered account is answered only when it brings a live code, so a stranger
   learns nothing. A code that appears in a room she records is void.
 - Code reads every step. No model sees one, and none enters a transcript.

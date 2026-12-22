@@ -98,8 +98,11 @@ an account name reaches a person entry through its verified binding.
   Repeated and concurrent discovery returns the existing registration.
 - **An account's permanent identifier decides.** A platform may give some identifiers,
   such as a phone number, to somebody else later, so a binding also records the permanent
-  one, taken from the platform's own listing of the account and never from a message. A
-  binding made without one resolves nobody until that is done, by code or by the operator.
+  one. It comes from the platform: its own listing of the account, or the sender it
+  authenticated on a message where that is already the permanent identifier, as on Discord
+  and Telegram. It never comes from what a message says. A sender known only by another
+  identifier is looked up on the platform first. A binding made without a permanent one
+  resolves nobody until that is done, by code or by the operator.
   A sender whose permanent identifier is not the recorded one is unresolved, whatever else
   the message carries.
 - Resolving an identifier returns the exact account it names, never a preferred

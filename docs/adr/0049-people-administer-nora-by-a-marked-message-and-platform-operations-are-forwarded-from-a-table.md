@@ -38,8 +38,8 @@ A room joined Nora only when the operator edited a file on the host.
    never an administrator's proof and never adds one.
 7. **Each platform has one tool, offered either to read or to change, which forwards the platform's own calls from a closed table** of
    operations and parameters. The tool answers a request for help from that table.
-8. **People are registered from the member list only in a small private group.** In a server, a
-   public group, a large group, or where the platform gives no list, each is registered on first
+8. **People are registered from the member list only in a small closed group.** In a server, a
+   group anyone can join, a large group, or where the platform gives no list, each is registered on first
    speaking. The rule is the same on every platform.
 
 The design is in [administration](../design/identity/administration.md),

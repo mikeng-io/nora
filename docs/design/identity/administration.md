@@ -136,8 +136,8 @@ How such a room sits beside the configured ones is in
 ## Registering the people in it
 
 Registering a group room approves it as a [collection](access.md#roster-synchronisation).
-Its people become identities without anyone being asked to do anything: a small private
-group from its member list, and a server, a public group or a large one as each person
+Its people become identities without anyone being asked to do anything: a small closed
+group from its member list, and a server, an open group or a large one as each person
 first speaks ([who is registered, and when](access.md#who-is-registered-and-when)). That
 grants nothing and joins nobody to an identity that already exists.
 

@@ -231,17 +231,19 @@ by the kind and size of the collection, never by which platform it is on:
 
 | collection | its people are registered |
 |---|---|
-| a group people are let into, up to the list limit | from its member list, and as they join |
-| a server, a group its platform marks as public, or any collection over the limit | each when they first speak in a registered room |
+| a group nobody can join without being let in, up to the list limit | from its member list, and as they join |
+| a server, a group that is public or whose link lets people straight in, or any collection over the limit | each when they first speak in a registered room |
 | any collection whose member list cannot be read | each when they first speak in a registered room |
 
 - **An administrator may name one observed account** at any time
   ([administration](administration.md#what-it-may-change)).
 - **The list limit is one number for every platform**, no larger than the largest member
-  list whose registration has been measured. The operator may choose the member list for a
-  server, and the limit still holds.
+  list whose registration has been measured.
+- **A group that cannot be shown to be closed is treated as open.**
+- **Speaking is sending a message of one's own**, a voice note included. A join notice, a
+  reaction, a vote or an edit is not speaking.
 - **First speaking registers the account the platform names as the sender**, on its
-  permanent identifier. A message that names none, such as one sent as a channel or by an
+  [permanent identifier](identity.md#identifiers). A message that names none, such as one sent as a channel or by an
   anonymous administrator, registers nobody. Neither does a private message by itself.
 - It says who spoke, never who else is present. A member who is not registered still counts
   in a room's audience as somebody unknown.
