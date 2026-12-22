@@ -48,6 +48,10 @@ _ASK_RETRY_PAUSE_SECONDS = 0.02
 _EVERYONE: str | None = None
 _Plan = list[tuple[int] | tuple[int, int, int] | None]
 _CONTAINMENT = frozenset(kind.value for kinds in PARENT_KINDS.values() for kind in kinds)
+#: The only relations on which an entry for `anyone` can change an answer.
+_ANYONE_RELATIONS = frozenset(
+    f"{effect}_{action.value}" for effect in ("grant", "deny") for action in ANYONE_ACTIONS
+)
 
 _RESOURCE_NAMESPACE: dict[ResourceKind, str] = {
     ResourceKind.WORKSPACE: "Workspace",
@@ -112,12 +116,15 @@ def _desired_tuples(
 
 
 def _reach(rows: Iterable[RelationTuple]) -> frozenset[str | None]:
-    """The counters a write moves: everyone's for `anyone` and containment, else its subject's."""
+    """The counters a write moves: everyone's when it can change everyone's answer (`anyone` on
+    speak or view, or containment), else its subject's."""
     # In strict mode a permit matches only the asker's own id in a statement relation, so an
     # entry Nora never wrote reaches the id it names, and one naming a set reaches nobody.
     reached: set[str | None] = set()
     for row in rows:
-        if row.relation in _CONTAINMENT or row.subject_id == ANYONE_SUBJECT_ID:
+        if row.relation in _CONTAINMENT or (
+            row.subject_id == ANYONE_SUBJECT_ID and row.relation in _ANYONE_RELATIONS
+        ):
             reached.add(_EVERYONE)
         elif row.subject_id is not None:
             reached.add(row.subject_id)

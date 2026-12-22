@@ -33,7 +33,7 @@ from nora.domain.access_contract import (
 from nora.domain.managed import OutcomeStatus, Verdict
 from nora.infra.ory.keto import DEFAULT_MAX_BATCH_CHECK_SIZE, KetoClient, RelationTuple
 from nora.people import GrantStore
-from nora.people.adapters.keto_grant_store import KetoGrantStore
+from nora.people.adapters.keto_grant_store import ANYONE_SUBJECT_ID, KetoGrantStore
 from nora.testing.access_conformance import (
     ID_A,
     ID_B,
@@ -472,18 +472,26 @@ async def test_a_write_makes_unavailable_only_the_answers_it_reaches(
         assert answer[0].verdict is Verdict.UNAVAILABLE
 
 
-# Entries Nora never wrote: one naming a stray id, one naming whoever may speak in another room.
+# Entries Nora never wrote: a stray id, whoever may speak in another room, and `anyone` on
+# relations it cannot be asked about.
 _STRAY: dict[str, RelationTuple] = {
     "id": RelationTuple("Room", "r", "grant_speak", subject_id="legacy-external"),
     "set": RelationTuple("Room", "r", "grant_speak", subject_set=("Room", "r-extra"),
                          subject_set_relation="grant_speak"),
+    "anyone manages": RelationTuple("Room", "r", "grant_manage_grants",
+                                    subject_id=ANYONE_SUBJECT_ID),
+    "anyone barred from managing": RelationTuple("Room", "r", "deny_manage_members",
+                                                 subject_id=ANYONE_SUBJECT_ID),
+    "anyone direct": RelationTuple("Unit", "u", "grant_direct", subject_id=ANYONE_SUBJECT_ID),
+    "anyone on an unknown relation": RelationTuple("Room", "r", "legacy",
+                                                   subject_id=ANYONE_SUBJECT_ID),
 }
 
 
-@pytest.mark.parametrize("stray", list(_STRAY))
-async def test_clearing_an_entry_nora_never_wrote_leaves_other_answers_available(
-    keto_module: tuple[str, str], stray: str,
-) -> None:
+async def _while_cleared(
+    keto_module: tuple[str, str], stray: RelationTuple,
+) -> tuple[list[Verdict], list[Verdict]]:
+    """id-a and id-b asked about R while Nora clears `stray`, and again once she has."""
     read_url, write_url = keto_module
     patching, released = asyncio.Event(), asyncio.Event()
 
@@ -499,17 +507,33 @@ async def test_clearing_an_entry_nora_never_wrote_leaves_other_answers_available
         client = KetoClient(session=session, read_url=read_url, write_url=write_url)
         assert (await KetoGrantStore(client).rebuild(_WIDER, statements)
                 ).status is OutcomeStatus.COMPLETE
-        assert (await client.patch_tuples(inserts=[_STRAY[stray]])).status is OutcomeStatus.COMPLETE
+        assert (await client.patch_tuples(inserts=[stray])).status is OutcomeStatus.COMPLETE
         store = KetoGrantStore(_Holding(session=session, read_url=read_url, write_url=write_url))
         clearing = asyncio.create_task(store.rebuild(_WIDER, statements))
-        await patching.wait()
-        # The stray set names id-b, and still lets nobody speak in R.
+        await asyncio.wait_for(patching.wait(), 5)
         during = await asyncio.wait_for(store.ask(asked, _WIDER), 5)
         released.set()
         assert (await clearing).status is OutcomeStatus.COMPLETE
         after = await store.ask(asked, _WIDER)
-    assert [a.verdict for a in during] == [Verdict.ALLOWED, Verdict.DENIED]
-    assert [a.verdict for a in after] == [Verdict.ALLOWED, Verdict.DENIED]
+    return [a.verdict for a in during], [a.verdict for a in after]
+
+
+@pytest.mark.parametrize("stray", list(_STRAY))
+async def test_clearing_an_entry_nora_never_wrote_leaves_other_answers_available(
+    keto_module: tuple[str, str], stray: str,
+) -> None:
+    # The stray set names id-b, and still lets nobody speak in R.
+    settled = [Verdict.ALLOWED, Verdict.DENIED]
+    assert await _while_cleared(keto_module, _STRAY[stray]) == (settled, settled)
+
+
+@pytest.mark.parametrize("relation", ["grant_speak", "deny_speak", "grant_view", "deny_view"])
+async def test_clearing_an_entry_that_reaches_everyone_leaves_no_answer_until_it_is_whole(
+    keto_module: tuple[str, str], relation: str,
+) -> None:
+    planted = RelationTuple("Room", "r", relation, subject_id=ANYONE_SUBJECT_ID)
+    during, after = await _while_cleared(keto_module, planted)
+    assert during == [Verdict.UNAVAILABLE] * 2 and after == [Verdict.ALLOWED, Verdict.DENIED]
 
 
 async def test_keto_patch_applies_as_one_transaction(keto_module: tuple[str, str]) -> None:
