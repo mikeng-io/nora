@@ -1,0 +1,111 @@
+// The sample's music: invented songs, played by a few lines of arithmetic. With VITE_NORA_MUSIC
+// the development server answers instead, with songs that exist (../../../dev/music.ts).
+import { levels } from "../../music/levels";
+import { pick, silent, step, view, wantsMore, type Do, type Found, type Music, type Song } from "../../music/queue";
+import { demo } from "../demo";
+import type { Read } from "../proposed";
+import { people } from "./common";
+import { announce } from "./state";
+
+const { you, theo, mei, ravi } = people;
+export const liveMusic = !!import.meta.env.VITE_NORA_MUSIC;
+const DOOR = "/dev/music";
+
+const SONGS: (Found & { beat: number; root: number })[] = ([
+  ["Paper Boats", "The Low Tide", 92, 110], ["Slow Tram Home", "Kiln Street", 78, 98], ["Two Umbrellas", "Marigold Hour", 104, 131],
+  ["Smoke and Lemon", "The Low Tide", 116, 123], ["Harbour Lights Off", "Night Ferry", 84, 87], ["Sunday Hill", "Ten Past Four", 98, 117],
+] as const).map(([title, by, beat, root], i) => ({ track: `sample-${i}`, title, by, seconds: 48, beat, root }));
+const found = ({ track, title, by, seconds }: Found): Found => ({ track, title, by, seconds });
+
+const added = (i: number, added_by: Song["added_by"], id = `song-${i}`): Song => ({ ...found(SONGS[i]!), id, added_by });
+let held = { ...silent(Date.now()), now: { song: added(0, theo), at: 0, as_of: Date.now(), paused: false }, next: [added(1, mei), added(2, ravi)], before: [added(4, you), added(5, mei)] };
+
+const read = <T>(payload: T): Read<T> => ({ outcome: "ok", when: new Date().toISOString(), payload });
+const away = { outcome: "unavailable" as const, when: "", payload: null };
+
+/** Asks the development server, which hears with it whether this screen is off. */
+async function ask<T>(path: string, body?: unknown): Promise<Read<T>> {
+  try {
+    const answer = await fetch(`${DOOR}${path}`, body ? { method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(6_000) } : { signal: AbortSignal.timeout(20_000) });
+    return answer.ok ? read((await answer.json()) as T) : away;
+  } catch {
+    return away;
+  }
+}
+
+export const sampleMusic = {
+  async music(): Promise<Read<Music>> {
+    return liveMusic ? ask("/state") : read(view(held, Date.now()));
+  },
+  async musicTell(d: Do): Promise<Read<Music>> {
+    if (liveMusic) return ask(`/state?screen=${document.hidden ? "off" : "on"}`, d);
+    const was = held;
+    held = step(held, d, you, Date.now()) as typeof held;
+    if (wantsMore(held)) {
+      const recent = [held.now.song, ...held.before.slice(0, 3)].map((s) => s.track);
+      held = pick(held, found(SONGS.find((s) => !recent.includes(s.track))!), crypto.randomUUID(), Date.now()) as typeof held;
+    }
+    if (held !== was && d.do !== "heard") announce("music");
+    return read(view(held, Date.now()));
+  },
+  async musicFind(text: string): Promise<Read<Found[]>> {
+    if (liveMusic) return ask(`/find?${new URLSearchParams({ q: text })}`);
+    const words = text.toLowerCase().split(/\s+/);
+    return read(SONGS.filter((s) => words.every((w) => `${s.title} ${s.by}`.toLowerCase().includes(w))).map(found));
+  },
+  async musicLevels(track: string): Promise<Read<Uint8Array>> {
+    if (!liveMusic) return read(played(track).levels);
+    try {
+      const answer = await fetch(`${DOOR}/levels/${track}`);
+      return answer.ok ? read(new Uint8Array(await answer.arrayBuffer())) : away;
+    } catch {
+      return away;
+    }
+  },
+};
+
+/** Where a song's sound is. It is known at once, because the next song must start in the moment the last one ends. */
+export const soundOf = (track: string) => (liveMusic ? `${DOOR}/audio/${track}` : demo.offline.get() ? "" : played(track).url);
+
+const PER_SECOND = 22_050;
+const made = new Map<string, { url: string; levels: Uint8Array }>();
+function played(track: string) {
+  let one = made.get(track);
+  if (!one) {
+    const sound = compose(SONGS.find((s) => s.track === track) ?? SONGS[0]!);
+    made.set(track, (one = { url: URL.createObjectURL(wav(sound)), levels: levels(sound, PER_SECOND) }));
+  }
+  return one;
+}
+
+/** A small tune: a drum, a bass, a chord and a few notes over them, different for each song and always the same for one. */
+function compose({ seconds, beat, root, track }: (typeof SONGS)[number]): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(seconds * PER_SECOND);
+  let seed = [...track].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 7);
+  const chance = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0) >>> 0) / 2 ** 32;
+  const half = 30 / beat, chords = [0, 5, 7, 3], notes = [0, 3, 5, 7, 10, 12];
+  const hz = (semis: number) => root * 2 ** (semis / 12);
+  const note = (from: number, long: number, loud: number, wave: (t: number) => number) => {
+    const first = Math.floor(from * PER_SECOND), last = Math.min(out.length, first + Math.floor(long * PER_SECOND));
+    for (let i = first; i < last; i++) { const t = (i - first) / PER_SECOND; out[i]! += loud * Math.min(1, t * 200) * (1 - t / long) ** 2 * wave(t); }
+  };
+  const sine = (f: number) => (t: number) => Math.sin(6.2832 * f * t);
+  for (let k = 0; k * half < seconds; k++) {
+    const from = k * half, chord = chords[Math.floor(k / 8) % 4]!, begun = from > 8 * half;
+    if (begun && k % 4 === 0) note(from, 0.24, 0.5, (t) => Math.sin(6.2832 * (52 * t + 3 * (1 - Math.exp(-t * 34)))));
+    if (begun && k % 2 === 1) note(from, 0.07, 0.09, () => chance() * 2 - 1);
+    if (k % 4 === 0 || chance() < 0.25) note(from, half * 2, 0.24, sine(hz(chord - 12)));
+    if (k % 8 === 0) for (const n of [0, 3, 7]) note(from, half * 8, 0.07, sine(hz(chord + 12 + n)));
+    if (chance() < 0.55) { const f = hz(24 + notes[Math.floor(chance() * notes.length)]!); note(from, half * 2.4, 0.11, (t) => Math.sin(6.2832 * f * t) + 0.3 * Math.sin(12.566 * f * t)); }
+  }
+  return out;
+}
+
+function wav(sound: Float32Array): Blob {
+  const head = new DataView(new ArrayBuffer(44));
+  const text = (at: number, s: string) => [...s].forEach((c, i) => head.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF"); head.setUint32(4, 36 + sound.length * 2, true); text(8, "WAVEfmt "); head.setUint32(16, 16, true);
+  head.setUint16(20, 1, true); head.setUint16(22, 1, true); head.setUint32(24, PER_SECOND, true); head.setUint32(28, PER_SECOND * 2, true);
+  head.setUint16(32, 2, true); head.setUint16(34, 16, true); text(36, "data"); head.setUint32(40, sound.length * 2, true);
+  return new Blob([head, Int16Array.from(sound, (v) => Math.max(-1, Math.min(1, v)) * 32_767)], { type: "audio/wav" });
+}

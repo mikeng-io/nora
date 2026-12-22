@@ -994,7 +994,7 @@
     "type": "object"
    },
    "HoldingDetail": {
-    "description": "A row with its words and the address of the thread it anchors or anchored.",
+    "description": "A row with its words, its unit and the address of the thread it anchors or anchored.",
     "properties": {
      "at": {
       "anyOf": [
@@ -1163,6 +1163,10 @@
       ],
       "default": null,
       "title": "Thread"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
      }
     },
     "required": [
@@ -1170,7 +1174,8 @@
      "kind",
      "people",
      "state",
-     "lines"
+     "lines",
+     "unit"
     ],
     "title": "HoldingDetail",
     "type": "object"
@@ -1244,6 +1249,36 @@
      "id"
     ],
     "title": "HoldingRoom",
+    "type": "object"
+   },
+   "HoldingsItem": {
+    "description": "One holder and every statement they hold within the scope that the caller may read.\nPages count holders. A cursor whose last holder no longer holds anything this same\nquestion finds is refused (400), as any invalid cursor is: start again from the first page.",
+    "properties": {
+     "statements": {
+      "items": {
+       "$ref": "#/components/schemas/PlacedStatementItem"
+      },
+      "title": "Statements",
+      "type": "array"
+     },
+     "subject": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SubjectItem"
+       },
+       {
+        "const": "anyone",
+        "type": "string"
+       }
+      ],
+      "title": "Subject"
+     }
+    },
+    "required": [
+     "subject",
+     "statements"
+    ],
+    "title": "HoldingsItem",
     "type": "object"
    },
    "IdentityItem": {
@@ -1831,6 +1866,44 @@
     "title": "PagePayload[Holding]",
     "type": "object"
    },
+   "PagePayload_HoldingsItem_": {
+    "properties": {
+     "complete": {
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/HoldingsItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[HoldingsItem]",
+    "type": "object"
+   },
    "PagePayload_IdentityItem_": {
     "properties": {
      "complete": {
@@ -2133,6 +2206,61 @@
      "complete"
     ],
     "title": "PagePayload[ThreadItem]",
+    "type": "object"
+   },
+   "PlacedStatementItem": {
+    "description": "A statement as `statements` shows it, with the id of the resource it stands on.",
+    "properties": {
+     "action": {
+      "enum": [
+       "speak",
+       "view",
+       "direct",
+       "manage_members",
+       "manage_grants",
+       "delegate"
+      ],
+      "title": "Action",
+      "type": "string"
+     },
+     "effect": {
+      "enum": [
+       "allow",
+       "deny"
+      ],
+      "title": "Effect",
+      "type": "string"
+     },
+     "in_force": {
+      "title": "In Force",
+      "type": "boolean"
+     },
+     "resource": {
+      "title": "Resource",
+      "type": "string"
+     },
+     "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "sources": {
+      "items": {
+       "$ref": "#/components/schemas/SourceItem"
+      },
+      "title": "Sources",
+      "type": "array"
+     }
+    },
+    "required": [
+     "resource",
+     "action",
+     "effect",
+     "sources",
+     "since",
+     "in_force"
+    ],
+    "title": "PlacedStatementItem",
     "type": "object"
    },
    "PositionItem": {
@@ -5528,6 +5656,136 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[StatementItem]]",
+    "type": "object"
+   },
+   "subjects.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_HoldingsItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[HoldingsItem]]",
+    "type": "object"
+   },
+   "subjects.query": {
+    "additionalProperties": false,
+    "properties": {
+     "action": {
+      "items": {
+       "enum": [
+        "speak",
+        "view",
+        "direct",
+        "manage_members",
+        "manage_grants",
+        "delegate"
+       ],
+       "type": "string"
+      },
+      "maxItems": 6,
+      "title": "Action",
+      "type": "array"
+     },
+     "collection": {
+      "const": "subjects",
+      "type": "string"
+     },
+     "cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "limit": {
+      "default": 25,
+      "maximum": 50,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "person": {
+      "anyOf": [
+       {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Person"
+     },
+     "q": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Q",
+      "type": "string"
+     },
+     "within": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Within",
+      "type": "string"
+     }
+    },
+    "required": [
+     "collection",
+     "within",
+     "q"
+    ],
     "type": "object"
    },
    "threads.item": {
@@ -9053,6 +9311,125 @@
     ]
    }
   },
+  "/v1/management/queries": {
+   "post": {
+    "operationId": "query_management",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/subjects.query"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/subjects.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/subjects.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collections": [
+     "subjects"
+    ],
+    "x-nora-contract": "management",
+    "x-nora-kind": "query",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/management/resources": {
    "get": {
     "operationId": "list_resources",
@@ -9759,6 +10136,168 @@
     "x-nora-contract": "management",
     "x-nora-kind": "list",
     "x-nora-name": "statements",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/subjects": {
+   "get": {
+    "operationId": "list_subjects",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "within",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Within",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "action",
+      "required": false,
+      "schema": {
+       "items": {
+        "enum": [
+         "speak",
+         "view",
+         "direct",
+         "manage_members",
+         "manage_grants",
+         "delegate"
+        ],
+        "type": "string"
+       },
+       "maxItems": 6,
+       "title": "Action",
+       "type": "array"
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/subjects.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/subjects.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "subjects",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "subjects",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",
