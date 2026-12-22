@@ -715,6 +715,7 @@ export const hans: Catalogue = {
   "manage.more.other": "再显示{count}人",
   "manage.searching": "正在查找这个名字…",
   "manage.noneFound": "这里没有叫这个名字的人。",
+  "manage.lacks": "这份名单有一部分暂时无法读取，所以可能有人没有列出。",
   "manage.others": "显示更多人",
   "manage.onlyGiven": "这里只列出获得过权限的人。",
   "manage.given.talk": "对话",

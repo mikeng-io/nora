@@ -715,6 +715,7 @@ export const hant: Catalogue = {
   "manage.more.other": "再顯示{count}人",
   "manage.searching": "正在尋找這個名字…",
   "manage.noneFound": "這裏沒有叫這個名字的人。",
+  "manage.lacks": "這份名單有一部分暫時讀取不到，所以可能有人沒有列出。",
   "manage.others": "顯示更多人",
   "manage.onlyGiven": "這裏只列出獲得過權限的人。",
   "manage.given.talk": "對話",
