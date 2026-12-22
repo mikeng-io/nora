@@ -235,8 +235,7 @@ class Deliverer(PollActs):
             return Outbound(styled)
 
     async def _admit(self, texts: tuple[str, ...]) -> bool:
-        """The cap, the content guards and the publication hold a reply passes, for every text and
-        for the texts together, as the room reads them."""
+        """The cap, content guards and hold a reply passes, for each text and all of them joined."""
         if self.exhausted:
             self._metrics.inc("nora_guard_vetoes_total", rule="R-2")
             self._last_outcome = "cap_spent"

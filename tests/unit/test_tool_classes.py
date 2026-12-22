@@ -185,14 +185,14 @@ def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
     }),
     (ToolScope(platform="discord", tag_turn=False, worker=True), {
         "computer_cancel", "document_list", "document_revise", "graph_commit", "graph_dispute",
-        "graph_read", "graph_search", "member_update", "social_engage", "social_read",
+        "graph_read", "graph_search", "member_update", "poll_vote", "social_engage", "social_read",
         "social_relation", "subagent_cancel", "subagent_create", "subagent_list",
         "subagent_read", "video_create",
     }),
     (ToolScope(platform="discord", tag_turn=False, engagement=True), {
         "checkpoint_update", "computer_cancel", "document_publish", "document_revise",
         "document_set_status", "graph_dispute", "member_update", "music_cancel", "music_play",
-        "music_read", "music_update", "skills", "social_engage", "social_read",
+        "music_read", "music_update", "poll_vote", "skills", "social_engage", "social_read",
         "social_relation", "subagent_cancel", "subagent_create", "subagent_list",
         "subagent_read", "tool_load", "video_create",
     }),
