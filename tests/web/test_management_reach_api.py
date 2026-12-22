@@ -599,6 +599,7 @@ async def test_a_failed_listing_of_one_space_is_partial_and_leaves_the_rest_inta
     assert partial["outcome"] == "ok"
     assert partial["from"] == {"source": "people.resources", "complete": False,
                                "failed": ["people.discovery"]}
+    assert (whole["payload"]["complete"], partial["payload"]["complete"]) == (True, False)
     before = {item["id"]: item for item in whole["payload"]["items"]}
     after = {item["id"]: item for item in partial["payload"]["items"]}
     assert after.pop(rid[SPACE_B])["listing"] == "unavailable"

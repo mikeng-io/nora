@@ -295,6 +295,7 @@ class DirectTranscriptReads:
                 order=_ORDER,
                 next_cursor=(encode_message_cursor(_Place(last.ts, last.id))
                              if has_more and last is not None else None),
+                complete=not unowned,
             ), unowned, answered
 
         try:
