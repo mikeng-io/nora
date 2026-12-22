@@ -1,8 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, every, read, Unavailable } from "./client";
 import { sampled } from "./demo";
-import { join } from "../conversation/lines";
-import { portalLines, type PortalLines } from "./messages";
+import { portalLines } from "./messages";
 import { proposed, type Me, type Read } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
@@ -48,18 +47,12 @@ export const q = {
   week: queryOptions({ queryKey: ["map-week"], queryFn: () => proposal(proposed.mapWeek()), staleTime: Infinity }),
   /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
   me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: own, networkMode: "always", staleTime: 0, gcTime: 0 }),
-  portalLines: queryOptions({
+  /** The room from its latest lines back, as far as the person has gone. All of that is read again each time, so nothing stays that may no longer be seen. */
+  portalLines: infiniteQueryOptions({
     queryKey: ["portal-lines"],
-    queryFn: () => portalLines(null),
-    structuralSharing: (old, fresh) => join(old as Read<PortalLines> | undefined, fresh as Read<PortalLines>),
-  }),
-  /** What was said before the first line here, page by page. */
-  portalEarlier: (first: string, before: string | null) => infiniteQueryOptions({
-    queryKey: ["portal-earlier", first],
     queryFn: ({ pageParam }) => portalLines(pageParam),
-    initialPageParam: before,
+    initialPageParam: null as string | null,
     getNextPageParam: (page) => page.payload?.before ?? null,
-    staleTime: Infinity,
   }),
   progress: queryOptions({ queryKey: ["progress"], queryFn: () => proposal(proposed.progress()) }),
   threadExtra: (id: string) => queryOptions({ queryKey: ["thread-extra", id], queryFn: () => proposal(proposed.threadExtra(id)) }),

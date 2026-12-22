@@ -1,3 +1,4 @@
+import { InfiniteQueryObserver, QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 
 /** The room as Nora herself answers it. `asked` keeps what was sent to her. */
@@ -24,6 +25,22 @@ test("the room is read newest first and shown in the order it was said", async (
   expect(payload!.lines.map((l) => [l.id, l.from, l.text, l.files])).toEqual([["a", "person", "hi", 0], ["b", "nora", "", 1]]);
   expect(payload!.before).toBe("older");
   expect(Object.fromEntries(asked[0]!.url.searchParams)).toEqual({ room: "portal", cursor: "here" });
+});
+
+test("the room is read again as far back as it was read, so a line that may no longer be seen goes from there too", async () => {
+  const page = (ids: string[], next_cursor: string | null) => [200, { outcome: "ok", when: "w", from, payload: { items: ids.map((id) => item(id, "nora", id)), order: "", complete: true, next_cursor } }] as [number, unknown];
+  await room([page(["d", "c"], "c"), page(["b", "a"], null), page(["e", "d"], "d"), page(["c", "a"], null)]);
+  const { q } = await import("./queries");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const watched = new InfiniteQueryObserver(client, q.portalLines);
+  const stop = watched.subscribe(() => {});
+  const ids = () => [...watched.getCurrentResult().data!.pages].reverse().flatMap((p) => p.payload!.lines.map((l) => l.id)).join("");
+  await vi.waitFor(() => expect(ids()).toBe("cd"));
+  await watched.fetchNextPage();
+  expect([ids(), watched.getCurrentResult().hasNextPage]).toEqual(["abcd", false]);
+  await client.invalidateQueries({ queryKey: ["portal-lines"] });
+  expect(ids()).toBe("acde");
+  stop();
 });
 
 test("a message goes in its writer's name with nothing Nora would refuse, and comes back with the room's name for it", async () => {

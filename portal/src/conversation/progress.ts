@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { Progress } from "../api/proposed";
 import { q } from "../api/queries";
@@ -15,8 +15,8 @@ export function owed(last: { from: string; at: string } | undefined, when: strin
 /** Which step she is at. Where she does not say, a message of theirs that she has not answered is one she has. */
 export function useProgress(): Step | null {
   const step = useQuery(q.progress).data?.payload?.step ?? null;
-  const { data, dataUpdatedAt } = useQuery(q.portalLines);
-  const left = data ? owed(data.payload?.lines.at(-1), data.when, Date.now() - dataUpdatedAt) : 0;
+  const { data, dataUpdatedAt } = useInfiniteQuery(q.portalLines);
+  const left = data ? owed(data.pages[0]?.payload?.lines.at(-1), data.pages.at(-1)!.when, Date.now() - dataUpdatedAt) : 0;
   const [, look] = useState(0);
   useEffect(() => {
     if (!left) return;

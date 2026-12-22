@@ -76,7 +76,7 @@ The conversation is `src/conversation/`: assistant-ui's unstyled parts for behav
 ([ADR 0047](../docs/adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md)),
 given its lines by `runtime.ts`. `src/api/messages.ts` reads and writes the person's portal room, and
 `src/api/changes.ts` listens for Nora's notices while the page is looked at. What a message cannot carry
-yet, such as what it is about, goes into its words where its writer sees it. Diagrams, the conversation and documents load when first needed.
+yet, such as what it is about, is offered on the sample only (`refers`). Diagrams, the conversation and documents load when first needed.
 
 ## On the device
 

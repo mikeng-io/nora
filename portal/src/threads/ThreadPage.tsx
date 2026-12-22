@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Check, ChevronLeft, MapPin, MessageCircle } from "lucide-react";
 import type { CSSProperties } from "react";
+import { refers } from "../api/messages";
 import type { ThreadClosed, ThreadDeed, ThreadDetail, ThreadRow } from "../api/client";
 import { proposed, type Offer } from "../api/proposed";
 import { q } from "../api/queries";
@@ -67,10 +68,10 @@ export function ThreadPage({ id }: { id: string }) {
               <div>
                 <Sections thread={detail} offerId={extra?.offer ?? null} />
                 <div className="acts">
-                  <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}>
+                  {refers && <button className="b" onClick={() => askAbout({ kind: "thread", id, label: title })}>
                     <MessageCircle className="i" aria-hidden="true" />
                     {t("thread.askToChange")}
-                  </button>
+                  </button>}
                   {extra?.stoppable && <StopButton threadId={id} stopped={extra.stopped || detail.state === "settled"} />}
                 </div>
               </div>
