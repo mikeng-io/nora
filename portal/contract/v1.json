@@ -5137,6 +5137,17 @@
   "/v1/documents/operations": {
    "post": {
     "operationId": "submit_document_operations",
+    "parameters": [
+     {
+      "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
+      "in": "header",
+      "name": "Nora-Person",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -5228,6 +5239,7 @@
           "error": {
            "enum": [
             "forbidden",
+            "different_person",
             "fresh_proof_required"
            ],
            "type": "string"
@@ -5247,7 +5259,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session, or a kind needing fresh proof without it: `step` names the one to take."
+      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `step` names the one to take."
      },
      "413": {
       "content": {
@@ -5978,6 +5990,17 @@
   "/v1/intake/operations": {
    "post": {
     "operationId": "submit_intake_operations",
+    "parameters": [
+     {
+      "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
+      "in": "header",
+      "name": "Nora-Person",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -6057,6 +6080,7 @@
           "error": {
            "enum": [
             "forbidden",
+            "different_person",
             "fresh_proof_required"
            ],
            "type": "string"
@@ -6076,7 +6100,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session, or a kind needing fresh proof without it: `step` names the one to take."
+      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `step` names the one to take."
      },
      "413": {
       "content": {
@@ -6631,6 +6655,17 @@
   "/v1/management/operations": {
    "post": {
     "operationId": "submit_management_operations",
+    "parameters": [
+     {
+      "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
+      "in": "header",
+      "name": "Nora-Person",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "requestBody": {
      "content": {
       "application/json": {
@@ -6696,6 +6731,7 @@
           "error": {
            "enum": [
             "forbidden",
+            "different_person",
             "fresh_proof_required"
            ],
            "type": "string"
@@ -6715,7 +6751,7 @@
         }
        }
       },
-      "description": "Request origin refused for a browser session, or a kind needing fresh proof without it: `step` names the one to take."
+      "description": "Request origin refused for a browser session; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `step` names the one to take."
      },
      "413": {
       "content": {
