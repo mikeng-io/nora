@@ -194,6 +194,9 @@ test("anyone at all can be let in and is never shut out", async () => {
   expect(button(at("topos"), "Look")).toBeDefined();
   expect(button(at("topos"), "Shut out")).toBeUndefined();
   expect(box.querySelectorAll(".person1 [role=switch]")).toHaveLength(0);
+  // A large server is opened in one go, for whoever is in it.
+  await press(button(at("All of Crag club"), "Talk"));
+  await sees(() => expect(knots("Anyone else", "data-over")).toEqual(["none", "none", "talk", "talk", "talk", "none"]));
 });
 
 test("those a statement names are there though nobody can say who else is", async () => {

@@ -56,7 +56,7 @@ the single statements.
 
 | part | shows |
 |---|---|
-| **people** | everyone in reach, and *anyone*, against every room. One opened in their row shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after |
+| **people** | everyone in reach whom Nora knows, which need not be all the members of a server, and *anyone*, against every room. One opened in their row shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after |
 | **rooms** | each room and server, whether it was [declared or discovered](../identity/resources.md#declared-and-discovered), its [settings](../identity/resources.md#settings) to read, and rooms that are gone |
 | **Nora's parts** | which of them work, which do not answer, and which cannot be checked |
 
@@ -74,7 +74,8 @@ the single statements.
 - Where somebody cannot be given a management action yet, because they have no
   [proof](sign-in.md#fresh-proof) strong enough for one, the page says what they lack. What they
   already hold can still be taken back.
-- *Anyone* can be given talking and looking and is never shut out.
+- *Anyone* can be given talking and looking, in a room or for a whole server, and is never shut
+  out. That is how a large server is opened, and not person by person.
 - Letting somebody back in brings back what was given before, for that was never removed.
 - Every act needs [fresh proof](sign-in.md#fresh-proof). The page asks when the proof is missing
   or too old, and then goes on with the act.
