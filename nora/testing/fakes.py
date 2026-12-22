@@ -1222,9 +1222,20 @@ class FakeComputeBackend:
 
 
 class FakeComputeJobStore:
+    """One process: every row it holds is its own, so ownership never excludes one."""
 
     def __init__(self) -> None:
         self._jobs: dict[UUID, ComputeJob] = {}
+
+    async def hold(self, job_id: UUID) -> None:
+        return None
+
+    async def release(self, job_id: UUID) -> None:
+        return None
+
+    async def owned(self, job_ids: list[UUID]) -> set[UUID]:
+        firing = ComputeJobState.FIRING
+        return {i for i in job_ids if (j := self._jobs.get(i)) and j.state is firing}
 
     async def create(self, job: ComputeJob) -> None:
         if job.id in self._jobs:
@@ -1234,7 +1245,9 @@ class FakeComputeJobStore:
     async def get(self, job_id: UUID) -> ComputeJob | None:
         return self._jobs.get(job_id)
 
-    async def pending(self, *, limit: int) -> list[ComputeJob]:
+    async def pending(
+        self, *, limit: int, adopt_kinds: frozenset[str] = frozenset(),
+    ) -> list[ComputeJob]:
         rows = [j for j in self._jobs.values() if j.state is ComputeJobState.PENDING]
         rows.sort(key=lambda j: (j.created_at, str(j.id)))
         return rows[:limit]

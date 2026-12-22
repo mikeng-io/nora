@@ -116,14 +116,33 @@ def normalise_compute_job(job: ComputeJob) -> ComputeJob:
 class ComputeJobStore(Protocol):
     async def create(self, job: ComputeJob) -> None:
         """Insert the supplied state unchanged. Producers must choose PENDING because the store
-        does not enforce it.
+        does not enforce it. An open row is this store's from before it is visible (`hold`).
         """
+        ...
+
+    async def hold(self, job_id: UUID) -> None:
+        """Own a row another path is about to write, before it is visible; this store's process
+        owns it until the row ends or the process dies. Raises when a live owner holds it."""
+        ...
+
+    async def release(self, job_id: UUID) -> None:
+        """Give up a held row that was never written (its election was lost or failed)."""
         ...
 
     async def get(self, job_id: UUID) -> ComputeJob | None: ...
 
-    async def pending(self, *, limit: int) -> list[ComputeJob]:
-        """Poll every pending job on each tick because backend completion has no due time."""
+    async def pending(
+        self, *, limit: int, adopt_kinds: frozenset[str] = frozenset(),
+    ) -> list[ComputeJob]:
+        """The pending rows this process owns, polled every tick because completion has no due
+        time. A row of `adopt_kinds` (a durable handle) whose owner died is adopted; any other
+        process's row is left alone: its work lives in that process."""
+        ...
+
+    async def owned(self, job_ids: list[UUID]) -> set[UUID]:
+        """Of rows this process claimed, those it still owns and that are still FIRING, checked
+        just before speaking: one a peer recovered while this owner's lock was lost was told by
+        that peer and is not delivered again."""
         ...
 
     async def room_jobs(
@@ -170,7 +189,8 @@ class ComputeJobStore(Protocol):
 
     async def sweep_firing(self, *, now: datetime) -> list[ComputeJob]:
         """Fail interrupted deliveries at boot because retrying risks duplicate sends. Return
-        affected rows before their terminal state hides who was waiting.
+        affected rows before their terminal state hides who was waiting. A row whose owning
+        process is alive is left alone.
         """
         ...
 
@@ -178,7 +198,8 @@ class ComputeJobStore(Protocol):
         self, *, now: datetime, keep_kinds: frozenset[str] = frozenset(),
     ) -> list[ComputeJob]:
         """Fail pending jobs with lost in-memory handles at boot. Preserve kinds with durable
-        handles because they can still be polled after restart.
+        handles because they can still be polled after restart. A row whose owning process is
+        alive is left alone: its handle is live there.
         """
         ...
 

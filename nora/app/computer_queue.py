@@ -1126,8 +1126,6 @@ async def deliver_computer_task(
     """Deduplicate outbox entries across retries until delivery is recorded. Workers have their own
     job rows already. Mark roomless results delivered without sending."""
     import hashlib
-    import json as _json
-    from uuid import uuid4
 
     from nora.domain.compute import ComputeJob, ComputeJobState, normalise_compute_job
 
@@ -1151,23 +1149,25 @@ async def deliver_computer_task(
         task_text = _json.dumps({"kind": row.kind, "payload": row.payload},
                                 sort_keys=True, default=str)
         job = normalise_compute_job(ComputeJob(
-            id=uuid4(), backend_job_id=str(row.id),
-            task=f"computer {row.kind}: {tool}",
-            artifact_id=None, platform=platform,
-            conversation_id=conversation_id,
+            id=uuid.uuid4(), backend_job_id=str(row.id), task=f"computer {row.kind}: {tool}",
+            artifact_id=None, platform=platform, conversation_id=conversation_id,
             conversation_type=str(origin.get("conversation_type") or "group"),
             requester_person_id=str(origin.get("requester_person_id") or ""),
             created_at=clock(), state=ComputeJobState.PENDING,
-            completed_at=None, result_url=None, result_summary=None,
-            error=None,
+            completed_at=None, result_url=None, result_summary=None, error=None,
             task_sha256=hashlib.sha256(task_text.encode()).hexdigest(),
             context_sha256=hashlib.sha256(b"{}").hexdigest(),
-            kind="computer",
-            tag_id=str(origin.get("tag_id") or "") or None,
+            kind="computer", tag_id=str(origin.get("tag_id") or "") or None,
             payload={"task": str(row.id), "tool": tool, "kind": row.kind},
         ))
-        # Commit election and outbox insertion together so live and deferred paths cannot both win.
-        await tasks.elect_delivery(row.id, now=clock(), job=job)
+        # One transaction elects and files, so live and deferred cannot both win; owned first.
+        await jobs.hold(job.id)
+        won = None
+        try:
+            won = await tasks.elect_delivery(row.id, now=clock(), job=job)
+        finally:
+            if won is None:  # no row was written: the election was lost or failed
+                await jobs.release(job.id)
         return
     # `delivered_at`, whether or not a room was named: the row's terminal
     # state was dispositioned, so a second `on_terminal` call cannot file a

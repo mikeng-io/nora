@@ -65,6 +65,12 @@ class RecoverWiring:
     lost_jobs: Any
 
 
+def durable_kinds(compute_backends: Any) -> frozenset[str]:
+    """Kinds whose handle is the provider's, not this process's memory: a video row's handle
+    is the provider's task id, so its row is polled again rather than swept as lost."""
+    return frozenset({VIDEO_KIND}) if VIDEO_KIND in compute_backends else frozenset()
+
+
 async def build_recover(
     clock: Any, compute_backends: Any, compute_jobs: Any, metrics: Any,
 ) -> RecoverWiring:
@@ -75,9 +81,7 @@ async def build_recover(
         store=compute_jobs,
         metrics=metrics,
         now=clock(),
-        # A video row's handle is the provider's task id, not memory: when the video backend
-        # is wired its pending rows are polled again rather than swept as lost.
-        durable_kinds=(frozenset({VIDEO_KIND}) if VIDEO_KIND in compute_backends else frozenset()),
+        durable_kinds=durable_kinds(compute_backends),
     )
     return RecoverWiring(lost_jobs=lost_jobs)
 
@@ -186,6 +190,7 @@ def compute_poller(
             policy=allowlist,
             access=access,
             persons=persons,
+            durable_kinds=durable_kinds(compute_backends),
         )
         background.spawn(compute_poller.run())
     return ComputePollerWiring()

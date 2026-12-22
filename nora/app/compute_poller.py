@@ -99,8 +99,11 @@ class ComputeJobPoller:
         media: MediaObjectStore | None = None,
         access: Any = None,
         persons: Any = None,
+        durable_kinds: frozenset[str] = frozenset(),
     ) -> None:
         self._store = store
+        # Kinds whose handle any process can poll: one whose owner died is adopted here.
+        self._durable_kinds = durable_kinds
         # Recheck grants at delivery because the room or requester may disappear while work runs.
         self._policy = policy
         self._persons = persons
@@ -135,7 +138,7 @@ class ComputeJobPoller:
         return self._file_access
 
     async def tick(self) -> None:
-        pending = await self._store.pending(limit=BATCH_LIMIT)
+        pending = await self._store.pending(limit=BATCH_LIMIT, adopt_kinds=self._durable_kinds)
         # One conversation and requester hears about the jobs that finished together once,
         # not once per job: a restart that closes N queued jobs would otherwise start N turns
         # and send N near-identical messages.
@@ -317,6 +320,14 @@ class ComputeJobPoller:
                         )
                 return
             claimed = await self._claimed(finished)
+            if claimed:
+                # A row a peer recovered while this owner's lock was lost is that peer's to tell.
+                still = await self._store.owned([job.id for job, _, _ in claimed])
+                for job, _, _ in claimed:
+                    if job.id not in still:
+                        log.warning("compute job %s: recovered by another process; not told "
+                                    "again", job.id)
+                claimed = [c for c in claimed if c[0].id in still]
             if not claimed:
                 return
             try:
