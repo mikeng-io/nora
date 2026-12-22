@@ -2120,6 +2120,7 @@
    "PagePayload_AccountItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2158,6 +2159,7 @@
    "PagePayload_ClaimItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2196,6 +2198,7 @@
    "PagePayload_DocumentItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2234,6 +2237,7 @@
    "PagePayload_DocumentRevisionItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2272,6 +2276,7 @@
    "PagePayload_ExportItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2310,6 +2315,7 @@
    "PagePayload_Holding_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2348,6 +2354,7 @@
    "PagePayload_HoldingsItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2386,6 +2393,7 @@
    "PagePayload_IdentityItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2424,6 +2432,7 @@
    "PagePayload_MessageItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2538,6 +2547,7 @@
    "PagePayload_PositionItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2576,6 +2586,7 @@
    "PagePayload_ResourceItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2614,6 +2625,7 @@
    "PagePayload_RoomItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2652,6 +2664,7 @@
    "PagePayload_SessionItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2690,6 +2703,7 @@
    "PagePayload_StatementItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2728,6 +2742,7 @@
    "PagePayload_ThreadItem_": {
     "properties": {
      "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
       "title": "Complete",
       "type": "boolean"
      },
@@ -2938,7 +2953,7 @@
     "type": "object"
    },
    "RecognitionItem": {
-    "description": "The holder's own recognition: off, on, or not started (never chose and never told).",
+    "description": "The holder's own recognition: off, on, or not started (this deployment\nrecognises nobody).",
     "properties": {
      "since": {
       "anyOf": [

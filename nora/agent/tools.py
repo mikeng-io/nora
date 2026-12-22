@@ -92,6 +92,7 @@ _ORDER = [
     "member_list",
     "member_search",
     "member_update",
+    "recognition_cancel",
     "graph_search",
     "graph_read",
     "graph_commit",
@@ -268,8 +269,8 @@ def build_tool_specs(
     graph_retrieval: Any = None,
     pass_scope: PassScope | None = None,
     intention_admission: Any = None,
-    # The graph's dispute and forget verbs; `None` withholds `graph_dispute`.
-    memory_intake: Any = None,
+    # `graph_dispute`'s verbs and `recognition_cancel`'s off; `None` withholds that tool.
+    memory_intake: Any = None, recognition_off: Any = None,
     all_memory_surfaces: bool = False,
     # Management requires both the shared invocation and verified trigger message.
     room_management=None,
@@ -363,7 +364,7 @@ def build_tool_specs(
         google_account=google_account,
         graph_retrieval=graph_retrieval,
         pass_scope=pass_scope, intention_admission=intention_admission,
-        memory_intake=memory_intake,
+        memory_intake=memory_intake, recognition_off=recognition_off,
         all_memory_surfaces=all_memory_surfaces,
         room_management=room_management,
         message=message,
@@ -493,6 +494,7 @@ def build_tools(
     pass_scope: PassScope | None = None,
     intention_admission: Any = None,
     memory_intake: Any = None,
+    recognition_off: Any = None,
     relay: Relay | None = None,
     relay_turn: bool = False,
     room_management=None,
@@ -527,7 +529,7 @@ def build_tools(
         social_actions=social_actions, subagent=subagent, video=video,
         video_ref_kinds=video_ref_kinds, graph_retrieval=graph_retrieval, pass_scope=pass_scope,
         intention_admission=intention_admission, memory_intake=memory_intake,
-        relay=relay, relay_turn=relay_turn,
+        recognition_off=recognition_off, relay=relay, relay_turn=relay_turn,
         room_management=room_management, message=message,
         content_checks=content_checks, plugins=plugins,
     )

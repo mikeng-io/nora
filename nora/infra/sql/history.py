@@ -334,7 +334,6 @@ NOT_RESTORED: dict[str, str] = {
     "person_consent": "live consent; a restore keeps the current choice, never one as of T",
     "face_reference": "references keep no history; a deleted face is never copied anywhere",
     "face_refusal": "live refusals; a restore keeps the current ones, never those as of T",
-    "recognition_notice": "live record of who was told; a restore keeps it, nobody is untold",
 
 }
 

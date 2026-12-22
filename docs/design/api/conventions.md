@@ -130,7 +130,8 @@ new operation.
 
 A page is followed by an opaque cursor, never a number. It states its order, and
 whether the collection it walked was complete: a partial walk never proves something
-is absent.
+is absent. A page is complete unless something is missing that its cursor will not bring:
+one that only another page follows is complete.
 
 ## Live changes
 

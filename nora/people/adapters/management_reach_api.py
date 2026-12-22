@@ -309,7 +309,7 @@ def _after(request: ReadRequest, bound: dict[str, Any]) -> Any:
 
 def _page(
     items: Sequence[T], keys: Sequence[Any], request: ReadRequest, order: str,
-    bound: dict[str, Any],
+    bound: dict[str, Any], *, partial: bool = False,
 ) -> Page[T]:
     after = _after(request, bound)
     try:
@@ -321,7 +321,7 @@ def _page(
     taken = tuple(items[start:start + limit])
     more = start + limit < len(items)
     cursor = encode_cursor({**bound, "after": keys[start + limit - 1]}) if more else None
-    return Page(items=taken, order=order, next_cursor=cursor, complete=not more)
+    return Page(items=taken, order=order, next_cursor=cursor, complete=not partial)
 
 
 def resources_route(
@@ -349,7 +349,8 @@ def resources_route(
         if not reach.resources:
             return _nothing_found(_RESOURCES_SOURCE, observed_at)
         items = [_project_resource(item) for item in reach.resources]
-        page = _page(items, [item.id for item in items], request, "id", {})
+        page = _page(items, [item.id for item in items], request, "id", {},
+                     partial=reach.partial)
         return _ok(_RESOURCES_SOURCE, observed_at, page, partial=reach.partial)
 
     async def _get(request: ReadRequest) -> Read[ResourceItem]:
@@ -442,7 +443,7 @@ def subjects_route(
             cursor = encode_cursor({"v": 1, "f": digest, "after": place})
         payload: Page[HoldingsItem] = Page(
             items=tuple(_project_holdings(item) for item in page.subjects),
-            order="anyone,name,id", next_cursor=cursor, complete=cursor is None)
+            order="anyone,name,id", next_cursor=cursor, complete=not page.partial)
         return _ok(_SUBJECTS_SOURCE, observed_at, payload, partial=page.partial)
 
     return CollectionRoute(

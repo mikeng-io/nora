@@ -64,4 +64,16 @@ TOOLS = {
         output_contract="three_state",
         level=3,
     ),
+    "recognition_cancel": NativeTool(
+        2,
+        tool_class="people",
+        source_tier="confirmed",
+        cacheable=False,
+        read_only=False,
+        side_effect_state="confirmed",
+        idempotency="idempotent",
+        retry="safe",
+        output_contract="three_state",
+        level=2,
+    ),
 }
