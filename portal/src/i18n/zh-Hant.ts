@@ -533,6 +533,7 @@ export const hant: Catalogue = {
   "manage.fromList": "來自成員名單，{when}",
   "manage.fromListOf": "來自{place}的成員名單，{when}",
   "manage.notYet": "尚未生效",
+  "manage.still": "這裡的已經收回，但仍有其他地方允許。",
   "manage.only.speak": "只禁止對話",
   "manage.only.view": "只禁止查看",
   "manage.accounts": "在這裡的帳戶",

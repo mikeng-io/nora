@@ -533,6 +533,7 @@ export const hans: Catalogue = {
   "manage.fromList": "来自成员名单，{when}",
   "manage.fromListOf": "来自{place}的成员名单，{when}",
   "manage.notYet": "尚未生效",
+  "manage.still": "这里的已经收回，但仍有其他地方允许。",
   "manage.only.speak": "只禁止对话",
   "manage.only.view": "只禁止查看",
   "manage.accounts": "在这里的账户",

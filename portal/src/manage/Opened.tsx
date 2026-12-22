@@ -20,7 +20,7 @@ type Asked = { at: string; text: string; go: string; ops: ManageOp[] };
 
 /** One person, or anyone at all, opened in their row: what stands on each place, and what of it the one who asks may change. */
 export function Opened({ who, member, unit, places, statements }: { who: Who; member: Managed | undefined; unit: Place; places: Place[]; statements: Statement[] }) {
-  const { manage, busy, failure } = useManage();
+  const { manage, busy, failure, still } = useManage();
   const [asked, setAsked] = useState<Asked | null>(null);
   const [last, setLast] = useState<string | null>(null);
   const me = useMe()?.person.id === who, anyone = who === "anyone";
@@ -30,6 +30,7 @@ export function Opened({ who, member, unit, places, statements }: { who: Who; me
     <>
       {asked?.at === at && <Sure go={asked.go} busy={busy} onGo={() => does(at, asked.ops)} onLeave={() => setAsked(null)}>{asked.text}</Sure>}
       {last === at && failure}
+      {last === at && still && <p className="small" role="status">{t("manage.still")}</p>}
     </>
   );
   const choose = (place: Place, own: Statement[], choice: Choice) => {

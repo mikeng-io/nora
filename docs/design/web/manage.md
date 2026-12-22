@@ -47,6 +47,8 @@ the single statements.
   since when. One that is written but not in force yet says so.
 - **What a member list holds cannot be taken back.** The page says so and offers a deny in its
   place. It never shows an access as ended that still stands.
+- **Taking something back does not always end it.** Where something else still allows it, Nora
+  answers so, and the page says that much and not what or where.
 - **What cannot be read is said to be so**, and a part of Nora that cannot be checked is not one
   that works.
 

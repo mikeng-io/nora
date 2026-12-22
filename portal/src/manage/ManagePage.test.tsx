@@ -93,15 +93,30 @@ test("without the proof nothing is changed, and nothing is said to have gone wro
 });
 
 test("what a member list gives cannot be taken back: that is said first, and only then are they shut out", async () => {
-  const { manage } = await open();
+  const { manage, nora } = await open();
+  // Somebody gave it as well, and taking that back leaves what the list holds.
+  await act(async () => void (await nora.manage("given", { kind: "allow", subject: "person-lin", actions: ["speak"], place: "room-flat" })));
+  manage.mockClear();
   await press(row("Lin").querySelector("button"));
   await press(button(at("Flat 12"), "None"));
   expect(manage).not.toHaveBeenCalled();
   expect(at("Flat 12").textContent).toContain("comes from the room's member list");
   await press(button(at("Flat 12"), "Shut them out"));
   await sees(() => expect(knots("Lin")[1]).toBe("shut"));
+  expect(at("Flat 12").querySelector("[role=status]")).toBeNull();
   await press(button(at("Flat 12"), "Talk"));
   await sees(() => expect(chosen("Flat 12")).toBe("Talk"));
+});
+
+test("where something else still allows what was taken back, that is said", async () => {
+  await open();
+  await press(row("Ada").querySelector("button"));
+  await press(button(at("topos"), "None"));
+  await sees(() => expect(at("topos").textContent).toContain("Something else still allows it"));
+  await press(row("Jonas").querySelector("button"));
+  await press(button(at("lifts"), "None"));
+  await sees(() => expect(knots("Jonas")).toEqual(NONE));
+  expect(at("lifts").querySelector("[role=status]")).toBeNull();
 });
 
 test("shutting somebody out of all of a place is asked first", async () => {

@@ -54,6 +54,13 @@ let provenAt = -Infinity;
 
 const subject = (s: Statement) => (s.subject === "anyone" ? s.subject : s.subject.id);
 
+/** Whether anything on a place or around it allows this, for them or for anyone, and nothing there denies it. */
+function allowed(who: string, action: Action, at: string): boolean {
+  const around = (id: string): string[] => { const up = places.find((p) => p.id === id)?.parent; return up ? [id, ...around(up)] : [id]; };
+  const all = statements.filter((s) => s.action === action && around(at).includes(s.place) && ["anyone", who].includes(subject(s)));
+  return all.length > 0 && all.every((s) => s.effect === "allow");
+}
+
 function apply(op: ManageOp): Done {
   const who = op.subject === "anyone" ? op.subject : known.find((k) => k.person.id === op.subject)?.person;
   if (!who || !places.some((p) => p.id === op.place)) return { outcome: "rejected" };
@@ -64,7 +71,8 @@ function apply(op: ManageOp): Done {
     const sources = is(s) ? s.sources.filter((from) => from.kind !== "authored") : s.sources;
     return sources.length ? [{ ...s, sources }] : [];
   });
-  if (op.kind.startsWith("retract")) return { outcome: "complete" };
+  if (op.kind === "retract_allow") return { outcome: "complete", still: op.actions.filter((a) => allowed(op.subject, a, op.place)) };
+  if (op.kind === "retract_deny") return { outcome: "complete" };
   const held = statements.filter(is).map((s) => s.action), fresh = state(who, op.actions.filter((a) => !held.includes(a)), op.place, 0, { effect, in_force: false });
   statements = [...statements.map((s) => (is(s) ? { ...s, sources: [...s.sources, AUTHORED] } : s)), ...fresh];
   void pause(SETTLES).then(() => {

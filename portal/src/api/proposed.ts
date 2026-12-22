@@ -121,8 +121,8 @@ export type Place = {
   origin: "declared" | "discovered"; retired: boolean;
   /** Of a server, whether its rooms could be listed. */
   listing?: "complete" | "unavailable" | null; settings?: RoomSettings | null;
-  /** Whether it is the unit where private messages are allowed. No read says so yet. */
-  primary?: boolean;
+  /** Of a unit, whether it is the one where private messages are allowed. */
+  primary?: boolean | null;
 };
 /** What Nora does in a room: takes in what is not said to her, says where people are, is where she writes from for the unit and does so unasked, and hears its server's voice channels. */
 export type RoomSettings = { purpose?: string | null; ambient: boolean; tools: string[]; location_disclosure: boolean; home_room: boolean; proactive: boolean; voice: boolean };
@@ -137,8 +137,8 @@ export type Statement = StatementItem & { place: string };
 /** Somebody in reach, with their accounts there by label, never by a full number or handle. `ready` is whether they can prove themselves as whoever looks after a place must, and null where that is not known. */
 export type Managed = { person: Person; suspended: boolean; ready: boolean | null; accounts: { platform: string; label: string | null }[] };
 export type ManageOp = { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; subject: string | "anyone"; actions: Action[]; place: string };
-/** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old. */
-export type Done = { outcome: Act["outcome"] | "incomplete"; reason?: string };
+/** What became of an operation; one that is incomplete was done in part. `needs_proof` is the reason when the last proof is missing or too old. `still` is what something else allows after an allow was taken back. */
+export type Done = { outcome: Act["outcome"] | "incomplete"; reason?: string; still?: Action[] };
 
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {

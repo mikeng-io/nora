@@ -540,6 +540,7 @@ export const en = {
   "manage.fromList": "From the member list, {when}",
   "manage.fromListOf": "From the member list of {place}, {when}",
   "manage.notYet": "Not in force yet",
+  "manage.still": "Taken back here. Something else still allows it.",
   "manage.only.speak": "Shut out of talking only",
   "manage.only.view": "Shut out of looking only",
   "manage.accounts": "Known here by",

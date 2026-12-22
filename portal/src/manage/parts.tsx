@@ -1,21 +1,27 @@
 import { Check, Copy } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { proposed, type ManageOp } from "../api/proposed";
+import { proposed, type Action, type ManageOp } from "../api/proposed";
 import { t } from "../i18n";
 import { useAct } from "../shell/act";
 import { withProof } from "../shell/proof";
 
-/** Does some management operations one after another, and stops at the first that is not done. */
+/** Does some management operations one after another, and stops at the first that is not done. `still` is whether something else allows what was just taken back. */
 export function useManage() {
   const { act, busy, failure } = useAct();
+  const [still, setStill] = useState(false);
   const manage = (ops: ManageOp[]) => act(async () => {
+    let left: Action[] = [];
+    setStill(false);
     for (const [i, op] of ops.entries()) {
       const id = crypto.randomUUID(), done = await withProof(() => proposed.manage(id, op));
       if (done.outcome !== "complete") return i && done.reason !== "left" ? { outcome: "incomplete" } : done;
+      // A deny that follows ends it after all.
+      left = op.kind === "deny" ? left.filter((a) => !op.actions.includes(a)) : [...left, ...(done.still ?? [])];
     }
+    setStill(left.length > 0);
     return { outcome: "complete" };
   });
-  return { manage, busy, failure };
+  return { manage, busy, failure, still };
 }
 
 /** Says what an act will do before it is done, where that is more than it seems. */
