@@ -2442,8 +2442,10 @@ CREATE INDEX idx_message_reaction_message ON public.message_reaction USING btree
 CREATE INDEX idx_messages_body_trgm ON public.messages USING gin (body public.gin_trgm_ops);
 CREATE INDEX idx_messages_conv_platform_message_id ON public.messages USING btree (conversation_id, platform_message_id);
 CREATE INDEX idx_messages_conv_ts ON public.messages USING btree (conversation_id, ts DESC);
+CREATE INDEX idx_messages_direct_owner ON public.messages USING btree (direct_owner, ts, id) WHERE (direct_owner IS NOT NULL);
 CREATE INDEX idx_messages_dream_lag ON public.messages USING btree (conversation_id, id) WHERE (is_nora = 0);
 CREATE INDEX idx_messages_is_nora ON public.messages USING btree (is_nora);
+CREATE INDEX idx_messages_unowned_direct ON public.messages USING btree (person_id) WHERE ((conversation_type = 'dm'::text) AND (direct_owner IS NULL));
 CREATE INDEX idx_nora_act_outcome_act ON public.nora_act_outcome USING btree (act_id, id);
 CREATE INDEX idx_nora_act_pass ON public.nora_act USING btree (unit, pass);
 CREATE INDEX idx_nora_pass_output_pass ON public.nora_pass_output USING btree (unit, pass);
@@ -4551,6 +4553,7 @@ digest text NOT NULL,
 digest text NOT NULL,
 digest.digest AS sha256,
 digest.digest AS sha256,
+direct_owner text,
 display_name text DEFAULT ''::text NOT NULL,
 disputed_at bigint,
 disputed_at bigint,
