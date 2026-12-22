@@ -16,6 +16,7 @@ links:
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/cognition/acts.md, rel: uses}
   - {to: docs/design/identity/linking.md, rel: uses}
+  - {to: docs/design/identity/identity.md, rel: uses}
 ---
 
 # Recognition
@@ -92,7 +93,7 @@ tags anyone for her to begin. She already holds the evidence:
   picture and counts as one more post of theirs. *Not me* takes the name off that picture for
   good. Where the name was a sighting it also removes the reference that sighting came nearest
   to, unless they had confirmed that one; where it was only possible it removes nothing. The
-  operator may correct a name at the host.
+  operator may correct a name at the host, but never puts back one its person refused.
 - **A thing** is learned the same way: a cat that keeps appearing in one person's posts is a
   [kept thing](#in-the-graph). Its name, and whose it is, come only from what people say. Two
   objects of the same make can look identical; a match that fits both is only possible.
@@ -111,7 +112,8 @@ such room reaches stays unknown.
   part of a profile, and needs no edge of its own. *That's me* makes it told by that person.
 - A **kept thing** is an entity admitted with a claim citing the pictures it keeps appearing
   in. Appearing in someone's pictures never makes it theirs.
-- A correction, a removal and turning recognition off are items of the person who did them.
+- A correction and a removal are items of the person who did them. *Not me* hides the sighting
+  through the graph, in the same transaction that bars the name.
 - References are not graph rows. They are source evidence, like raw position fixes: no pass
   reads, renders or searches them.
 - A sighting takes every limit of its item. One from a direct room follows that room's
@@ -133,7 +135,9 @@ exposure.
   run to the next. So she cannot remember that a stranger was once refused, and one who looks
   like a member may be misnamed again in another picture.
 - **Off means off.** Turning recognition off deletes every reference to that person's face at once
-  and hides every sighting of them, and they stay off until they turn it on. A person who removes all of
+  and hides every sighting of them, and they stay off until they turn it on. The choice is held
+  [with their identity](../identity/identity.md#social-consent) and read on every use, and it is
+  complete only once the references are gone. A person who removes all of
   their references under [You](../web/gallery.md) turns it off; *not me* never does.
 - **Leaving the unit does the same**, for that unit.
 - **Removing one reference** deletes its numbers at once, not at a retention horizon, and the
@@ -144,7 +148,8 @@ exposure.
 - Hiding a sighting withdraws no claim already drawn from it. Those are disputed or forgotten
   as [any claim](../cognition/claims.md#disputes-deletion-and-decay) is.
 - **A possible match is never stored.** It is worked out when a person opens a picture they may
-  see, and shown to that person alone.
+  see, against their own references only, and shown to that person alone. It leaves no trace in a
+  notice, log or metric, and no outside client receives it.
 - References belong to one unit. A person in two is learned in each from what that unit may
   read.
 - **A likeness is never proof of identity.** It signs nobody in, grants nothing and settles

@@ -22,7 +22,10 @@ A person sees the pictures of the rooms they may view now, the recorded posts th
 rooms may be shown, and their own direct rooms' pictures, which nobody else sees. They narrow it by person,
 thing, room, time or words. A picture whose bytes have expired leaves it.
 
-Opening a picture shows its reading and a mark on each person or thing named:
+The list shows small copies, under the same access as the picture. Opening one shows the
+picture and its reading at once. Its marks are a read of their own, because a possible match
+takes time to work out; if that fails, the page says it could not look, never that nobody
+matched. There is a mark on each person or thing named:
 
 | the mark says | when | who sees it |
 |---|---|---|
@@ -35,6 +38,9 @@ Opening a picture shows its reading and a mark on each person or thing named:
 - A face with no name is not marked. The person looking may mark it as their own,
   under the same [rules](../media/recognition.md#where-references-come-from).
 - One person's possible match looks to everyone else like any unnamed face.
+- **Who hears that the gallery changed** follows who may see the picture: a room's picture, those
+  who may view the room; a direct room's, its owner; a recorded post, those who may view a room it
+  may be shown in. A change to references is told to their person alone.
 
 ## What a person can do
 
