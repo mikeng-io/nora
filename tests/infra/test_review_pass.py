@@ -192,7 +192,7 @@ async def test_a_refused_grade_is_repaired_from_the_items_behind_the_claim(scena
     wrong_op, claim_cited, item_cited = _proposed(model)
     assert (wrong_op["status"], wrong_op["field"]) == ("refused", "op")
     assert "create_claim" in wrong_op["note"]
-    assert (claim_cited["status"], claim_cited["reason"]) == ("refused", "unrooted_citation")
+    assert (claim_cited["status"], claim_cited.get("reason")) == ("refused", "unrooted_citation")
     assert "noted" in claim_cited["note"] and "graph_read" in claim_cited["note"]
     assert item_cited["status"] == "staged"
 
