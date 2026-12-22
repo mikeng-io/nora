@@ -13,7 +13,7 @@ import { Add } from "./Add";
 import { ReadNotice } from "../threads/ReadNotice";
 import { known, useWeek, type Week } from "./data";
 import { EventRow, EventView } from "./Events";
-import { instant, MINUTE, pickPerson, pickPlace, seek, showAt, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
+import { instant, MINUTE, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
 import { legAt, type Leg, type Track } from "./movement";
 import { Block, Head, PlaceMark } from "./parts";
 import { knownUntil, lostSince, placed, signal } from "./signal";
@@ -25,8 +25,10 @@ const KINDS: [Kind, LucideIcon][] = [["people", UsersRound], ["events", Calendar
 export function Panel() {
   const week = useWeek();
   const unread = useQuery(q.week).error;
-  signal.use();
+  const { hidden } = signal.use();
   const { who, place, event, adding, day } = view.use();
+  // Someone who stops sharing while they are looked at leaves the page with everyone else on it.
+  useEffect(() => { if (who && hidden.has(who)) showEveryone(); }, [who, hidden]);
   const box = useRef<HTMLDivElement>(null);
   const shown = adding ?? who ?? place ?? event ?? (day > 0 ? `day${day}` : "all");
   useEffect(() => { box.current?.scrollTo({ top: 0 }); }, [shown]);

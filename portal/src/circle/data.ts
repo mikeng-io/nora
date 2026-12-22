@@ -4,7 +4,7 @@ import type { LngLat, MapDay, MapEvent, MapPlace, MapWeek } from "../api/propose
 import { q } from "../api/queries";
 import { dayOf, MINUTE, startOf } from "./moment";
 import { tracksOf, type Leg, type Track } from "./movement";
-import { knownUntil } from "./signal";
+import { knownUntil, signal } from "./signal";
 
 export type Week = {
   read: MapWeek;
@@ -23,21 +23,30 @@ export const beginsAt = ({ event, day }: Coming) => (event.from ? Date.parse(eve
 
 export function useWeek(): Week | null {
   const read = useQuery(q.week).data?.payload;
-  return useMemo(() => {
-    if (!read) return null;
-    const places = new Map(read.places.map((p) => [p.id, p]));
-    const at = (id: string): LngLat | null => places.get(id)?.at ?? null;
-    const days = new Map(read.days.map((d) => [dayOf(Date.parse(d.date)), { day: d, tracks: tracksOf(d, at) }]));
-    return {
-      read,
-      placeOf: (id) => places.get(id),
-      nameOf: (id) => places.get(id)?.name ?? id,
-      day: (n) => days.get(n)?.day,
-      tracks: (n) => days.get(n)?.tracks ?? [],
-      events: [0, 1, 2, 3].flatMap((n) => (days.get(n)?.day.events ?? []).map((event) => ({ event, day: n })))
-        .sort((a, b) => beginsAt(a) - beginsAt(b)),
-    };
-  }, [read]);
+  const hidden = [...signal.use().hidden].sort().join();
+  return useMemo(() => read && weekOf(read, new Set(hidden.split(","))), [read, hidden]) ?? null;
+}
+
+/** The week without those who do not share now: their days and routes go with them, whenever they were. */
+export function weekOf(read: MapWeek, hidden: ReadonlySet<string>): Week {
+  const sharing = (p: { id: string }) => !hidden.has(p.id);
+  const seen = (d: MapDay): MapDay => ({
+    ...d,
+    people: d.people.filter((p) => sharing(p.person)),
+    together: d.together.map((g) => ({ ...g, people: g.people.filter(sharing) })).filter((g) => g.people.length > 1),
+  });
+  const places = new Map(read.places.map((p) => [p.id, p]));
+  const at = (id: string): LngLat | null => places.get(id)?.at ?? null;
+  const days = new Map(read.days.map(seen).map((d) => [dayOf(Date.parse(d.date)), { day: d, tracks: tracksOf(d, at) }]));
+  return {
+    read,
+    placeOf: (id) => places.get(id),
+    nameOf: (id) => places.get(id)?.name ?? id,
+    day: (n) => days.get(n)?.day,
+    tracks: (n) => days.get(n)?.tracks ?? [],
+    events: [0, 1, 2, 3].flatMap((n) => (days.get(n)?.day.events ?? []).map((event) => ({ event, day: n })))
+      .sort((a, b) => beginsAt(a) - beginsAt(b)),
+  };
 }
 
 /** The legs known by now, so nothing on the page runs ahead of what was seen. */

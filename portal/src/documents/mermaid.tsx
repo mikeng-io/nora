@@ -13,11 +13,12 @@ const DRAWS = new Set([
 /** The drawing if it only draws, else null: nothing that loads, links or runs is put on the page, whatever
     the source did to the library's settings. The catalogue refuses such sources first. */
 export function passive(source: string): Element | null {
-  if (/url\(\s*(?!["']?#)|@import|javascript:/i.test(source)) return null;
+  if (/url\(\s*(?!["']?#)|image(-set)?\(|@import|javascript:/i.test(source)) return null;
   const root = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
   const all = [root, ...root.querySelectorAll("*")];
-  const drawn = all.every((el) => el.namespaceURI === SVG && DRAWS.has(el.localName) && [...el.attributes].every(
-    ({ name, value }) => !/^on/i.test(name) && (!/^(xlink:)?href$/i.test(name) || value.startsWith("#")),
+  // An escape can spell a word above in letters the check does not see.
+  const drawn = all.every((el) => el.namespaceURI === SVG && DRAWS.has(el.localName) && !(el.localName === "style" && el.textContent!.includes("\\")) && [...el.attributes].every(
+    ({ name, value }) => !/^on/i.test(name) && !value.includes("\\") && (!/^(xlink:)?href$/i.test(name) || value.startsWith("#")),
   ));
   return drawn ? root : null;
 }

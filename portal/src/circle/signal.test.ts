@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { LngLat } from "../api/proposed";
-import { known, type Week } from "./data";
+import { known, weekOf, type Week } from "./data";
 import { tracksOf } from "./movement";
 import { lostSince, signal } from "./signal";
 import { legName, spanOf, whereabouts } from "./words";
@@ -55,4 +55,18 @@ test("when positions cannot be read, nobody is anywhere", () => {
 test("someone who stopped sharing has no place", () => {
   signal.set({ down: null, heard: new Map(), hidden: new Set(["p"]), unsure: new Set() });
   expect(whereabouts(week, track, NOW, true)).toEqual({ line: "Not sharing where they are", age: "" });
+});
+
+test("someone who does not share now is on no day, and in no company", () => {
+  const person = (id: string) => ({ id, name: id });
+  const day = (date: string) => ({
+    date, events: [],
+    people: ["p", "o", "r"].map((id) => ({ person: person(id), segments: [{ kind: "stay" as const, place: "home", from: date, to: date }] })),
+    together: [["p", "o"], ["p", "o", "r"]].map((ids) => ({ label: ids.join(), place: "home", from: date, to: date, people: ids.map(person) })),
+  });
+  const left = weekOf({ places: [], rail: { line: [], stations: [] }, guess: null, days: [day(iso(-86_400)), day(iso(0))] }, new Set(["p"]));
+  for (const n of [-1, 0]) {
+    expect(left.tracks(n).map((tr) => tr.person.id)).toEqual(["o", "r"]);
+    expect(left.day(n)!.together.map((g) => g.people.map((p) => p.id))).toEqual([["o", "r"]]);
+  }
 });

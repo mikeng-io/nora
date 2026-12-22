@@ -1,7 +1,7 @@
 // How far each person's movements are known, from the read of where people are now. Nothing on the
 // page says more than this: past it, someone was last seen and is nowhere.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { q } from "../api/queries";
 import { nowMs, pace } from "../now";
 import { store } from "../shell/store";
@@ -19,20 +19,39 @@ type Signal = {
 };
 const QUIET: Signal = { down: null, heard: new Map(), hidden: new Set(), unsure: new Set() };
 export const signal = store(QUIET);
+/** Three positions missed in a row: what was last heard no longer says where anyone is. */
+const LATE = 3 * FIX;
+/** The sample's clock runs fast; a busy page is still given this long to hear. */
+const LEAST = 10_000;
 
 /** Asks as often as a position can arrive. Mounted once, beside every page. */
 export function useSignalRead() {
   const read = useQuery({ ...q.positions, refetchInterval: () => FIX / pace() });
   const { data, isError, dataUpdatedAt } = read;
+  const late = useLate(dataUpdatedAt);
   useEffect(() => {
     const items = data?.payload?.items ?? [];
     signal.set({
-      down: isError ? dataUpdatedAt || nowMs() : null,
+      down: isError || late ? (data ? Date.parse(data.when) : nowMs()) : null,
       heard: new Map(items.flatMap((p) => (p.position ? [[p.person_id, { at: Date.parse(p.position.taken_at), stale: p.position.stale }] as const] : []))),
       hidden: new Set(items.filter((p) => p.sharing === "not_sharing").map((p) => p.person_id)),
       unsure: new Set(items.filter((p) => p.sharing === "unavailable").map((p) => p.person_id)),
     });
-  }, [data, isError, dataUpdatedAt]);
+  }, [data, isError, late]);
+}
+
+/** Whether too long has passed since a read answered, for whatever reason: with no network it fails without an error. */
+function useLate(answered: number): boolean {
+  const [opened] = useState(Date.now);
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    // By the clock rather than one long timer, which would sleep when the device does.
+    const look = () => setLate(Date.now() - (answered || opened) > Math.max(LEAST, LATE / pace()));
+    look();
+    const timer = setInterval(look, 1000);
+    return () => clearInterval(timer);
+  }, [answered, opened]);
+  return late;
 }
 
 /** When someone was last seen, once their signal has gone. */
