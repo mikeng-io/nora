@@ -133,7 +133,9 @@ export type GraphRow = {
   by: Person | null; room: { id: string; name: string } | null;
   /** How a belief was reached and how strongly it is held. */
   reasoning: "told" | "deduced" | "induced" | "abduced" | null; confidence: "low" | "medium" | "high" | null;
-  state: "open" | "settled" | "current" | "disputed" | "retired" | null;
+  /** A belief is current, settled once what it was about is over, or disputed by somebody it is not about. One that is retired, or
+      that the person it is about disputes, never comes. */
+  state: "open" | "settled" | "current" | "disputed" | null;
   due_at: string | null; ended_at: string | null; ending: "achieved" | "dropped" | "leaked" | "ceased" | "unknown" | null;
   /** The page of its own it has in the portal. */
   page: { kind: "thread" | "person" | "room" | "document" | "place"; id: string } | null;

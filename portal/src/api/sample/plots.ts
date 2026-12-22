@@ -254,9 +254,9 @@ export const CHATTER: { room: "hikers" | "flat"; said: Line[] }[] = [
 ];
 
 /** What stays with her about how the rooms go and how she does, and what only Ines sees: beliefs that rest on many days. */
-export const LASTING: { about: "you" | "hikers" | "flat" | "nora"; form: "trait" | "guess" | "culture" | "lesson"; reasoning: "induced" | "abduced"; confidence: "low" | "medium" | "high"; text: string; counted: string }[] = [
+export const LASTING: { about: "you" | "hikers" | "flat" | "nora"; form: "trait" | "guess" | "culture" | "lesson"; reasoning: "induced" | "abduced"; confidence: "low" | "medium" | "high"; text: string; counted: string; /** By somebody it is not about. */ disputed?: true }[] = [
   { about: "hikers", form: "culture", reasoning: "induced", confidence: "high", text: "Plans in this room settle the night before, seldom sooner.", counted: "Eleven of fourteen plans settled after nine in the evening" },
-  { about: "hikers", form: "culture", reasoning: "induced", confidence: "high", text: "A walk is decided once two people have said yes.", counted: "Nine walks went ahead on the second yes" },
+  { about: "hikers", form: "culture", reasoning: "induced", confidence: "high", text: "A walk is decided once two people have said yes.", counted: "Nine walks went ahead on the second yes", disputed: true },
   { about: "hikers", form: "culture", reasoning: "induced", confidence: "medium", text: "Jokes come first here and the answer comes third.", counted: "The first reply is a joke in six of ten questions" },
   { about: "hikers", form: "culture", reasoning: "abduced", confidence: "low", text: "Nobody likes to be the first to say no.", counted: "The first no comes after the second yes, eight times of nine" },
   { about: "hikers", form: "culture", reasoning: "induced", confidence: "medium", text: "Noise matters when this group picks a place to eat.", counted: "Noise came up in five dinners of eight" },

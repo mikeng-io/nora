@@ -42,7 +42,7 @@ function tell(now: Date): GraphRow[] {
   let seq = 0;
   const add = (row: New, at?: number): GraphRow => {
     const made: GraphRow = {
-      id: `row-${(seq++).toString(36)}`, by: null, room: null, reasoning: null, confidence: null, state: null, due_at: null, ended_at: null, ending: null, page: null, lines: [],
+      id: row.id ?? `row-${(seq++).toString(36)}`, by: null, room: null, reasoning: null, confidence: null, state: null, due_at: null, ended_at: null, ending: null, page: null, lines: [],
       at: at === undefined ? null : new Date(at).toISOString(), ...row,
     };
     rows.push(made);
@@ -106,7 +106,7 @@ function tell(now: Date): GraphRow[] {
       const words = [...one.said, ...(i === 0 ? two?.said ?? [] : [])];
       const from = reasoning === "told" ? mixed(words).slice(0, 3) : [counted ?? one.as, reasoning === "deduced" ? looked : two?.as, words[i % words.length]];
       return add({
-        kind: "claim", form: reasoning === "abduced" ? "guess" : "situation", text: capital(fill(text, true)), ...own, reasoning, confidence, state: "retired",
+        kind: "claim", form: reasoning === "abduced" ? "guess" : "situation", text: capital(fill(text, true)), ...own, reasoning, confidence, state: "settled",
         lines: [...line("cites", ...from), ...(i > 0 && next() < 0.35 ? line("draws_on", held.findLast((b) => when(b) < at)) : []), ...line("about", ...about.slice(0, 2))],
       }, at);
     });
@@ -170,20 +170,22 @@ function tell(now: Date): GraphRow[] {
     const where = l.about === "flat" ? "flat" : "hikers";
     const from = mixed(exchanges.filter((r) => r.room?.id === rooms[where].id && when(r) < at)).slice(0, 14);
     const counted = add({ kind: "aggregate", form: "count", text: l.counted, room: rooms[where], lines: line("cites", ...from) }, at - 20 * 60_000);
-    held.push(add({ kind: "claim", form: l.form, text: l.text, room: rooms[where], reasoning: l.reasoning, confidence: l.confidence, state: "current", lines: [...line("cites", counted, ...from.slice(0, 3)), ...line("about", l.about === "you" ? byId(you.id) : l.about === "nora" ? byId(nora.id) : room[where])] }, at));
+    held.push(add({ kind: "claim", form: l.form, text: l.text, room: rooms[where], reasoning: l.reasoning, confidence: l.confidence, state: l.disputed ? "disputed" : "current", lines: [...line("cites", counted, ...from.slice(0, 3)), ...line("about", l.about === "you" ? byId(you.id) : l.about === "nora" ? byId(nora.id) : room[where])] }, at));
   }
 
   /* What she believes about whoever is signed in, as the page You lists it. A private talk is there without its words. */
   const mine = new Map<string, GraphRow>();
   for (const c of claims(now).payload!.items) {
     const own = c.from_direct_room ? null : Object.values(rooms).find((r) => r.name === c.room) ?? null;
-    const from = c.sources.map((s) => add(
-      s.said_by ? { kind: "item", form: "message", text: own ? s.text : null, by: you, room: own } : { kind: "aggregate", form: "count", text: s.text, room: own },
+    const from = c.sources.map((s, i) => add(
+      { id: `${c.id}-from-${i + 1}`, text: own ? s.text : null, room: own, ...(s.said_by ? { kind: "item", form: "message", by: you } : { kind: "aggregate", form: "count" }) },
       Date.parse(s.said_at) - 60_000,
     ));
+    // What was said stays; what she made of it is gone at once when the one it is about says it is wrong.
+    if (c.state === "disputed") continue;
     mine.set(c.id, add({
       id: c.id, kind: "claim", form: c.part, text: c.text ?? null, room: own, reasoning: c.reasoning ?? null, confidence: c.part === "guess" ? "low" : c.reasoning === "told" ? "high" : "medium",
-      state: c.state, lines: [...line("cites", ...from), ...line("about", byId(you.id))],
+      state: "current", lines: [...line("cites", ...from), ...line("about", byId(you.id))],
     }, Date.parse(c.asserted_at)));
   }
   for (let day = 3; day < WEEKS * 7 - 2; day += between(1, 5)) {
