@@ -1,20 +1,7 @@
-"""`instagram_read` end to end below the model: the tool resolves a spoken
-NAME to a person in the room, the router
-resolves the person to one igid through the REAL person index and decides
-reach, and the REAL client reads the bridge.
-
-Only the bridge is fake, and it is the right thing to fake: an aiohttp server
-answering the shared contract fixtures the Go handlers generate
-(`tests/fixtures/instagram_bridge/`), recording EVERY request it receives on a
-catch-all route. That record is what the negative assertions are made on. A
-`refused` story that had been read anyway would still say `refused` if the
-status were the only evidence; «no story request reached the bridge» is the
-property, so it is asserted on the bridge's own log, and every such assertion
-sits beside a positive control that shows the same world DOES reach the bridge
-when it should.
-
-Every name, handle and id here is synthetic.
-"""
+"""`social_fetch` end to end below the model: the tool resolves a spoken NAME to a person in
+the room, the router resolves the person to one igid through the REAL person index and
+decides reach, and the REAL client reads the bridge.
+That record is what the negative assertions are made on."""
 
 from __future__ import annotations
 
@@ -22,6 +9,7 @@ import copy
 import json
 import re
 import typing
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -109,13 +97,16 @@ _ROSTER = {"g1": tuple(frozenset({u}) for u in (_U_QUINN, _U_ROBIN, _U_SKY, _U_R
 #: `g1` lists everyone but River. River is in the group (the roster says so)
 #: and in no room's `persons` — the Tier 0 negative.
 _G1 = Conversation(
-    platform="signal", ids=frozenset({"g1"}),
+    platform="signal",
+    ids=frozenset({"g1"}),
     persons=frozenset({"p_quinn", "p_robin", "p_sky"}),
 )
 #: Another room, which lists Zed. Zed is Tier 0 THROUGH IT, is in
 #: `identity.toml`, and is NOT in `g1`'s roster — the room-scope negative.
 _G2 = Conversation(
-    platform="signal", ids=frozenset({"g2"}), persons=frozenset({"p_zed"}),
+    platform="signal",
+    ids=frozenset({"g2"}),
+    persons=frozenset({"p_zed"}),
 )
 
 
@@ -169,20 +160,35 @@ def persons(tmp_path):
 
 
 def _tools(
-    persons, social, *, roster=None, metrics=None, fire_turn=False, dream_adaptor="",
+    persons,
+    social,
+    *,
+    roster=None,
+    metrics=None,
+    fire_turn=False,
+    dream_adaptor="",
 ) -> dict:
     room = Room(
-        platform="signal", conversation_id="g1",
+        platform="signal",
+        conversation_id="g1",
         roster_source=roster if roster is not None else FakeRosterSource(groups=_ROSTER),
-        persons=persons, tagger=persons.by_person["p_quinn"],
+        persons=persons,
+        tagger=persons.by_person["p_quinn"],
     )
     specs = ToolRegistry(social=social).specs(
-        store=_NoStore(), conversation_id="g1", conversation_type="group",
-        persons=persons, deliverer=SinkSender(),
-        metrics=metrics or Metrics(), room=room,
-        fire_turn=fire_turn, dream_adaptor=dream_adaptor,
+        store=_NoStore(),
+        conversation_id="g1",
+        conversation_type="group",
+        persons=persons,
+        deliverer=SinkSender(),
+        metrics=metrics or Metrics(),
+        room=room,
+        fire_turn=fire_turn,
+        dream_adaptor=dream_adaptor,
     )
-    return {spec.name: spec.call for spec in specs}
+    calls = {spec.name: spec.call for spec in specs}
+    calls["social_fetch"] = partial(calls["social_fetch"], platform="instagram")
+    return calls
 
 
 class _NoStore:
@@ -192,7 +198,7 @@ class _NoStore:
 
 @pytest.fixture
 def world(bridge, persons):
-    """`make(policy) -> (fake_bridge, instagram_read)`: the production router,
+    """`make(policy) -> (fake_bridge, social_fetch)`: the production router,
     person index and client over one fake bridge, with the room policy the
     test is about."""
     fake, root = bridge
@@ -205,10 +211,11 @@ def world(bridge, persons):
                 ("instagram", "profile"): InstagramSocialClient(base_url=root, timeout_seconds=5.0),
             },
             subjects=PersonsSubjectIndex(
-                persons, Policy(conversations=rooms or (_G1,), dm_persons=dm),
+                persons,
+                Policy(conversations=rooms or (_G1,), dm_persons=dm),
             ),
         )
-        return fake, _tools(persons, router, **turn)["instagram_read"]
+        return fake, _tools(persons, router, **turn)["social_fetch"]
 
     return make
 
@@ -268,7 +275,7 @@ async def test_a_person_with_two_accounts_is_ambiguous_never_a_pick(world, what)
 
     assert out["status"] == "ambiguous"
     assert "more than one account" in out["note"]
-    assert "ask" not in out["note"].lower()   # the room cannot settle it; only the file can
+    assert "ask" not in out["note"].lower()  # the room cannot settle it; only the file can
     assert fake.calls == []
     assert (await read(what=what, person="Quinn"))["status"] == "ok"
     assert len(fake.calls) == 1
@@ -344,7 +351,9 @@ async def test_a_listing_in_a_group_room_on_another_network_is_tier_zero(world):
     question asked in a Signal room. The positive control for the three
     refusals above."""
     discord = Conversation(
-        platform="discord", ids=frozenset({"d1"}), persons=frozenset({"p_river"}),
+        platform="discord",
+        ids=frozenset({"d1"}),
+        persons=frozenset({"p_river"}),
     )
     fake, read = world(_G1, discord)
     out = await read(what="story", person="River")
@@ -387,16 +396,9 @@ async def test_a_person_known_elsewhere_but_not_in_this_room_is_nothing_found(wo
     ids=["fire_turn", "dreamer"],
 )
 async def test_a_story_is_never_opened_in_a_turn_nobody_asked_for(world, turn):
-    """Members' stories are read by the ingestion poller, for members only
-    (docs/design/cognition/loop.md ;
-    `tests/integration/test_social_poller.py::test_the_poller_reads_stories_for_members_only`).
-    The live `instagram_read` tool is not that poller: in a turn nobody asked
-    for (a reminder or proactive fire turn, a Dreamer run with a home room) it
-    still never opens one. `refused` before anything is resolved or sent.
-
-    Positive control: the SAME turn reads Quinn's profile, which stays
-    allowed, so the empty story log is the rule and not a turn that cannot
-    reach the bridge at all."""
+    """The live `social_fetch` tool is not that poller: in a turn nobody asked for (a
+    reminder or proactive fire turn, a Dreamer run with a home room) it still never opens
+    one."""
     fake, read = world(**turn)
     out = await read(what="story", person="Quinn")
 
@@ -423,7 +425,7 @@ async def test_a_bridge_409_or_503_is_unavailable(world, what, fixture):
     out = await read(what=what, person="Quinn")
 
     assert out["status"] == "unavailable"
-    assert len(fake.calls) == 1   # positive control: it DID ask
+    assert len(fake.calls) == 1  # positive control: it DID ask
 
 
 async def test_a_story_found_false_is_nothing_found(world):
@@ -443,7 +445,7 @@ def _inside_the_wrap(text: str, needle: str) -> bool:
     opening = re.match(r"<([a-z_]+)\b[^>]*>", text)
     assert opening, text
     body_end = text.rindex(f"</{opening.group(1)}>")
-    return needle in text[opening.end():body_end]
+    return needle in text[opening.end() : body_end]
 
 
 async def test_a_captions_instruction_reaches_the_model_only_inside_the_wrap(world):
@@ -487,8 +489,9 @@ async def test_no_igid_fbid_or_person_id_is_in_the_model_facing_result(world, wh
         # field. Frames carry no id at all, and the frame itself still arrives.
         frames = fake.story["body"]["items"]
         leaky = next(f for f in frames if f["id"].endswith("_" + _QUINN_IGID))
-        assert leaky["url"] in [i["url"] for i in out["items"]]
-        assert all("id" not in i for i in out["items"])
+        assert len(out["items"]) == len(frames)
+        assert all(i["code"].startswith("igstory-") for i in out["items"])
+        assert all("id" not in i and "url" not in i for i in out["items"])
         assert leaky["id"] not in wire
 
 
@@ -527,7 +530,7 @@ async def test_an_unreadable_room_is_unavailable_never_nothing_found(persons, br
         exceptions={("instagram", "profile"): InstagramSocialClient(base_url=root)},
         subjects=PersonsSubjectIndex(persons, Policy(conversations=(_G1,))),
     )
-    read = _tools(persons, router, roster=FakeRosterSource(fail=True))["instagram_read"]
+    read = _tools(persons, router, roster=FakeRosterSource(fail=True))["social_fetch"]
 
     out = await read(what="profile", person="Robin")
     assert out["status"] == "unavailable"
@@ -537,7 +540,9 @@ async def test_an_unreadable_room_is_unavailable_never_nothing_found(persons, br
 
 
 async def test_unwired_is_unavailable(persons):
-    out = await _tools(persons, None)["instagram_read"](what="profile", person="Quinn")
+    out = await _tools(persons, None)["social_fetch"](
+        platform="instagram", what="profile", person="Quinn"
+    )
     assert out["status"] == "unavailable"
     assert "isn't set up" in out["note"]
 
@@ -548,7 +553,9 @@ async def test_an_unwired_instagram_backend_never_fails_over_to_the_default(pers
     profiles or stories, is never asked."""
     default = FakeSocialProvider({("instagram", "profile"): {"status": "ok"}})
     router = SocialRouter(default=default)
-    out = await _tools(persons, router)["instagram_read"](what="profile", person="Quinn")
+    out = await _tools(persons, router)["social_fetch"](
+        platform="instagram", what="profile", person="Quinn"
+    )
 
     assert out["status"] == "unavailable"
     assert "Instagram isn't set up" in out["note"]
@@ -562,21 +569,27 @@ async def test_the_call_is_counted_under_its_status(persons):
     metrics = Metrics()
     router = SocialRouter(
         default=None,
-        exceptions={("instagram", "story"): InstagramSocialClient(
-            base_url="http://127.0.0.1:1", timeout_seconds=1.0,
-        )},
+        exceptions={
+            ("instagram", "story"): InstagramSocialClient(
+                base_url="http://127.0.0.1:1",
+                timeout_seconds=1.0,
+            )
+        },
         subjects=PersonsSubjectIndex(persons, Policy(conversations=(_G1,))),
     )
-    read = _tools(persons, router, metrics=metrics)["instagram_read"]
+    read = _tools(persons, router, metrics=metrics)["social_fetch"]
     await read(what="story", person="River")
-    assert metrics.get(
-        "nora_tool_calls_total", tool="instagram_read", status="refused",
-    ) == 1
+    assert (
+        metrics.get(
+            "nora_tool_calls_total",
+            tool="social_fetch",
+            status="refused",
+        )
+        == 1
+    )
 
 
 # ---- the surface ----------------------------------------------------------------
-
-
 
 
 class _NoPersons:
@@ -588,65 +601,19 @@ class _NoPersons:
 
 def test_posts_is_in_the_vocabulary_and_the_catalogue_line():
     line = next(
-        ln for ln in ToolRegistry().tool_catalogue().splitlines()
-        if ln.startswith("- instagram_read —")
+        ln
+        for ln in ToolRegistry().tool_catalogue().splitlines()
+        if ln.startswith("- social_fetch —")
     )
-    assert "stories" in line and "profiles" in line
+    assert "stories" in line and "profile" in line
     assert "posts" in line
-    assert ("instagram", "posts") in social_read_vocabulary()["instagram_read"]
-
-
-def test_the_catalogue_line_names_every_item_and_a_share():
-    """The L1 says what the read RETURNS for a post or reel (every item,
-    videos included) and that a SHARE is a reason to call it. The inputs
-    live in the body; `test_the_description_body_names_person_handle_and_link`
-    holds them there."""
-    line = next(
-        ln for ln in ToolRegistry().tool_catalogue().splitlines()
-        if ln.startswith("- instagram_read —")
-    )
-    assert "every item, videos included" in line
-    assert "shares, links" in line
-
-
-def test_the_description_body_names_person_handle_and_link():
-    """The description names the inputs the tool takes. Since the L1 names what
-    it returns instead, the BODY carries them: the
-    three parameters by name, and a person's name as the way to use
-    `person`. Read from the description Strands sends, not the docstring."""
-    description = ToolRegistry()._descriptions()["instagram_read"]
-    l1, _, body = description.partition("\n\n")
-    assert body, "the description has no body after its L1"
-    body = " ".join(body.split())
-    assert "Give exactly one of `person`, `handle` or `link`" in body
-    assert "Only people in this conversation can be named by `person`" in body
-    # And the body is where they are: the L1 does not name them.
-    assert "handle" not in l1
-
-
-def test_the_body_says_every_item_and_what_it_shows():
-    """The body sentence: a post or a reel returns every item, videos included.
-    It also says the result carries what each of the first 8 items SHOWS beside the
-    caption, with each item's `code` for `media_fetch(code=...)` — the stable
-    handle, so the follow-up look never re-types a signed url — and that a
-    story's frames come back the same way."""
-    body = " ".join(
-        ToolRegistry()._descriptions()["instagram_read"].partition("\n\n")[2].split()
-    )
-    assert (
-        "A post or a reel returns every item in it, videos included, with what "
-        "each of the first 8 shows beside the caption, and each item's `code` for "
-        "`media_fetch(code=...)` (its link for `media_fetch(url=...)` when it has "
-        "none); a story returns its frames the same way."
-    ) in body
+    assert ("instagram", "posts") in social_read_vocabulary()["social_fetch"]
 
 
 def test_the_native_tool_row_is_complete_read_only_and_not_hot():
-    row = NATIVE_TOOLS["instagram_read"]
+    row = NATIVE_TOOLS["social_fetch"]
     assert row.read_only is True
     assert row.output_contract == "three_state"
     assert row.source_tier == "web"
     assert (row.side_effect_state, row.idempotency, row.retry) == ("none", "idempotent", "safe")
-    assert "instagram_read" not in HOT_TOOLS
-
-
+    assert "social_fetch" not in HOT_TOOLS

@@ -92,7 +92,7 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
   return (
     <>
       <section className="blk">
-        <div className="legend">
+        <div className="manage-legend">
           <h2>{t("manage.people")}</h2>
           <ul>
             <li><i data-given="talk" aria-hidden="true" />{t("manage.given.talk")}</li>
