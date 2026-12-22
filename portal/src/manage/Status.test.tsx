@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   past.of = () => read([]);
   // Nothing is read before somebody is known to be signed in.
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, may_manage: true, operator: false } });
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
 });

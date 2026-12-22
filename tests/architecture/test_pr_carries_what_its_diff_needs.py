@@ -1,5 +1,5 @@
 """What a PR must carry scales with what its diff touches (docs/engineering/orchestration.md,
-«What a change carries»): a Linear issue for real code, a security reviewer for a trust
+«What a change carries»): a work issue for real code, a security reviewer for a trust
 boundary, workflow rules apart from product code, and on a ready PR the review record."""
 
 from __future__ import annotations
@@ -76,14 +76,25 @@ def _problems(body, requirements=frozenset(), draft=False):
     return content.pr_problems(pr(body=body, draft=draft), "owner/repo", requirements=requirements)
 
 
-def test_real_code_cites_its_linear_issue():
-    assert any("NOR-n" in e for e in _problems(BODY, frozenset({"effort"})))
-    assert (
-        _problems(
-            BODY.replace("Fix a documentation typo.", "Fix it (NOR-12)."), frozenset({"effort"})
-        )
-        == []
-    )
+@pytest.mark.parametrize(
+    "citation,accepted",
+    [
+        ("NOR-12", True),
+        ("mikeng-io/nora-work#12", True),
+        ("https://github.com/mikeng-io/nora-work/issues/12", True),
+        ("no citation", False),
+        ("#12", False),
+        ("mikeng-io/nora#12", False),
+        ("mikeng-io/nora-work", False),
+        ("mikeng-io/nora-work#0", False),
+        ("mikeng-io/nora-work/pull/12", False),
+    ],
+)
+def test_real_code_cites_its_work_issue(citation, accepted):
+    body = BODY.replace("Fix a documentation typo.", f"Fix it ({citation}).")
+    assert citation in body
+    problems = _problems(body, frozenset({"effort"}))
+    assert problems == [] if accepted else any("work issue" in e for e in problems)
 
 
 def test_a_trust_boundary_needs_a_security_reviewer_row_once_ready():
