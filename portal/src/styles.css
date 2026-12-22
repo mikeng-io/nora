@@ -728,7 +728,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .bk-large[open] { display: grid; place-items: center; }
 .bk-large figure { display: grid; justify-items: center; gap: 14px; margin: 0; padding: 20px; max-width: 100%; }
 .bk-large img { display: block; max-width: min(1400px, calc(100vw - 40px)); max-height: calc(100dvh - 130px); border-radius: 12px; object-fit: contain; }
-.bk-large figcaption { max-width: 70ch; text-align: center; }
+.bk-large figcaption { max-width: 70ch; text-align: center; color: inherit; }
 .bk-large .ib { position: absolute; background: #ede9e124; } .bk-large .ib:hover { background: #ede9e142; }
 .bk-large .shut { top: 16px; right: 16px; } .bk-large .prev { left: 16px; top: calc(50% - 22px); } .bk-large .next { right: 16px; top: calc(50% - 22px); }
 
@@ -840,6 +840,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
   .bk-drawn { --least: 0px; } .bk-drawn[data-dark] { filter: invert(1) hue-rotate(180deg); }
   .bk-more details::details-content { height: auto; content-visibility: visible; } .bk-more summary .i, .bk-row .ring, .bk-pictures .ib { display: none; }
   .bk-row .tag, .bk-tags .tag { max-width: none; }
+  .bk-compare { display: flex; } .bk-compare > li { flex: 1; grid-template-rows: none; align-content: start; } .bk-compare > li[data-best] { box-shadow: none; }
   /* Paper has no width to spare for an axis with many lanes, so each is one under the other with its times in words. */
   .bk-schedule > div { display: grid; grid-template: none; gap: 8px; } .bk-schedule time, .bk-lane > i { display: none; } .bk-lane { display: grid; gap: 5px; padding: 10px; border: 1px solid var(--p6); border-radius: 12px; } .bk-lane > b { grid-area: auto; padding: 0; } .bk-lane > .bk-span { grid-area: auto !important; margin: 0; }
   .docsheet a[data-print-href]::after { content: " (" attr(data-print-href) ")"; font-size: .85em; color: var(--soft); overflow-wrap: anywhere; }
