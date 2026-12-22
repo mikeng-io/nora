@@ -235,8 +235,7 @@ def _spread(newest_first: list[Face], limit: int) -> list[Face]:
 
 
 def _occasion_classes(held: list[Face], gap: timedelta) -> dict[str, str]:
-    """Each occasion's class: occasions that share a picture, such as a repost, count once, and so
-    do one poster's posts that follow each other within `gap`, such as an evening's stories."""
+    """Each occasion's class: one shared picture or one poster's posts within `gap` count once."""
     parent: dict[str, str] = {}
 
     def root(x: str) -> str:

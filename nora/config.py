@@ -363,8 +363,7 @@ class RecognitionConfig(BaseModel):
 
     @model_validator(mode="after")
     def _matches_on_this_machine(self) -> RecognitionConfig:
-        """Members are told that matching stays here, so only the compose service or loopback may
-        be sent their pictures."""
+        """Members are told matching stays here: only the compose service or loopback may do it."""
         if self.enabled and urlsplit(self.url).hostname not in (
                 "face-recogniser", "localhost", "127.0.0.1", "::1"):
             raise ValueError("[media.recognition] url must be on this machine")

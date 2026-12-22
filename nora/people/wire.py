@@ -137,10 +137,9 @@ def managed_services(
     record_circles: CircleRecord | None = None,
     recognition_erasers: Sequence[LearnedErasure] = (),
 ) -> ManagedServices:
-    """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials
-    including explicit environment overrides. Policy retains topology across backends because
-    Nora owns configuration. Leaving a unit erases what `recognition_erasers` learned there, and
-    linking an id that is off erases what they learned of the person."""
+    """Build PostgreSQL, Keto and Kratos services with the runtime session and private credentials,
+    environment overrides included. Policy keeps topology because Nora owns configuration. Leaving
+    a unit, or a link to an id that is off, erases what `recognition_erasers` learned."""
     from nora.infra.ory import KetoClient, KratosClient
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
