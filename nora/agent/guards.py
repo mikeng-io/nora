@@ -152,6 +152,8 @@ class Deliverer(PollActs):
         self._delivered_count = 0
         self._reaction_delivered = False
         self._votes = 0
+        self._polled = False
+        self._unsure_votes: set[str] = set()
         self.send_unresolved = 0  # wire-admitted sends with no recorded outcome
         # Every message actually SENT this turn, recorded with a fire turn's determination.
         # Populated only on a successful send, so a refused/failed message is never recorded.
@@ -233,17 +235,19 @@ class Deliverer(PollActs):
             return Outbound(styled)
 
     async def _admit(self, texts: tuple[str, ...]) -> bool:
-        """The cap, the content guards and the publication hold a reply passes, for every text."""
+        """The cap, the content guards and the publication hold a reply passes, for every text and
+        for the texts together, as the room reads them."""
         if self.exhausted:
             self._metrics.inc("nora_guard_vetoes_total", rule="R-2")
             self._last_outcome = "cap_spent"
             return False
         failure = ""
+        scanned = (*texts, "\n".join(texts)) if len(texts) > 1 else texts
         kinds = (internal_span(t) or scan_reply(t, content_checks=self._content_checks)
-                 for t in texts)
+                 for t in scanned)
         if not all(t.strip() for t in texts):
             failure = "empty_reply"
-        elif any(self._leak.check(t) for t in texts):
+        elif any(self._leak.check(t) for t in scanned):
             self._metrics.inc("nora_leak_blocks_total")
             failure = "doctrine_leak"
         elif kind := next((k for k in kinds if k), ""):

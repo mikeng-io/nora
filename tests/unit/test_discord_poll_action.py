@@ -77,3 +77,14 @@ async def test_a_poll_past_discords_limits_is_rejected_before_the_call():
     reply = await create_poll(bridge, TARGET, _request(options=["x" * 56, "b"]), "w-1:poll:0")
     assert (reply.state, reply.kind) == ("rejected", "bad_request")
     assert bridge._sender.posted == []
+
+
+async def test_a_capture_failure_keeps_the_posted_poll_confirmed():
+    bridge = _bridge(SendResult(ok=True, platform_message_id=MESSAGE_ID, timestamp=1))
+
+    async def broken(obs, *, upstream, trace=None):
+        raise RuntimeError("journal down")
+
+    bridge._emit_observation = broken
+    reply = await create_poll(bridge, TARGET, _request(), "w-1:poll:0")
+    assert (reply.state, reply.platform_ref) == ("confirmed", MESSAGE_ID)

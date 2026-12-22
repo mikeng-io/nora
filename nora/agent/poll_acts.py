@@ -29,8 +29,14 @@ class PollActs:
     _attempts: int
     _send_calls: int
     _votes: int
+    _polled: bool
+    _unsure_votes: set[str]
+    send_unresolved: int
     _delivered_count: int
     _sent_message_ids: list[int]
+    _sent_texts: list[str]
+    _links: Any
+    _intent: str | None
 
     async def _admit(self, texts: tuple[str, ...]) -> bool:
         raise NotImplementedError
@@ -42,15 +48,28 @@ class PollActs:
         """A poll is a reply: its words pass every text guard and its row is written before the
         bridge call. Returns sent, unsupported, send_uncertain, send_failed or a refusal reason."""
         self._send_calls += 1
+        if self._polled:
+            self._last_outcome = "poll_spent"
+            return self._last_outcome
+        if not hasattr(self._adapter, "poll"):
+            self._last_outcome = "unsupported"
+            return self._last_outcome
+        # A document link no tool gave her is removed, as it is from a reply.
+        question = self._links.scrub(question).strip()
+        options = tuple(self._links.scrub(o).strip() for o in options)
+        self._polled = True  # before the first await, so parallel calls post one poll
         if not await self._admit((question, *options)):
+            self._polled = self._last_outcome == "held"
             return self._last_outcome
         self._attempts += 1
+        body = f"[poll] {question} ({' / '.join(options)})"
         row = NormalizedMessage(
             platform=self._target.platform, conversation_id=self._target.conversation_id,
             conversation_type=self._target.conversation_type, sender_id=self._nora_sender_id,
             sender_name=None, timestamp=int(time.time() * 1000),
-            body=f"[poll] {question} ({' / '.join(options)})",
+            body=body,
             raw={"tag_id": self._tag_id, "source": "poll", "doctrine_sha256": self._doctrine_sha256,
+                 **({} if self._intent is None else {"intent": self._intent}),
                  "poll": {"question": question, "options": list(options), "multiple": multiple}},
         )
         try:
@@ -63,6 +82,7 @@ class PollActs:
         adapter = self._adapter
         if getattr(adapter, "action_owner", None) is None and hasattr(adapter, "bind_owner"):
             adapter = adapter.bind_owner(ActionOwner(kind="live_invocation", id=str(row_id)))
+        self.send_unresolved += 1  # stays up if a cancelled turn never learns the outcome
 
         async def create() -> SendResult:
             return await adapter.poll(target=self._target, question=question,
@@ -74,13 +94,14 @@ class PollActs:
                                               self._attempts - 1, create, fulfils=True)
                 or SendResult(ok=False, uncertain=True)))
         except ActRefused as refusal:
-            return await self._poll_settled(row_id, SendResult(ok=False), str(refusal))
+            return await self._poll_settled(row_id, body, SendResult(ok=False), str(refusal))
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("poll raised", error)
             result = SendResult(ok=False, uncertain=True)
-        return await self._poll_settled(row_id, result, "")
+        return await self._poll_settled(row_id, body, result, "")
 
-    async def _poll_settled(self, row_id: int, result: SendResult, refusal: str) -> str:
+    async def _poll_settled(self, row_id: int, body: str, result: SendResult,
+                            refusal: str) -> str:
         """Settle the poll's audit row; only a confirmed create counts as delivered."""
         status = ("sent" if result.ok else "uncertain" if result.uncertain
                   else "failed" if result.supported else "unsupported")
@@ -96,6 +117,7 @@ class PollActs:
         self._metrics.inc("nora_replies_total", status=status, platform=self._target.platform)
         if result.ok:
             self._sent_message_ids.append(row_id)
+            self._sent_texts.append(body)
             self._delivered_count += 1
             self._on_delivered.settle()
         elif status != "unsupported":
@@ -104,11 +126,16 @@ class PollActs:
         self._last_outcome = refusal or {"sent": "sent", "uncertain": "send_uncertain",
                                          "failed": "send_failed",
                                          "unsupported": "unsupported"}[status]
+        self.send_unresolved -= 1
         return self._last_outcome
 
     async def vote(self, *, poll: str, options: tuple[str, ...]) -> str:
         """Replace her selection on a poll. Indexes only cross the wire, so only the publication
         hold applies; the vote is never the turn's answer. Returns as `poll` does."""
+        if poll in self._unsure_votes:
+            return "send_uncertain"
+        if not hasattr(self._adapter, "vote"):
+            return "unsupported"
         if not (await self._send_permitted() if callable(self._send_permitted)
                 else self._send_permitted):
             return "held"
@@ -126,7 +153,9 @@ class PollActs:
             return str(refusal)
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("vote raised", error)
-            return "send_uncertain"
+            result = SendResult(ok=False, uncertain=True)
+        if result.uncertain:
+            self._unsure_votes.add(poll)
         return ("sent" if result.ok else "send_uncertain" if result.uncertain
                 else "send_failed" if result.supported else "unsupported")
 

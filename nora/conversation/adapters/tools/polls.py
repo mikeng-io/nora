@@ -18,6 +18,7 @@ _OUTCOMES = {
         "The {act} may or may not have reached the room. Do not retry it or say it did."),
     "send_failed": ("unavailable", "The {act} was not posted. Say so plainly."),
     "audit_write_failed": ("unavailable", "The {act} was not posted. Say so plainly."),
+    "poll_spent": ("refused", "You already posted or tried a poll this turn. Post no other."),
     "unsupported": ("unavailable", "{platform} cannot carry this. Answer in words."),
 }
 _REFUSED = "A guard blocked the {act}. Do not repeat the same words."
@@ -51,6 +52,10 @@ def _make_poll_create(deps):
             _record(metrics, "poll_create", "unavailable", reason="unsupported")
             return {"status": "unavailable",
                     "note": f"{platform_name(platform)} cannot carry a poll. Answer in words."}
+        if deps.conversation_type == "dm" and not LIMITS[platform].dms:
+            _record(metrics, "poll_create", "unavailable", reason="unsupported")
+            return {"status": "unavailable", "note": f"I can post a {platform_name(platform)} "
+                    "poll only in a group. Answer in words."}
         labels = tuple(str(o).strip() for o in options)
         problem = poll_problem(platform, question.strip(), labels)
         if problem is not None:
@@ -58,8 +63,10 @@ def _make_poll_create(deps):
             return {"status": "refused", "note": f"{problem} Nothing was posted."}
         outcome = await deliverer.poll(
             question=question.strip(), options=labels, multiple=bool(multiple))
+        hours = LIMITS[platform].open_hours
+        closes = f" It closes in {hours} hours." if hours else ""
         result = _result(outcome, act="poll", platform=platform,
-                         done="The poll is posted and it is your answer. End your turn.")
+                         done=f"The poll is posted and it is your answer.{closes} End your turn.")
         _record(metrics, "poll_create", result["status"], options=len(labels))
         return result
 
@@ -117,15 +124,21 @@ def _make_poll_vote(deps):
     return poll_vote
 
 
+def _label(value: object) -> str:
+    return " ".join(str(value or "").split()).casefold()
+
+
 def _choice(state: dict, labels: list[str]) -> tuple[tuple[str, ...], str | None]:
     """The option refs a set of labels names, or what to change before voting."""
     if state.get("state") in ("closed", "withdrawn"):
         return (), "That poll is closed."
-    by_label = {str((e or {}).get("label") or "").strip().casefold(): ref
-                for ref, e in (state.get("options") or {}).items()}
+    by_label: dict[str, list[str]] = {}
+    for ref, entry in (state.get("options") or {}).items():
+        if label := _label((entry or {}).get("label")):
+            by_label.setdefault(label, []).append(ref)
     if not by_label:
         return (), "That poll's options are not recorded, so I cannot vote in it."
-    wanted = list(dict.fromkeys(str(label).strip().casefold() for label in labels))
+    wanted = list(dict.fromkeys(_label(label) for label in labels))
     if not wanted:
         return (), "Choose at least one option."
     if state.get("multi_select") is not True and len(wanted) > 1:
@@ -133,4 +146,6 @@ def _choice(state: dict, labels: list[str]) -> tuple[tuple[str, ...], str | None
     if missing := [w for w in wanted if w not in by_label]:
         names = ", ".join(str((e or {}).get("label")) for e in state["options"].values())
         return (), f"No option is called {missing[0]!r}. The options are: {names}."
-    return tuple(by_label[w] for w in wanted), None
+    if doubled := [w for w in wanted if len(by_label[w]) > 1]:
+        return (), f"Two options are called {doubled[0]!r}, so I cannot tell which one you mean."
+    return tuple(by_label[w][0] for w in wanted), None

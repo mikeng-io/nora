@@ -641,8 +641,8 @@ def test_budgets_match_todays_table():
         # an interval, then a narrower
         # one, then one person.
         "poll_list": 2, "poll_read": 4, "observation_query": 2,
-        # One poll is the answer; a vote, then one change of mind.
-        "poll_create": 1, "poll_vote": 2,
+        # One poll, with one corrected try; a vote, then one change of mind.
+        "poll_create": 2, "poll_vote": 2,
         # Sized against model round trips, not against work — see
         # `NATIVE_TOOL_BUDGETS` for the per-tool reasoning.
         "member_list": 2, "member_search": 8, "member_update": 8,

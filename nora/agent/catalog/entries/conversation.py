@@ -73,7 +73,7 @@ TOOLS = {
         level=1,
     ),
     "poll_create": NativeTool(
-        1,
+        2,
         tool_class="noticed",
         room_disclosed=True,
         terminal=True,

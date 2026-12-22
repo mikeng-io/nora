@@ -265,6 +265,7 @@ const obsCtx = {
   accountKey: ACCOUNT_KEY,
   get lidToPhone() { return lidToPhone; },
   get phoneToLid() { return phoneToLid; },
+  get self() { return selfForms(); },
   recentCache: recentMessages,
   decryptPollVote,
 };

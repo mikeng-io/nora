@@ -4,6 +4,7 @@ is captured here from the created message, with the answer ids members' votes wi
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
@@ -17,8 +18,7 @@ from nora.platform.bridge.service import ActionReply
 
 from .snowflake import timestamp_ms
 
-#: Discord's default open period, in hours.
-POLL_HOURS = 24
+log = logging.getLogger("nora.platform.discord.poll")
 
 
 async def create_poll(bridge: Any, target: ConversationTarget, r: Mapping[str, Any],
@@ -35,7 +35,7 @@ async def create_poll(bridge: Any, target: ConversationTarget, r: Mapping[str, A
     result, body = await bridge._sender.poll(target, {
         "poll": {"question": {"text": question},
                  "answers": [{"poll_media": {"text": o}} for o in options],
-                 "allow_multiselect": multiple, "duration": POLL_HOURS},
+                 "allow_multiselect": multiple, "duration": limits.open_hours},
         "allowed_mentions": {"parse": []}}, request_id=action_id)
     if not result.ok:
         if result.uncertain:
@@ -47,10 +47,13 @@ async def create_poll(bridge: Any, target: ConversationTarget, r: Mapping[str, A
         obs = own_poll(body, target=target, message_id=message_id, question=question,
                        options=options, multiple=multiple, account_key=bridge._account_key,
                        own_id=bridge.self_id)
-        async with bridge._capture_lock:
-            with bt.producer_span("discord", kind="poll") as carrier:
-                await bridge._emit_observation(
-                    obs, upstream=f"own_poll:{message_id}", trace=dict(carrier))
+        try:
+            async with bridge._capture_lock:
+                with bt.producer_span("discord", kind="poll") as carrier:
+                    await bridge._emit_observation(
+                        obs, upstream=f"own_poll:{message_id}", trace=dict(carrier))
+        except Exception:
+            log.exception("own poll capture failed (id=%s)", message_id)
     return ActionReply("confirmed", platform_ref=message_id or None,
                        platform_ms=result.timestamp,
                        platform_refs=(message_id,) if message_id else ())
