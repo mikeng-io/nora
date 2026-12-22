@@ -48,6 +48,8 @@ export function useReach(unit: Place, places: Place[], named: string) {
   const asks = named !== "" && everyone.hasNextPage;
   const found = useInfiniteQuery({ ...q.holders(unit.id, named), enabled: asks }), answered = asks && !!found.data;
   const list = answered ? found : everyone, whole = !list.hasNextPage;
+  // What Nora could not read, no further page brings.
+  const lacks = !!list.data?.pages.some((p) => p.payload?.complete === false);
   // Who is there and was given nothing, no route says yet.
   const there = useQuery({ ...q.managedPeople(unit.id), enabled: sampled });
   const statements = useMemo(() => {
@@ -61,18 +63,18 @@ export function useReach(unit: Place, places: Place[], named: string) {
     const byName = (a: Managed, b: Managed) => a.person.name.localeCompare(b.person.name);
     const first = known([...held(list.data?.pages).values()].flatMap(stated)).map((m) => about.get(m.person.id) ?? m), had = new Set(first.map((m) => m.person.id));
     const rest = known(around.statements ?? NONE).filter((m) => !about.has(m.person.id)).concat(more).filter((m) => !had.has(m.person.id) && has(m));
-    const all = [...(answered ? first : first.filter(has)), ...(whole ? rest.sort(byName) : [])];
+    const all = [...(answered ? first : first.filter(has)), ...(whole && !lacks ? rest.sort(byName) : [])];
     // Whoever asks, then those who look after it with them, then the rest by name; but nobody moves while more are being read.
     const rank = (m: Managed) => (m.person.id === me ? 0 : looksAfter(stands, m.person.id, places, unit) ? 1 : 2);
     return whole && list.data?.pages.length === 1 ? all.sort((a, b) => rank(a) - rank(b) || byName(a, b)) : all;
-  }, [list.data, around.statements, there.data, named, answered, whole, stands, places, unit, me]);
+  }, [list.data, around.statements, there.data, named, answered, whole, lacks, stands, places, unit, me]);
   /** Reads the next of them. Where that failed all is read again first, for the place to go on from may be gone. */
   const next = () => void (list.isFetchNextPageError ? list.refetch().then(() => list.fetchNextPage()) : list.fetchNextPage());
   const ready = !!list.data && !!around.statements;
   return {
-    people, statements, stands, whole, next, ready, reading: list.isFetchingNextPage, searching: asks && found.isPending,
+    people, statements, stands, whole, lacks, next, ready, reading: list.isFetchingNextPage, searching: asks && found.isPending,
     /** Whether nobody of that name is there, which only an answer can say. */
-    nobody: ready && named !== "" && !people.length && (whole || answered),
+    nobody: ready && named !== "" && !people.length && (whole || answered) && !lacks,
     error: (list.isFetchNextPageError ? null : list.error) ?? (asks && !answered ? found.error : null) ?? around.error, stuck: list.isFetchNextPageError ? list.error : null, shownAt: ready ? list.dataUpdatedAt : undefined, unlisted: there.error,
   };
 }

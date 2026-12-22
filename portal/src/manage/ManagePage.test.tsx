@@ -296,6 +296,29 @@ test("that nobody has a name is said only once Nora has answered for that name",
   expect(said()).toEqual([]);
 });
 
+/** Nobody, from Nora, who could not read all of the list. */
+const inPart = () => new Response(JSON.stringify({ outcome: "ok", when: "2026-12-01T00:00:00Z", from: { source: "management.subjects", complete: false, failed: ["discovery"] }, scope: null, trace: null, payload: { items: [], order: "anyone,name,id", complete: false, next_cursor: null } }), { headers: { "Content-Type": "application/json" } });
+const missing = "Part of this list can't be read right now, so somebody may be missing from it.";
+const notes = () => [...box.querySelectorAll(".blk > .note:not(.bad)")].map((p) => p.textContent);
+
+test("a name that is not found is not said to be nobody's where part of the list could not be read", async () => {
+  await real({ statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes("nobody") ? inPart() : null));
+  expect(notes()).toEqual([]);
+  await find("nobody");
+  await sees(() => expect(notes()).toEqual([missing]));
+  expect([souls(), said()]).toEqual([[], []]);
+});
+
+test("where part of the list could not be read, nobody known from elsewhere is drawn as having nothing more", async () => {
+  let part = false;
+  const { client } = await real({ places: under, statements: only({ [WORK.id]: [says("Somebody", "delegate")] }) }, (url) => (part && url.pathname === "/v1/management/subjects" && !url.searchParams.has("action") ? inPart() : null));
+  expect([souls(), notes()]).toEqual([["Somebody"], []]);
+  part = true;
+  await act(async () => client.invalidateQueries());
+  await sees(() => expect(notes()).toEqual([missing]));
+  expect(souls()).toEqual([]);
+});
+
 test("a name that could not be asked for is not said to be nobody's", async () => {
   await real({ statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body ? new Response("", { status: 503 }) : null));
   await find("Person 11");
