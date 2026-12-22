@@ -567,7 +567,7 @@ async def test_one_part_of_the_bytes_is_served_only_to_whoever_may_have_them_all
 
     for asked, start, stop in (
         ("bytes=0-1", 0, 2), ("bytes=4-", 4, size), ("bytes=-3", size - 3, size),
-        ("bytes=2-9999", 2, size), ("bytes=-9999", 0, size),
+        ("bytes=2-9999", 2, size), ("bytes=-9999", 0, size), ("bytes=0-", 0, size),
     ):
         got = await ask({**HEADERS_A, "Range": asked})
         assert got == (206, f"bytes {start}-{stop - 1}/{size}", PNG[start:stop]), asked

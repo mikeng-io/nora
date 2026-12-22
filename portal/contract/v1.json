@@ -4613,7 +4613,7 @@
       }
      },
      {
-      "description": "One part, as `bytes=first-last`.",
+      "description": "One part: `bytes=first-last`, `bytes=first-` or `bytes=-count`.",
       "in": "header",
       "name": "Range",
       "required": false,
@@ -4763,6 +4763,12 @@
       },
       "description": "Blob bytes (outcome is ok).",
       "headers": {
+       "Accept-Ranges": {
+        "description": "bytes",
+        "schema": {
+         "type": "string"
+        }
+       },
        "Cache-Control": {
         "description": "private, no-store",
         "schema": {
@@ -4908,6 +4914,12 @@
       },
       "description": "The part asked for, after the same access check.",
       "headers": {
+       "Accept-Ranges": {
+        "description": "bytes",
+        "schema": {
+         "type": "string"
+        }
+       },
        "Cache-Control": {
         "description": "private, no-store",
         "schema": {
@@ -4992,7 +5004,15 @@
       "description": "Nothing found (outcome is nothing_found)."
      },
      "416": {
-      "description": "The part begins past the end of the bytes."
+      "description": "The part begins past the end of the bytes.",
+      "headers": {
+       "Content-Range": {
+        "description": "`bytes */size`.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
      },
      "503": {
       "content": {

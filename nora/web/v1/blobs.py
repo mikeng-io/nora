@@ -140,8 +140,6 @@ def _part(request: web.Request, etag: str, size: int) -> tuple[int, int] | None:
         asked = request.http_range
     except ValueError:
         return None
-    if asked.start is None or (asked.start == 0 and asked.stop is None):
-        return None
     if asked.start < 0:
         return max(0, size + asked.start), size
     return asked.start, size if asked.stop is None else min(asked.stop, size)
@@ -179,6 +177,7 @@ def add_blob_paths(
         env_ref = register_envelope_schema(schemas, f"{blob.stable_name}.envelope", env_model)
         etag_hdr = {"description": "Quoted content hash.", "schema": {"type": "string"}}
         cache_hdr = {"description": "private, no-store", "schema": {"type": "string"}}
+        ranges_hdr = {"description": "bytes", "schema": {"type": "string"}}
         paths[blob.path] = {
             "get": {
                 "operationId": f"get_{blob.stable_name}",
@@ -200,7 +199,7 @@ def add_blob_paths(
                         "name": "Range",
                         "in": "header",
                         "required": False,
-                        "description": "One part, as `bytes=first-last`.",
+                        "description": "One part: `bytes=first-last`, `bytes=first-` or `bytes=-count`.",
                         "schema": {"type": "string"},
                     },
                     {
@@ -214,7 +213,11 @@ def add_blob_paths(
                 "responses": {
                     "200": {
                         "description": "Blob bytes (outcome is ok).",
-                        "headers": {"ETag": etag_hdr, "Cache-Control": cache_hdr},
+                        "headers": {
+                            "ETag": etag_hdr,
+                            "Cache-Control": cache_hdr,
+                            "Accept-Ranges": ranges_hdr,
+                        },
                         "content": {
                             mt: {"schema": {"type": "string", "format": "binary"}}
                             for mt in blob.media_types
@@ -225,6 +228,7 @@ def add_blob_paths(
                         "headers": {
                             "ETag": etag_hdr,
                             "Cache-Control": cache_hdr,
+                            "Accept-Ranges": ranges_hdr,
                             "Content-Range": {
                                 "description": "`bytes first-last/size`.",
                                 "schema": {"type": "string"},
@@ -248,7 +252,15 @@ def add_blob_paths(
                         "description": "Nothing found (outcome is nothing_found).",
                         "content": {"application/json": {"schema": env_ref}},
                     },
-                    "416": {"description": "The part begins past the end of the bytes."},
+                    "416": {
+                        "description": "The part begins past the end of the bytes.",
+                        "headers": {
+                            "Content-Range": {
+                                "description": "`bytes */size`.",
+                                "schema": {"type": "string"},
+                            },
+                        },
+                    },
                     "503": {
                         "description": "Unavailable: the read, or the check of who is calling.",
                         "content": {
