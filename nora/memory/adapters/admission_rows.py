@@ -26,6 +26,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
+from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.infra.sql.social_item_writes import held_place
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -124,7 +125,8 @@ class SqlAdmissionRows:
                         table.c[graph_id].in_(keys), table.c.unit == unit
                     )
                 )
-                for row in values.mappings():
+                # Builds can share a graph ID: the current build's row is the one read last.
+                for row in sorted(values.mappings(), key=lambda r: r.get("current", True)):
                     found[row["id"]] = await self._facts(name, row)
                     keys.discard(row["id"])
             if keys:
@@ -153,7 +155,7 @@ class SqlAdmissionRows:
     async def _facts(self, table: str, row: sa.RowMapping) -> RowFacts:
         origin, unit = row["origin_room"], row["unit"]
         platform = row.get("source_platform")
-        room = await self._identity.room(origin, unit, platform=platform) if origin else None
+        room = await self._identity.stored_room(origin, unit, platform=platform) if origin else None
         author: IdentityAuthor | Literal["nora"] | None = None
         if row.get("document_write") or table == "graph_deed" or (
             table == "nora_pass_output"
@@ -195,7 +197,7 @@ class SqlAdmissionRows:
             aimed_at_nora=bool(row.get("aimed_at_nora")),
             pointer_ref=row.get("pointer_ref"), part=row.get("part"),
             asserted_at=row["asserted_at"], window_end=row.get("window_end"),
-            has_place_tag=bool(row.get("has_place_tag")),
+            has_place_tag=bool(row.get("has_place_tag")), current=row.get("current", True),
             output_kind=row.get("output_kind"),
             deed_revision=row.get("revision") if table == "graph_deed" else None,
             about_nora_only=bool(row.get("about_nora_only")),
@@ -245,8 +247,10 @@ def _about_nora_only(table: sa.Table) -> sa.ColumnElement[bool]:
 def _select(table: sa.Table, id_column: str) -> sa.Select:
     visibility = (graph_visible(table) if id_column == "graph_id"
                   else ~sa.func.nora_graph_revoked(table.c.unit, table.c.id))
+    current: sa.ColumnElement[bool] | None = None
     if table.name in AGGREGATE_FAMILIES and "build_id" in table.c:
         visibility &= ~aggregate_unavailable(table)
+        current = sa.func.coalesce(table.c.build_id == current_build_id(), sa.false())
     lineage: sa.ColumnElement = table.c.lineage
     if table.name in AGGREGATE_FAMILIES and "build_lineage" in table.c:
         lineage = sa.case(
@@ -268,6 +272,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
                      "window_end", "deadline", "drop_when_form", "drop_when", "date_moves")
         if name in table.c
     )
+    if current is not None:
+        needed.append(current.label("current"))
     if table.name == "nora_act_outcome":
         needed.append(_document_write(table).label("document_write"))
         needed.append(_finished_job(table).label("finished_job"))

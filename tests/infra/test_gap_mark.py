@@ -176,7 +176,7 @@ async def test_the_gap_needs_an_aware_start(engine) -> None:
 async def test_a_failed_act_is_raised_once(engine) -> None:
     acts = SqlActStore(engine, _registration())
     act = _act(context=None)
-    act = replace(act, authority=replace(act.authority, unit=_UNIT, room=_ROOM))
+    act = replace(act, authority=replace(act.authority, unit=_UNIT, room=f"signal:{_ROOM}"))
     assert await acts.reserve(act)
     await acts.observe(act, Outcome("failed"))
     await _clear_stimuli(engine)

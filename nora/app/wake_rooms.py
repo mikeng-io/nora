@@ -1,7 +1,7 @@
 """Connect memory admission to the engagement slots."""
 
 from nora.domain.lineage import room_key, split_room
-from nora.engagement.slot_keys import resolve_slot_room
+from nora.engagement.slot_keys import resolve_room
 from nora.engagement.slots import ConversationSlots, Key
 from nora.policy import Policy
 
@@ -16,7 +16,7 @@ class WakeRoomSlots:
         return room_key(*key) if key is not None else None
 
     def key(self, room: str, unit: str) -> Key | None:
-        candidate = resolve_slot_room(self._policy.rooms(), room, unit=unit)
+        candidate = resolve_room(self._policy, room, unit=unit)
         return (candidate.platform, candidate.primary_id) if candidate is not None else None
 
     def held(self, room: str) -> bool:

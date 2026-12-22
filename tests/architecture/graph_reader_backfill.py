@@ -15,18 +15,29 @@ BACKFILL_EXCUSE = "backfill-bookkeeping"
 #: The excuse of a wake claim read that returns lifecycle keys and times only.
 WAKE_EXCUSE = "wake-bookkeeping"
 BACKFILL_MODULES = frozenset({
+    "nora.memory.adapters.cutover",
     "nora.memory.adapters.cutover_check",
     "nora.memory.adapters.cutover_import",
     "nora.memory.adapters.cutover_import_io",
     "nora.subject.backfill",
     "nora.subject.backfill_state",
 })
-_CHECK, _IMPORT, _IMPORT_IO, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
+_COMMAND, _CHECK, _IMPORT, _IMPORT_IO, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
 
 # The driver runs only on a nora_backfill_* clone (`_require_clone` refuses any other name).
 # These reads are its own cursor, claim, partial and sizing bookkeeping: they return ids,
 # counts, times or a yes/no, never graph content, and nothing from them reaches a model.
 BACKFILL_SITES: dict[Site, tuple[str, str]] = {
+    Site(_COMMAND, "_inputs", "31bc7944f2596a1fa091"): (
+        "9b54f7576c4409a2ef9b",
+        "Lists the person ids named by the offline cutover result's social rows, to read "
+        "each one's opt-out; returns ids only.",
+    ),
+    Site(_COMMAND, "_refuse_unimported", "e353136affe75433f1a1"): (
+        "f18f80482d985e037cf4",
+        "Counts the registered claims of the finished copy and of the offline result, to "
+        "refuse a step before the import; returns one count each.",
+    ),
     Site(_DRIVER, "_window_passes", "6483a2787a0a110173d0"): (
         "a6406049bf41c637cffd",
         "Lists the pass ids of the unit's wake claims first claimed in one window, for the "
@@ -156,22 +167,22 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "audit keys; returns (unit, ref_id) pairs only.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "0ace22877352b7b91792"): (
-        "717ad983ced4a05b1f51",
+        "c4adccb001c6a6be49ab",
         "Reads source row_history id and superseded_by only for staged row keys via "
         "idx_row_history_key; returns history keys only, no image payloads.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "22eba2ef0d831e075226"): (
-        "717ad983ced4a05b1f51",
+        "c4adccb001c6a6be49ab",
         "Inserts collected source history ids into the transaction-local temp table on "
         "target; offline cutover bookkeeping only.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "508a1e73ae12d0c4a1cc"): (
-        "717ad983ced4a05b1f51",
+        "c4adccb001c6a6be49ab",
         "Updates target sequence ids in the transaction-local history id temp table; offline "
         "cutover bookkeeping only.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "6a9a9c0b3af612485a0a"): (
-        "717ad983ced4a05b1f51",
+        "c4adccb001c6a6be49ab",
         "Streams staged history keys from the transaction-local temp table in bounded "
         "batches; returns table_name and orig_key only.",
     ),
@@ -283,7 +294,7 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "offline cutover result; returns one count.",
     ),
     Site(_CHECK, "check_settled", "e48f8e987f213379a31d"): (
-        "73ccc8c444a8a656738b",
+        "8fcf1a766c3a31ae6f62",
         "Counts claimed wake claims on the offline cutover result; returns one count.",
     ),
 }

@@ -46,8 +46,11 @@ from nora.infra.sql.item_retention import EvidenceRevoked, hide_message_in, prun
 from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.migrations_runner import head_revision
 from nora.infra.sql.record_insert import (
+    DirectOwnerResolver,
     MentionResolver,
+    direct_line_owner,
     edit_mentions_json,
+    publish_portal_line,
     record_insert_values,
     resolve_live_mentions,
 )
@@ -73,6 +76,11 @@ from nora.infra.sql.transcript_rows import (
 DEFAULT_MAX_PER_CONVERSATION = 500
 
 
+def _received_by(stamp: Any, ms: int) -> Any:
+    """Include all of millisecond `ms`: the stamp has microseconds, the caller's clock does not."""
+    return sa.cast(stamp, sa.DateTime(timezone=True)) < epoch_ms(ms + 1)
+
+
 def _latest_edit(*, edits_before: int | None = None, known_before: int | None = None) -> Any:
     """Bound edits by snapshot time because later edits cannot affect earlier reads."""
     stmt = sa.select(
@@ -86,9 +94,7 @@ def _latest_edit(*, edits_before: int | None = None, known_before: int | None = 
     if edits_before is not None:
         stmt = stmt.where(MESSAGE_EDIT.c.ts <= edits_before)
     if known_before is not None:
-        stmt = stmt.where(
-            MESSAGE_EDIT.c.recorded_at <= datetime.fromtimestamp(known_before / 1000, UTC)
-        )
+        stmt = stmt.where(_received_by(MESSAGE_EDIT.c.recorded_at, known_before))
     # Prefer arrival order because a skewed source timestamp can place an accepted edit before
     # the version it replaced.
     return stmt.order_by(MESSAGE_EDIT.c.id.desc()).limit(1).lateral("latest_edit")
@@ -113,8 +119,7 @@ def visible_at(known_before: int | None) -> Any:
     visible = sa.and_(MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
     if known_before is None:
         return visible
-    return sa.and_(visible, sa.cast(MESSAGES.c.created_at, sa.DateTime(timezone=True))
-                   <= datetime.fromtimestamp(known_before / 1000, UTC))
+    return sa.and_(visible, _received_by(MESSAGES.c.created_at, known_before))
 
 
 def transcript_select(
@@ -187,8 +192,8 @@ async def reaction_states(
     in_obs = sa.and_(obs.c.source_kind == "reaction", obs.c.target_message_id.in_(message_ids),
                      graph_visible(obs))
     if before_ms is not None:  # Sent by then, and also received by then.
-        in_targets &= (MESSAGE_REACTION.c.ts <= before_ms) & (sa.cast(MESSAGE_REACTION.c.created_at,
-            sa.DateTime(timezone=True)) <= datetime.fromtimestamp(before_ms / 1000, UTC))
+        in_targets &= sa.and_(MESSAGE_REACTION.c.ts <= before_ms,
+                              _received_by(MESSAGE_REACTION.c.created_at, before_ms))
         in_obs &= sa.func.greatest(obs.c.occurred_ms, obs.c.received_ms) <= before_ms
     meta = (
         sa.select(
@@ -339,6 +344,7 @@ class SqlRecordStore:
         horizons: Mapping[str, int] | None = None,
         metrics: Any = None,
         mention_persons: MentionResolver | None = None,
+        direct_owner: DirectOwnerResolver | None = None,
         registration: SqlItemRegistration | None = None,
         delivery_acts: Any = None,
         self_ids: Callable[[str], frozenset[str]] = lambda _: frozenset(),
@@ -349,6 +355,7 @@ class SqlRecordStore:
         self._horizons = {k: v for k, v in (horizons or {}).items() if k != "fetched_pages"}
         self._metrics = metrics
         self._mention_persons = mention_persons
+        self._direct_owner = direct_owner
         self._registration = registration
         self._exchanges = SqlExchanges() if registration is not None else None
         self.delivery_acts = delivery_acts
@@ -363,6 +370,7 @@ class SqlRecordStore:
         delivery_status: DeliveryStatus = DeliveryStatus.PENDING,
         person_id: str | None = None,
         tx_hook: Any = None,
+        owner_required: bool = False,
     ) -> int:
         registration = self._registration
         if (is_nora and delivery_status == DeliveryStatus.PENDING and registration is not None
@@ -373,8 +381,10 @@ class SqlRecordStore:
         if registration is not None and unit is not None and author is None and not is_nora:
             author = await registration.scope.person_id(message.platform, message.sender_id)
         mentions = await resolve_live_mentions(message, self._mention_persons)
+        owner = await direct_line_owner(
+            message, person_id, is_nora, self._direct_owner, self._metrics, owner_required)
         stmt = sa.insert(MESSAGES).values(**record_insert_values(
-            message, is_nora, delivery_status, person_id, mentions,
+            message, is_nora, delivery_status, person_id, mentions, owner,
         )).returning(MESSAGES.c.id)
         async with self._engine.begin() as conn:
             if unit is not None and self._exchanges is not None:
@@ -389,6 +399,7 @@ class SqlRecordStore:
                         conn, message, self._self_ids(message.platform)),
                 ))
             row_id = int((await conn.execute(stmt)).scalar_one())
+            await publish_portal_line(conn, message, owner)
             if unit is not None and self._exchanges is not None:
                 await write_media_items(conn, row_id, message.media_blobs)
                 await self._exchanges.refresh_message(conn, row_id)
@@ -894,8 +905,7 @@ class SqlRecordStore:
             stmt = stmt.where(MESSAGES.c.platform == platform)
         if as_of_ms is not None:
             stmt = stmt.where(MESSAGES.c.ts <= as_of_ms,
-                              sa.cast(MESSAGES.c.created_at, sa.DateTime(timezone=True))
-                              <= datetime.fromtimestamp(as_of_ms / 1000, UTC))
+                              _received_by(MESSAGES.c.created_at, as_of_ms))
         async with self._engine.connect() as conn:
             row = (await conn.execute(stmt)).one()
         return RoomActivity(

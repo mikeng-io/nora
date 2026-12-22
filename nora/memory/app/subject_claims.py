@@ -3,32 +3,27 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from typing import Any, Literal, Protocol, TypeVar
+from datetime import datetime
+from typing import Any, Literal, Protocol
 
-from nora.agent.egress import mask_coordinates
-from nora.domain.api import (
-    MAX_PAGE_LIMIT,
-    Page,
-    Read,
-    ReadOutcome,
-    Scope,
-    ScopeKind,
-)
-from nora.domain.lineage import split_room
-from nora.domain.managed import CheckResult, PersonLifecycle
+from nora.domain.api import MAX_PAGE_LIMIT, Page, Read
+from nora.domain.managed import CheckResult
 from nora.domain.managed_ports import BindingStore
+from nora.memory.app.api_reads import DEFAULT_READ_TIMEOUT_SECONDS as DEFAULT_READ_TIMEOUT_SECONDS
+from nora.memory.app.api_reads import (
+    ActivePerson,
+    NotVisible,
+    ReleaseGuard,
+    RoomKey,
+    Unsettled,
+    now_utc,
+    to_utc,
+)
+from nora.memory.app.api_reads import RoomLabel as RoomLabel
+from nora.memory.app.api_reads import TextScreen as TextScreen
 
-log = logging.getLogger("nora.memory.subject_claims")
-
-T = TypeVar("T")
-
-DEFAULT_READ_TIMEOUT_SECONDS = 5.0
-
-_SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _CLAIMS_SOURCE = "graph.claims"
 
 ClaimPart = Literal["fact", "trait", "guess", "situation"]
@@ -61,10 +56,6 @@ _GUESS_VERDICTS: dict[str, ClaimVerdict] = {
     "weakened": "weakened",
 }
 
-RoomKey = tuple[str, str]
-RoomLabel = Callable[[str, str], str]
-TextScreen = Callable[[str], str | None]
-
 
 class SubjectClaimsRead(Protocol):
     """Pinned subject-claim reader (`SqlSubjectClaims.read`)."""
@@ -87,12 +78,8 @@ class ViewerScopeSnapshot(Protocol):
 ViewerAccess = Callable[[str], Awaitable[ViewerScopeSnapshot | CheckResult]]
 
 
-@dataclass(frozen=True)
-class ClaimSourceAuthorView:
-    """An active person who authored a visible message source."""
-
-    id: str
-    name: str
+#: An active person who authored a visible message source.
+ClaimSourceAuthorView = ActivePerson
 
 
 @dataclass(frozen=True)
@@ -124,28 +111,6 @@ class ShownClaim:
     sources: tuple[ClaimSourceView, ...]
 
 
-class _NotVisible(Exception):  # noqa: N818 — becomes the `nothing_found` answer
-    """The unit does not exist or the viewer may not read it: one answer for both."""
-
-
-class _Unsettled(Exception):  # noqa: N818 — becomes the `unavailable` answer
-    """Authority could not be reached or changed while the read was in flight."""
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
-def _to_utc_datetime(value: object) -> datetime:
-    if isinstance(value, datetime):
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError("timestamp must be timezone-aware")
-        return value.astimezone(UTC)
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return datetime.fromtimestamp(value / 1000, tz=UTC)
-    raise ValueError(f"unsupported timestamp value: {type(value).__name__}")
-
-
 class SubjectClaimReads:
     """List external claims Nora holds about one person in one unit under managed authority."""
 
@@ -157,90 +122,30 @@ class SubjectClaimReads:
         viewer_access: ViewerAccess,
         screen: TextScreen,
         room_label: RoomLabel | None = None,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
         if read_timeout <= 0:
             raise ValueError("read_timeout must be positive")
         self._read = read
-        self._bindings = bindings
         self._viewer_access = viewer_access
-        self._screen = screen
         self._room_label = room_label
-        self._clock = clock
         self._read_timeout = read_timeout
+        self._guard = ReleaseGuard(
+            source=_CLAIMS_SOURCE, bindings=bindings, screen=screen, clock=clock,
+        )
 
     async def _access(self, viewer: str) -> ViewerScopeSnapshot:
         result = await self._viewer_access(viewer)
         if isinstance(result, CheckResult):
-            raise _Unsettled
+            raise Unsettled
         return result
 
-    async def _answer(self, work: Callable[[], Awaitable[T]]) -> Read[T]:
-        observed_at = self._clock()
-        try:
-            payload = await work()
-        except _NotVisible:
-            return Read(
-                outcome=ReadOutcome.NOTHING_FOUND,
-                payload=None,
-                observed_at=observed_at,
-                source=_CLAIMS_SOURCE,
-                scope=_SELF_SCOPE,
-            )
-        except Exception as exc:  # noqa: BLE001 — fail closed; never log unit, viewer or text
-            log.error("%s read failed: error=%s", _CLAIMS_SOURCE, type(exc).__name__)
-            return Read(
-                outcome=ReadOutcome.UNAVAILABLE,
-                payload=None,
-                observed_at=observed_at,
-                source=_CLAIMS_SOURCE,
-                scope=_SELF_SCOPE,
-                failed_sources=(_CLAIMS_SOURCE,),
-                complete=False,
-            )
-        return Read(
-            outcome=ReadOutcome.OK,
-            payload=payload,
-            observed_at=observed_at,
-            source=_CLAIMS_SOURCE,
-            scope=_SELF_SCOPE,
-        )
-
     def _safe_text(self, raw: str) -> str | None:
-        # Mask coordinates regardless of content_checks, then apply the reply + canary screen.
-        masked = mask_coordinates(raw)
-        return None if self._screen(masked) else masked
+        return self._guard.safe_text(raw)
 
-    def _room_name(self, origin_room: str | None, rooms: frozenset[RoomKey]) -> str | None:
-        if self._room_label is None or not origin_room:
-            return None
-        platform, conversation_id = split_room(origin_room)
-        if platform is None or (platform, conversation_id) not in rooms:
-            return None
-        label = self._room_label(platform, conversation_id)
-        return self._safe_text(label) if label else None
-
-    async def _active_authors(
-        self, raw_ids: set[str],
-    ) -> dict[str, ClaimSourceAuthorView]:
-        authors: dict[str, ClaimSourceAuthorView] = {}
-        for raw_id in raw_ids:
-            if not raw_id:
-                continue
-            canonical = await self._bindings.canonical_person(raw_id)
-            if canonical is None:
-                continue
-            person = await self._bindings.person(canonical)
-            if person is None or person.lifecycle is not PersonLifecycle.ACTIVE:
-                continue
-            if await self._bindings.identity_held(canonical) is not False:
-                continue
-            name = self._safe_text(person.display_name or canonical)
-            if name is None:
-                continue
-            authors[raw_id] = ClaimSourceAuthorView(id=canonical, name=name)
-        return authors
+    async def _active_authors(self, raw_ids: set[str]) -> dict[str, ClaimSourceAuthorView]:
+        return await self._guard.active_people(raw_ids)
 
     def _shape_sources(
         self,
@@ -257,7 +162,7 @@ class SubjectClaimReads:
             text = self._safe_text(raw_text)
             if text is None:
                 continue
-            said_at = _to_utc_datetime(entry["said_at"])
+            said_at = to_utc(entry["said_at"])
             raw_person = entry.get("person_id")
             said_by = authors.get(raw_person) if isinstance(raw_person, str) else None
             sources.append(ClaimSourceView(text=text, said_at=said_at, said_by=said_by))
@@ -275,9 +180,9 @@ class SubjectClaimReads:
         state = _CLAIM_STATES[claim["state"]]
         raw_reasoning = claim.get("reasoning")
         reasoning = _REASONING_MODES[raw_reasoning] if raw_reasoning is not None else None
-        asserted_at = _to_utc_datetime(claim["asserted_at"])
+        asserted_at = to_utc(claim["asserted_at"])
         raw_disputed = claim.get("disputed_at")
-        disputed_at = _to_utc_datetime(raw_disputed) if raw_disputed is not None else None
+        disputed_at = to_utc(raw_disputed) if raw_disputed is not None else None
 
         prediction: str | None = None
         window_end: datetime | None = None
@@ -288,7 +193,7 @@ class SubjectClaimReads:
                 prediction = self._safe_text(raw_prediction)
             raw_window = claim.get("window_end")
             if raw_window is not None:
-                window_end = _to_utc_datetime(raw_window)
+                window_end = to_utc(raw_window)
             raw_grade = claim.get("grade")
             if raw_grade is not None:
                 verdict = _GUESS_VERDICTS[raw_grade]
@@ -305,7 +210,7 @@ class SubjectClaimReads:
             window_end=window_end,
             verdict=verdict,
             disputed_at=disputed_at,
-            room=self._room_name(claim.get("origin_room"), rooms),
+            room=self._guard.room_name(claim.get("origin_room"), rooms, self._room_label),
             from_direct_room=bool(claim.get("dm_origin")),
             sources=self._shape_sources(claim.get("evidence") or [], authors),
         )
@@ -318,14 +223,14 @@ class SubjectClaimReads:
         async def _work() -> Page[ShownClaim]:
             before = await self._access(viewer)
             if unit not in before.units:
-                raise _NotVisible
+                raise NotVisible
             raw_claims = await asyncio.wait_for(
                 self._read(unit=unit, viewer=viewer, viewer_rooms=before.rooms),
                 timeout=self._read_timeout,
             )
             eligible = [claim for claim in raw_claims if claim.get("part") in _SHOWN_PARTS]
             eligible.sort(key=lambda row: str(row["id"]))
-            eligible.sort(key=lambda row: _to_utc_datetime(row["asserted_at"]), reverse=True)
+            eligible.sort(key=lambda row: to_utc(row["asserted_at"]), reverse=True)
             complete = len(eligible) <= MAX_PAGE_LIMIT
             selected = eligible[:MAX_PAGE_LIMIT]
             source_authors = {
@@ -337,7 +242,7 @@ class SubjectClaimReads:
             authors = await self._active_authors(source_authors)
             after = await self._access(viewer)
             if after.units != before.units or after.rooms != before.rooms:
-                raise _Unsettled
+                raise Unsettled
             items = tuple(
                 self._shape_claim(claim, unit=unit, rooms=after.rooms, authors=authors)
                 for claim in selected
@@ -349,4 +254,4 @@ class SubjectClaimReads:
                 complete=complete,
             )
 
-        return await self._answer(_work)
+        return await self._guard.answer(_work)

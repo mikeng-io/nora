@@ -1,4 +1,4 @@
-"""Route declaration for `graph` `messages` on Nora's v1 API: the signed-in person's direct room."""
+"""Route declaration for `graph` `messages` on Nora's v1 API: the viewer's direct rooms."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from nora.conversation.app.direct_transcript import (
     DEFAULT_READ_TIMEOUT_SECONDS,
@@ -15,7 +15,7 @@ from nora.conversation.app.direct_transcript import (
     ShownMessage,
     TextScreen,
 )
-from nora.conversation.domain.direct_transcript import DirectScopeSource, TranscriptRows
+from nora.conversation.domain.direct_transcript import DirectAccess, DirectRoomName, TranscriptRows
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     CallerKind,
@@ -24,8 +24,15 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
-from nora.domain.managed_ports import BindingStore
 from nora.web.v1 import CollectionRoute
+
+
+class MessageListParams(BaseModel):
+    """Typed query parameters for `GET /v1/graph/messages`: which direct room to read."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    room: DirectRoomName
 
 
 class MessageAttachment(BaseModel):
@@ -36,7 +43,7 @@ class MessageAttachment(BaseModel):
 
 
 class MessageItem(BaseModel):
-    """One line of the viewer's direct room with Nora, on whichever account it was said."""
+    """One line of the direct room that was read: the viewer's or Nora's."""
 
     id: str
     text: str | None = None
@@ -67,16 +74,16 @@ def _now_utc() -> datetime:
 
 def messages_route(
     *,
-    scope: DirectScopeSource,
+    access: DirectAccess,
+    primary_unit: Callable[[], str | None],
     rows: TranscriptRows,
-    bindings: BindingStore,
     screen: TextScreen,
     clock: Callable[[], datetime] = _now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> CollectionRoute[MessageItem]:
-    """Declare the `graph` `messages` collection: the caller's own direct room, paged."""
+    """Declare the `graph` `messages` collection: one of the caller's own direct rooms, paged."""
     reads = DirectTranscriptReads(
-        scope=scope, rows=rows, bindings=bindings, screen=screen,
+        access=access, primary_unit=primary_unit, rows=rows, screen=screen,
         clock=clock, read_timeout=read_timeout,
     )
 
@@ -84,8 +91,10 @@ def messages_route(
         viewer = request.caller.person_id
         if viewer is None:
             raise ValueError("graph messages route requires a person caller")
+        if not isinstance(request.params, MessageListParams):
+            raise TypeError("list_messages requires MessageListParams")
         result = await reads.list_messages(
-            viewer, cursor=request.cursor,
+            viewer, room=request.params.room, cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
         )
         if result.payload is None:
@@ -101,5 +110,6 @@ def messages_route(
         item_type=MessageItem,
         callers=frozenset({CallerKind.PERSON}),
         list_handler=_list_messages,
+        query_type=MessageListParams,
         paged=True,
     )

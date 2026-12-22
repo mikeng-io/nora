@@ -65,7 +65,6 @@ def _make_location_query(deps):
             days=days,
             date=date,
             clock=deps.clock,
-            content_checks=deps.content_checks,
             metrics=deps.metrics,
             mobility=deps.mobility,
             persons=deps.persons,
@@ -283,8 +282,9 @@ async def _location_query__ok_note(c):
     def _been_ok_note(people: list[dict]) -> str:
         """Supply reporting guidance for the selected arm and window."""
         if c.what == "day":
-            note = f"Give the date ({c.day_iso}) with anything you quote." + (
-                (" Never read lat/lng aloud.") if c.content_checks else ""
+            note = (
+                f"Give the date ({c.day_iso}) with anything you quote. "
+                "Never write lat/lng in a message or a record."
             )
             if any(s.get("unusual") for p in people for s in p.get("stays", ())):
                 note += (

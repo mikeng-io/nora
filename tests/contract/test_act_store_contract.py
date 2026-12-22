@@ -20,7 +20,7 @@ from nora.policy import Policy
 from nora.testing import InMemoryActStore
 
 _PASS = PassContext(
-    "unit-1", "room-1", False, "proactive", "engagement", "pass-1", "trace-1", "model-1",
+    "unit-1", "signal:room-1", False, "proactive", "engagement", "pass-1", "trace-1", "model-1",
     "code-1", "instruction-1", "skill-1", "config-1", "identity-1", "policy-1",
 )
 
@@ -57,7 +57,7 @@ def _act(
     act = Act(
         ActIdentity(executor, context.pass_id if context else "event-1", ordinal), "effect",
         f"generated-destination-{ordinal}",
-        ActAuthority("unit-1", "person-1", None, "room-1", context), "unknown", None,
+        ActAuthority("unit-1", "person-1", None, "signal:room-1", context), "unknown", None,
     )
     return replace(act, **fields)
 

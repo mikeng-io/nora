@@ -39,7 +39,7 @@ async def _series(scenario):
 
 async def _send(scenario, pass_id, *, fulfils=True):
     context = replace(CONTEXT, pass_id=pass_id, occasion="wake")
-    authority = ActAuthority(UNIT, intention="series", room=ROOM, pass_context=context)
+    authority = ActAuthority(UNIT, intention="series", room=context.room, pass_context=context)
     act = Act(ActIdentity("platform.reply", pass_id, 0), "delivery",
               f"signal:{ROOM}", authority, "unknown", fulfils=fulfils)
     _, store = wiring(scenario)

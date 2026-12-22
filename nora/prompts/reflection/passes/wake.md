@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 29
+version: 30
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -35,6 +35,7 @@ Use `graph_commit` to open, revise, close or drop intentions covering what you'r
 - Revise an open intention when its plan moves or a supporting claim changes. Cite evidence for timing changes.
 - Propose closing an intention only with the evidence required to show it is complete. If waiting for an answer, close on the answer and cite the message. For a refusal, drop instead and cite it.
 - Drop one that no longer matters.
+- Keep what a member asked you for until it is met or its time passes. An alert about what a person does also ends when that person asks you to stop, whoever asked for it: drop it and cite their message. Never move it to a private message or open it again unless they agree. People here share where they are with each other, and your tools already check which rooms may hear it. A request to be told when someone arrives or leaves needs no further permission.
 - When you open or revise an intention in response to a request, cite the message where the person asked, and any later message that supplies a detail you rely on, such as the time.
 - For every `deed` or `job_outcome` in `<changes>`, compare it with your open intentions and keep, revise or drop each affected one; never repeat intentions the pass already committed. If it found something useful you haven’t shared yet, open an intention to offer it when relevant. Cite the result and serve the decision it bears on. Drop it once given or when that decision ends. A finding is no promise. When what you did matters later, record one sentence of meaning as a `deduced` situation about `nora` citing the deed. Record an answer for each deed that needs one through `graph_commit` (`op="answer_deed"`) naming the rows you wrote or revised, or a dismissal reason.
 - Reopen a just-settled matter only if something new calls for it. Check whether the intended outcome happened and whether its supporting claims need revision.

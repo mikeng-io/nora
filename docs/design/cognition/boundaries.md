@@ -62,8 +62,9 @@ people's responses to her acts, never only her own earlier words.
   someone in its room shared with the unit.
 - **Exposure**: external rows may reach a room through the guards. Location rows
   may reach rooms with location enabled and stay internal elsewhere. Nora reads
-  internal rows without sharing them, but for a [deed's account](observation.md#deeds)
-  on a thread. Operator rows are outside her reads.
+  internal rows without sharing them, but for the account of a
+  [deed](observation.md#deeds) on a [thread](../web/threads.md#who-sees-a-thread).
+  Operator rows are outside her reads.
 - A person in two units has independent state in each.
 - **A revised row is judged at its current revision.** For a read that seeks the
   current state, resolving forward comes before scope: when the current revision is
@@ -77,9 +78,10 @@ people's responses to her acts, never only her own earlier words.
   through the ordinary disclosure rules and reads no affiliate unit. Its raw items
   are never shown outside the DM. A claim citing DM items carries the DM as its
   origin: it may be shown to the model in the unit's other rooms, marked with
-  that origin and marked not to be shared regardless of its exposure. In its own
-  DM its origin adds no mark, and its exposure still may; on the portal, a claim from a direct
-  room is shown only to that direct room's owner. Doctrine governs whether
+  that origin and marked not to be shared regardless of its exposure. In its
+  holder's own direct rooms, its [portal room](../identity/direct-messages.md#the-portal-room)
+  included, its origin adds no mark, and its exposure still may; on the portal, a claim
+  from a direct room is shown only to that direct room's owner. Doctrine governs whether
   anything drawn from it is said in another room; that rule is doctrine, not a
   code guarantee, because code bounds what the model is shown, never a
   paraphrase.

@@ -220,7 +220,7 @@ async def _fetched_page(scenario, name, *, at, room=ROOM):
     )
     await SqlFetchedPageStore(scenario.engine, registration=registration).put(page=FetchedPage(
         conversation_id=room, url=f"https://example.invalid/{name}", blob_key=name,
-        fetched_at=at, expires_at=at + timedelta(days=1), provenance={},
+        fetched_at=at, expires_at=at + timedelta(days=1), provenance={}, platform="signal",
     ))
 
 

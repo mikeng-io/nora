@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from math import sqrt
-from typing import TypeVar
+from typing import Any, TypeVar
 
+from nora.domain.lineage import RoomFacts, room_key
+from nora.domain.managed import CheckResult
 from nora.memory import (
     EXACT_VECTOR_SCOPE_ROWS,
     LEXICAL_SCOPE_ROWS,
@@ -19,6 +21,7 @@ from nora.memory import (
     GraphReadTime,
     GraphRow,
     GraphStop,
+    MemberScope,
     MessageGraphKey,
     PointerKind,
     ReadAuthority,
@@ -27,7 +30,10 @@ from nora.memory import (
     ReadOperation,
     ReadProjection,
     RetrievalUnavailableError,
+    decide_rooms,
+    full_room_refs,
 )
+from nora.testing.graph_member_read import FakeMemberRead
 
 _Row = TypeVar("_Row")
 
@@ -47,9 +53,16 @@ class FakeGraphQueryEngine:
     def __init__(
         self, rooms: Mapping[tuple[str, str], str], *,
         direct_rooms: frozenset[tuple[str, str]] = frozenset(),
+        viewer_access: Callable[[str], Awaitable[Any]] | None = None,
+        holders: Mapping[tuple[str, str], str] | None = None,
+        also_ids: Mapping[tuple[str, str], frozenset[str]] | None = None,
     ) -> None:
         self._rooms = dict(rooms)
+        # A room's further ids, by its first: a row may name it by any of them.
+        self._also_ids = dict(also_ids or {})
         self._direct_rooms = direct_rooms
+        self._viewer_access = viewer_access
+        self._holders = dict(holders or {})
         self.versions: list[FakeGraphVersion] = []
         self.revocations: set[tuple[str, str]] = set()
         self.history_available = True
@@ -112,6 +125,56 @@ class FakeGraphQueryEngine:
     ) -> AsyncIterator[_FakeGraphRead]:
         async with self._open_unit(unit, "operator", time, budget) as read:
             yield read
+
+    @asynccontextmanager
+    async def open_member(
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+    ) -> AsyncIterator[FakeMemberRead]:
+        if self._viewer_access is None or not unit or not viewer:
+            raise RetrievalUnavailableError("member_authority_unavailable")
+        try:
+            snapshot = await self._viewer_access(viewer)
+        except Exception as exc:
+            raise RetrievalUnavailableError("member_access_unavailable") from exc
+        if isinstance(snapshot, CheckResult):
+            raise RetrievalUnavailableError("member_access_unavailable")
+        known = full_room_refs(
+            RoomFacts(platform, frozenset({ref, *self._also_ids.get((platform, ref), ())}),
+                      owner, None, primary_id=ref)
+            for (platform, ref), owner in self._rooms.items() if owner == unit
+        )
+        direct = frozenset(room_key(*room) for room in self._direct_rooms
+                           if self._rooms.get(room) == unit)
+        readable = unit in snapshot.units
+        viewable = frozenset(
+            found for (platform, ref), owner in snapshot.room_units.items()
+            if owner == unit and readable and (found := known.get(room_key(platform, ref)))
+        )
+        scope = MemberScope(
+            unit=unit, viewer=viewer, viewer_ids=frozenset({viewer}), rooms=viewable - direct,
+            direct=readable and unit in snapshot.direct_units, known=known,
+            direct_rooms=direct, own_rooms=frozenset(
+                room_key(*room) for room, holder in self._holders.items() if holder == viewer
+            ) & direct,
+        )
+        # What each room is comes from its recorded lines, hidden ones too, as in the engine.
+        recorded: dict[str, frozenset[str]] = {}
+        for version in self.versions:
+            row, said = version.row, (version.row.image or {}).get("conversation_type")
+            key = known.get(row.origin_room or "")
+            if row.unit == unit and row.source == "messages" and said in ("dm", "group") and key:
+                recorded[key] = recorded.get(key, frozenset()) | {str(said)}
+        scope = decide_rooms(scope, recorded)
+        rows = tuple(
+            version.row for version in self.versions
+            if version.row.unit == unit and version.superseded_at is None
+        )
+        revoked = frozenset(key for owner, key in self.revocations if owner == unit)
+        read = FakeMemberRead(scope, snapshot, rows, revoked, budget)
+        try:
+            yield read
+        finally:
+            read.closed = True
 
     @asynccontextmanager
     async def _open_unit(

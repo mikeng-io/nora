@@ -82,7 +82,7 @@ def _admit(surface: str, raw: dict) -> Admitted | Refusal:
 
 
 #: The tool text: an item match uses its family's own item kind and a field it declares.
-_EVENT = {"presence": ("stay_began", "place"), "social": ("post", "account"),
+_EVENT = {"presence": ("stay_began", "place"), "social": ("post", "network"),
           "watch": ("changed", None)}
 _COMPARED = {"equals": "home"}
 
@@ -216,6 +216,7 @@ def test_an_admitted_series_uses_its_end_bound(
         ("event-value-with-an-extra-key", {"room": "group"}, "trigger.value"),
         ("event-field-the-family-lacks", {"where": [{"field": "account", "op": "present"}]},
          "trigger.value.where.0.field"),
+        ("event-trip-bounds-no-place", {"kind": "trip_began"}, "trigger.value.where.0.field"),
         ("item-watch-has-no-fields", {"family": "watch", "kind": "changed", "where": [
             {"field": "price", "op": "present"}]}, "trigger.value.where.0.field"),
         ("event-op-outside-the-set", {"where": [{"field": "place", "op": "near", "value": 1}]},
@@ -298,9 +299,9 @@ def test_the_published_match_families_are_the_registry() -> None:
 
 def test_every_declared_field_and_kind_has_a_seek() -> None:
     for name, family in MATCH_FAMILIES.items():
-        where = tuple(Comparison(field, op, "x" if op == "equals" else None)
-                      for field in family.fields for op in get_args(Op))
-        for kind in family.kinds:
+        for kind, fields in family.kinds.items():
+            where = tuple(Comparison(field, op, "x" if op == "equals" else None)
+                          for field in fields for op in get_args(Op))
             condition = ItemMatch(name, "about", kind, where)
             compiled = str(ITEM_FAMILIES[name].keys("unit", condition, "intention"))
-            assert compiled.count("IS NOT NULL") >= len(family.fields), name
+            assert compiled.count("IS NOT NULL") >= len(fields), name

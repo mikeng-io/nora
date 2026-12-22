@@ -58,14 +58,34 @@ green merges while behind master, with no new push, when:
 
 - GitHub reports no conflict; and
 - master's new commits touch none of the PR's files, no migration and no shared wiring:
-  `nora/app/api.py`, `.github/workflows/`, `scripts/ci_plan.py` or an allowlist under
-  `tests/architecture/`.
+  `nora/app/api.py`, `.github/workflows/`, `.github/actions/`, `scripts/ci_plan.py` or an
+  allowlist under `tests/architecture/`.
+
+A PR with no product code (tests, scripts, CI, docs and agent files: every path matches
+`NOT_PRODUCT_PATH` in `scripts/check_contribution_content.py`) ignores master's migrations
+and `nora/app/api.py`. Its own files and the other shared wiring still count.
 
 ```bash
 comm -12 <(git diff --name-only "$FINAL_SHA...origin/master" | sort) \
          <(git diff --name-only "origin/master...$FINAL_SHA" | sort)   # shared files: expect none
 git diff --name-only "$FINAL_SHA...origin/master"                      # migrations, shared wiring
 ```
+
+When shared files are the only miss, test the merged tree on this machine instead of
+rerunning CI. In the PR's own worktree, on `FINAL_SHA` with nothing uncommitted:
+
+```bash
+git merge --no-ff --no-commit origin/master
+T=$(uv run python scripts/affected_tests.py --base origin/master --include-worktree)
+N=$(echo "$T" | wc -w); RC=ci
+if [ -n "$T" ] && [ "$T" != ALL ] && [ "$N" -le 40 ]; then             # spares the disk
+  make lint typecheck imports && make test-affected BASE=origin/master; RC=$?
+fi
+git merge --abort; echo "RC=$RC files=$N"                              # nothing is pushed
+```
+
+`RC=0` merges the PR: record master's SHA and the counts in its gate section. Any other `RC`
+goes to CI; `ci` means the selection was the whole suite or over 40 files. One PR at a time.
 
 Otherwise merge master in once, when the PR is next to land, and let CI run again.
 Never refresh a PR that is still waiting for a review or for another PR.

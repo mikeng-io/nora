@@ -15,6 +15,7 @@ from ..domain.lineage import (
     MESSAGE,
     PERCEPTION,
     PLAY,
+    PORTAL,
     PRESENCE,
     ROW,
     SOCIAL,
@@ -33,7 +34,7 @@ from ..domain.managed import room_scope_id
 from ..domain.management import Scope, ScopeKind
 from ..domain.notes import Note
 from ..domain.standing import Standing
-from ..policy import Policy
+from ..policy import Conversation, Policy
 from .room import Room
 from .whereis import Circle, DisclosureGuard
 
@@ -192,6 +193,10 @@ class LineagePolicy:
     _by_id: Mapping[tuple[str, str], RoomFacts] = field(
         default_factory=dict, repr=False, compare=False,
     )
+    #: A person's portal room, never in `rooms`: it is found only when asked for.
+    _portal: Callable[[str], RoomFacts | None] = field(
+        default=lambda _: None, repr=False, compare=False,
+    )
 
     @classmethod
     def from_policy(
@@ -199,27 +204,41 @@ class LineagePolicy:
         mode: LineageMode = "off",
         content_checks: bool = True, access: Any = None,
     ) -> LineagePolicy:
-        rooms = LiveSequence(lambda: tuple(
-            RoomFacts(
+        def facts(c: Conversation) -> RoomFacts:
+            return RoomFacts(
                 platform=c.platform, ids=c.ids, unit=c.unit,
                 persons=None if access is not None and not access.is_file_backend else c.persons,
                 location=c.location, label=c.label,
                 primary_id=c.primary_id,
             )
-            for c in policy.rooms()
-        ))
+
+        def portal(person: str) -> RoomFacts | None:
+            room = policy.conversation(PORTAL, person)
+            return facts(room) if room is not None else None
+
+        rooms = LiveSequence(lambda: tuple(facts(c) for c in policy.rooms()))
         return cls(
             rooms=rooms, circles=LiveSequence(lambda: tuple(c.person_ids for c in circles)),
             mode=mode,
             content_checks=content_checks, _access=access,
             _by_id=LiveMapping(lambda: {(r.platform, cid): r for r in rooms for cid in r.ids}),
+            _portal=portal,
         )
+
+    def portal_room(self, person: str) -> RoomFacts | None:
+        """A person's portal room, made when asked for; `None` without a primary unit."""
+        return self._portal(person)
+
+    def _room(self, platform: str, conversation_id: str) -> RoomFacts | None:
+        if platform == PORTAL:
+            return self._portal(conversation_id)
+        return self._by_id.get((platform, conversation_id))
 
     def render_room(
         self, *, platform: str, conversation_id: str, live: LiveRoom | None = None,
     ) -> RenderRoom:
         return RenderRoom(
-            room=self._by_id.get((platform, conversation_id)),
+            room=self._room(platform, conversation_id),
             rooms=tuple(self.rooms),
             circles=(tuple(self.circles)
                      if self._access is None or self._access.is_file_backend else ()),
@@ -235,11 +254,12 @@ class LineagePolicy:
         if self._access is None or self._access.is_file_backend or self.mode == "off":
             return self.render_room(platform=platform, conversation_id=conversation_id, live=live)
         rooms = tuple(self.rooms)
-        target = next((r for r in rooms
-                       if r.platform == platform and conversation_id in r.ids), None)
+        target = self._portal(conversation_id) if platform == PORTAL else next(
+            (r for r in rooms if r.platform == platform and conversation_id in r.ids), None)
         if target is None:
             return RenderRoom(None, mode=self.mode, content_checks=self.content_checks)
-        mine = tuple(r for r in rooms if r.unit == target.unit)
+        portal = (target,) if platform == PORTAL else ()
+        mine = (*(r for r in rooms if r.unit == target.unit), *portal)
         scopes = tuple(Scope(ScopeKind.ROOM, room_scope_id(r.platform, r.primary_id)) for r in mine)
         snapshot = await self._access.lineage_snapshot(scopes)
         selected = tuple(replace(r, persons=snapshot.members[scope.id],

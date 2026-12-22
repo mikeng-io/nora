@@ -1,0 +1,229 @@
+"""Client sign-ins: the pure rule (which client is approvable) and what the
+command line does when the issuer or the kept file misbehaves. What needs a working issuer
+is proved against the real Hydra."""
+
+from __future__ import annotations
+
+import io
+import json
+import socket
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
+from datetime import timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+from nora.app.api import build_public_door
+from nora.clients.login import _file_for, _save, run_logout, signed_in_token
+from nora.domain.api import Caller, CallerKind
+from nora.domain.authentication import ConsentRequest
+from nora.domain.managed import Outcome, complete
+from nora.obs.metrics import Metrics
+from nora.people import FreshProof, register_issuer_hand_offs
+from nora.people.app.client_sign_in import DEVICE_GRANT, approvable
+from nora.testing.managed import FakeBindingStore
+from nora.testing.session_authority import FakeSessionAuthority
+from nora.web.v1 import CALLER_KEY, COOKIE_AUTH_KEY
+
+COMMAND_LINE = ConsentRequest(
+    subject="person_alpha", client_id="cli-1", client_name="nora command line",
+    scopes=("offline_access",), audience=("https://nora.example",),
+    grant_types=(DEVICE_GRANT, "refresh_token"), public=True, own_lifespans=False)
+
+
+@pytest.mark.parametrize("change", [
+    {"redirect_uris": ("http://127.0.0.1:9/cb",)},
+    {"public": False},
+    {"own_lifespans": True},
+    {"grant_types": ("authorization_code", "refresh_token")},
+    {"grant_types": (DEVICE_GRANT, "client_credentials")},
+])
+def test_only_a_public_device_client_of_default_lifetimes_is_approvable(
+    change: dict[str, object],
+) -> None:
+    assert approvable(COMMAND_LINE)
+    assert not approvable(replace(COMMAND_LINE, **change))  # type: ignore[arg-type]
+
+
+@contextmanager
+def _answering(answers: dict[str, tuple[int, object]]) -> Iterator[tuple[str, list[str]]]:
+    """One server standing for Nora and her issuer, with the requests it was sent."""
+    asked: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def _answer(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            asked.append(f"{self.command} {self.path}")
+            status, body = answers[asked[-1]]
+            self.send_response(status)
+            self.end_headers()
+            if status != 204:
+                self.wfile.write(json.dumps(body).encode())
+
+        do_GET = do_POST = do_DELETE = _answer  # noqa: N815 — the names http.server calls
+
+        def log_message(self, *_: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,))
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}", asked
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
+def _keep(server: str, **fields: object) -> Path:
+    _save(server, {"access_token": "old", "refresh_token": "r1", "client_id": "c",
+                   "expires_at": 0, "registration_client_uri": f"{server}/register/c",
+                   "registration_access_token": "t", "token_endpoint": f"{server}/token",
+                   **fields})
+    return _file_for(server)
+
+
+@pytest.mark.parametrize(("removal", "code", "kept", "said"), [
+    (204, 0, False, "signed out"),
+    (404, 0, False, "signed out"),
+    (401, 3, False, "may still be live"),  # it can never end it: kept, it would block a login
+    (500, 3, True, "again"),
+])
+def test_logout_asks_only_the_issuer_and_keeps_a_sign_in_it_could_not_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, removal: int, code: int, kept: bool,
+    said: str,
+) -> None:
+    monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
+    with _answering({"DELETE /register/c": (removal, {})}) as (server, asked):
+        path, out = _keep(server), io.StringIO()
+        before = path.read_bytes()
+        assert run_logout(server=server, stderr=out) == code
+        assert asked == ["DELETE /register/c"]  # no token is renewed on the way out
+    assert path.exists() is kept and (not kept or path.read_bytes() == before)
+    assert said in out.getvalue()
+
+
+def test_logout_run_again_after_an_issuer_was_unreachable_ends_the_sign_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        gone = f"http://127.0.0.1:{probe.getsockname()[1]}"  # nothing listens here
+    with _answering({"DELETE /register/c": (204, None)}) as (server, _):
+        path = _keep(server, registration_client_uri=f"{gone}/register/c")
+        assert run_logout(server=server, stderr=io.StringIO()) == 3 and path.exists()
+        _keep(server)
+        assert run_logout(server=server, stderr=io.StringIO()) == 0 and not path.exists()
+
+
+def test_logout_calls_nothing_named_by_a_file_others_can_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
+    with _answering({}) as (server, asked):
+        path, out = _keep(server), io.StringIO()
+        path.chmod(0o620)
+        assert run_logout(server=server, stderr=out) == 3
+    assert asked == []
+    assert not path.exists()
+    assert "may still be live" in out.getvalue()
+
+
+@pytest.mark.parametrize("content", [
+    "not json", "[]", "{}",
+    '{"registration_client_uri": "", "registration_access_token": "t"}',
+    '{"registration_client_uri": "https://nora.example/r/c", "registration_access_token": ""}',
+])
+def test_logout_forgets_a_sign_in_that_names_no_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str,
+) -> None:
+    monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
+    server, out = "https://nora.example", io.StringIO()
+    path = _keep(server)
+    path.write_text(content)
+    assert run_logout(server=server, stderr=out) == 3
+    assert not path.exists() and "may still be live" in out.getvalue()
+
+
+@pytest.mark.parametrize("kept", [
+    {"expires_at": "soon"},
+    {"access_token": None, "expires_at": time.time() + 3600},
+])
+def test_a_damaged_sign_in_is_renewed_and_keeps_its_refresh_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: dict[str, object],
+) -> None:
+    monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
+    with _answering({"POST /token": (200, {"access_token": "new", "expires_in": 60})}) as (
+            server, _):
+        path = _keep(server, **kept)
+        assert signed_in_token(server) == ("new", None, 0)
+    assert '"refresh_token": "r1"' in path.read_text()
+
+
+def test_no_sign_in_is_answered_without_creating_or_locking_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sealed = tmp_path / "sealed"
+    sealed.mkdir(mode=0o500)  # nothing can be created beneath it
+    monkeypatch.setenv("NORA_SIGN_IN_DIR", str(sealed / "sign-ins"))
+    try:
+        assert signed_in_token("https://nora.example") == (None, None, 0)
+        assert list(sealed.iterdir()) == []
+    finally:
+        sealed.chmod(0o700)
+
+
+class _Waiting:
+    """An issuer holding one approvable request, which counts its approvals."""
+
+    approvals = 0
+
+    async def consent_request(self, *, challenge: str) -> tuple[Outcome, ConsentRequest]:
+        return complete(), COMMAND_LINE
+
+    async def accept_consent(self, **_: object) -> tuple[Outcome, str]:
+        self.approvals += 1
+        return complete(), "https://issuer.example/next"
+
+
+async def test_an_approval_whose_fresh_proof_cannot_be_checked_is_unavailable_and_approves_nothing(
+) -> None:
+    issuer, portal = _Waiting(), "https://portal.example"
+    caller = Caller(kind=CallerKind.PERSON, person_id="person_alpha", session_id="sess-1")
+
+    @web.middleware
+    async def signed_in(request: web.Request, handler: Any) -> web.StreamResponse:
+        request[CALLER_KEY], request[COOKIE_AUTH_KEY] = caller, True
+        return await handler(request)
+
+    # Nobody has a session here, so whether the proof is fresh is unknown.
+    fresh_proof = FreshProof(bindings=FakeBindingStore(), sessions=FakeSessionAuthority(),
+                             window=timedelta(minutes=5))
+    app = web.Application(middlewares=[signed_in])
+    register_issuer_hand_offs(app, issuer=issuer, fresh_proof=fresh_proof,  # type: ignore[arg-type]
+                              portal_origin=portal, audience="https://nora.example")
+    async with TestClient(TestServer(app)) as client:
+        answer = await client.post(
+            "/v1/sign-in/issuer/decision", headers={"Origin": portal},
+            json={"challenge": "c", "client_id": COMMAND_LINE.client_id, "approve": True})
+        assert (answer.status, await answer.json()) == (503, {"error": "unavailable"})
+    assert issuer.approvals == 0
+
+
+def test_a_public_door_with_an_issuer_needs_a_fresh_proof_window() -> None:
+    with pytest.raises(ValueError, match="fresh_proof_seconds"):
+        build_public_door(
+            routes=(), metrics=Metrics(), bindings=FakeBindingStore(),
+            sessions=FakeSessionAuthority(), portal_origin="https://portal.example",
+            issuer=_Waiting(), issuer_url="https://issuer.example",  # type: ignore[arg-type]
+            resource_url="https://nora.example")

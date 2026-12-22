@@ -66,6 +66,7 @@ _NORA_MAIN_MODULES: frozenset[str] = frozenset(
         "infra/social/session_probe/__main__.py",
         "infra/social/write_bridge_server.py",
         "infra/sql/graph_query_prepare.py",
+        "memory/adapters/cutover.py",
         "memory/adapters/register_stored.py",
         "presence/__main__.py",
         "subject/backfill.py",

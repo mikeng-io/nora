@@ -357,6 +357,13 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "nora_room_lookups_total instead, never here.",
         ("tool", "status"),
     ),
+    _CounterSpec(
+        "nora_direct_lines_unowned_total",
+        "Direct lines stored with no owner, so no person reads them: the address resolved "
+        "to no person (unknown), its holder could not be read (unavailable), or the "
+        "sender is not known to be its holder (other_sender).",
+        ("platform", "reason"),
+    ),
     # Count unresolved mentions because the safe placeholder hides resolution failures.
     _CounterSpec(
         "nora_unmapped_mentions_total",
@@ -680,7 +687,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     # other_unit and not_allowed_there are attempts past a trust boundary; unknown_room is a guess.
     _CounterSpec(
         "nora_relay_total",
-        "Cross-room relays by outcome: ok / empty / unmapped / unknown_room / "
+        "Cross-room relays by outcome: ok / empty / from_portal / unmapped / unknown_room / "
         "ambiguous_room / unknown_source / same_room / other_unit / "
         "not_allowed_there / egress_blocked / no_adapter / failed.",
         ("outcome",),

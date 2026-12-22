@@ -1,0 +1,118 @@
+import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
+import { lazy } from "react";
+import { CirclePage, type CircleSearch } from "./circle/CirclePage";
+import { Approve } from "./gate/Approve";
+import { Legal } from "./gate/Legal";
+import { SignIn } from "./gate/SignIn";
+import { ManagePage } from "./manage/ManagePage";
+import { NoraPage } from "./nora/NoraPage";
+import { PersonPage } from "./people/PersonPage";
+import { RoomPage } from "./rooms/RoomPage";
+import { SettingsPage } from "./settings/SettingsPage";
+import { Frame } from "./shell/Frame";
+import { Broken, NoPage } from "./shell/Lost";
+import { ThreadPage } from "./threads/ThreadPage";
+import { ThreadsPage } from "./threads/ThreadsPage";
+import { YouPage } from "./you/YouPage";
+
+/** Drawing documents takes a good part of the code, so it comes when one is opened. */
+const DocumentsPage = lazy(() => import("./documents/DocumentsPage"));
+const DocumentPage = lazy(() => import("./documents/DocumentPage"));
+
+const root = createRootRoute({ component: Outlet });
+
+/* Without signing in: sign-in, approving a client, and the fixed legal text. */
+const signIn = createRoute({ getParentRoute: () => root, path: "/sign-in", component: SignIn });
+const approve = createRoute({ getParentRoute: () => root, path: "/approve", component: Approve });
+const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", component: () => <Legal page="privacy" /> });
+const terms = createRoute({ getParentRoute: () => root, path: "/terms", component: () => <Legal page="terms" /> });
+
+/* Signed in: every place inside the frame. */
+const frame = createRoute({ getParentRoute: () => root, id: "frame", component: Frame });
+
+const threads = createRoute({
+  getParentRoute: () => frame,
+  path: "/",
+  validateSearch: (s: Record<string, unknown>): { unit?: string } => (typeof s.unit === "string" ? { unit: s.unit } : {}),
+  component: function Threads() {
+    return <ThreadsPage unit={threads.useSearch().unit} />;
+  },
+});
+const thread = createRoute({
+  getParentRoute: () => frame,
+  path: "/threads/$id",
+  component: function Thread() {
+    const { id } = thread.useParams();
+    return <ThreadPage key={id} id={id} />;
+  },
+});
+const circle = createRoute({
+  getParentRoute: () => frame,
+  path: "/circle",
+  validateSearch: (s: Record<string, unknown>): CircleSearch =>
+    Object.fromEntries((["who", "place", "event", "at"] as const).flatMap((k) => (typeof s[k] === "string" ? [[k, s[k]]] : []))),
+  component: function Circle() {
+    return <CirclePage search={circle.useSearch()} />;
+  },
+});
+const person = createRoute({
+  getParentRoute: () => frame,
+  path: "/people/$id",
+  component: function Person() {
+    const { id } = person.useParams();
+    return <PersonPage key={id} id={id} />;
+  },
+});
+const room = createRoute({
+  getParentRoute: () => frame,
+  path: "/rooms/$id",
+  component: function Room() {
+    const { id } = room.useParams();
+    return <RoomPage key={id} id={id} />;
+  },
+});
+const nora = createRoute({ getParentRoute: () => frame, path: "/nora", component: NoraPage });
+const documents = createRoute({
+  getParentRoute: () => frame,
+  path: "/documents",
+  validateSearch: (s: Record<string, unknown>): { tab?: "files" } => (s.tab === "files" ? { tab: "files" } : {}),
+  component: function Documents() {
+    return <DocumentsPage tab={documents.useSearch().tab ?? "documents"} />;
+  },
+});
+const document_ = createRoute({
+  getParentRoute: () => frame,
+  path: "/documents/$id",
+  component: function Document() {
+    const { id } = document_.useParams();
+    return <DocumentPage key={id} id={id} />;
+  },
+});
+const you = createRoute({ getParentRoute: () => frame, path: "/you", component: YouPage });
+const settings = createRoute({ getParentRoute: () => frame, path: "/settings", component: SettingsPage });
+const manage = createRoute({ getParentRoute: () => frame, path: "/manage", component: ManagePage });
+
+const routeTree = root.addChildren([
+  signIn, approve, privacy, terms,
+  frame.addChildren([threads, thread, circle, person, room, nora, documents, document_, you, settings, manage]),
+]);
+
+export const router = createRouter({
+  routeTree,
+  defaultViewTransition: true,
+  defaultNotFoundComponent: NoPage,
+  defaultErrorComponent: Broken,
+});
+
+// Each page reopens where it was left. The router's own way of doing this also moves the
+// conversation and the menu, which stay on screen from page to page.
+const left = new Map<string, number>();
+history.scrollRestoration = "manual";
+router.subscribe("onBeforeLoad", ({ fromLocation }) => { if (fromLocation) left.set(fromLocation.pathname, scrollY); });
+router.subscribe("onRendered", ({ toLocation }) => scrollTo(0, left.get(toLocation.pathname) ?? 0));
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}

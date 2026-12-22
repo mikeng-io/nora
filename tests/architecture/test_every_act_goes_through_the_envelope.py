@@ -112,6 +112,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'aiohttp',
  'alembic',
  'argparse',
+ 'asyncpg',
  'ast',
  'asyncio',
  'base64',
@@ -209,8 +210,13 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'zoneinfo'])
 
 ORY_OWN_RECORDS = {
-    # Keto and Kratos hold Nora's identity and access records in her own deployment.
+    # Keto, Kratos and Hydra hold Nora's identity, access and client sign-in records in her
+    # own deployment.
     "infra/ory/http.py": {"request session.request method": 1},
+    "infra/ory/hydra.py": {
+        "HydraClient.introspect request": 1, "HydraClient._put request": 1,
+        "HydraClient.consent_request request": 1,
+    },
     "infra/ory/keto.py": {
         "KetoClient.batch_check request": 1,
         "KetoClient.patch_tuples request": 1, "KetoClient.all_tuples request": 1,
@@ -313,10 +319,14 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/speech.py': {'SenseVoiceTranscriber.transcribe session.post self._url': 1},
  'infra/sql/activity.py': {'SqlActivityStore.retire_unlinked sa.delete HEAD': 1},
  'infra/sql/aggregate_writes.py': {'AggregateWrites.discard_rows sa.delete table': 1},
+ # A change notice is queued on the document write's own transaction, part of that act.
  'infra/sql/documents.py': {'SqlDocumentStore.add_revision sa.insert DOCUMENT_REVISION': 1,
+                            'SqlDocumentStore.add_revision publish': 1,
                             'SqlDocumentStore.change_state sa.insert DOCUMENT_STATE': 1,
+                            'SqlDocumentStore.change_state publish': 1,
                             'SqlDocumentStore.create sa.insert DOCUMENTS': 1,
-                            'SqlDocumentStore.create sa.insert DOCUMENT_REVISION': 1},
+                            'SqlDocumentStore.create sa.insert DOCUMENT_REVISION': 1,
+                            'SqlDocumentStore.create publish': 1},
  'infra/sql/item_retention.py': {'_expire_readings sa.delete SOURCE_HEALTH': 1,
                                  'tombstone_items sa.delete table': 1},
  'infra/sql/graph_entry_about.py': {'_about_relation sa.delete LEGACY_RELATION_EVIDENCE': 1},
@@ -342,6 +352,8 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/sql/observation_heads.py': {'SqlObservationHeadWriter._retire sa.delete ST': 1},
  'infra/sql/presence.py': {'PresenceStore._write_place_heads sa.delete table': 1,
                                'PresenceStore.prune sa.delete PRESENCE_FIXES': 1},
+ # A portal line's change notice is queued on the line's own transaction, part of that act.
+ 'infra/sql/record_insert.py': {'publish_portal_line publish': 1},
  'infra/sql/snapshot_at.py': {'_copy_history src.stream': 1},
  'infra/sql/stimuli.py': {'SqlStimulusStore.record_outcome sa.delete STIMULUS_PENDING': 1,
                           'SqlStimulusStore.record_wake sa.delete STIMULUS_PENDING': 1,

@@ -24,6 +24,7 @@ __all__ = [
     "PERCEPTION",
     "PLATFORMS",
     "PLAY",
+    "PORTAL",
     "PRESENCE",
     "REASONING_MODES",
     "ROW",
@@ -40,6 +41,7 @@ __all__ = [
     "note_revision_lineage",
     "own_room_lineage",
     "room_key",
+    "room_ref",
     "social_subjects",
     "split_room",
     "unresolved",
@@ -192,10 +194,13 @@ class Lineage:
         return cls.of(sections)
 
 
+#: The platform of what is said on Nora's own surface, whichever client says it.
+PORTAL = "portal"
+
 #: The platforms a room key may start with. A reference whose prefix is not one
 #: of these is a bare conversation id.
 PLATFORMS: frozenset[str] = frozenset({
-    "signal", "discord", "whatsapp", "instagram", "telegram",
+    "signal", "discord", "whatsapp", "instagram", "telegram", PORTAL,
 })
 
 
@@ -206,6 +211,14 @@ def split_room(ref: str) -> tuple[str | None, str]:
     if sep and platform in PLATFORMS and conversation_id:
         return platform, conversation_id
     return None, ref
+
+
+def room_ref(platform: str | None, room: str | None) -> str | None:
+    """The room a row records. With its platform known, a conversation id is always qualified,
+    even one that looks like `platform:id`; without it, a room inherited from a row stays."""
+    if not room or not platform:
+        return room or None
+    return room_key(platform, room)
 
 
 def social_subjects(lineage: Lineage) -> frozenset[str]:
@@ -262,7 +275,8 @@ class RoomFacts:
         if ref is None:
             return False
         platform, conversation_id = split_room(ref)
-        if platform is not None and platform != self.platform:
+        if platform != self.platform and (platform is not None or self.platform == PORTAL):
+            # A bare id never names a portal room: it would be a person's id.
             return False
         return conversation_id in self.ids
 

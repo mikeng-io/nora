@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.lineage import UNRESOLVED, Lineage
+from nora.domain.lineage import PORTAL, UNRESOLVED, Lineage
 from nora.domain.models import RowReactions
 from nora.domain.transcript_history import (
     RECORD_QUERY_MAX,
@@ -32,6 +32,8 @@ from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
 
 __all__ = ["WORD_SIMILARITY_MIN", "SqlTranscriptHistory"]
+
+_EARLIEST_MS = -(2**63)
 
 #: Lower the trigram threshold because embedded Chinese names can score below PostgreSQL's
 #: default.
@@ -69,6 +71,26 @@ class SqlTranscriptHistory:
             wake_rooms=wake_rooms, direct=direct,
         )
 
+    async def direct_rows(
+        self, owners: frozenset[str], *, portal: bool, end_ms: int, as_of_ms: int, limit: int,
+    ) -> tuple[tuple[RecordHit, ...], bool, bool]:
+        """Direct lines whose address one of `owners` held when each was written, in their portal
+        room or else on their accounts: the newest `limit` before `end_ms` as known at `as_of_ms`,
+        whether more exist, and whether any such line one of `owners` wrote has no owner."""
+        if not owners or limit <= 0:
+            return (), False, False
+        lines = RecordQuery((), _EARLIEST_MS, end_ms, limit=limit)
+        hits, more, _ = await self._query(
+            lines, as_of_ms=as_of_ms, limit=limit, known_before=as_of_ms, owners=owners,
+            portal=portal,
+        )
+        whole = RecordQuery((), _EARLIEST_MS, as_of_ms + 1, limit=1)
+        unowned, _, _ = await self._query(
+            whole, as_of_ms=as_of_ms, limit=1, known_before=as_of_ms, owners=owners,
+            unowned=True, portal=portal,
+        )
+        return hits, more, bool(unowned)
+
     async def _query(
         self,
         q: RecordQuery,
@@ -79,16 +101,22 @@ class SqlTranscriptHistory:
         unit: str | None = None,
         wake_rooms: frozenset[str] | None = None,
         direct: bool = False,
+        owners: frozenset[str] | None = None,
+        unowned: bool = False,
+        portal: bool = False,
     ) -> tuple[tuple[RecordHit, ...], bool, frozenset[int]]:
-        if not q.rooms or limit == 0 or q.end_ms <= q.start_ms:
+        if not (q.rooms or owners) or limit == 0 or q.end_ms <= q.start_ms:
             return (), False, frozenset()
-        in_rooms: sa.ColumnElement[bool] = sa.or_(*(
-            sa.and_(MESSAGES.c.platform == platform, MESSAGES.c.conversation_id == cid)
-            for platform, cid in q.rooms
-        ))
+        latest = _latest_edit(edits_before=as_of_ms, known_before=known_before)
+        if owners:
+            in_rooms = _owned_lines(latest, owners, unowned=unowned, portal=portal)
+        else:
+            in_rooms = sa.or_(*(
+                sa.and_(MESSAGES.c.platform == platform, MESSAGES.c.conversation_id == cid)
+                for platform, cid in q.rooms
+            ))
         if unit is not None:
             in_rooms = sa.and_(in_rooms, MESSAGES.c.unit == unit)
-        latest = _latest_edit(edits_before=as_of_ms, known_before=known_before)
         fields, filters = _wake_projection(latest, wake_rooms, direct=direct)
         stmt = (
             transcript_select(edits_before=as_of_ms, known_before=known_before, latest=latest)
@@ -313,6 +341,24 @@ class SqlTranscriptHistory:
         )
         return frozenset(r[0] for r in rows)
 
+
+
+def _owned_lines(
+    latest: Any, owners: frozenset[str], *, unowned: bool, portal: bool,
+) -> sa.ColumnElement[bool]:
+    # Live direct lines one of `owners` held the address of; with `unowned`, their own unowned.
+    owned = (
+        sa.and_(MESSAGES.c.direct_owner.is_(None), MESSAGES.c.is_nora == 0,
+                MESSAGES.c.person_id.in_(sorted(owners)))
+        if unowned else MESSAGES.c.direct_owner.in_(sorted(owners))
+    )
+    return sa.and_(
+        MESSAGES.c.conversation_type == "dm", owned,
+        MESSAGES.c.platform == PORTAL if portal else MESSAGES.c.platform != PORTAL,
+        MESSAGES.c.state == "live",
+        MESSAGES.c.exposure != "operator",
+        sa.or_(latest.c.ts.is_(None), latest.c.exposure != "operator"),
+    )
 
 
 def _wake_projection(

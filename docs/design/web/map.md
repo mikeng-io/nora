@@ -1,8 +1,9 @@
 ---
 class: design
-subject: "the map: where the people you share with are now, where a day went, and where what is coming will be"
+subject: "the map: where the people you share with are now, where a day went, where what is coming will be, and the places you keep"
 owns:
   - map time: "the one moment the whole map shows: now, a minute of a past day, or a day ahead"
+  - event: "a thread with a place and a time, as the map shows it: when, where, who made it and what each person answered"
   - train ride on the map: "a ride worked out from stations, drawn along the rail line and never past the next station"
   - live movement: "a moving person drawn from received positions, always between two that arrived and never past the last"
 area: web
@@ -15,10 +16,11 @@ links:
 
 # Map
 
-The map opens [Circle](README.md#places). It answers three questions in one place:
-where people are, how a day went, and where the next thing happens. It is drawn by
-code from the [map read](../location/README.md#the-map-read) and
-[threads](threads.md), and holds nothing of its own.
+The map opens [Circle](README.md#places). It answers four questions in one place:
+where people are, how a day went, where the next thing happens, and which places the
+people in it keep. It is drawn by code from the
+[map read](../location/README.md#the-map-read) and [threads](threads.md), and holds
+nothing of its own.
 
 ## What it shows
 
@@ -28,16 +30,25 @@ code from the [map read](../location/README.md#the-map-read) and
 | **stays** | computed stays | a place, from when to when, and who of those visible was there too |
 | **trips** | computed trips | one line in the person's colour; a [train ride](#trains) is dotted along the rail line |
 | **together** | computed co-locations and outings | who, where and when |
-| **what is coming** | open threads with a place and a time | a pin that opens the thread; a place not settled yet shows each candidate as one |
+| **events** | open threads with a place and a time | a flag at the place, which opens who made it, when, and what each person answered; a place not settled yet has a flag at each candidate |
+| **places** | homes and other [saved places](../location/README.md#place-resolution), and public places that a visible event or stay names | a mark for what it is, which opens who saved it, who may see it and what happens there |
 | **a guess** | a forecast from the viewer's own routine | words marked as a guess on their own day, never a pin or a line; another person's is never shown |
 
 **One time for everything.** The map shows one moment. Moving it through a past day
-moves every person at once, and the list beneath says the same in words. Choosing a
-day ahead shows only what is planned.
+moves every person at once, and the list says the same in words; a past day can also
+be played. Choosing a day ahead shows only what is planned. The light on the city
+follows the same moment.
 
 **One person's route at a time.** Choosing a person follows them while they move and
 opens their day, newest first. Only then is their route drawn, up to the moment shown.
 Everyone's routes are never drawn together.
+
+**Each kind can be hidden.** People, events and places are shown or hidden by the viewer,
+for that viewer. A kind hidden from the map is hidden from its list too, and the switch
+says so.
+
+**Everything on it has an address.** A person, an event, a place and a moment can each be
+opened by a link, so an answer of Nora's can open the map at what it says.
 
 ## Who sees whom
 
@@ -59,6 +70,24 @@ Everyone's routes are never drawn together.
   still name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
+
+- A saved place is shown to the people of its circle and to nobody else, a home
+  included. What an event says of a place outside the viewer's reach is its name, as
+  the thread already does.
+
+## Answering and adding
+
+The map is where some things are easiest to say. It adds no way of recording them.
+
+- **An invitation is an [offer](cards.md#offers)** with fixed options: going, maybe,
+  can't. The answer is a pick, shown at once wherever the event is.
+- **Adding an event is asking Nora.** The person moves the city under a pin, says what
+  and when and whom to ask, and that goes to her as their message. She holds it as an
+  intention and puts the invitation to the people named, so the event is a thread like
+  any other and she follows it up.
+- **Saving a place is the person's own act.** Code records it as a
+  [saved place](../location/README.md#place-resolution) with its name, its circle and who
+  saved it. The person sees who will see it before they save it.
 
 ## Live movement
 
@@ -104,9 +133,15 @@ apart, so a ride is seen at most of its stations and
 
 ## When it cannot be read
 
-If positions cannot be read, the people leave the map, each row says it cannot be
-checked, and past days and plans stay as far as they can be read. An unreadable map is
-never an empty one.
+Where people are comes from their positions alone. The record of the day is followed no
+further than the newest one, alone or together, so nobody is placed today before a first
+position is read or without one. Someone of whom it cannot be told whether they share is
+on no day at all.
 
-Everything on the map is also in the list beneath it, so nothing needs the map, a
+If positions cannot be read, or stop coming for whatever reason, the people leave the map,
+each row says it cannot be checked, and past days and plans stay as far as they can be
+read. That nobody is at a place is said only when everyone who shares can be placed. An
+unreadable map is never an empty one.
+
+Everything on the map is also in the list beside it, so nothing needs the map, a
 pointer or colour to be understood. With reduced motion a person moves in one step.

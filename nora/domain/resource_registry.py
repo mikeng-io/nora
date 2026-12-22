@@ -19,6 +19,7 @@ from nora.domain.access_contract import (
     Verdict,
     evaluate,
 )
+from nora.domain.lineage import PORTAL
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.ports import ChannelDirectory
 from nora.domain.self_presence import PLATFORM_NAMES
@@ -249,6 +250,10 @@ class PolicyRegistry:
 
     def lookup(self, address: ResourceAddress) -> RegisteredResource | None:
         declared = self._resources.get(address)
+        primary = self.primary_unit()
+        if declared is None and address.kind is ResourceKind.DIRECT_ROOM and primary is not None:
+            # Every identity's room exists while there is a primary unit; only `direct` admits.
+            return RegisteredResource(address, primary)
         if declared is not None or address.kind is not ResourceKind.GROUP_ROOM:
             return declared
         platform, _, cid = address.key.partition("/")
@@ -256,11 +261,22 @@ class PolicyRegistry:
         return discovered if discovered is not None and discovered.address == address else None
 
     def conversation(self, platform: str, cid: str) -> Conversation | None:
+        if platform == PORTAL:
+            return self._portal_room(cid)
         declared = self._ids.get((platform, cid))
         if declared is not None:
             return declared
         resource, room = self._discovered_for(platform, cid)
         return room if resource is not None and not resource.retired else None
+
+    def _portal_room(self, person: str) -> Conversation | None:
+        """The person's portal room, made on the spot; answering it grants nothing."""
+        if self._primary is None or not person or person != person.strip():
+            return None
+        return Conversation(
+            platform=PORTAL, ids=frozenset({person}), persons=frozenset({person}),
+            tools=self.direct_tools, primary_id=person, unit=self._primary,
+        )
 
     def rooms(self) -> tuple[Conversation, ...]:
         return (*self._declared, *(room for held, room in self._read_rooms() if not held.retired))
@@ -419,7 +435,14 @@ class PolicyRegistry:
         if scope.kind is ScopeKind.SPACE:
             addr = space_address(platform, rest)
             return addr if self.lookup(addr) is not None else None
-        convo = self.conversation(platform, rest)
+        return self.room_resource(platform, rest)
+
+    def room_resource(self, platform: str, cid: str) -> ResourceAddress | None:
+        """The one address of the room `(platform, cid)` names: a portal room is its person's
+        direct room; `None` when no room carries it."""
+        convo = self.conversation(platform, cid)
         if convo is None:
             return None
+        if convo.platform == PORTAL:
+            return ResourceAddress(ResourceKind.DIRECT_ROOM, convo.primary_id)
         return room_address(convo.platform, convo.primary_id or min(convo.ids, default=""))

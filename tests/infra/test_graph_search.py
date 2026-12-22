@@ -611,7 +611,7 @@ async def test_document_outcome_indexes_only_current_active_work_and_refuses_ech
     assert (await other(exact_terms=["Skytrain"]))["status"] == "nothing_found"
     proposal = replace(CLAIM_PROPOSAL, scope=Scope(UNIT), citations=(key,))
     outcome = await services.admission.admit(
-        (proposal,), replace(PASS, unit=UNIT, room=ROOM), (key,),
+        (proposal,), replace(PASS, unit=UNIT, room=f"signal:{ROOM}"), (key,),
     )
     assert getattr(outcome.outcomes[0], "reason", None) == "echo"
     revised = await publish("Railway timetable", document_id=made.document_id, base_revision=1)

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 from nora.access import IdentityAccess
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import AUTHORITY_BLOCKED, CheckResult, Verdict
 from nora.domain.models import EditedMessage, NormalizedMessage, PersonRef, Touch
 from nora.domain.ports import (
@@ -159,7 +160,9 @@ class IngestPipeline:
             "ingest",
             **{TRACE_KIND: "plumbing",
                "nora.platform": message.platform,
-               "nora.conversation_id": message.conversation_id,
+               # A private chat's id is somebody's number, a portal room's a person's id.
+               **({} if message.conversation_type == "dm" or message.platform == PORTAL
+                  else {"nora.conversation_id": message.conversation_id}),
                "nora.conversation_type": message.conversation_type,
                "nora.attachments": len(message.media)},
         ):
@@ -189,7 +192,7 @@ class IngestPipeline:
         # operator has not allowlisted is not recorded at all.
         with span("ingest.scope"):
             admitted = await scope_stage.run(
-                message=message, policy=self._allowlist, access=self._access, metrics=m,
+                message=message, policy=self._allowlist, metrics=m,
             )
         if not admitted:
             # Ends here, and ENDS VISIBLY: without the attribute an unallowlisted

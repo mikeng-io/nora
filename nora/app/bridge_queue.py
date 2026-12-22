@@ -39,22 +39,15 @@ from nora.app.bridge_reader import (
     stream_name as stream_name,
 )
 from nora.domain.actions import ActionOwner
+from nora.domain.lineage import PORTAL
 from nora.domain.observations import SourceScope
 from nora.domain.ports import EngagementRequest
-from nora.infra.sql.bridge_store import (
-    WORK_TERMINAL,
-    BridgeWork,
-    SqlBridgeStore,
-)
+from nora.infra.sql.bridge_store import WORK_TERMINAL, BridgeWork, SqlBridgeStore
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import V1_KINDS, Envelope, canonical_digest
 from nora.platform.bridge.inspection import QueueInspection, QueueInspector
 from nora.platform.bridge.queue import CONSUMER_GROUP
-from nora.platform.bridge.rehydrate import (
-    message_from_dict,
-    message_to_dict,
-    observation_from_dict,
-)
+from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict, observation_from_dict
 
 log = logging.getLogger("nora.app.bridge_queue")
 
@@ -171,7 +164,7 @@ class BridgeRuntime:
     elected `StreamReader` per stream and the one `WorkRunner`, cancelled by
     `background.cancel_all`; a lost election or Redis is degraded, never healthy."""
 
-    redis: aioredis.Redis
+    redis: aioredis.Redis | None  # None with no bridged platform: the runner alone
     store: SqlBridgeStore
     readers: list[StreamReader]
     runner: WorkRunner
@@ -226,8 +219,7 @@ class BridgeRuntime:
 
     async def health(self) -> dict[str, Any]:
         try:
-            await self.redis.ping()
-            redis_ok = True
+            redis_ok = self.redis is None or bool(await self.redis.ping())
         except aioredis.RedisError:
             redis_ok = False
         return {"ok": redis_ok, "streams": [r.stream for r in self.readers],
@@ -245,7 +237,7 @@ class WorkRunner:
     pipelines — a bridge work row is a new OWNER of the same turn, never a
     parallel prompt/policy path."""
 
-    def __init__(self, *, store: SqlBridgeStore, redis: aioredis.Redis,
+    def __init__(self, *, store: SqlBridgeStore, redis: aioredis.Redis | None,
                  ingest: Any, engagement: Any, slots: Any,
                  db_locks: DbSpeakingLocks,
                  adapters: dict[str, Any], metrics: Any = None,
@@ -253,8 +245,9 @@ class WorkRunner:
                  allowlist: Any = None, persons: Any = None,
                  observations: Any = None,
                  onboarding: Any = None, access: Any = None, room_command: Any = None,
-                 live_platforms: Callable[[], frozenset[str]] | None = None) -> None:
-        self._store = store
+                 live_platforms: Callable[[], frozenset[str]] | None = None,
+                 portal: Any = None) -> None:
+        self._store, self._portal = store, portal  # `PortalTurns`: a portal turn's own steps
         self._live_platforms = live_platforms  # claim only live platforms' rows
         self._redis = redis
         self._ingest = ingest
@@ -428,12 +421,14 @@ class WorkRunner:
         if work.kind == "ingest":
             await self._run_ingest(work)
         elif work.kind == "turn":
+            if work.platform == PORTAL and not await self._portal.ready(self, work):
+                return
             if not self._slots.try_acquire(key):
-                await self._repark(work, seconds=2, reason="speaking_slot_busy")
+                await self._repark(work, seconds=2, waiting_for="speaking_slot_busy")
                 return
             if not await self._db_locks.try_acquire(key):
                 self._slots.release_and_dispatch(key)
-                await self._repark(work, seconds=2, reason="speaking_lock_busy")
+                await self._repark(work, seconds=2, waiting_for="speaking_lock_busy")
                 return
             try:
                 if not await self._db_locks.lock_alive(key):
@@ -527,7 +522,7 @@ class WorkRunner:
     async def _ack(self, work: Any) -> None:
         """Acknowledge only after durable discharge so failures remain recoverable."""
         stream, sid = work.payload.get("stream"), work.payload.get("stream_id")
-        if not (stream and sid):
+        if not (stream and sid) or self._redis is None:
             return
         links: list[Link] = []
         attempt = self._attempts.get(work.id)
@@ -828,7 +823,7 @@ class WorkRunner:
         room = (self._allowlist.conversation(
                     work.platform, work.conversation_id)
                 if self._allowlist is not None else None)
-        if room is None or not room.absorbed:
+        if envelope.conversation_type == "dm" or room is None or not room.absorbed:
             await finish("intentional_skip",
                          {"reason": "scope_refused"}, reason="scope_refused")
             return
@@ -942,7 +937,9 @@ class WorkRunner:
                     {"reason": "prior attempt started an action"}):
                 await self._ack(work)
             return
-        persisted = (work.result or {}).get("admission")
+        # A portal turn is owed: every recorded message has one, so nothing debounces or drops it.
+        persisted = (work.result or {}).get("admission") or (
+            {"verdict": "RUN_NOW"} if work.platform == PORTAL else None)
         request = EngagementRequest(
             message=message_from_dict(payload["message"]),
             decision=_decision_from_dict(payload["decision"]),

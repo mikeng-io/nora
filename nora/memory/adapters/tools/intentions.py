@@ -62,6 +62,8 @@ _REFUSALS = {
     "illegal_basis": "Use a row that supports the requested relation.",
     "unresolved_identity": "Use a known identity ID. For owner or owed_to you can also use "
         "nora or a shown person's entity handle or full ID.",
+    "unresolved_match": "Name the place or watched entity by its shown handle or full ID, never "
+        "by its name. A place must be one of that person's own places.",
     "illegal_transition": "Read the current row. Choose an operation allowed in its state "
         "and keep its kind and form when revising it.",
     "pointer_entity": "Use the row you want to change as the base. A pointer entity itself "
@@ -74,7 +76,12 @@ _REFUSALS = {
     "date_move_bound": "Its dates moved three times with no news from a person, a source "
         "or a finished job. Drop it, or ask the person it is owed to and cite their answer.",
     "scope_widening": "Use evidence and links that share the intended scope.",
-    "closing_evidence_not_met": "Use the record that meets the closing condition.",
+    "closing_evidence_not_met": "An intention done when sent closes by itself after the send, so "
+        "leave it open. For any other, cite the record that meets its closing condition, "
+        "such as the person's answer.",
+    "no_answer_due": "This deed needs no answer from you. Leave it and go on.",
+    "not_written_here": "In written, name only what you wrote or revised in this pass. If it was "
+        "already recorded, leave out written and give a dismissal_reason that says so.",
     "untyped_condition": "An untyped condition needs a typed revision before a mechanical close.",
     "not_open": "This intention has already settled.",
     "credential": "Remove credentials from the named field.",
@@ -168,28 +175,28 @@ def _make_graph_commit(deps):
         operations: list[_OperationInput],
         handoff_note: str | None = None,
     ) -> dict:
-        """Commit intentions and return a result for each operation. Call this
-        when an intention needs to be opened, revised, dropped or closed.
+        """Commit intentions, with a result per operation. Call this when one needs
+        opening, revising, dropping or closing.
 
         On a call or an offered floor, commit only what your reply promises.
-        When acting on your own initiative without an intention to deliver,
-        you can record intentions for when the subject comes up and revise
-        those you recorded during this turn.
+        On your own initiative, with no intention to deliver, you can record intentions
+        for when the subject comes up and revise those you recorded this turn.
         Content says what you intend and why. A revise restates every field
         with base and takes no rooms.
         Condition, awaiting a person's answer (achieve, with a deadline):
         {form: identity_event, value: {identity_id, platform, room}}. Their
         answer is the closing_evidence.
         For choose_moment, give a trigger; with rooms, a condition's room is
-        that room. Trigger, at a time: {kind: time, at, zone}. Trigger, when a
-        person says something: that identity_event plus text, their exact message.
-        Trigger, on a recorded event: item_match, as arriving home (presence,
-        stay_began, place equals home id) or a member posting (social, post).
+        that room. Trigger, at a time: {kind: time, at, zone}; when a person
+        says something: that identity_event plus text, their exact message;
+        on a recorded event: item_match, as arriving home (presence,
+        stay_began, place equals their home's handle), leaving where they are now
+        (stay_ended, no where) or a member posting (social, post).
         For recurrence, give every, optional interval, and inclusive until or count.
         A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
-        Opening or revising for a request, cite the person's ask and any message adding a detail.
-        Put message items in citations. Use rests_on only for shown claims or aggregates
-        and serves only for parent intentions.
+        For a request, cite the person's ask and any message adding a detail.
+        Put message items in citations. rests_on takes only shown claims or aggregates,
+        serves only parent intentions.
         Returns `status`: ok, refused or unavailable, with a `note`.
 
         Args:
@@ -307,7 +314,12 @@ def resolve_operation_handles(raw: object) -> object:
         return raw
     raw = _read_times(raw)
     refs = {"base", "source", "target", "closing_evidence", "graph_id", "deed"}
-    lists = {"citations", "draws_on", "rests_on", "serves", "about", "written"}
+    lists = {"citations", "draws_on", "rests_on", "serves", "about", "written", "where"}
+    # An item match compares graph IDs: a place, and the entity a watch is about.
+    if raw.get("field") == "place":
+        refs.add("value")
+    if raw.get("family") == "watch":
+        refs.add("about")
     return {
         key: resolve_graph_handle(value) if key in refs and isinstance(value, str)
         else [resolve_graph_handle(item, allow_prefix=False) if isinstance(item, str)
@@ -428,9 +440,9 @@ def _invalid_field(field: str, raw: dict) -> str:
     if field in ("trigger", "trigger.kind", "trigger.form"):
         return "Use a time or an act_event, identity_event, predicate or item_match condition."
     if field.startswith("trigger.value.where"):
-        return "Compare a field the family declares, equals to a text value: " + "; ".join(
-            f"{name}: {', '.join(sorted(family.fields)) or 'none'}"
-            for name, family in MATCH_FAMILIES.items()
+        return "Compare a field the kind carries, equals to a text value: " + "; ".join(
+            f"{kind}: {', '.join(sorted(fields)) or 'none'}"
+            for family in MATCH_FAMILIES.values() for kind, fields in family.kinds.items()
         ) + "."
     if field == "trigger.value.kind":
         return "Use the family's item kind, such as stay_began for presence or post for social."

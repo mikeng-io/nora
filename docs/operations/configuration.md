@@ -55,8 +55,9 @@ lock after backup and validation. Empty assignments remain overrides.
 
 A room or server's `persons` lists its users. Use `"*"` to allow anyone to
 speak and view there. A declared channel can widen its server's listing.
-`[dm] persons` registers direct rooms in the primary unit. Incoming messages
-still use their listed platform rooms. `[admin] persons`
+`[dm] persons` registers direct rooms in the primary unit. A private chat cannot
+be listed as a room: the file is refused. Incoming private messages are not yet
+recorded or answered. `[admin] persons`
 grants speak, view and management across workspaces, plus private conversation.
 Both tables take named identity ids. File edits are the only way to write grants
 in file mode.

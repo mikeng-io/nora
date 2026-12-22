@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import socket
 import subprocess
 import time
 import urllib.error
@@ -25,6 +26,12 @@ KRATOS_IMAGE = image_for_ci(
 KETO_IMAGE = image_for_ci(
     "oryd/keto:v26.2.0"
     "@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2"
+)
+
+
+HYDRA_IMAGE = image_for_ci(
+    "oryd/hydra:v26.2.0"
+    "@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9"
 )
 
 
@@ -302,3 +309,43 @@ def kratos_service(config_dir: Path | None = None) -> Iterator[_Kratos]:
         left = _docker("volume", "ls", "-q", "--filter", f"name={tag}-")
         assert not left.stdout.split(), (
             f"kratos teardown left volumes behind: {left.stdout!r}")
+
+
+@dataclass
+class _Hydra:
+    admin_url: str
+    public_url: str
+    container: str
+
+
+def _free_loopback_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+@contextmanager
+def hydra_service() -> Iterator[_Hydra]:
+    """Disposable pinned Hydra with the committed development config, in memory. Its issuer
+    must be the URL a client reaches, so the public port is chosen before it starts."""
+    name = f"nora-mit-{uuid.uuid4().hex[:10]}-hydra"
+    hydra_cfg = Path(__file__).resolve().parents[2] / "deploy/ory/hydra"
+    _docker("image", "inspect", HYDRA_IMAGE)
+    public_port = _free_loopback_port()
+    public_url = f"http://127.0.0.1:{public_port}"
+    try:
+        _docker("run", "--pull=never", "-d", "--name", name,
+                "-v", f"{hydra_cfg}:/etc/hydra:ro",
+                "-e", "DSN=memory", "-e", f"URLS_SELF_ISSUER={public_url}",
+                "-e", ("WEBFINGER_OIDC_DISCOVERY_CLIENT_REGISTRATION_URL="
+                       f"{public_url}/oauth2/register"),
+                "-e", "SERVE_PUBLIC_HOST=0.0.0.0", "-e", "SERVE_ADMIN_HOST=0.0.0.0",
+                "-p", f"127.0.0.1:{public_port}:4444", "-p", "127.0.0.1:0:4445",
+                HYDRA_IMAGE, "serve", "all", "--dev", "-c", "/etc/hydra/hydra.dev.yaml")
+        admin_port = _mapped_port(name, 4445)
+        _wait_ready({"hydra": f"http://127.0.0.1:{admin_port}/health/ready"}, {"hydra": name})
+        yield _Hydra(admin_url=f"http://127.0.0.1:{admin_port}", public_url=public_url,
+                     container=name)
+    finally:
+        subprocess.run(  # noqa: S603 — exact owned container name
+            ["docker", "rm", "-f", name], capture_output=True, timeout=60)

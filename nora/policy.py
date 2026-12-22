@@ -29,6 +29,7 @@ from nora._policy_listings import (
 )
 from nora._policy_listings import PolicyError as PolicyError
 from nora.domain.access_contract import Statement, expand
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, allowed, check_denied
 from nora.domain.ports import ChannelDirectory
 from nora.domain.resource_registry import (
@@ -45,6 +46,7 @@ from nora.domain.resource_registry import (
     fold_room_name as _fold,
 )
 from nora.domain.self_presence import PLATFORM_NAMES
+from nora.persons import names_private_chat
 
 log = logging.getLogger("nora.policy")
 
@@ -339,7 +341,11 @@ def load_policy(
     try:
         parsed = _PolicyFile.model_validate(data)
     except ValidationError as exc:
-        raise PolicyError(str(exc)) from exc
+        # Without the rejected values: a misplaced one may be somebody's number.
+        raise PolicyError("\n".join(
+            f"{'.'.join(map(str, error['loc']))}: {error['msg']}"
+            for error in exc.errors(include_input=False, include_url=False)
+        )) from None
 
     conversations, by_id, by_guild = _conversation_entries(parsed.conversations)
     _check_space_units(conversations, by_guild)
@@ -412,6 +418,11 @@ def _conversation_entries(
     by_id: dict[tuple[str, str], Conversation] = {}
     by_guild: dict[tuple[str, str], Conversation] = {}
     for entry in entries:
+        if entry.platform == PORTAL:
+            raise PolicyError(
+                "a [[conversations]] entry names the portal. A portal room is its "
+                "person's own and is never listed. Remove the entry."
+            )
         persons = None if entry.persons == EVERYONE else frozenset(entry.persons)
         if entry.guild is not None:
             # Disallow room-specific fields because a server entry expands into multiple rooms at
@@ -463,6 +474,14 @@ def _conversation_entries(
             by_guild[key] = convo
             conversations.append(convo)
             continue
+        # First of the entry's checks, because the others name it by its id: somebody's number.
+        named = (entry.id or "", *entry.also_ids)
+        if any(names_private_chat(entry.platform, cid) for cid in named):
+            raise PolicyError(
+                f"a {entry.platform} [[conversations]] entry names a private chat. "
+                "An entry is a room, which others in its unit may be allowed to "
+                "view; a private chat is only ever its person's. Remove the entry."
+            )
         if entry.ignore or isinstance(entry.ambient, list):
             raise PolicyError(
                 f"{entry.label or entry.id!r} sets ignore/ambient on a "

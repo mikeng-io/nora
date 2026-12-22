@@ -26,6 +26,8 @@ registered the ordinary way, and then receives the graph:
    (`nora/memory/adapters/cutover_settle.py`): [the settle](#the-settle).
 5. Check the result (`nora/memory/adapters/cutover_check.py`): [the checks](#the-checks).
 
+[One command](#the-command) runs steps 3 to 5.
+
 The finished copy is only read. The result is the database that the cutover installs.
 
 ## Why production is the side that is kept
@@ -113,15 +115,16 @@ intentions. The order is fixed:
    `graph_dispute` tool does. Any other forget is counted as refused. The forget writer's own recount
    is left to the next step.
 3. **Support.** Every live or awaiting claim's support is counted once by the release's tally
-   (`SqlClaimSupport.rebuild`), after the writers above, and only here. It counts what a claim cites that is still live and visible, so a hidden
-   message, a retired exchange and an expired item stop counting. The running Nora counts a claim again
+   (`SqlClaimSupport.rebuild`), after the writers above, and only here. It counts what a claim cites
+   that is still live and visible, so a hidden message, a retired exchange and an expired item stop counting. The running Nora counts a claim again
    only when a hide or a forget reaches it; the catch-up can't find that set without comparing two
    databases, so it counts every claim. The report gives the number whose count changed.
 4. **Reminders.** Every open intention of the finished copy that chooses its moment is revised to come
    up only with its subject, so a due stimulus already published for it can't be claimed. Then each
-   open production reminder becomes one intention from its own row, owed to its requester in its own
-   room, named by the policy's room key that the delivery recheck compares: its words, and its schedule from the row's occurrence with the series' anchor, offset and the
-   number that remain. Nothing is matched with the graph's intentions, which share no key with a
+   open production reminder becomes one intention from its own row, owed to its requester, or to the
+   person a retired id became, in its own room, named by the policy's room key that the delivery
+   recheck compares: its words, and its schedule from the row's occurrence with the series' anchor,
+   offset and the number that remain. Nothing is matched with the graph's intentions, which share no key with a
    reminder.
    - A reminder due by the stop, as production's clock reads it (a row's minute has started), or
      interrupted while it was sent, is listed. The operator
@@ -172,10 +175,38 @@ days have no events.
 
 Reflection never sends a message to a person, so working the gap late answers nobody twice.
 
+## The command
+
+`python -m nora.memory.adapters.cutover STEP` runs one step: `import`, `plan`, `settle` or `check`.
+`plan` writes nothing and lists what waits for a ruling. It takes the policy, identity and wake rules
+from the candidate settings, the result from the database URL those settings name, and the finished
+copy from `CUTOVER_FINISHED_URL`. It refuses a result named `nora`, which is the live database's name,
+one database given as both, the two given the wrong way round, and any step before the import. It
+also refuses a requester or a disputing person that the identity settings don't know, by current or
+former id: add the person, or the former id, and run it again. Someone unknown whose posts are stored
+counts as opted out, so their posts in the gap wake nobody. The finished copy is opened read-only.
+
+The operator's JSON holds what no file of production says. An unknown key or value is refused:
+
+| key | holds |
+|---|---|
+| `stop` | when the last writer stopped, with its zone |
+| `snapshot_at` | when the backfill's snapshot was taken, with its zone |
+| `self_ids` | Nora's own account ids on each platform that has a message, every alias included |
+| `unworked` | the exact number of unworked inputs accepted per unit |
+| `due` | `sent` or `send` for each listed reminder |
+| `disputes` | the claims each listed dispute or forget request reaches; an empty list when none |
+| `backfill_began` | the start for a unit the finished copy has no cursor for, and only for such a unit |
+
+Reports hold counts, and the lists hold ids only and stay on the host. Exit code 0 means that the
+step finished and nothing waits.
+
 ## The checks
 
 The checks read the result alone and write nothing; each is a count that must be zero.
 
+- **Settle.** It ran to its end; one that stopped halfway fails here. A case without a ruling is
+  refused as in the settle.
 - **Database.** Every constraint left `NOT VALID`, which the import's rows bypassed, validates; the
   simulated clock is absent.
 - **Withdrawals.** No hidden message is in search.

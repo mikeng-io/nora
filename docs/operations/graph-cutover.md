@@ -75,7 +75,8 @@ load_persons(Path("/candidate/identity.toml")); load_policy(Path("/candidate/pol
 
 `$IMAGE` is the `nora` image digest in the release's `release.json`, never a tag. Rooms, people,
 units and grants must be the same before and after; only the key names and the approved values differ.
-If the release needs a new value in `secret.toml` or `.env`, prepare that file the same way.
+If the release needs a new value in `secret.toml` or `.env`, prepare that file the same way, in a
+directory of its own: `$CANDIDATE` is mounted into containers and holds no secret.
 
 ## The catch-up
 
@@ -224,7 +225,8 @@ rehearse again. Nothing of it can be done before the stop, because the rows aren
 
 Hold `/tmp/nora-deploy.lock` for steps 1 to 7, as
 [the deploy procedure](../../.agents/skills/nora-deploy/SKILL.md) describes, and release it before
-step 8, which takes it again. Record the time and the exit code of each step.
+step 8, which takes it again. Record the time and the exit code of each step. Run `umask 077` first, in
+every shell of the window: the dumps and the operator's JSON hold private data.
 
 1. **Confirm the ground.** The releases workflow and the poller are off, no attempt is outstanding,
    and the running version and database revision are the ones rehearsed.
@@ -263,9 +265,31 @@ step 8, which takes it again. Record the time and the exit code of each step.
    When Ory is deployed, restore the dumps of `kratos` and `keto` too, for a private Kratos and Keto
    that registration can ask.
 5. **Catch up.** Register, import and settle in `result`, as [the catch-up](graph-cutover-catch-up.md)
-   says. Rule on every list it gives the operator. Take `digest.sql` of `result` with `across=none`
-   right after registration, as `registered.txt`.
-6. **Check, then dump.** Every [check](graph-cutover-catch-up.md#the-checks) is zero, and production's
+   says. `$CANDIDATE/cutover.json` is [the operator's JSON](graph-cutover-catch-up.md#the-command), and
+   `channels.json` the offline Discord channel directory. Rule on every list `plan` gives, and run it
+   again until it exits 0:
+
+   ```bash
+   catch_up() { docker run --rm --network "container:$WORK" --user "$(id -u):$(id -g)" \
+     -e DATABASE_URL="postgresql+asyncpg://nora@127.0.0.1:5432/result" \
+     -e CUTOVER_FINISHED_URL="postgresql+asyncpg://nora@127.0.0.1:5432/finished" \
+     -v "$CANDIDATE:/candidate:ro" --entrypoint /app/.venv/bin/python "$IMAGE" \
+     -m "nora.memory.adapters.$1" "${@:2}" --config /candidate/config.toml \
+     --channel-directory /candidate/channels.json; }
+   catch_up register_stored --no-search-rebuild
+   work psql -d result -X -v across=none < digest.sql > registered.txt
+   catch_up cutover import --cutover /candidate/cutover.json
+   catch_up cutover plan --cutover /candidate/cutover.json
+   catch_up cutover settle --cutover /candidate/cutover.json
+   ```
+
+   With managed identity, `config.toml` in a copy of `$CANDIDATE` must name the private Kratos and Keto
+   of step 4 at addresses the work server's network reaches, because that network has no other host.
+   Export their credentials and pass each by name, `-e NAME`, so that no value is in a command line. The
+   copy is only for this step, never installed.
+
+6. **Check, then dump.** `catch_up cutover check --cutover /candidate/cutover.json` exits 0, so every
+   [check](graph-cutover-catch-up.md#the-checks) is zero, and production's
    tables in `result.txt` below equal `registered.txt`, apart from the audit rows the import adds. Then
    take the dump that is installed, with the baselines for the next steps:
 

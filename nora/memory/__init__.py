@@ -63,6 +63,22 @@ from nora.memory.domain.intention_operations import limit_to_delivery as limit_t
 from nora.memory.domain.intention_operations import (
     parse_intention_operation as parse_intention_operation,
 )
+from nora.memory.domain.member_scope import MemberScope as MemberScope
+from nora.memory.domain.member_scope import Place as Place
+from nora.memory.domain.member_scope import decide_rooms as decide_rooms
+from nora.memory.domain.member_scope import deed_account_permits as deed_account_permits
+from nora.memory.domain.member_scope import evidence_rooms as evidence_rooms
+from nora.memory.domain.member_scope import full_room_refs as full_room_refs
+from nora.memory.domain.member_scope import member_permits as member_permits
+from nora.memory.domain.member_scope import place_room as place_room
+from nora.memory.domain.operations import ClaimActing as ClaimActing
+from nora.memory.domain.operations import (
+    MemoryCommitUncertainError as MemoryCommitUncertainError,
+)
+from nora.memory.domain.operations import MemoryOperationIn as MemoryOperationIn
+from nora.memory.domain.operations import MemoryOperationRecord as MemoryOperationRecord
+from nora.memory.domain.operations import MemoryOperations as MemoryOperations
+from nora.memory.domain.operations import MemoryOperationWrite as MemoryOperationWrite
 from nora.memory.domain.pass_declarations import PassName as PassName
 from nora.memory.domain.pass_inputs import (
     AnchorItem as AnchorItem,
@@ -96,6 +112,7 @@ from nora.memory.domain.proactive import DueIntention as DueIntention
 from nora.memory.domain.proactive import ProactiveClaim as ProactiveClaim
 from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS as EXACT_VECTOR_SCOPE_ROWS
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS as LEXICAL_SCOPE_ROWS
+from nora.memory.domain.query_engine import DeedAccount as DeedAccount
 from nora.memory.domain.query_engine import (
     EntityGraphKey as EntityGraphKey,
 )
@@ -157,6 +174,10 @@ def __getattr__(name: str) -> Any:
         return import_module(".wire", __name__)
     if name in _API_EXPORTS:
         return getattr(import_module(".adapters.api", __name__), name)
+    if name == "threads_route":
+        return getattr(import_module(".adapters.threads_api", __name__), name)
+    if name == "intake_operations_route":
+        return getattr(import_module(".adapters.intake_api", __name__), name)
     if name == "SubjectClaimsRead":
         return getattr(import_module(".app.subject_claims", __name__), name)
     raise AttributeError(name)

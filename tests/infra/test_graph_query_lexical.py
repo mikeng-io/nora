@@ -144,6 +144,9 @@ async def test_lexical_exact_scoring_does_not_rescan_for_absent_room_keys(scenar
     await asyncio.to_thread(
         prepare_graph_query_schema, scenario.engine.url.render_as_string(hide_password=False),
         reader_indexes=True,
+        # A commit not yet on disk keeps its page out of the visibility map, and an index-only
+        # plan out of reach; the test server flushes later unless a session asks for it.
+        session_settings={"synchronous_commit": "on"},
     )
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = graph_query_engine(

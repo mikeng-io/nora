@@ -41,7 +41,7 @@ from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 PASS = PassContext(
     "primary",
-    "group",
+    "signal:group",
     False,
     "wake",
     "admission",
@@ -300,8 +300,8 @@ def test_unit_is_the_pass_unit() -> None:
 
 
 def test_scope_narrows_exposure_and_retains_lineage() -> None:
-    lineage = Lineage.of({ROW: (message("group"),)})
-    input_row = replace(ITEM, exposure="internal", lineage=lineage)
+    lineage = Lineage.of({ROW: (message(PASS.room),)})
+    input_row = replace(ITEM, exposure="internal", lineage=lineage, origin_room=PASS.room)
     narrowed = replace(SCOPE, exposure="operator")
     decision = _one(replace(NEW_CLAIM, scope=narrowed), extra=(input_row,))
     assert isinstance(decision, Admitted)
@@ -401,7 +401,7 @@ def test_dm_citation_marks_origin_and_refuses_affiliate_unit() -> None:
         (("group", "other"), None, False, None),
         ((None,), None, False, None),
         (("group", "dm"), None, False, "dm"),
-        (("other",), "group", False, "group"),
+        (("other",), "signal:group", False, "signal:group"),
         (("other",), None, True, None),
         ((None,), None, True, "group"),
         (("group", "other"), None, True, None),
@@ -442,7 +442,7 @@ def test_revision_keeps_the_rooms_of_its_roomless_base() -> None:
 @pytest.mark.parametrize("is_dm", [False, True])
 def test_a_written_intention_and_topic_keep_the_pass_room(is_dm: bool) -> None:
     place = "dm" if is_dm else "small"
-    context = replace(PASS, room=place, room_is_dm=is_dm)
+    context = replace(PASS, room=f"signal:{place}", room_is_dm=is_dm)
     decision = _one(replace(NEW_INTENTION, citations=(ITEM.id,)), context=context)
     assert isinstance(decision, Admitted)
     claim = _one(TOPIC_CLAIM, context=context, topics=(NEW_ENTITY,))
@@ -452,7 +452,7 @@ def test_a_written_intention_and_topic_keep_the_pass_room(is_dm: bool) -> None:
                              frozenset({"person-a", "person-b"}))
     small = ReadingRoomFacts("signal", frozenset({place}), PASS.unit, frozenset({"person-a"}))
     for row in (decision.row, topic.row):
-        assert row.origin_room == place
+        assert row.origin_room == context.room
         for room, allowed in ((small, True), (large, False)):
             live = LiveRoom(room.persons or frozenset())
             target = RenderRoom(room, rooms=(large, small), live=live)
@@ -513,9 +513,9 @@ def test_every_source_without_a_room_has_a_known_answer() -> None:
     in_room = _one(NEW_CLAIM, extra=(watch,))
     assert isinstance(in_room, Admitted)
     room = ReadingRoomFacts("signal", frozenset({"group"}), PASS.unit, frozenset({"person-a"}))
-    assert in_room.row.origin_room == "group"
+    assert in_room.row.origin_room == PASS.room
     assert section_permits(
-        in_room.row.lineage.section(ROW), RenderRoom(room), origin="group",
+        in_room.row.lineage.section(ROW), RenderRoom(room), origin=PASS.room,
     )
 
 
@@ -744,6 +744,7 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
         "duplicate_delivery",
         "already_delivered",
         "uncertain_prior",
+        "unresolved_match",
         "not_open",
         "closing_evidence_not_met",
         "untyped_condition",
@@ -759,6 +760,8 @@ def test_refusal_literal_covers_all_reachable_form_and_write_reasons() -> None:
         "loosens_law",
         "check_unavailable",
         "occasion_part",
+        "no_answer_due",
+        "not_written_here",
         "already_graded",
         "not_deed_evidence",
         "deed_not_achieved",

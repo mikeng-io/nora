@@ -111,7 +111,7 @@ PRODUCTION_TABLES: frozenset[str] = frozenset({
     "managed_link_request", "managed_membership", "managed_membership_support",
     "managed_observation", "managed_operation", "managed_person", "managed_scoped_name",
     "media_objects", "memo", "memo_revision", "memory_edge", "memory_index_state",
-    "memory_node", "memory_projection_queue", "message_delete", "message_edit",
+    "memory_node", "memory_operation", "memory_projection_queue", "message_delete", "message_edit",
     "message_reaction", "messages", "music_queue", "music_session", "note", "note_candidate",
     "note_entity", "note_merge_decision", "note_revision", "notebook_entry",
     "notebook_entry_revision", "otp_attempt", "otp_challenge", "platform_object_state",
@@ -318,6 +318,8 @@ GraphImportRefusalCode = Literal[
     "unruled",
     "invalid_ruling",
     "already_settled",
+    "missing_input",
+    "not_imported",
 ]
 
 

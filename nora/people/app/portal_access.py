@@ -34,6 +34,10 @@ class ViewerScopes:
 
     units: frozenset[str]
     rooms: frozenset[tuple[str, str]]
+    #: Units where the viewer holds `direct`.
+    direct_units: frozenset[str] = frozenset()
+    #: The unit each viewable room is in; a room with no unit is absent.
+    room_units: MappingProxyType[tuple[str, str], str] = MappingProxyType({})
 
 
 async def filter_viewable_scopes(
@@ -158,16 +162,26 @@ async def viewer_scopes(
             if view.allowed or direct.allowed
         }
         rooms: set[tuple[str, str]] = set()
+        room_units: dict[tuple[str, str], str] = {}
         for scope, res in zip(room_scopes, room_view, strict=True):
             if not res.allowed:
                 continue
-            rooms.add(split_room_scope_id(scope.id))
+            room = split_room_scope_id(scope.id)
+            rooms.add(room)
             parent = await topology.parent_of(scope)
             if parent is not None:
                 if parent.kind is not ScopeKind.UNIT or parent not in scopes:
                     raise ValueError("invalid room containment")
                 units.add(parent.id)
-        return ViewerScopes(units=frozenset(units), rooms=frozenset(rooms))
+                room_units[room] = parent.id
+        direct_units = frozenset(
+            scope.id for scope, direct in zip(unit_scopes, unit_direct, strict=True)
+            if direct.allowed
+        )
+        return ViewerScopes(
+            units=frozenset(units), rooms=frozenset(rooms), direct_units=direct_units,
+            room_units=MappingProxyType(room_units),
+        )
     except Exception as error:  # noqa: BLE001 — never substitute empty scopes for missing authority
         logging.getLogger(__name__).error(
             "viewer scope access unavailable: %s", type(error).__name__,

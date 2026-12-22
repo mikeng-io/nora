@@ -23,6 +23,7 @@ from nora.memory.domain.cutover_settle import (
     SettleQuestion,
     SettleRulings,
     plan_reminders,
+    refuse_wrong_rulings,
     require_ruled,
 )
 from nora.memory.domain.time_trigger import decode_time_trigger
@@ -145,7 +146,7 @@ def test_a_room_no_unit_holds_is_listed_and_blocks_the_settle() -> None:
 
 def test_a_ruling_on_no_listed_case_is_refused() -> None:
     with pytest.raises(GraphImportError) as refused:
-        require_ruled((), SettleRulings(due={ONE: "send"}, disputes={"d": ()}))
+        refuse_wrong_rulings((), SettleRulings(due={ONE: "send"}, disputes={"d": ()}))
     assert refused.value.code == "invalid_ruling"
     assert refused.value.details == ("dispute:d", f"due:{ONE}")
 
@@ -167,5 +168,5 @@ def test_the_stop_is_floored_to_its_minute_as_production_reads_its_clock() -> No
 def test_a_due_ruling_other_than_sent_or_send_is_refused() -> None:
     asked = plan(daily(4)).questions
     with pytest.raises(GraphImportError) as refused:
-        require_ruled(asked, SettleRulings(due={ONE: "sned"}))  # type: ignore[dict-item]
+        refuse_wrong_rulings(asked, SettleRulings(due={ONE: "sned"}))  # type: ignore[dict-item]
     assert refused.value.details == (f"due:{ONE}",)

@@ -349,6 +349,15 @@ async def test_a_post_the_poller_recorded_fires_unless_its_author_opted_out(worl
     assert await world.due() == [post]
 
 
+@pytest.mark.parametrize(("network", "fires"), [("X", True), ("Instagram", False)])
+async def test_a_post_matches_its_network_as_it_is_shown(world, network, fires):
+    await _repeating(world.engine, _trigger("social", "post", [
+        {"field": "network", "op": "equals", "value": network}]))
+    await world.post("item:post", _AT + timedelta(minutes=1))
+    await world.matcher().run_once()
+    assert await world.due() == (["item:post"] if fires else [])
+
+
 async def test_an_operator_item_never_fires(world):
     await _repeating(world.engine, _trigger("social", "post"))
     await world.post("item:operator", _AT + timedelta(minutes=1), exposure="operator")

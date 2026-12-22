@@ -2,6 +2,12 @@
 
 from .blobs import BlobPayload as BlobPayload
 from .blobs import BlobRoute as BlobRoute
+from .body import CALLER_KEY as CALLER_KEY
+from .body import COOKIE_AUTH_KEY as COOKIE_AUTH_KEY
+from .body import read_bounded_body as read_bounded_body
+from .changes import ChangeHub as ChangeHub
+from .changes import ChangeTimings as ChangeTimings
+from .changes_route import ChangesRoute as ChangesRoute
 from .contract import build_contract_document as build_contract_document
 from .door import Identify as Identify
 from .door import build_door as build_door
@@ -17,6 +23,7 @@ from .envelope import (
 from .envelope import (
     ScopePayload as ScopePayload,
 )
+from .operations import FreshProofCheck as FreshProofCheck
 from .operations import OperationEnvelope as OperationEnvelope
 from .operations import OperationHandler as OperationHandler
 from .operations import OperationKindSpec as OperationKindSpec

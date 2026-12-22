@@ -126,6 +126,7 @@ def _make_web_fetch(deps):
             blob_store=deps.blob_store,
             content_checks=deps.content_checks,
             conversation_id=deps.conversation_id,
+            platform=deps.relay_platform or None,
             fetch_source=deps.fetch_source,
             fetched_pages=deps.fetched_pages,
             metrics=deps.metrics,
@@ -237,6 +238,7 @@ async def _web_fetch__guards(c):
                     fetched_at=c.now_fn(),
                     expires_at=c.now_fn() + FETCHED_PAGE_TTL,
                     provenance=dict(c.provenance),
+                    platform=c.platform,
                 )
             )
     return (False, None, None)

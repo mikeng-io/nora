@@ -20,6 +20,12 @@ from urllib.parse import unquote
 
 from scripts import affected_tests, ci_ledger, ci_ory, testmon_record
 
+_PORTAL_SHARES = (
+    "app/src/lib/documents/",
+    "app/src/components/documents/",
+    "app/public/icons/",
+    "assets/nora-emblem.svg",
+)
 JOBS = (
     "python",
     "contracts",
@@ -28,6 +34,7 @@ JOBS = (
     "ory-journey",
     "portal",
     "portal-browser",
+    "portal-static",
     "whatsapp-bridge",
     "go",
     "dependency-review",
@@ -58,6 +65,9 @@ def classify(
             plan["portal"] = plan["codeql-javascript"] = True
         if path.startswith("tests/fixtures/instagram_bridge/"):
             plan["go"] = plan["codeql-go"] = True
+        # The new portal is built from these until the old one goes.
+        if path.startswith(_PORTAL_SHARES):
+            plan["portal-static"] = True
         name = Path(path).name
         suffix = Path(path).suffix
         # Build and analyzer policy can affect every component.
@@ -75,9 +85,13 @@ def classify(
         }
         if dependency:
             plan["dependency-review"] = True
-        if path.startswith("app/"):
+        web_job = (
+            "portal" if path.startswith("app/")
+            else "portal-static" if path.startswith("portal/") else None
+        )
+        if web_job:
             if suffix != ".md" or dependency:
-                plan["portal"] = True
+                plan[web_job] = True
                 if (
                     suffix in {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".mdx"}
                     or dependency

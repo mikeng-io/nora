@@ -17,6 +17,11 @@ from ..slots import ConversationSlots, Key
 log = logging.getLogger("nora.engagement.admission")
 
 
+def _where(message: NormalizedMessage) -> str:
+    """A direct room's address names its person, so its log lines say only that it is one."""
+    return "a direct room" if message.conversation_type == "dm" else message.conversation_id
+
+
 class Admission(enum.Enum):
     """Represent the four possible admission outcomes."""
 
@@ -43,7 +48,7 @@ def run(
 
     key = (message.platform, message.conversation_id)
     if not debounce.allow(key):
-        log.info("debounced tag in %s", message.conversation_id)
+        log.info("debounced tag in %s", _where(message))
         metrics.inc("nora_tags_debounced_total")
         return Admission.REJECTED
 
@@ -53,12 +58,12 @@ def run(
         if depth >= maximum:
             log.warning(
                 "tag_dropped_queue_full in %s (depth=%d, max=%d)",
-                message.conversation_id, depth, maximum,
+                _where(message), depth, maximum,
             )
             metrics.inc("nora_tags_dropped_total", reason="queue_full")
             return Admission.QUEUE_FULL
         log.info(
-            "tag_queued in %s (depth=%d)", message.conversation_id, depth,
+            "tag_queued in %s (depth=%d)", _where(message), depth,
         )
         # Counted the same as a run-now tag: a queued tag IS accepted for
         # handling, just later — dequeue does not pass back through here, so

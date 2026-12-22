@@ -12,6 +12,7 @@ from typing import Any, Protocol
 from ..doctrine.loader import Doctrine
 from ..domain.actions import ActionOwner
 from ..domain.audience import ONE_TIME_CODE
+from ..domain.lineage import PORTAL
 from ..domain.media import MediaBlob
 from ..domain.models import (
     ConversationTarget,
@@ -28,6 +29,7 @@ from .egress import LeakGuard, internal_span, scan_reply
 from .links import LinkCarry
 from .markdown import render_markdown
 from .outbound import Outbound, OutboundComposer
+from .portal_line import PortalLine
 from .tool_hooks import (
     ReplyGuard as ReplyGuard,
 )
@@ -299,22 +301,17 @@ class Deliverer:
     ) -> bool:
         self._send_calls += 1
         if self.exhausted:
-            log.warning(
-                "delivery refused: %d message(s) already spent of %d (tag=%s)",
-                self._attempts, self._message_cap, self._tag_id,
-            )
+            log.warning("delivery refused: %d message(s) already spent of %d (tag=%s)",
+                        self._attempts, self._message_cap, self._tag_id)
             self._metrics.inc("nora_guard_vetoes_total", rule="R-2")
             self._last_outcome = "cap_spent"
             return False
-
         drafted = text
 
         if (not text or not text.strip()) and not attachments:
             log.warning("delivery refused: empty reply (tag=%s)", self._tag_id)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="empty_reply",
-                platform=self._target.platform, audience=self._audience,
-            )
+            self._metrics.inc("nora_silent_failures_total", reason="empty_reply",
+                              platform=self._target.platform, audience=self._audience)
             self._last_outcome = "empty_reply"
             return False
 
@@ -362,10 +359,8 @@ class Deliverer:
         if reason:
             log.error("doctrine_leak_blocked: %s (tag=%s)", reason, self._tag_id)
             self._metrics.inc("nora_leak_blocks_total")
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="doctrine_leak",
-                platform=self._target.platform, audience=self._audience,
-            )
+            self._metrics.inc("nora_silent_failures_total", reason="doctrine_leak",
+                              platform=self._target.platform, audience=self._audience)
             self._last_outcome = "doctrine_leak"
             return False
 
@@ -378,10 +373,8 @@ class Deliverer:
         if kind:
             log.error("egress_blocked: %s (tag=%s)", kind, self._tag_id)
             self._metrics.inc("nora_egress_blocks_total", kind=kind)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="egress_block",
-                platform=self._target.platform, audience=self._audience,
-            )
+            self._metrics.inc("nora_silent_failures_total", reason="egress_block",
+                              platform=self._target.platform, audience=self._audience)
             self._last_outcome = "egress_block"
             return False
 
@@ -414,8 +407,11 @@ class Deliverer:
                  **({} if record_metadata is None else dict(record_metadata))},
             media_blobs=media_blobs,
         )
+        # In a portal room her line is the delivery: written once, sent, never left pending.
+        line = (PortalLine(self._store, self._adapter, row, self._attempts - 1)
+                if self._target.platform == PORTAL else None)
         try:                                                   # record-first
-            row_id = await self._store.append(
+            row_id = line.row_id if line else await self._store.append(
                 message=row, is_nora=True, delivery_status=DeliveryStatus.PENDING,
             )
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
@@ -437,11 +433,11 @@ class Deliverer:
         act_refusal = None
         try:
             async def send() -> SendResult:
-                return await adapter.send(
+                return await (line.record(attachments) if line else adapter.send(
                     target=self._target, text=outbound.text,
                     mentions=outbound.mentions, styles=outbound.styles,
                     preview=outbound.preview, attachments=attachments, quote=quote,
-                )
+                ))
 
             if self._delivery_acts is None:
                 result = await send()
@@ -452,6 +448,7 @@ class Deliverer:
                     self._target, self._tag_id.removeprefix("otp-") if otp else self._tag_id,
                     self._attempts - 1, send, from_pass=not otp, fulfils=fulfils and not otp,
                     author=self._target.conversation_id if otp else None,
+                    identity_key=line.handle if line else None,
                 )) or SendResult(ok=False)
         except ActRefused as refusal:
             act_refusal = str(refusal)
@@ -461,21 +458,23 @@ class Deliverer:
             result = SendResult(ok=False)
 
         try:
-            await self._store.set_delivery_outcome(
-                row_id=row_id,
-                status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
-                        if getattr(result, "uncertain", False) else DeliveryStatus.FAILED),
-                ts=result.timestamp,          # the platform's stamp, not ours
-                # Save a handle for edits, reactions and quotes only on confirmed sends because
-                # failures and uncertain sends cannot establish an ID.
-                platform_message_id=result.platform_message_id if result.ok else None,
-                platform_message_ids=tuple(result.platform_message_ids) if result.ok else None,
-            )
+            if line is None:
+                await self._store.set_delivery_outcome(
+                    row_id=row_id,
+                    status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
+                            if getattr(result, "uncertain", False) else DeliveryStatus.FAILED),
+                    ts=result.timestamp,          # the platform's stamp, not ours
+                    # Save a handle for edits, reactions and quotes only on confirmed sends
+                    # because failures and uncertain sends cannot establish an ID.
+                    platform_message_id=result.platform_message_id if result.ok else None,
+                    platform_message_ids=(tuple(result.platform_message_ids)
+                                          if result.ok else None),
+                )
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("delivery_status update failed", error)
 
         if result.ok:
-            self._sent_message_ids.append(row_id)
+            self._sent_message_ids.append(line.row_id if line else row_id)
             self._delivered_count += 1
             # Fallback counts as visible delivery but cannot establish model-authored success.
             if source != "fallback" and (not attachments or outbound.text.strip()):

@@ -14,7 +14,6 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.agent.egress import LeakGuard
-from nora.config_reload import LivePolicy
 from nora.doctrine.loader import Doctrine
 from nora.domain import graph_registration
 from nora.domain.models import PersonRef
@@ -63,7 +62,7 @@ from tests.infra.test_retrieval_scope import scenario as scenario
 
 PASS = PassContext(
     "u",
-    "room-1",
+    "signal:room-1",
     False,
     "wake",
     "admission",
@@ -199,6 +198,8 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
     from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry
     from nora.persons import Life360Membership
 
+    # A proposal names a room with its platform; a bare id names none.
+    destination = f"signal:{destination}" if destination else None
     persons, policy, guard = _authority()
     people = frozenset({PERSON.person_id})
     other = PersonRef("fixture-second-person", "Fixture Second Person")
@@ -215,7 +216,7 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
                                        ("room-denied", people | {other.person_id})))
     service = admission(
         engine, persons, Policy((*existing, *rooms)), guard,
-        content_checks=destination != ACCOUNT, room_slots=FakeRoomSlots({}),
+        content_checks=destination != f"signal:{ACCOUNT}", room_slots=FakeRoomSlots({}),
     )
     at = datetime(2026, 11, 1, tzinfo=UTC)
     async with engine.begin() as conn:
@@ -262,7 +263,8 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
         return
     assert result.outcomes == (Stored(proposal.id),)
     moved = Revise(base=proposal.id, replacement=replace(
-        proposal, id="moved", citations=(), scope=Scope(PASS.unit, origin_room="room-also-allowed"),
+        proposal, id="moved", citations=(),
+        scope=Scope(PASS.unit, origin_room="signal:room-also-allowed"),
     ))
     result = await service.admit((moved,), context, (proposal.id,))
     assert result.outcomes == (Refusal("scope_widening", "origin_room"),)
@@ -273,43 +275,8 @@ async def test_a_delivery_without_an_admitted_room_is_refused(
     result = await service.admit((revision,), context, (proposal.id,))
     assert result.outcomes == (Stored("revision", proposal.id),)
     rows = await _rows(engine, INTENTION)
-    assert rows["delivery"]["origin_room"] == f"signal:{destination}"
-    assert rows["revision"]["origin_room"] == f"signal:{destination}"
-
-
-async def _admit_trigger(engine, *, location: bool, about: str):
-    persons, policy, guard = _authority()
-    def held(location: bool) -> Policy:
-        return Policy(tuple(
-            replace(room, persons=frozenset({PERSON.person_id}), location=location)
-            if room.primary_id == "room-1" else room for room in policy.rooms()))
-
-    live = LivePolicy(held(not location))
-    service = admission(engine, persons, live, guard, content_checks=False,
-                        room_slots=FakeRoomSlots({}))
-    live.swap(held(location))  # The policy file reloads after start.
-    proposal = CreateIntention(
-        content="Say hello when they get home.", id="arrival", basis="committed", owner="nora",
-        owed_to=PERSON.person_id, form="achieve", delivery_mode="choose_moment",
-        condition=Condition("act_event", {"own_delivery": True}),
-        trigger={"kind": "condition", "form": "item_match", "value": {
-            "family": "presence", "about": about, "kind": "stay_began"}},
-        scope=Scope(PASS.unit), citations=("item-1",),
-    )
-    result = await service.admit((proposal,), replace(PASS, occasion="called"), ("item-1",))
-    return result.outcomes
-
-
-@pytest.mark.parametrize("location", [True, False])
-async def test_a_presence_trigger_delivers_only_to_a_room_with_location(engine, location) -> None:
-    assert await _admit_trigger(engine, location=location, about=PERSON.person_id) == (
-        (Stored("arrival"),) if location else (Refusal("scope_widening", "trigger.value.family"),))
-
-
-async def test_a_trigger_names_the_identity_its_items_are_recorded_under(engine) -> None:
-    """Items carry a canonical identity: a trigger naming anything else would never match."""
-    assert await _admit_trigger(engine, location=True, about="nobody-generated") == (
-        Refusal("unresolved_identity", "trigger.value.about"),)
+    assert rows["delivery"]["origin_room"] == destination
+    assert rows["revision"]["origin_room"] == destination
 
 
 async def test_a_delete_can_resolve_its_parent_written_without_a_unit(engine) -> None:
@@ -723,7 +690,7 @@ async def test_reads_registered_edit_and_reaction_authors_and_preserves_dm_origi
     other = replace(edit, id="affiliate", scope=Scope("affiliate"))
     result = await service.admit(
         (other,),
-        replace(PASS, unit="affiliate", room="room-2"),
+        replace(PASS, unit="affiliate", room="signal:room-2"),
         ("edit",),
     )
     assert result.outcomes == (Refusal("citation_not_shown", "citations"),)
