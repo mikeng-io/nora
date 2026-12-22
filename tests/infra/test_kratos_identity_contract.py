@@ -77,7 +77,7 @@ async def test_opaque_external_id_reaches_one_exact_admin_resource(api, external
 
 @pytest.mark.parametrize("field,value", [
     ("id", ""), ("state", "unknown"), ("state", []), ("state", {}),
-    ("traits", []), ("external_id", "another-person"),
+    ("traits", []), ("external_id", "another-person"), ("credentials", ["totp"]),
 ])
 async def test_malformed_or_foreign_identity_is_unavailable_not_an_active_person(api, field, value):
     client, state = api
@@ -143,6 +143,23 @@ async def test_a_non_object_admin_metadata_is_malformed(api):
                      "state": "active", "traits": {}, "metadata_admin": "not-an-object"}
     outcome, identity = await client.get_by_external_id(state["external"])
     assert outcome.status is OutcomeStatus.UNAVAILABLE and identity is None
+
+
+@pytest.mark.parametrize("credentials,second_factor", [
+    (None, False), ({"password": {}}, False), ({"code": {}, "totp": {}}, True),
+    ({"passkey": {}}, True),
+])
+async def test_a_second_factor_is_read_from_the_credentials_kratos_lists(
+    api, credentials, second_factor,
+):
+    client, state = api
+    state["body"] = {"id": state["identity"], "external_id": state["external"],
+                     "state": "active", "traits": {}}
+    if credentials is not None:  # Kratos leaves the key out when there are none
+        state["body"]["credentials"] = credentials
+    outcome, identity = await client.get_by_external_id(state["external"])
+    assert outcome.status is OutcomeStatus.COMPLETE and identity is not None
+    assert identity.second_factor is second_factor
 
 
 async def test_get_by_id_cannot_return_another_identity(api):
@@ -212,7 +229,9 @@ def _session_payload(
         "active": active,
         "authenticated_at": "2026-12-20T12:00:00.123456789Z",
         "expires_at": "2026-12-21T12:00:00.123456789Z",
-        "authentication_methods": [{"method": "code", "aal": "aal1"}],
+        "authentication_methods": [
+            {"method": "code", "aal": "aal1", "completed_at": "2026-12-20T12:00:00.1Z"},
+        ],
         "identity": {
             "id": identity_id,
             "external_id": external_id,
@@ -274,6 +293,13 @@ async def test_public_whoami_maps_statuses_and_omits_devices_and_token(aiohttp_s
             out, s = await client.whoami(expected_token)
             assert out.status is OutcomeStatus.UNAVAILABLE and s is None
             assert expected_token not in out.detail
+
+        # A proof Kratos cannot date leaves the session unreadable, never a skipped proof.
+        undated = _session_payload()
+        undated["authentication_methods"] = [{"method": "code", "aal": "aal1"}]
+        state["body"] = undated
+        out, s = await client.whoami(expected_token)
+        assert out.status is OutcomeStatus.UNAVAILABLE and s is None
 
         # Inactive session or identity in a 200 response is still denied.
         state["status"] = 200

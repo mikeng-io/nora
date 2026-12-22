@@ -4,6 +4,7 @@ disclose other rooms' files.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -44,6 +45,15 @@ def _shared(rooms: frozenset[RoomKey]) -> sa.ColumnElement[bool]:
     )
 
 
+def _latest(*where: sa.ColumnElement[bool]) -> sa.Subquery:
+    """Rank 1 is each link's newest revision and each attachment, among `where`'s rows only."""
+    rank = sa.func.row_number().over(
+        partition_by=sa.func.coalesce(_E.c.artifact_id, sa.cast(_E.c.id, sa.Text)),
+        order_by=(_E.c.created_at.desc(), _E.c.id.desc()),
+    ).label("rank")
+    return sa.select(_E, rank).where(*where).subquery()
+
+
 class SqlComputerExportStore:
     """Satisfies `nora.domain.computer_exports.ComputerExportStore`."""
 
@@ -73,14 +83,7 @@ class SqlComputerExportStore:
     ) -> SharedPage:
         if not rooms:
             return SharedPage(items=(), total=0)
-        # One line per link (its newest revision) and one per attachment: a link's rows
-        # share an `artifact_id`, an attachment is its own row. Ranked over what the viewer
-        # may see only, so a row of another room can never be the "newest" of anything.
-        rank = sa.func.row_number().over(
-            partition_by=sa.func.coalesce(_E.c.artifact_id, sa.cast(_E.c.id, sa.Text)),
-            order_by=(_E.c.created_at.desc(), _E.c.id.desc()),
-        ).label("rank")
-        latest = sa.select(_E, rank).where(_shared(rooms)).subquery()
+        latest = _latest(_shared(rooms))
         where = latest.c.rank == 1
         needle = normalize_query(query)
         if needle:
@@ -99,6 +102,35 @@ class SqlComputerExportStore:
             total = (await conn.execute(count)).scalar_one()
             rows = (await conn.execute(page)).all() if limit > 0 else []
         return SharedPage(items=tuple(_row_to_export(r) for r in rows), total=int(total))
+
+    async def page_shared(
+        self,
+        *,
+        rooms: frozenset[RoomKey],
+        limit: int,
+        as_of: datetime,
+        after: tuple[datetime, UUID] | None = None,
+    ) -> tuple[ComputerExport, ...]:
+        limit = min(max(limit, 0), _MAX_LIMIT)
+        if not rooms or limit == 0:
+            return ()
+        latest = _latest(_shared(rooms), _E.c.created_at <= as_of)
+        where = latest.c.rank == 1
+        if after is not None:
+            at, last_id = after
+            where = sa.and_(where, sa.or_(
+                latest.c.created_at < at,
+                sa.and_(latest.c.created_at == at, latest.c.id > last_id),
+            ))
+        stmt = (
+            sa.select(*(latest.c[f] for f in _FIELDS))
+            .where(where)
+            .order_by(latest.c.created_at.desc(), latest.c.id)
+            .limit(limit)
+        )
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(stmt)).all()
+        return tuple(_row_to_export(r) for r in rows)
 
     async def shared_link(
         self, *, artifact_id: str, rooms: frozenset[RoomKey],

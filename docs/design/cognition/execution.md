@@ -24,6 +24,7 @@ settles.
 |---|---|
 | **ingest** | observe for platform events and Nora's own acts |
 | **watch poller** | observe's receive for watched sources |
+| **condition matcher** | observe's compute for open intentions: closing them on their witnesses and making one due when its delivery trigger holds, with no model call |
 | **wake evaluator** | claiming stimuli and admitting a wake pass, with no model call |
 | **Dreamer runtime** | the reflection loop's wake pass (the reflection session): admission, single-flight per unit, global concurrency, cancellation, the model call, budgets |
 | **tag pipeline** | the engagement loop's called pass for one room |

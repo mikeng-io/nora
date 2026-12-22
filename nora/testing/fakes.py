@@ -1412,6 +1412,21 @@ class FakeComputerExportStore:
         limit, offset = max(limit, 0), max(offset, 0)
         return SharedPage(items=tuple(rows[offset:offset + limit]), total=len(rows))
 
+    async def page_shared(
+        self, *, rooms: frozenset[tuple[str, str]], limit: int, as_of: datetime,
+        after: tuple[datetime, UUID] | None = None,
+    ) -> tuple[ComputerExport, ...]:
+        newest: dict[str, ComputerExport] = {}
+        for e in sorted(self._shared(rooms), key=lambda e: (e.created_at, e.id.int)):
+            if e.created_at <= as_of:
+                newest[e.artifact_id or str(e.id)] = e
+        rows = sorted(newest.values(), key=lambda e: (-e.created_at.timestamp(), e.id.int))
+        if after is not None:
+            at, last_id = after
+            rows = [e for e in rows
+                    if e.created_at < at or (e.created_at == at and e.id.int > last_id.int)]
+        return tuple(rows[:max(limit, 0)])
+
     async def shared_link(
         self, *, artifact_id: str, rooms: frozenset[tuple[str, str]],
     ) -> ComputerExport | None:

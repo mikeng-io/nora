@@ -12,10 +12,12 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
     INTENTION,
+    PRESENCE_EVENT,
     REGISTRY,
 )
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.schema import PRESENCE_PLACES, ROW_HISTORY
 from nora.memory.adapters import cutover_import, cutover_import_io
 from nora.memory.adapters.condition_matcher import SqlIntentionBatch
@@ -173,3 +175,36 @@ async def test_import_graph_gives_the_same_result_in_batches_of_any_size(
             await twin.dispose()
     assert paged == whole
     assert paged_rows == await table_digest(target, tables)
+
+
+async def test_import_graph_keeps_the_history_of_every_row_with_a_number_for_a_key(
+    cutover_dbs, monkeypatch,
+) -> None:
+    source, target, _ = cutover_dbs
+    numbers = (7, 9, 10, 100)
+    async with source.begin() as conn:
+        event = dict((await conn.execute(sa.select(PRESENCE_EVENT))).mappings().one())
+        for number in numbers:
+            graph_id = item_graph_id("presence_event", (number,), event["unit"])
+            await conn.execute(sa.insert(REGISTRY).from_select(
+                [c.name for c in REGISTRY.c if c.computed is None],
+                sa.select(*(
+                    sa.literal(graph_id).label("id") if c.name == "id" else c
+                    for c in REGISTRY.c if c.computed is None
+                )).where(REGISTRY.c.unit == event["unit"], REGISTRY.c.id == event["graph_id"]),
+            ))
+            await conn.execute(sa.insert(PRESENCE_EVENT).values(
+                {**event, "id": number, "graph_id": graph_id, "episode_ts": 1000 + number},
+            ))
+    monkeypatch.setattr(cutover_import_io, "HISTORY_BATCH_SIZE", 2)
+
+    await import_graph(source, target, now=T_IMPORT)
+
+    def keys(name: str) -> sa.Select[tuple[int]]:
+        return sa.select(ROW_HISTORY.c.row_key["id"].as_integer()).where(
+            ROW_HISTORY.c.table_name == name,
+        )
+
+    async with source.connect() as src, target.connect() as tgt:
+        kept = set(await tgt.scalars(keys("presence_event")))
+        assert kept == set(await src.scalars(keys("presence_event"))) == {*numbers, event["id"]}

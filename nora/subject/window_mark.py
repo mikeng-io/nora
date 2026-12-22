@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable, Mapping, Set
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -17,9 +17,13 @@ from nora.config import AnalyticsConfig
 from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.models import NormalizedMessage, Quote, parse_mentions_json
+from nora.domain.social_stream import HIDING_STATES
 from nora.infra.sql.cognitive_graph_schema import (
     DISPUTE,
+    EDGE,
     FORGET_REQUEST,
+    GRAPH_STIMULUS,
+    INTENTION,
     MEDIA_ITEM,
     NORA_ACT_OUTCOME,
     REGISTRY,
@@ -49,7 +53,7 @@ from nora.infra.sql.schema import (
     SOCIAL_PERCEPTION,
     SOCIAL_POLL,
 )
-from nora.infra.sql.social_item_writes import SocialItemWrites
+from nora.infra.sql.social_item_writes import SocialItemWrites, social_item_hidden
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import Subject
 from nora.subject.window_presence import at_clock, mark_presence_events
@@ -66,6 +70,11 @@ _NON_STIMULATING_SOURCES = frozenset({
     "nora_act", "nora_pass_output", "computer_events", "tool_call_log",
 })
 _KNOWN_ITEM_SOURCES = _HANDLED_ITEM_SOURCES | _NON_STIMULATING_SOURCES
+#: Arrivals that already have a stimulus, of whatever kind, by graph id and occurrence.
+Announced = Set[tuple[str, str]]
+_NOBODY: Announced = frozenset()
+#: Later than any item, so that one with a wrong clock isn't left out of the gap.
+_FOREVER = datetime(9999, 1, 1, tzinfo=UTC)
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,7 +242,8 @@ async def chat_stimuli(
 
 async def _mark_plain_source(
     conn: AsyncConnection, table: sa.Table, *, unit: str, since: datetime, until: datetime,
-    emission: EmissionPolicy, with_room: bool = True,
+    emission: EmissionPolicy, with_room: bool = True, announced: Announced = _NOBODY,
+    current: tuple[sa.ColumnElement[bool], ...] = (),
 ) -> int:
     c = table.c
     rows = (await conn.execute(sa.select(
@@ -241,12 +251,14 @@ async def _mark_plain_source(
         *emission_names(table),
     ).where(
         c.unit == unit, c.state == "live", graph_visible(table),
-        _in_window(table, since, until),
+        _in_window(table, since, until), *current,
     ).order_by(_event_time(table), c.graph_id))).all()
     count = 0
     for row in rows:
         if row.graph_id is None:
             raise EvidenceError(f"{table.name}: live window row is missing graph_id")
+        if (row.graph_id, "") in announced:
+            continue
         identity = next(iter(row.identities or ()), None)
         if await raise_item_stimulus(
             conn, table.name, unit=unit, graph_id=row.graph_id, at=row.at,
@@ -259,20 +271,28 @@ async def _mark_plain_source(
 
 async def _mark_social_items(
     conn: AsyncConnection, engine: AsyncEngine, *, unit: str, since: datetime, until: datetime,
-    opted_out: Set[str], registration: SqlItemRegistration,
+    opted_out: Set[str], registration: SqlItemRegistration, announced: Announced = _NOBODY,
+    now: bool = False,
 ) -> int:
+    """`now` also leaves out posts removed at the source or by someone opted out since."""
     s = SOCIAL_ITEM.c
+    current = (
+        (~social_item_hidden(s.network, s.item_id), s.person.not_in(sorted(opted_out)))
+        if now else ()
+    )
     rows = (await conn.execute(sa.select(
         s.graph_id, s.person, s.caption, s.network, s.source_kind,
         _event_time(SOCIAL_ITEM).label("at"),
     ).where(
         s.unit == unit, s.state == "live", graph_visible(SOCIAL_ITEM),
-        _in_window(SOCIAL_ITEM, since, until),
+        _in_window(SOCIAL_ITEM, since, until), *current,
     ).order_by(_event_time(SOCIAL_ITEM), s.id))).all()
     count = 0
     for row in rows:
         if row.graph_id is None:
             raise EvidenceError("social_item: live window row is missing graph_id")
+        if (row.graph_id, "") in announced:
+            continue
         if await raise_item_stimulus(
             conn, SOCIAL_ITEM.name, unit=unit, graph_id=row.graph_id, at=row.at,
             identity=row.person, cues=graph_item_cues(row.caption), platform=row.network,
@@ -289,15 +309,19 @@ async def _mark_social_items(
     )
     readings = (await conn.execute(sa.select(
         first_ok.c.network, first_ok.c.item_id, first_ok.c.landed,
-    ).where(
-        first_ok.c.landed > since, first_ok.c.landed <= until,
-        sa.exists().where(
-            s.unit == unit, s.network == first_ok.c.network, s.item_id == first_ok.c.item_id,
-        ),
+        sa.func.array_agg(s.graph_id).label("posts"),
+    ).join(SOCIAL_ITEM, sa.and_(
+        s.unit == unit, s.network == first_ok.c.network, s.item_id == first_ok.c.item_id,
+    )).where(
+        first_ok.c.landed > since, first_ok.c.landed <= until, *current,
+    ).group_by(
+        first_ok.c.landed, first_ok.c.network, first_ok.c.item_id,
     ).order_by(first_ok.c.landed, first_ok.c.network, first_ok.c.item_id))).all()
     if readings:
         writes = SocialItemWrites(engine, opted_out=opted_out, registration=registration)
         for reading in readings:
+            if all((post, "media_reading") in announced for post in reading.posts):
+                continue
             async with at_clock(conn, reading.landed) as clocked:
                 count += await writes._raise_reading(
                     clocked, reading.network, reading.item_id, reading.landed, unit=unit,
@@ -307,6 +331,7 @@ async def _mark_social_items(
 
 async def _mark_disputes(
     conn: AsyncConnection, *, unit: str, since: datetime, until: datetime,
+    announced: Announced = _NOBODY,
 ) -> int:
     d = DISPUTE.c
     rows = (await conn.execute(sa.select(
@@ -319,6 +344,8 @@ async def _mark_disputes(
     for row in rows:
         if row.graph_id is None:
             raise EvidenceError("dispute: live window row is missing graph_id")
+        if (row.graph_id, "") in announced:
+            continue
         if await raise_item_stimulus(
             conn, DISPUTE.name, unit=unit, graph_id=row.graph_id, at=row.at,
             room=row.origin_room, identity=row.author,
@@ -335,25 +362,36 @@ async def _mark_disputes(
 
 async def _mark_watch_results(
     conn: AsyncConnection, *, unit: str, since: datetime, until: datetime,
+    announced: Announced = _NOBODY,
 ) -> int:
-    w = WATCH_RESULT.c
+    w, e, i = WATCH_RESULT.c, EDGE.c, INTENTION.c
+    triggered = sa.func.coalesce(i.trigger["kind"].astext == "condition", False)
     rows = (await conn.execute(sa.select(
         w.graph_id, w.origin_room, _event_time(WATCH_RESULT).label("at"),
-    ).where(
+        triggered.label("triggered"),
+    ).select_from(WATCH_RESULT.outerjoin(
+        EDGE, (e.id == w.watch_edge) & (e.unit == w.unit),
+    ).outerjoin(INTENTION, (i.id == e.src_id) & (i.unit == e.unit))).where(
         w.unit == unit, w.state == "live", graph_visible(WATCH_RESULT),
         _in_window(WATCH_RESULT, since, until),
     ).order_by(_event_time(WATCH_RESULT), w.id))).all()
+    count = 0
     for row in rows:
         if row.graph_id is None:
             raise EvidenceError("watch_result: live window row is missing graph_id")
+        if (row.graph_id, "") in announced:
+            continue
         await memory.wire.raise_watch_changed(
             conn, unit=unit, graph_id=row.graph_id, at=row.at, room=row.origin_room,
+            triggered=row.triggered,
         )
-    return len(rows)
+        count += 1
+    return count
 
 
 async def _mark_failed_acts(
     conn: AsyncConnection, *, unit: str, since: datetime, until: datetime,
+    announced: Announced = _NOBODY,
 ) -> int:
     o = NORA_ACT_OUTCOME.c
     rows = (await conn.execute(sa.select(
@@ -367,6 +405,8 @@ async def _mark_failed_acts(
     for row in rows:
         if row.graph_id is None:
             raise EvidenceError("nora_act_outcome: live window row is missing graph_id")
+        if (row.graph_id, "") in announced:
+            continue
         identity = next(iter(row.identities or ()), None)
         if await raise_item_stimulus(
             conn, NORA_ACT_OUTCOME.name, unit=unit, graph_id=row.graph_id, at=row.at,
@@ -374,6 +414,84 @@ async def _mark_failed_acts(
         ):
             count += 1
     return count
+
+
+async def _mark_recorded(
+    conn: AsyncConnection, engine: AsyncEngine, *, unit: str, since: datetime, until: datetime,
+    registration: SqlItemRegistration, self_ids: Callable[[str], frozenset[str]],
+    opted_out: Set[str], announced: Announced = _NOBODY, now: bool = False,
+) -> dict[str, int]:
+    """Raise the stimuli of every stored input but the presence events. Count them by source."""
+    emission = registration.emission
+    counts: dict[str, int] = {}
+    window: dict[str, Any] = {"unit": unit, "since": since, "until": until}
+    marking: dict[str, Any] = {**window, "announced": announced}
+    plain: dict[str, Any] = {**marking, "emission": emission}
+    await _reject_unknown_sources(conn, unit)
+    async for source, inputs in _chat_inputs(conn, self_ids=self_ids, **window):
+        new = [s for _, s in inputs if (s.graph_id, s.occurrence) not in announced]
+        counts[source] = len(new)
+        for stimulus in new:
+            await SqlGraphStimuli.append_in(conn, stimulus)
+    media = [
+        row for row in await _media_rows(conn, **window) if (row.graph_id, "") not in announced
+    ]
+    counts["media_item"] = await raise_media_stimuli(conn, media)
+    counts["platform_observation"] = await _mark_plain_source(conn, PLATFORM_OBSERVATION, **plain)
+    counts["social_item"] = await _mark_social_items(
+        conn, engine, opted_out=opted_out, registration=registration, now=now, **marking,
+    )
+    for table in (SOCIAL_ITEM_COUNT, SOCIAL_ITEM_STATE, SOCIAL_POLL, FORGET_REQUEST):
+        counts[table.name] = await _mark_plain_source(
+            conn, table, with_room=False, current=_still_there(table, opted_out) if now else (),
+            **plain,
+        )
+    counts["dispute"] = await _mark_disputes(conn, **marking)
+    counts["fetched_pages"] = await _mark_plain_source(conn, FETCHED_PAGES, **plain)
+    counts["watch_result"] = await _mark_watch_results(conn, **marking)
+    counts["nora_act_outcome"] = await _mark_failed_acts(conn, **marking)
+    return counts
+
+
+def _still_there(table: sa.Table, opted_out: Set[str]) -> tuple[sa.ColumnElement[bool], ...]:
+    """A post's counts and states once it is gone, or of someone who has opted out since."""
+    c, s = table.c, SOCIAL_ITEM.c
+    if table is SOCIAL_POLL:
+        return (c.person.not_in(sorted(opted_out)),)
+    if table not in (SOCIAL_ITEM_COUNT, SOCIAL_ITEM_STATE):
+        return ()
+    opted = sa.exists().where(
+        s.network == c.network, s.item_id == c.item_id, s.person.in_(sorted(opted_out)),
+    )
+    still = ~social_item_hidden(c.network, c.item_id)
+    # A state that removes its post is news of the removal; any other state waits on the post.
+    if table is SOCIAL_ITEM_STATE:
+        return (~opted, sa.or_(c.source_state.in_(HIDING_STATES), still))
+    return (~opted, still)
+
+
+async def mark_gap(
+    conn: AsyncConnection, engine: AsyncEngine, *, unit: str, since: datetime,
+    registration: SqlItemRegistration, self_ids: Callable[[str], frozenset[str]],
+    opted_out: Set[str],
+) -> dict[str, int]:
+    """Raise a stimulus for each input of `unit` after `since` that has none yet.
+
+    A stimulus is the record of who works an input, so one that is there is left alone, whatever
+    its kind. No presence event is made: production keeps no record of what proves one.
+    """
+    if since.utcoffset() is None:
+        raise EvidenceError("the gap requires an aware instant")
+    s = GRAPH_STIMULUS.c
+    announced = frozenset(
+        (row.graph_id, row.occurrence) for row in await conn.execute(
+            sa.select(s.graph_id, s.occurrence).where(s.unit == unit),
+        )
+    )
+    return await _mark_recorded(
+        conn, engine, unit=unit, since=since, until=_FOREVER, registration=registration,
+        self_ids=self_ids, opted_out=opted_out, announced=announced, now=True,
+    )
 
 
 async def mark_unit_window(
@@ -385,51 +503,15 @@ async def mark_unit_window(
     """Raise every stimulus production would raise for `unit` inputs in `(since, until]`."""
     if since.utcoffset() is None or until.utcoffset() is None or until <= since:
         raise EvidenceError("window requires aware instants with since < until")
-    since_ms = int(since.timestamp() * 1000)
-    until_ms = int(until.timestamp() * 1000)
-    gap_ms = int(analytics_cfg.health_max_poll_gap_seconds * 1000)
-    counts: dict[str, int] = {}
-    emission = registration.emission
     async with engine.begin() as conn:
-        await _reject_unknown_sources(conn, unit)
-        async for source, inputs in _chat_inputs(
-            conn, unit=unit, since=since, until=until, self_ids=self_ids,
-        ):
-            counts[source] = len(inputs)
-            for _, stimulus in inputs:
-                await SqlGraphStimuli.append_in(conn, stimulus)
-        media = await _media_rows(conn, unit=unit, since=since, until=until)
-        await raise_media_stimuli(conn, media)
-        counts["media_item"] = len(media)
-        counts["platform_observation"] = await _mark_plain_source(
-            conn, PLATFORM_OBSERVATION, unit=unit, since=since, until=until, emission=emission,
-        )
-        counts["social_item"] = await _mark_social_items(
-            conn, engine, unit=unit, since=since, until=until, opted_out=opted_out,
-            registration=registration,
-        )
-        for table in (SOCIAL_ITEM_COUNT, SOCIAL_ITEM_STATE, SOCIAL_POLL):
-            counts[table.name] = await _mark_plain_source(
-                conn, table, unit=unit, since=since, until=until, emission=emission,
-                with_room=False,
-            )
-        counts["forget_request"] = await _mark_plain_source(
-            conn, FORGET_REQUEST, unit=unit, since=since, until=until, emission=emission,
-                with_room=False,
-        )
-        counts["dispute"] = await _mark_disputes(conn, unit=unit, since=since, until=until)
-        counts["fetched_pages"] = await _mark_plain_source(
-            conn, FETCHED_PAGES, unit=unit, since=since, until=until, emission=emission,
-        )
-        counts["watch_result"] = await _mark_watch_results(
-            conn, unit=unit, since=since, until=until,
-        )
-        counts["nora_act_outcome"] = await _mark_failed_acts(
-            conn, unit=unit, since=since, until=until,
+        counts = await _mark_recorded(
+            conn, engine, unit=unit, since=since, until=until, registration=registration,
+            self_ids=self_ids, opted_out=opted_out,
         )
         presence = await mark_presence_events(
             conn, registration, unit=unit, members=unit_rooms.members,
-            since_ms=since_ms, until_ms=until_ms, gap_ms=gap_ms,
+            since_ms=int(since.timestamp() * 1000), until_ms=int(until.timestamp() * 1000),
+            gap_ms=int(analytics_cfg.health_max_poll_gap_seconds * 1000),
             min_dwell_ms=int(analytics_cfg.stay_min_dwell_seconds * 1000),
             people=people, until=until,
         )

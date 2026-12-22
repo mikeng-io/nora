@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     from nora.documents.adapters.api import (
         documents_route as documents_route,
     )
+    from nora.documents.app.audience import (
+        DocumentChangeAudience as DocumentChangeAudience,
+    )
     from nora.documents.app.changes import (
         RestoreResult as RestoreResult,
     )
@@ -64,6 +67,10 @@ def __getattr__(name: str) -> Any:
 
         api = importlib.import_module(f"{__name__}.adapters.api")
         return getattr(api, name)
+    if name == "DocumentChangeAudience":
+        import importlib
+
+        return importlib.import_module(f"{__name__}.app.audience").DocumentChangeAudience
     if name in _CHANGES_EXPORTS:
         import importlib
 

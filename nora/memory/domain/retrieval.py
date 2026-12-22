@@ -179,6 +179,8 @@ class RetrievedRow:
     room_id: str | None = None
     occurrence_delivery: OccurrenceDelivery | None = None
     source_rooms: frozenset[str] = frozenset()
+    #: Its source withdrew it: it makes nothing due.
+    withdrawn: bool = False
 
     def shown_ids(self) -> tuple[str, ...]:
         own = (self.graph_id,) if self.unavailable is None else ()

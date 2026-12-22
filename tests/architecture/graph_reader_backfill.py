@@ -15,12 +15,13 @@ BACKFILL_EXCUSE = "backfill-bookkeeping"
 #: The excuse of a wake claim read that returns lifecycle keys and times only.
 WAKE_EXCUSE = "wake-bookkeeping"
 BACKFILL_MODULES = frozenset({
+    "nora.memory.adapters.cutover_check",
     "nora.memory.adapters.cutover_import",
     "nora.memory.adapters.cutover_import_io",
     "nora.subject.backfill",
     "nora.subject.backfill_state",
 })
-_IMPORT, _IMPORT_IO, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
+_CHECK, _IMPORT, _IMPORT_IO, _DRIVER, _STATE = sorted(BACKFILL_MODULES)
 
 # The driver runs only on a nora_backfill_* clone (`_require_clone` refuses any other name).
 # These reads are its own cursor, claim, partial and sizing bookkeeping: they return ids,
@@ -155,22 +156,22 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "audit keys; returns (unit, ref_id) pairs only.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "0ace22877352b7b91792"): (
-        "717ad983ced4a05b1f51",
+        "c4adccb001c6a6be49ab",
         "Reads source row_history id and superseded_by only for staged row keys via "
         "idx_row_history_key; returns history keys only, no image payloads.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "22eba2ef0d831e075226"): (
-        "717ad983ced4a05b1f51",
+        "c4adccb001c6a6be49ab",
         "Inserts collected source history ids into the transaction-local temp table on "
         "target; offline cutover bookkeeping only.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "508a1e73ae12d0c4a1cc"): (
-        "717ad983ced4a05b1f51",
+        "c4adccb001c6a6be49ab",
         "Updates target sequence ids in the transaction-local history id temp table; offline "
         "cutover bookkeeping only.",
     ),
     Site(_IMPORT_IO, "_collect_and_assign_history_ids", "6a9a9c0b3af612485a0a"): (
-        "717ad983ced4a05b1f51",
+        "c4adccb001c6a6be49ab",
         "Streams staged history keys from the transaction-local temp table in bounded "
         "batches; returns table_name and orig_key only.",
     ),
@@ -255,6 +256,35 @@ BACKFILL_SITES: dict[Site, tuple[str, str]] = {
         "900f5f502639a7add6d7",
         "Joins staged owned registry keys against target registry to refuse target_conflict "
         "before inserting; returns at most one conflicting key.",
+    ),
+    Site(_CHECK, "_broken_constraints", "8df7ff5c21ed75014fd7"): (
+        "34309198db0d84167936",
+        "Lists the constraints left NOT VALID on the offline cutover result, to validate "
+        "each in a rolled-back transaction; returns names only.",
+    ),
+    Site(_CHECK, "_claimable_before", "fa6f8183fbde946f37a9"): (
+        "72082cbb7ebc3198a738",
+        "Counts unclaimed due stimuli from before the stop whose intention is a visible open "
+        "head the settle didn't write, on the offline cutover result; returns one count.",
+    ),
+    Site(_CHECK, "_count", "d68bb746b6958098dd14"): (
+        "bd64223d036fb01fa5bb",
+        "Runs one of the cutover check's count statements on the offline result; returns "
+        "one count.",
+    ),
+    Site(_CHECK, "_hidden_searchable", "500138f28fb92fcd6a9c"): (
+        "241b85a40d49fe5b4f9f",
+        "Counts search rows of hidden messages on the offline cutover result; returns one "
+        "count.",
+    ),
+    Site(_CHECK, "_speakers", "1bd681ef7e64110d99ec"): (
+        "aeb5f715b8b614fe2c14",
+        "Counts open, visible intentions that choose their moment, by writer, on the "
+        "offline cutover result; returns one count.",
+    ),
+    Site(_CHECK, "check_settled", "e48f8e987f213379a31d"): (
+        "73ccc8c444a8a656738b",
+        "Counts claimed wake claims on the offline cutover result; returns one count.",
     ),
 }
 _OBSERVATIONS = "nora.infra.sql.observations"

@@ -15,7 +15,9 @@ from nora.domain.api import Caller, CallerKind, ContractName
 from .blobs import BlobRoute, is_blob_path, register_blob_routes
 from .body import CALLER_KEY as _CALLER_KEY
 from .body import COOKIE_AUTH_KEY as _COOKIE_AUTH_KEY
+from .body import REIDENTIFY_KEY as _REIDENTIFY_KEY
 from .body import SIGN_IN_MAX_BODY_BYTES as SIGN_IN_MAX_BODY_BYTES
+from .changes_route import ChangesRoute, register_changes_route
 from .contract import build_contract_document
 from .operations import (
     OperationRoute,
@@ -27,13 +29,7 @@ from .operations import (
 from .responses import not_found as _not_found
 from .responses import unauthorized as _unauthorized
 from .responses import unavailable_auth as _unavailable_auth
-from .routes import (
-    CONTRACT_PATH,
-    CollectionRoute,
-    RecordRead,
-    SignInStep,
-    TraceId,
-)
+from .routes import CONTRACT_PATH, CollectionRoute, RecordRead, SignInStep, TraceId
 from .sign_in import make_sign_in_view as _make_sign_in_view
 from .views import register_collection_routes as _register_collection_routes
 
@@ -119,8 +115,11 @@ def _callers_for_path(
     path: str,
     routes: Sequence[CollectionRoute[Any]],
     operations: Sequence[OperationRoute] = (),
+    changes: ChangesRoute | None = None,
 ) -> frozenset[CallerKind] | None:
     """Return the allowed caller kinds for a concrete request path, or None if unmatched."""
+    if changes is not None and path == changes.path:
+        return changes.callers
     query_callers: dict[str, set[CallerKind]] = {}
     for route in routes:
         if route.query_path is not None:
@@ -150,7 +149,7 @@ def _make_auth_middleware(
     identify: Identify,
     session_cookie: str | None,
     identify_cookie: Identify | None,
-    declared_blobs: tuple[BlobRoute, ...] = (),
+    declared_blobs: tuple[BlobRoute, ...] = (), changes: ChangesRoute | None = None,
 ) -> Any:
     @web.middleware
     async def _authenticate(
@@ -187,14 +186,14 @@ def _make_auth_middleware(
         if not isinstance(caller, Caller):
             log.error("api caller identification returned non-Caller: %s", type(caller).__name__)
             return _unavailable_auth()
-        request[_CALLER_KEY] = caller
-        request[_COOKIE_AUTH_KEY] = used_cookie
+        request[_CALLER_KEY], request[_COOKIE_AUTH_KEY] = caller, used_cookie
+        request[_REIDENTIFY_KEY] = lambda: authenticator(presented)  # the token stays in here
         try:
             return await handler(request)
         except web.HTTPNotFound:
             return _not_found()
         except web.HTTPMethodNotAllowed:
-            allowed = _callers_for_path(request.path, declared_routes, declared_operations)
+            allowed = _callers_for_path(request.path, declared_routes, declared_operations, changes)
             allowed = frozenset() if is_blob_path(request.path, declared_blobs) else allowed
             if allowed is not None and caller.kind not in allowed:
                 return _not_found()
@@ -216,7 +215,7 @@ def build_door(
     on_close: Sequence[CloseHook] = (),
     operations: Sequence[OperationRoute] = (),
     record_operation: RecordOperation | None = None,
-    blobs: Sequence[BlobRoute] = (),
+    blobs: Sequence[BlobRoute] = (), changes: ChangesRoute | None = None,
 ) -> web.Application:
     """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract."""
     declared_routes = tuple(routes)
@@ -235,10 +234,9 @@ def build_door(
             raise ValueError("sign-in steps require a session_cookie")
 
     sign_in_paths = frozenset(step.path for step in declared_steps)
-    contract_doc = build_contract_document(
-        declared_routes, sign_in_steps=declared_steps, operations=declared_operations,
-        blobs=blobs,
-    )
+    contract_doc = build_contract_document(declared_routes, sign_in_steps=declared_steps,
+                                           operations=declared_operations, blobs=blobs,
+                                           changes=changes)
 
     auth_middleware = _make_auth_middleware(
         declared_routes=declared_routes,
@@ -248,6 +246,7 @@ def build_door(
         session_cookie=session_cookie,
         identify_cookie=identify_cookie,
         declared_blobs=tuple(blobs),
+        changes=changes,
     )
     app = web.Application(middlewares=[auth_middleware])
 
@@ -265,6 +264,7 @@ def build_door(
         trace_id=trace_id,
     )
     register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id)
+    register_changes_route(app, changes, portal_origin=validated_origin)
     if declared_steps:
         if validated_origin is None or session_cookie is None:
             raise ValueError("sign-in steps require portal_origin and session_cookie")

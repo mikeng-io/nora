@@ -80,7 +80,10 @@ gh run list --workflow ci.yml --branch "$BRANCH" --event workflow_dispatch --jso
 ## Finish
 
 Inspect upstream changes for interactions. Resolve conflicts before final
-review, run affected checks and push the candidate. Use `nora-review` on the
+review, run affected checks and push the candidate. After that, master moving is
+not by itself a reason to push again: see [when master moved](reference.md#when-master-moved).
+Approved PRs that share files or need each other land as
+[one train](reference.md#one-train-for-several-prs). Use `nora-review` on the
 whole effort. Verify any repairs and state which revision and changes the
 review covered. Update the PR with actual evidence and author/reviewer details.
 - A fix reports its mutation result (`docs/engineering/conventions.md` Proving a fix).
@@ -92,14 +95,20 @@ Confirm the target, final SHA and merge authority. Set `PR` to the existing PR
 number and `FINAL_SHA` to the reviewed commit. Check
 [scanner findings](reference.md#pre-merge-scanner-findings) on it, then mark the
 draft ready: the Affected checks start only on a non-draft PR, so required checks
-are read after this, never before.
+are read after this, never before. First run `scripts.check_pr_text` with
+`--ready`: a ready PR must name its reviewer and lead `### Review` with the tally.
+The draft's green `pr-metadata` does not count: read `RC` only after the run that
+`ready_for_review` starts has finished.
 
 ```bash
 gh pr ready "$PR" && gh pr checks "$PR" --required; RC=$?; echo "RC=$RC"   # 0 pass, 8 pending
 ```
 
 `RC=8`: resume when the checks complete and read them again. Any other nonzero
-`RC`: stop and fix. On `RC=0`, confirm the head is still `FINAL_SHA` and the
+`RC`: stop and fix. Then read every job with
+`gh pr checks "$PR"`: `acceptance`, the verdict on the affected tests, is not a required
+check, so neither `--required` nor auto-merge waits for it. None may be red or pending.
+On `RC=0`, confirm the head is still `FINAL_SHA` and the
 scanner dispositions still hold, then merge with an authored merge commit. The
 merge body ends in the [provenance trailers](../../../docs/engineering/documents.md#provenance)
 (Environment, Agent, Model). Read back only after the merge succeeds:

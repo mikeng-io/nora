@@ -48,7 +48,7 @@ from nora.infra.sql.bridge_store import (
 )
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import V1_KINDS, Envelope, canonical_digest
-from nora.platform.bridge.inspection import QueueInspector
+from nora.platform.bridge.inspection import QueueInspection, QueueInspector
 from nora.platform.bridge.queue import CONSUMER_GROUP
 from nora.platform.bridge.rehydrate import (
     message_from_dict,
@@ -206,16 +206,23 @@ class BridgeRuntime:
                 await asyncio.wait_for(self._stop.wait(),
                                        timeout=interval_seconds)
 
+    async def inspect_queues(self) -> tuple[tuple[str, str, QueueInspection], ...] | None:
+        """`(platform, stream, reading)` per reader stream, or None when no inspector is wired."""
+        if self.inspector is None:
+            return None
+        return tuple([
+            (reader._platform, reader.stream,
+             await self.inspector.inspect([reader.stream], platform=reader._platform))
+            for reader in self.readers
+        ])
+
     async def queue_snapshot(self) -> dict[str, Any]:
         """One bounded inspection per reader stream as a JSON-safe dict;
         `unavailable` when unwired, never a fabricated empty readout."""
-        if self.inspector is None:
+        inspected = await self.inspect_queues()
+        if inspected is None:
             return {"status": "unavailable", "detail": "queue inspector not wired"}
-        return {
-            reader.stream: asdict(await self.inspector.inspect(
-                [reader.stream], platform=reader._platform))
-            for reader in self.readers
-        }
+        return {stream: asdict(found) for _platform, stream, found in inspected}
 
     async def health(self) -> dict[str, Any]:
         try:

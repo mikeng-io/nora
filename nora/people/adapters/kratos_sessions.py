@@ -16,6 +16,7 @@ def _to_person_session(session: KratosSession) -> PersonSession:
         expires_at=session.expires_at,
         methods=session.methods,
         active=session.active,
+        proofs=session.proofs,
     )
 
 
@@ -62,6 +63,12 @@ class KratosSessionAuthority(SessionAuthority):
         return await self._admin.drop_session(
             kratos_identity_id=identity.kratos_identity_id, session_id=session_id,
         )
+
+    async def second_factor(self, *, external_id: str) -> tuple[Outcome, bool | None]:
+        outcome, identity = await self._admin.get_by_external_id(external_id)
+        if outcome.status is not OutcomeStatus.COMPLETE or identity is None:
+            return outcome, None
+        return complete(), identity.second_factor
 
 
 class KratosSessionOpener(SessionOpener):

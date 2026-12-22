@@ -136,7 +136,8 @@ async def _door(
     await _person(bindings, sessions, "bob", {TOKEN_B: "sess-b1"})
     app = build_public_door(
         routes=public_routes(bindings=bindings, sessions=sessions),
-        operations=public_operations(bindings=bindings, sessions=sessions),
+        operations=public_operations(
+            bindings=bindings, sessions=sessions, fresh_proof_seconds=300),
         metrics=metrics if metrics is not None else Metrics(),
         bindings=bindings,
         sessions=sessions,

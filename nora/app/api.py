@@ -5,21 +5,32 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 
 from aiohttp import web
 
+from nora.app.queues_api import queues_route
+from nora.computer import (
+    computer_exports_blob_route,
+    computer_exports_route,
+    is_export_blob_key,
+)
 from nora.conversation import DirectScopeSource, TranscriptRows, messages_route
 from nora.documents import (
+    DocumentChangeAudience,
     documents_blob_route,
     documents_operations_route,
     documents_route,
 )
-from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
+from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, ContractName, Read
+from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
+from nora.infra.sql.changes import ChangeListener, listen_dsn
 from nora.location import positions_route
 from nora.memory import SubjectClaimsRead, claims_route
 from nora.obs.health import serve
@@ -44,13 +55,30 @@ from nora.people import (
     viewer_scopes,
 )
 from nora.policy import Policy
-from nora.web.v1 import BlobRoute, CollectionRoute, OperationRoute, build_door
+from nora.web.v1 import (
+    BlobPayload,
+    BlobRoute,
+    ChangeHub,
+    ChangesRoute,
+    ChangeTimings,
+    CollectionRoute,
+    OperationRoute,
+    build_door,
+)
+from nora.web.v1.changes import Clock
 
 log = logging.getLogger("nora.app.api")
 
 PRIVATE_API_HOST = "127.0.0.1"
 PRIVATE_API_PORT = 9110
 PRIVATE_API_BASE_URL = f"http://{PRIVATE_API_HOST}:{PRIVATE_API_PORT}"
+
+# Keep-alives inside a proxy's 60 s idle limit; a check a minute, so an ended session or lost
+# access closes a stream within one; an hour's life; a person's few devices, well under the door.
+LIVE_CHANGE_TIMINGS = ChangeTimings(
+    keepalive=15.0, decide=1.0, check=60.0, check_timeout=10.0, life=3600.0,
+    per_person=4, total=256, slow_bound=32,
+)
 
 
 def _make_recorder(metrics: Metrics) -> Callable[[str, str, str], None]:
@@ -109,23 +137,15 @@ def build_public_door(
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
+    changes: ChangesRoute | None = None,
 ) -> web.Application:
     """Build the instrumented public door; accepts a person's session (cookie or bearer,
     never both) and person routes only, plus optional sign-in steps bound to `portal_origin`."""
-    for route in routes:
-        if CallerKind.PERSON not in route.callers:
+    stream = (changes,) if changes is not None else ()
+    for declared in (*routes, *operations, *blobs, *stream):
+        if CallerKind.PERSON not in declared.callers:
             raise ValueError(
-                f"public door serves only person routes; refusing {route.stable_name!r}"
-            )
-    for op_route in operations:
-        if CallerKind.PERSON not in op_route.callers:
-            raise ValueError(
-                f"public door serves only person routes; refusing {op_route.stable_name!r}"
-            )
-    for blob in blobs:
-        if CallerKind.PERSON not in blob.callers:
-            raise ValueError(
-                f"public door serves only person routes; refusing {blob.stable_name!r}"
+                f"public door serves only person routes; refusing {declared.stable_name!r}"
             )
 
     async def _identify(authorization: str | None) -> Caller | None:
@@ -158,6 +178,7 @@ def build_public_door(
         operations=operations,
         record_operation=_make_operation_recorder(metrics),
         blobs=blobs,
+        changes=changes,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
@@ -178,14 +199,18 @@ def location_unit_for(policy: Policy, platform: str, conversation_id: str) -> st
 
 def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     """Every route the private door serves, gathered from its owners."""
-    return (
+    routes: list[CollectionRoute[Any]] = [
         health_route(
             adapters=deps.registry.adapters,
             registry=deps.registry,
             store=deps.audit,
             doctrine_store=deps.doctrine_store,
         ),
-    )
+    ]
+    bridge_runtime = getattr(deps, "bridge_runtime", None)
+    if bridge_runtime is not None:
+        routes.append(queues_route(runtime=bridge_runtime))
+    return tuple(routes)
 
 
 def public_routes(
@@ -201,6 +226,7 @@ def public_routes(
     location_unit: Callable[[str, str], str | None] | None = None,
     subject_claims: SubjectClaimsRead | None = None,
     screen: Callable[[str], str | None] | None = None,
+    exports: ComputerExportStore | None = None,
     direct_scope: DirectScopeSource | None = None,
     transcript: TranscriptRows | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
@@ -219,6 +245,18 @@ def public_routes(
             documents_route(
                 store=documents,
                 bindings=bindings,
+                named_rooms=functools.partial(
+                    named_viewable_rooms, topology=topology, authority=authority,
+                ),
+                room_label=room_label,
+            )
+        )
+    if exports is not None:
+        if topology is None or authority is None:
+            raise ValueError("exports, topology and authority must be provided together")
+        routes.append(
+            computer_exports_route(
+                store=exports,
                 named_rooms=functools.partial(
                     named_viewable_rooms, topology=topology, authority=authority,
                 ),
@@ -289,13 +327,18 @@ def public_operations(
     authority: AuthorityService | None = None,
     bindings: BindingStore | None = None,
     sessions: SessionAuthority | None = None,
+    fresh_proof_seconds: float | None = None,
 ) -> tuple[OperationRoute, ...]:
-    """Every operation route the public door serves, gathered from its owners."""
+    """Every operation route the public door serves, gathered from its owners. People's
+    routes take `fresh_proof_seconds` from `[identity.managed]`, never a silent default."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
-        if bindings is None or sessions is None:
-            raise ValueError("bindings and sessions must be provided together")
-        routes.append(management_operations_route(bindings=bindings, sessions=sessions))
+        if bindings is None or sessions is None or fresh_proof_seconds is None:
+            raise ValueError("bindings, sessions and fresh_proof_seconds go together")
+        routes.append(management_operations_route(
+            bindings=bindings, sessions=sessions,
+            fresh_proof_window=timedelta(seconds=fresh_proof_seconds),
+        ))
     if any(dep is not None for dep in (documents, topology, authority)):
         if documents is None or topology is None or authority is None:
             raise ValueError(
@@ -312,6 +355,42 @@ def public_operations(
     return tuple(routes)
 
 
+def live_changes(
+    *,
+    database_url: str,
+    topology: TopologySource,
+    authority: AuthorityService,
+    timings: ChangeTimings = LIVE_CHANGE_TIMINGS,
+    clock: Clock | None = None,
+    health_interval: float = 15.0,
+    health_timeout: float = 5.0,
+    backoff: Sequence[float] = (0.5, 1.0, 2.0, 5.0, 10.0, 30.0),
+) -> ChangesRoute:
+    """The change stream, its documents audience and its one listening connection, which
+    opens and closes with the door that serves it."""
+    named_rooms = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
+    hub = ChangeHub({ContractName.DOCUMENTS: DocumentChangeAudience(named_rooms)}, timings, clock)
+    listener = ChangeListener(
+        listen_dsn(database_url), hub, health_interval=health_interval,
+        health_timeout=health_timeout, backoff=backoff,
+    )
+    return ChangesRoute(hub=hub, start=listener.start, stop=listener.close)
+
+
+def _documents_blobs(documents: BlobRoute, exports: BlobRoute) -> BlobRoute:
+    """One `documents` blob route for two owners, chosen by key shape; each checks access."""
+
+    async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
+        owner = exports if is_export_blob_key(key) else documents
+        return await owner.handler(caller, key)
+
+    return replace(
+        documents,
+        media_types=tuple(dict.fromkeys((*documents.media_types, *exports.media_types))),
+        handler=_get,
+    )
+
+
 def public_blobs(
     *,
     bindings: BindingStore,
@@ -319,22 +398,25 @@ def public_blobs(
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     blobs: BlobStore | None = None,
+    exports: ComputerExportStore | None = None,
 ) -> tuple[BlobRoute, ...]:
     """Every blob route the public door serves, gathered from its owners."""
-    if not any(dep is not None for dep in (documents, topology, authority, blobs)):
+    if not any(dep is not None for dep in (documents, topology, authority, blobs, exports)):
         return ()
     if documents is None or topology is None or authority is None:
         raise ValueError("documents, topology and authority must be provided together")
-    return (
-        documents_blob_route(
-            store=documents,
-            bindings=bindings,
-            named_rooms=functools.partial(
-                named_viewable_rooms, topology=topology, authority=authority,
-            ),
-            blobs=blobs,
-        ),
+    named_rooms = functools.partial(
+        named_viewable_rooms, topology=topology, authority=authority,
     )
+    route = documents_blob_route(
+        store=documents, bindings=bindings, named_rooms=named_rooms, blobs=blobs,
+    )
+    if exports is not None:
+        route = _documents_blobs(
+            route,
+            computer_exports_blob_route(store=exports, named_rooms=named_rooms, blobs=blobs),
+        )
+    return (route,)
 
 
 async def open_private_door(
