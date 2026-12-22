@@ -24,8 +24,8 @@ thing, room, time or words. A picture whose bytes have expired leaves it.
 
 The list shows small copies, under the same access as the picture. Opening one shows the
 picture and its reading at once. Its marks are a read of their own, because a possible match
-takes time to work out; if that fails, the page says it could not look, never that nobody
-matched. There is a mark on each person or thing named:
+takes time to work out; if that fails, the names already known still show, and only the possible
+match says it could not look, never that nobody matched. There is a mark on each person or thing named:
 
 | the mark says | when | who sees it |
 |---|---|---|

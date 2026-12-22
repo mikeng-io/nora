@@ -138,7 +138,8 @@ exposure.
   and hides every sighting of them, and they stay off until they turn it on. The choice is held
   [with their identity](../identity/identity.md#social-consent) and read on every use, and it is
   complete only once the references are gone. A person who removes all of
-  their references under [You](../web/gallery.md) turns it off; *not me* never does.
+  their references under [You](../web/gallery.md) turns it off, recorded with their identity in the same transaction;
+  *not me* never does.
 - **Leaving the unit does the same**, for that unit.
 - **Removing one reference** deletes its numbers at once, not at a retention horizon, and the
   unconfirmed sightings that came nearest to it. Its picture is not learned from again.
@@ -149,7 +150,7 @@ exposure.
   as [any claim](../cognition/claims.md#disputes-deletion-and-decay) is.
 - **A possible match is never stored.** It is worked out when a person opens a picture they may
   see, against their own references only, and shown to that person alone. It leaves no trace in a
-  notice, log or metric, and no outside client receives it.
+  notice, log, metric or trace, and no outside client receives it.
 - References belong to one unit. A person in two is learned in each from what that unit may
   read.
 - **A likeness is never proof of identity.** It signs nobody in, grants nothing and settles
