@@ -24,12 +24,12 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
     REGISTRY,
 )
-from nora.infra.sql.cognitive_graph_store import pointer_id
+from nora.infra.sql.cognitive_graph_store import pointer_id, room_hub_ref
 from nora.infra.sql.item_registration import ItemPointers, RegistrationScope
 from nora.infra.sql.migrations_runner import sync_url_for
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.tool_call_log import SqlToolCallLogStore
-from nora.memory import active_act_authority
+from nora.memory import act_pass, active_act_authority, settle_pass
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -117,25 +117,66 @@ async def test_a_tool_call_takes_the_pass_room_and_outside_a_pass_records_none(e
     ]
 
 
-async def test_a_message_of_an_unlisted_room_never_joins_a_listed_room_hub(engine):
-    registration = _registration()
-    unlisted = replace(
-        NormalizedMessage("discord", _ROOM, "group", "test-author", None, _MS, "Generated", {}),
-        admitted_unit=_UNIT,
-    )
-    await SqlRecordStore(engine, registration=registration).append(
-        message=unlisted, person_id=_PERSON,
-    )
+async def _hub_sources(engine) -> set[str]:
+    # The tables of every row with a live `about` edge to the room hub of the bare id `_ROOM`.
     hub = pointer_id(_UNIT, "room", _ROOM)
+    r, e = REGISTRY.c, EDGE.c
     async with engine.connect() as conn:
-        origin = await conn.scalar(sa.select(MESSAGES.c.origin_room))
-        linked = await conn.scalar(sa.select(sa.func.count()).select_from(EDGE).where(
-            EDGE.c.dst_id == hub,
-        ))
-        hubs = await conn.scalar(sa.select(sa.func.count()).select_from(ENTITY).where(
-            ENTITY.c.pointer_kind == "room",
-        ))
-    assert (origin, linked, hubs) == (f"discord:{_ROOM}", 0, 0)
+        return set(await conn.scalars(sa.select(r.table_name).select_from(REGISTRY.join(
+            EDGE, (e.src_id == r.id) & (e.unit == r.unit),
+        )).where(e.dst_id == hub, e.type == "about", e.state == "live")))
+
+
+@pytest.mark.parametrize(("platform", "conversation", "linked"), [
+    ("signal", _ROOM, True), ("discord", _ROOM, False), ("discord", _FULL, False),
+])
+async def test_a_message_its_exchange_and_a_deed_join_only_their_own_listed_room_hub(
+    engine, platform, conversation, linked,
+):
+    registration = _registration()
+    async with engine.begin() as conn:
+        await registration.scope.register_pointers_in(conn)  # Signal's listed hub comes first.
+    message = replace(NormalizedMessage(
+        platform, conversation, "group", "test-author", None, _MS, "Generated", {},
+    ), admitted_unit=_UNIT)
+    await SqlRecordStore(engine, registration=registration).append(
+        message=message, person_id=_PERSON,
+    )
+    room = room_key(platform, conversation)
+    context = replace(_PASS, room=room, pass_id=f"pass-{platform}")
+    authority = ActAuthority(_UNIT, _PERSON, room=room, pass_context=context)
+    envelope = ActEnvelope(SqlActStore(engine, registration))
+    with act_pass(authority, envelope):
+        await envelope.record_tool(
+            authority, 0, {"name": "web_search", "toolUseId": "use-1", "input": {}}, "ok", {},
+        )
+        await settle_pass()
+    async with engine.connect() as conn:
+        stored = {
+            table: await conn.scalar(sa.text(f"SELECT origin_room FROM {table}"))  # noqa: S608
+            for table in ("messages", "graph_exchange", "graph_deed")
+        } | {"graph_stimulus": await conn.scalar(sa.text(
+            "SELECT room FROM graph_stimulus WHERE source = 'messages'",
+        ))}
+    assert set(stored.values()) == {room}
+    # A Discord id that looks like Signal's room keeps its own hub key: the platform goes once.
+    assert (pointer_id(_UNIT, "room", room_hub_ref(room)) == pointer_id(_UNIT, "room", _ROOM)) \
+        is (conversation == _ROOM)
+    linking = {"messages", "graph_exchange", "graph_deed"}
+    assert (await _hub_sources(engine) >= linking) if linked else not await _hub_sources(engine)
+
+
+async def test_an_old_bare_exchange_of_a_listed_room_keeps_its_hub_when_refolded(engine):
+    from nora.infra.sql.graph_exchanges import SqlExchanges
+
+    old = await _write_old_message(engine, _registration())
+    for _ in range(2):
+        async with engine.begin() as conn:
+            await SqlExchanges().rebuild_exchanges(conn, historical=True)
+        assert await _hub_sources(engine) == {"messages", "graph_exchange"}
+    async with engine.connect() as conn:
+        assert await conn.scalar(sa.select(MESSAGES.c.origin_room).where(
+            MESSAGES.c.graph_id == old)) == _ROOM
 
 
 async def test_a_pass_in_an_unlisted_room_writes_nothing_under_the_listed_one(engine):
@@ -270,7 +311,8 @@ INSERT INTO messages (id, platform, conversation_id, conversation_type, sender_i
     (2, 'signal', 'r1', 'group', 'a', 2000, 'u', 'item:m2', 'r1', 'two'),
     (3, 'signal', 'r1', 'group', 'a', 3000, 'u', 'item:m3', 'signal:r1', 'three'),
     (4, 'discord', 'r1', 'group', 'b', 4000, 'u', 'item:d1', 'r1', 'four'),
-    (5, 'signal', 'outside', 'group', 'c', 5000, NULL, NULL, 'outside', 'five');
+    (5, 'signal', 'outside', 'group', 'c', 5000, NULL, NULL, 'outside', 'five'),
+    (6, 'discord', 'signal:r1', 'group', 'b', 6000, NULL, NULL, 'signal:r1', 'six');
 INSERT INTO message_edit (id, message_id, ts, origin_room) VALUES (1, 1, 1100, 'r1');
 INSERT INTO message_reaction (id, message_id, sender_id, emoji, ts, origin_room)
     VALUES (1, 4, 'a', '+', 4100, 'r1');
@@ -376,14 +418,14 @@ def test_a_0168_database_upgrades_to_full_rooms_once_and_loses_no_row(pg_admin):
     for table in _ROOM_TABLES:
         assert len(placed[table]) == len(before[table]), table
         assert {row["origin_room"] for row in placed_rows(placed[table])} <= {
-            "signal:r1", "discord:r1", "signal:outside"}, table
+            "signal:r1", "discord:r1", "signal:outside", "discord:signal:r1"}, table
     # Old claims, intentions and room hubs keep what they recorded, search rows included.
     assert [row for row in placed["graph_search"] if row not in placed_rows(placed[
         "graph_search"])] == [row for row in before["graph_search"]
                               if row not in placed_rows(before["graph_search"])]
     by_id = {row["id"]: row["origin_room"] for row in placed["messages"]}
     assert by_id == {1: "signal:r1", 2: "signal:r1", 3: "signal:r1", 4: "discord:r1",
-                     5: "signal:outside"}
+                     5: "signal:outside", 6: "discord:signal:r1"}
     assert placed["message_reaction"][0]["origin_room"] == "discord:r1"
     exchanges = {row["graph_id"]: row["origin_room"] for row in placed["graph_exchange"]}
     assert exchanges == {"aggregate:x1": "signal:r1", "aggregate:xd": "discord:r1"}
@@ -391,4 +433,4 @@ def test_a_0168_database_upgrades_to_full_rooms_once_and_loses_no_row(pg_admin):
             if row["table_name"] in ("graph_exchange", "media_item")} == {
         **exchanges, "item:media": "signal:r1"}
     # The hub keeps its id, so a full room still finds it.
-    assert hub == pointer_id("u", "room", "signal:r1")
+    assert hub == pointer_id("u", "room", room_hub_ref("signal:r1"))

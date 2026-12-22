@@ -22,11 +22,11 @@ from sqlalchemy.sql.dml import Insert
 from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.identity import listed_units
-from nora.domain.lineage import room_key, room_ref, split_room
+from nora.domain.lineage import room_key, room_ref
 from nora.domain.managed import MembershipState, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
-from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id, room_hub_ref
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import MESSAGES
@@ -308,7 +308,7 @@ class RegistrationScope:
         for unit, kind, ref in keys:
             if kind == "room" and (unit, ref) not in rooms:
                 continue
-            resolved = split_room(ref)[1] if kind == "room" else ref
+            resolved = room_hub_ref(ref) if kind == "room" else ref
             if kind == "identity":
                 if ref not in canonical:
                     canonical[ref] = await self._canonical_person(ref)

@@ -25,7 +25,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     PENDING_PASS_STIMULUS,
     REGISTRY,
 )
-from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, followed_room_hub, pointer_id
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration, item_graph_id
@@ -413,8 +413,9 @@ async def _write_deed_edges(
     if folded.started_by and folded.started_by != folded.intention_id:
         targets.append(("cites", folded.started_by))
     targets.extend(("about", pointer_id(unit, "identity", person)) for person in folded.identities)
-    if folded.origin_room:
-        targets.append(("about", pointer_id(unit, "room", folded.origin_room)))
+    sources = (*folded.items, *((folded.started_by,) if folded.started_by else ()))
+    if hub := await followed_room_hub(conn, unit, folded.origin_room, sources):
+        targets.append(("about", hub))
     targets.append(("about", pointer_id(unit, "nora", "nora")))
 
     e = EDGE.c
