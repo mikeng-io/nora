@@ -69,10 +69,10 @@ async def _occurrence(engine, index, steps):
         await store.observe(act, Outcome(verdict))
 
 
-async def _series(engine, occurrences, form="act_event", value=None, **fields):
+async def _series(engine, occurrences, form="act_event", value=None, *, rule=None, **fields):
     await _intention(engine, "series", form, value or {"own_delivery": True}, trigger={
         "kind": "time", "at": _FIRST.isoformat(), "zone": "UTC",
-        "recurrence": {"every": "hourly", "count": len(occurrences)},
+        "recurrence": {"every": "hourly", "count": len(occurrences), **(rule or {})},
     }, deadline=_FIRST + timedelta(days=1), **fields)
     await _health(engine, "signal", "up")
     for index, steps in enumerate(occurrences):
@@ -105,6 +105,21 @@ async def test_a_series_is_achieved_only_when_each_occurrence_has_its_own_delive
     engine, occurrences, ending,
 ):
     await _series(engine, occurrences)
+    await condition_matcher(engine).run_once()
+    assert await _endings(engine) == {"series": ending}
+
+
+@pytest.mark.parametrize(("occurrences", "ending"), [
+    (((), (_DELIVERED,), ()), "achieved"),
+    (((), ()), None),
+    (((), (_HEADS_UP,)), None),
+    (((), (_UNCERTAIN,)), None),
+], ids=["silent-then-told", "never-told", "heads-up-only", "uncertain-only"])
+async def test_a_repeating_look_ends_with_its_first_fulfilling_delivery(
+    engine, occurrences, ending,
+):
+    """A daily price check told its person of the sale and went on looking for months."""
+    await _series(engine, (*occurrences, ()), rule={"count": 9, "stop_after_delivery": True})
     await condition_matcher(engine).run_once()
     assert await _endings(engine) == {"series": ending}
 

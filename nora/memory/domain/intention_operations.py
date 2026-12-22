@@ -95,10 +95,14 @@ RepeatUnit = Literal["minutely", "hourly", "daily", "weekly", "monthly", "yearly
 
 
 class RecurrenceInput(TypedDict):
+    """How often it comes due. To keep looking until you have something to tell, set
+    stop_after_delivery true: a look that finds nothing stays silent, and telling them ends it."""
+
     every: RepeatUnit
     count: NotRequired[int]
     interval: NotRequired[int]
     until: NotRequired[str]
+    stop_after_delivery: NotRequired[bool]
 
 
 class TimeTriggerInput(TypedDict):
@@ -391,7 +395,7 @@ def _intention(
     trigger = _with_until_bound(trigger)
     if "rooms" in raw and (not rooms or mode != "choose_moment"):
         raise InvalidFieldError("rooms")
-    if form == "achieve" and _recurs(trigger) and not _each_occurrence(condition):
+    if form == "achieve" and _recurs(trigger) and not _each_occurrence(condition, trigger):
         raise InvalidFieldError("condition")
     owner, owed_to = _string(raw, "owner"), _string(raw, "owed_to")
     graph_id = _id()
@@ -443,10 +447,11 @@ def _recurs(trigger: object) -> bool:
         trigger.get("recurrence"))
 
 
-def _each_occurrence(condition: Condition) -> bool:
-    """A recurring series achieves only by each occurrence's own delivery; untyped never does."""
-    value = condition.value
-    return condition.form == "untyped" or (
+def _each_occurrence(condition: Condition, trigger: Mapping[str, object]) -> bool:
+    """A series achieves only by its own deliveries; untyped never does, so none stops on one."""
+    value, recurrence = condition.value, trigger.get("recurrence")
+    stops = isinstance(recurrence, Mapping) and recurrence.get("stop_after_delivery") is True
+    return (condition.form == "untyped" and not stops) or (
         condition.form == "act_event" and isinstance(value, Mapping)
         and value.get("own_delivery") is True
     )
