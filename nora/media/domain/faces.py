@@ -32,7 +32,6 @@ class Face:
     at: datetime
     poster: str
     alone: bool
-    profile_picture: bool  # one own post like any other; alone only when it shows one face
     size_px: int
     detector_score: float
     sharpness: float
@@ -127,7 +126,11 @@ class MatcherSettings:
     max_runner_up_share: float = 0.7
     # Every wrong name came from one couple, so these say little about other couples.
 
-    max_references: int = 12
+    # One face split into two groups, centres at 0.66 and sharing no picture, while every two
+    # different people's centres were 0.43 or less. That one split face is all the evidence.
+    same_face_similarity: float = 0.55
+    # Above the 12 occasions a person needs, so references alone can lose one and stay learned.
+    max_references: int = 20
     # Not set by the trial: floors for a reference picture; sharpness is in the finder's own unit.
     reference_min_size_px: int = 40
     reference_min_detector_score: float = 0.9
@@ -145,6 +148,8 @@ class MatcherSettings:
             raise ValueError("group distance is a cosine distance between 0 and 2")
         if min(self.min_occasions, self.min_face_occasions, self.max_references) < 1:
             raise ValueError("at least one occasion and one reference")
+        if not -1.0 <= self.same_face_similarity <= 1.0:
+            raise ValueError("same-face similarity is a cosine similarity")
         if not 0.0 <= self.max_runner_up_share <= 1.0:
             raise ValueError("the runner-up's share of the winner's score is between 0 and 1")
         if min(self.alone_weight, self.against_weight, self.min_lead, self.sure_lead) < 0.0:
