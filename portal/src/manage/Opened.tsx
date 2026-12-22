@@ -9,7 +9,7 @@ import { platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { clock } from "../time";
 import { above, ALLOWS, given, inTree, LOOKS_AFTER, may, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
-import { around, called, GIVEN, partly } from "./Board";
+import { around, called, GIVEN, nameOf, partly } from "./Board";
 import { Sure, useManage } from "./parts";
 
 const KEEPS: Record<(typeof LOOKS_AFTER)[number], { name: MessageKey; note: MessageKey }> = {
@@ -62,7 +62,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
     if (blocks.length) return blocked(place.id, act, blocks);
     // The list holds it and it is denied already, so there is nothing left to take back.
     if (!ops.length) return ask(place.id, act, t("manage.sure.listed.stays", { name }), null);
-    if (choice === "shut" && place.kind !== "room") return ask(place.id, act, t("manage.sure.out", { name, place: place.name ?? "" }), t("manage.shutHere"));
+    if (choice === "shut" && place.kind !== "room") return ask(place.id, act, t("manage.sure.out", { name, place: nameOf(place) }), t("manage.shutHere"));
     does(place.id, act);
   };
   const kept = (action: Action, place: Place, title: string, note: string) => {
@@ -75,9 +75,9 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
       if (busy) return;
       const { ops, blocks } = toMake(own, who, place.id, [[action, to ? "allow" : "unset"]]), act = { ops, wanted: to ? [action] : [] };
       if (blocks.length) return blocked(at, act, blocks);
-      if (keeps && to) return ask(at, act, t(`manage.sure.${keeps}`, { name, unit: place.name ?? "" }), t("manage.keeps.give"));
-      if (anyone && to) return ask(at, act, t("manage.sure.shown", { place: place.name ?? "" }), t("manage.showIt"));
-      if (keeps && me) return ask(at, act, t("manage.sure.own", { unit: place.name ?? "" }), t("manage.keeps.take"));
+      if (keeps && to) return ask(at, act, t(`manage.sure.${keeps}`, { name, unit: nameOf(place) }), t("manage.keeps.give"));
+      if (anyone && to) return ask(at, act, t("manage.sure.shown", { place: nameOf(place) }), t("manage.showIt"));
+      if (keeps && me) return ask(at, act, t("manage.sure.own", { unit: nameOf(place) }), t("manage.keeps.take"));
       does(at, act);
     };
     return (
@@ -86,7 +86,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
           <div>
             <b id={`k-${at}`}>{title}</b>{note && <span className="small soft">{note}</span>}
             <Since own={own} places={places} />
-            {wide.map((w) => <span className="small soft" key={w.by.id}>{t("manage.over", { what: t(states(w.own, action, "deny") ? "manage.no" : "manage.yes"), place: w.by.name ?? "" })}</span>)}
+            {wide.map((w) => <span className="small soft" key={w.by.id}>{t("manage.over", { what: t(states(w.own, action, "deny") ? "manage.no" : "manage.yes"), place: nameOf(w.by) })}</span>)}
           </div>
           {fixed ? <span className="st">{t(on ? "manage.yes" : "manage.no")}</span> : <Switch aria-labelledby={`k-${at}`} checked={on} aria-busy={busy} disabled={!!keeps && !on && member?.ready === false} onCheckedChange={turn} />}
         </div>
@@ -133,7 +133,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
                   {!readable(place) ? <span className="st soft">{t("manage.notShown")}</span> : choice ? (
                     <div onKeyDownCapture={along}>
                       <SegmentedControl
-                        aria-label={t("manage.givenAt", { name, place: place.name ?? "" })} aria-busy={busy} data-stands={is}
+                        aria-label={t("manage.givenAt", { name, place: nameOf(place) })} aria-busy={busy} data-stands={is}
                         value={value} onValueChange={(v) => { if (!busy && v !== value) choose(place, v as Choice); }} items={items}
                       />
                     </div>
@@ -162,7 +162,7 @@ export function Opened({ who, member, unit, places, stands }: { who: Who; member
           {unit.primary && unit.actions.includes("manage_grants") && <section>{kept("direct", unit, t("manage.privately"), t("manage.privatelyNote", { name }))}</section>}
           {(own || within.length > 0) && (
             <section>
-              <h3>{t("manage.keeps", { unit: unit.name ?? "" })}</h3>
+              <h3>{t("manage.keeps", { unit: nameOf(unit) })}</h3>
               {member?.ready === false && <p className="small">{t("manage.keeps.notReady", { name })}</p>}
               {own && LOOKS_AFTER.map((action) => kept(action, unit, t(KEEPS[action].name), t(KEEPS[action].note)))}
               {within}
@@ -183,7 +183,7 @@ function Since({ own, places }: { own: Statement[]; places: Place[] }) {
   const from = places.find((p) => p.id === list?.resource && p.id !== first.resource);
   return (
     <>
-      <span className="small soft">{t(list ? (from ? "manage.fromListOf" : "manage.fromList") : first.effect === "deny" ? "manage.sinceShut" : "manage.since", { when: clock(first.since), place: from?.name ?? "" })}</span>
+      <span className="small soft">{t(list ? (from ? "manage.fromListOf" : "manage.fromList") : first.effect === "deny" ? "manage.sinceShut" : "manage.since", { when: clock(first.since), place: from ? nameOf(from) : "" })}</span>
       {own.some((s) => !s.in_force) && <span className="small">{t("manage.notYet")}</span>}
     </>
   );

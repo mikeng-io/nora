@@ -93,12 +93,15 @@ function shown(at: string): Statement[] {
   return standing.on(at).filter(({ action }) => (action === "speak" || action === "view" ? holds("manage_grants", "delegate") : action === "direct" ? holds("manage_grants") && (place!.primary || place!.kind === "workspace") : holds("delegate")));
 }
 
-export const resourceList = () => ok(page(standing.places(), "id"));
-export function statementList(resource: string) {
-  const all = shown(resource).map(({ resource: _, ...s }) => s);
+export function resourceList() {
+  const all = standing.places();
   return all.length ? ok(page(all, "id")) : nothing();
 }
-/** Those who hold something within a place, anyone first and then by name, some at a time. */
+/** What stands on a place, which may be nothing; of one that is not theirs to read, nothing is found. */
+export function statementList(resource: string) {
+  return standing.places().some((p) => p.id === resource && p.actions.some((a) => a !== "manage_members")) ? ok(page(shown(resource).map(({ resource: _, ...s }) => s), "subject,action,effect")) : nothing();
+}
+/** Those who hold something within a place, anyone first and then by name, some at a time. Null where the one to go on from holds nothing any more. */
 export function holderList(within: string, { named = "", action = [], cursor, limit }: { named?: string; action?: string[]; cursor: string | null; limit: number }) {
   const below = (id: string): string[] => [id, ...standing.places().filter((p) => p.parent === id).flatMap((p) => below(p.id))];
   const all = new Map<string, Holder>(), name = ({ subject }: Holder) => (subject === "anyone" ? "" : (subject.name ?? "\uffff").toLowerCase());
@@ -109,7 +112,8 @@ export function holderList(within: string, { named = "", action = [], cursor, li
     all.get(id)!.statements.push(rest);
   }
   const found = [...all].filter(([, h]) => !named || (h.subject !== "anyone" && name(h).includes(named.toLowerCase()))).sort(([a, x], [b, y]) => (name(x) < name(y) ? -1 : name(x) > name(y) ? 1 : a < b ? -1 : 1));
-  const from = cursor === null ? 0 : found.findIndex(([id]) => id === cursor) + 1, some = found.slice(from, from + limit);
+  const at = found.findIndex(([id]) => id === cursor), from = at + 1, some = found.slice(from, from + limit);
+  if (cursor !== null && at < 0) return null;
   if (!found.length) return nothing();
   return ok({ ...page(some.map(([, h]) => h), "anyone,name,id"), next_cursor: from + limit < found.length ? some.at(-1)![0] : null });
 }

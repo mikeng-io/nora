@@ -58,11 +58,13 @@ const find = (name: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, name);
   field.dispatchEvent(new Event("input", { bubbles: true }));
 });
+/** What the people's part says of what is going on, but for what is wrong with it. */
+const said = () => [...box.querySelectorAll(".blk > [role=status]:not(.note)")].map((p) => p.textContent);
 /** The page with Nora herself asked, who answers as the sample would unless `instead` does. */
-async function real(reads: Reads, instead: (url: URL) => Response | null = () => null, until?: string) {
+async function real(reads: Reads, instead: (url: URL, body: string) => Response | Promise<Response | null> | null = () => null, until?: string) {
   const asked: string[] = [];
   vi.stubEnv("VITE_NORA_DATA", "api");
-  vi.stubGlobal("fetch", async (request: Request) => { asked.push(request.url); return instead(new URL(request.url)) ?? (await import("../api/sample/fetch")).sampleFetch(request); });
+  vi.stubGlobal("fetch", async (request: Request) => { asked.push(request.url); return (await instead(new URL(request.url), await request.clone().text())) ?? (await import("../api/sample/fetch")).sampleFetch(request); });
   return { asked, ...(await open("people", { ...reads, proven: false, ...(until && { until }) })) };
 }
 
@@ -266,7 +268,7 @@ test("of a great many people so many are read at a time, nobody moves meanwhile,
   // A name is in no address, for those are logged.
   expect(asked.some((url) => /119/.test(decodeURIComponent(url)))).toBe(false);
   await find("nobody");
-  await sees(() => expect(box.querySelector(".blk [role=status]")?.textContent).toBe("Nobody here has that name."));
+  await sees(() => expect(said()).toEqual(["Nobody here has that name."]));
   await find("");
   expect(souls()).toEqual(first);
   await press(button(box, "Show more people"));
@@ -277,18 +279,59 @@ test("of a great many people so many are read at a time, nobody moves meanwhile,
   expect(button(box, "Show more people")).toBeUndefined();
 });
 
+test("that nobody has a name is said only once Nora has answered for that name", async () => {
+  let answer = () => {};
+  await real({ statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body.includes("Person 11") ? new Promise((done) => { answer = () => done(null); }) : null));
+  await find("nobody");
+  await sees(() => expect(said()).toEqual(["Nobody here has that name."]));
+  await find("Person 11");
+  // Until then those who were read already are looked through, and it is said that she is asked.
+  expect([souls(), said()]).toEqual([[], ["Looking for that name…"]]);
+  expect(button(box, "Show more people")).toBeUndefined();
+  await act(async () => answer());
+  await sees(() => expect(souls()).toHaveLength(10));
+  expect(said()).toEqual([]);
+});
+
+test("a name that could not be asked for is not said to be nobody's", async () => {
+  await real({ statements: only({ "room-flat": crowd(120) }) }, (_, body) => (body ? new Response("", { status: 503 }) : null));
+  await find("Person 11");
+  await sees(() => expect(box.querySelector(".blk .note.bad")).not.toBeNull());
+  expect(said()).toEqual([]);
+});
+
+test("where it cannot be read who looks after the unit, that is said", async () => {
+  await real({}, (url) => (url.searchParams.has("action") ? new Response("", { status: 503 }) : null));
+  await sees(() => expect(box.querySelector(".top .note.bad")!.textContent).toBe("Who looks after it can't be read right now."));
+  expect(box.querySelector(".top")!.textContent).not.toContain("Looked after by");
+  expect(knots("Lin")[1]).toBe("talk");
+});
+
+test("whoever may only add people is not shown an empty board as if nobody were there", async () => {
+  await real({ places: (all) => all.map((p) => ({ ...p, actions: ["manage_members"] })) }, undefined, ".blk .note");
+  expect(box.querySelector(".blk .note")!.textContent).toContain("shown only to those who decide it");
+  expect([box.querySelector(".reach"), box.textContent!.includes("Only people who were given something")]).toEqual([null, false]);
+});
+
+test("a unit without a name is spoken of all the same", async () => {
+  await open("people", { places: (all) => all.map((p) => (p.kind === "unit" ? { ...p, name: null } : p)) });
+  expect(row("Theo").textContent).toContain("All of this place");
+  await press(row("Theo").querySelector("button"));
+  expect(box.querySelector(".person1")!.textContent).toContain("Looks after this place");
+});
+
 test("where the place to go on from is gone, that is said, and the next try begins again and goes on", async () => {
   // The last one of the first page holds nothing any more once the next page is asked for.
   let all = crowd(60);
-  await real({ statements: (_, at) => (at === "room-flat" ? all : []) }, (url) => {
-    if (url.searchParams.get("cursor") !== "person-person 049") return null;
-    all = all.filter((s) => s.subject !== "anyone" && s.subject.id !== "person-person 049");
-    return new Response(JSON.stringify({ error: "invalid_cursor" }), { status: 400 });
-  });
+  const { asked } = await real({ statements: (_, at) => (at === "room-flat" ? all : []) });
+  all = all.filter((s) => s.subject !== "anyone" && s.subject.id !== "person-person 049");
+  asked.length = 0;
   await press(button(box, "Show more people"));
   // Said where the button is, for the top of the list is far away by then.
   await sees(() => expect(button(box, "Show more people")!.previousElementSibling!.className).toBe("note bad"));
   expect(box.querySelectorAll(".blk .note.bad")).toHaveLength(1);
+  // Refused, it would be refused again.
+  expect(asked.filter((url) => url.includes("cursor"))).toHaveLength(1);
   expect(souls()).toHaveLength(50);
   await press(button(box, "Show more people"));
   await sees(() => expect(souls()).toHaveLength(59));

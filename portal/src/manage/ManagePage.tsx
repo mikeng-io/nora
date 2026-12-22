@@ -11,7 +11,7 @@ import { useNames } from "../shell/people";
 import { ProofAsked } from "../shell/proof";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { above, denied, given, inTree, type Who } from "./access";
-import { Board, called } from "./Board";
+import { Board, called, nameOf } from "./Board";
 import { Health } from "./Health";
 import { Opened } from "./Opened";
 import { ToSay } from "./parts";
@@ -62,8 +62,13 @@ export function ManagePage({ view }: { view: View }) {
 }
 
 function KeptBy({ unit, places }: { unit: Place; places: Place[] }) {
-  const keepers = useKeepers(unit, places), names = useNames();
-  return <p className="soft">{keepers.length ? t("manage.keptBy", { names: names(keepers, true) }) : t("manage.lede")}</p>;
+  const { keepers, error, shownAt } = useKeepers(unit, places), names = useNames();
+  return (
+    <>
+      <p className="soft">{keepers.length ? t("manage.keptBy", { names: names(keepers, true) }) : t("manage.lede")}</p>
+      <ReadNotice error={error} what={t("read.keepers")} shownAt={shownAt} />
+    </>
+  );
 }
 
 function People({ unit, places }: { unit: Place; places: Place[] }) {
@@ -71,7 +76,7 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
   const [find, setFind] = useState("");
   const [many, setMany] = useState(PAGE);
   const named = useDeferredValue(find.trim());
-  const { people, statements, stands, whole, next, reading, ready, error, stuck, shownAt, unlisted } = useReach(unit, places, named);
+  const { people, statements, stands, whole, next, reading, ready, searching, nobody, error, stuck, shownAt, unlisted } = useReach(unit, places, named);
   const { rooms, closed, marks } = useMemo(() => {
     const there = places.filter((p) => !p.retired), some = new Set(statements.map((s) => (s.subject === "anyone" ? s.subject : s.subject.id))), all = there.flatMap((p) => [...some].map((who) => stands(who, p.id)));
     return {
@@ -104,18 +109,18 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
         {(people.length > MANY || !whole || find || named) && (
           <div className="search">
             <Search className="i" aria-hidden="true" />
-            <input className="input" type="search" aria-label={t("manage.find")} placeholder={t("manage.find")} value={find} onChange={(e) => setFind(e.target.value)} />
+            <input className="input" type="search" aria-label={t("manage.find")} placeholder={t("manage.find")} maxLength={64} value={find} onChange={(e) => setFind(e.target.value)} />
           </div>
         )}
-        {places.filter((p) => p.listing === "unavailable").map((p) => <p className="note bad" role="status" key={p.id}>{t("manage.notListedOf", { place: p.name ?? "" })}</p>)}
+        {places.filter((p) => p.listing === "unavailable").map((p) => <p className="note bad" role="status" key={p.id}>{t("manage.notListedOf", { place: nameOf(p) })}</p>)}
         {closed.length > 0 && <p className="note" role="status">{t("manage.closed", { places: listed(rooms.length ? closed.map(called) : [called(unit)]) })}</p>}
-        {!sampled && <p className="small soft">{t("manage.onlyGiven")}</p>}
-        {ready && <Board stands={stands} people={people.slice(0, many)} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
+        {!sampled && ready && (rooms.length > 0 || people.length > 0) && <p className="small soft">{t("manage.onlyGiven")}</p>}
+        {ready && (rooms.length > 0 || people.length > 0) && <Board stands={stands} people={people.slice(0, many)} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
           {(who) => <Opened key={who} who={who} member={people.find((m) => m.person.id === who)} unit={unit} places={places} stands={stands} />}
         </Board>}
-        {ready && named && !people.length && <p className="soft" role="status">{t("manage.noneFound")}</p>}
+        {(nobody || searching) && <p className="soft" role="status">{t(nobody ? "manage.noneFound" : "manage.searching")}</p>}
         <ReadNotice error={stuck} what={t("read.managed")} />
-        {ready && (people.length > many || !whole) && <button type="button" className="b q" disabled={reading} onClick={more}>{whole ? tn("manage.more", people.length - many) : t("manage.others")}</button>}
+        {ready && !searching && (people.length > many || !whole) && <button type="button" className="b q" disabled={reading} onClick={more}>{whole ? tn("manage.more", people.length - many) : t("manage.others")}</button>}
       </section>
       {unit.actions.includes("manage_members") && <ToSay title={t("manage.addPerson")} note={t("manage.addPersonNote")} words={t("manage.addPersonWords")} />}
     </>

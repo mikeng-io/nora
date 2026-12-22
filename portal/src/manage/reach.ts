@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { sampled } from "../api/demo";
 import { holders, readable, stated, type Place, type Statement } from "../api/managed";
@@ -21,12 +21,13 @@ const gathered = (all: UseQueryResult<Statement[]>[]) => ({
 
 /** Those who look after a unit, however many people it has. */
 export function useKeepers(unit: Place, places: Place[]) {
-  const given = useQuery(q.keepers(unit.id)).data, { statements } = useAround(unit, places);
-  return useMemo(() => {
+  const { data: given, error: failed, dataUpdatedAt } = useQuery(q.keepers(unit.id)), { statements, error } = useAround(unit, places);
+  const keepers = useMemo(() => {
     if (!given || !statements) return NONE;
     const all = [...statements, ...(given.payload?.items ?? []).flatMap(stated)], stands = reader(all);
     return known(all).filter((m) => looksAfter(stands, m.person.id, places, unit)).map((m) => m.person);
   }, [given, statements, places, unit]);
+  return { keepers, error: failed ?? error, shownAt: given && statements ? dataUpdatedAt : undefined };
 }
 
 /** Everybody some statements name. No more is known of them, and maybe not even the name. */
@@ -43,16 +44,16 @@ const held = (pages: Awaited<ReturnType<typeof holders>>[] = []) => new Map(page
 export function useReach(unit: Place, places: Place[], named: string) {
   const me = useMe()?.person.id, around = useAround(unit, places);
   const everyone = useInfiniteQuery(q.holders(unit.id));
-  // Only Nora can find somebody among those who were not read yet.
+  // Only Nora can find somebody among those who were not read yet. Until she answers they are looked for among the others.
   const asks = named !== "" && everyone.hasNextPage;
-  const found = useInfiniteQuery({ ...q.holders(unit.id, named), enabled: asks, placeholderData: keepPreviousData });
-  const list = asks ? found : everyone, whole = !list.hasNextPage;
+  const found = useInfiniteQuery({ ...q.holders(unit.id, named), enabled: asks }), answered = asks && !!found.data;
+  const list = answered ? found : everyone, whole = !list.hasNextPage;
   // Who is there and was given nothing, no route says yet.
   const there = useQuery({ ...q.managedPeople(unit.id), enabled: sampled });
   const statements = useMemo(() => {
-    const all = new Map([...held(everyone.data?.pages), ...held(asks ? found.data?.pages : [])]);
+    const all = new Map([...held(everyone.data?.pages), ...held(answered ? found.data?.pages : [])]);
     return [...(around.statements ?? NONE), ...[...all.values()].flatMap(stated)];
-  }, [around.statements, everyone.data, found.data, asks]);
+  }, [around.statements, everyone.data, found.data, answered]);
   const stands = useMemo(() => reader(statements), [statements]);
   const people = useMemo(() => {
     const more = there.data?.payload ?? NONE, about = new Map(more.map((m) => [m.person.id, m]));
@@ -60,12 +61,18 @@ export function useReach(unit: Place, places: Place[], named: string) {
     const byName = (a: Managed, b: Managed) => a.person.name.localeCompare(b.person.name);
     const first = known([...held(list.data?.pages).values()].flatMap(stated)).map((m) => about.get(m.person.id) ?? m), had = new Set(first.map((m) => m.person.id));
     const rest = known(around.statements ?? NONE).filter((m) => !about.has(m.person.id)).concat(more).filter((m) => !had.has(m.person.id) && has(m));
-    const all = [...(asks ? first : first.filter(has)), ...(whole ? rest.sort(byName) : [])];
+    const all = [...(answered ? first : first.filter(has)), ...(whole ? rest.sort(byName) : [])];
     // Whoever asks, then those who look after it with them, then the rest by name; but nobody moves while more are being read.
     const rank = (m: Managed) => (m.person.id === me ? 0 : looksAfter(stands, m.person.id, places, unit) ? 1 : 2);
     return whole && list.data?.pages.length === 1 ? all.sort((a, b) => rank(a) - rank(b) || byName(a, b)) : all;
-  }, [list.data, around.statements, there.data, named, asks, whole, stands, places, unit, me]);
+  }, [list.data, around.statements, there.data, named, answered, whole, stands, places, unit, me]);
   /** Reads the next of them. Where that failed all is read again first, for the place to go on from may be gone. */
   const next = () => void (list.isFetchNextPageError ? list.refetch().then(() => list.fetchNextPage()) : list.fetchNextPage());
-  return { people, statements, stands, whole, next, reading: list.isFetchingNextPage, ready: !!list.data && !!around.statements, error: (list.isFetchNextPageError ? null : list.error) ?? around.error, stuck: list.isFetchNextPageError ? list.error : null, shownAt: list.data && list.dataUpdatedAt, unlisted: there.error };
+  const ready = !!list.data && !!around.statements;
+  return {
+    people, statements, stands, whole, next, ready, reading: list.isFetchingNextPage, searching: asks && found.isPending,
+    /** Whether nobody of that name is there, which only an answer can say. */
+    nobody: ready && named !== "" && !people.length && (whole || answered),
+    error: (list.isFetchNextPageError ? null : list.error) ?? (asks ? found.error : null) ?? around.error, stuck: list.isFetchNextPageError ? list.error : null, shownAt: ready ? list.dataUpdatedAt : undefined, unlisted: there.error,
+  };
 }

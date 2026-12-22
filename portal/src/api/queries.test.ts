@@ -29,3 +29,22 @@ test("with Nora herself asked, what she does not serve yet is unavailable and ne
   await expect(proposed.lessons()).resolves.toMatchObject({ outcome: "unavailable", payload: null });
   await expect(proposed.stop("thread-passport")).resolves.toMatchObject({ outcome: "unavailable" });
 });
+
+test("a question that Nora refuses is not asked again, and one that nobody answered is", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  const fetched = vi.fn<() => Promise<Response>>();
+  vi.stubGlobal("fetch", fetched);
+  vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 500 });
+  try {
+    const [{ holders }, { newCache }] = [await import("./managed"), await import("./cache")], { onlineManager } = await import("@tanstack/react-query");
+    onlineManager.setOnline(true);
+    const times = async (answer: () => Promise<Response>) => {
+      fetched.mockReset().mockImplementation(answer);
+      await newCache().fetchQuery({ queryKey: ["one"], queryFn: () => holders("unit", "", "gone"), retry: newCache().getDefaultOptions().queries!.retry! }).catch(() => {});
+      return fetched.mock.calls.length;
+    };
+    expect(await times(async () => new Response(JSON.stringify({ error: "invalid_cursor" }), { status: 400 }))).toBe(1);
+    expect(await times(() => Promise.reject(new TypeError("no way there")))).toBe(3);
+  } finally { vi.useRealTimers(); }
+});
