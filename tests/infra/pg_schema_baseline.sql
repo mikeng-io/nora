@@ -382,6 +382,9 @@ $_$;
 );
 );
 );
+);
+);
+);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_head_pkey PRIMARY KEY (person_id, source, account_key);
@@ -473,6 +476,7 @@ ADD CONSTRAINT extraction_pkey PRIMARY KEY (id);
 ADD CONSTRAINT extraction_queue_extraction_id_fkey FOREIGN KEY (extraction_id) REFERENCES public.extraction(id);
 ADD CONSTRAINT extraction_queue_message_id_fkey FOREIGN KEY (message_id) REFERENCES public.messages(id) ON DELETE SET NULL;
 ADD CONSTRAINT extraction_queue_pkey PRIMARY KEY (id);
+ADD CONSTRAINT face_reference_pkey PRIMARY KEY (id);
 ADD CONSTRAINT fact_asserter_fact_id_fkey FOREIGN KEY (fact_id) REFERENCES public.fact(id) ON DELETE CASCADE;
 ADD CONSTRAINT fact_asserter_pkey PRIMARY KEY (fact_id, person_id, message_id);
 ADD CONSTRAINT fact_candidate_pkey PRIMARY KEY (id);
@@ -677,6 +681,7 @@ ADD CONSTRAINT pk_document_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_document_revision PRIMARY KEY (document_id, revision);
 ADD CONSTRAINT pk_edge PRIMARY KEY (id, unit);
 ADD CONSTRAINT pk_entity PRIMARY KEY (id, unit);
+ADD CONSTRAINT pk_face_refusal PRIMARY KEY (person_id, picture_sha256);
 ADD CONSTRAINT pk_graph_deed PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_ready_input PRIMARY KEY (unit, graph_id);
 ADD CONSTRAINT pk_graph_replay_receipt PRIMARY KEY (unit, pass_id);
@@ -694,6 +699,7 @@ ADD CONSTRAINT pk_managed_membership PRIMARY KEY (person_id, scope_kind, scope_i
 ADD CONSTRAINT pk_managed_scoped_name PRIMARY KEY (person_id, scope_kind, scope_id);
 ADD CONSTRAINT pk_media_item PRIMARY KEY (message_id, sha256);
 ADD CONSTRAINT pk_memory_operation PRIMARY KEY (actor, id);
+ADD CONSTRAINT pk_person_consent PRIMARY KEY (person_id, consent);
 ADD CONSTRAINT pk_registry PRIMARY KEY (id, unit);
 ADD CONSTRAINT platform_object_state_pkey PRIMARY KEY (id);
 ADD CONSTRAINT platform_observation_delivered_fkey FOREIGN KEY (delivered_message_id) REFERENCES public.messages(id) ON DELETE SET NULL;
@@ -933,6 +939,8 @@ ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.extraction_queue
 ALTER TABLE ONLY public.extraction_queue
+ALTER TABLE ONLY public.face_reference
+ALTER TABLE ONLY public.face_refusal
 ALTER TABLE ONLY public.fact
 ALTER TABLE ONLY public.fact
 ALTER TABLE ONLY public.fact
@@ -1109,6 +1117,7 @@ ALTER TABLE ONLY public.notebook_entry_revision
 ALTER TABLE ONLY public.otp_attempt
 ALTER TABLE ONLY public.otp_challenge
 ALTER TABLE ONLY public.pending_pass_stimulus
+ALTER TABLE ONLY public.person_consent
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state
@@ -1686,6 +1695,11 @@ CONSTRAINT ck_events_reasoning_is_a_mode CHECK (((reasoning IS NULL) OR (reasoni
 CONSTRAINT ck_events_status CHECK ((status = ANY (ARRAY['staged'::text, 'proposed'::text, 'confirmed'::text, 'happened'::text, 'cancelled'::text, 'lapsed'::text, 'evicted'::text])))
 CONSTRAINT ck_expired_coverage_order CHECK (("from" <= "to"))
 CONSTRAINT ck_extraction_state CHECK ((state = ANY (ARRAY['pending'::text, 'done'::text, 'retired'::text, 'failed'::text])))
+CONSTRAINT ck_face_reference_ids CHECK (((length(unit) > 0) AND (length(person_id) > 0) AND (length(matcher) > 0) AND (length(source) > 0))),
+CONSTRAINT ck_face_reference_picture CHECK ((picture_sha256 ~ '^[0-9a-f]{64}$'::text)),
+CONSTRAINT ck_face_reference_quality CHECK ((jsonb_typeof(quality) = 'object'::text))
+CONSTRAINT ck_face_refusal_person CHECK ((length(person_id) > 0)),
+CONSTRAINT ck_face_refusal_picture CHECK ((picture_sha256 ~ '^[0-9a-f]{64}$'::text))
 CONSTRAINT ck_fetched_pages_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_fetched_pages_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_fetched_pages_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -1891,6 +1905,9 @@ CONSTRAINT ck_otp_challenge_code_hash CHECK ((code_hash ~ '^[0-9a-f]{64}$'::text
 CONSTRAINT ck_otp_challenge_expiry CHECK ((expires_at > issued_at)),
 CONSTRAINT ck_otp_challenge_platform CHECK ((platform = ANY (ARRAY['signal'::text, 'whatsapp'::text]))),
 CONSTRAINT ck_otp_challenge_purpose CHECK ((purpose = ANY (ARRAY['sign_in'::text, 'adopt'::text])))
+CONSTRAINT ck_person_consent_consent CHECK ((consent = 'recognition'::text)),
+CONSTRAINT ck_person_consent_ids CHECK (((length(person_id) > 0) AND (length(set_by) > 0))),
+CONSTRAINT ck_person_consent_state CHECK ((state = ANY (ARRAY['off'::text, 'on'::text])))
 CONSTRAINT ck_platform_object_state_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_platform_object_state_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_platform_object_state_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2396,6 +2413,8 @@ CREATE INDEX idx_exchange_observation_scope ON public.exchange_observation USING
 CREATE INDEX idx_expired_coverage_unit_to ON public.expired_coverage USING btree (unit, "to");
 CREATE INDEX idx_extraction_due ON public.extraction USING btree (state, due_at);
 CREATE INDEX idx_extraction_queue_pending ON public.extraction_queue USING btree (extraction_id, queued_at);
+CREATE INDEX idx_face_reference_person ON public.face_reference USING btree (person_id);
+CREATE INDEX idx_face_reference_unit_person ON public.face_reference USING btree (unit, person_id);
 CREATE INDEX idx_fact_disputed ON public.fact USING btree (unit) WHERE (disputed_at IS NOT NULL);
 CREATE INDEX idx_fact_premise_premise_fact_id ON public.fact_premise USING btree (premise_fact_id);
 CREATE INDEX idx_fact_standing ON public.fact USING btree (unit, subject_id) WHERE (superseded_at IS NULL);
@@ -2632,6 +2651,8 @@ CREATE TABLE public.extraction (
 CREATE TABLE public.extraction_attempt (
 CREATE TABLE public.extraction_claim (
 CREATE TABLE public.extraction_queue (
+CREATE TABLE public.face_reference (
+CREATE TABLE public.face_refusal (
 CREATE TABLE public.fact (
 CREATE TABLE public.fact_asserter (
 CREATE TABLE public.fact_candidate (
@@ -2709,6 +2730,7 @@ CREATE TABLE public.notebook_entry_revision (
 CREATE TABLE public.otp_attempt (
 CREATE TABLE public.otp_challenge (
 CREATE TABLE public.pending_pass_stimulus (
+CREATE TABLE public.person_consent (
 CREATE TABLE public.platform_object_state (
 CREATE TABLE public.platform_observation (
 CREATE TABLE public.presence_corridor_speed (
@@ -4394,6 +4416,8 @@ confidence text,
 confidence text,
 confidence text,
 config_revision_id bigint,
+confirmed boolean DEFAULT false NOT NULL,
+consent text NOT NULL,
 consolidator_name text NOT NULL,
 consumed_verdict_tag text,
 consumed_verdict_tag text,
@@ -4478,6 +4502,7 @@ created_at text DEFAULT (now())::text NOT NULL,
 created_at text DEFAULT (now())::text NOT NULL,
 created_at text DEFAULT (now())::text NOT NULL,
 created_at text DEFAULT (now())::text NOT NULL,
+created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 created_at timestamp with time zone DEFAULT now() CONSTRAINT entity_created_at_not_null NOT NULL,
@@ -4997,6 +5022,7 @@ id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
+id uuid NOT NULL,
 idempotency_key text,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -5308,6 +5334,7 @@ m.hidden_at IS NOT NULL OR EXISTS (
 made_at bigint NOT NULL,
 made_at bigint NOT NULL,
 manifest_status text NOT NULL,
+matcher text NOT NULL,
 mean_arrival_minute double precision,
 mean_departure_minute double precision,
 media text[] DEFAULT '{}'::text[] NOT NULL,
@@ -5824,6 +5851,9 @@ person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
+person_id text NOT NULL,
+person_id text NOT NULL,
+person_id text NOT NULL,
 person_id text,
 person_id text,
 person_id text,
@@ -5835,6 +5865,8 @@ persons text[] DEFAULT '{}'::text[] NOT NULL,
 persons text[] NOT NULL,
 persons text[] NOT NULL,
 phase text NOT NULL,
+picture_sha256 text NOT NULL,
+picture_sha256 text NOT NULL,
 place text,
 place_confidence double precision,
 place_id integer NOT NULL,
@@ -5914,6 +5946,7 @@ provenance text NOT NULL,
 provider text NOT NULL,
 provider_model text,
 purpose text NOT NULL,
+quality jsonb NOT NULL,
 queued_at timestamp with time zone DEFAULT now() CONSTRAINT graph_arrival_queued_at_not_null NOT NULL,
 queued_at timestamp with time zone DEFAULT now() NOT NULL,
 queued_ms bigint NOT NULL,
@@ -6021,6 +6054,7 @@ recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
@@ -6555,6 +6589,8 @@ session_id bigint,
 session_id uuid,
 session_id uuid,
 sessions jsonb NOT NULL
+set_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+set_by text NOT NULL,
 set_by text NOT NULL,
 settled timestamp with time zone,
 settled_at bigint,
@@ -6599,11 +6635,13 @@ source text NOT NULL,
 source text NOT NULL,
 source text NOT NULL,
 source text NOT NULL,
+source text NOT NULL,
 source text;
 source text;
 source)
 source, p_build
 source, source, p_build
+source_at timestamp with time zone NOT NULL,
 source_digest text NOT NULL,
 source_digest text NOT NULL,
 source_excerpt text,
@@ -6710,6 +6748,7 @@ state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'pending'::text NOT NULL,
 state text DEFAULT 'prepared'::text NOT NULL,
+state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
 state text NOT NULL,
@@ -7020,6 +7059,7 @@ unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
 unit text NOT NULL,
+unit text NOT NULL,
 unit text,
 unit text,
 unit text,
@@ -7192,6 +7232,7 @@ valid_to_ms bigint NOT NULL,
 valid_to_ms bigint NOT NULL,
 valid_until bigint,
 value text NOT NULL,
+vector public.vector(128) NOT NULL,
 venue_address text,
 venue_address text,
 venue_city text,
