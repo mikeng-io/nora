@@ -134,6 +134,32 @@ Production authority handoff requires operator approval and a validated data
 handoff, in addition to configuration. Follow the
 [managed activation and recovery prerequisites](runbook.md#managed-identity-activation-and-recovery).
 
+## The public API door
+
+`[api.public]` configures `nora public-door`, a process that serves Nora's public
+API door on its own from the same image. It is off unless `enabled = true`. The
+command refuses to start, and opens no port, unless `[identity] backend =
+"managed"`, `portal_origin` and the four `[identity.managed]` URLs are set, and the
+variable `[store] database_url_env` names resolves. The refusal names the setting.
+
+| key | default | meaning |
+|---|---|---|
+| `enabled` | `false` | whether the command serves the door |
+| `host`, `port` | `127.0.0.1`, `9111` | where it listens; port 0 lets the system choose |
+| `portal_origin` | none | the portal's exact origin; a browser's change, upload or stream is accepted only from it |
+| `pool_size` | `4` | the most database connections it opens, with no overflow |
+| `statement_timeout_seconds` | `5` | how long one statement may run, and how long a read waits for a connection |
+
+It runs no migration: it is ready only while its database is at the schema head
+of its image, and Kratos (admin and public) and Keto answer. `GET /live` and
+`GET /ready` answer anyone at its root and name nothing; while it is not ready,
+every other request is unavailable. Policy and identity reload as they do in
+Nora. It cannot send a sign-in code, so both sign-in steps answer unavailable;
+a portal message is unavailable unless a running Nora answers portal turns; and
+files' bytes are unavailable when the media key, the media folder or the
+`[media.rustfs]` keys are missing, never read from a folder of its own. It has
+no client sign-in.
+
 ## Model endpoints
 
 ```toml
