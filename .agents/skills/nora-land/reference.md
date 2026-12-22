@@ -110,7 +110,7 @@ another. They cost one CI run and one merge instead of one of each per PR.
    ```
 3. Read each conflict resolution with `git show --remerge-diff`. One that changes
    behaviour goes to that member's reviewer; one that only keeps both sides does not.
-4. Open one PR. It names each member and its approved SHA, cites their `NOR-n`, carries
+4. Open one PR. It names each member and its approved SHA, cites their work issues, carries
    their producer rows, and leads `### Review` with each effort's own tally.
 5. Red: find the member at fault, rebuild without it, and leave it a draft. Green: merge
    as above, then confirm every member reads `MERGED`.
