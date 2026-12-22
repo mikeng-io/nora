@@ -30,6 +30,7 @@ of its own: a person can stop only what they can find.
 | part | read from |
 |---|---|
 | **what it is** | the anchor's own sentence |
+| **where it is** | the room the anchor came from, by name, and only for someone who may view that room now |
 | **who is in it** | the people the anchor concerns or is owed to |
 | **what it rests on** | the rows it rests on, draws on or cites: what was said, seen or counted, each with who and when |
 | **what is open** | an unanswered [offer](cards.md#offers); whose answer it waits for. A wait on the viewer that is not an offer orders the thread but is not shown here, because only an offer is answered by a pick; the rest is answered by telling Nora |

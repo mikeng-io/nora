@@ -9,7 +9,6 @@ from datetime import datetime
 from typing import Any, Literal, Protocol
 
 from nora.domain.api import MAX_PAGE_LIMIT, Page, Read
-from nora.domain.lineage import split_room
 from nora.domain.managed import CheckResult
 from nora.domain.managed_ports import BindingStore
 from nora.memory.app.api_reads import DEFAULT_READ_TIMEOUT_SECONDS as DEFAULT_READ_TIMEOUT_SECONDS
@@ -17,10 +16,12 @@ from nora.memory.app.api_reads import (
     ActivePerson,
     NotVisible,
     ReleaseGuard,
+    RoomKey,
     Unsettled,
     now_utc,
     to_utc,
 )
+from nora.memory.app.api_reads import RoomLabel as RoomLabel
 from nora.memory.app.api_reads import TextScreen as TextScreen
 
 _CLAIMS_SOURCE = "graph.claims"
@@ -54,9 +55,6 @@ _GUESS_VERDICTS: dict[str, ClaimVerdict] = {
     "holds": "holds",
     "weakened": "weakened",
 }
-
-RoomKey = tuple[str, str]
-RoomLabel = Callable[[str, str], str]
 
 
 class SubjectClaimsRead(Protocol):
@@ -146,15 +144,6 @@ class SubjectClaimReads:
     def _safe_text(self, raw: str) -> str | None:
         return self._guard.safe_text(raw)
 
-    def _room_name(self, origin_room: str | None, rooms: frozenset[RoomKey]) -> str | None:
-        if self._room_label is None or not origin_room:
-            return None
-        platform, conversation_id = split_room(origin_room)
-        if platform is None or (platform, conversation_id) not in rooms:
-            return None
-        label = self._room_label(platform, conversation_id)
-        return self._safe_text(label) if label else None
-
     async def _active_authors(self, raw_ids: set[str]) -> dict[str, ClaimSourceAuthorView]:
         return await self._guard.active_people(raw_ids)
 
@@ -221,7 +210,7 @@ class SubjectClaimReads:
             window_end=window_end,
             verdict=verdict,
             disputed_at=disputed_at,
-            room=self._room_name(claim.get("origin_room"), rooms),
+            room=self._guard.room_name(claim.get("origin_room"), rooms, self._room_label),
             from_direct_room=bool(claim.get("dm_origin")),
             sources=self._shape_sources(claim.get("evidence") or [], authors),
         )

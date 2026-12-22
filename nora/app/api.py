@@ -354,7 +354,8 @@ def public_routes(
             raise ValueError("thread_graph, screen, topology and authority go together")
         access = functools.partial(viewer_scopes, topology=topology, authority=authority)
         routes.append(threads_route(graph=thread_graph(access), bindings=bindings,
-                                    viewer_access=access, screen=screen))
+                                    viewer_access=access, screen=screen,
+                                    room_label=room_label))
     if topology is not None and authority is not None and room_label is not None:
         routes.append(
             rooms_route(

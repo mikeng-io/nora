@@ -4,13 +4,14 @@ text screen, and the active names of the people it shows."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TypeVar
 
 from nora.agent.egress import mask_coordinates
 from nora.domain.api import Read, ReadOutcome, Scope, ScopeKind
+from nora.domain.lineage import split_room
 from nora.domain.managed import PersonLifecycle
 from nora.domain.managed_ports import BindingStore
 
@@ -22,6 +23,8 @@ DEFAULT_READ_TIMEOUT_SECONDS = 5.0
 SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 
 TextScreen = Callable[[str], str | None]
+RoomKey = tuple[str, str]
+RoomLabel = Callable[[str, str], str]
 
 
 class NotVisible(Exception):  # noqa: N818 — becomes the `nothing_found` answer
@@ -114,6 +117,18 @@ class ReleaseGuard:
         """Mask coordinates whatever the content-check setting, then the reply and canary screen."""
         masked = mask_coordinates(raw)
         return None if self._screen(masked) else masked
+
+    def room_name(
+        self, origin_room: str | None, rooms: Collection[RoomKey], label: RoomLabel | None,
+    ) -> str | None:
+        """The name of the room a row came from, only when it is one of the viewer's `rooms`."""
+        if label is None or not origin_room:
+            return None
+        platform, conversation_id = split_room(origin_room)
+        if platform is None or (platform, conversation_id) not in rooms:
+            return None
+        name = label(platform, conversation_id)
+        return self.safe_text(name) if name else None
 
     async def active_people(self, raw_ids: Iterable[str]) -> dict[str, ActivePerson]:
         """Each raw id that resolves to an active, published person, under its canonical id."""
