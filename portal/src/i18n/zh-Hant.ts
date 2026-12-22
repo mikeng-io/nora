@@ -3,6 +3,7 @@ import type { Catalogue } from ".";
 
 export const hant: Catalogue = {
   "nav.label": "頁面",
+  "nav.here": "（現在這頁）",
   "nav.group": "你的群組",
   "nav.threads": "事情",
   "nav.circle": "圈子",

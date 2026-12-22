@@ -60,7 +60,7 @@ one still picture when it says so.
 
 ## Glass
 
-The menu, the conversation, what lies on the map and the phone's bar are Glisse's glass
+The menu, the conversation, what lies on the map and the phone's button are Glisse's glass
 ([ADR 0048](../docs/adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md)), coloured by the
 `--lg-` tokens at the top of `styles.css`. A large pane is `src/shell/Glaze.tsx`, which is frosted and does
 not bend; an element with a `view-transition-name` hides what is behind it from glass inside it, so
