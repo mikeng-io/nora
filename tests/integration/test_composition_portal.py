@@ -1,0 +1,78 @@
+"""The real composition with no bridged platform and no Redis (docs/design/web/chat.md: «The
+portal needs no bridge»): the runner is composed alone, reports healthy, answers a portal turn
+and shuts down. Generated placeholders."""
+
+from __future__ import annotations
+
+import tomllib
+import uuid
+from pathlib import Path
+
+import pytest
+import sqlalchemy as sa
+import tomli_w
+from aiohttp import web
+
+from nora.__main__ import build_app
+from nora.domain.lineage import PORTAL
+from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
+from tests.integration.portal_world import Echo, owe_on
+
+pytestmark = pytest.mark.integration
+
+ROOT = Path(__file__).resolve().parents[2]
+MS = 1_760_000_000_000
+
+
+@pytest.fixture
+async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_config_path):
+    """Signal on its own daemon (`mode = "direct"`), nothing bridged and no Redis URL, and one
+    person allowed `direct` on the primary unit."""
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
+    monkeypatch.delenv("NORA_REDIS_URL", raising=False)
+    daemon = web.Application()
+    daemon.router.add_get("/api/v1/accounts", lambda _: web.json_response(["+85290000100"]))
+    daemon.router.add_route("*", "/{tail:.*}", lambda _: web.json_response({"ok": True}))
+    server = await aiohttp_server(daemon)
+    cfg = tomllib.loads(example_config_path.read_text())
+    cfg["platforms"]["signal"].update(mode="direct", base_url=str(server.make_url("")).rstrip("/"))
+    cfg["store"]["data_dir"] = str(tmp_path)
+    cfg["doctrine"]["dir"] = str(ROOT / "nora" / "doctrine")
+    cfg["dreamer"]["dir"] = str(ROOT / "nora" / "prompts" / "reflection")
+    cfg["identity_file"] = str(tmp_path / "identity.toml")
+    cfg["policy_file"] = str(tmp_path / "policy.toml")
+    cfg["obs"]["metrics"]["port"] = 0
+    (tmp_path / "identity.toml").write_text(
+        "[persons.miles]\nname = \"Miles\"\n[[persons.miles.signal]]\nphone = \"+852111\"\n")
+    (tmp_path / "policy.toml").write_text(
+        'default = "deny"\n[dm]\npersons = ["miles"]\n'
+        '[[conversations]]\nplatform = "signal"\nid = "Z3JvdXA="\nlabel = "group"\n'
+        'persons = "*"\nunit = "family"\n'
+        '[units.family]\nworkspace = "default"\nprimary = true\n')
+    path = tmp_path / "config.toml"
+    path.write_text(tomli_w.dumps(cfg))
+    return path
+
+
+async def test_with_no_bridge_and_no_redis_the_app_answers_a_portal_turn(env):
+    app = await build_app(env)
+    try:
+        runtime = app.deps.bridge_runtime
+        assert (runtime.redis, runtime.readers, runtime.inspector) == (None, [], None)
+        assert (await runtime.health())["ok"] is True
+        app.deps.engagement._runner = model = Echo()  # the model is the one thing scripted
+        turn_id = await owe_on(app.deps.audit, runtime.store, "Fixture question",
+                               person="miles", at_ms=MS, operation=str(uuid.uuid4()),
+                               unit="family")
+        work = await runtime.runner._claim_next(frozenset({"turn"}))
+        assert work is not None and work.id == turn_id
+        await runtime.runner._execute(work)
+        async with runtime.store._engine.connect() as conn:
+            said = (await conn.execute(sa.select(MESSAGES.c.body).where(
+                MESSAGES.c.platform == PORTAL, MESSAGES.c.is_nora == 1))).scalars().all()
+            state = (await conn.execute(sa.select(BRIDGE_WORK.c.state).where(
+                BRIDGE_WORK.c.id == turn_id))).scalar_one()
+    finally:
+        await app.shutdown()
+    assert model.invocations == 1
+    assert said == ["reply-to-Fixture question"] and state == "done"

@@ -412,9 +412,12 @@ def resolve_otlp_headers(
 
 def trace_attributes(ctx, doctrine) -> dict:
     """Record provenance and counts only. Never include message or note content."""
+    message = ctx.message
     return {
         "tag_id": ctx.tag_id,
-        "conversation_id": ctx.message.conversation_id,
+        # A direct room's address names its person: a `dm` turn's trace carries no room.
+        **({} if message.conversation_type == "dm"
+           else {"conversation_id": message.conversation_id}),
         "doctrine_sha256": doctrine.sha256,
         "note_index_entries": len(ctx.notes),
     }
