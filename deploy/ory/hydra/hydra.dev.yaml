@@ -1,0 +1,36 @@
+# Development Hydra (v26.2.0), the issuer of client sign-ins:
+# `hydra serve all -c hydra.dev.yaml`, sqlite DSN, private admin listener.
+# Prerequisite: `hydra migrate sql up -e --yes` (DSN env or this config) before
+# the first serve. Each Nora runs her own Hydra whose issuer is her own public
+# URL; here that is the loopback public listener.
+dsn: sqlite:///var/lib/hydra/hydra.db?_fk=true
+serve:
+  public:
+    host: 127.0.0.1
+    port: 4444
+  admin:
+    host: 127.0.0.1
+    port: 4445
+urls:
+  self:
+    issuer: http://127.0.0.1:4444
+  # The portal's pages, which post each hand-off to Nora's public door.
+  login: http://127.0.0.1:4455/sign-in/issuer/login
+  consent: http://127.0.0.1:4455/sign-in/issuer/consent
+  device:
+    verification: http://127.0.0.1:4455/sign-in/issuer/code
+# Clients register themselves: a registration grants nothing until a person
+# approves it in the browser.
+oidc:
+  dynamic_client_registration:
+    enabled: true
+    default_scope:
+      - offline_access
+# Published in the issuer's metadata, so a client finds where to register.
+webfinger:
+  oidc_discovery:
+    client_registration_url: http://127.0.0.1:4444/oauth2/register
+# Development and CI only: a fixed, published value that protects nothing.
+secrets:
+  system:
+    - nora-dev-hydra-system-secret-not-for-production

@@ -24,3 +24,7 @@ from .api import (
 from .api import (
     run_get as run_get,
 )
+from .login import add_sign_in_subcommands as add_sign_in_subcommands
+from .login import run_login as run_login
+from .login import run_logout as run_logout
+from .login import signed_in_token as signed_in_token

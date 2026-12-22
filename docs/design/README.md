@@ -4,7 +4,7 @@
 
 | bundle | subject | code area | tracked by |
 |---|---|---|---|
-| [agenda](agenda/README.md) | the agenda: schedules, due deliveries and the kinds a due delivery becomes | agenda |  |
+| [agenda](agenda/README.md) | the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes | agenda |  |
 | [agent](agent/README.md) | the agent, one fresh model run per pass, built from a declared occasion | agent |  |
 | [api](api/README.md) | Nora's API: the one interface everything outside a process uses to read her or to tell her something | web |  |
 | [appearance](appearance/README.md) | appearance, the visual system every surface of Nora is drawn in | appearance |  |
