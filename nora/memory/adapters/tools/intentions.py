@@ -62,6 +62,8 @@ _REFUSALS = {
     "illegal_basis": "Use a row that supports the requested relation.",
     "unresolved_identity": "Use a known identity ID. For owner or owed_to you can also use "
         "nora or a shown person's entity handle or full ID.",
+    "unresolved_match": "Name the place or watched entity by its shown handle or full ID, never "
+        "by its name. A place must be one of that person's own places.",
     "illegal_transition": "Read the current row. Choose an operation allowed in its state "
         "and keep its kind and form when revising it.",
     "pointer_entity": "Use the row you want to change as the base. A pointer entity itself "
@@ -184,7 +186,7 @@ def _make_graph_commit(deps):
         that room. Trigger, at a time: {kind: time, at, zone}. Trigger, when a
         person says something: that identity_event plus text, their exact message.
         Trigger, on a recorded event: item_match, as arriving home (presence,
-        stay_began, place equals home id) or a member posting (social, post).
+        stay_began, place equals their home's handle) or a member posting (social, post).
         For recurrence, give every, optional interval, and inclusive until or count.
         A reminder or recurring achieve is done when sent: condition act_event {own_delivery: true}.
         Opening or revising for a request, cite the person's ask and any message adding a detail.
@@ -307,7 +309,12 @@ def resolve_operation_handles(raw: object) -> object:
         return raw
     raw = _read_times(raw)
     refs = {"base", "source", "target", "closing_evidence", "graph_id", "deed"}
-    lists = {"citations", "draws_on", "rests_on", "serves", "about", "written"}
+    lists = {"citations", "draws_on", "rests_on", "serves", "about", "written", "where"}
+    # An item match compares graph IDs: a place, and the entity a watch is about.
+    if raw.get("field") == "place":
+        refs.add("value")
+    if raw.get("family") == "watch":
+        refs.add("about")
     return {
         key: resolve_graph_handle(value) if key in refs and isinstance(value, str)
         else [resolve_graph_handle(item, allow_prefix=False) if isinstance(item, str)

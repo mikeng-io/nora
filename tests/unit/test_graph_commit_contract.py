@@ -82,7 +82,7 @@ def _admit(surface: str, raw: dict) -> Admitted | Refusal:
 
 
 #: The tool text: an item match uses its family's own item kind and a field it declares.
-_EVENT = {"presence": ("stay_began", "place"), "social": ("post", "account"),
+_EVENT = {"presence": ("stay_began", "place"), "social": ("post", "network"),
           "watch": ("changed", None)}
 _COMPARED = {"equals": "home"}
 

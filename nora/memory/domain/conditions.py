@@ -69,7 +69,7 @@ MATCH_FAMILIES: Mapping[str, MatchFamily] = {
         frozenset({"stay_began", "stay_ended", "trip_began", "trip_ended"}), location=True,
     ),
     "social": MatchFamily(
-        frozenset({"network", "account"}),
+        frozenset({"network"}),
         frozenset({"story_frame", "post", "reel", "thread_post"}),
     ),
     "watch": MatchFamily(frozenset(), frozenset({"changed"}), by_identity=False),
@@ -108,7 +108,10 @@ def _comparison(raw: object) -> tuple[Comparison | None, str]:
         return None, ".op"
     if not ("value" not in raw if op == "present" else _strings(raw, "value")):
         return None, ".value"
-    return Comparison(str(raw.get("field")), cast(Op, op), cast(str | None, value)), ""
+    field = str(raw.get("field"))
+    if field == "network" and isinstance(value, str):
+        value = value.strip().casefold()  # Shown as Instagram, recorded as instagram.
+    return Comparison(field, cast(Op, op), cast(str | None, value)), ""
 
 
 def _item_match(value: Mapping[str, object]) -> tuple[ItemMatch | None, str]:
@@ -230,6 +233,22 @@ def trigger_identity(trigger: object) -> str | None:
     """The identity an item match on a person's items names, which must be a known one."""
     condition = decode_condition_trigger(trigger)
     if isinstance(condition, ItemMatch) and MATCH_FAMILIES[condition.family].by_identity:
+        return condition.about
+    return None
+
+
+def trigger_places(trigger: object) -> tuple[str, ...]:
+    """The places an item match compares with, each by the graph ID its items carry."""
+    condition = decode_condition_trigger(trigger)
+    if not isinstance(condition, ItemMatch):
+        return ()
+    return tuple(c.value for c in condition.where if c.field == "place" and c.value is not None)
+
+
+def trigger_entity(trigger: object) -> str | None:
+    """The watched entity an item match on a watch's results names, by its graph ID."""
+    condition = decode_condition_trigger(trigger)
+    if isinstance(condition, ItemMatch) and not MATCH_FAMILIES[condition.family].by_identity:
         return condition.about
     return None
 
