@@ -15,7 +15,7 @@ import { dayLabel, hourMinute } from "../time";
 import { stir } from "../thread/mood";
 import { shown } from "./lines";
 import { talk } from "./state";
-import { drop, refuse, say, took, type, unsent, type Waiting } from "./unsent";
+import { drop, oldest, refuse, say, took, type, unsent, type Waiting } from "./unsent";
 
 /** What a line carries beside its words: its day when it is the first of one, when it was said, whether she refused it, whether it came while the page was open, and whether it stood here already as something sent. */
 export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean; fresh?: boolean; settled?: boolean };
@@ -27,7 +27,7 @@ const asMessage = ({ line, beside }: Entry): ThreadMessageLike => {
   return {
     id: line.id,
     role: "from" in line && line.from === "nora" ? "assistant" : "user",
-    content: [{ type: "text", text: line.text || ("files" in line && line.files ? tn("talk.files", line.files) : "") }, ...card],
+    content: [{ type: "text", text: [line.text, "files" in line && line.files && tn("talk.files", line.files)].filter(Boolean).join("\n") }, ...card],
     metadata: { custom: { ...beside, ...(quote && { quote }) } },
   };
 };
@@ -114,26 +114,35 @@ export function useConversation(waits: boolean) {
   return { runtime, over, unavailable: room.isError };
 }
 
-/** Sends what waits, oldest first, as soon as it can go. Sent again after a page was closed on it, it is still one message. */
+/** Runs it when no other open page of this browser is at the same work. */
+const inTurn = (name: string, signal: AbortSignal, work: () => Promise<void>) =>
+  (navigator.locks ? navigator.locks.request(name, { signal }, work).catch(() => {}) : work());
+
+/** Sends what waits, one at a time and oldest first, whichever page it was written in. Sent again after no answer or a closed page, it is still one message. */
 function useSending(waits: boolean) {
   const client = useQueryClient();
   const { who, waiting } = unsent.use();
-  const next = waiting.find((w) => !w.sent && !w.refused);
+  const next = waiting.find((w) => !w.sent && !w.refused)?.id;
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (waits || !next || who === null) return;
     let again: ReturnType<typeof setTimeout>;
-    let over = false;
-    void send(who, next).catch((e): Act & { line?: string } => {
-      // Somebody else is signed in by now, or nobody: it stays with its writer.
-      if (e instanceof SignedOut) { over = true; askAgain(); }
-      return { outcome: "unavailable" };
-    }).then(({ outcome, line }) => {
+    const left = new AbortController();
+    const goOn = () => setAttempt((n) => n + 1);
+    void inTurn(`nora/${who}/sending`, left.signal, async () => {
+      const first = oldest();
+      if (left.signal.aborted || !first) return;
+      const { outcome, line } = await send(who, first).catch((e): Act & { line?: string } => {
+        // Somebody else is signed in by now, or nobody: it stays with its writer.
+        if (e instanceof SignedOut) { left.abort(); askAgain(); }
+        return { outcome: "unavailable" };
+      });
       // Its writer may have left meanwhile. Then nothing here bears its id, and the answer changes nothing.
-      if (outcome === "unavailable") { if (!over) again = setTimeout(() => setAttempt((n) => n + 1), 5000); }
-      else if (outcome === "complete") { took(next.id, line); void client.invalidateQueries({ queryKey: q.portalLines.queryKey }); }
-      else refuse(next.id);
+      if (outcome === "unavailable") { if (!left.signal.aborted) again = setTimeout(goOn, 5000); return; }
+      if (outcome === "complete") { took(first.id, line); void client.invalidateQueries({ queryKey: q.portalLines.queryKey }); }
+      else refuse(first.id);
+      goOn();
     });
-    return () => { over = true; clearTimeout(again); };
-  }, [waits, who, next?.id, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { left.abort(); clearTimeout(again); };
+  }, [waits, who, next, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 }

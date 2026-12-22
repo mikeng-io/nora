@@ -76,6 +76,23 @@ describe("what is written and not sent", () => {
     expect(texts(one)).toEqual([]);
   });
 
+  it("is sent in the order it was written, whichever page it was written in and whatever the clock does", async () => {
+    vi.useFakeTimers({ now: 5_000 });
+    const one = await page();
+    one.writtenBy("a");
+    const two = await page();
+    two.writtenBy("a");
+    one.say("first", null);
+    vi.setSystemTime(5_010);
+    two.say("second", null);
+    vi.setSystemTime(1_000);
+    two.say("third", null);
+    vi.useRealTimers();
+    const order = [];
+    for (let next = two.oldest(); next; next = two.oldest()) { order.push(next.text); two.took(next.id); }
+    expect(order).toEqual(["first", "second", "third"]);
+  });
+
   it("cannot be written while it is not known who writes", async () => {
     const p = await page();
     p.type("hello");
