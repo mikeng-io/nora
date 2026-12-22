@@ -113,11 +113,14 @@ async def test_whatsapp_phone_and_lid_forms_record_the_same_owner(engine, world)
     assert [await _owner(engine, i) for i in (by_phone, by_lid, noras)] == ["p1"] * 3
 
 
-async def test_a_group_line_records_no_owner(engine, world):
-    row_id = await say(record_store(engine, world), GROUP, person="p1", ts=T0, body="hi all",
-                       kind="group")
+async def test_a_group_line_records_no_owner_and_is_not_counted_unowned(engine, world):
+    metrics = Metrics()
+    row_id = await say(record_store(engine, world, metrics=metrics), GROUP, person="p1", ts=T0,
+                       body="hi all", kind="group")
 
     assert await _owner(engine, row_id) is None
+    assert metrics.get("nora_direct_lines_unowned_total", platform="signal",
+                       reason="unknown") == 0
 
 
 @pytest.mark.parametrize("reason", ["unknown", "unavailable"])
