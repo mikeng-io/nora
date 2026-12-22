@@ -98,8 +98,10 @@ an account name reaches a person entry through its verified binding.
   Repeated and concurrent discovery returns the existing registration.
 - **An account's permanent identifier decides.** A platform may give some identifiers,
   such as a phone number, to somebody else later, so a binding also records the permanent
-  one, taken from the platform. A sender whose permanent identifier is another account's,
-  or is not the recorded one, is unresolved whatever else the message carries.
+  one, taken from the platform's own listing of the account and never from a message. A
+  binding made without one resolves nobody until that is done, by code or by the operator.
+  A sender whose permanent identifier is not the recorded one is unresolved, whatever else
+  the message carries.
 - Resolving an identifier returns the exact account it names, never a preferred
   account of the identity, because that account is what a proof binds to.
 - The identifier Nora receives and the one an operator can read are often

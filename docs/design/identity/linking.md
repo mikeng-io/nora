@@ -54,7 +54,9 @@ chat of an account they hold:
   the first, a person could be talked into sending a stranger's code; without the second,
   a code that leaked would let a stranger in.
 - **An identity that holds a management action links from no chat.** Its side is given in
-  the portal with a passkey or a second factor, which a phone's chats alone cannot supply.
+  the portal with the passkey or second factor an
+  [administrator](../web/sign-in.md#fresh-proof) always has, which a phone's chats can
+  neither supply nor add.
 - These private messages are read from any account, whether or not it is allowed a
   [direct room](direct-messages.md#admission), and they open none.
 - An account that is not registered is first registered as an identity of its own, then
@@ -100,9 +102,10 @@ approved survivor. The retired id stays resolvable to the survivor as a
 
 ## Unlinking
 
-Only the authenticated holder of that exact account can unlink it, except that an account
-which joined by a link can also be unlinked from any account the identity held before it,
-so somebody who approved a link on a borrowed phone has not joined for good. Installation
+The authenticated holder of an exact account can unlink it. An account that a link brought
+in can also be unlinked from an account the surviving identity held before that link, so
+nobody joins it for good through a borrowed phone. An account brought in has no such power
+over the accounts that were there before it. Installation
 authority can suspend an identity but never asserts or removes ownership. Unlinking
 detaches the binding and revokes the sessions and access that binding carried. The
 alias and historical authors remain, no earlier permission state is restored, and

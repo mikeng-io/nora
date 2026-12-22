@@ -34,7 +34,9 @@ A room joined Nora only when the operator edited a file on the host.
 4. **A new management action, manage rooms**, covers registering, removing and changing a room.
 5. **Accounts are linked by a code the person carries** from one to the other, and both still
    approve. An administrator's side is approved in the portal.
-6. **Each platform has one tool, which forwards the platform's own calls from a closed table** of
+6. **An administrator always has a passkey or a second factor.** A code sent to a chat account is
+   never an administrator's proof and never adds one.
+7. **Each platform has one tool, which forwards the platform's own calls from a closed table** of
    operations and parameters. The tool answers a request for help from that table.
 
 The design is in [administration](../design/identity/administration.md),
@@ -52,6 +54,8 @@ The design is in [administration](../design/identity/administration.md),
   whatever publishes the bridges' admission must read both.
 - **A bridge has something to let through from a room and a sender it does not know**: one marked
   form and one code form, text only.
+- **Nobody can be made an administrator before setting up a passkey or a second factor**, and one
+  who loses every one needs the operator at the host.
 - **The model must know several platforms' vocabularies.** Asking for help costs one more call.
 - **Whoever can add members to a registered group decides who may talk with Nora there.**
 - **Somebody holding an administrator's unlocked phone can do from a chat what its owner may.**
@@ -76,4 +80,4 @@ The design is in [administration](../design/identity/administration.md),
 - **Linking accounts by a matching phone number or an administrator's word.** Numbers pass to other
   people, and a wrong link joins two people's private conversations.
 
-Reopen the sixth decision if most operations turn out to need code of their own.
+Reopen the seventh decision if most operations turn out to need code of their own.

@@ -62,9 +62,12 @@ read by code ([linking](linking.md#carrying-a-code)).
   room it was sent from, one the message mentions, or one whose name stands in the
   sender's own words; a new name for a room stands there too. Anything else is asked back,
   so text in somebody's display name cannot choose for the administrator.
+- **Allowing *anyone* is not a change a chat can ask for.** It comes only with registering
+  a room.
 - Taking access away and removing a room are asked back once before they happen, and so
   is a registration that [brings new people into a unit](#registering-a-room). The answer
-  is itself a marked request from the same sender. Everything else is done and reported.
+  is itself a marked request from the same sender, such as `!!! yes`, and stands for the
+  target and values of the question it answers. Everything else is done and reported.
 
 ## Where it is asked
 
@@ -81,7 +84,7 @@ read by code ([linking](linking.md#carrying-a-code)).
 | change | needs, on the target |
 |---|---|
 | register an observed account | manage members |
-| give or take back speak, view or direct | manage grants |
+| give a person speak, view or direct, or take it back | manage grants |
 | register a room, or remove one registered from a chat | manage rooms |
 | change a room on its platform, such as its name | manage rooms, through a [platform operation](../platform/administration.md) |
 
@@ -111,19 +114,21 @@ else: until the group is a registered room she records nothing there and answers
   that is not a registration. Anyone else gets silence.
 - Nothing said before the registration is fetched. She says in the room that she is now
   part of it, and in which unit.
-- **New people are counted first.** When everyone in the group is already known in the
-  unit, it is done at once. When somebody is not, or the platform cannot list the group,
-  she asks back once, saying how many people that is, or that she cannot tell, and that
-  they will share the unit.
+- **She asks back when others would come in.** When everyone in the group is already known
+  in the unit, and nobody can join without being let in, it is done at once. Otherwise she
+  asks once: how many people are new to the unit, whether a link lets others in, what the
+  platform cannot tell her, and that all of them will share the unit.
 - **A group chat is open to its members**: the registration also allows *anyone* to speak
   and view there, because the group decides who is in it. That is a grant, so it needs
   manage grants as well; without it the room is registered without one, and she says so.
 - **A channel of a server, and a group its platform marks as public, get no such
   statement**, because strangers can walk in. Only those already allowed on the unit or
-  the server may speak there. A group that later becomes public loses the statement.
+  the server may speak there. A group that later becomes public, or whose link is opened
+  after it was registered without one, loses the statement, and she says so.
 - A private chat, a private thread and an excluded channel are never registered.
-- Removing a room retires it and retracts the statements made on it, so registering it
-  again starts from nothing. Capture stops and its history stays where it was.
+- **Removing a room retires it**: capture stops and its history stays where it was. The
+  allow for *anyone* ends with it. Every other statement on it stays, inert, so removing a
+  room and registering it again lifts nobody's deny and unseats no administrator.
 
 How such a room sits beside the configured ones is in
 [resources](resources.md#declared-registered-from-a-chat-and-discovered).

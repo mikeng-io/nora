@@ -73,6 +73,9 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 - **A management action writes only within its reach.** Its holder writes
   statements on the resource where they hold it and below, never above, and
   `manage grants` never writes a management action.
+- **A management action is given only to an identity that has a passkey or a second
+  factor** ([sign-in](../web/sign-in.md#fresh-proof)), so nobody administers on the
+  strength of a phone alone.
 - **A management action admits reading what it manages**, on its resource and below:
   the members and the accounts seen there, the statements, the rooms, or who holds the
   management actions. It never admits an account seen only elsewhere, another unit, a

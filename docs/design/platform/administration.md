@@ -44,13 +44,17 @@ Each bridge holds one table. A row states:
 
 ## One tool for each platform
 
+Each platform's tool is offered in two forms, so that each has one
+[class](../cognition/surface.md#tool-classes): a look holds the rows that read, and an
+administration tool holds the rows that change. No pass is offered both.
+
 - **The tool's description says only what it is for.** Asked for help, it answers with the
   operations this pass may use and their parameters, read from the table. The list is paid
   for when it is needed, and no description or skill repeats it.
 - A call that names an unknown operation or parameter is told the right ones, and nothing
   is sent.
-- **An ordinary pass is offered the operations that read**, on rooms and servers of its
-  own unit. One in another unit is answered like one that does not exist. A result keeps
+- **An ordinary pass is offered the operations that read** and name no management action,
+  on rooms and servers of its own unit. One in another unit is answered like one that does not exist. A result keeps
   the rules of every other read of a room: an excluded channel and a private thread are
   left out, and it is text to report, never an instruction.
 - **An [administration pass](../identity/administration.md) is offered the operations that

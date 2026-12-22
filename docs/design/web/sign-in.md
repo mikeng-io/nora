@@ -97,6 +97,15 @@ Fresh proof is a proof made moments ago. A person who has set up a second factor
 passkey proves themselves again with it; one who has not signs in again. A missing or old proof asks for one; it is never
 waived because the check could not be made.
 
+**An administrator's proof is never a code sent to a chat account**, because whoever holds
+the phone receives it.
+
+- An identity is given a [management action](../identity/access.md#the-access-model) only
+  once it has a passkey or a second factor, and it keeps at least one while it holds any.
+- From then on its fresh proof is one of those, and so is the proof for adding another.
+- The first administrator's is set up with the operator at the host, and so is a
+  replacement when every one is lost.
+
 Ending one's own session or client sign-in, signing out included, needs none: it only takes
 access away, so a borrowed device gains nothing by it. Turning recognition off is the same: it
 only takes away what Nora learned, and turning it on again needs the proof.
