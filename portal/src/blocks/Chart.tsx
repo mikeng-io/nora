@@ -11,16 +11,16 @@ const percent = inLanguage((l) => new Intl.NumberFormat(l, { style: "percent", m
 /** One measure on one axis, in one colour; the numbers themselves are always there in words. */
 export function Chart({ props: { kind, title, unit, caption, data } }: { props: Props<"Chart"> }) {
   // A currency leads its number; any other unit follows it.
-  const say = (v: number) => (!unit ? number().format(v) : /\p{Sc}$/u.test(unit) ? `${unit}${number().format(v)}` : `${number().format(v)} ${unit}`);
+  const say = (v: number) => (!unit ? number(v) : /\p{Sc}$/u.test(unit) ? `${unit}${number(v)}` : `${number(v)} ${unit}`);
   return (
     <figure className="bk-chart">
-      {title && <b>{title}</b>}
-      <figcaption>{caption}</figcaption>
+      {title && <b dir="auto">{title}</b>}
+      <figcaption dir="auto">{caption}</figcaption>
       {kind === "line" ? <Near high={220}><Line data={data} say={say} caption={caption} /></Near> : <Bars data={data} say={say} share={kind === "donut"} />}
       {kind === "line" && (
         <details>
           <summary>{t("block.numbers")}</summary>
-          <table><tbody>{data.map((d, i) => <tr key={i}><th scope="row">{d.label}</th><td className="right">{say(d.value)}</td></tr>)}</tbody></table>
+          <table><tbody>{data.map((d, i) => <tr key={i} dir="auto"><th scope="row">{d.label}</th><td className="right">{say(d.value)}</td></tr>)}</tbody></table>
         </details>
       )}
     </figure>
@@ -36,8 +36,8 @@ function Bars({ data, say, share }: { data: Data; say: (v: number) => string; sh
     <ul className="bk-bars">
       {data.map((d, i) => (
         <li key={i} style={{ "--from": `${((Math.min(0, d.value) - low) / span) * 100}%`, "--long": `${(Math.abs(d.value) / span) * 100}%` } as CSSProperties}>
-          <span>{d.label}</span>
-          <span className="right">{say(d.value)}{share && <span className="soft"> · {percent().format(Math.max(0, d.value) / total)}</span>}</span>
+          <span dir="auto">{d.label}</span>
+          <span className="right" dir="auto">{say(d.value)}{share && <span className="soft"> · {percent().format(Math.max(0, d.value) / total)}</span>}</span>
           <i aria-hidden="true" />
         </li>
       ))}
@@ -51,7 +51,9 @@ function scale(values: number[]): number[] {
   const rough = (most - low || Math.abs(most) || 1) / 3, ten = 10 ** Math.floor(Math.log10(rough));
   const step = ten * [1, 2, 2.5, 5, 10].find((n) => n * ten >= rough)!;
   const from = Math.floor(low / step), to = Math.max(from + 1, Math.ceil(most / step));
-  return Array.from({ length: to - from + 1 }, (_, i) => Number(((from + i) * step).toPrecision(12)));
+  // Rounded to the step, never to a fixed count of digits, in which large numbers close together are one.
+  const places = Math.max(0, 1 - Math.floor(Math.log10(step)));
+  return [...new Set(Array.from({ length: to - from + 1 }, (_, i) => Number(((from + i) * step).toFixed(Math.min(places, 100)))))];
 }
 
 const [W, H] = [600, 170];
@@ -62,7 +64,7 @@ function Line({ data, say, caption }: { data: Data; say: (v: number) => string; 
   const lines = scale(values);
   const [low, high] = [lines[0]!, lines.at(-1)!];
   const x = (i: number) => (i / (data.length - 1)) * W;
-  const y = (v: number) => (1 - (v - low) / (high - low)) * H;
+  const y = (v: number) => (1 - (v - low) / (high - low || 1)) * H;
   // At rest it points at the highest.
   const shown = on ?? values.indexOf(Math.max(...values));
   const point = data[shown]!;
@@ -75,8 +77,8 @@ function Line({ data, say, caption }: { data: Data; say: (v: number) => string; 
   const middle = Math.round((data.length - 1) / 2);
   return (
     <div className="bk-plot">
-      <p><b>{say(point.value)}</b> <span className="soft">{point.label}</span></p>
-      <div className="ys" aria-hidden="true">{lines.map((v) => <span key={v} style={{ top: part(y(v), H) }}>{number().format(v)}</span>)}</div>
+      <p><b dir="auto">{say(point.value)}</b> <span className="soft" dir="auto">{point.label}</span></p>
+      <div className="ys" aria-hidden="true">{lines.map((v) => <span key={v} style={{ top: part(y(v), H) }}>{number(v)}</span>)}</div>
       <div className="field" onPointerMove={find} onPointerDown={find} onPointerLeave={() => setOn(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={caption}>
           {lines.map((v) => <line key={v} x1="0" x2={W} y1={y(v)} y2={y(v)} />)}
@@ -86,7 +88,7 @@ function Line({ data, say, caption }: { data: Data; say: (v: number) => string; 
         {on !== null && <s aria-hidden="true" style={{ left: part(x(shown), W) }} />}
         <i aria-hidden="true" style={{ left: part(x(shown), W), top: part(y(point.value), H) }} />
       </div>
-      <div className="xs" aria-hidden="true">{[...new Set([0, ...(data.length > 4 ? [middle] : []), data.length - 1])].map((i) => <span key={i}>{data[i]!.label}</span>)}</div>
+      <div className="xs" aria-hidden="true">{[...new Set([0, ...(data.length > 4 ? [middle] : []), data.length - 1])].map((i) => <span key={i} dir="auto">{data[i]!.label}</span>)}</div>
     </div>
   );
 }

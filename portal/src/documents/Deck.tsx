@@ -58,11 +58,11 @@ export default function Deck({ id, blobs, name, note, slides, at, go, leave }: G
             <Reading value={read}>{slide.parts.map((part, i) => <Drawn key={i} of={part} />)}</Reading>
           </div>
         </div>
-        <div className="under">
-          <p className="soft"><b>{name}</b>{note && <span>{note}</span>}</p>
-          <button type="button" className="ib" disabled={at === 0} onClick={() => step(-1)} aria-label={t("slides.previous")}><ChevronLeft className="i" aria-hidden="true" /></button>
+        <div className="slidebar">
+          <p className="soft"><b dir="auto">{name}</b>{note && <span>{note}</span>}</p>
+          <button type="button" className="ib" aria-disabled={at === 0} onClick={() => step(-1)} aria-label={t("slides.previous")}><ChevronLeft className="i" aria-hidden="true" /></button>
           <span className="mono" role="status"><span className="sr">{t("slides.at", { title: slide.title, at: at + 1, all: slides.length })}</span><span aria-hidden="true">{t("block.of", { value: at + 1, max: slides.length })}</span></span>
-          <button type="button" className="ib" disabled={at === slides.length - 1} onClick={() => step(1)} aria-label={t("slides.next")}><ChevronRight className="i" aria-hidden="true" /></button>
+          <button type="button" className="ib" aria-disabled={at === slides.length - 1} onClick={() => step(1)} aria-label={t("slides.next")}><ChevronRight className="i" aria-hidden="true" /></button>
           <button type="button" className="ib" onClick={leave} aria-label={t("slides.leave")}><X className="i" aria-hidden="true" /></button>
           <i style={{ transform: `scaleX(${(at + 1) / slides.length})` }} aria-hidden="true" />
         </div>

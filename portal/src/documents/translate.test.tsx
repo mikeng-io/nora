@@ -96,7 +96,7 @@ describe("on the page", () => {
   /** What the page writes in its reader's words rather than as it was given, and what it shows by where it stands. */
   const shown = ({ key, value, of }: Leaf): string | null => {
     if (["tone", "status", "align", "kind", "columns", "lat", "lng", "media"].includes(key) || (of === "Grid" && key === "columns")) return null;
-    if (key === "capacity" || typeof value === "number") return number().format(value as number);
+    if (key === "capacity" || typeof value === "number") return number(value as number);
     if (key === "date" || key === "asOf") return writtenDay(value, key === "date");
     return value.replace(/\*\*|`|(^|\n)- /g, (m) => (m.startsWith("\n") ? "\n" : "")).replace(/\*(?=\S)|(?<=\S)\*/g, "").replace(/\s+/g, " ").trim();
   };
@@ -108,6 +108,16 @@ describe("on the page", () => {
     // The first new word of each input, by where it stands on the page.
     const titles = all.filter((l) => ["title", "key", "caption"].includes(l.key) && /^w\d+q$/.test(String(l.value)) && ["Section", "KeyValue", "Accordion", "Callout"].includes(l.of)).map((l) => text.indexOf(`${l.value}`));
     expect(titles).toEqual([...titles].sort((a, b) => a - b));
+  });
+
+  it("each text of a document is read from the side its own script begins at", async () => {
+    for (const given of everything({ optional: true, many: 2 })) {
+      await open(given);
+      const words = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), without: string[] = [];
+      while (words.nextNode()) { const at = words.currentNode.parentElement!; if (/w\d+q/.test(words.currentNode.textContent!) && !at.closest("[dir=auto], .bk-code")) without.push(at.outerHTML.slice(0, 120)); }
+      expect(without).toEqual([]);
+      await undo();
+    }
   });
 
   it("plain words stay plain, code stays code, and a cell past the last heading is there", async () => {

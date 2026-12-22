@@ -120,3 +120,38 @@ test("slides are walked by the keyboard, are where the address says, and give th
   await shows(() => expect(box.querySelector("dialog.slides")).toBeNull());
   expect([at(), document.activeElement]).toEqual(["/documents/doc-hill", named("Slides")]);
 });
+
+test("at either end of the slides and of the pictures the keys go on working, for the focus stays on its button", async () => {
+  await open("/documents/doc-hill");
+  await shows(() => expect(named("Slides")).toBeDefined());
+  await press(named("Slides"));
+  await shows(() => expect(named("Next slide")).toBeDefined());
+  const heading = () => box.querySelector("dialog.slides :is(h1, h2)")?.textContent;
+  for (let i = 0; i < 6; i++) await press(named("Next slide"));
+  await shows(() => expect(heading()).toBe("People and sources"));
+  // A button that is switched off loses the focus, and with it every key.
+  expect([named("Next slide").hasAttribute("disabled"), named("Next slide").getAttribute("aria-disabled")]).toEqual([false, "true"]);
+  await key("ArrowLeft");
+  await shows(() => expect(heading()).toBe("If things change"));
+  await act(async () => void box.querySelector("dialog.slides")!.dispatchEvent(new Event("cancel", { cancelable: true })));
+  await press(box.querySelector<HTMLElement>(".docsheet .bk-gallery button")!);
+  await press(named("Next picture"));
+  await press(named("Next picture"));
+  expect([named("Next picture").hasAttribute("disabled"), named("Next picture").getAttribute("aria-disabled")]).toEqual([false, "true"]);
+  await key("ArrowLeft");
+  expect(box.querySelector("dialog.bk-large")!.getAttribute("aria-label")).toBe("Blue ridges in the morning");
+});
+
+test("a key that has a use where the focus is does not also change the slide", async () => {
+  await open("/documents/doc-hill?slide=3");
+  await shows(() => expect(box.querySelector("dialog.slides .bk-table")).not.toBeNull());
+  const heading = () => box.querySelector("dialog.slides h2")!.textContent;
+  const goes = async (from: HTMLElement, name: string) => { await act(async () => from.focus()); const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }); await act(async () => void from.dispatchEvent(e)); return [e.defaultPrevented, heading()]; };
+  const table = box.querySelector<HTMLElement>("dialog.slides .bk-table")!;
+  // Space presses the button, and an arrow moves a table that is wider than its place.
+  expect(await goes(named("Previous slide"), " ")).toEqual([false, "Who and what"]);
+  Object.defineProperty(table, "scrollWidth", { value: 900, configurable: true });
+  expect(await goes(table, "ArrowRight")).toEqual([false, "Who and what"]);
+  Object.defineProperty(table, "scrollWidth", { value: 0 });
+  expect(await goes(table, "ArrowRight")).toEqual([true, "If things change"]);
+});

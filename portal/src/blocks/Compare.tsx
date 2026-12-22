@@ -10,7 +10,7 @@ type Shown = Omit<Props<"Compare">["options"][number], "title"> & { title: strin
 export const Options = ({ of, label }: { of: Shown[]; label?: string }) => (
   <ul className="bk-compare" aria-label={label} style={{ "--many": of.length } as CSSProperties}>
     {of.map((o, i) => (
-      <li key={i} data-best={o.best}>
+      <li key={i} dir="auto" data-best={o.best}>
         {o.picture ? <Photo of={o.picture} /> : <i />}
         <div>
           <p className="bk-top"><b>{o.title}</b>{o.best && <span className="tag cu">{t("block.best")}</span>}</p>

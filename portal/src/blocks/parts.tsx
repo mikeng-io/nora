@@ -14,8 +14,8 @@ export const Page = ({ props: { title, subtitle, cover }, children }: Held<"Page
   <article className="doc">
     <header className={cover ? "bk-head covered" : "bk-head"}>
       {cover && <Photo of={cover} near />}
-      <h1>{title}</h1>
-      {subtitle && <p>{subtitle}</p>}
+      <h1 dir="auto">{title}</h1>
+      {subtitle && <p dir="auto">{subtitle}</p>}
     </header>
     {children}
   </article>
@@ -26,8 +26,8 @@ export function Section({ props: { title, number, text }, children }: Held<"Sect
   const Heading = `h${Math.min(level, 6)}` as "h2";
   return (
     <section className="bk-section">
-      {(title || number) && <Heading tabIndex={-1}>{number && <span className="soft">{number}. </span>}{title}</Heading>}
-      {text && <p className="soft">{text}</p>}
+      {(title || number) && <Heading tabIndex={-1} dir="auto">{number && <span className="soft">{number}. </span>}{title}</Heading>}
+      {text && <p className="soft" dir="auto">{text}</p>}
       <Level value={level + 1}>{children}</Level>
     </section>
   );
@@ -46,19 +46,20 @@ export function Grid({ props: { columns }, children }: Held<"Grid">) {
 export const Text = ({ props }: { props: Props<"Text"> }) => <Words text={props.text} />;
 
 export function Facts({ props: { items } }: { props: Props<"Facts"> }) {
-  if (items.every((it) => !it.label)) return <ul className="bk-tags">{items.map((it, i) => <li key={i} className="tag"><Marked mark={it.mark} />{it.value}</li>)}</ul>;
-  return <dl className="bk-facts">{items.map((it, i) => <div key={i}><dt>{it.label}</dt><dd><Marked mark={it.mark} />{it.value}</dd></div>)}</dl>;
+  if (items.every((it) => !it.label)) return <ul className="bk-tags">{items.map((it, i) => <li key={i} className="tag" dir="auto"><Marked mark={it.mark} />{it.value}</li>)}</ul>;
+  return <dl className="bk-facts">{items.map((it, i) => <div key={i} dir="auto"><dt>{it.label}</dt><dd><Marked mark={it.mark} />{it.value}</dd></div>)}</dl>;
 }
 
-/** A number as it was written, to its last digit. */
-export const number = inLanguage((l) => new Intl.NumberFormat(l, { maximumFractionDigits: 20 }));
+const digits = inLanguage((l) => new Intl.NumberFormat(l, { maximumFractionDigits: 20 }));
+/** A number as it was written, without the last digits that adding up leaves behind, as in 0.30000000000000004. */
+export const number = (v: number) => digits().format(Number.isInteger(v) ? v : Number(v.toPrecision(15)));
 
 export function Figure({ props }: { props: Props<"Figure"> }) {
   const { label, detail, mark } = props;
   return (
-    <div className="bk-figure">
+    <div className="bk-figure" dir="auto">
       <span className="soft">{!detail && <Marked mark={mark} />}{label}</span>
-      {"date" in props ? <Until {...props} /> : <b><Digits text={"target" in props ? t("block.of", { value: number().format(props.value), max: number().format(props.target) }) : props.value} /></b>}
+      {"date" in props ? <Until {...props} /> : <b dir="auto"><Digits text={"target" in props ? t("block.of", { value: number(props.value), max: number(props.target) }) : props.value} /></b>}
       {"target" in props && (
         <div className="bk-meter" data-mark={mark} role="progressbar" aria-label={label} aria-valuenow={Math.min(props.value, props.target)} aria-valuemin={0} aria-valuemax={props.target}>
           <i style={{ transform: `scaleX(${Math.min(1, props.value / props.target)})` }} />
@@ -85,12 +86,12 @@ function Until({ date, time }: { date: string; time?: string | undefined }) {
 }
 
 export const Note = ({ props: { title, text, mark } }: { props: Props<"Note"> }) => (
-  <div className="bk-note" data-mark={mark} role="note"><Marked mark={mark} /><div><b>{title}</b>{text && <p>{text}</p>}</div></div>
+  <div className="bk-note" data-mark={mark} role="note" dir="auto"><Marked mark={mark} /><div><b>{title}</b>{text && <p>{text}</p>}</div></div>
 );
 
 export const More = ({ props: { items } }: { props: Props<"More"> }) => (
   <div className="bk-more">
-    {items.map((it, i) => <details key={i}><summary>{it.title}<ChevronDown className="i" aria-hidden="true" /></summary><Words text={it.text} /></details>)}
+    {items.map((it, i) => <details key={i} dir="auto"><summary>{it.title}<ChevronDown className="i" aria-hidden="true" /></summary><Words text={it.text} /></details>)}
   </div>
 );
 
@@ -100,8 +101,8 @@ export function Table({ props: { caption, columns, rows, align, footer } }: { pr
   const cells = (row: string[], Cell: "td" | "th" = "td") => Array.from({ length: wide }, (_, i) => <Cell key={i} scope={Cell === "th" ? "col" : undefined} className={align?.[i]}>{row[i]}</Cell>);
   return (
     <div className="bk-table" role="region" tabIndex={0} aria-label={caption ?? t("block.table")}>
-      <table>
-        {caption && <caption>{caption}</caption>}
+      <table dir="auto">
+        {caption && <caption dir="auto">{caption}</caption>}
         {columns.some(Boolean) && <thead><tr>{cells(columns, "th")}</tr></thead>}
         <tbody>{rows.map((r, i) => <tr key={i}>{cells(r)}</tr>)}</tbody>
         {footer && <tfoot><tr>{cells(footer)}</tr></tfoot>}

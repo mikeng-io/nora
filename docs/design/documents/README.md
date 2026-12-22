@@ -56,7 +56,7 @@ format, none is stored, and there is no second renderer on the server.
 | **page** | the whole document on one sheet |
 | **contents** | the sections of a long document, to go to one and to see which one is being read |
 | **slides** | the opening, then one top-level section a slide, over the whole screen. The address names the slide, so it can be shared and returned to |
-| **paper** | the browser's own print, which is also how a document becomes a PDF: light whatever the theme, everything closed opened, nothing cut off, addresses written out |
+| **paper** | the browser's own print, which is also how a document becomes a PDF: light whatever the theme, everything closed opened, nothing cut off, addresses written out. Printed from the page it waits until everything is drawn. The browser's own menu waits for nothing, so a map or a diagram that is not drawn by then is there in its words |
 | **an older version** | a revision as it was, which says that it is one and leads back to the current one |
 
 - **The page is the reader's, the words are the writer's.** Dates, counts and every word the
@@ -65,9 +65,11 @@ format, none is stored, and there is no second renderer on the server.
 - **What a reader does to a document stays with them.** A tick, an opened entry or a chosen
   stop changes nothing for anyone else and never reaches Nora.
 - **A long document never makes its reader wait.** What is costly to draw, a map, a diagram or a chart,
-  is drawn as the reader comes near it, and the words around it never wait for it.
+  is drawn as the reader comes near it, or one at a time while they do nothing, and the words
+  around it never wait for it.
 - **What cannot be shown says so in its place**, by name: a picture that is gone, a place the
-  map does not hold, a diagram that cannot be drawn. The rest of the document stands.
+  map does not hold, a map or a diagram that cannot be drawn. That the map does not reach a place is
+  said only where it is known how far it reaches. The rest of the document stands.
 
 ## Invariants
 

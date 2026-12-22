@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { LngLat, Person } from "../api/proposed";
 import { cameraFor, lngLat, merc } from "../map/frame";
 import { nowMs } from "../now";
-import { useDark } from "../shell/dark";
+import { onPaper, useDark } from "../shell/dark";
 import { useOffline } from "../shell/online";
 import { Avatar } from "../shell/people";
 import type { Taken } from "../map/still";
@@ -43,13 +43,17 @@ export function CityPicture({ points: now, marks = [], closest = 15.4, tilt = fa
   const [picture, setPicture] = useState<(Taken & { dark: boolean }) | null>(null);
   const [failed, setFailed] = useState(false);
   const dark = useDark();
+  const paper = onPaper.use();
   const offline = useOffline();
   const [at] = useState(() => quarterHour(nowMs()));
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const seen = new ResizeObserver(() => el.clientWidth && setSize([el.clientWidth, el.clientHeight]));
+    const measure = () => { const [w, h] = [el.clientWidth, el.clientHeight]; if (w) setSize((was) => (was?.[0] === w && was[1] === h ? was : [w, h])); };
+    const seen = new ResizeObserver(measure);
     seen.observe(el);
+    // One far down a long page is not reported on until somebody comes near it.
+    measure();
     return () => seen.disconnect();
   }, []);
   const key = JSON.stringify(points);
@@ -83,7 +87,7 @@ export function CityPicture({ points: now, marks = [], closest = 15.4, tilt = fa
   const pinned = spots && (marks[0]?.pin ? apart(spots.slice(0, marks.length), 32) : spots);
   return (
     <span className="picture" ref={box} data-drawing={(!failed && !offline && picture?.dark !== dark) || undefined}>
-      {picture && <img src={picture.url} alt="" className="swap" />}
+      {picture && <img src={picture.url} alt="" className="swap" data-dark={picture.dark || undefined} />}
       {spots && way && <svg className="way" aria-hidden="true"><path d={way.drawn(spots.slice(marks.length))} /></svg>}
       {pinned && marks.map((m, i) => {
         const [x, y] = pinned[i]!;
@@ -95,7 +99,7 @@ export function CityPicture({ points: now, marks = [], closest = 15.4, tilt = fa
           </span>
         );
       })}
-      {!picture && (failed || offline) && none}
+      {!picture && (failed || offline || paper) && none}
       {children}
     </span>
   );

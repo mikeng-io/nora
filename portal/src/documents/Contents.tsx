@@ -34,7 +34,7 @@ export function Contents({ root, sheet }: { root: Root; sheet: RefObject<HTMLEle
     settle();
     to?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
   };
-  const items = <ol>{all.map(({ at, title }) => <li key={at}><button type="button" aria-current={here === at || undefined} onClick={() => go(at)}>{title}</button></li>)}</ol>;
+  const items = <ol>{all.map(({ at, title }) => <li key={at}><button type="button" dir="auto" aria-current={here === at || undefined} onClick={() => go(at)}>{title}</button></li>)}</ol>;
   return (
     <nav className="contents" aria-label={t("document.contents")}>
       <details><summary>{t("document.contents")}<ChevronDown className="i" aria-hidden="true" /></summary>{items}</details>

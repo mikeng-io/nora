@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import { onPaper } from "../shell/dark";
 import { blobUrl } from "../api/pictures";
 import type { Mark } from "./blocks";
+import { whenCalm } from "./calm";
 
 export type Blob = Schemas["DocumentBlobRef"];
 /** What is being read: the document its ticks are kept for, and where its pictures are fetched. */
@@ -23,16 +24,19 @@ export function Marked({ mark }: { mark: Mark | undefined }) {
   return <span className="bk-mark" data-mark={mark} role="img" aria-label={t(`block.mark.${mark}`)}><Icon className="i" aria-hidden="true" /></span>;
 }
 
-/** Holds back what is costly to draw until a reader comes near it. On paper everything is there. */
+/** Holds back what is costly to draw until a reader comes near it, or the page of a document is calm. On paper everything is there. */
 export function Near({ children, high }: { children: ReactNode; high: number }) {
   const paper = onPaper.use();
   const [near, setNear] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const whole = use(Reading).id !== null;
   useEffect(() => {
-    const view = new IntersectionObserver(([e]) => { if (e?.isIntersecting) { setNear(true); view.disconnect(); } }, { rootMargin: "700px 0px" });
+    if (near) return;
+    const view = new IntersectionObserver(([e]) => { if (e?.isIntersecting) setNear(true); }, { rootMargin: "700px 0px" });
     view.observe(box.current!);
-    return () => view.disconnect();
-  }, []);
+    const off = whole ? whenCalm(() => setNear(true)) : undefined;
+    return () => { view.disconnect(); off?.(); };
+  }, [near, whole]);
   const drawn = near || paper;
   return <div ref={box} className="bk-near" style={drawn ? undefined : { minHeight: high }}>{drawn && children}</div>;
 }
@@ -45,7 +49,7 @@ type Given<T extends "a" | "img" | "pre" | "code"> = ComponentPropsWithoutRef<T>
 function Code({ children, node }: Given<"pre">) {
   const code = node?.children?.[0] as { properties?: { className?: string[] }; data?: { meta?: string } } | undefined;
   const named = [code?.properties?.className?.[0]?.replace("language-", ""), code?.data?.meta].filter(Boolean).join(" ");
-  return <figure className="bk-code">{named && <figcaption>{named}</figcaption>}<pre tabIndex={0} aria-label={named || t("block.code")}>{children}</pre></figure>;
+  return <figure className="bk-code">{named && <figcaption dir="auto">{named}</figcaption>}<pre tabIndex={0} aria-label={named || t("block.code")}>{children}</pre></figure>;
 }
 const MARKDOWN = {
   a: ({ href, children }: Given<"a">) => (href ? <Out href={href}>{children}</Out> : <span>{children}</span>),
@@ -54,9 +58,12 @@ const MARKDOWN = {
   pre: Code,
   h1: "h3", h2: "h3", h3: "h4", h4: "h5", h5: "h6",
 } as const;
+type Tree = { children: { type: string; properties?: Record<string, unknown> }[] };
+/** Each paragraph, heading or list is read from the side its own script begins at. */
+const sides = () => (tree: Tree) => tree.children.forEach((c) => { if (c.type === "element") c.properties = { ...c.properties, dir: "auto" }; });
 /** Prose. Its markup is never HTML, and its links open outside. */
 export const Words = ({ text }: { text: string }) => (
-  <div className="words"><ReactMarkdown urlTransform={(url, key) => (key === "href" && WEB.test(url) ? url : "")} components={MARKDOWN}>{text}</ReactMarkdown></div>
+  <div className="words"><ReactMarkdown rehypePlugins={[sides]} urlTransform={(url, key) => (key === "href" && WEB.test(url) ? url : "")} components={MARKDOWN}>{text}</ReactMarkdown></div>
 );
 
 /** A picture out of custody, or in its place that it is not there. */
@@ -64,6 +71,6 @@ export function Photo({ of: { media, alt }, near = false }: { of: { media: strin
   const held = use(Reading).blobs.find((b) => b.hash.startsWith(media));
   const [gone, setGone] = useState(false);
   const url = held && blobUrl(held.key);
-  if (!url || gone) return <span className="bk-gone" role="img" aria-label={`${alt}. ${t("block.noPicture")}`}><span>{alt}</span><small>{t("block.noPicture")}</small></span>;
+  if (!url || gone) return <span className="bk-gone" role="img" aria-label={`${alt}. ${t("block.noPicture")}`}><span dir="auto">{alt}</span><small>{t("block.noPicture")}</small></span>;
   return <img src={url} alt={alt} loading={near ? "eager" : "lazy"} decoding="async" onError={() => setGone(true)} />;
 }

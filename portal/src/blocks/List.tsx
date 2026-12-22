@@ -47,13 +47,13 @@ export function List({ props }: { props: Props<"List"> }) {
   const told = together([
     count > 0 && t("block.ticked", { done: ticked.size, all: count }),
     !!seats && groups.length > 1 && t("block.seats", { taken: all.length, seats: seats * groups.length }),
-    ...(groups.length > 1 ? ANSWERS : []).map((a) => answered(a) > 0 && tn(`block.answered.${a}`, answered(a))),
+    ...("groups" in props ? ANSWERS : []).map((a) => answered(a) > 0 && tn(`block.answered.${a}`, answered(a))),
   ]);
   return (
     <div className="bk-list">
       {(props.title || told) && (
         <p className="bk-top">
-          {props.title && <b>{props.title}</b>}
+          {props.title && <b dir="auto">{props.title}</b>}
           <span className="small soft" role={count ? "status" : undefined}>{count > 0 && <span className="short">{t("block.of", { value: ticked.size, max: count })}</span>}<span className={count > 0 ? "long" : undefined}>{told}</span></span>
           {count > 0 && <svg className="ring" viewBox="0 0 24 24" data-all={ticked.size === count || undefined} aria-hidden="true"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="10" pathLength={1} style={{ strokeDashoffset: 1 - ticked.size / count }} /></svg>}
         </p>
@@ -61,8 +61,8 @@ export function List({ props }: { props: Props<"List"> }) {
       <div className={"groups" in props ? "bk-groups" : undefined}>
         {groups.map((g, i) => (
           <div key={i} className={"groups" in props && !inside ? "bk-panel" : undefined}>
-            {"groups" in props && <p className="bk-top"><b>{g.title}</b>{seats && <span className="small soft">{t("block.seats", { taken: g.rows.length, seats })}</span>}</p>}
-            {g.note && <p className="small soft">{g.note}</p>}
+            {"groups" in props && <p className="bk-top"><b dir="auto">{g.title}</b>{seats && <span className="small soft">{t("block.seats", { taken: g.rows.length, seats })}</span>}</p>}
+            {g.note && <p className="small soft" dir="auto">{g.note}</p>}
             {seats && g.rows.length > seats ? <p className="small danger">{tn("block.over", g.rows.length - seats)}</p> : null}
             <ul>{g.rows.map((r, j) => <li key={j}><Item row={r} ticked={ticked.has(nth.get(r)!)} flip={() => flip(nth.get(r)!)} /></li>)}</ul>
           </div>
@@ -78,7 +78,7 @@ function Item({ row: r, ticked, flip }: { row: Row; ticked: boolean; flip: () =>
   const Whole = r.tick ? "label" : "div";
   const besides = [r.role, r.answer === "maybe" || r.answer === "no" ? t(`block.answer.${r.answer}`) : null, r.read && t("block.readOn", { date: writtenDay(r.read) }), r.note].filter(Boolean);
   return (
-    <Whole className="bk-row">
+    <Whole className="bk-row" dir="auto">
       {r.tick && <input type="checkbox" checked={ticked} onChange={flip} />}
       {r.picture && <span className="bk-thumb"><Photo of={r.picture} /></span>}
       {Icon && <span className="bk-answer" data-answer={r.answer} role="img" aria-label={t(`block.answer.${r.answer!}`)}><Icon className="i" aria-hidden="true" /></span>}
@@ -87,7 +87,7 @@ function Item({ row: r, ticked, flip }: { row: Row; ticked: boolean; flip: () =>
         {besides.length > 0 && <span className="small soft">{besides.join(" · ")}</span>}
       </span>
       {r.who && <span className="tag">{r.who}</span>}
-      {r.call && (call ? <a className="b sm" href={call} aria-label={t("block.call", { name: r.title, phone: r.call })}><Phone className="i" aria-hidden="true" />{r.call}</a> : <span>{r.call}</span>)}
+      {r.call && (call ? <a className="b sm" href={call} aria-label={t("block.call", { name: r.title, phone: r.call })}><Phone className="i" aria-hidden="true" /><bdi dir="ltr">{r.call}</bdi></a> : <bdi dir="ltr">{r.call}</bdi>)}
       {r.link && <ArrowUpRight className="i soft" aria-hidden="true" />}
     </Whole>
   );

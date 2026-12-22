@@ -9,7 +9,7 @@ import { Marked, Near, Words } from "./shared";
 type Place = Props<"Map">["places"][number];
 type Pin = { key: number; sign: string; name: string; at: LngLat };
 
-/** How far the portal's map reaches: undefined until that is known, null when there is no map. */
+/** How far the portal's map reaches: undefined until that is known, null when it could not be read. */
 function useReach(asked: boolean): Extent | null | undefined {
   const [reach, setReach] = useState<Extent | null>();
   useEffect(() => {
@@ -18,16 +18,16 @@ function useReach(asked: boolean): Extent | null | undefined {
     extent().then((e) => gone || setReach(e), () => gone || setReach(null));
     return () => { gone = true; };
   }, [asked]);
-  return asked ? reach : null;
+  return reach;
 }
 const inside = ([west, south, east, north]: Extent, [lng, lat]: LngLat) => lng >= west && lng <= east && lat >= south && lat <= north;
 const spot = (p: Place | undefined): LngLat | null => (p?.lat === undefined || p.lng === undefined ? null : [p.lng, p.lat]);
 
-/** Those of the places that the map holds, each with the sign it is drawn with, and whether that is known yet. */
-function usePins(places: (Place | undefined)[], sign: (i: number) => string): { pins: Pin[]; known: boolean } {
-  const reach = useReach(places.some(spot));
+/** Those of the places that the map holds, each with the sign it is drawn with, and what is to be said of the rest once that is known. */
+function usePins(places: (Place | undefined)[], sign: (i: number) => string): { pins: Pin[]; rest: "noMap" | "offMap" | "some" | null } {
+  const spots = places.filter(spot).length, reach = useReach(spots > 0);
   const pins = places.flatMap((p, i): Pin[] => { const at = spot(p); return reach && at && inside(reach, at) ? [{ key: i, sign: sign(i), name: p!.name, at }] : []; });
-  return { pins, known: reach !== undefined };
+  return { pins, rest: !spots || reach === undefined || pins.length === spots ? null : reach === null ? "noMap" : pins.length ? "some" : "offMap" };
 }
 
 const straight = (at: Spot[]) => `M${at.map(([x, y]) => `${x} ${y}`).join("L")}`;
@@ -64,27 +64,27 @@ const answering = (key: number, { choose }: Chosen) => ({ onPointerEnter: () => 
 export const letter = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : letter(Math.floor(i / 26) - 1) + letter(i % 26));
 
 export function Places({ props: { caption, places, route } }: { props: Extract<Props<"Map">, { places: unknown }> }) {
-  const { pins, known } = usePins(places, letter);
+  const { pins, rest } = usePins(places, letter);
   const [on, choose] = useState<number | null>(null);
   const way = (route ?? []).map((p): LngLat => [p.lng, p.lat]);
   return (
     <figure className="bk-map">
       {pins.length > 0 && <Ground pins={pins} way={way} on={on} choose={choose} />}
-      <figcaption>{caption}</figcaption>
+      <figcaption dir="auto">{caption}</figcaption>
       <ul className="bk-tags">
         {places.map((p, i) => {
           const pin = pins.find((q) => q.key === i);
-          return <li key={i} className={pin ? "tag answers" : "tag"} data-on={on === i || undefined} {...(pin && answering(i, { on, choose }))}>{pin && <b>{pin.sign}</b>}{p.name}</li>;
+          return <li key={i} dir="auto" className={pin ? "tag answers" : "tag"} data-on={on === i || undefined} {...(pin && answering(i, { on, choose }))}>{pin && <b>{pin.sign}</b>}{p.name}</li>;
         })}
       </ul>
-      {known && pins.length < places.length && <p className="small soft">{t(pins.length ? "block.partOffMap" : "block.offMap")}</p>}
+      {rest && <p className="small soft">{t(rest === "some" ? "block.partOffMap" : `block.${rest}`)}</p>}
     </figure>
   );
 }
 
 /** Stops one after another. Those with a place lie on a map beside them, and a stop and its number there answer each other. */
 export function Plan({ props: { stops } }: { props: Props<"Plan"> }) {
-  const { pins } = usePins(stops.map((s) => s.place), (i) => String(i + 1));
+  const { pins, rest } = usePins(stops.map((s) => s.place), (i) => String(i + 1));
   const [on, choose] = useState<number | null>(null);
   const placed = stops.some((s) => s.place);
   const knot = (i: number): ReactNode => (pins.some((p) => p.key === i)
@@ -98,19 +98,20 @@ export function Plan({ props: { stops } }: { props: Props<"Plan"> }) {
           return (
             <li key={i} data-on={on === i || undefined} onPointerEnter={() => choose(i)} onPointerLeave={() => choose(null)}>
               {knot(i)}
-              {s.when && !placed && <span className="bk-when">{s.when}</span>}
-              <div>
+              {s.when && !placed && <span className="bk-when" dir="auto">{s.when}</span>}
+              <div dir="auto">
                 <b>{s.title}<Marked mark={s.mark} /></b>
                 {s.when && placed && <span className="small soft">{s.when}</span>}
-                {where && <span className="small soft">{where}</span>}
+                {where && <span className="small soft" dir="auto">{where}</span>}
                 {s.text && <Words text={s.text} />}
-                {s.who && <ul className="bk-tags">{s.who.map((p, j) => <li key={j} className="tag">{p}</li>)}</ul>}
+                {s.who && <ul className="bk-tags">{s.who.map((p, j) => <li key={j} className="tag" dir="auto">{p}</li>)}</ul>}
               </div>
             </li>
           );
         })}
       </ol>
       {pins.length > 0 && <Ground pins={pins} way={pins.map((p) => p.at)} loose on={on} choose={choose} />}
+      {rest && <p className="small soft">{t(rest === "some" ? "block.stopsOffMap" : `block.${rest}`)}</p>}
     </div>
   );
 }

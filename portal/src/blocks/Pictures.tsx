@@ -17,11 +17,11 @@ export function Pictures({ props: { caption, items } }: { props: Props<"Pictures
         {items.map((it, i) => (
           <figure key={i}>
             <button type="button" onClick={() => setOpen(i)} aria-label={t("block.enlarge", { picture: it.alt })}><Photo of={it} /></button>
-            {it.caption && <figcaption>{it.caption}</figcaption>}
+            {it.caption && <figcaption dir="auto">{it.caption}</figcaption>}
           </figure>
         ))}
       </div>
-      {caption && <figcaption>{caption}</figcaption>}
+      {caption && <figcaption dir="auto">{caption}</figcaption>}
       {open !== null && <Large items={items} at={open} go={setOpen} />}
     </figure>
   );
@@ -43,12 +43,12 @@ function Large({ items, at, go }: { items: Item[]; at: number; go: (to: number |
     >
       <figure key={at} className="swap">
         <Photo of={item} near />
-        <figcaption>{item.caption ?? item.alt}</figcaption>
+        <figcaption dir="auto">{item.caption ?? item.alt}</figcaption>
       </figure>
       <button type="button" className="ib shut" onClick={() => go(null)} aria-label={t("block.shut")}><X className="i" aria-hidden="true" /></button>
       {items.length > 1 && <>
-        <button type="button" className="ib prev" disabled={at === 0} onClick={() => step(-1)} aria-label={t("block.previous")}><ChevronLeft className="i" aria-hidden="true" /></button>
-        <button type="button" className="ib next" disabled={at === items.length - 1} onClick={() => step(1)} aria-label={t("block.next")}><ChevronRight className="i" aria-hidden="true" /></button>
+        <button type="button" className="ib prev" aria-disabled={at === 0} onClick={() => step(-1)} aria-label={t("block.previous")}><ChevronLeft className="i" aria-hidden="true" /></button>
+        <button type="button" className="ib next" aria-disabled={at === items.length - 1} onClick={() => step(1)} aria-label={t("block.next")}><ChevronRight className="i" aria-hidden="true" /></button>
       </>}
     </dialog>
   );

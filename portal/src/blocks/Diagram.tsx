@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { t } from "../i18n";
-import { isDark, useDark } from "../shell/dark";
+import { isDark, onPaper, useDark } from "../shell/dark";
 import { MERMAID_PLAIN } from "../../../app/src/lib/documents/catalog";
 import type { Props } from "./blocks";
 import { Near } from "./shared";
@@ -60,17 +60,20 @@ async function draw(id: string, source: string): Promise<Element> {
 let runs = 0;
 
 export const Diagram = ({ props: { source, caption } }: { props: Props<"Diagram"> }) => (
-  <figure className="bk-diagram"><Near high={220}><Drawing source={source} caption={caption} /></Near><figcaption>{caption}</figcaption></figure>
+  <figure className="bk-diagram"><Near high={220}><Drawing key={source} source={source} caption={caption} /></Near><figcaption dir="auto">{caption}</figcaption></figure>
 );
 
 function Drawing({ source, caption }: Props<"Diagram">) {
   const id = `m${useId().replace(/\W/g, "")}`;
   const dark = useDark();
-  const [state, setState] = useState<"drawing" | "failed" | "light" | "dark">("drawing");
+  const paper = onPaper.use();
+  /** Whether the one on the page was drawn for the dark; it stays until another is there. */
+  const [drawn, setDrawn] = useState<boolean | null>(null);
+  const [failed, setFailed] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let gone = false;
-    setState((was) => (was === "failed" ? was : "drawing"));
+    setFailed(false);
     draw(`${id}r${++runs}`, source).then((drawing) => {
       const el = frame.current;
       if (gone || !el) return;
@@ -79,10 +82,16 @@ function Drawing({ source, caption }: Props<"Diagram">) {
       drawing.setAttribute("style", `display: block; margin: 0 auto; max-width: ${width}px; min-width: var(--least, ${width * 0.62}px)`);
       // In a tree of its own, so its styles reach nothing else on the page.
       (el.shadowRoot ?? el.attachShadow({ mode: "open" })).replaceChildren(document.importNode(drawing, true));
-      setState(dark ? "dark" : "light");
-    }).catch(() => gone || setState("failed"));
+      setDrawn(dark);
+    }).catch(() => gone || setFailed(true));
     return () => { gone = true; };
   }, [id, source, dark]);
-  if (state === "failed") return <><p className="soft">{t("block.noDiagram")}</p><pre tabIndex={0}>{source}</pre></>;
-  return <div className="bk-drawn" role="img" aria-label={caption} tabIndex={0} ref={frame} data-drawing={state === "drawing" || undefined} data-dark={state === "dark" || undefined} />;
+  // Paper that is not waited for gets what the diagram says, as does whoever cannot have it drawn.
+  const words = drawn === null && (failed || paper);
+  return (
+    <>
+      {words && <><p className="soft">{t("block.noDiagram")}</p><pre tabIndex={0} dir="auto">{source}</pre></>}
+      <div className="bk-drawn" role="img" aria-label={caption} tabIndex={0} hidden={words} ref={frame} data-drawing={(!failed && drawn !== dark) || undefined} data-dark={drawn || undefined} />
+    </>
+  );
 }
