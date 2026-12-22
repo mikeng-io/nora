@@ -177,6 +177,7 @@ p { text-wrap: pretty; }
 .mus-add p.small { padding: 12px 0; }
 /* On a short phone the picture gives way, so that pausing and skipping stay clear of the bar. */
 @media (max-width: 639px) { .dance { width: min(100%, 40svh); } }
+@media (max-width: 639px) and (max-height: 600px) { .dance { width: 26svh; } }
 @container (min-width: 760px) {
   .mus { grid-template: "top add" auto "now list" 1fr / minmax(0, 1fr) minmax(0, 1fr); column-gap: 56px; }
   .mus-top { grid-area: top; } .mus-add { grid-area: add; margin: 0; } .mus-list { grid-area: list; }

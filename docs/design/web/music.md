@@ -72,7 +72,7 @@ and passed over. A song has a longest length. Nothing is kept once it is played.
 ## How it is drawn
 
 Nora's [clasp](../appearance/identity.md#the-clasp-emblem) stands in her thread in a loose cloud of
-its pollen, moved by the song and never turned: low notes push what lies near her, high ones shake the
+its pollen, moved by the song, rocked a little and never spun: low notes push what lies near her, high ones shake the
 rim, and each band bends the thread. How loud the song is from low to high is worked out from
 its sound beforehand and sent beside it. The device's own sound is never passed through an
 analyser, which can silence a locked phone; and so a remote, which has no sound, shows the same.

@@ -33,6 +33,18 @@ test("what a person adds goes before what Nora picked, and a pick nobody needs a
   expect(pick(already, found("p"), "p", T)).toBe(already);
 });
 
+test("a pick somebody moved up does not let a new song go before those added earlier", () => {
+  const picked = pick(after([add("a")]), found("p"), "p", T);
+  const s = [add("b"), add("c"), { do: "sooner", song: "p" } as Do, add("d")].reduce((x, d) => step(x, d, mei, T), picked);
+  expect(order(s)).toEqual(["a", "p", "b", "c", "d"]);
+});
+
+test("a song played next goes first among those waiting, and one taken away is gone", () => {
+  const s = after([add("a")], [add("b")], [add("c")], [{ do: "sooner", song: "c" }]);
+  expect(order(s)).toEqual(["a", "c", "b"]);
+  expect(order(step(s, { do: "remove", song: "c" }, theo, T))).toEqual(["a", "b"]);
+});
+
 test("a song moves only while a device plays it, and goes on from there on another device", () => {
   const s = after([add("a")], [{ do: "play_here", device: "one" }, 60], [{ do: "heard", device: "one", song: "a", at: 30 }, 90]);
   expect(view(after([add("a")]), T + 60_000).now!.at).toBe(0);
@@ -42,6 +54,13 @@ test("a song moves only while a device plays it, and goes on from there on anoth
   expect(view(moved, T + 95_000).now!.at).toBe(35);
   // The first device may still speak once; it no longer decides anything.
   expect(step(moved, { do: "heard", device: "one", song: "a", at: 99 }, mei, T + 96_000)).toBe(moved);
+});
+
+test("a pause told late by a device that no longer plays does not stop the one that does", () => {
+  const s = after([add("a")], [{ do: "play_here", device: "one" }], [{ do: "play_here", device: "two" }]);
+  expect(step(s, { do: "pause", device: "one" }, mei, T)).toBe(s);
+  expect(step(s, { do: "pause", device: "two" }, mei, T).now!.paused).toBe(true);
+  expect(step(s, { do: "pause" }, mei, T).now!.paused).toBe(true);
 });
 
 test("a device that left before any song was added does not stay the one that plays", () => {
