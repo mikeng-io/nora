@@ -83,7 +83,6 @@ from nora.app.otp import OtpService
 from nora.app.plugins import plugin_skill_dirs
 from nora.app.proactive_fire import FireAgent, FireRoom
 from nora.app.proactive_poller import ProactivePoller
-from nora.app.recognition_notice import RecognitionNotifier, build_recognition_notifier
 from nora.app.social_expiry import StoryMediaExpiry
 from nora.app.social_perception import SocialPerception
 from nora.app.social_poller import SocialPoller
@@ -251,8 +250,6 @@ class Dependencies:
     # unless `[computer] enabled`. `nora/__main__.py` spawns
     # `runtime.computer_probe_loop` on it.
     computer_probe: ComputerdProbe | None = None
-    # None unless recognition and its notice are on, and the notice would be true.
-    recognition_notifier: RecognitionNotifier | None = None
     # Always record adapter health because source availability matters even without an acting
     # subsystem.
     health_recorder: AdapterHealthRecorder | None = None
@@ -976,9 +973,6 @@ async def _compose_dependencies(
         onboarding=onboarding_runner,
         fire_path=fire_path,
         proactive_poller=proactive_poller,
-        recognition_notifier=build_recognition_notifier(
-            cfg, engine, fire_room, is_live=registry.is_live, doctrine_store=doctrine_store,
-            metrics=metrics, clock=clock),
         self_presence=presence_reader,
         clock=clock,
         account=account,

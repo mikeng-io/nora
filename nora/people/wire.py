@@ -207,11 +207,11 @@ def holder_links(
     )
 
 
-def recognition_operations(*, engine, bindings, erasers, notice):
+def recognition_operations(*, engine, bindings, erasers, running):
     """The holder's recognition choice over people's store, erasing with `erasers`."""
     from nora.people.adapters.recognition_choice import SqlRecognitionChoice
     from nora.people.app.recognition import RecognitionOperations
 
     return RecognitionOperations(
-        bindings=bindings, choices=SqlRecognitionChoice(engine), erasers=erasers, notice=notice,
+        bindings=bindings, choices=SqlRecognitionChoice(engine), erasers=erasers, running=running,
     )

@@ -8,7 +8,7 @@ pending is never applied again: it answers uncertain."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import MappingProxyType
@@ -22,7 +22,6 @@ from nora.domain.managed import (
     OutcomeStatus,
 )
 from nora.domain.managed_ports import BindingStore
-from nora.domain.recognition import RecognitionNotice
 from nora.people.app.session_operations import (
     ManagementOperation,
     answer,
@@ -57,6 +56,31 @@ def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
+class RecognitionOff:
+    """Turn a person's recognition off where they asked in chat. Sending it twice changes nothing,
+    so it needs no journal."""
+
+    def __init__(
+        self, *, choices: RecognitionChoices, erasers: Sequence[LearnedErasure],
+        identity_ids: Callable[[str], Awaitable[tuple[str, ...] | None]],
+    ) -> None:
+        self._choices = choices
+        self._erasers = tuple(erasers)
+        self._identity_ids = identity_ids
+
+    async def __call__(self, person_id: str) -> None:
+        """Turn `person_id` off under every id and erase what was learned; raise unless the
+        choice then reads back as off."""
+        if not self._erasers:
+            raise RuntimeError("nothing is wired to erase what was learned")
+        ids = await self._identity_ids(person_id)
+        if not ids:
+            raise RuntimeError("the person's ids cannot be read")
+        await self._choices.turn_off(ids, set_by=person_id, erasers=self._erasers)
+        if all(choice.state != "off" for choice in await self._choices.choices(ids)):
+            raise RuntimeError("the choice did not read back as off")
+
+
 class RecognitionOperations:
     """Turn the caller's recognition off or on, and read their own state."""
 
@@ -66,27 +90,26 @@ class RecognitionOperations:
         bindings: BindingStore,
         choices: RecognitionChoices,
         erasers: Sequence[LearnedErasure],
-        notice: RecognitionNotice,
+        running: bool,
         clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         self._bindings = bindings
         self._choices = choices
         self._erasers = tuple(erasers)
-        self._notice = notice
+        self._running = running
         self._clock = clock
 
     async def own(self, person_id: str) -> OwnRecognition | None:
-        """The holder's own state; None when the choice or the notice cannot be read."""
+        """The holder's own state; None when the choice cannot be read."""
         try:
             ids = await self._bindings.identity_ids(person_id)
             if ids is None:
                 return None
             choices = await self._choices.choices(ids)
-            told = dict(await self._notice.told(ids))
         except Exception as exc:  # noqa: BLE001 — unknown, never a guess
             log.error("recognition state unavailable: error=%s", type(exc).__name__)
             return None
-        state, since = shown_state(choices, told)
+        state, since = shown_state(choices, running=self._running)
         return OwnRecognition(state, since)
 
     async def submit(

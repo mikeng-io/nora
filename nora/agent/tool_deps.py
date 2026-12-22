@@ -188,6 +188,8 @@ class ToolDeps:
     intention_admission: Any = None
     # The graph's dispute and forget verbs (`SqlMemoryIntake`).
     memory_intake: Any = None
+    # Turns one person's face recognition off, by their canonical id.
+    recognition_off: Any = None
     all_memory_surfaces: bool = False
     content_checks: bool = True
     now_fn: Any = field(init=False, default=None)

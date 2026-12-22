@@ -50,6 +50,7 @@ FIRST, SECOND = room_handle(f"signal:{OTHER_ROOM}"), room_handle(f"signal:{ROOM}
 SEEN_BY_PEOPLE = frozenset({
     "message_send", "image_create", "video_create", "document_publish", "document_revise",
     "document_set_status", "music_play", "music_cancel", "music_update", "member_update",
+    "recognition_cancel",
     "computer_export", "subagent_create", "subagent_cancel",
 })
 

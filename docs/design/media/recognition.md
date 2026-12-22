@@ -99,20 +99,15 @@ tags anyone for her to begin. She already holds the evidence:
   [kept thing](#in-the-graph). Its name, and whose it is, come only from what people say. Two
   objects of the same make can look identical; a match that fits both is only possible.
 
-**People are told, not asked.** Nora says that she recognises people in pictures, and where to
-turn it off, as a [deterministic notification](../cognition/acts.md) in the rooms of the unit
-where she may speak unprompted, when recognition starts there and again when someone joins. A room
-where everyone was already told elsewhere in the unit gets none. **Nobody is
-learned or named until that notice has been delivered in a room they may view, after they could
-first view it.** A person no
-such room reaches stays unknown.
+**Nobody is asked, and nothing is announced.** Learning and naming start when the operator turns
+recognition on, for everyone who belongs to the unit. A person who does not want it says so to
+Nora in chat, or turns it off under [You](../web/gallery.md). In chat it covers only whoever sent
+the message, never someone they name, and it can only be turned off there: turning it on again
+needs fresh proof of who they are.
 
-The choice to be off is the person's, across every unit; the notice counts for the unit it was
-given in. So learning and matching always ask about the unit a picture belongs to, and what a
-person is shown as their own state, on once any unit has told them, never decides either.
-
-The notice also says that a picture still goes to the model that
-[reads](comprehension.md) it, wherever that model runs.
+The choice to be off is the person's, across every unit. Learning and matching always ask about
+the unit a picture belongs to. Whether recognition is on or off, the whole picture still goes to
+the model that [reads](comprehension.md) it, wherever that model runs.
 
 ## In the graph
 
@@ -161,7 +156,7 @@ exposure.
   as [any claim](../cognition/claims.md#disputes-deletion-and-decay) is.
 - **A possible match is never stored.** It is worked out when a person opens a picture they may
   see, against their own references only, and shown to that person alone. It leaves no trace in a
-  notice, log, metric or trace, and no outside client receives it.
+  message, log, metric or trace, and no outside client receives it.
 - References belong to one unit. A person in two is learned in each from what that unit may
   read.
 - **A likeness is never proof of identity.** It signs nobody in, grants nothing and settles
@@ -175,9 +170,8 @@ hardware, so no face leaves it. Only the
 [cloud deployment lane](../../adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md)
 may bind a managed face service instead, under these rules:
 
-- no face is sent, for learning or comparing, before the notice above, which then says that
-  every face in a picture goes to that service, those of strangers and of people who are off
-  included;
+- every face in a picture goes to that service, those of strangers and of people who are off
+  included, so it is bound only where no real person's pictures are held;
 - it receives crops, never the whole picture, a name or an identity id, and keeps nothing of
   an unknown face;
 - references from two matchers are never compared. A change of matcher learns again

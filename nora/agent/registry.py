@@ -196,6 +196,9 @@ class ToolRegistry:
         # The graph's dispute and forget verbs `graph_dispute` writes through;
         # without them the registry withholds the tool from every turn.
         memory_intake: Any = None,
+        # Turns one person's face recognition off; None, while nobody is recognised, withholds
+        # `recognition_cancel`.
+        recognition_off: Any = None,
         # Typed observation reads; None withholds them, not the message Record read.
         observations: Any = None,
         # Shared management invocation; specs supplies the verified per-turn message.
@@ -212,6 +215,7 @@ class ToolRegistry:
         self._engagement_graph_retrieval = engagement_graph_retrieval
         self._intention_admission = intention_admission
         self._memory_intake = memory_intake
+        self._recognition_off = recognition_off
         self._documents = documents
         self._lineage = lineage
         self._profile_reader = profile_reader
@@ -231,6 +235,7 @@ class ToolRegistry:
             | (frozenset() if subagent is not None else SUBAGENT_TOOLS)
             | (frozenset() if video is not None else VIDEO_TOOLS)
             | ({"graph_dispute"} if memory_intake is None else set())
+            | ({"recognition_cancel"} if recognition_off is None else set())
             | ({"graph_search", "graph_read"} if graph_retrieval is None else set())
             | GRAPH_PASS_TOOLS
         )
@@ -577,7 +582,7 @@ class ToolRegistry:
                 self._intention_admission
                 if (engagement if commit_intentions is None else commit_intentions) else None
             ),
-            memory_intake=self._memory_intake,
+            memory_intake=self._memory_intake, recognition_off=self._recognition_off,
             lineage=self._lineage,
             profile_reader=self._profile_reader,
             social_items=self._social_items, social_actions=self._social_actions,

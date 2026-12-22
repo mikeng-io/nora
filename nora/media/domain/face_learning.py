@@ -36,7 +36,7 @@ def learn(
 ) -> Learning:
     """Give face groups to people, at most one each, from the faces of one matcher.
 
-    `withheld` people (off, or not yet told) are weighed like everyone else, but nothing is
+    `withheld` people (off, or unreadable now) are weighed like everyone else, but nothing is
     named for them and the face that fits them best goes to nobody.
     """
     held = canonical(faces, settings.matcher)

@@ -10,6 +10,7 @@ from nora.agent.toolkit.spec import _spec
 from nora.domain.time_text import read_time
 
 from .membership import _make_member_update as _make_member_update
+from .recognition import _make_recognition_cancel as _make_recognition_cancel
 
 log = logging.getLogger(__name__)
 
@@ -219,4 +220,5 @@ def build(deps):
         _spec("member_list", member_list),
         _spec("member_search", member_search),
         _spec("member_update", member_update),
+        _spec("recognition_cancel", _make_recognition_cancel(deps)),
     )

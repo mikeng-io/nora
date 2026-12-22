@@ -2260,7 +2260,7 @@
     "type": "object"
    },
    "RecognitionItem": {
-    "description": "The holder's own recognition: off, on, or not started (never chose and never told).",
+    "description": "The holder's own recognition: off, on, or not started (this deployment\nrecognises nobody).",
     "properties": {
      "since": {
       "anyOf": [

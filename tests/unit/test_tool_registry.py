@@ -494,6 +494,8 @@ ACT_VERBS = frozenset({"document_revise", "graph_commit",
     # `graph_dispute` (the graph surface's dispute door, 35 §2) writes and
     # can hide a line at once: an act for the same reason.
     "member_update", "graph_dispute",
+    # erases what was learned of the sender's face.
+    "recognition_cancel",
     # Discord-only music — every verb
     # but `music_read` mutates the voice session or its queue.
     "music_play", "music_cancel", "music_update", "social_engage", "social_relation",
@@ -646,6 +648,8 @@ def test_budgets_match_todays_table():
         # Sized against model round trips, not against work — see
         # `NATIVE_TOOL_BUDGETS` for the per-tool reasoning.
         "member_list": 2, "member_search": 8, "member_update": 8,
+        # One call covers the sender; the second is a retry.
+        "recognition_cancel": 2,
         # the graph surface's memory verb.
         "graph_search": 16,
         "graph_read": 16,
