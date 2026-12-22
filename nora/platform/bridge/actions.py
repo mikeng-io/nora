@@ -1,8 +1,8 @@
 """Verify authority in the reservation transaction. Require matching target, generation and a live
 database-clock lease for work because expired owners cannot authorize actions. Only a journaled
-receipt intent authorizes internal receipts. Redact stored codes but hash the full request so
-distinct codes stay fenced. An owner kind outside the closed set is a parse error; an authority
-reference that does not resolve is a deny."""
+receipt intent authorizes internal receipts. Redact a code from the stored request and its hash,
+which would otherwise give the code back. An owner kind outside the closed set is a parse error;
+an authority reference that does not resolve is a deny."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from nora.infra.sql.schema import (
     BRIDGE_WORK,
     MESSAGES,
     OTP_CHALLENGE,
+    OTP_CLAIM,
 )
 
 # Match the JavaScript contract because a work claim may act only while running.
@@ -37,8 +38,8 @@ class OwnerVerdict:
 
 
 def stored_request(owner: ActionOwner, request: dict[str, Any]) -> dict[str, Any]:
-    """Redact live OTP text from stored JSON. Hash the full request for idempotence and keep the
-    complete body in flight only."""
+    """Redact live OTP text from the stored JSON and its hash; the complete body is in flight
+    only."""
     if owner.kind == "otp_challenge" and "text" in request:
         return {**request, "text": OTP_REDACTED}
     return request
@@ -130,11 +131,15 @@ async def validate_owner(
             challenge = uuid.UUID(oid)
         except (ValueError, AttributeError, TypeError):
             return OwnerVerdict(False, "malformed otp challenge owner id")
+        # A request a sender has not claimed, or closed, has no code, so there is nothing to send.
         row = (await conn.execute(sa.select(OTP_CHALLENGE).where(
             OTP_CHALLENGE.c.challenge_id == challenge,
-            OTP_CHALLENGE.c.expires_at > sa.func.now()))).mappings().one_or_none()
+            OTP_CHALLENGE.c.expires_at > sa.func.now(),
+            OTP_CHALLENGE.c.code_hash.is_not(None) | sa.exists().where(
+                OTP_CLAIM.c.challenge_id == challenge,
+                OTP_CLAIM.c.code_hash.is_not(None))))).mappings().one_or_none()
         if row is None or row["platform"] != platform:
-            return OwnerVerdict(False, "unknown or expired otp challenge owner")
+            return OwnerVerdict(False, "unknown, expired or uncoded otp challenge owner")
         message_id = await _pending_outbound(
             conn, platform=platform, conversation_id=target_id,
             tag_id=f"otp-{oid}")

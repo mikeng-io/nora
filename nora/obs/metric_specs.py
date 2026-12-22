@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from nora.domain import otp
 from nora.domain.api import CONTRACT_NAMES, OPERATION_OUTCOMES, READ_OUTCOMES
 from nora.domain.assess import DQ_CHECKS
 from nora.domain.config_reload import RELOAD_OUTCOMES
@@ -21,8 +22,6 @@ from nora.domain.memory_index import (
     NODE_KINDS,
     PROJECTION_OUTCOMES,
 )
-from nora.domain.otp import CHECK_OUTCOMES as OTP_CHECK_OUTCOMES
-from nora.domain.otp import REQUEST_OUTCOMES as OTP_REQUEST_OUTCOMES
 from nora.domain.platform_state import PLATFORM_STATES
 from nora.domain.reasoning_strip import (
     PATHS_HELP,
@@ -34,7 +33,6 @@ from nora.domain.social_stream import (
     BACKFILL_ITEM_OUTCOMES,
     BYTE_DELETION_REASONS,
     CUSTODY_OUTCOMES,
-    PERCEPTION_OUTCOMES,
     PERCEPTION_SOURCES,
     POLL_OUTCOMES,
     POLL_STAGES,
@@ -50,7 +48,7 @@ from nora.domain.summons import (
     SUMMONS_OUTCOMES,
 )
 from nora.domain.video import CLIP_KEEP_OUTCOMES, VIDEO_OUTCOMES
-from nora.obs.recognition_counters import RECOGNITION_COUNTERS
+from nora.obs.perception_counters import PERCEPTION_COUNTERS
 
 _DEFAULT_BUCKETS: tuple[float, ...] = (0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30)
 
@@ -981,18 +979,21 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "violation.",
         ("check",),
     ),
-    # One-time codes (`nora.app.otp`). The API answers every request the same
-    # way, so these are where "sent", "nobody by that name" and "rate limited" can be
-    # told apart.
+    # One-time codes (`nora.app.otp`): the API answers every request alike, so only these tell
+    # them apart; a recorded request with no send beside it was never sent.
     _CounterSpec(
         "nora_otp_requests_total",
-        "Requests for a one-time code, by platform and outcome ("
-        + " / ".join(OTP_REQUEST_OUTCOMES) + ").",
+        "Requests for a one-time code, by outcome (" + " / ".join(otp.REQUEST_OUTCOMES) + ").",
+        ("platform", "outcome"),
+    ),
+    _CounterSpec(
+        "nora_otp_sends_total",
+        "Code requests a sender claimed, by outcome (" + " / ".join(otp.SEND_OUTCOMES) + ").",
         ("platform", "outcome"),
     ),
     _CounterSpec(
         "nora_otp_checks_total",
-        "Checks of a one-time code, by outcome (" + " / ".join(OTP_CHECK_OUTCOMES) + ").",
+        "Checks of a one-time code, by outcome (" + " / ".join(otp.CHECK_OUTCOMES) + ").",
         ("outcome",),
     ),
     # A rejected shared refresh token can disable all Google integrations
@@ -1114,17 +1115,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "and occasion.",
         ("network", "verb", "status", "occasion"),
     ),
-    *(_CounterSpec(*counter) for counter in RECOGNITION_COUNTERS),
-    _CounterSpec(
-        "nora_perception_total",
-        "Items whose media a perception pass took up, by source ("
-        + " / ".join(PERCEPTION_SOURCES) + ") and outcome ("
-        + " / ".join(PERCEPTION_OUTCOMES) + "). capped is an item left "
-        "unperceived because a unit's daily cap was spent; it is tried again "
-        "on a later day, as is unavailable. failed is never read again (a "
-        "permanent reason, or its third failed read).",
-        ("source", "outcome"),
-    ),
+    *(_CounterSpec(*counter) for counter in PERCEPTION_COUNTERS),
     _CounterSpec(
         "nora_config_reloads_total",
         "Identity/policy reloads by outcome: " + ", ".join(RELOAD_OUTCOMES),

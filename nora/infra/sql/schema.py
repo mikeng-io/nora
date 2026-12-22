@@ -86,6 +86,24 @@ from nora.infra.sql.schema_managed import (
 from nora.infra.sql.schema_memory_operation import (
     MEMORY_OPERATION as MEMORY_OPERATION,
 )
+from nora.infra.sql.schema_otp import (
+    IDX_OTP_CHALLENGE_PERSON as IDX_OTP_CHALLENGE_PERSON,
+)
+from nora.infra.sql.schema_otp import (
+    IDX_OTP_CHALLENGE_WAITING as IDX_OTP_CHALLENGE_WAITING,
+)
+from nora.infra.sql.schema_otp import (
+    OTP_ATTEMPT as OTP_ATTEMPT,
+)
+from nora.infra.sql.schema_otp import (
+    OTP_CHALLENGE as OTP_CHALLENGE,
+)
+from nora.infra.sql.schema_otp import (
+    OTP_CLAIM as OTP_CLAIM,
+)
+from nora.infra.sql.schema_otp import (
+    UQ_OTP_ATTEMPT_OK as UQ_OTP_ATTEMPT_OK,
+)
 from nora.infra.sql.schema_recognition import FACE_REFERENCE as FACE_REFERENCE
 from nora.infra.sql.schema_recognition import FACE_REFUSAL as FACE_REFUSAL
 from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT
@@ -3251,51 +3269,6 @@ IDX_BROWSER_TASKS_OPEN = sa.Index(
 IDX_COMPUTER_EXPORTS_ROOM = sa.Index(
     "idx_computer_exports_room",
     COMPUTER_EXPORTS.c.conversation_id, COMPUTER_EXPORTS.c.created_at,
-)
-
-# Keep code challenges separate from verification attempts so unsuccessful attempts
-# remain countable. The code is never stored: code_hash is an HMAC-SHA256 under a server
-# secret, so these rows cannot be turned back into a code.
-OTP_CHALLENGE = sa.Table(
-    "otp_challenge",
-    METADATA,
-    sa.Column("challenge_id", pg.UUID(as_uuid=True), primary_key=True),
-    sa.Column("person_id", sa.Text, nullable=False),
-    sa.Column("purpose", sa.Text, nullable=False),
-    sa.Column("platform", sa.Text, nullable=False),
-    sa.Column("account_proof", pg.JSONB(none_as_null=True)),
-    sa.Column("code_hash", sa.Text, nullable=False),
-    sa.Column("issued_at", sa.DateTime(timezone=True), nullable=False),
-    sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
-    _recorded_at(),
-    sa.CheckConstraint("purpose IN ('sign_in', 'adopt')", name="ck_otp_challenge_purpose"),
-    sa.CheckConstraint(
-        "platform IN ('signal', 'whatsapp')", name="ck_otp_challenge_platform",
-    ),
-    sa.CheckConstraint("code_hash ~ '^[0-9a-f]{64}$'", name="ck_otp_challenge_code_hash"),
-    sa.CheckConstraint("expires_at > issued_at", name="ck_otp_challenge_expiry"),
-)
-IDX_OTP_CHALLENGE_PERSON = sa.Index(
-    "idx_otp_challenge_person",
-    OTP_CHALLENGE.c.person_id, OTP_CHALLENGE.c.purpose, OTP_CHALLENGE.c.issued_at,
-)
-
-OTP_ATTEMPT = sa.Table(
-    "otp_attempt",
-    METADATA,
-    sa.Column("id", sa.Integer, sa.Identity(always=False), primary_key=True),
-    # No foreign key, for the reason `documents` gives: a restore copies the
-    # append-only tables in no particular order.
-    sa.Column("challenge_id", pg.UUID(as_uuid=True), nullable=False),
-    sa.Column("ok", sa.Boolean, nullable=False),
-    sa.Column("attempted_at", sa.DateTime(timezone=True), nullable=False),
-    _recorded_at(),
-)
-# One successful attempt per challenge, decided by Postgres: two requests carrying
-# the right code at the same moment cannot both sign in.
-UQ_OTP_ATTEMPT_OK = sa.Index(
-    "uq_otp_attempt_ok", OTP_ATTEMPT.c.challenge_id,
-    unique=True, postgresql_where=OTP_ATTEMPT.c.ok,
 )
 
 # Preserve the outcomes behind each revision of a learned practice.

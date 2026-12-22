@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 
 import pytest
 
@@ -54,14 +54,29 @@ async def test_the_names_are_kept_before_the_reading_is_recorded_and_raised(
     assert len(await world.stimuli()) == before + 1
 
 
+def _less(vector: Sequence[float], other: Sequence[float]) -> list[float]:
+    """The vector without what it shares with a unit vector."""
+    shared = math.sumprod(vector, other)
+    return [a - shared * b for a, b in zip(vector, other, strict=True)]
+
+
 async def test_a_possible_match_claims_nothing_and_shows_nothing(world: World) -> None:
     await world.learned("ada", "bea")
-    known = next(ref for ref in await world.references.held(FRIENDS) if ref.person_id == "bea")
-    near = known.face.vector
-    aside = unit([a - math.sumprod(near, axis(0)) * b for a, b in zip(axis(0), near, strict=True)])
+    known = [ref.face.vector for ref in await world.references.held(FRIENDS)]
+    [near, *_] = [ref.face.vector for ref in await world.references.held(FRIENDS)
+                  if ref.person_id == "bea"]
+    # Unlike every reference, so none is nearer to the face than the one it is made from.
+    aside, basis = list(axis(0)), []
+    for vector in known:
+        rest = list(vector)
+        for held in basis:
+            rest = _less(rest, held)
+        basis.append(unit(rest))
+        aside = _less(aside, basis[-1])
     likeness = 0.44  # Between possible (0.40) and sure (0.48).
     face = unit([likeness * a + math.sqrt(1 - likeness**2) * b
-                 for a, b in zip(near, aside, strict=True)])
+                 for a, b in zip(near, unit(aside), strict=True)])
+    assert max(math.sumprod(face, vector) for vector in known) == pytest.approx(likeness)
     await world.post("p1", "cy", world.still(face))  # Only the friends hold what cy posts.
     before = world.metrics.get("nora_recognition_faces_total", answer="not_named")
     await world.perception().tick()

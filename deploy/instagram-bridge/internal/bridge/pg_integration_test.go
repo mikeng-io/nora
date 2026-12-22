@@ -18,7 +18,7 @@ import (
 )
 
 const pgDDL = `
-DROP TABLE IF EXISTS bridge_action, bridge_work, bridge_event_alias, bridge_event, messages, otp_challenge;
+DROP TABLE IF EXISTS bridge_action, bridge_work, bridge_event_alias, bridge_event, messages, otp_challenge, otp_claim;
 CREATE TABLE bridge_event (
   id text PRIMARY KEY,
   platform text NOT NULL,
@@ -116,7 +116,7 @@ CREATE TABLE otp_challenge (
   account_key text,
   conversation_id text NOT NULL,
   sender_id text NOT NULL,
-  code_hash text NOT NULL,
+  code_hash text,
   salt text NOT NULL,
   code text,
   action text NOT NULL,
@@ -128,6 +128,10 @@ CREATE TABLE otp_challenge (
   resolved_at timestamptz,
   resolved_ms bigint,
   sent_text text
+);
+CREATE TABLE otp_claim (
+  challenge_id uuid PRIMARY KEY,
+  code_hash text
 );
 `
 
@@ -386,8 +390,24 @@ func TestPGOTPOwnerParity(t *testing.T) {
 	if v, _ := store.ValidateOwner(ctx, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
 		t.Fatal("foreign-platform challenge must deny")
 	}
-	if _, err := pool.Exec(ctx, `UPDATE otp_challenge SET platform='instagram'`); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE otp_challenge SET platform='instagram', code_hash=NULL`); err != nil {
 		t.Fatal(err)
+	}
+	// A challenge with no code yet, or closed without one, denies too.
+	if v, _ := store.ValidateOwner(ctx, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
+		t.Fatal("a challenge no sender has made a code for must deny")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO otp_claim (challenge_id, code_hash) VALUES ($1::uuid, NULL)`, cid); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := store.ValidateOwner(ctx, OwnerOTPChallenge, cid, nil, "room-1"); v.OK {
+		t.Fatal("a challenge closed without a code must deny")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE otp_claim SET code_hash = 'h'`); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := store.ValidateOwner(ctx, OwnerOTPChallenge, cid, nil, "room-1"); err != nil || !v.OK {
+		t.Fatalf("a claimed code must validate: %v/%v", v, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE messages SET delivery_status='sent'`); err != nil {
 		t.Fatal(err)
@@ -444,8 +464,9 @@ func TestPGMarkStartedCarriesMessageID(t *testing.T) {
 	}
 }
 
-// An otp_challenge send persists the REDACTED request while request_hash
-// still covers the full body — two different codes conflict.
+// An otp_challenge send persists the REDACTED request; the store keeps the
+// hash it is given (StoredRequestHash, over the redacted form) and a
+// different hash under one id conflicts.
 func TestPGOTPRequestRedacted(t *testing.T) {
 	store, _ := testPG(t)
 	ctx := context.Background()
