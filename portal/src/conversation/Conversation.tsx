@@ -1,11 +1,12 @@
 import { ActionBarPrimitive, AssistantRuntimeProvider, AuiIf, MessagePrimitive, SelectionToolbarPrimitive, ThreadPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import { Check, Copy, Reply, X } from "lucide-react";
-import { LONGEST, refers } from "../api/messages";
+import { LONGEST } from "../api/messages";
 import { CardView } from "../cards/CardView";
 import { t } from "../i18n";
 import { useOffline } from "../shell/online";
 import { session } from "../shell/session";
 import { About, Composer } from "./Composer";
+import { still } from "../thread/pace";
 import { Rosette } from "../thread/Rosette";
 import { useProgress } from "./progress";
 import { useConversation, type Beside } from "./runtime";
@@ -37,12 +38,12 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
           <ThreadPrimitive.Messages>{() => <Line />}</ThreadPrimitive.Messages>
           {step && <Working step={step} />}
         </ThreadPrimitive.Viewport>
-        {refers && <SelectionToolbarPrimitive.Root className="onsel">
+        <SelectionToolbarPrimitive.Root className="onsel">
           <SelectionToolbarPrimitive.Quote className="b sm">
             <Reply className="i" aria-hidden="true" />
             {t("talk.quote")}
           </SelectionToolbarPrimitive.Quote>
-        </SelectionToolbarPrimitive.Root>}
+        </SelectionToolbarPrimitive.Root>
         {over > 0 && <p className="small danger over" role="status">{t("talk.tooLong", { over, most: LONGEST })}</p>}
         <Composer />
       </ThreadPrimitive.Root>
@@ -58,7 +59,7 @@ function Line() {
       {day && <h3 className="dayline">{day}</h3>}
       <MessagePrimitive.Root className={`m ${hers ? "hers" : "mine"} ${fresh ? "fresh" : settled ? "" : "swap"}`}>
         {about && <About about={about} />}
-        <MessagePrimitive.Quote>{({ text }) => <span className="about"><Reply className="i" aria-hidden="true" /><q>{text}</q></span>}</MessagePrimitive.Quote>
+        <MessagePrimitive.Quote>{(quote) => <Answered {...quote} />}</MessagePrimitive.Quote>
         <MessagePrimitive.Parts components={{ Text: hers ? Hers : Mine, data: { by_name: { card: Attached } } }} />
         <span className={refused ? "from bad" : "from"} role={refused ? "alert" : undefined}>{when}{hers && <Doing />}</span>
         {refused && <Refused />}
@@ -72,17 +73,29 @@ const Mine = ({ text }: { text: string }) => <div className="bub" data-aui-quote
 const Hers = ({ text }: { text: string }) => <div className="bub" data-aui-quote-selectable="">{text}</div>;
 const Attached = ({ data }: { data: unknown }) => <CardView card={data} />;
 
-/** She would not take a line: its writer says it again, or lets it go. */
+/** What of hers a message answers. It leads back to her line while that is on the page. */
+function Answered({ text, messageId }: { text: string; messageId: string }) {
+  const here = useAuiState((s) => s.thread.messages.some((m) => m.id === messageId));
+  const back = () => {
+    const line = document.querySelector(`.log [data-message-id="${CSS.escape(messageId)}"]`);
+    line?.scrollIntoView({ block: "center", behavior: still() ? "auto" : "smooth" });
+    line?.querySelector(".bub")?.animate({ outline: ["2px solid var(--copper)", "2px solid transparent"], outlineOffset: ["2px", "2px"] }, { duration: 1_600, easing: "ease-in" });
+  };
+  const said = <><Reply className="i" aria-hidden="true" /><q>{text}</q></>;
+  return here ? <button type="button" className="about back" onClick={back} aria-label={t("talk.toLine", { text })}>{said}</button> : <span className="about">{said}</span>;
+}
+
+/** She would not take a line: its writer says it again, or lets it go. One that answered hers goes without that, since her line may be gone. */
 function Refused() {
   const id = useAuiState((s) => s.message.id);
+  const said = unsent.use().waiting.find((w) => w.id === id);
   const again = () => {
-    const said = unsent.get().waiting.find((w) => w.id === id);
     drop(id);
-    if (said) say(said.text, said.about, said.quote);
+    if (said) say(said.text, said.about);
   };
   return (
     <div className="quickopts">
-      <button type="button" className="b sm" onClick={again}>{t("talk.again")}</button>
+      <button type="button" className="b sm" onClick={again}>{t(said?.answers ? "talk.againAlone" : "talk.again")}</button>
       <button type="button" className="b q sm" onClick={() => drop(id)}>{t("talk.drop")}</button>
     </div>
   );
@@ -97,7 +110,7 @@ function Doing() {
         <AuiIf condition={(s) => s.message.isCopied}><Check className="i" role="img" aria-label={t("talk.copied")} /></AuiIf>
         <AuiIf condition={(s) => !s.message.isCopied}><Copy className="i" aria-hidden="true" /></AuiIf>
       </ActionBarPrimitive.Copy>
-      {refers && <button
+      <button
         type="button" className="ib" aria-label={t("talk.quote")}
         onClick={() => {
           const { id, content } = aui.message.getState();
@@ -107,7 +120,7 @@ function Doing() {
         }}
       >
         <Reply className="i" aria-hidden="true" />
-      </button>}
+      </button>
     </ActionBarPrimitive.Root>
   );
 }

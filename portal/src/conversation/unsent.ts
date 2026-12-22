@@ -1,11 +1,12 @@
 // What the person has written and Nora has not recorded yet. It is kept on the device under who
 // wrote it, each message under a key of its own, so two open pages never write over each other.
-import type { AskedAbout, Quoted } from "../api/proposed";
+import type { Answering } from "../api/messages";
+import type { AskedAbout } from "../api/proposed";
 import { attempt, store } from "../shell/store";
 
 /** Something said that no read has shown yet. Its id makes sending it twice the same as once. */
 export type Waiting = {
-  id: string; text: string; about: AskedAbout | null; quote: Quoted | null; at: number;
+  id: string; text: string; about: AskedAbout | null; answers: Answering | null; at: number;
   /** When she took it, and what the room calls it: it leaves once a read shows it. One she would not take stays until its writer decides. */
   sent?: number; line?: string; refused?: boolean;
 };
@@ -28,8 +29,8 @@ function kept(who: string): Unsent {
   return { who, draft: attempt(() => localStorage.getItem(`${under(who)}draft`), null) ?? "", waiting: waiting.sort((a, b) => a.at - b.at) };
 }
 
-/** A label is a title or a belief that Nora holds, and a quote is her words, so only which record or line it was stays on the device. */
-const bare = (w: Waiting): Waiting => ({ ...w, about: w.about && { ...w.about, label: "" }, quote: w.quote && { ...w.quote, text: "" } });
+/** A label is a title or a belief that Nora holds, so only which record it was stays on the device. */
+const bare = (w: Waiting): Waiting => ({ ...w, about: w.about && { ...w.about, label: "" } });
 
 const NOBODY: Unsent = { who: null, draft: "", waiting: [] };
 export const unsent = store(NOBODY);
@@ -44,11 +45,11 @@ export function type(draft: string) {
   keep("draft", draft);
 }
 
-export function say(text: string, about: AskedAbout | null, quote: Quoted | null = null) {
+export function say(text: string, about: AskedAbout | null, answers: Answering | null = null) {
   if (unsent.get().who === null) return;
   const { waiting } = unsent.get();
   // Said after the last one, whatever the device's clock did in between.
-  const said: Waiting = { id: crypto.randomUUID(), text, about, quote, at: Math.max(Date.now(), (waiting.at(-1)?.at ?? 0) + 1) };
+  const said: Waiting = { id: crypto.randomUUID(), text, about, answers, at: Math.max(Date.now(), (waiting.at(-1)?.at ?? 0) + 1) };
   put([...waiting, said]);
   keep(`said/${said.id}`, JSON.stringify(bare(said)));
 }

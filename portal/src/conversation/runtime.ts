@@ -6,23 +6,22 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { live } from "../api/changes";
 import { SignedOut } from "../api/client";
 import { sampled } from "../api/demo";
-import { LONGEST, send, type PortalLine } from "../api/messages";
+import { LONGEST, pickedAgain, send, type PortalLine } from "../api/messages";
 import type { Act, AskedAbout } from "../api/proposed";
 import { q } from "../api/queries";
 import { t, tn } from "../i18n";
 import { askAgain } from "../shell/session";
 import { dayLabel, hourMinute } from "../time";
 import { stir } from "../thread/mood";
-import { shown } from "./lines";
+import { answered, partOf, shown } from "./lines";
 import { talk } from "./state";
 import { drop, oldest, refuse, say, took, type, unsent, type Waiting } from "./unsent";
 
 /** What a line carries beside its words: its day when it is the first of one, when it was said, whether she refused it, whether it came while the page was open, and whether it stood here already as something sent. */
 export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean; fresh?: boolean; settled?: boolean };
-type Entry = { line: PortalLine | Waiting; beside: Beside };
+type Entry = { line: PortalLine | Waiting; beside: Beside; quote: { text: string; messageId: string } | null };
 
-const asMessage = ({ line, beside }: Entry): ThreadMessageLike => {
-  const quote = line.quote && { text: line.quote.text || t("talk.quoteKept"), messageId: line.quote.line };
+const asMessage = ({ line, beside, quote }: Entry): ThreadMessageLike => {
   const card = "card" in line && line.card ? [{ type: "data" as const, name: "card", data: line.card }] : [];
   return {
     id: line.id,
@@ -32,11 +31,11 @@ const asMessage = ({ line, beside }: Entry): ThreadMessageLike => {
   };
 };
 
-const take = async (message: AppendMessage) => {
+const take = async (message: AppendMessage, lines: PortalLine[]) => {
   const text = message.content.map((part) => (part.type === "text" ? part.text : "")).join("").trim();
   if (!text) return;
   const quote = message.metadata.custom.quote as { text: string; messageId: string } | undefined;
-  say(text, talk.about.get(), quote ? { line: quote.messageId, text: quote.text } : null);
+  say(text, talk.about.get(), quote ? { line: quote.messageId, part: partOf(lines.find((l) => l.id === quote.messageId)?.text ?? "", quote.text) } : null);
   talk.about.set(null);
 };
 
@@ -67,16 +66,17 @@ export function useConversation(waits: boolean) {
 
   const entries = useMemo(() => {
     const ids = new Set(recorded.map((l) => l.id));
+    const quote = ({ answers }: PortalLine | Waiting) => answers && { text: answered(answers, recorded) || t("talk.quoteKept"), messageId: answers.line };
     let last: string | null = null;
     return [
       ...recorded.map((line): Entry => {
         const day = dayLabel(Date.parse(line.at));
         const opens = day !== last;
         last = day;
-        return { line, beside: { day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false, fresh: line.id === arrived, settled: own.current.has(line.id) } };
+        return { line, quote: quote(line), beside: { day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false, fresh: line.id === arrived, settled: own.current.has(line.id) } };
       }),
       ...written.filter((w) => !ids.has(w.line ?? w.id)).map((line): Entry => ({
-        line, beside: { day: null, when: t(line.refused ? "talk.refused" : waits ? "talk.waiting" : "talk.sending"), about: line.about, refused: !!line.refused },
+        line, quote: quote(line), beside: { day: null, when: t(line.refused ? "talk.refused" : waits ? "talk.waiting" : "talk.sending"), about: line.about, refused: !!line.refused },
       })),
     ];
   }, [recorded, written, waits, arrived]);
@@ -87,7 +87,7 @@ export function useConversation(waits: boolean) {
     isSendDisabled: over > 0,
     messages: entries,
     convertMessage: asMessage,
-    onNew: take,
+    onNew: (message) => take(message, recorded),
     hasEarlier: room.hasNextPage,
     onLoadEarlier: async () => {
       // It takes the place of a read that was under way, which may have been for something new.
@@ -132,7 +132,8 @@ function useSending(waits: boolean) {
     void inTurn(`nora/${who}/sending`, left.signal, async () => {
       const first = oldest();
       if (left.signal.aborted || !first) return;
-      const { outcome, line } = await send(who, first).catch((e): Act & { line?: string } => {
+      const atHand = client.getQueryData(q.portalLines.queryKey)?.pages.flatMap((page) => page.payload?.lines ?? []) ?? [];
+      const { outcome, line } = await (async () => send(who, { ...first, answers: first.answers && (await pickedAgain(first.answers, atHand)) }))().catch((e): Act & { line?: string } => {
         // Somebody else is signed in by now, or nobody: it stays with its writer.
         if (e instanceof SignedOut) { left.abort(); askAgain(); }
         return { outcome: "unavailable" };

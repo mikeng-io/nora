@@ -40,13 +40,13 @@ describe("what is written and not sent", () => {
     expect(p.holdsText(p.unsent.get())).toBe(false);
   });
 
-  it("keeps the record and the line it was about, never their words", async () => {
+  it("keeps which record it was about and where in her line the picked words stand, never what either says", async () => {
     const p = await page();
     p.writtenBy("a");
-    p.say("why?", { kind: "row", id: "claim-1", label: "You prefer mornings." }, { line: "l7", text: "She told me so" });
+    p.say("why?", { kind: "row", id: "claim-1", label: "You prefer mornings." }, { line: "l7", part: [4, 11] });
     expect(device()).toContain("claim-1");
-    expect(device()).toContain("l7");
-    expect(device()).not.toMatch(/mornings|told me/);
+    expect(device()).toContain('{"line":"l7","part":[4,11]}');
+    expect(device()).not.toMatch(/mornings/);
   });
 
   it("stays when she would not take it, with whatever was being typed", async () => {
