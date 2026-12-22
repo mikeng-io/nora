@@ -493,8 +493,9 @@ class AdmissionService:
         ):
             return Refusal("unresolved_match", "trigger.value.about")
         condition = decode_condition_trigger(row.trigger)
-        if isinstance(condition, ItemMatch) and not await self._store.recorded(
-            row.unit, row.id, condition,
+        if isinstance(condition, ItemMatch) and (
+            (condition.family == "social" and await self._identity.social_off(condition.about))
+            or not await self._store.recorded(row.unit, row.id, condition)
         ):
             return Refusal("unrecorded_match", "trigger.value.family")
         return None

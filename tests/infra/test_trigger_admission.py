@@ -42,10 +42,14 @@ async def _record(engine, at: datetime) -> None:
 
 
 async def _admit_trigger(engine, *, location: bool = True, about: str = PERSON.person_id,
-                         recorded: timedelta | None = timedelta(), **value: object):
+                         recorded: timedelta | None = timedelta(), social: bool = True,
+                         **value: object):
     if recorded is not None:
         await _record(engine, datetime.now(UTC) - recorded)
     persons, policy, guard = _authority()
+    if not social:
+        persons = replace(persons, _social_off=frozenset({PERSON.person_id}))
+
     def held(location: bool) -> Policy:
         return Policy(tuple(
             replace(room, persons=frozenset({PERSON.person_id}), location=location)
@@ -156,6 +160,17 @@ async def test_a_trigger_waits_only_for_what_something_records(
 ) -> None:
     """An alert on posts nobody records was accepted, promised and never came due."""
     assert await _admit_trigger(engine, recorded=recorded, **value) == (
+        (Stored("arrival"),) if admitted
+        else (Refusal("unrecorded_match", "trigger.value.family"),))
+
+
+@pytest.mark.parametrize(("value", "admitted"), [(_POST, False), ({"kind": "stay_ended"}, True)],
+                         ids=["posts", "position"])
+async def test_an_alert_on_posts_is_refused_once_their_author_switched_social_off(
+    engine, value, admitted,
+) -> None:
+    """Their last poll is still recent, but no later post will be recorded."""
+    assert await _admit_trigger(engine, social=False, **value) == (
         (Stored("arrival"),) if admitted
         else (Refusal("unrecorded_match", "trigger.value.family"),))
 
