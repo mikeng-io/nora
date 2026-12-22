@@ -52,6 +52,11 @@ ENGINE_SQL_OWNERS = (
             "SqlGraphRead._anchor_rows",
         )
     }
+    | {
+        # Item-match keys only: the matcher opens each through the delivery room's audience.
+        ("nora.memory.adapters.query_engine_items", name)
+        for name in ("_presence", "_social", "_watch", "item_keys")
+    }
     | {("nora.memory.adapters.query_engine_edges", name)
        for name in ("adjacent_ids", "adjacent_structure", "read_edges", "successor_keys")}
     | {
@@ -124,10 +129,18 @@ ENGINE_SQL_OWNERS = (
 # These readers supply transaction inputs for observation, registry repair, or admission.
 # Their payloads do not go to a model. Graph reads enter the engine above.
 WRITE_SQL_OWNERS = {
+    # The cutover settle's own transaction inputs on the offline result: claim, intention and
+    # edge keys it then recounts or revises. Nothing reaches a model.
+    *(("nora.memory.adapters.cutover_settle", name)
+      for name in ("_recount", "_revise", "_silence", "_units")),
     ("nora.infra.sql.activity", "_promote"),
     ("nora.infra.sql.activity", "SqlActivityStore._coplay"),
     # Transaction input for closing one named witness. No row goes to a model.
     ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch.named_answer"),
+    # Transaction inputs for an item match: whether retention removed its items, and the health
+    # of their sources. Its items themselves are opened through the engine; no row goes to a model.
+    ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch._expired_since"),
+    ("nora.memory.adapters.condition_sources", "ConditionSources.items"),
     ("nora.infra.sql.audit", "_latest_edit"),
     ("nora.infra.sql.registry_routes", "_stage_page"),
     ("nora.infra.sql.item_retention", "_lock_message_rooms"),
@@ -162,6 +175,8 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.admission_rows", "_finished_job"),
     ("nora.memory.adapters.admission_rows", "_about_nora_only"),
     ("nora.memory.adapters.memory_intake", "SqlMemoryIntake._lock_exchange_sources"),
+    # A deleting forget reads the ids of the touches it removes, for the support recount.
+    ("nora.memory.adapters.memory_intake", "_touches_of"),
     # Counts today's reserved acts and folds deeds from stored pass items; no model read.
     ("nora.memory.adapters.act_store", "SqlActStore.count_since"),
     ("nora.memory.adapters.act_store", "_settled_deed_id"),
@@ -228,7 +243,7 @@ WRITE_SQL_OWNERS = {
     for name in (
         "_reject_unknown_sources", "_mark_messages", "_mark_media_items", "_mark_edits",
         "_mark_touches", "_mark_plain_source", "_mark_social_items", "_mark_disputes",
-        "_mark_watch_results", "_mark_failed_acts",
+        "_mark_watch_results", "_mark_failed_acts", "mark_gap", "_still_there",
     )
 } | {
     ("nora.subject.window_presence", name)

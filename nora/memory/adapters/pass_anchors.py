@@ -37,6 +37,7 @@ from nora.memory.domain.pass_inputs import (
 )
 from nora.memory.domain.presentations import EntityAnchor
 from nora.memory.domain.query_engine import (
+    ROW_UNAVAILABLE,
     GraphReadBudget,
     GraphReadResult,
     GraphReadTime,
@@ -590,7 +591,7 @@ _Row = TypeVar("_Row")
 
 def _live(result: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:
     # These per-row outcomes omit the payload. Other read failures stop the pass.
-    row_unavailable = result.cause in ("aggregate_after_clock", "aggregate_input_revoked")
+    row_unavailable = result.cause in ROW_UNAVAILABLE
     rows = result.values if row_unavailable else _records(result)
     return tuple(row for row in rows if row.state == "live" and row.image is not None)
 

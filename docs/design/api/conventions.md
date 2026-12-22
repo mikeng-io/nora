@@ -28,9 +28,9 @@ cannot is a fault in the route, never an exception to the rule.
 | `PUT`, `GET /v1/{contract}/blobs/{key}` | the bytes of a file, under an opaque key and their hash |
 | an operation, then its stream | live sound; its frames are not answers |
 | `GET /v1/changes` | [live changes](#live-changes) |
-| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it); no one has signed in yet, so it has no actor and is no operation |
+| `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, so it has no actor and is no operation |
 | `GET /v1/contract` | the contract document |
-| `GET /.well-known/…`, and the endpoints it names | OAuth's own metadata and requests, by which a [client signs in](callers.md#client-sign-in); sign-in steps, so no operations |
+| `GET /.well-known/…`, and the endpoints it names | OAuth's own metadata and requests, by which a [client signs in](callers.md#client-sign-in): the resource's, Nora's, and the issuer's, Hydra's; sign-in steps, so no operations |
 
 - Collections are plural nouns. An id is Nora's own opaque id. A platform identifier,
   a phone number, a handle, a name or free text never appears in a path or a query
@@ -71,16 +71,31 @@ A read ends in one of three outcomes:
 
 ## Operations
 
-- The caller mints the identity of an operation. Sending it again returns the same
+- The caller mints the identity of an operation, and it is that actor's alone: the same
+  identity from another actor is another operation. Sending it again returns the same
   record; the same identity with a different effect is refused and changes nothing.
 - An operation has a closed kind per contract and the typed payload of that kind. It
   names its subject; Nora stamps the actor and the scope.
 - One that changes stored state names the revision it observed, and is rejected with
   the current one if that has moved.
-- A caller whose answer was lost reads the record back.
-
+- A caller whose answer was lost reads the record back. A record is read only by the
+  actor it was recorded for.
 - The operation, what it changed and who asked are recorded together, by the area that
   owns the kind. There is no second record of it in front.
+- **One identity, one owner.** A contract may gather kinds of
+  [several owners](contracts.md#who-owns-what). Each keeps the records of its own kinds,
+  and the door finds the owner that holds an identity by asking each of them. A
+  submission goes to the owner of its kind only once every other owner of that contract
+  has answered that it does not hold the identity. One that another owner holds is the
+  same identity with a different effect: it is refused and changes nothing.
+- An owner that cannot answer leaves a submission, or a read-back that found no record,
+  *unavailable*: never new, and never nothing found. The door takes one identity at a
+  time, so two submissions of it are never both new.
+
+A shared record in front of the owners would be written before the owner had applied
+anything, and would be a second place that says how an operation ended. Kept with its
+owner, the record commits with its effect or not at all, and asking the others costs
+one lookup by identity in each.
 
 An operation ends in one of these outcomes:
 

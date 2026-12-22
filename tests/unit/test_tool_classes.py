@@ -293,11 +293,15 @@ async def _two_people_with_documents() -> SimpleNamespace:
     persons = Persons(people, {("signal", ALICE_DM): ALICE, ("signal", BOB_DM): BOB})
 
     doc_store = FakeDocumentStore()
+
+    async def named(person_id: str) -> frozenset[tuple[str, str]]:
+        return rooms_named(policy, person_id)
+
     doc_service = DocumentService(
         store=doc_store, records=FakeRecordStore(), media=FakeMediaObjectStore(), media_window=20,
         room_ids=lambda p, c: policy.conversation(p, c).ids if policy.conversation(p, c) else {c},
         is_person=lambda pid: pid in people,
-        rooms_of=lambda pid: rooms_named(policy, pid),
+        rooms_of=named,
         shared_room=shared_document_room(allowlist=policy, persons=persons),
         now_ms=lambda: int(NOW.timestamp() * 1000) - 1000,
     )

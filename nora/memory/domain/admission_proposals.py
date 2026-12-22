@@ -57,6 +57,8 @@ class RoomReference:
     id: str
     unit: str
     is_dm: bool = False
+    #: The policy's location flag for the room: whether it may be shown location rows.
+    location: bool = False
 
 
 @dataclass(frozen=True, slots=True)

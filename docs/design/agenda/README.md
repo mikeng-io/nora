@@ -1,6 +1,6 @@
 ---
 class: design
-subject: "the agenda: schedules, due deliveries and the kinds a due delivery becomes"
+subject: "the agenda: schedules, delivery triggers, watches, due deliveries and the kinds a due delivery becomes"
 owns:
   - agenda
   - delivery kind
@@ -9,18 +9,22 @@ owns:
   - heartbeat: "the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters"
   - delivery claim: "the exclusive move of a due delivery from scheduled to claimed, a compare-and-set inside the statement, so two processes never fire one delivery"
   - at-most-once: "a delivery fires once ever: one left claimed by a dead process resolves to failed and is never re-queued, so a lost delivery is visible and a doubled one never happens"
+  - delivery trigger: "what makes a chosen-moment delivery due: a time, or a typed condition that code finds holding, with no model deciding that it fired"
+  - watch: "an outside source polled on behalf of a maintain intention while it holds, its results recorded as items"
 area: agenda
 links:
   - {to: docs/design/cognition/loop.md, rel: uses}
   - {to: docs/design/cognition/execution.md, rel: uses}
   - {to: docs/design/cognition/graph.md, rel: uses}
+  - {to: docs/design/cognition/observation.md, rel: uses}
+  - {to: docs/design/api/contracts.md, rel: uses}
 ---
 
 # Agenda
 
 The agenda is the part of Nora that knows **when**. It holds the schedules, the
-delivery triggers and the watches that make an intention due, and it hands each due
-delivery to the fire path. What the pass then does is the
+delivery triggers that make an intention due and the watches that feed them, and
+it hands each due delivery to the fire path. What the pass then does is the
 [engagement loop's](../cognition/loop.md): a proactive pass digests the intention
 and may deliver, act elsewhere, move its trigger or stay silent.
 
@@ -29,8 +33,8 @@ and may deliver, act elsewhere, move its trigger or stay silent.
 | part | is |
 |---|---|
 | **schedule** | the times at which an intention is due: a moment, a recurrence, a review time |
-| **delivery trigger** | a time, or a watched condition holding, that makes a chosen-moment delivery due |
-| **watch** | an outside source polled on behalf of a maintain intention while it holds ([observation](../cognition/observation.md)) |
+| **delivery trigger** | a time, or a typed condition holding, that makes a chosen-moment delivery due ([delivery triggers](#delivery-triggers)) |
+| **watch** | an outside source polled on behalf of a maintain intention while it holds ([watches](#watches)) |
 
 A reminder is the scheduled delivery of an intention ([graph](../cognition/graph.md)),
 not a second store of things to remember. The agenda owns nothing the graph holds:
@@ -41,6 +45,51 @@ Due, claimed, started and completed are separate facts, recurrence is computed i
 requested zone, and a restart reads overdue work under ordinary admission, as
 [execution](../cognition/execution.md#time) states. The agenda adds one rule: a
 claim is exclusive and at-most-once, so two processes never fire one delivery.
+
+## Delivery triggers
+
+A delivery trigger is **source → match → fire**, and only code takes part in it.
+The model sets it when it opens or revises the intention; code decides when it
+holds; the proactive pass it starts decides only what to say, or to stay silent.
+"Tell me when Ana gets home" and "tell me when this game is discounted" are one
+machine with different sources.
+
+| part | is |
+|---|---|
+| **source** | how a change reaches Nora, always as items through [intake](../cognition/observation.md#sources): what is already observed (messages, presence events, a member's recorded posts, activity), what a [watch](#watches) reads, or what an outside system pushes, such as a webhook, to [Nora's API](../api/contracts.md#telling-nora-something) through a [service](../api/callers.md) registered for that source |
+| **match** | a typed [condition](../cognition/graph.md#intentions), most often an item match: an item family, the entity it is about and field comparisons, evaluated by the condition matcher on every observe tick |
+| **fire** | the matching item makes the intention due; the agenda claims it once and hands it to the fire path |
+
+- **A trigger never reads a source itself.** It matches what is recorded: items for
+  an item match, an aggregate for a state reached, the clock for a time. A new
+  source is a new intake adapter or watch kind, never a new trigger form.
+- **An item match fires on changes, not on states.** Only items recorded after
+  the intention opened match; a state already true is answered when asked.
+- **Each matching item fires once per intention**, recorded as that delivery's
+  occurrence. A one-shot intention is done when delivered; a repeating one fires
+  on every match until its drop-when.
+- **An unhealthy source fires nothing:** the trigger is unknown, never false.
+- **A trigger matches only what its delivery room may show, at the time it
+  matches,** read through the graph's one audience read, as every pass reads.
+  Admission refuses a trigger whose items could never be shown where
+  it would deliver, such as a presence event in a room without location, and the
+  matcher passes over an item that room may not show now, such as one recorded
+  in a direct room or a location row after location was turned off.
+- **A trigger only waits; it never fetches.** A source not yet recorded is
+  intake's to add, as an adapter or a webhook, not the trigger's to read.
+- **Judgement is not a trigger.** When noticing the moment needs meaning, not a
+  field, the intention gets a time trigger and its proactive pass looks and judges.
+
+## Watches
+
+A watch reads one **source reference**, such as a page address, on behalf of a
+maintain intention while it holds, and stops when it ends. Its results are items
+like any other, so a delivery trigger can match a watched page having changed.
+
+- **A watch reads through an intake adapter** that can read one source reference
+  on demand, under its spend controls and the
+  [outside-query rule](../cognition/boundaries.md#egress), so a watch never opens
+  a path the intake lacks. A failed read is an unhealthy source.
 
 ## Delivery kinds
 
@@ -90,5 +139,5 @@ intention's scheduled delivery, of kind gathering.
 - A delivery is scheduled, then claimed, then settled, and each is recorded; a
   scheduled delivery is not a sent one.
 - An agenda that cannot read its schedule is unavailable, never empty.
-- A watch is polled only through an intake adapter that can read one source reference
-  on demand, and stops when its intention ends.
+- A delivery trigger fires only on what is recorded, and only code decides that it fired.
+- A watch reads only through an intake adapter, and stops when its intention ends.

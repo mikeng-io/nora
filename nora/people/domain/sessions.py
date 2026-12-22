@@ -31,6 +31,11 @@ class SessionAuthority(Protocol):
         does not check ownership: Kratos ends a session by id whoever holds it."""
         ...
 
+    async def second_factor(self, *, external_id: str) -> tuple[Outcome, bool | None]:
+        """Whether the person identified by `external_id` has set up a second factor or a
+        passkey; an identity nobody holds is denied."""
+        ...
+
 
 @runtime_checkable
 class SessionOpener(Protocol):

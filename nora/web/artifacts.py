@@ -19,7 +19,10 @@ from aiohttp import web
 from nora.domain.computer_exports import (
     ComputerExport,
     ComputerExportStore,
+    download_name,
+    export_ref,
     is_artifact_id,
+    is_inline,
     sniff_export_type,
 )
 from nora.domain.documents import DOCUMENT_QUERY_MAX, RoomKey, normalize_query
@@ -31,43 +34,11 @@ log = logging.getLogger(__name__)
 
 _DEFAULT_PAGE_SIZE = 20
 
-#: The types a browser may display in place. Everything else is a download.
-INLINE_TYPES: frozenset[str] = frozenset(
-    {"image/png", "image/jpeg", "image/gif", "image/webp"}
-)
-_INLINE_PREFIXES = ("audio/", "video/")
-
-#: What a download file name may hold: anything else becomes `_`.
-_UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
-_NAME_CHARS = 120
-_SUFFIX_CHARS = 16
 _FULL_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 def _iso(value: datetime) -> str:
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
-
-
-def is_inline(media_type: str) -> bool:
-    """Whether a file of `media_type` may display in the browser rather than download."""
-    return media_type in INLINE_TYPES or media_type.startswith(_INLINE_PREFIXES)
-
-
-def download_name(export: ComputerExport) -> str:
-    """A plain ASCII file name for `export`: its title with anything but letters, digits,
-    `.`, `_` and `-` replaced, plus the workspace file's suffix when the title lacks it.
-    Never empty, never a path, never a quote."""
-    suffix = ""
-    base = export.path.rsplit("/", 1)[-1]
-    if "." in base.lstrip("."):
-        suffix = "." + base.rsplit(".", 1)[-1]
-    name = _UNSAFE_NAME.sub("_", export.title).strip("._-")[:_NAME_CHARS] or "file"
-    # Capped too: the portal repeats a name of at most 160 characters, and falls
-    # back to "file" (losing the suffix) past that.
-    safe_suffix = _UNSAFE_NAME.sub("_", suffix)[:_SUFFIX_CHARS]
-    if safe_suffix and not name.lower().endswith(safe_suffix.lower()):
-        name += safe_suffix
-    return name
 
 
 def ranged_response(
@@ -113,13 +84,6 @@ def download_headers(media_type: str, filename: str) -> dict[str, str]:
     }
 
 
-def ref_of(export: ComputerExport) -> str:
-    """How the portal addresses `export`: a link's `artifact_id`, an attachment's id."""
-    return export.artifact_id if export.destination == "link" and export.artifact_id else str(
-        export.id
-    )
-
-
 def _room_label(rooms: frozenset[RoomKey], label_of: RoomLabel | None, e: ComputerExport) -> str:
     if label_of is None or (e.platform, e.conversation_id) not in rooms:
         return ""
@@ -130,7 +94,7 @@ def _summary(e: ComputerExport, room_label: str) -> dict[str, object]:
     # Neither the room's chat id nor the workspace path is shown: the platform and the
     # room's label say where it was sent; the title names it.
     return {
-        "id": ref_of(e),
+        "id": export_ref(e),
         "kind": e.destination,
         "title": e.title,
         "mediaType": e.media_type,

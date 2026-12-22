@@ -12,10 +12,12 @@ from nora.agent.ports import adapt
 from nora.agent.toolkit.spec import _spec
 from nora.domain.reminders import Recurrence
 from nora.domain.ticks import due_tick_of_at
+from nora.memory.adapters.query_engine_items import ITEM_FAMILIES
 from nora.memory.adapters.tools.intentions import _make_graph_commit, _parse_commit
 from nora.memory.adapters.tools.wake import _parse_wake_commit
 from nora.memory.domain.admission import Admitted, Refusal
-from nora.memory.domain.intention_operations import RepeatUnit
+from nora.memory.domain.conditions import MATCH_FAMILIES, Comparison, ItemMatch, Op
+from nora.memory.domain.intention_operations import ItemMatchValue, RepeatUnit
 from nora.memory.domain.time_trigger import decode_time_trigger
 from nora.obs.metrics import Metrics
 from tests.tool_view import _wake_specs
@@ -79,6 +81,21 @@ def _admit(surface: str, raw: dict) -> Admitted | Refusal:
                 extra=(_MAINTAIN,), context=context)
 
 
+#: The tool text: an item match uses its family's own item kind and a field it declares.
+_EVENT = {"presence": ("stay_began", "place"), "social": ("post", "account"),
+          "watch": ("changed", None)}
+_COMPARED = {"equals": "home"}
+
+
+def _item_match(value: dict) -> dict:
+    kind, field = _EVENT[value["family"]]
+    where = [{"field": field, "op": entry["op"],
+              **({"value": _COMPARED[entry["op"]]} if entry["op"] != "present" else {})}
+             for entry in value.get("where", []) if field is not None]
+    return {"kind": "condition", "form": "item_match",
+            "value": {**value, "kind": kind, "where": where}}
+
+
 def _published(surface: str) -> list[dict]:
     schema, _, _ = _surfaces()[surface]
     defs = schema["$defs"]
@@ -93,6 +110,8 @@ def _published(surface: str) -> list[dict]:
                 raw = {key: value for key, value in raw.items() if key not in ("trigger", "rooms")}
             if raw["form"] == "achieve" and raw.get("trigger", {}).get("recurrence"):
                 raw = {**raw, "condition": _OWN}  # the tool text: a recurring achieve uses it
+            if raw.get("trigger", {}).get("form") == "item_match":
+                raw = {**raw, "trigger": _item_match(raw["trigger"]["value"])}
             if raw["op"] == "revise" and raw["form"] == "maintain":
                 raw = {**raw, "base": _MAINTAIN.id}
             operations.append(raw)
@@ -124,6 +143,14 @@ def _operation(op: str = "open", *, drop: tuple[str, ...] = (), **changes: objec
                                   {"base": INTENTION.id}),
     }
     return {key: value for key, value in {**raw, **changes}.items() if key not in drop}
+
+
+_ARRIVAL = {"family": "presence", "about": "person-a", "kind": "stay_began",
+            "where": [{"field": "place", "op": "equals", "value": "home"}]}
+
+
+def _arrives(**changes: object) -> dict:
+    return {"kind": "condition", "form": "item_match", "value": {**_ARRIVAL, **changes}}
 
 
 def _every(unit: object = "daily", **changes: object) -> dict:
@@ -181,6 +208,28 @@ def test_an_admitted_series_uses_its_end_bound(
     pytest.param(_operation(trigger={"kind": "condition", "form": "predicate",
                                      "value": {"graph_id": "aggregate"}}),
                  "trigger.value.path", id="predicate-trigger-without-path"),
+    *(pytest.param(_operation(trigger=_arrives(**change)), leaf, id=name)
+      for name, change, leaf in (
+        ("event-family-outside-the-registry", {"family": "calendar"}, "trigger.value.family"),
+        ("event-about-nobody", {"about": " "}, "trigger.value.about"),
+        ("event-kind-of-another-family", {"kind": "post"}, "trigger.value.kind"),
+        ("event-value-with-an-extra-key", {"room": "group"}, "trigger.value"),
+        ("event-field-the-family-lacks", {"where": [{"field": "account", "op": "present"}]},
+         "trigger.value.where.0.field"),
+        ("item-watch-has-no-fields", {"family": "watch", "kind": "changed", "where": [
+            {"field": "price", "op": "present"}]}, "trigger.value.where.0.field"),
+        ("event-op-outside-the-set", {"where": [{"field": "place", "op": "near", "value": 1}]},
+         "trigger.value.where.0.op"),
+        ("event-present-with-a-value", {"where": [
+            {"field": "place", "op": "present", "value": "home"}]}, "trigger.value.where.0.value"),
+        *((f"event-op-{op}", {"where": [{"field": "place", "op": op, "value": "ho"}]},
+           "trigger.value.where.0.op") for op in ("prefix", "contains", "one_of", "at_least")),
+        *((f"event-equals-{type(value).__name__}", {"where": [
+            {"field": "place", "op": "equals", "value": value}]}, "trigger.value.where.0.value")
+          for value in (None, 1, True, 1.5, ["home"], " ")),
+    )),
+    pytest.param(_operation(condition={"form": "item_match", "value": _ARRIVAL}),
+                 "condition.form", id="event-match-is-a-trigger-only"),
     pytest.param(_operation(trigger={**_AT, "at": "soon"}), "trigger.at",
                  id="time-trigger-without-an-instant"),
     pytest.param(_operation(trigger={**_AT, "zone": "Mars/Base"}), "trigger.zone",
@@ -239,3 +288,19 @@ def test_a_malformed_operation_still_gets_a_refusal_note(raw):
     for field in ("target", "citations"):
         note = _repair(Refusal("unrooted_citation", field, "row-1"), raw, claim=False)
         assert note == "Cite a graph row grounded in observation or computation."
+
+
+def test_the_published_match_families_are_the_registry() -> None:
+    assert set(get_args(ItemMatchValue.__annotations__["family"])) == set(MATCH_FAMILIES)
+    assert set(ITEM_FAMILIES) == set(MATCH_FAMILIES)
+    assert set(get_args(Op)) == {"equals", "present"}
+
+
+def test_every_declared_field_and_kind_has_a_seek() -> None:
+    for name, family in MATCH_FAMILIES.items():
+        where = tuple(Comparison(field, op, "x" if op == "equals" else None)
+                      for field in family.fields for op in get_args(Op))
+        for kind in family.kinds:
+            condition = ItemMatch(name, "about", kind, where)
+            compiled = str(ITEM_FAMILIES[name].keys("unit", condition, "intention"))
+            assert compiled.count("IS NOT NULL") >= len(family.fields), name

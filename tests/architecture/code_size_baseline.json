@@ -131,7 +131,7 @@
   }
  },
  "nora/app/bridge_queue.py": {
-  "file_lines": 1015,
+  "file_lines": 1022,
   "functions": {
    "WorkRunner._run_ingest": 155
   }
@@ -291,7 +291,7 @@
   }
  },
  "nora/testing/fakes.py": {
-  "file_lines": 2126
+  "file_lines": 2141
  },
  "nora/web/api.py": {
   "functions": {

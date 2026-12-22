@@ -22,6 +22,7 @@ import tomli_w
 from aiohttp import ClientSession, web
 
 from nora.__main__ import build_app
+from nora.app.api import build_private_door, private_routes
 from nora.app.bridge_queue import BridgeRuntime, stream_name
 from nora.app.composition_media import _build_media_custody
 from nora.config import load as load_config
@@ -190,7 +191,8 @@ async def test_bridge_mode_builds_the_runtime_and_only_proxies(env):
 
 
 async def test_app_run_spawns_inspection_and_mounts_the_readout(env,
-                                                                monkeypatch):
+                                                                monkeypatch,
+                                                                aiohttp_client):
     """`App.run` itself: the inspector loop is spawned beside `run()`, the
     queue routes serve on the authenticated health app, and shutdown stops
     the runtime and closes its Redis client."""
@@ -242,6 +244,15 @@ async def test_app_run_spawns_inspection_and_mounts_the_readout(env,
                 # the closed inspection vocabulary.
                 assert snap["status"] in ("ok", "nothing_found",
                                           "unavailable")
+            # The private door's read measures the same composed runtime.
+            private = await aiohttp_client(build_private_door(
+                routes=private_routes(app.deps), metrics=app.deps.metrics, token=TOKEN))
+            queues = await (await private.get(
+                "/v1/system/queues", headers={"Authorization": f"Bearer {TOKEN}"})).json()
+            items = {i["id"]: i for i in queues["payload"]["items"]}
+            assert set(items) == {"signal", "discord"}
+            assert {(i["inbound"]["state"], i["work"]["state"]) for i in items.values()} == {
+                ("ok", "ok")}
             health = await s.get(
                 f"http://127.0.0.1:{port}/app/v1/bridge/health",
                 headers={"Authorization": f"Bearer {TOKEN}"})

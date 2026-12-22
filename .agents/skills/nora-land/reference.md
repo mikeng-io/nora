@@ -49,3 +49,48 @@ findings reported only in comments or check annotations.
   mechanical enforcement where configured. Conversation resolution covers review
   threads, not every ordinary bot comment; the agent still reads both. Do not
   enable auto-merge while actionable findings remain, or bypass required checks.
+
+## When master moved
+
+Master does not require an up-to-date branch, and a push to a ready PR starts up to
+24 of the 40 jobs GitHub runs at once. A reviewed PR whose every job on its head is
+green merges while behind master, with no new push, when:
+
+- GitHub reports no conflict; and
+- master's new commits touch none of the PR's files, no migration and no shared wiring:
+  `nora/app/api.py`, `.github/workflows/`, `scripts/ci_plan.py` or an allowlist under
+  `tests/architecture/`.
+
+```bash
+comm -12 <(git diff --name-only "$FINAL_SHA...origin/master" | sort) \
+         <(git diff --name-only "origin/master...$FINAL_SHA" | sort)   # shared files: expect none
+git diff --name-only "$FINAL_SHA...origin/master"                      # migrations, shared wiring
+```
+
+Otherwise merge master in once, when the PR is next to land, and let CI run again.
+Never refresh a PR that is still waiting for a review or for another PR.
+
+## One train for several PRs
+
+Several approved PRs land as one when they share files, conflict, or one needs
+another. They cost one CI run and one merge instead of one of each per PR.
+
+1. Keep every member a draft while it is built and reviewed: a draft skips the Affected
+   shards. A member joins once its own review passed. A tripped breaker or an open
+   BLOCKER keeps it out. Five members at most, and workflow rules never ride with
+   product code.
+2. Branch `ci/train-<slug>` from `origin/master` and merge each approved head in
+   dependency order, resolving conflicts there. Git's default merge subject fails the
+   commit check, so author each one, ending in the provenance trailers. Never squash or
+   rebase: GitHub marks a member merged because its own head reaches master.
+
+   ```bash
+   git merge --no-ff --no-commit "$MEMBER_SHA"   # then resolve any conflict
+   git commit -F "$LOG/member.md"                # merge: <summary> (#<member>)
+   ```
+3. Read each conflict resolution with `git show --remerge-diff`. One that changes
+   behaviour goes to that member's reviewer; one that only keeps both sides does not.
+4. Open one PR. It names each member and its approved SHA, cites their `NOR-n`, carries
+   their producer rows, and leads `### Review` with each effort's own tally.
+5. Red: find the member at fault, rebuild without it, and leave it a draft. Green: merge
+   as above, then confirm every member reads `MERGED`.

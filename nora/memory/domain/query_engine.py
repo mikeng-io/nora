@@ -94,6 +94,10 @@ class GraphStop:
 _Row = TypeVar("_Row")
 
 
+#: Causes that omit only their own row's payload: the read's other rows still hold.
+ROW_UNAVAILABLE = ("aggregate_after_clock", "aggregate_input_revoked")
+
+
 @dataclass(frozen=True, slots=True)
 class GraphReadResult(Generic[_Row]):
     status: ReadStatus
