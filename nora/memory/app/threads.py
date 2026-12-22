@@ -8,7 +8,7 @@ read opens and again before release; a change in between makes the read unavaila
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -22,6 +22,8 @@ from nora.memory.app.api_reads import (
     ActivePerson,
     NotVisible,
     ReleaseGuard,
+    RoomKey,
+    RoomLabel,
     TextScreen,
     Unsettled,
     now_utc,
@@ -90,6 +92,7 @@ MemberAccess = Callable[[str], Awaitable[Any]]
 class ShownRow:
     """A row a thread rests on: what was said, seen or counted, with who and when."""
 
+    id: str
     text: str | None
     at: datetime | None
     by: ActivePerson | None
@@ -101,6 +104,7 @@ class ShownRow:
 
 @dataclass(frozen=True)
 class ShownNext:
+    id: str
     text: str | None
     people: tuple[ActivePerson, ...]
     next_delivery_at: datetime | None
@@ -108,6 +112,7 @@ class ShownNext:
 
 @dataclass(frozen=True)
 class ShownClosed:
+    id: str
     text: str | None
     ending: str | None
     ended_at: datetime | None
@@ -128,6 +133,7 @@ class ShownDeed:
 class ShownThread:
     id: str
     unit: str
+    room: str | None
     kind: ThreadKind
     text: str | None
     state: ThreadState
@@ -159,6 +165,8 @@ class _Draft:
     now: datetime
     key: ThreadKey
     names: tuple[str, ...]
+    #: The rooms whose name may be shown; none when the anchor was said in a direct room.
+    rooms: Collection[RoomKey]
     complete: bool = True
 
 
@@ -184,6 +192,7 @@ class ThreadReads:
         bindings: BindingStore,
         viewer_access: MemberAccess,
         screen: TextScreen,
+        room_label: RoomLabel | None = None,
         clock: Callable[[], datetime] = now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
@@ -191,6 +200,7 @@ class ThreadReads:
             raise ValueError("read_timeout must be positive")
         self._graph = graph
         self._viewer_access = viewer_access
+        self._room_label = room_label
         self._timeout = read_timeout
         self._guard = ReleaseGuard(source=_SOURCE, bindings=bindings, screen=screen, clock=clock)
 
@@ -284,6 +294,7 @@ class ThreadReads:
         rests = draft.rests if detail else ()
         return ShownThread(
             id=draft.key.address, unit=draft.unit,
+            room=self._guard.room_name(anchor.origin_room, draft.rooms, self._room_label),
             kind="intention" if anchor.kind == "intention" else "situation",
             text=self._text(anchor), state="open" if is_open(anchor) else "settled",
             reasoning=None if account else _reasoning(anchor),
@@ -294,10 +305,10 @@ class ThreadReads:
             next_delivery_at=due_at(anchor, now) if is_open_intention(anchor) else None,
             changed_at=draft.key.changed_at,
             rests_on=tuple(self._row(row, people, draft.counts) for row in rests),
-            next=tuple(ShownNext(self._text(k), _people(k, people), due_at(k, now))
-                       for k in kids if is_open_intention(k)) if detail else (),
+            next=tuple(ShownNext(k.graph_id, self._text(k), _people(k, people), due_at(k, now))
+                       for k in kids if is_open_intention(k)),
             happened=(
-                *[ShownClosed(self._text(k), _ending(k), ended_at(k), self._closer(
+                *[ShownClosed(k.graph_id, self._text(k), _ending(k), ended_at(k), self._closer(
                     draft.closers.get(k.graph_id), people, draft.counts))
                   for k in kids if k.state == "ended"],
                 *[self._deed(d) for d in draft.deeds],
@@ -317,7 +328,7 @@ class ThreadReads:
         author = image.get("person_id") if row.source == "messages" else None
         claim = row.kind == "claim"
         return ShownRow(
-            text=self._text(row), at=_at(row),
+            id=row.graph_id, text=self._text(row), at=_at(row),
             by=people.get(author) if isinstance(author, str) else None,
             part=row.part if claim else None, reasoning=_reasoning(row) if claim else None,
             state=_CLAIM_STATES.get(row.state) if claim else None,  # type: ignore[arg-type]
@@ -393,8 +404,9 @@ async def _assemble(
         if not is_open(anchor) and (end := ended_at(anchor)) is not None:
             changed = end
         address = thread_address(read.scope.unit, key)
-        named = (anchor, *kids[key], *shown_rests[key], *own_closers.values()) if detail else (
-            anchor,)
+        named = (anchor, *(k for k in kids[key] if detail or is_open_intention(k)))
+        if detail:
+            named += (*shown_rests[key], *own_closers.values())
         drafts.append(_Draft(
             unit=read.scope.unit, anchor=anchor, kids=tuple(kids[key]),
             rests=tuple(shown_rests[key]), closers=own_closers, deeds=own_deeds, counts=counts,
@@ -402,6 +414,7 @@ async def _assemble(
                                    waits_on((anchor, *kids[key]), read.scope.viewer_ids),
                                    changed, address),
             names=tuple(person for row in named for person in _identities(row)),
+            rooms=() if read.from_direct_room(anchor) else read.snapshot.rooms,
         ))
     return drafts
 

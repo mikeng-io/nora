@@ -244,6 +244,8 @@ async def test_after_an_unlink_nobody_sees_the_direct_thread(scenario, lines):
     graph.scopes[B] = graph.scopes[A]
     reads = _reads(graph)
     held = await _seen(reads, A, address)
+    # Granted like a room of the unit, a direct room still has no name to show.
+    assert (await reads.get_thread(A, thread_id=address)).payload.room is None
     assert held == (["A's own errand"],
                     "A's own errand | A's step done | Called pass deed-mine: ended answered.")
     assert await _seen(reads, B, address) == ([], "nothing_found")
