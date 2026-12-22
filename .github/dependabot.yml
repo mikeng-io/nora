@@ -46,6 +46,7 @@ updates:
   - /deploy/signal-bridge
   - /deploy/signal-cli
   - /deploy/stt
+  - /deploy/telegram-bridge
   - /deploy/voice-sidecar
   - /deploy/voice-wake
   - /deploy/whatsapp-bridge

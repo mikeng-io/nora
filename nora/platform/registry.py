@@ -210,6 +210,12 @@ async def _build_instagram(cfg: Any, ctx: BuildContext) -> Built:
                  bridge=False)
 
 
+async def _build_telegram(cfg: Any, ctx: BuildContext) -> Built:
+    # Bridge only: the telegram-bridge is the bot's one reader and holds its token.
+    return Built(BridgeAdapter(
+        "telegram", BridgeEndpoint(cfg.base_url, ctx.bridge_token)), bridge=True)
+
+
 @dataclass(frozen=True)
 class PlatformEntry:
     """Pair each platform's configuration and metric name with its builder."""
@@ -225,6 +231,7 @@ PLATFORMS: tuple[PlatformEntry, ...] = (
     PlatformEntry("discord", _build_discord),
     PlatformEntry("whatsapp", _build_whatsapp),
     PlatformEntry("instagram", _build_instagram),
+    PlatformEntry("telegram", _build_telegram),
 )
 PLATFORM_NAMES: tuple[str, ...] = tuple(e.name for e in PLATFORMS)
 

@@ -422,6 +422,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'platform/signal/self_id.py': {'_rpc_batch session.post url': 1},
  'platform/signal/send.py': {"SignalSender._rpc session.post f'{self._base_url}/api/v1/rpc'": 1,
                              'SignalSender.send self.send': 1},
+ 'platform/telegram/bot_api.py': {'BotApi.call session.post url': 1},
  'platform/whatsapp/adapter.py': {'WhatsAppAdapter.react self._reactor.react': 1,
                                   'WhatsAppAdapter.send self._sender.send': 1},
  'platform/whatsapp/react.py': {"WhatsAppReactor._post session.post f'{self._base_url}/react'": 1},

@@ -1163,6 +1163,9 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "the thread's privacy could not be read. It carries no thread id, name or content.",
         ("reason",),
     ),
+    _CounterSpec("nora_telegram_updates_total", "Telegram updates confirmed, by outcome "
+                 "(captured, denied, refused, uncaptured) and reason; no chat id or content.",
+                 ("outcome", "reason")),
     _CounterSpec(
         "nora_api_reads_total",
         "API reads by declared contract ("

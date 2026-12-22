@@ -56,6 +56,22 @@ def bridge_not_ready(exc: BaseException) -> bool:
             and isinstance(cause.os_error, ConnectionRefusedError))
 
 
+#: The rejection kind a bridge answers for a platform rate limit; its message is
+#: `retry_after=<seconds>`, the wait the platform named.
+RATE_LIMITED = "rate_limited"
+
+
+def rate_limit_wait(error: Any) -> float | None:
+    """The seconds a `rate_limited` rejection says to wait, or None for any other rejection."""
+    if not isinstance(error, dict) or error.get("kind") != RATE_LIMITED:
+        return None
+    _, _, value = str(error.get("message") or "").partition("retry_after=")
+    try:
+        return max(float(value), 0.0)
+    except ValueError:
+        return 0.0
+
+
 @dataclass(frozen=True)
 class BridgeEndpoint:
     base_url: str
@@ -269,7 +285,8 @@ class BridgeAdapter(DegradeLatch):
                     str(data["platform_ref"]),)
                     if data.get("platform_ref") else ()))
         if state == "rejected":
-            return SendResult(ok=False)
+            wait = rate_limit_wait(data.get("error"))
+            return SendResult(ok=False, retryable=wait is not None, retry_after=wait)
         if state == "uncertain":
             # The send may have landed. The flag keeps the ambiguity REACHABLE
             # — `Deliverer` records it as such and nothing retries blindly.
@@ -309,7 +326,8 @@ class BridgeAdapter(DegradeLatch):
         state = data["state"]
         if state == "confirmed":
             return ReactionResult(ok=True)
-        if state == "unsupported":
+        # The shared action service answers `state: rejected` with `outcome: unsupported`.
+        if state == "unsupported" or data.get("outcome") == "unsupported":
             return ReactionResult(ok=False, supported=False)
         if state in ("rejected", "uncertain"):
             return ReactionResult(ok=False)

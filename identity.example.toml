@@ -67,3 +67,12 @@ phone = "+85212345678"
 # username = "example_handle"   # readable, never matched on
 # fbid     = "100000000000001"
 # igid     = "10000001"
+
+# Telegram: the matchable kind is `user_id`, the person's numeric Telegram id.
+# A username can change hands and is never matched; `username` is accepted for
+# readability and ignored. `nora persons pending` prints the user_id of any
+# Telegram sender it could not map.
+#
+# [[persons.miles.telegram]]
+# username = "example_handle"   # readable, never matched on
+# user_id  = "100000001"
