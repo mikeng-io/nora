@@ -245,8 +245,8 @@ by the kind and size of the collection, never by which platform it is on:
   list whose registration has been measured.
 - **A group is open when its platform says strangers can walk in**: it is public, or its
   join link is on and needs no approval. Where the platform cannot say whether a link is in
-  use, as on WhatsApp, the group counts as closed here, because registering grants nothing
-  and the limit still holds. What a link lets others into is asked when the
+  use, as on WhatsApp, the group counts as closed here, because the limit still holds and
+  the administrator is told what whoever joins will see before the
   [room is registered](administration.md#registering-a-room).
 - **Speaking is sending a message of one's own**, a voice note included. A join notice, a
   reaction, a vote or an edit is not speaking.

@@ -123,7 +123,8 @@ else: until the group is a registered room she records nothing there and answers
 - **She asks back when others would come in.** When everyone in the group is already known
   in the unit, and nobody can join without being let in, it is done at once. Otherwise she
   asks once: how many people are new to the unit, whether a link lets others in, what the
-  platform cannot tell her, and that all of them will share the unit.
+  platform cannot tell her, that all of them will share the unit, and, where the member list
+  is used, that they and whoever joins later can see the room in the portal.
 - **A group chat's members may speak there**: the registration also allows *anyone* to
   speak, because only the group's members can write in it. That is a grant, so it needs
   manage grants as well; without it the room is registered without one, and she says so.
@@ -137,9 +138,11 @@ else: until the group is a registered room she records nothing there and answers
   the server may speak there. A group that later becomes public, or whose link is opened
   after it was registered without one, loses the statement, and she says so.
 - A private chat, a private thread and an excluded channel are never registered.
+- **Registering starts from a clean room.** It first ends any allow for *anyone* and any
+  statement derived from a member list that the room still holds from before, however it was
+  held then. Denies and administrators stay.
 - **Removing a room retires it**: capture stops and its history stays where it was. The
-  allow for *anyone* ends whenever such a room retires, by this route or by its
-  configuration being deleted, so registering it again decides afresh. Every other statement on it stays, inert, so removing a
+  allow for *anyone* ends with it. Every other statement on it stays, inert, so removing a
   room and registering it again lifts nobody's deny and unseats no administrator.
 
 How such a room sits beside the configured ones is in
@@ -150,8 +153,9 @@ How such a room sits beside the configured ones is in
 Registering a group room approves it as a [collection](access.md#roster-synchronisation).
 Its people become identities without anyone being asked to do anything: a small closed
 group from its member list, and a server, an open group or a large one as each person
-first speaks ([who is registered, and when](access.md#who-is-registered-and-when)). That
-grants nothing and joins nobody to an identity that already exists.
+first speaks ([who is registered, and when](access.md#who-is-registered-and-when)). Being
+registered allows nothing by itself and joins nobody to an identity that already exists;
+only the member list also gives [view](#registering-a-room) of that room.
 
 ## Why this shape
 
