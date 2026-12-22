@@ -32,7 +32,7 @@ ActionState = Literal["prepared", "started", "confirmed", "rejected", "uncertain
 class ActionRequest:
     action_id: str
     owner: ActionOwner
-    op: str  # "send" | "react" | "edit" | "typing"
+    op: str  # "send" | "react" | "edit" | "typing" | "poll" | "vote"
     request: dict[str, Any]  # op-specific, hashed for reservation equality
 
     @classmethod

@@ -48,7 +48,7 @@ ActionOutcome = Literal["confirmed", "rejected", "unsupported", "uncertain"]
 ACTION_OUTCOMES: frozenset[str] = frozenset(get_args(ActionOutcome))
 
 # Prime the actual wire operations so first increments have a zero baseline.
-ACTION_OPS: frozenset[str] = frozenset({"send", "react", "edit", "typing"})
+ACTION_OPS: frozenset[str] = frozenset({"send", "react", "edit", "typing", "poll", "vote"})
 
 # Partial data describes degradation within the three-state contract.
 InspectionResult = Literal["ok", "nothing_found", "unavailable"]

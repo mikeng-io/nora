@@ -259,6 +259,8 @@ export function cacheEntryMatchesKey(entry, key, { lidToPhone = {}, phoneToLid =
   const room = normalizeJid(key?.remoteJid || '');
   if (!room || normalizeJid(entry?.chat_jid || '') !== room) return false;
   if (key?.fromMe !== undefined && Boolean(key.fromMe) !== entry.from_me) return false;
+  // Both are her own: the cached stanza of a send carries no participant to compare.
+  if (key?.fromMe === true) return true;
   const named = [key?.participant, key?.participantAlt]
     .map((j) => normalizeJid(j || '')).filter(Boolean);
   if (named.length) {
@@ -271,7 +273,7 @@ export function cacheEntryMatchesKey(entry, key, { lidToPhone = {}, phoneToLid =
         || (id.lid && have.has(`${id.lid}@lid`));
     });
   }
-  return key?.fromMe === true || !isGroupJid(room);
+  return !isGroupJid(room);
 }
 
 // -- Secret-encrypted edits (`secretEncryptedMessage`, MESSAGE_EDIT) -------

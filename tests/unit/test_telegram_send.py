@@ -148,7 +148,11 @@ async def test_a_later_post_refused_after_one_landed_is_uncertain(fake, executor
     {"op": "edit", "request": {"target": {"id": str(GROUP_ID)}, "text": "x"}},
     {"op": "send", "request": {"target": {"id": str(GROUP_ID)}, "text": "file",
                                "attachments": [{"key": "out-1"}]}},
-], ids=["react", "edit", "attachments"])
+    {"op": "poll", "request": {"target": {"id": str(GROUP_ID)}, "question": "Hike?",
+                               "options": ["Yes", "No"]}},
+    {"op": "vote", "request": {"target": {"id": str(GROUP_ID)}, "poll": "poll:1",
+                               "options": ["0"]}},
+], ids=["react", "edit", "attachments", "poll", "vote"])
 async def test_every_other_effect_is_unsupported_before_any_call(fake, executor, action):
     reply = await executor({"action_id": "a-1", **action})
     assert action_response("a-1", reply)["outcome"] == "unsupported"
