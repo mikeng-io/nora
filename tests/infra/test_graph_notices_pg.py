@@ -278,7 +278,7 @@ async def test_a_forgotten_an_erased_and_a_hidden_row_are_access_changed_for_who
 
 
 async def test_the_triggers_publish_the_parts_and_lines_the_read_sends(live: Live) -> None:
-    migration = importlib.import_module("nora.infra.sql.migrations.versions.0190_graph_notices")
+    migration = importlib.import_module("nora.infra.sql.migrations.versions.0191_graph_notices")
     assert frozenset(migration.SENT_PARTS) == SENT_PARTS
     assert tuple(migration.LINE_TYPES) == LINE_TYPES
     async with live.engine.connect() as conn:

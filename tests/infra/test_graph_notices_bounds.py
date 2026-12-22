@@ -205,7 +205,8 @@ async def test_a_transaction_of_ten_thousand_rows_sends_bounded_payloads_and_one
     assert len(json.loads(apart[0])["scope"]) > 2
     assert await asyncio.wait_for(ada.get(), 15) == CONTENT
     # One write's payloads may straddle two decisions; each still says the same one thing.
-    assert all(ada.get_nowait() == CONTENT for _ in range(ada.qsize())) and not task.done()
+    assert ada.qsize() <= 1 and not task.done()
+    assert all(ada.get_nowait() == CONTENT for _ in range(ada.qsize()))
 
     for distinct in (False, True):  # rows that share their inputs, and rows that share none
         spent = statistics.median([await _trigger_time(

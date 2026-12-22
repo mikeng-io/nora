@@ -268,7 +268,9 @@ def _parts(
         portal_lines=SqlPortalLines(
             records=SqlRecordStore(engine),
             owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine))),
-        recognition=recognition(engine=engine, bindings=shared.managed.bindings),
+        recognition=recognition(
+            engine=engine, bindings=shared.managed.bindings,
+            running=cfg.media.recognition.enabled),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,

@@ -258,7 +258,6 @@ class ExportReads:
                 items=tuple(self._view(e, rooms) for e in kept),
                 order="created_at desc,id",
                 next_cursor=next_cursor,
-                complete=not has_more,
             )
 
         return await self._answer(_EXPORTS_SOURCE, _work)

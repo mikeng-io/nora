@@ -15,7 +15,6 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.recognition import RecognitionNotice
 from nora.infra.sql.recognition_lock import lock_people
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.infra.sql.schema_recognition import FACE_REFERENCE, FACE_REFUSAL
@@ -57,16 +56,15 @@ def _reference(row: Any) -> FaceReference:
 
 
 class SqlFaceReferences:
-    """Media's store of references. A person is matched or learned in a unit only once they were
-    told there, are its member, are not off under any id, and all that can be read."""
+    """Media's store of references. A person is matched or learned in a unit only while they
+    are its member, are not off under any id, and both can be read."""
 
     def __init__(
-        self, engine: AsyncEngine, *, choices: ChoiceOnConnection, notice: RecognitionNotice,
-        identity_ids: IdentityIds, member_units: MemberUnits, sightings: SightingsOnConnection,
+        self, engine: AsyncEngine, *, choices: ChoiceOnConnection, identity_ids: IdentityIds,
+        member_units: MemberUnits, sightings: SightingsOnConnection,
     ) -> None:
         self._engine = engine
         self._choices = choices
-        self._notice = notice
         self._identity_ids = identity_ids
         self._member_units = member_units
         self._sightings = sightings
@@ -82,11 +80,8 @@ class SqlFaceReferences:
         self, unit: str, person_id: str, faces: Sequence[LearnedFace],
     ) -> int:
         """Make `faces` the person's references in `unit`; a learning run never turns anyone
-        off. Stores nothing for a person off, not told in `unit` or not in it; returns how many
-        it kept."""
+        off. Stores nothing for a person off or not in `unit`; returns how many it kept."""
         ids = await self._family(person_id)
-        if unit not in await self._notice.told(ids):
-            return 0
         async with self._engine.begin() as conn:
             return await self.replace_on(conn, unit, ids, faces)
 
@@ -120,7 +115,7 @@ class SqlFaceReferences:
     async def standings(
         self, unit: str, person_ids: Collection[str],
     ) -> dict[str, PersonStanding]:
-        """How each person stands in `unit` now. A person whose ids, membership or notice cannot
+        """How each person stands in `unit` now. A person whose ids or membership cannot
         be read is unreadable; a choice that cannot be read raises, for everyone."""
         found: dict[str, PersonStanding] = {}
         for person_id in sorted(person_ids):
@@ -129,12 +124,11 @@ class SqlFaceReferences:
                 if not ids or unit not in await self._member_units(ids[0]):
                     found[person_id] = PersonStanding(ids or (person_id,), "left")
                     continue
-                told = unit in await self._notice.told(ids)
             except Exception as exc:  # noqa: BLE001 — unreadable is never matched
                 log.warning("recognition: a person left out unread: %s", type(exc).__name__)
                 found[person_id] = PersonStanding((person_id,), "unreadable")
                 continue
-            found[person_id] = PersonStanding(ids, "nameable" if told else "withheld")
+            found[person_id] = PersonStanding(ids, "nameable")
         try:
             async with self._engine.connect() as conn:
                 off = await self._choices.off_among(
@@ -143,7 +137,7 @@ class SqlFaceReferences:
             raise ReferencesUnavailableError("the choice cannot be read") from exc
         return {
             person_id: replace(person, standing="off")
-            if person.standing in ("nameable", "withheld") and off.intersection(person.ids)
+            if person.standing == "nameable" and off.intersection(person.ids)
             else person
             for person_id, person in found.items()
         }
@@ -156,8 +150,7 @@ class SqlFaceReferences:
             return tuple(_reference(row) for row in rows)
 
     async def for_matching(self, unit: str) -> tuple[FaceReference, ...]:
-        """A unit's references, without anyone off, no longer a member, not told in this unit,
-        or unreadable."""
+        """A unit's references, without anyone off, no longer a member or unreadable."""
         held = await self.held(unit)
         people = await self.standings(unit, {ref.person_id for ref in held})
         return tuple(ref for ref in held if people[ref.person_id].standing == "nameable")

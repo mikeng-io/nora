@@ -1,5 +1,5 @@
-"""Recognition's tables: a person's choice to be off or on (people's), the face references
-learned in a unit and the pictures a person kept out of learning (media's), and who was told.
+"""Recognition's tables: a person's choice to be off or on (people's), and the face references
+learned in a unit with the pictures a person kept out of learning (media's).
 
 None keeps a history: a restore must never bring back a deleted face or an earlier choice."""
 
@@ -80,35 +80,4 @@ FACE_REFUSAL = sa.Table(
     sa.CheckConstraint(
         "picture_sha256 ~ '^[0-9a-f]{64}$'", name="ck_face_refusal_picture",
     ),
-)
-
-# One row per notice sent to one room. `viewers` are the canonical ids of the people who could
-# view it just before; they are told only once `state` is `told`. `message_id` has no foreign
-# key, because the record outlives the message's retention.
-RECOGNITION_NOTICE = sa.Table(
-    "recognition_notice",
-    METADATA,
-    sa.Column("id", pg.UUID(as_uuid=True), primary_key=True),
-    sa.Column("unit", sa.Text, nullable=False),
-    sa.Column("platform", sa.Text, nullable=False),
-    sa.Column("conversation_id", sa.Text, nullable=False),
-    sa.Column("viewers", pg.ARRAY(sa.Text), nullable=False),
-    sa.Column("read_at", sa.DateTime(timezone=True), nullable=False),
-    sa.Column("state", sa.Text, nullable=False, server_default="open"),
-    sa.Column("message_id", sa.BigInteger),
-    sa.Column("told_at", sa.DateTime(timezone=True)),
-    sa.CheckConstraint(
-        "length(unit) > 0 AND length(platform) > 0 AND length(conversation_id) > 0 "
-        "AND cardinality(viewers) > 0",
-        name="ck_recognition_notice_ids",
-    ),
-    sa.CheckConstraint(
-        "state IN ('open', 'told', 'not_sent')", name="ck_recognition_notice_state",
-    ),
-    sa.CheckConstraint(
-        "(state = 'told') = (told_at IS NOT NULL) "
-        "AND (told_at IS NULL OR (message_id IS NOT NULL AND told_at >= read_at))",
-        name="ck_recognition_notice_told",
-    ),
-    sa.Index("idx_recognition_notice_unit", "unit", "read_at"),
 )

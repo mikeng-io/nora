@@ -66,7 +66,7 @@
 | design | [design/media/reading.md](design/media/reading.md) | the media read lane, windows, coverage, timeouts and cancellation |
 | design | [design/media/recognition.md](design/media/recognition.md) | recognition, naming the people and things a held picture shows, learned from pictures Nora already holds |
 | design | [design/obs/README.md](design/obs/README.md) | observability, the evidence a claim about a turn is re-derived from |
-| design | [design/platform/README.md](design/platform/README.md) | the platform layer: bridges, the queue between them and Nora, admission, durable capture and one outbound contract |
+| design | [design/platform/README.md](design/platform/README.md) | the platform layer: bridges, how their events are handed over to Nora, admission, durable capture and one outbound contract |
 | design | [design/platform/administration.md](design/platform/administration.md) | a platform's own operations: the table that admits them, how they are forwarded and how Nora finds them |
 | design | [design/platform/discord.md](design/platform/discord.md) | how Discord joins Nora through a gateway bot owned by the discord bridge |
 | design | [design/platform/instagram.md](design/platform/instagram.md) | how Instagram group messaging joins Nora through the instagram bridge |
@@ -94,9 +94,11 @@
 | design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications |
 | design | [design/web/gallery.md](design/web/gallery.md) | the gallery, the pictures a person may see and who and what Nora recognised in them |
 | design | [design/web/graph.md](design/web/graph.md) | the graph place: what Nora holds for one person, drawn as cloth and thread along time, and how one thing in it is told |
+| design | [design/web/manage.md](design/web/manage.md) | Manage, the place where somebody who looks after a unit sees what was given to whom in it, and changes it |
 | design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, where what is coming will be, and the places you keep |
 | design | [design/web/music.md](design/web/music.md) | the group's music in the portal: one device plays it aloud and everyone adds to it |
 | design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
+| design | [design/web/status.md](design/web/status.md) | status, the place that says whether every part of Nora works, what a fault means for people, and since when |
 | design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |
 | design | [design/web/venue.md](design/web/venue.md) | the venue, singing together in the world, aligned by song position |
 | design | [design/web/world.md](design/web/world.md) | the world, a shared 3D place that is a presentation of what Nora holds |
@@ -150,6 +152,7 @@
 | adr | [adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md](adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md) | The portal's controls are plain elements in Nora's own look, and its conversation runs on assistant-ui's unstyled parts |
 | adr | [adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md](adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md) | What floats over the portal's pages is glass, drawn with its switches and choices by the Glisse library |
 | adr | [adr/0049-people-administer-nora-by-a-marked-message-and-platform-operations-are-forwarded-from-a-table.md](adr/0049-people-administer-nora-by-a-marked-message-and-platform-operations-are-forwarded-from-a-table.md) | People administer Nora by a marked message in ordinary language, and each platform's own operations are forwarded from a closed table |
+| adr | [adr/0050-work-issues-live-in-a-private-github-repository.md](adr/0050-work-issues-live-in-a-private-github-repository.md) | work issues live in a private GitHub repository, not in Linear or a self-hosted tracker |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |

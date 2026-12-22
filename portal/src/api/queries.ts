@@ -1,7 +1,9 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, every, read, Unavailable } from "./client";
 import { sampled } from "./demo";
+import { holders, keepers, places, standing } from "./managed";
 import { portalLines } from "./messages";
+import { pace } from "../now";
 import { liveMusic } from "./sample/music";
 import { proposed, type Me, type Read } from "./proposed";
 
@@ -17,8 +19,8 @@ async function own(): Promise<Read<Me>> {
   const { outcome, when, payload } = await read(api.GET("/v1/management/identities"));
   const [person, ...others] = payload?.items ?? [];
   if (!person || others.length) throw new Unavailable(when);
-  // No route says yet whether Manage is theirs, and the operator never signs in here: only the sample shows both.
-  return { outcome, when, payload: { person: { id: person.id, name: person.display_name }, may_manage: sampled, operator: sampled } };
+  // The operator never signs in here: only the sample shows theirs.
+  return { outcome, when, payload: { person: { id: person.id, name: person.display_name }, operator: sampled } };
 }
 
 export const q = {
@@ -76,6 +78,16 @@ export const q = {
   musicFind: (text: string) => queryOptions({ queryKey: ["music-find", text], queryFn: () => proposal(proposed.musicFind(text)), staleTime: 300_000 }),
   /** They are worked out while the song is fetched, so a new one may take a moment. */
   musicLevels: (track: string) => queryOptions({ queryKey: ["music-levels", track], queryFn: () => proposal(proposed.musicLevels(track)), staleTime: Infinity }),
-  health: queryOptions({ queryKey: ["health"], queryFn: () => proposal(proposed.health()) }),
-  grants: queryOptions({ queryKey: ["grants"], queryFn: () => proposal(proposed.grants()) }),
+  health: queryOptions({ queryKey: ["health", "parts"], queryFn: () => proposal(proposed.health()), refetchInterval: () => 60_000 / pace() }),
+  interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => proposal(proposed.interruptions(id)), refetchInterval: () => (4 * 60_000) / pace() }),
+  places: queryOptions({ queryKey: ["managed", "places"], queryFn: places }),
+  standing: (place: string) => queryOptions({ queryKey: ["managed", "standing", place], queryFn: () => standing(place) }),
+  keepers: (within: string) => queryOptions({ queryKey: ["managed", "keepers", within], queryFn: () => keepers(within) }),
+  holders: (within: string, named = "") => infiniteQueryOptions({
+    queryKey: ["managed", "holders", within, named],
+    queryFn: ({ pageParam }) => holders(within, named, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.payload?.next_cursor ?? null,
+  }),
+  managedPeople: (within: string) => queryOptions({ queryKey: ["managed", "people", within], queryFn: () => proposal(proposed.managedPeople(within)) }),
 };
