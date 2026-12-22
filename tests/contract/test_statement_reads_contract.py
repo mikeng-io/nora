@@ -29,11 +29,11 @@ from nora.domain.managed import (
     OutcomeStatus,
     PersonLifecycle,
 )
-from nora.domain.managed_ports import BindingStore
+from nora.domain.managed_ports import BindingStore, StatementReads
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.statement_record import SqlStatementRecord
-from nora.people import SqlStatementReads, StatementReads, StatementRecord
+from nora.people import SqlStatementReads, StatementRecord
 from nora.testing.managed import FakeBindingStore
 from nora.testing.statement_reads import FakeStatementReads
 from nora.testing.statement_record import FakeStatementRecord

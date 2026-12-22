@@ -34,13 +34,17 @@ from nora.domain.managed import (
     room_scope_id,
     unavailable,
 )
-from nora.domain.managed_ports import BindingStore, TopologySource
-from nora.domain.management import Scope, ScopeKind
+from nora.domain.managed_ports import (
+    BindingStore,
+    HeldStatement,
+    StatementReads,
+    TopologySource,
+)
+from nora.domain.management import OperationError, Scope, ScopeKind
 from nora.domain.observations import object_handle
 from nora.domain.resource_registry import Conversation, PolicyRegistry
 from nora.domain.rollup import room_key
 from nora.people.app.managed_authority import AuthorityService
-from nora.people.domain.statement_reads import HeldStatement, StatementReads
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.management_reach")
@@ -83,6 +87,8 @@ class ReachedResource:
     listed: bool
     settings: RoomSettings | None
     address: ResourceAddress
+    #: For a unit only: whether it is the primary unit, where `direct` is decided.
+    primary: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -93,7 +99,10 @@ class Reach:
     partial: bool
     #: Whether the caller may manage grants on the primary unit or its workspace.
     direct_readable: bool
-    lists: Mapping[str, tuple[ResourceAddress, ...]]
+    #: The primary unit and its workspace: the only places a `direct` statement stands.
+    direct_places: frozenset[ResourceAddress]
+    #: Each space and group room by its platform and the platform's own id for it.
+    lists: Mapping[tuple[str, str], tuple[ResourceAddress, ...]]
     questions: tuple[AccessQuestion, ...]
     verdicts: tuple[Verdict, ...]
 
@@ -152,8 +161,10 @@ def _scope_of(address: ResourceAddress) -> Scope | None:
 def _settings(entry: Conversation | None) -> RoomSettings | None:
     if entry is None:
         return None
+    # A discovered room carries its space's note, which is about the whole server.
+    purpose = None if entry.discovered else entry.description or None
     return RoomSettings(
-        purpose=entry.description or None, ambient=entry.ambient, tools=tuple(sorted(entry.tools)),
+        purpose=purpose, ambient=entry.ambient, tools=tuple(sorted(entry.tools)),
         location=entry.location, home_room=entry.home_room, proactive=entry.proactive,
         voice=entry.voice,
     )
@@ -162,6 +173,7 @@ def _settings(entry: Conversation | None) -> RoomSettings | None:
 def _describe(
     held: RegisteredResource, entry: Conversation | None, *, parent: str | None,
     actions: frozenset[Action], unlisted: frozenset[ResourceAddress],
+    primary: ResourceAddress | None,
 ) -> ReachedResource:
     kind = held.address.kind
     platform, _ = _parts(held.address)
@@ -177,6 +189,7 @@ def _describe(
         discovered=room and entry is not None and entry.discovered, retired=held.retired,
         listed=held.address not in unlisted, settings=_settings(entry) if room else None,
         address=held.address,
+        primary=held.address == primary if kind is ResourceKind.UNIT else None,
     )
 
 
@@ -225,30 +238,33 @@ async def read_reach(
         if held.retired and held.parent in reached:
             reached[held.address] = reached[held.parent]
     unlisted |= registry.unlisted_spaces
+    primary = registry.primary_unit()
     resources = sorted(
         (
             _describe(
-                held, entry, actions=reached[held.address], unlisted=unlisted,
+                held, entry, actions=reached[held.address], unlisted=unlisted, primary=primary,
                 parent=resource_id(held.parent) if held.parent in reached else None,
             )
             for held, entry in described if held.address in reached
         ),
         key=lambda item: item.id,
     )
-    lists: dict[str, list[ResourceAddress]] = {}
+    lists: dict[tuple[str, str], list[ResourceAddress]] = {}
     for held, _ in described:
         if held.address.kind in (ResourceKind.SPACE, ResourceKind.GROUP_ROOM):
-            lists.setdefault(_parts(held.address)[1], []).append(held.address)
-    primary = registry.primary_unit()
+            lists.setdefault(_parts(held.address), []).append(held.address)
     primary_held = registry.lookup(primary) if primary is not None else None
-    places = {primary, primary_held.parent if primary_held is not None else None} - {None}
+    places = frozenset(
+        place for place in (primary, primary_held.parent if primary_held is not None else None)
+        if place is not None
+    )
     return complete(), Reach(
         resources=tuple(resources),
         partial=any(address in reached for address in unlisted),
         direct_readable=any(
-            Action.MANAGE_GRANTS in held_actions.get(place, frozenset())
-            for place in places if place is not None
+            Action.MANAGE_GRANTS in held_actions.get(place, frozenset()) for place in places
         ),
+        direct_places=places,
         lists=MappingProxyType({key: tuple(value) for key, value in lists.items()}),
         questions=questions,
         verdicts=verdicts,
@@ -261,35 +277,71 @@ async def still_held(reach: Reach, *, authority: AuthorityService) -> bool:
     return tuple(result.verdict for result in results) == reach.verdicts
 
 
-def _readable(action: Action, actions: frozenset[Action], reach: Reach) -> bool:
+_SEEN = frozenset({Action.MANAGE_GRANTS, Action.DELEGATE})
+
+
+def _readable(action: Action, asked: ReachedResource, reach: Reach) -> bool:
     if action in _ACCESS:
-        return bool(actions & {Action.MANAGE_GRANTS, Action.DELEGATE})
+        return bool(asked.actions & _SEEN)
     if action is Action.DIRECT:
-        return reach.direct_readable
-    return Action.DELEGATE in actions
+        return reach.direct_readable and asked.address in reach.direct_places
+    return Action.DELEGATE in asked.actions
 
 
-def _source(raw: HeldStatement, reach: Reach) -> ShownSource:
+def _opens(asked: ReachedResource, reach: Reach) -> bool:
+    """Whether the caller may read any statement at all on the asked resource."""
+    return any(_readable(action, asked, reach) for action in Action)
+
+
+def _source(
+    raw: HeldStatement, reach: Reach, services: Mapping[str, frozenset[str]],
+) -> ShownSource:
+    """A member list is named only on the one platform its sync service stands for."""
     source = raw.statement.source
     if source.kind is SourceKind.AUTHORED:
         return ShownSource("authored")
     try:
         prefix, _, body = (source.roster or "").partition(":")
-        _, collection = json.loads(body) if prefix == "sync" else (None, None)
+        service, collection = json.loads(body) if prefix == "sync" else (None, None)
     except (ValueError, TypeError):
-        collection = None
-    places = reach.lists.get(collection, ()) if isinstance(collection, str) else ()
-    named = reach.id_of(places[0]) if len(places) == 1 else None
-    return ShownSource("member_list", named)
+        service, collection = None, None
+    platforms = services.get(service, frozenset()) if isinstance(service, str) else frozenset()
+    places: tuple[ResourceAddress, ...] = ()
+    if len(platforms) == 1 and isinstance(collection, str):
+        places = reach.lists.get((next(iter(platforms)), collection), ())
+    return ShownSource("member_list", reach.id_of(places[0]) if len(places) == 1 else None)
 
 
-async def _pending(record: StatementRecord, bindings: BindingStore) -> frozenset[Subject]:
-    """Subjects with an unpublished change: a narrowing's block or an open operation."""
+async def _pending(
+    record: StatementRecord, bindings: BindingStore, topology: TopologySource,
+    asked: ResourceAddress,
+) -> frozenset[Subject] | None:
+    """Subjects unpublished here (any block, an open operation here); None is unknown."""
     pending: set[Subject] = set(await record.blocked_subjects())
     for operation in await bindings.incomplete_operations():
-        if operation.kind in _SUBJECT_OPS and operation.snapshot is not None:
-            subject = operation.snapshot.get("subject")
-            pending.add(ANYONE if subject is None else Identity(str(subject)))
+        if operation.kind not in _SUBJECT_OPS:
+            continue
+        snapshot = operation.snapshot
+        target = snapshot.get("target_scope")
+        if not isinstance(target, Mapping):
+            return None
+        try:
+            scope = Scope(ScopeKind(target.get("kind")), str(target.get("id", "")))
+        except (ValueError, OperationError):
+            return None
+        if await topology.address_of(scope) != asked:
+            continue
+        if "subject" not in snapshot:
+            return None
+        subject = snapshot["subject"]
+        if subject is None:
+            if operation.kind == "revoke_access":
+                return None
+            pending.add(ANYONE)
+        elif isinstance(subject, str) and subject.strip() == subject and subject:
+            pending.add(Identity(subject))
+        else:
+            return None
     return frozenset(pending)
 
 
@@ -297,17 +349,16 @@ def _source_order(source: ShownSource) -> tuple[str, bool, str]:
     return source.kind, source.resource is None, source.resource or ""
 
 
-def _order(item: ShownStatement) -> tuple[int, str, str, str]:
-    holder = item.holder
-    return (
-        0 if holder is ANYONE else 1, holder.id if isinstance(holder, Identity) else "",
-        item.action.value, item.effect.value,
-    )
+def statement_key(item: ShownStatement) -> tuple[str, str, str]:
+    """The order of a statements answer and its cursor's place: *anyone* first."""
+    holder = item.holder.id if isinstance(item.holder, Identity) else ""
+    return holder, item.action.value, item.effect.value
 
 
 async def list_statements(
     caller: Caller, resource: str, *, topology: TopologySource, authority: AuthorityService,
     reads: StatementReads, record: StatementRecord, bindings: BindingStore,
+    services: Mapping[str, frozenset[str]],
 ) -> tuple[Outcome, tuple[ShownStatement, ...] | None]:
     """The statements standing on one resource within reach that the caller may read, each
     once under its holder with all of its sources. Complete with None is nothing found."""
@@ -315,18 +366,20 @@ async def list_statements(
     if reach is None:
         return outcome, None
     asked = reach.find(resource)
-    if asked is None:
+    if asked is None or not _opens(asked, reach):
         return complete(), None
     rows = await reads.statements_on(asked.address)
-    pending = await _pending(record, bindings)
+    pending = await _pending(record, bindings, topology, asked.address)
+    if pending is None:
+        return unavailable("publication-unknown"), None
     grouped: dict[tuple[Subject, Action, Effect], list[HeldStatement]] = {}
     for row in rows:
         statement = row.statement
-        if _readable(statement.action, asked.actions, reach):
+        if _readable(statement.action, asked, reach):
             grouped.setdefault((row.holder, statement.action, statement.effect), []).append(row)
     shown = []
     for (holder, action, effect), held in grouped.items():
-        sources = {_source(row, reach) for row in held}
+        sources = {_source(row, reach, services) for row in held}
         shown.append(ShownStatement(
             holder=holder, name=held[0].name, action=action, effect=effect,
             sources=tuple(sorted(sources, key=_source_order)),
@@ -336,4 +389,4 @@ async def list_statements(
         ))
     if not await still_held(reach, authority=authority):
         return unavailable("reach-changed"), None
-    return complete(), tuple(sorted(shown, key=_order))
+    return complete(), tuple(sorted(shown, key=statement_key))

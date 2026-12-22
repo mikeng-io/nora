@@ -1880,6 +1880,18 @@
       "default": null,
       "title": "Platform"
      },
+     "primary": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Primary"
+     },
      "retired": {
       "title": "Retired",
       "type": "boolean"

@@ -36,7 +36,7 @@ from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind, ContractNam
 from nora.domain.changes import ChangeAudience
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentStore
-from nora.domain.managed_ports import BindingStore, TopologySource
+from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.domain.ports import BlobStore
 from nora.domain.presence import PresencePositionsStore
 from nora.infra.sql.changes import ChangeListener, listen_dsn
@@ -61,7 +61,6 @@ from nora.people import (
     FreshProof,
     Issuer,
     SessionAuthority,
-    StatementReads,
     StatementRecord,
     accounts_route,
     identify_bearer,
@@ -284,6 +283,7 @@ def public_routes(
     thread_graph: Callable[[Any], Any] | None = None,
     statement_reads: StatementReads | None = None,
     statements: StatementRecord | None = None,
+    roster_services: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -389,7 +389,7 @@ def public_routes(
             raise ValueError("statement_reads, statements, topology and authority go together")
         routes.append(statements_route(
             topology=topology, authority=authority, reads=statement_reads, record=statements,
-            bindings=bindings,
+            bindings=bindings, services=roster_services,
         ))
     return tuple(routes)
 

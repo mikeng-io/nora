@@ -85,9 +85,10 @@ one's exact name and shape.
   it belongs to, and is not a way to see it from another.
 - A coordinate is returned by one read only, the [map read](../location/README.md#the-map-read).
 - In `management`, *rooms* are the group rooms the caller may view. *Resources* are
-  those within the caller's [management reach](../identity/access.md#reading-access),
-  and *statements* are those standing on one of them; both are read by whoever is
-  allowed a management action there, and by nobody else.
+  those within the caller's [management reach](../identity/access.md#reading-access):
+  whoever is allowed a management action there reads them. *Statements* are those
+  standing on one of them, read as [access](../identity/access.md#reading-access) says,
+  by holders of manage grants or delegate there.
 
 ## Telling Nora something
 

@@ -97,7 +97,5 @@ from nora.people.domain.sessions import Issuer as Issuer
 from nora.people.domain.sessions import SessionAuthority as SessionAuthority
 from nora.people.domain.sessions import SessionOpener as SessionOpener
 from nora.people.domain.sessions import SignInCodes as SignInCodes
-from nora.people.domain.statement_reads import HeldStatement as HeldStatement
-from nora.people.domain.statement_reads import StatementReads as StatementReads
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
 from nora.people.wire import managed_services as managed_services

@@ -14,8 +14,8 @@ from nora.domain.access_contract import (
     authored,
     derived_from,
 )
+from nora.domain.managed_ports import HeldStatement
 from nora.infra.sql import statement_reads
-from nora.people.domain.statement_reads import HeldStatement
 
 
 class SqlStatementReads:

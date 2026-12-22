@@ -52,13 +52,14 @@ from tests.web.test_management_reach_api import (
     HOME,
     NORTH,
     ROSTER,
+    SERVICES,
     SIBLING,
     SIDE,
     SOUTH,
     SPACE,
     WORK,
+    ids_of,
     policy_text,
-    rid,
 )
 
 pytestmark = pytest.mark.integration
@@ -122,7 +123,8 @@ async def test_each_administrator_reads_their_part_over_postgres_and_keto(
             door = build_public_door(
                 routes=public_routes(
                     bindings=bindings, sessions=sessions, topology=topology, authority=authority,
-                    statement_reads=SqlStatementReads(engine), statements=statements),
+                    statement_reads=SqlStatementReads(engine), statements=statements,
+                    roster_services=SERVICES),
                 metrics=Metrics(), bindings=bindings, sessions=sessions)
             runner = await serve(door, 0, host="127.0.0.1")
             try:
@@ -134,23 +136,24 @@ async def test_each_administrator_reads_their_part_over_postgres_and_keto(
                         body: dict[str, Any] = await response.json()
                         return body
 
+                rid = await ids_of(get)
                 for person, part in PART.items():
                     body = await get("/v1/management/resources", person)
                     assert body["outcome"] == "ok", person
                     items = body["payload"]["items"]
-                    assert {item["id"] for item in items} == {rid(a) for a in part}, person
+                    assert {item["id"] for item in items} == {rid[a] for a in part}, person
                     held = sorted(action.value for action in ADMINS[person][1])
                     assert {tuple(item["actions"]) for item in items} == {tuple(held)}, person
 
-                hall = await get(f"/v1/management/statements?resource={rid(HALL)}", "spaceadmin")
+                hall = await get(f"/v1/management/statements?resource={rid[HALL]}", "spaceadmin")
                 bob = [s for s in hall["payload"]["items"]
                        if s["subject"] != "anyone" and s["subject"]["id"].startswith("bob")]
                 assert [(s["subject"], s["action"], s["sources"]) for s in bob] == [(
                     {"id": "bob", "name": "Bob"}, "view",
-                    [{"kind": "authored"}, {"kind": "member_list", "resource": rid(SPACE)}],
+                    [{"kind": "authored"}, {"kind": "member_list", "resource": rid[SPACE]}],
                 )]
                 assert bob[0]["in_force"] is True
-                south = await get(f"/v1/management/statements?resource={rid(SOUTH)}", "spaceadmin")
+                south = await get(f"/v1/management/statements?resource={rid[SOUTH]}", "spaceadmin")
                 assert south["outcome"] == "nothing_found"
             finally:
                 await runner.cleanup()

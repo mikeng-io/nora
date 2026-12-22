@@ -12,7 +12,7 @@ from nora.domain.access_contract import (
     Subject,
     statement_row,
 )
-from nora.people import HeldStatement
+from nora.domain.managed_ports import HeldStatement
 from nora.testing.managed import FakeBindingStore
 from nora.testing.statement_record import FakeStatementRecord
 

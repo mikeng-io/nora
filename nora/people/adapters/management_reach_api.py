@@ -4,7 +4,7 @@ who is allowed or denied what there. People only; closed to MCP by saying nothin
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal, TypeVar
 
@@ -26,16 +26,16 @@ from nora.domain.api import (
     encode_cursor,
 )
 from nora.domain.managed import OutcomeStatus
-from nora.domain.managed_ports import BindingStore, TopologySource
+from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.management_reach import (
     ReachedResource,
     ShownStatement,
     list_statements,
     read_reach,
+    statement_key,
     still_held,
 )
-from nora.people.domain.statement_reads import StatementReads
 from nora.people.domain.statement_record import StatementRecord
 from nora.web.v1 import CollectionRoute
 
@@ -83,6 +83,8 @@ class ResourceItem(BaseModel):
     retired: bool
     #: A space only: whether its channels could be listed.
     listing: Literal["complete", "unavailable"] | None = None
+    #: A unit only: whether it is the primary unit, the one place `direct` is decided.
+    primary: bool | None = None
     settings: RoomSettingsItem | None = None
 
     @model_serializer(mode="wrap")
@@ -164,16 +166,13 @@ def _project_resource(item: ReachedResource) -> ResourceItem:
         "listing": (
             None if item.kind != "space" else "complete" if item.listed else "unavailable"
         ),
+        "primary": item.primary,
         "settings": None if settings is None else RoomSettingsItem(
             purpose=settings.purpose, ambient=settings.ambient, tools=list(settings.tools),
             location_disclosure=settings.location, home_room=settings.home_room,
             proactive=settings.proactive, voice=settings.voice,
         ),
     })
-
-
-def _holder_key(item: ShownStatement) -> str:
-    return item.holder.id if isinstance(item.holder, Identity) else ""
 
 
 def _project_statement(item: ShownStatement) -> StatementItem:
@@ -250,7 +249,8 @@ def resources_route(
         found = reach.find(request.item_id or "")
         if found is None:
             return _nothing_found(_RESOURCES_SOURCE, observed_at)
-        return _ok(_RESOURCES_SOURCE, observed_at, _project_resource(found), partial=reach.partial)
+        failed = found.kind == "space" and not found.listed
+        return _ok(_RESOURCES_SOURCE, observed_at, _project_resource(found), partial=failed)
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="resources", stable_name="resources",
@@ -262,9 +262,12 @@ def resources_route(
 def statements_route(
     *, topology: TopologySource, authority: AuthorityService, reads: StatementReads,
     record: StatementRecord, bindings: BindingStore,
+    services: Mapping[str, frozenset[str]] | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[StatementItem]:
-    """Declare the `management` `statements` collection, read one resource at a time."""
+    """Declare the `management` `statements` collection, read one resource at a time.
+    `services` gives each sync service's platforms; without one a member list is not named."""
+    platforms: Mapping[str, frozenset[str]] = services or {}
 
     async def _list(request: ReadRequest) -> Read[Page[StatementItem]]:
         observed_at = clock()
@@ -272,7 +275,7 @@ def statements_route(
         try:
             outcome, found = await list_statements(
                 request.caller, resource, topology=topology, authority=authority,
-                reads=reads, record=record, bindings=bindings,
+                reads=reads, record=record, bindings=bindings, services=platforms,
             )
         except Exception as exc:  # noqa: BLE001 — fail closed without logging subjects or keys
             log.error("statements read unavailable: %s", type(exc).__name__)
@@ -282,7 +285,7 @@ def statements_route(
         if found is None:
             return _nothing_found(_STATEMENTS_SOURCE, observed_at)
         items = [_project_statement(item) for item in found]
-        keys = [[_holder_key(item), item.action.value, item.effect.value] for item in found]
+        keys = [list(statement_key(item)) for item in found]
         page = _page(items, keys, request, "subject,action,effect", {"resource": resource})
         return _ok(_STATEMENTS_SOURCE, observed_at, page, partial=False)
 
