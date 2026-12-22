@@ -302,6 +302,7 @@ async def test_by_id_gives_the_thread_an_anchor_opens_and_null_otherwise(door, s
     await edge(scenario, child, plan, "serves")
     anchored = await door.payload(f"/{plan}")
     assert anchored["thread"] is not None and anchored["text"] == f"{SENTENCE}: {plan}"
+    assert anchored["unit"] == UNIT
     assert (await door.payload(f"/{child}"))["thread"] is None
     threads = ThreadReads(graph=door.graph.engine, bindings=_Bindings(),
                           viewer_access=door.graph.ask, screen=_screen(), room_label=_label)

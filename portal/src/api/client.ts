@@ -33,15 +33,17 @@ export class Unavailable extends Error {
 }
 
 type Page<T> = { items: T[]; complete: boolean; next_cursor: string | null };
-/** Every page of a list, read one after another. */
+/** Every page of a list, read one after another; it is as complete as the least complete of them. */
 export async function every<T, R extends { payload: Page<T> | null }>(page: (cursor: string | null) => Promise<R>): Promise<R> {
   let last = await page(null);
   const items = [...(last.payload?.items ?? [])];
+  let complete = last.payload?.complete !== false;
   while (last.payload?.next_cursor) {
     last = await page(last.payload.next_cursor);
     items.push(...(last.payload?.items ?? []));
+    complete &&= last.payload?.complete !== false;
   }
-  return last.payload ? { ...last, payload: { ...last.payload, items } } : last;
+  return last.payload ? { ...last, payload: { ...last.payload, items, complete } } : last;
 }
 
 type Answer<T> = { data?: T; error?: unknown; response: Response };

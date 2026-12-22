@@ -25,7 +25,9 @@ is found.
 | **linking** | how two accounts become one identity, only by both holders | [linking](linking.md) |
 | **resources** | what access can be granted on: workspace, unit, space and room, in one registry | [resources](resources.md) |
 | **access** | one contract of who may do what on which resource, as statements a grant store evaluates | [access](access.md) |
+| **registration** | which people become identities by themselves, and when, on every platform | [registration](registration.md) |
 | **rooms** | the unit, room and conversation each message belongs to; how a room is addressed and listed | [rooms](rooms.md) |
+| **administration** | how an administrator changes any of this from a chat, and how a room joins | [administration](administration.md) |
 | **direct messages** | one person's two private conversations with Nora: across their accounts, and on her own surface | [direct messages](direct-messages.md) |
 
 ## Connections

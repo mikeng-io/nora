@@ -95,7 +95,7 @@ class ShownLine:
 
 @dataclass(frozen=True)
 class ShownHolding:
-    """A row's shape, and its words and thread where the read gives them."""
+    """A row's shape, and its words, thread and unit where the read gives them."""
 
     id: str
     kind: HoldingKind
@@ -114,6 +114,7 @@ class ShownHolding:
     words: Words = "not_sent"
     text: str | None = None
     thread: str | None = None
+    unit: str | None = None
 
 
 @dataclass(frozen=True)
@@ -249,7 +250,7 @@ class HoldingReads:
                     unread = True
                     continue
                 shown.append(found)
-                return self._render(found, people, words=True)[0]
+                return replace(self._render(found, people, words=True)[0], unit=unit)
             raise Unsettled if unread else NotVisible
 
         return await self._guard.answer(_answer, complete=lambda: all(f.complete for f in shown))

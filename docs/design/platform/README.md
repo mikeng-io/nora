@@ -5,7 +5,7 @@ owns:
   - platform bridge: the independent process that holds one platform account and turns its native traffic into Nora's typed events
   - admission projection: the read-only copy of policy and identity a bridge checks before it captures anything
   - capture commit point: the bridge's durable journal write, after which an event is owned until Nora's work on it is durable
-  - platform contract: the single send, react, read and custody interface every bridge offers the app
+  - platform contract: the single send, react, read, operate and custody interface every bridge offers the app
 area: platform
 links:
   - {to: docs/design/cognition/observation.md, rel: uses}
@@ -38,7 +38,8 @@ A bridge produces [items](../cognition/observation.md) and performs
 Platform differences stop at the bridge: how an account is identified, which
 native events exist, how media is held, what a send can express. Everything
 past the platform contract is the same for every platform, so a new platform
-adds a bridge and its fixtures, never another reply workflow.
+adds a bridge and its fixtures, never another reply workflow. The one exception is
+deliberate: a [platform operation](administration.md) keeps the platform's own name.
 
 ## Inbound
 
@@ -48,7 +49,11 @@ adds a bridge and its fixtures, never another reply workflow.
    limited to the registered group rooms with who may speak in each, the senders
    allowed a direct room, the account's own aliases and deterministic trigger
    facts. A room outside it produces no journal entry, no media and no queued
-   work. No credential or full identity
+   work, with two exceptions that carry text alone and never enter a transcript: an
+   [administration request](../identity/administration.md#registering-a-room) from an
+   account the projection lists as allowed to register rooms, and a private message whose
+   whole text is a step of [carrying a link](../identity/linking.md#carrying-a-code). The
+   bridge judges their form and sender; the app judges the rest. No credential or full identity
    file is mounted into a bridge. A bridge without a valid projection captures
    nothing; a reload that fails keeps the last good projection and reports it
    stale.
@@ -104,6 +109,7 @@ lane cannot repeat an effect under a stale claim.
   uncertain delivery mints no handle and claims no count.
 - A decoration a platform cannot show degrades to plain text; unsupported media
   or a reaction a platform cannot carry fails visibly and never fakes success.
+- Changing a room or server itself is a [platform operation](administration.md).
 - A bridge can create a native poll and cast Nora's vote in one, where its
   platform allows. A poll is speech: its question and options pass the same
   outbound checks as a reply, each alone and all together. A turn posts one when
