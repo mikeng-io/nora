@@ -83,6 +83,7 @@ from nora.app.otp import OtpService
 from nora.app.plugins import plugin_skill_dirs
 from nora.app.proactive_fire import FireAgent, FireRoom
 from nora.app.proactive_poller import ProactivePoller
+from nora.app.recognition_notice import RecognitionNotifier, build_recognition_notifier
 from nora.app.social_expiry import StoryMediaExpiry
 from nora.app.social_perception import SocialPerception
 from nora.app.social_poller import SocialPoller
@@ -250,6 +251,8 @@ class Dependencies:
     # unless `[computer] enabled`. `nora/__main__.py` spawns
     # `runtime.computer_probe_loop` on it.
     computer_probe: ComputerdProbe | None = None
+    # None unless recognition and its notice are on, and the notice would be true.
+    recognition_notifier: RecognitionNotifier | None = None
     # Always record adapter health because source availability matters even without an acting
     # subsystem.
     health_recorder: AdapterHealthRecorder | None = None
@@ -267,9 +270,9 @@ class Dependencies:
     # `nora/__main__.py` starts it; the eval subject, which composes the same
     # graph, does not.
     social_poller: SocialPoller | None = None
-    # Its perception pass: `None` whenever the poller is. `nora/__main__.py`
-    # starts it beside the poller.
+    # Its perception pass and recognition's learning, started beside the poller when wired.
     social_perception: SocialPerception | None = None
+    recognition_loop: Any = None
     # None unless story expiry and media custody are enabled. App.run
     # starts expiry even with the poller disabled.
     story_expiry: StoryMediaExpiry | None = None
@@ -784,11 +787,7 @@ async def _compose_dependencies(
     )
     engagement = _pipelines_engagement.engagement
     _fire_recover = await build_recover(
-        clock=clock,
-        compute_backends=compute_backends,
-        compute_jobs=compute_jobs,
-        metrics=metrics,
-    )
+        clock=clock, compute_backends=compute_backends, compute_jobs=compute_jobs, metrics=metrics)
     lost_jobs = _fire_recover.lost_jobs
     _fire_path = path(
         access=access,
@@ -822,10 +821,10 @@ async def _compose_dependencies(
         tool_registry=tool_registry,
     )
     fire_path = _fire_path.fire_path
+    fire_room = FireRoom(access, audit, persons_view, quote_window, presence_reader, allowlist,
+                         registry.adapters, rosters, preview_source, documents_context)
     proactive_poller = build_proactive(
-        _memory_wire, engine, cfg.heartbeat, clock, slots,
-        FireRoom(access, audit, persons_view, quote_window, presence_reader, allowlist,
-                 registry.adapters, rosters, preview_source, documents_context),
+        _memory_wire, engine, cfg.heartbeat, clock, slots, fire_room,
         FireAgent(proactive_runner, tool_registry, doctrine_store, cfg.doctrine.canary,
                   cfg.doctrine.display_name, cfg.store.context_window, limits,
                   cfg.llm.defer_tools, cfg.heartbeat.timeout_seconds, metrics,
@@ -874,7 +873,7 @@ async def _compose_dependencies(
         engine=engine,
         media_objects=media_objects,
         media_sources=media_sources,
-        metrics=metrics,
+        metrics=metrics, access=access, admission=graph_admission,
         persons=persons_view,
         social_subjects=social_subjects,
     )
@@ -934,13 +933,8 @@ async def _compose_dependencies(
         replaying=clock is not wall_clock, positions=presence_store,
     )
     _stores_otp = build_otp(
-        audit=audit,
-        cfg=cfg,
-        doctrine_store=doctrine_store,
-        engine=engine,
-        metrics=metrics,
-        persons=persons,
-        registry=registry, identity_services=_stores_managed.services,
+        audit=audit, cfg=cfg, doctrine_store=doctrine_store, engine=engine, metrics=metrics,
+        persons=persons, registry=registry, identity_services=_stores_managed.services,
     )
     otp = _stores_otp.otp
     otp_api_token = _stores_otp.otp_api_token
@@ -982,6 +976,9 @@ async def _compose_dependencies(
         onboarding=onboarding_runner,
         fire_path=fire_path,
         proactive_poller=proactive_poller,
+        recognition_notifier=build_recognition_notifier(
+            cfg, engine, fire_room, is_live=registry.is_live, doctrine_store=doctrine_store,
+            metrics=metrics, clock=clock),
         self_presence=presence_reader,
         clock=clock,
         account=account,
@@ -1030,7 +1027,7 @@ async def _compose_dependencies(
         otp_api_token=otp_api_token,
         oauth_keepalive=oauth_keepalive,
         social_poller=social_poller,
-        social_perception=social_perception,
+        social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
         story_expiry=story_expiry,
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),

@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0186_graph_notices"
-down_revision = "0185_holdings_range"
+revision = "0189_graph_notices"
+down_revision = "0188_sightings"
 branch_labels = None
 depends_on = None
 

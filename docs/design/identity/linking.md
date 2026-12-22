@@ -1,7 +1,12 @@
 ---
 class: design
 subject: how two platform accounts become one identity, by both holders' consent
-owns: [account link, bilateral consent, canonical alias, unlink]
+owns:
+  - account link
+  - bilateral consent
+  - canonical alias
+  - unlink
+  - link code: "a short-lived, single-use code a person carries from one of their accounts to another, which brings the two into one link request and approves nothing"
 area: identity
 links:
   - {to: docs/design/identity/identity.md, rel: uses}
@@ -32,10 +37,44 @@ a shared server or an operator's suggestion prove nothing.
   replayed message approves nothing.
 - Proofs and approvals reach the holders privately, never in a shared room.
 
+## Carrying a code
+
+Nobody has to know an account's identifier to link it. A person starts from the private
+chat of an account they hold:
+
+1. They send `!!!link`, and Nora answers there with a **link code**.
+2. They send `!!!link` and the code from the private chat of their other account.
+3. Nora opens the request, naming both exact accounts, and tells each side the effect:
+   one identity, holding whatever either may do, with one private conversation with her
+   that both accounts can ask about.
+4. The account that brought the code approves, then the account that asked for it. Both
+   are told when it is done.
+
+- **The code only brings two accounts together.** Both approvals stand after it. Without
+  the first, a person could be talked into sending a stranger's code; without the second,
+  a code that leaked would let a stranger in.
+- **An identity that holds a management action links from no chat.** Its side is given in
+  the portal, which can both show a link code and take one, with the passkey or second
+  factor an [administrator](../web/sign-in.md#fresh-proof) always has. That proof stands
+  for any account already bound to their identity, and a phone's chats can neither supply
+  nor add it.
+- These private messages are read from any account, whether or not it is allowed a
+  [direct room](direct-messages.md#admission), and they open none.
+- An account that is not registered is first registered as an identity of its own, then
+  linked.
+- **The identity registered first survives**, and only the portal lets the holders name the
+  other. An identity that holds a management action always survives one that does not;
+  between two that do, the survivor keeps the passkeys and second factors of both. When only
+  one does, the other's are removed, because nobody confirmed them for an administrator.
+- An unregistered account is answered only when it brings a live code, so a stranger
+  learns nothing. A code that appears in a room she records is void.
+- Code reads every step. No model sees one, and none enters a transcript.
+- Nora never suggests a link and never asks whether two accounts are one person.
+
 ## Proof differs by platform, the contract does not
 
-Each platform proves control its own way: a private challenge delivered to the
-exact account on Signal, provider login on Discord and Telegram. The proof
+Each platform proves control its own way: a private exchange with the exact account
+where Nora can hold one, or provider login on Discord and Telegram. The proof
 records which exact account, which identifier and which authenticated surface
 carried it. A platform with neither a provider login nor private delivery to the
 exact account cannot link; it is unavailable, never approximated.
@@ -68,7 +107,10 @@ approved survivor. The retired id stays resolvable to the survivor as a
 
 ## Unlinking
 
-Only the authenticated holder of that exact account can unlink it; installation
+The authenticated holder of an exact account can unlink it. An account that a link brought
+in can also be unlinked from an account the surviving identity held before that link, so a
+borrowed phone cannot join a stranger to it for good. An account brought in has no such power
+over the accounts that were there before it. Installation
 authority can suspend an identity but never asserts or removes ownership. Unlinking
 detaches the binding and revokes the sessions and access that binding carried. The
 alias and historical authors remain, no earlier permission state is restored, and

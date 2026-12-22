@@ -109,6 +109,43 @@ export type Choices = { social_reading: boolean };
 export type Health = { part: string; detail: string; state: "working" | "down" | "unknown"; since: string | null };
 export type Grant = { person: Person; action: string; where: string };
 
+/* `GET /v1/graph/holdings` answers the rows of one unit, newest first and without their words (docs/design/web/graph.md).
+   With `ids`, at most 50, it answers those rows with their words; `/{id}` is one of them with its thread. A row that may
+   not be seen is missing, like one that never was. */
+
+type Named = { id: string; name: string };
+export type HoldingKind = "item" | "aggregate" | "claim" | "intention";
+export type HoldingForm =
+  | "message" | "photo" | "reaction" | "edit" | "removal" | "page" | "post" | "activity" | "notice" | "movement"
+  | "exchange" | "session" | "count" | "object" | "stay" | "trip" | "place" | "together" | "outing"
+  | "fact" | "trait" | "guess" | "situation"
+  | "achieve" | "maintain";
+/** Every line runs from the row that needs it to the row it needs, which may lie outside the stretch that was asked for. One to a row the reader may not see is not there. */
+export type HoldingLine = { type: "cites" | "draws_on" | "rests_on" | "serves" | "closed_by"; to: string };
+export type Holding = {
+  id: string; kind: HoldingKind; form: HoldingForm;
+  /** When it happened or was decided. */
+  at: string;
+  /** Who said or did an item, one of `people` or `nora`, and null for what came from outside; whom any row concerns; and the room it is from, null for a direct one. */
+  by: string | null; people: Named[]; room: Named | null;
+  /** Her sentence, or the words that were said. Null in a list means that they were not sent; when they were asked for, that they stay in a direct room. */
+  text: string | null;
+  /** A belief is current, disputed by somebody it is not about, or settled once what it was about is over. One that is retired, or
+      that the person it is about disputes, never comes. What she means to do is open or ended. */
+  state: "current" | "disputed" | "settled" | "open" | "ended" | null;
+  /** How a belief was reached and how strongly it is held. */
+  reasoning: "told" | "deduced" | "induced" | "abduced" | null; confidence: "low" | "medium" | "high" | null;
+  /** When it is due, and when and how it ended, where that is known. */
+  due_at: string | null; ended_at: string | null; ending: "achieved" | "dropped" | "leaked" | "ceased" | "unknown" | null;
+  lines: HoldingLine[];
+};
+/** One row alone, with the unit it is of and the address of its thread where it has one. */
+export type HoldingWhole = Holding & { unit: string; thread: string | null };
+/** A page may hold fewer rows than it was asked for. */
+export type Holdings = { items: Holding[]; order: "newest"; complete: boolean; next_cursor: string | null };
+/** A stretch of time, from `since` and up to but without `until`, or whatever is still open, however old. */
+export type HoldingsAsked = { unit: string; cursor: string | null; limit: number } & ({ since: string; until?: string } | { open: true });
+
 /** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {
   get(calls, name: keyof typeof sampleProposed) {

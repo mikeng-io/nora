@@ -19,6 +19,8 @@ export function store<T>(initial: T) {
   };
 }
 
+export type Store<T> = ReturnType<typeof store<T>>;
+
 /** A device may refuse storage; what needs it then goes without. */
 export function attempt<T>(work: () => T, otherwise: T): T {
   try {

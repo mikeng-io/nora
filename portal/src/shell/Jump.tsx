@@ -7,7 +7,7 @@ import { say } from "../conversation/unsent";
 import { t } from "../i18n";
 import { Glaze } from "./Glaze";
 import { isDark } from "./dark";
-import { Spool } from "./icons";
+import { Arches, Spool } from "./icons";
 import { matching, useRecords } from "./records";
 import { useMe } from "./session";
 import { store } from "./store";
@@ -97,6 +97,7 @@ function useItems(): Item[] {
       ...records.map(({ to, ...r }) => ({ ...r, go: () => void navigate({ ...to, viewTransition }) })),
       { id: "threads", name: t("nav.threads"), mark: <Spool />, go: () => void navigate({ to: "/", viewTransition }) },
       { id: "circle", name: t("nav.circle"), mark: icon(UsersRound), go: () => void navigate({ to: "/circle", viewTransition }) },
+      { id: "graph", name: t("nav.graph"), note: t("graph.title"), mark: <Arches />, go: () => void navigate({ to: "/graph", viewTransition }) },
       { id: "documents", name: t("nav.documents"), mark: icon(FileText), go: () => void navigate({ to: "/documents", viewTransition }) },
       { id: "you", name: t("nav.you"), mark: icon(UserRound), go: () => void navigate({ to: "/you", viewTransition }) },
       ...(me?.may_manage ? [{ id: "manage", name: t("nav.manage"), mark: icon(SlidersHorizontal), go: () => void navigate({ to: "/manage", viewTransition }) }] : []),

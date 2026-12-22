@@ -219,7 +219,7 @@ class SocialItemWrites:
     async def record_perception(
         self, *, network: str, item_id: str, person: str, units: tuple[str, ...],
         origin: Origin, outcome: PerceptionOutcome, calls: int, at: datetime,
-        reason: str | None = None,
+        reason: str | None = None, faces: str | None = None,
     ) -> None:
         """Append an attempt and raise the visible copies at its first successful read."""
         p = SOCIAL_PERCEPTION.c
@@ -237,7 +237,7 @@ class SocialItemWrites:
                 )))
             landed = (await conn.execute(sa.insert(SOCIAL_PERCEPTION).values(
                 network=network, item_id=item_id, person=person, units=list(units),
-                origin=origin, outcome=outcome, calls=calls, at=at, reason=reason,
+                origin=origin, outcome=outcome, calls=calls, at=at, reason=reason, faces=faces,
             ).returning(p.recorded_at))).scalar_one()
             if first_read:
                 await self._raise_reading(conn, network, item_id, landed)

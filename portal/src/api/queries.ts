@@ -5,7 +5,7 @@ import { portalLines } from "./messages";
 import { proposed, type Me, type Read } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
-async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
+export async function proposal<T>(call: Promise<Read<T>>): Promise<Read<T>> {
   const answer = await call;
   if (answer.outcome === "unavailable") throw new Unavailable(answer.when);
   return answer;

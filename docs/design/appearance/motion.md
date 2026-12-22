@@ -23,6 +23,11 @@ links:
   and opens out; on Nora's own page it leaves her clasp. It is always behind the
   words and faint where there are many, it says nothing the page does not say, and
   it is put away on the map, which is a world of its own.
+- **The [graph](../web/graph.md) is a world of its own too, and it is made of that ribbon.**
+  Arriving there, the strands behind the last page unwind into the threads of the graph.
+  A camera moves through it only when a hand or a telling asks for it, and comes to rest within
+  two or three seconds; the words of a telling stand still meanwhile. A thread that is touched
+  is plucked and rings out. At rest only what is still open drifts.
 - **Nora's rosette is her live state.** Her thread is wound about the clasp in five
   petals. It turns slowly while she is awake, opens as someone types to her, gathers
   into a swell that runs round while she works, ripples when her words arrive, and lies grey and still
