@@ -112,23 +112,20 @@ class MatcherSettings:
 
     matcher: str
     # From the SFace trial over 410 real faces: own occasions + own occasions alone
-    # - 0.5 x occasions in others' posts, with at least 3 own occasions of the face.
+    # - against_weight x occasions in others' posts, with at least 3 own occasions of the face.
     min_occasions: int = 3
     alone_weight: float = 1.0
-    against_weight: float = 0.5
 
-    # These four were set on real labelled faces, 250 to 400 random subsets per setting. 8-15
-    # posts each: 477 right, 5 wrong; 15-30: 989 right, 0 wrong; half the members never posting,
-    # 15-30: 500 right, 1 wrong; all posts: 0 wrong.
+    # These five were set on real labelled faces, right/wrong over 200 random subsets each: 8-15
+    # posts per person 399/3, half the members never posting 188/0; 15-30 posts 899/0, half
+    # silent 421/1; all posts, half silent 435/0; all posts, everyone 5/0.
+    against_weight: float = 0.25
     group_distance: float = 0.62
-    min_lead: float = 2.0
     min_face_occasions: int = 12
-    max_runner_up_share: float = 0.7
+    min_lead: float = 2.0
+    min_lead_share: float = 0.3
     # Every wrong name came from one couple, so these say little about other couples.
 
-    # One face split into two groups, centres at 0.66 and sharing no picture, while every two
-    # different people's centres were 0.43 or less. That one split face is all the evidence.
-    same_face_similarity: float = 0.55
     # Above the 12 occasions a person needs, so references alone can lose one and stay learned.
     max_references: int = 20
     # Not set by the trial: floors for a reference picture; sharpness is in the finder's own unit.
@@ -148,10 +145,8 @@ class MatcherSettings:
             raise ValueError("group distance is a cosine distance between 0 and 2")
         if min(self.min_occasions, self.min_face_occasions, self.max_references) < 1:
             raise ValueError("at least one occasion and one reference")
-        if not -1.0 <= self.same_face_similarity <= 1.0:
-            raise ValueError("same-face similarity is a cosine similarity")
-        if not 0.0 <= self.max_runner_up_share <= 1.0:
-            raise ValueError("the runner-up's share of the winner's score is between 0 and 1")
+        if not 0.0 <= self.min_lead_share <= 1.0:
+            raise ValueError("the lead's share of the person's own score is between 0 and 1")
         if min(self.alone_weight, self.against_weight, self.min_lead, self.sure_lead) < 0.0:
             raise ValueError("weights and leads are not negative")
         if not -1.0 <= self.possible_similarity <= self.sure_similarity <= 1.0:
