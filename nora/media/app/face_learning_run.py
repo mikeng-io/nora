@@ -239,7 +239,7 @@ class LearningRun:
     async def _apply(self, unit: str) -> None:
         """Name the unit's newest held items with the references it now has."""
         until = self._clock() + self._limits.recent_seconds
-        for item in await self._items.recent(unit, limit=self._limits.recent_items):
+        for item in await self._items.newest_held(unit, limit=self._limits.recent_items):
             await self._turns.free()
             if self._clock() >= until:
                 return

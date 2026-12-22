@@ -88,7 +88,7 @@ class SqlHeldItems:
             ranked.c.turn <= _PICTURES_PER_PERSON,
         ).order_by(ranked.c.turn, ranked.c.taken_at.desc(), ranked.c.item_id).limit(limit))
 
-    async def recent(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
+    async def newest_held(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
         m = self._media()
         return await self._newest(m, m.c.unit == unit, limit=limit)
 

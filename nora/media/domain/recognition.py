@@ -70,7 +70,7 @@ class HeldItems(Protocol):
         videos left out, at most `limit` pictures."""
         ...
 
-    async def recent(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
+    async def newest_held(self, unit: str, *, limit: int) -> tuple[HeldItem, ...]:
         """The unit's newest items whose bytes are still held."""
         ...
 
