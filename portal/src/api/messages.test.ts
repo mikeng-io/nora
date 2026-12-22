@@ -13,7 +13,7 @@ async function room(answers: [number, unknown][]) {
   });
   return { asked, ...(await import("./messages")), SignedOut: (await import("./client")).SignedOut };
 }
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const from = { source: "conversation.messages", complete: true, failed: [] };
 const item = (id: string, said_by: string, text: string | null, attachments: unknown[] = []) => ({ id, said_by, text, said_at: "2026-12-22T10:00:00Z", platform: "portal", person_id: null, attachments });
@@ -48,6 +48,16 @@ test("a message goes in its writer's name with nothing Nora would refuse, and co
   await expect(send("a", said)).resolves.toEqual({ outcome: "complete", line: "line-7" });
   expect(asked[0]).toMatchObject({ person: "a", body: { id: "op", kind: "message", text: "hello" } });
   expect(asked[0]!.body).not.toHaveProperty("about");
+});
+
+test("an answer that never comes ends as none, so the message can be sent again", async () => {
+  const patience = new AbortController();
+  vi.spyOn(AbortSignal, "timeout").mockReturnValue(patience.signal);
+  const { send } = await room([]);
+  vi.stubGlobal("fetch", (_: Request, { signal }: RequestInit) => new Promise((_done, fail) => signal!.addEventListener("abort", () => fail(signal!.reason))));
+  const sent = send("a", said);
+  patience.abort(new DOMException("too long", "TimeoutError"));
+  await expect(sent).rejects.toMatchObject({ name: "TimeoutError" });
 });
 
 test("one she would not take is refused, one she could not take may be sent again, and never in another's name", async () => {
