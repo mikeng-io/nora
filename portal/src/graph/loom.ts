@@ -312,7 +312,8 @@ export function loom(canvas: HTMLCanvasElement, parts: number) {
         lines(all.lines, look, look.veil, shadow, all.high);
         lines(open.lines, look, look.veil, shadow);
         marks(all.marks, look, look.veil, look.only);
-        lines(all.lines, look, look.veil);
+        // A thin light line on dark looks thinner than a dark one on light.
+        lines(all.lines, look, look.veil * (night ? 1.35 : 1));
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
       clear();
