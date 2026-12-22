@@ -88,7 +88,9 @@ export function useConversation(waits: boolean) {
         const opens = day !== last;
         last = day;
         const ended = line.answer === "ended";
-        const again = ended && line.text && line === recorded.at(-1) && !written.length ? () => say(line.text, line.about, line.answers && answering(line.answers, recorded)) : undefined;
+        // Asked again it must be the same, and picked words of hers can only be found where her line was read.
+        const same = !line.answers?.part || ids.has(line.answers.line);
+        const again = ended && line.text && same && line === recorded.at(-1) && !written.length ? () => say(line.text, line.about, line.answers && answering(line.answers, recorded)) : undefined;
         return { line, quote: quote(line), beside: { ended, again, day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false, words: !!line.text, fresh: line.id === arrived, settled: own.current.has(line.id) } };
       }),
       ...written.filter((w) => !ids.has(w.line ?? w.id)).map((line): Entry => ({

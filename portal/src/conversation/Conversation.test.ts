@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-type Item = { id: string; said_by: "person" | "nora"; text: string | null; files?: number; answer?: { state: string } | null };
+type Item = { id: string; said_by: "person" | "nora"; text: string | null; files?: number; answer?: { state: string } | null; reply_to?: Op["reply_to"] };
 type Op = { text: string; reply_to: { message_id: string; part: string | null } | null };
 let root: Root | undefined;
 
@@ -18,7 +18,7 @@ async function page(room: Item[], takes: (op: Op, nth: number) => string = () =>
       return answer({ outcome, payload: outcome === "complete" ? { id: "op", kind: "message", message_id: `m${posts.length}`, recorded_at: "w" } : null });
     }
     if (!new URL(r.url).pathname.endsWith("/graph/messages")) return answer({ outcome: "nothing_found", payload: null });
-    const items = room.map(({ files = 0, answer: stands = null, ...l }, i) => ({ ...l, said_at: new Date(1_700_000_000_000 + i * 60_000).toISOString(), platform: "portal", person_id: null, reply_to: null, answer: stands, attachments: Array(files).fill({ key: "k", media_type: "image/png" }) }));
+    const items = room.map(({ files = 0, answer: stands = null, reply_to = null, ...l }, i) => ({ ...l, said_at: new Date(1_700_000_000_000 + i * 60_000).toISOString(), platform: "portal", person_id: null, reply_to, answer: stands, attachments: Array(files).fill({ key: "k", media_type: "image/png" }) }));
     return answer({ outcome: "ok", payload: { items: items.reverse(), order: "x", complete: true, next_cursor: null } });
   });
   const { default: Conversation } = await import("./Conversation");
@@ -62,6 +62,8 @@ afterEach(async () => { await act(async () => root?.unmount()); document.body.re
 test("a line of hers is answered by its button, unless she said nothing in it", async () => {
   const c = await page([{ id: "1", said_by: "nora", text: "Monday at nine." }, { id: "2", said_by: "nora", text: null, files: 1 }]);
   expect(c.buttons(c.line("Sent a file"))).not.toContain("Reply to this");
+  // The time beside her words is not hers to be quoted.
+  expect(c.line("Monday").querySelector(".from")!.getAttribute("data-aui-quote-selectable")).toBe("false");
   await c.press(c.line("Monday"), "Reply to this");
   await c.say("why nine?");
   await c.settled(() => expect(c.posts).toMatchObject([{ text: "why nine?", reply_to: { message_id: "1", part: null } }]));
@@ -78,13 +80,30 @@ test("said again, a refused answer to her goes without her line, and one not all
   await c.settled(() => expect(c.posts.map((o) => o.reply_to?.message_id ?? null)).toEqual(["1", "1", null]));
 });
 
-test("where no answer will come it is said, and the last thing said can be asked again", async () => {
+test("where no answer will come it is said, and the last thing said can be asked again, once", async () => {
   const c = await page([{ id: "1", said_by: "person", text: "first", answer: { state: "ended" } }, { id: "2", said_by: "person", text: "second", answer: { state: "ended" } }]);
   expect(c.line("first").textContent).toContain("No answer to this");
   expect(c.buttons(c.line("first"))).toEqual([]);
   await c.press(c.line("second"), "Ask again");
+  expect(c.buttons(c.el)).not.toContain("Ask again");
   await c.settled(() => expect(c.posts).toMatchObject([{ text: "second" }]));
-  expect(c.buttons(c.line("second"))).toEqual([]);
+});
+
+const toHer: Item = { id: "2", said_by: "person", text: "why?", answer: { state: "ended" }, reply_to: { message_id: "1", part: "at nine" } };
+test("asked again, a message still answers the words of hers that it answered", async () => {
+  const c = await page([{ id: "1", said_by: "nora", text: "Monday at nine." }, toHer]);
+  await c.press(c.line("why?"), "Ask again");
+  await c.settled(() => expect(c.posts).toMatchObject([{ text: "why?", reply_to: { message_id: "1", part: "at nine" } }]));
+});
+
+test.each([
+  ["an answered one", { text: "hello", answer: { state: "answered" } }],
+  ["one she has", { text: "hello", answer: { state: "waiting" } }],
+  ["one without words", { text: null, files: 1, answer: { state: "ended" } }],
+  ["one to words of hers that were not read", { ...toHer }],
+])("%s cannot be asked again", async (_, item) => {
+  const c = await page([{ id: "3", said_by: "person", ...item }]);
+  expect(c.buttons(c.el)).not.toContain("Ask again");
 });
 
 test("she is shown at work on what she has, and nothing is shown where it is not known", async () => {

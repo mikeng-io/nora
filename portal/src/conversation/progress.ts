@@ -15,5 +15,5 @@ export function owed(lines: Pick<PortalLine, "answer">[]): "working" | "taken" |
 export function useProgress(): Step | null {
   const step = useQuery(q.progress).data?.payload?.step ?? null;
   const { data } = useInfiniteQuery(q.portalLines);
-  return step ?? owed(data?.pages.flatMap((page) => page.payload?.lines ?? []) ?? []);
+  return step ?? owed(data?.pages[0]?.payload?.lines ?? []);
 }
