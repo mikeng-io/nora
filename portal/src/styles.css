@@ -141,7 +141,7 @@ p.danger { color: var(--bad); }
 .mus > * { min-width: 0; }
 .mus-now { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; text-align: center; }
 .mus-add { margin-top: 16px; }
-.mus-list { margin-top: 32px; }
+.mus-list { margin-top: 32px; min-width: 0; }
 .dance { position: relative; display: grid; place-items: center; width: min(100%, 460px); aspect-ratio: 1; margin: -8px 0 -28px; color: var(--petal); pointer-events: none; }
 .dance > * { grid-area: 1 / 1; }
 .dance canvas { width: 100%; height: 100%; }
@@ -150,15 +150,16 @@ p.danger { color: var(--bad); }
 .mus-song h2 { font-size: clamp(24px, 6cqw, 34px); line-height: 1.12; letter-spacing: calc(-.02em * var(--tight)); }
 .mus-song > p { margin-top: 4px; }
 .mus h2, .mus li b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.mus-by { display: inline-flex; align-items: center; gap: 6px; }
-.mus-by .av { width: 20px; height: 20px; }
-.mus-song .mus-by { margin-top: 10px; }
-.mus-along { display: flex; align-items: center; gap: 12px; width: min(100%, 420px); margin-top: 20px; }
-.mus-along .mono { min-width: 4ch; }
-.mus-along i { flex: 1; position: relative; height: 2px; border-radius: 2px; background: var(--p7); }
-.mus-along i::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--copper); transform: scaleX(var(--played)); transform-origin: left; transition: transform .5s linear; }
-.mus-along b { position: absolute; inset: 0; transform: translateX(calc(var(--played) * 100%)); transition: transform .5s linear; }
-.mus-along b::after { content: ""; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 99px; background: var(--copper); }
+.mus-whose { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--soft); font-size: 13px; }
+.mus-whose .av { width: 20px; height: 20px; }
+/* The song as a length of thread, as thick as it is loud. Copper is drawn in a window that is slid along it. */
+.mus-along { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; width: min(100%, 420px); margin-top: 20px; }
+.mus-along .mono { justify-self: start; }
+.along { grid-column: 1 / -1; position: relative; height: 40px; }
+.along svg { display: block; width: 100%; height: 100%; fill: var(--p7); }
+.along i { position: absolute; inset: 0; overflow: hidden; transform: translateX(calc((var(--played) - 1) * 100%)); transition: transform .5s linear; }
+.along b { display: block; height: 100%; transform: translateX(calc((1 - var(--played)) * 100%)); transition: transform .5s linear; }
+.along b svg { fill: var(--copper); }
 .mus-keys { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin-top: 20px; }
 .mus-keys > :first-child { grid-column: 2; }
 .mus-keys .b { min-height: 52px; padding: 0 26px; font-size: 16px; }
@@ -168,22 +169,79 @@ p.danger { color: var(--bad); }
 .mus-play svg.i { width: 26px; height: 26px; }
 .mus-where { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 8px; margin-top: 16px; min-height: 44px; max-width: 44ch; }
 .mus-where svg.i { width: 17px; height: 17px; color: var(--copper-t); }
-.mus-add .search { max-width: none; }
-.mus-add .search .input { min-height: 48px; }
-.mus-add .search svg { top: 14px; }
-.mus-add input::-webkit-search-cancel-button { display: none; }
-.mus li b { line-height: 1.4; }
-.mus-note { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
-.mus-list .ib { color: var(--soft); }
-.mus-list .ib + .ib { margin-left: -10px; }
-.mus-add p.small { padding: 12px 0; }
+
+/* finding a song: a field, and what it finds on a pane over the page */
+.mus-add { position: relative; z-index: 8; }
+.finder { position: relative; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 6px 0 18px; border: 1px solid var(--p7); border-radius: 16px; background: var(--raised); box-shadow: var(--shadow); overflow: hidden; }
+.finder:focus-within { outline: 2px solid var(--copper); outline-offset: 1px; }
+.finder > svg.i { color: var(--soft); }
+.finder input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 17px; appearance: none; text-overflow: ellipsis; }
+.finder input::-webkit-search-cancel-button { display: none; }
+.finder kbd { margin-right: 10px; padding: 2px 8px; border: 1px solid var(--p7); border-radius: 6px; font: 500 12px/18px var(--mono); color: var(--soft); }
+@media (pointer: coarse) { .finder kbd { display: none; } }
+.finder > svg:last-child { position: absolute; left: 0; bottom: 0; width: 200%; height: 8px; fill: none; stroke: var(--copper); stroke-width: 2; vector-effect: non-scaling-stroke; opacity: 0; transition: opacity .24s var(--in); }
+.finder.looking > svg:last-child { opacity: 1; animation: along 1.6s linear infinite; }
+@keyframes along { from { transform: translateX(-50%); } }
+.found.lg-glass { position: absolute; inset: calc(100% + 8px) 0 auto; max-height: min(68dvh, 620px); overflow: auto; overscroll-behavior: contain; border-radius: 20px; padding: 8px; --lg-glass: var(--raised); animation: open .24s var(--in); transform-origin: top; }
+.found > p { padding: 16px 12px; }
+.found ul { transition: opacity .16s; }
+.found ul.stale { opacity: .45; }
+.found .song { padding: 8px 4px 8px 8px; border-radius: 12px; position: relative; animation: arrive .32s var(--in) calc(var(--i) * 28ms) backwards; transition: background-color .1s var(--in); }
+.found .song:hover { background: var(--p4); }
+/* The whole row adds the song; the key that puts it first lies above that. */
+.found .take { position: static; color: var(--copper-t); }
+.found .take::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.found .take:hover { background: none; }
+.found .song .ib:not(.take) { position: relative; z-index: 1; color: var(--soft); }
+.found .done .cloth { opacity: .5; }
+.found .done .take { color: var(--ok); }
+.found mark { background: none; color: var(--copper-t); }
+@keyframes open { from { opacity: 0; transform: translateY(-6px) scale(.985); } }
+@keyframes arrive { from { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { .found .song { animation: none; } }
+
+/* a song, and the cloth woven from its name */
+.song { display: flex; align-items: center; gap: 14px; min-height: 64px; }
+.song > div { flex: 1; min-width: 0; }
+.song b { font-weight: 550; line-height: 1.35; }
+.song b, .shelf b { overflow-wrap: anywhere; }
+.song div > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song .ib + .ib { margin-left: -14px; }
+.song > .ib { color: var(--soft); }
+.cloth { --under: var(--p4); --weft: var(--p7); --warp: var(--indigo); --second: color-mix(in oklab, var(--indigo) 60%, var(--p7)); position: relative; flex: none; display: block; width: 48px; aspect-ratio: 1; border-radius: 8px; background: var(--under); }
+.cloth.one { --under: oklch(from oklch(var(--hue-bg) var(--h)) calc(l * .94) c h); --weft: color-mix(in oklab, oklch(var(--hue-face) var(--h)) 42%, var(--surface)); --warp: oklch(var(--hue-face) var(--h)); --second: oklch(var(--hue-dot) var(--h)); }
+.cloth.hers { --under: var(--petal-w); --weft: color-mix(in oklab, var(--petal) 36%, var(--surface)); --warp: var(--petal); --second: color-mix(in oklab, var(--petal) 68%, var(--surface)); }
+.cloth > svg:first-child { display: block; width: 100%; height: 100%; border-radius: inherit; }
+.cloth > svg:first-child path { fill: none; stroke: var(--weft); stroke-width: .8; stroke-linecap: round; }
+.cloth > svg:first-child path:nth-child(2) { stroke: var(--warp); }
+.cloth > svg:first-child path:nth-child(3) { stroke: var(--second); }
+.cloth .av { position: absolute; right: -6px; bottom: -6px; width: 22px; height: 22px; box-shadow: 0 0 0 2px var(--surface); }
+
+/* what comes next hangs on one thread; what was played lies on shelves, all of it in sight */
+.mus-list { padding: 20px; border: 1px solid var(--p6); border-radius: 20px; background: var(--surface); }
+.mus-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.strung { position: relative; }
+.strung::before { content: ""; position: absolute; left: 23px; top: 20px; bottom: 32px; width: 2px; background: var(--copper); opacity: .55; }
+.strung .song { position: relative; min-height: 72px; padding: 6px 0; }
+.strung .song div > span { white-space: normal; }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 20px 14px; padding-top: 4px; }
+.shelf li { min-width: 0; }
+.shelf button { display: block; width: 100%; padding: 0; border-radius: 12px; text-align: start; }
+.shelf .cloth { width: 100%; border-radius: 12px; margin-bottom: 10px; transition: transform .16s var(--in); }
+.shelf .cloth .av { right: 6px; bottom: 6px; }
+.shelf .cloth > svg.i { position: absolute; left: 6px; bottom: 6px; padding: 4px; width: 26px; height: 26px; border-radius: 99px; background: var(--raised); color: var(--copper-t); }
+.shelf button:hover .cloth { transform: translateY(-3px); }
+.shelf button:active .cloth { transform: none; }
+.shelf b { font-size: 14px; font-weight: 550; line-height: 1.3; }
+.shelf .small, .shelf .small > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.shelf .small > span:not(:last-child) { white-space: nowrap; }
 /* On a short phone the picture gives way, so that pausing and skipping stay clear of the bar. */
 @media (max-width: 639px) { .dance { width: min(100%, 40svh); } }
 @media (max-width: 639px) and (max-height: 600px) { .dance { width: 26svh; } }
 @container (min-width: 760px) {
   /* What a search finds runs down beside the player; the rows above it have heights of their own, so they take none of it. */
   .mus { grid-template: "top add" minmax(48px, max-content) "said add" minmax(0, max-content) "now add" auto "now list" 1fr / minmax(0, 1fr) minmax(0, 1fr); column-gap: 56px; }
-  .mus-top { grid-area: top; } .mus-said { grid-area: said; } .mus-add { grid-area: add; margin: 0; } .mus-list { grid-area: list; }
+  .mus-top { grid-area: top; } .mus-said { grid-area: said; } .mus-add { grid-area: add; margin: 0; } .mus-list { grid-area: list; margin-top: 24px; align-self: start; }
   .mus-now { grid-area: now; position: sticky; top: 32px; align-self: start; }
 }
 
