@@ -61,6 +61,8 @@ from nora.people import (
     FreshProof,
     Issuer,
     SessionAuthority,
+    StatementReads,
+    StatementRecord,
     accounts_route,
     identify_bearer,
     identify_operator,
@@ -70,9 +72,11 @@ from nora.people import (
     named_viewable_rooms,
     register_issuer_hand_offs,
     resource_metadata,
+    resources_route,
     rooms_route,
     sessions_route,
     sign_in_steps,
+    statements_route,
     viewer_scopes,
 )
 from nora.policy import Policy
@@ -278,6 +282,8 @@ def public_routes(
     transcript: TranscriptRows | None = None,
     owed_turns: OwedTurns | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
+    statement_reads: StatementReads | None = None,
+    statements: StatementRecord | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -376,6 +382,15 @@ def public_routes(
                 room_label=room_label,
             )
         )
+    if topology is not None and authority is not None:
+        routes.append(resources_route(topology=topology, authority=authority))
+    if statement_reads is not None or statements is not None:
+        if statement_reads is None or statements is None or topology is None or authority is None:
+            raise ValueError("statement_reads, statements, topology and authority go together")
+        routes.append(statements_route(
+            topology=topology, authority=authority, reads=statement_reads, record=statements,
+            bindings=bindings,
+        ))
     return tuple(routes)
 
 

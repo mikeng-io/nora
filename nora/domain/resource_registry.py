@@ -210,6 +210,7 @@ class PolicyRegistry:
         self._refused: set[tuple[str, str]] = set()
         self._discovery_complete = not self._spaces
         self._discovery_failures = 0
+        self._unlisted: frozenset[ResourceAddress] = frozenset()
 
     def _room_parent(self, room: Conversation) -> ResourceAddress:
         for cid in room.ids:
@@ -307,6 +308,29 @@ class PolicyRegistry:
         return self._discovery_complete
 
     @property
+    def unlisted_spaces(self) -> frozenset[ResourceAddress]:
+        """The spaces whose channels the last read could not list."""
+        return self._unlisted
+
+    def described(self) -> tuple[tuple[RegisteredResource, Conversation | None], ...]:
+        """Every registered resource with its entry, from one read of the channel directory:
+        a space's declared entry, a group room's settings, retired or not; `None` otherwise."""
+        rooms = {
+            (room.platform, room.primary_id or min(room.ids, default="")): room
+            for room in self._declared
+        }
+        declared: list[tuple[RegisteredResource, Conversation | None]] = []
+        for held in self._resources.values():
+            platform, _, rest = (unquote(part) for part in held.address.key.partition("/"))
+            entry: Conversation | None = None
+            if held.address.kind is ResourceKind.SPACE:
+                entry = self._spaces.get((platform, rest))
+            elif held.address.kind is ResourceKind.GROUP_ROOM:
+                entry = rooms.get((platform, rest))
+            declared.append((held, entry))
+        return (*declared, *self._read_rooms())
+
+    @property
     def discovery_failures(self) -> int:
         """Count of discovery reads that could not list every declared space."""
         return self._discovery_failures
@@ -314,6 +338,7 @@ class PolicyRegistry:
     def _read_rooms(self) -> list[tuple[RegisteredResource, Conversation]]:
         if self._channels is None:
             self._discovery_complete = not self._spaces
+            self._unlisted = frozenset(space_address(*key) for key in self._spaces)
             if self._spaces:
                 self._discovery_failures += 1
             return []
@@ -332,6 +357,9 @@ class PolicyRegistry:
                 listed_spaces.add((platform, guild_id))
             observations.extend((entry, row) for row in self._discovery.observed(guild_id))
         self._discovery_complete = len(listed_spaces) == len(self._spaces)
+        self._unlisted = frozenset(
+            space_address(*key) for key in self._spaces if key not in listed_spaces
+        )
         if not self._discovery_complete:
             self._discovery_failures += 1
         counts = Counter(

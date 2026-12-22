@@ -16,6 +16,10 @@ from nora.people.adapters.management_api import RoomItem as RoomItem
 from nora.people.adapters.management_api import accounts_route as accounts_route
 from nora.people.adapters.management_api import identities_route as identities_route
 from nora.people.adapters.management_api import rooms_route as rooms_route
+from nora.people.adapters.management_reach_api import ResourceItem as ResourceItem
+from nora.people.adapters.management_reach_api import StatementItem as StatementItem
+from nora.people.adapters.management_reach_api import resources_route as resources_route
+from nora.people.adapters.management_reach_api import statements_route as statements_route
 from nora.people.adapters.operations_api import (
     ManagementOperationItem as ManagementOperationItem,
 )
@@ -38,6 +42,7 @@ from nora.people.adapters.sign_in_api import SignInCodeResponse as SignInCodeRes
 from nora.people.adapters.sign_in_api import SignInSessionRequest as SignInSessionRequest
 from nora.people.adapters.sign_in_api import SignInSessionResponse as SignInSessionResponse
 from nora.people.adapters.sign_in_api import sign_in_steps as sign_in_steps
+from nora.people.adapters.statement_reads import SqlStatementReads as SqlStatementReads
 from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.authentication import (
     PersonAuthenticationError as PersonAuthenticationError,
@@ -92,5 +97,7 @@ from nora.people.domain.sessions import Issuer as Issuer
 from nora.people.domain.sessions import SessionAuthority as SessionAuthority
 from nora.people.domain.sessions import SessionOpener as SessionOpener
 from nora.people.domain.sessions import SignInCodes as SignInCodes
+from nora.people.domain.statement_reads import HeldStatement as HeldStatement
+from nora.people.domain.statement_reads import StatementReads as StatementReads
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
 from nora.people.wire import managed_services as managed_services
