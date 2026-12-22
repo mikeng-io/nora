@@ -199,7 +199,7 @@ def add_blob_paths(
                         "name": "Range",
                         "in": "header",
                         "required": False,
-                        "description": "One part: `bytes=first-last`, `bytes=first-` or `bytes=-count`.",
+                        "description": "One part: `bytes=first-last`, `first-` or `-count`.",
                         "schema": {"type": "string"},
                     },
                     {

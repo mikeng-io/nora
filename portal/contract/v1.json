@@ -4613,7 +4613,7 @@
       }
      },
      {
-      "description": "One part: `bytes=first-last`, `bytes=first-` or `bytes=-count`.",
+      "description": "One part: `bytes=first-last`, `first-` or `-count`.",
       "in": "header",
       "name": "Range",
       "required": false,
