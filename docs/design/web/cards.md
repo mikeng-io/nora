@@ -20,13 +20,19 @@ side on a map, a plan with the open question on it, a chart that answers *how
 often*. Nora composes it as part of a message. It is content she authors, never
 markup, and it passes the message's guards with it.
 
-## One catalogue
+## One set of blocks
 
-Cards use the [document catalogue](../documents/catalog.md): the same components,
-checker and renderer, under the same [security boundary](../documents/catalog.md#security-boundary).
-A card adds two things a document may not have: records named by reference, and
-offers. A component only one of them needs is marked so in the catalogue; there is
-no second vocabulary.
+A card is drawn from the same [blocks](../documents/catalog.md#one-set-of-blocks) as a document, by
+the same renderer and under the same [security boundary](../documents/catalog.md#security-boundary).
+There is no second vocabulary. The definition marks what only a card may hold:
+
+| only in a card | what it is |
+|---|---|
+| a Map of named records | places the reader may see, or where people were at one moment |
+| a Compare that carries an [offer](#offers) | the offer's options side by side, each with its button |
+| an offer's options | the same choice as a row of buttons |
+| a [draft](#drafts) | the exact words, to approve |
+| the way to a record | a thread, a person, a place or a document, to open |
 
 - **The words stand alone.** A message reads complete without its card. Where a
   surface cannot show cards, the words are the message, with a link to the portal
@@ -42,6 +48,8 @@ see now.
 
 - She cannot put a fact on a card under a record's name. What the record says
   comes from the record.
+- A Compare that carries an offer takes its options and their names from the offer. What she
+  adds beside each, such as how long it takes, is hers and stands as her own words.
 - A record the reader may not see, or that is gone, shows as unavailable. The rest
   of the card stands.
 - A record shows its current state and its age. Her words stay as she wrote them,
@@ -51,7 +59,7 @@ see now.
 
 | control | effect |
 |---|---|
-| look: switch, filter, expand, move the map | nothing leaves the device |
+| look: tick, expand, enlarge a picture, choose a stop | nothing leaves the device |
 | open | goes to the thread, person, place or document |
 | ask | opens the [conversation](chat.md#asking-about-what-is-on-screen) about it |
 | pick | answers an offer |

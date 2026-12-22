@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { cityStyle } from "../map/paper";
-import { age, clock } from "../time";
+import { age, clock, writtenDay } from "../time";
 import { inLanguage, language, LANGUAGES, listed, parts, setLanguage, spoken, t, tn, type Language, type MessageKey } from ".";
 import { en } from "./en";
 import { hans } from "./zh-Hans";
@@ -47,6 +47,16 @@ test("words, counts, times and lists follow the language chosen, and the page sa
   expect(said("zh-Hant-HK")).toEqual(["zh-Hant-HK", "事情", "1小時", "週一 09:00", "昨日", "剛剛", "A、B", "A，B"]);
   expect(said("zh-Hans")).toEqual(["zh-Hans", "事情", "1小时", "周一 09:00", "昨天", "刚刚", "A、B", "A，B"]);
   expect(localStorage.getItem("nora.language")).toBe("zh-Hans");
+});
+
+test("a written date is read in the reader's words, with its year unless it is this one", () => {
+  const now = new Date(2026, 11, 22);
+  const said = (l: Language) => { setLanguage(l); return [writtenDay("2026-12-27", true, now), writtenDay("2027-03-14", false, now)]; };
+  expect(said("en")).toEqual(["Sunday 27 December", "14 March 2027"]);
+  expect(said("zh-Hant-HK")).toEqual(["12月27日星期日", "2027年3月14日"]);
+  expect(said("zh-Hans")).toEqual(["12月27日星期日", "2027年3月14日"]);
+  // No calendar has these, so nobody is told another day.
+  expect(["2027-02-31", "2027-13-01"].map((d) => writtenDay(d, false, now))).toEqual(["2027-02-31", "2027-13-01"]);
 });
 
 test("the map names a place in the reader's language first and the other one beneath", () => {
