@@ -18,11 +18,9 @@ FIRE = frozenset(
         "file_fetch",
         "image_create",
         "member_list",
-        "instagram_read",
-        "instagram_search",
+        "social_fetch",
+        "social_search",
         "graph_commit",
-        "linkedin_read",
-        "linkedin_search",
         "transcript_read",
         "member_search",
         "media_fetch",
@@ -46,8 +44,6 @@ FIRE = frozenset(
         "location_query",
         "location_read",
         "transcript_search",
-        "x_read",
-        "x_search",
     }
 )
 CALLED = FIRE | {

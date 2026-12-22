@@ -14,6 +14,10 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
+#: No query is compiled before it runs. The graph's reads branch over every source table, so
+#: Postgres costs a large one high enough to compile it, which takes seconds and ignores a cancel.
+_SESSION = {"jit": "off"}
+
 
 def create_sql_engine(
     url: str, *, session_settings: Mapping[str, str] | None = None,
@@ -26,7 +30,7 @@ def create_sql_engine(
     if pool_timeout is not None:
         bounded["pool_timeout"] = pool_timeout
     return create_async_engine(
-        url, connect_args={"server_settings": dict(session_settings)} if session_settings else {},
+        url, connect_args={"server_settings": {**_SESSION, **(session_settings or {})}},
         **bounded,
     )
 
@@ -37,7 +41,7 @@ def create_readonly_sql_engine(url: str) -> AsyncEngine:
     """
     return create_async_engine(
         url,
-        connect_args={"server_settings": {"default_transaction_read_only": "on"}},
+        connect_args={"server_settings": {**_SESSION, "default_transaction_read_only": "on"}},
     )
 
 

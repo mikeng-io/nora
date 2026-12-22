@@ -1,30 +1,9 @@
-"""`instagram_read` by HANDLE and by LINK, end to end below the model.
-
-The tool parses a pasted link with the one link parser
-(`nora.domain.instagram_links`), the REAL router resolves a username through
-the REAL client's exact lookup and decides reach through the REAL person index
-and room policy, and the REAL client reads the bridge. Only the bridge is
-fake: an aiohttp server that answers the shared contract fixtures the Go
-handlers generate (`tests/fixtures/instagram_bridge/`), behaves like the real
-`GET /accounts?username=` (exact, ASCII case-insensitive, 0 or 1 accounts),
-and records EVERY request on a catch-all route, so «no story request reached
-the bridge» is asserted on the bridge's own log, each beside a positive
-control that shows the same world does reach it when it should.
-
-Every name, handle, shortcode and id here is synthetic.
-"""
-
 from __future__ import annotations
 
-import copy
 import json
-import re
-import typing
-from pathlib import Path
+from functools import partial
 
 import pytest
-from aiohttp import web
-from aiohttp.test_utils import TestServer
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
@@ -35,257 +14,36 @@ from nora.infra.social import (
     SocialRouter,
 )
 from nora.obs.metrics import Metrics
-from nora.persons import load_persons
-from nora.policy import Conversation, Policy
+from nora.policy import Policy
 from nora.testing import FakeRosterSource
 from tests.fakes import SinkSender
-
-_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
-
-_U_QUINN = "00000000-0000-4000-8000-000000000001"
-_U_ROBIN = "00000000-0000-4000-8000-000000000002"
-_U_RIVER = "00000000-0000-4000-8000-000000000004"
-_U_ZED = "00000000-0000-4000-8000-000000000005"
-_U_SOL = "00000000-0000-4000-8000-000000000006"
-
-#: Every id in this world. None may appear in anything the model is handed
-#: (R-18): igids and fbids are Instagram's, the person ids are Nora's.
-_IDS = (
-    "10000001", "100000000000001", "10000002", "100000000000002",
-    "10000003", "100000000000003", "10000004", "100000000000004",
-    "10000005", "100000000000005", "10000006", "100000000000006",
-    "10000099", "100000000000099", "p_quinn", "p_robin", "p_river", "p_zed", "p_sol",
+from tests.unit.instagram_read_links_helpers import (
+    _G1,
+    _HOSTILE,
+    _POST,
+    _REEL,
+    _U_QUINN,
+    _U_SOL,
+    _U_ZED,
+    _UNASKED,
+    _fixture,
+    _inside_the_wrap,
+    _lookup,
+    _no_ids,
+    _NoPersons,
+    _NoStore,
+    _roster,
+    _story_link,
 )
-
-_IDENTITY = f'''
-[persons.p_quinn]
-name = "Quinn"
-[[persons.p_quinn.signal]]
-uuid = "{_U_QUINN}"
-[[persons.p_quinn.instagram]]
-username = "example_friend"
-fbid = "100000000000001"
-igid = "10000001"
-
-[persons.p_robin]
-name = "Robin"
-[[persons.p_robin.signal]]
-uuid = "{_U_ROBIN}"
-[[persons.p_robin.instagram]]
-label = "personal"
-fbid = "100000000000002"
-igid = "10000002"
-[[persons.p_robin.instagram]]
-label = "work"
-fbid = "100000000000003"
-igid = "10000003"
-
-[persons.p_river]
-name = "River"
-[[persons.p_river.signal]]
-uuid = "{_U_RIVER}"
-[[persons.p_river.instagram]]
-fbid = "100000000000004"
-igid = "10000004"
-
-[persons.p_zed]
-name = "Zed"
-[[persons.p_zed.signal]]
-uuid = "{_U_ZED}"
-[[persons.p_zed.instagram]]
-fbid = "100000000000005"
-igid = "10000005"
-
-[persons.p_sol]
-name = "Sol"
-[[persons.p_sol.signal]]
-uuid = "{_U_SOL}"
-[[persons.p_sol.instagram]]
-fbid = "100000000000006"
-igid = "10000006"
-'''
-
-#: The accounts the fake bridge's username lookup holds. `some.stranger` is
-#: in nobody's identity entry: a real account Nora knows nothing about.
-_ACCOUNTS = {
-    "example_friend": ("10000001", "100000000000001"),
-    "robin.personal": ("10000002", "100000000000002"),
-    "robin.work": ("10000003", "100000000000003"),
-    "river.example": ("10000004", "100000000000004"),
-    "zed.example": ("10000005", "100000000000005"),
-    "sol.example": ("10000006", "100000000000006"),
-    "some.stranger": ("10000099", "100000000000099"),
-}
-
-def _roster(*uuids: str) -> tuple[frozenset[str], ...]:
-    return tuple(frozenset({u}) for u in uuids)
-
-
-#: `g1`, where the questions are asked unless a test says otherwise: Quinn,
-#: Robin and River are in the chat. Zed and Sol are not.
-_ROSTER = {"g1": _roster(_U_QUINN, _U_ROBIN, _U_RIVER)}
-#: Quinn and Robin are listed (Tier 0); River is in the chat and listed
-#: nowhere.
-_G1 = Conversation(
-    platform="signal", ids=frozenset({"g1"}), persons=frozenset({"p_quinn", "p_robin"}),
+from tests.unit.instagram_read_links_helpers import (
+    bridge as bridge,
 )
-#: Another room, listing Zed: Zed is Tier 0 THROUGH IT and is not on g1's
-#: roster, the cross-room case.
-_G2 = Conversation(platform="signal", ids=frozenset({"g2"}), persons=frozenset({"p_zed"}))
-#: An open room (`persons = "*"`), which admits anyone and lists nobody. Sol
-#: is a member of it and of nothing else, so it is the only room that could
-#: make Sol Tier 0, and it must not.
-_OPEN = Conversation(platform="signal", ids=frozenset({"open"}), persons=None)
-
-_REEL = "https://www.instagram.com/reel/SynthReel01/"
-_POST = "https://www.instagram.com/p/SynthPost01/"
-
-
-def _fixture(name: str) -> dict:
-    return json.loads((_FIXTURES / name).read_text())
-
-
-def _story_link(username: str) -> str:
-    return f"https://www.instagram.com/stories/{username}/3000000000000000001/"
-
-
-class FakeBridge:
-    """The instagram-bridge's read routes on a CATCH-ALL, so any request at
-    all is recorded before it is answered. `calls` holds `(method, path with
-    query)`."""
-
-    _ACCOUNT = re.compile(r"/accounts/([0-9]+)")
-    _STORY = re.compile(r"/accounts/([0-9]+)/story")
-    _POSTS = re.compile(r"/posts/([A-Za-z0-9_-]+)")
-    _USERNAME = re.compile(r"@?[A-Za-z0-9._]{1,30}")
-
-    def __init__(self) -> None:
-        self.timeline = _fixture("items_ok.json")
-        self.account = _fixture("account_ok.json")
-        self.story = _fixture("story_found.json")
-        self.posts: dict[str, dict] = {
-            "SynthReel01": _fixture("posts_carousel_ok.json"),
-            "SynthPost01": _fixture("posts_carousel_ok.json"),
-            "SynthGone01": _fixture("posts_not_found_404.json"),
-            "SynthLongCode01": _fixture("posts_long_shortcode_501.json"),
-            "SynthRefused1": _fixture("posts_upstream_rejected_502.json"),
-        }
-        #: When set, the username route answers these rows whatever it was
-        #: asked: a bridge that broke its own exact-match contract.
-        self.lookup_items: list[dict] | None = None
-        self.calls: list[tuple[str, str]] = []
-
-    @staticmethod
-    def _answer(fx: dict) -> web.Response:
-        return web.json_response(fx["body"], status=fx["status"])
-
-    def _lookup(self, request: web.Request) -> web.Response:
-        username = request.query.get("username", "")
-        if not self._USERNAME.fullmatch(username):
-            return self._answer(_fixture("accounts_by_username_bad_username_400.json"))
-        body = copy.deepcopy(_fixture("accounts_by_username_found.json")["body"])
-        if self.lookup_items is not None:
-            body["items"] = self.lookup_items
-            return web.json_response(body)
-        wanted = username.removeprefix("@").lower()
-        body["items"] = [
-            {**body["items"][0], "username": name, "igid": igid, "fbid": fbid}
-            for name, (igid, fbid) in _ACCOUNTS.items() if name.lower() == wanted
-        ]
-        return web.json_response(body)
-
-    async def handle(self, request: web.Request) -> web.Response:
-        self.calls.append((request.method, request.path_qs))
-        if request.method != "GET":
-            return web.Response(status=405, text="405 method not allowed")
-        if request.path == "/accounts" and "username" in request.query:
-            return self._lookup(request)
-        if re.fullmatch(r"/accounts/[0-9]+/items", request.path):
-            return self._answer(
-                _fixture("items_last_page.json") if request.query.get("after") else self.timeline
-            )
-        if self._STORY.fullmatch(request.path):
-            return self._answer(self.story)
-        if self._ACCOUNT.fullmatch(request.path):
-            return self._answer(self.account)
-        if (m := self._POSTS.fullmatch(request.path)) and m.group(1) in self.posts:
-            return self._answer(self.posts[m.group(1)])
-        return web.Response(status=404, text="404 page not found")
-
-
-@pytest.fixture
-async def bridge():
-    fake = FakeBridge()
-    app = web.Application()
-    app.router.add_route("*", "/{tail:.*}", fake.handle)
-    server = TestServer(app)
-    await server.start_server()
-    yield fake, str(server.make_url("")).rstrip("/")
-    await server.close()
-
-
-@pytest.fixture
-def persons(tmp_path):
-    path = tmp_path / "identity.toml"
-    path.write_text(_IDENTITY)
-    return load_persons(path)
-
-
-class _NoStore:
-    async def recent(self, *, conversation_id: str, limit: int):
-        return []
-
-
-@pytest.fixture
-def world(bridge, persons):
-    """`make(**turn) -> (fake_bridge, instagram_read)`: production router,
-    person index, username lookup and client over one fake bridge, wired the
-    way the composition root wires them. `as_spec=True` hands back the whole
-    `ToolSpec` instead of its call, for a test that goes through Strands."""
-    fake, root = bridge
-
-    def make(*, room_id: str = "g1", roster: dict | None = None, tagger: str = "p_quinn",
-             as_spec: bool = False, **turn):
-        client = InstagramSocialClient(base_url=root, timeout_seconds=5.0)
-        router = SocialRouter(
-            default=None,
-            exceptions=dict.fromkeys(EXCEPTION_ROUTES, client),
-            subjects=PersonsSubjectIndex(persons, Policy(conversations=(_G1, _G2, _OPEN))),
-            accounts=client,
-        )
-        room = Room(
-            platform="signal", conversation_id=room_id,
-            roster_source=FakeRosterSource(groups=roster or _ROSTER),
-            persons=persons, tagger=persons.by_person[tagger],
-        )
-        specs = ToolRegistry(social=router).specs(
-            store=_NoStore(), conversation_id=room_id, conversation_type="group",
-            persons=persons, deliverer=SinkSender(),
-            metrics=Metrics(), room=room, **turn,
-        )
-        spec = next(s for s in specs if s.name == "instagram_read")
-        return fake, (spec if as_spec else spec.call)
-
-    return make
-
-
-def _lookup(username: str) -> tuple[str, str]:
-    return ("GET", f"/accounts?username={username}")
-
-
-def _inside_the_wrap(text: str, needle: str) -> bool:
-    opening = re.match(r"<([a-z_]+)\b[^>]*>", text)
-    assert opening, text
-    return needle in text[opening.end():text.rindex(f"</{opening.group(1)}>")]
-
-
-def _no_ids(out: dict) -> None:
-    wire = json.dumps(out, ensure_ascii=False)
-    for identifier in _IDS:
-        assert identifier not in wire, identifier
-
-
-# ---- a profile, by handle or by link ------------------------------------------
+from tests.unit.instagram_read_links_helpers import (
+    persons as persons,
+)
+from tests.unit.instagram_read_links_helpers import (
+    world as world,
+)
 
 
 @pytest.mark.parametrize(
@@ -334,9 +92,6 @@ async def test_a_profile_is_read_for_anyone_including_a_stranger(world):
     _no_ids(out)
 
 
-# ---- a story, by handle or by link: Tier 0 on the igid it named ---------------
-
-
 @pytest.mark.parametrize(
     "arg",
     [{"handle": "example_friend", "what": "story"}, {"link": _story_link("example_friend")}],
@@ -358,7 +113,8 @@ async def test_a_listed_persons_story_by_handle_or_link_is_read(world, arg):
     ids=["link", "handle"],
 )
 async def test_a_story_of_someone_in_none_of_her_rooms_is_refused_and_never_requested(
-    world, arg,
+    world,
+    arg,
 ):
     """THE negative: the account maps to nobody, so it is in none of
     her rooms. `refused`, and the bridge's own log holds the lookup and NO
@@ -408,9 +164,6 @@ async def test_a_story_link_to_one_of_two_accounts_reads_that_account(world):
         _no_ids(out)
 
 
-# ---- one post or reel, by link -------------------------------------------------
-
-
 async def test_a_carousel_of_three_returns_three_items_in_order(world):
     """The whole post: every item, in the bridge's order, with kind and url,
     and a video's duration. The author and the caption ride in the wrapped
@@ -455,8 +208,11 @@ async def test_a_reel_link_reads_the_post_route_with_the_shortcode_alone(world, 
 
 @pytest.mark.parametrize(
     ("code", "status"),
-    [("SynthGone01", "nothing_found"), ("SynthLongCode01", "unavailable"),
-     ("SynthRefused1", "unavailable")],
+    [
+        ("SynthGone01", "nothing_found"),
+        ("SynthLongCode01", "unavailable"),
+        ("SynthRefused1", "unavailable"),
+    ],
     ids=["404", "501", "502"],
 )
 async def test_the_post_routes_failures_map_to_their_states(world, code, status):
@@ -491,12 +247,6 @@ async def test_a_story_link_asked_as_a_profile_is_not_guessed_at(world):
     assert fake.calls == []
 
 
-# ---- a turn nobody asked for ----------------------------------------------------
-
-
-_UNASKED = [{"fire_turn": True}, {"dream_adaptor": "proactive"}]
-
-
 @pytest.mark.parametrize("turn", _UNASKED, ids=["fire_turn", "dreamer"])
 @pytest.mark.parametrize(
     "arg",
@@ -509,7 +259,9 @@ _UNASKED = [{"fire_turn": True}, {"dream_adaptor": "proactive"}]
     ids=["story_link", "story_handle", "post", "reel"],
 )
 async def test_a_background_turn_is_refused_a_story_post_or_reel_before_any_call(
-    world, turn, arg,
+    world,
+    turn,
+    arg,
 ):
     """Nora reads a story, and a shared post or reel, only when a person asks.
     A fire turn or a Dreamer pass is `refused` before
@@ -522,54 +274,6 @@ async def test_a_background_turn_is_refused_a_story_post_or_reel_before_any_call
     assert fake.calls == []
     assert (await read(link="https://www.instagram.com/example_friend/"))["status"] == "ok"
     assert fake.calls == [_lookup("example_friend"), ("GET", "/accounts/10000001")]
-
-
-# ---- what the tool refuses before anything ---------------------------------------
-
-
-#: The hostile table (tests/unit/test_instagram_parser.py), as links
-#: pasted into the tool, plus the suffix-host shapes. Not one may reach the
-#: bridge.
-_HOSTILE = [
-    "https://evil.example/reel/SynthReel01/",
-    "https://www.instagram.com/reel/bad%20code/",
-    "https://www.instagram.com/reel/bad.code/",
-    "https://www.instagram.com:8443/reel/SynthReel01/",
-    "https://someone:secret@www.instagram.com/reel/SynthReel01/",
-    "javascript://www.instagram.com/reel/SynthReel01/",
-    "https://www.instagram.com/stories/example_friend/notdigits",
-    "https://www.instagram.com/stories/bad/user/name/1",
-    "https://www.instagram.com/explore/",
-    "https://www.instagram.com/reel/SynthReel01/extra/",
-    "/reel/SynthReel01/",
-    "not a url at all",
-    "https://www.instagram.com.evil.x/reel/SynthReel01/",
-    "https://m.instagram.com/reel/SynthReel01/",
-    "https://instagr.am/reel/SynthReel01/",
-    "https://www.instagram.com./reel/SynthReel01/",
-    "https://www.instagram.com/reel/SynthReel01;params/",
-    "https://evil.example\\@www.instagram.com/reel/SynthReel01/",
-    "https://www.instagram.com\\@evil.example/reel/SynthReel01/",
-    "https://www.іnstagram.com/reel/SynthReel01/",
-    "https://www.instagram.com/reel/Ｓｙｎｔｈ/",
-    "https://www.instagram.com/stories/example_friend/３3000000000000000001",
-    "https://www.instagram.com/ｒｅｅｌ/SynthReel01/",
-    # Suffix and substring hosts: a host check by `endswith` or `in` passes
-    # each of these.
-    "https://notinstagram.com/p/SynthPost01/",
-    "https://evil-instagram.com/example_friend/",
-    "https://evil.example/www.instagram.com/p/SynthPost01/",
-    "https://www.instagram.com/stories/10000001/3000000000000000001/",
-    "https://www.instagram.com/10000001/",
-    # A saved highlight is addressed by the highlight's id, not an account,
-    # and `highlights` would otherwise read as a story by `@highlights`.
-    "https://www.instagram.com/stories/highlights/17800000000000001/",
-    "https://www.instagram.com/stories/highlights/",
-    # Key-shaped usernames: valid handle charset, refused by the egress
-    # screen a typed handle gets, before the username leaves.
-    "https://www.instagram.com/sk_live_abcdefghijklmnopqrstu/",
-    "https://www.instagram.com/stories/sk_live_abcdefghijklmnopqrstu/3000000000000000001/",
-]
 
 
 @pytest.mark.parametrize("link", _HOSTILE)
@@ -587,7 +291,9 @@ async def test_a_hostile_link_never_reaches_the_bridge(world, link):
     "arg",
     [
         {"link": "https://www.instagram.com/sk_live_abcdefghijklmnopqrstu/"},
-        {"link": "https://www.instagram.com/stories/sk_live_abcdefghijklmnopqrstu/3000000000000000001/"},
+        {
+            "link": "https://www.instagram.com/stories/sk_live_abcdefghijklmnopqrstu/3000000000000000001/"
+        },
         {"link": "https://www.instagram.com/sk_live_abcdefghijklmnopqrstu/", "what": "story"},
         {"handle": "sk_live_abcdefghijklmnopqrstu", "what": "story"},
     ],
@@ -606,12 +312,26 @@ async def test_a_key_shaped_username_is_refused_however_it_arrived(world, arg):
 
 @pytest.mark.parametrize(
     "arg",
-    [{}, {"what": "profile"}, {"person": "Quinn", "handle": "example_friend", "what": "profile"},
-     {"handle": "example_friend", "link": _REEL}, {"person": "  ", "what": "profile"},
-     {"handle": "example_friend", "url": _REEL}, {"person": "Quinn", "url": _POST},
-     {"url": "  "}],
-    ids=["nothing", "what_only", "person_and_handle", "handle_and_link", "blank_person",
-         "handle_and_url", "person_and_url", "blank_url"],
+    [
+        {},
+        {"what": "profile"},
+        {"person": "Quinn", "handle": "example_friend", "what": "profile"},
+        {"handle": "example_friend", "link": _REEL},
+        {"person": "  ", "what": "profile"},
+        {"handle": "example_friend", "url": _REEL},
+        {"person": "Quinn", "url": _POST},
+        {"url": "  "},
+    ],
+    ids=[
+        "nothing",
+        "what_only",
+        "person_and_handle",
+        "handle_and_link",
+        "blank_person",
+        "handle_and_url",
+        "person_and_url",
+        "blank_url",
+    ],
 )
 async def test_exactly_one_input_is_required(world, arg):
     """`url` is `link` under another name, so it counts as the link: a
@@ -624,19 +344,16 @@ async def test_exactly_one_input_is_required(world, arg):
     assert fake.calls == []
 
 
-# ---- `url` is `link` ------------------------------------------------------------
-#
-# A model calling from the deferred catalogue, before the schema is loaded,
-# passes `url=`. Without such a parameter Strands drops it and the call fails
-# «exactly one».
-
-
 @pytest.mark.parametrize(
     ("url", "calls"),
-    [(_POST, [("GET", "/posts/SynthPost01")]),
-     ("instagram.com/reel/SynthReel01/", [("GET", "/posts/SynthReel01")]),
-     ("https://www.instagram.com/example_friend/",
-      [_lookup("example_friend"), ("GET", "/accounts/10000001")])],
+    [
+        (_POST, [("GET", "/posts/SynthPost01")]),
+        ("instagram.com/reel/SynthReel01/", [("GET", "/posts/SynthReel01")]),
+        (
+            "https://www.instagram.com/example_friend/",
+            [_lookup("example_friend"), ("GET", "/accounts/10000001")],
+        ),
+    ],
     ids=["post", "reel_no_scheme", "profile"],
 )
 async def test_url_is_read_exactly_as_link_would_be(world, url, calls):
@@ -658,8 +375,10 @@ async def test_url_survives_strands_argument_validation(world):
     fake, spec = world(as_spec=True)
     tool = adapt(spec)
     events = [
-        event async for event in tool.stream(
-            {"toolUseId": "t1", "name": "instagram_read", "input": {"url": _POST}}, {},
+        event
+        async for event in tool.stream(
+            {"toolUseId": "t1", "name": "social_fetch", "input": {"url": _POST}},
+            {},
         )
     ]
 
@@ -685,9 +404,11 @@ async def test_url_and_link_that_differ_read_nothing(world):
 
 @pytest.mark.parametrize(
     ("link", "url", "path"),
-    [("instagram.com/p/SynthPost01/", _POST, "/posts/SynthPost01"),
-     (_POST + "?igsh=c3ludGhldGlj", "www.instagram.com/p/SynthPost01", "/posts/SynthPost01"),
-     ("https://www.instagram.com/reels/SynthReel01/", _REEL, "/posts/SynthReel01")],
+    [
+        ("instagram.com/p/SynthPost01/", _POST, "/posts/SynthPost01"),
+        (_POST + "?igsh=c3ludGhldGlj", "www.instagram.com/p/SynthPost01", "/posts/SynthPost01"),
+        ("https://www.instagram.com/reels/SynthReel01/", _REEL, "/posts/SynthReel01"),
+    ],
     ids=["no_scheme", "query_and_no_slash", "reels_and_reel"],
 )
 async def test_url_and_link_spelling_the_same_link_agree(world, link, url, path):
@@ -715,7 +436,8 @@ async def test_a_handle_needs_a_read_it_can_do(world, arg):
 
 
 @pytest.mark.parametrize(
-    "handle", ["10000001", "bad-handle", "two words", "a" * 31, "@"],
+    "handle",
+    ["10000001", "bad-handle", "two words", "a" * 31, "@"],
 )
 async def test_a_handle_that_is_not_one_is_never_sent(world, handle):
     """An all-digit handle is the shape of an igid, and it is not sent as a
@@ -733,9 +455,6 @@ async def test_a_handle_shaped_like_a_key_is_refused_by_the_egress_screen(world)
 
     assert out["status"] == "refused"
     assert fake.calls == []
-
-
-# ---- the client does not re-pick -------------------------------------------------
 
 
 async def test_the_exact_match_is_read_whatever_order_the_bridge_listed_it_in(world):
@@ -777,19 +496,8 @@ async def test_every_request_is_a_get_on_an_account_or_post_resource(world):
         assert (await read(**arg))["status"] == "ok"
     assert len(fake.calls) == 5
     assert all(
-        m == "GET" and (p.startswith("/accounts") or p.startswith("/posts/"))
-        for m, p in fake.calls
+        m == "GET" and (p.startswith("/accounts") or p.startswith("/posts/")) for m, p in fake.calls
     )
-
-
-# ---- the surface -------------------------------------------------------------------
-
-
-class _NoPersons:
-    by_person: typing.ClassVar[dict] = {}
-
-    def resolve(self, platform, sender_id):
-        return None
 
 
 def test_the_schema_takes_one_of_person_handle_or_link_and_an_optional_read():
@@ -802,28 +510,47 @@ def test_the_schema_takes_one_of_person_handle_or_link_and_an_optional_read():
 
     room = Room(platform="signal", conversation_id="g1", roster_source=None, persons=_NoPersons())
     (spec,) = [
-        s for s in ToolRegistry().specs(
-            store=_NoStore(), conversation_id="g1", conversation_type="group",
-            persons=_NoPersons(), deliverer=SinkSender(),
-            metrics=Metrics(), room=room,
-        ) if s.name == "instagram_read"
+        s
+        for s in ToolRegistry().specs(
+            store=_NoStore(),
+            conversation_id="g1",
+            conversation_type="group",
+            persons=_NoPersons(),
+            deliverer=SinkSender(),
+            metrics=Metrics(),
+            room=room,
+        )
+        if s.name == "social_fetch"
     ]
     schema = adapt(spec).tool_spec["inputSchema"]["json"]
     assert set(schema["properties"]) == {
-        "what", "person", "handle", "link", "url", "limit", "cursor",
+        "platform",
+        "what",
+        "person",
+        "handle",
+        "link",
+        "url",
+        "limit",
+        "cursor",
     }
-    assert schema["properties"]["url"]["description"] == "same as link."
+    assert schema["properties"]["url"]["description"] == "Alias for link."
     assert not schema.get("required")
-    assert schema["properties"]["what"]["enum"] == ["profile", "story", "posts"]
-
-
-# ---- a story by handle or link is scoped to THIS room -------------------------
+    assert schema["properties"]["what"]["enum"] == [
+        "profile",
+        "posts",
+        "story",
+        "experience",
+        "company",
+    ]
 
 
 @pytest.mark.parametrize(
     "arg",
-    [{"handle": "zed.example", "what": "story"}, {"link": _story_link("zed.example")},
-     {"link": "https://www.instagram.com/zed.example/", "what": "story"}],
+    [
+        {"handle": "zed.example", "what": "story"},
+        {"link": _story_link("zed.example")},
+        {"link": "https://www.instagram.com/zed.example/", "what": "story"},
+    ],
     ids=["handle", "story_link", "profile_link_as_story"],
 )
 async def test_a_story_of_someone_listed_in_another_room_only_is_refused(world, arg):
@@ -874,22 +601,26 @@ async def test_an_unreadable_roster_makes_a_handle_story_unavailable(persons, br
         accounts=client,
     )
     room = Room(
-        platform="signal", conversation_id="g1", roster_source=FakeRosterSource(fail=True),
-        persons=persons, tagger=persons.by_person["p_quinn"],
+        platform="signal",
+        conversation_id="g1",
+        roster_source=FakeRosterSource(fail=True),
+        persons=persons,
+        tagger=persons.by_person["p_quinn"],
     )
     specs = ToolRegistry(social=router).specs(
-        store=_NoStore(), conversation_id="g1", conversation_type="group",
-        persons=persons, deliverer=SinkSender(),
-        metrics=Metrics(), room=room,
+        store=_NoStore(),
+        conversation_id="g1",
+        conversation_type="group",
+        persons=persons,
+        deliverer=SinkSender(),
+        metrics=Metrics(),
+        room=room,
     )
-    read = next(s.call for s in specs if s.name == "instagram_read")
+    read = partial(next(s.call for s in specs if s.name == "social_fetch"), platform="instagram")
 
     assert (await read(handle="example_friend", what="story"))["status"] == "unavailable"
     assert fake.calls == []
     assert (await read(handle="example_friend", what="profile"))["status"] == "ok"
-
-
-# ---- a profile link with `what="story"`, and a story-ring link -----------------
 
 
 async def test_a_profile_link_asked_for_its_story_reads_that_accounts_story(world):
@@ -932,7 +663,10 @@ async def test_a_what_outside_the_enum_beside_a_link_is_unavailable(world, link,
     [("example_friend", "ok", "10000001"), ("some.stranger", "refused", None)],
 )
 async def test_a_story_ring_link_reads_the_current_story_under_the_same_checks(
-    world, username, status, igid,
+    world,
+    username,
+    status,
+    igid,
 ):
     """`/stories/<user>/` with no frame id (a story-ring share) is that
     account's current story: read for a listed person in this room, refused

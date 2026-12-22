@@ -49,6 +49,8 @@ LIVE_PATH = "/live"
 READY_PATH = "/ready"
 #: How often readiness is asked again, so a dependency that returns is served within 5 s.
 READINESS_SECONDS = 5.0
+#: How long a stop waits for its loops to close what they hold before it interrupts them.
+LOOP_CLOSE_SECONDS = 2.0
 _MANAGED_URLS = ("kratos_admin_url", "kratos_public_url", "keto_read_url", "keto_write_url")
 
 Probe = Callable[[], Awaitable[bool]]
@@ -299,7 +301,13 @@ class PublicDoorProcess:
         """Close the streams with the listener, then what the parts built, then the pool."""
         tasks, self._tasks = self._tasks, ()
         for task in tasks:
-            task.cancel()
+            # A second cancel would interrupt a connection that is being closed for the first.
+            if not task.cancelling():
+                task.cancel()
+        if tasks:
+            _, late = await asyncio.wait(tasks, timeout=LOOP_CLOSE_SECONDS)
+            for task in late:
+                task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         running, self._running = self._running, None
         if running is None:

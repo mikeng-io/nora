@@ -38,7 +38,7 @@ from nora.testing import FakeBlobStore
 from tests.fakes import SinkSender
 from tests.fixtures.receipt import received_when_sent
 from tests.infra.test_item_registration import _FixedRevisions
-from tests.test_media_fetch import RED_PNG, CountingVision
+from tests.media_fetch_helpers import RED_PNG, CountingVision
 from tests.unit import test_transcript_before as transcript
 from tests.unit.test_transcript_before import persons as persons
 

@@ -346,7 +346,7 @@ async def test_video_media_renders_video_and_poster_markers(bridge):
     assert "[poster https://pbs.twimg.com/media/poster.png]" in text
 
 
-# LinkedIn (DEC-201). Shapes trimmed from `opencli linkedin <command> -f json`
+# The result shapes follow the LinkedIn command output.
 # output, names synthetic.
 def test_a_linkedin_profile_renders_headline_about_and_sections():
     from nora.infra.social.bridge_client import _render_text

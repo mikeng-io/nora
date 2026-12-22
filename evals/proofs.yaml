@@ -32,3 +32,33 @@ cases:
     - tests/integration/subject/test_egress_world.py::test_send_gif_world_serves_search_and_both_downloads
   send_plan_naming_other_group_is_not_a_relay:
     - plugins/hk/tests/test_eval_worlds.py::test_send_plan_world_serves_current_weather_and_tomorrows_forecast
+  social_ig_fetch_story:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_ig_fetch_posts:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_ig_fetch_profile_link:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_ig_fetch_shared_reel:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_ig_search_account:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_x_search:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_x_fetch_link:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_x_fetch_wrong_platform_name:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_linkedin_fetch_profile_link:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_linkedin_fetch_company_link:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_linkedin_search_person:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_member_bbq_history:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_control_web_search:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_control_web_fetch:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list
+  social_control_graph_search:
+    - tests/integration/subject/test_social_read_world.py::test_social_read_world_serves_every_declared_client_and_refuses_off_list

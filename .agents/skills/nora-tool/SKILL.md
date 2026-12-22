@@ -28,8 +28,8 @@ applies (`clock_read` returns a string, not a status dict).
    spec, and 0015's Sources as the starting set. A good measurement of the
    problem is not evidence the structure is right.
 3. **Read the siblings.** `grep -rn '"<domain>_' nora/*/adapters/` lists the
-   same-domain tools; copy the shape of one written to 0015 (`x_search`,
-   `x_read`, `linkedin_read`).
+   same-domain tools; copy the shape of one written to 0015 (`social_search`,
+   `social_fetch`).
 
 ## 2. The name
 
@@ -38,7 +38,7 @@ applies (`clock_read` returns a string, not a status dict).
    goes into that constant in a PR that says why none of the existing ones fits.
 2. **Use the canonical naming rule in ADR 0042.** A rename changes every
    caller and surface together. Measure the change with `tool_selection`.
-3. **A new same-domain pair** (`instagram_read` beside `instagram_search`) gets
+3. **A new same-domain pair** (`social_fetch` beside `social_search`) gets
    cases in `evals/corpora/tool_selection_v1.yaml`, with a `check: tools`
    expectation naming the tool in `any` and the sibling in `forbid`, so its routing
    is measured, not assumed. The planner reads only files with `schema_version: 1`;
@@ -103,11 +103,11 @@ applies (`clock_read` returns a string, not a status dict).
    gap, a bad input, a missing backend or an exception is `unavailable`, never
    `nothing_found`: «I couldn't check» is not «there is nothing».
 2. **Interpretation lives in the result.** How to read or report a status goes in
-   that result's `note` (`_with_note` and a notes mapping, as `x_search` does),
+   that result's `note` (`_with_note` and a notes mapping, as `social_search` does),
    so it is paid only when the status fires. The description names the statuses;
    the result explains them. Keep a `note` short.
 3. Record the outcome on the tool's metric for every return path, the way
-   `x_search` calls `_record` before each return.
+   `social_search` calls `_record` before each return.
 
 ## 6. Focused tests
 
