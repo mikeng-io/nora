@@ -386,6 +386,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'platform/bridge/client.py': {"BridgeAdapter._post session.post f'{self._endpoint.base_url}{path}'": 1,
                                "BridgeAdapter._put_bytes session.put f'{self._endpoint.base_url}{path}'": 1,
                                "BridgeRoster.roster s.post f'{self._endpoint.base_url}/v1/reads'": 1},
+ 'platform/bridge/intake.py': {'IntakeProducer._post session.post self._submit': 1},
  'platform/bridge/projection.py': {'BridgeChannelDirectory.refresh session.post self._url': 1},
  'platform/discord/adapter.py': {'DiscordAdapter.react self._reactor.react': 1,
                                  'DiscordAdapter.send self._sender.send': 1},
