@@ -75,6 +75,11 @@ from nora.infra.sql.transcript_rows import (
 DEFAULT_MAX_PER_CONVERSATION = 500
 
 
+def _received_by(stamp: Any, ms: int) -> Any:
+    """Include all of millisecond `ms`: the stamp has microseconds, the caller's clock does not."""
+    return sa.cast(stamp, sa.DateTime(timezone=True)) < epoch_ms(ms + 1)
+
+
 def _latest_edit(*, edits_before: int | None = None, known_before: int | None = None) -> Any:
     """Bound edits by snapshot time because later edits cannot affect earlier reads."""
     stmt = sa.select(
@@ -88,9 +93,7 @@ def _latest_edit(*, edits_before: int | None = None, known_before: int | None = 
     if edits_before is not None:
         stmt = stmt.where(MESSAGE_EDIT.c.ts <= edits_before)
     if known_before is not None:
-        stmt = stmt.where(
-            MESSAGE_EDIT.c.recorded_at <= datetime.fromtimestamp(known_before / 1000, UTC)
-        )
+        stmt = stmt.where(_received_by(MESSAGE_EDIT.c.recorded_at, known_before))
     # Prefer arrival order because a skewed source timestamp can place an accepted edit before
     # the version it replaced.
     return stmt.order_by(MESSAGE_EDIT.c.id.desc()).limit(1).lateral("latest_edit")
@@ -115,8 +118,7 @@ def visible_at(known_before: int | None) -> Any:
     visible = sa.and_(MESSAGES.c.hidden_at.is_(None), graph_visible(MESSAGES))
     if known_before is None:
         return visible
-    return sa.and_(visible, sa.cast(MESSAGES.c.created_at, sa.DateTime(timezone=True))
-                   <= datetime.fromtimestamp(known_before / 1000, UTC))
+    return sa.and_(visible, _received_by(MESSAGES.c.created_at, known_before))
 
 
 def transcript_select(
@@ -189,8 +191,8 @@ async def reaction_states(
     in_obs = sa.and_(obs.c.source_kind == "reaction", obs.c.target_message_id.in_(message_ids),
                      graph_visible(obs))
     if before_ms is not None:  # Sent by then, and also received by then.
-        in_targets &= (MESSAGE_REACTION.c.ts <= before_ms) & (sa.cast(MESSAGE_REACTION.c.created_at,
-            sa.DateTime(timezone=True)) <= datetime.fromtimestamp(before_ms / 1000, UTC))
+        in_targets &= sa.and_(MESSAGE_REACTION.c.ts <= before_ms,
+                              _received_by(MESSAGE_REACTION.c.created_at, before_ms))
         in_obs &= sa.func.greatest(obs.c.occurred_ms, obs.c.received_ms) <= before_ms
     meta = (
         sa.select(
@@ -900,8 +902,7 @@ class SqlRecordStore:
             stmt = stmt.where(MESSAGES.c.platform == platform)
         if as_of_ms is not None:
             stmt = stmt.where(MESSAGES.c.ts <= as_of_ms,
-                              sa.cast(MESSAGES.c.created_at, sa.DateTime(timezone=True))
-                              <= datetime.fromtimestamp(as_of_ms / 1000, UTC))
+                              _received_by(MESSAGES.c.created_at, as_of_ms))
         async with self._engine.connect() as conn:
             row = (await conn.execute(stmt)).one()
         return RoomActivity(
