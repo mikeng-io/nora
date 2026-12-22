@@ -24,7 +24,7 @@ from nora.domain.external_files import (
     resolve_file_code,
 )
 from nora.domain.external_files import recognise as _recognise_file_link
-from nora.domain.instagram_links import matches_story_url
+from nora.domain.instagram_links import is_story_frame_code
 from nora.domain.media import (
     HANDLE_CHARS,
     Sighting,
@@ -63,7 +63,7 @@ def _make_media_fetch(deps):
         Args:
             code: The short code from a media marker, from a shared
                 picture's or video's link handle, or from a `social_fetch`
-                item that carries one.
+                item that carries one (a story frame's `igstory-` code too).
             url: An http(s) link to a picture or video.
             question: What you want to know about it, when the stored
                 reading does not answer it. Leave empty otherwise.
@@ -89,8 +89,9 @@ def _make_media_fetch(deps):
             video_readings=deps.video_readings,
             vision_cache=deps.vision_cache,
             vision_source=deps.vision_source,
-            _instagram_story_urls=deps._instagram_story_urls,
-            is_instagram_story=matches_story_url(url, deps._instagram_story_urls),
+            _instagram_story_frames=deps._instagram_story_frames,
+            is_instagram_story=is_story_frame_code(code) or is_story_frame_code(url),
+            story_code=None,
             _keep_fetched_media=deps._keep_fetched_media,
             _media_window=deps._media_window,
             _now_ms=deps._now_ms,
@@ -100,11 +101,18 @@ def _make_media_fetch(deps):
             bound_conversation_id=deps.bound_conversation_id,
         )
         def _finish(result: dict) -> dict:
-            if c.is_instagram_story and isinstance(result, dict):
-                return {**result, "source_kind": "instagram_story"}
-            return result
+            if not c.is_instagram_story or not isinstance(result, dict):
+                return result
+            result = {**result, "source_kind": "instagram_story"}
+            return {**result, "code": c.story_code} if c.story_code else result
 
         k_, _, v_ = await _media_fetch__scan_question(c)
+        if k_:
+            return _finish(v_)
+        if c.is_instagram_story:
+            k_, _, v_ = _media_fetch__story_frame(c)
+        else:
+            k_, _, v_ = await _media_fetch__shared_link(c)
         if k_:
             return _finish(v_)
         if c.url:
@@ -182,6 +190,27 @@ async def _media_fetch__scan_question(c):
             },
         )
     c.shared: ExternalFileRef | None = None
+    return (False, None, None)
+
+
+def _media_fetch__story_frame(c):
+    """Open a story frame only by this turn's code; any other spelling fails closed, unfetched."""
+    given = (c.code or c.url).strip()
+    url = c._instagram_story_frames.get(given)
+    if url is None:
+        _record_media(c.metrics, "nothing_found", reason="story_code")
+        return (True, None, {
+            "status": "nothing_found",
+            "note": (
+                "That story frame code is no longer valid in this turn; open the story again "
+                "with social_fetch if you need it."
+            ),
+        })
+    c.story_code, c.code, c.url = given, "", url
+    return (False, None, None)
+
+
+async def _media_fetch__shared_link(c):
     c.made_up = quoted_handle_code(c.code or c.url)
     if c.made_up is not None:
         c.named = await c._shared_file_by_code(c.made_up)

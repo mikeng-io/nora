@@ -12,6 +12,7 @@ from typing import Any, Generic, Protocol, TypeVar
 from uuid import UUID
 
 from nora.domain.documents import is_handle
+from nora.domain.instagram_links import is_story_frame_code
 from nora.memory.domain.acts import Act, ActAuthority, Outcome
 from nora.memory.domain.authored_output import authored_text, without_reasoning
 
@@ -122,11 +123,15 @@ class ActEnvelope:
                     continue
                 if ref:
                     receipts.append(json.dumps(ref))
-        elif name in {"social_fetch", "media_fetch"} and any(
-            _is_interactive_story(text) for text in texts
+        elif name in {"social_fetch", "media_fetch"} and (
+            any(_is_interactive_story(text) for text in texts)
+            or (name == "media_fetch" and isinstance(arguments, dict) and any(
+                is_story_frame_code(arguments.get(key)) for key in ("code", "url")
+            ))
         ):
-            # Live story reads and follow-up frame looks keep only a receipt in the
-            # pass, dropping the subject, frame URL and all story content before indexing.
+            # Live story reads and follow-up frame looks keep only a receipt in the pass,
+            # dropping the subject, frame code, question and all story content before indexing.
+            # The code in the arguments catches a cancelled or crashed look with no result.
             arguments = {}
             receipts = [json.dumps({"source_kind": "instagram_story"})]
         else:

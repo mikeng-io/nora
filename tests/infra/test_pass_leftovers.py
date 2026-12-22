@@ -181,8 +181,11 @@ async def test_interactive_story_caption_is_never_searchable(scenario):
 
 
 async def test_interactive_story_media_fetch_followup_is_never_searchable(scenario):
+    """A story frame look keeps only the receipt whether it answered, was cancelled or crashed:
+    the code and the question go with the content, even with no `source_kind` to read."""
     story_term = "generatedstoryvision"
-    story_url = "https://scontent.cdninstagram.com/v/t51/generated-story-frame-99.jpg#followup"
+    question_term = "generatedstoryquestion"
+    story_code = "igstory-0a1b2c3d4e"
     other_term = "generatedpublicvision"
     other_url = "https://example.test/generated-public-photo.jpg"
     control_term = "generatedmediacontrol"
@@ -190,39 +193,47 @@ async def test_interactive_story_media_fetch_followup_is_never_searchable(scenar
     w, acts = wiring(scenario, clock=lambda: AT)
     hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",
                        tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None, metrics=w.metrics)
+    asked = {"code": story_code, "question": f"what is the {question_term}?"}
+    crashed = SimpleNamespace(
+        tool_use=tool_use("media_fetch", key="use-story-crashed", **asked), cancel_message=None,
+        result={"status": "error", "content": [{"text": "Error: RuntimeError - generated"}]},
+    )
+    calls = (
+        event(tool_use("media_fetch", key="use-story-frame", **asked), {
+            "status": "ok", "code": story_code, "description": story_term,
+            "source_kind": "instagram_story",
+        }),
+        event(tool_use("media_fetch", key="use-story-cancelled", **asked),
+              {"status": "error"}, cancel="guard veto"),
+        crashed,
+        event(tool_use("media_fetch", key="use-public-photo", url=other_url),
+              {"status": "ok", "description": other_term}),
+    )
     with act_pass(AUTHORITY, ActEnvelope(acts)):
-        story_call = event(
-            tool_use("media_fetch", key="use-story-frame", url=story_url),
-            {"status": "ok", "description": story_term, "source_kind": "instagram_story"},
-        )
-        hook._before_pass_tool(story_call)
-        await hook._record_pass_tool(story_call)
-        other_call = event(
-            tool_use("media_fetch", key="use-public-photo", url=other_url),
-            {"status": "ok", "description": other_term},
-        )
-        hook._before_pass_tool(other_call)
-        await hook._record_pass_tool(other_call)
+        for call in calls:
+            hook._before_pass_tool(call)
+            await hook._record_pass_tool(call)
 
     async with scenario.engine.connect() as conn:
         items = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
     raw = "\n".join(part for item in items for part in item.content)
     receipts = [json.loads(item.content[0]) for item in items]
-    assert len(receipts) == 2
+    assert len(receipts) == 4
     assert other_term in raw and other_url in raw
-    assert story_term not in raw and "generated-story-frame-99" not in raw
-    assert {
-        "tool": "media_fetch", "native": True, "arguments": {}, "status": "ok",
-        "result": [json.dumps({"source_kind": "instagram_story"})],
-    } in receipts
+    for term in (story_term, question_term, story_code):
+        assert term not in raw, term
+    for status in ("ok", "cancelled", "error"):
+        assert {
+            "tool": "media_fetch", "native": True, "arguments": {}, "status": status,
+            "result": [json.dumps({"source_kind": "instagram_story"})],
+        } in receipts, status
 
     search = specs(scenario, clock=lambda: WALL + timedelta(minutes=1))["graph_search"]
     found = await search(exact_terms=[control_term])
     assert found["status"] == "ok" and control_term in found["rows"], found
-    missed_desc = await search(exact_terms=[story_term])
-    assert missed_desc["status"] == "nothing_found", missed_desc
-    missed_url = await search(exact_terms=["generated-story-frame-99"])
-    assert missed_url["status"] == "nothing_found", missed_url
+    for term in (story_term, question_term):
+        missed = await search(exact_terms=[term])
+        assert missed["status"] == "nothing_found", missed
 
 
 async def test_unavailable_graph_search_is_recorded_as_unavailable(scenario):

@@ -110,6 +110,7 @@ def _shared_payloads() -> dict[str, object]:
         # What an item line says when it was not seen: inside the wrap, but
         # text the model reads all the same.
         **{f"render._NOT_SEEN[{k}]": {"note": v} for k, v in render._NOT_SEEN.items()},
+        **{f"render._STORY_NOT_SEEN[{k}]": {"note": v} for k, v in render._STORY_NOT_SEEN.items()},
         "instagram_client.POST_NOTHING_FOUND": instagram_client.POST_NOTHING_FOUND,
         "instagram_client.POST_UNSUPPORTED": instagram_client.POST_UNSUPPORTED,
         # `media_fetch`'s answer to an Instagram page link: it routes the

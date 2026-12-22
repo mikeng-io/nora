@@ -1,5 +1,6 @@
 """The live social pair keeps routing, authority and custody keyed by network."""
 
+import inspect
 import logging
 from datetime import UTC, datetime
 
@@ -42,26 +43,15 @@ async def test_search_limits_are_independent_of_network_and_fetch():
     ]
 
 
-async def test_social_search_reports_unsupported_networks_and_result_kinds():
+async def test_social_search_reports_unsupported_networks_and_takes_no_kind():
+    """Each network searches one kind, so there is no `kind` to get wrong."""
     backend = FakeSocialProvider({("linkedin", "search"): {"status": "ok", "accounts": []}})
     tools = {s.name: s.call for s in _specs(SocialRouter(default=backend))}
     search = tools["social_search"]
+    assert "kind" not in inspect.signature(search).parameters
     assert (await search(platform="unsupported", query="Taylor Example"))["status"] == "unavailable"
-    assert (
-        await search(
-            platform="linkedin",
-            query="Taylor Example",
-            kind="posts",
-        )
-    )["status"] == "unavailable"
     assert backend.calls == []
-    assert (
-        await search(
-            platform="linkedin",
-            query="Taylor Example",
-            kind="accounts",
-        )
-    )["status"] == "ok"
+    assert (await search(platform="linkedin", query="Taylor Example"))["status"] == "ok"
     assert len(backend.calls) == 1
 
 
@@ -151,6 +141,7 @@ def test_wired_social_descriptions_name_only_connected_networks_within_ceilings(
         opening = _opening(x_only[name])
         assert "X" in opening
         assert "LinkedIn" not in opening and "Instagram" not in opening
+    assert "X posts" in _opening(x_only["social_search"])
 
     all_three = ToolRegistry(social=SocialRouter(
         default=fake,
@@ -162,8 +153,13 @@ def test_wired_social_descriptions_name_only_connected_networks_within_ceilings(
         opening = _opening(all_three[name])
         for label in ("X", "LinkedIn", "Instagram"):
             assert label in opening, (name, opening)
+        assert "social_read" not in all_three[name]
         assert len(enc.encode(f"- {name} — {opening}")) <= 40, (name, opening)
         assert len(enc.encode(all_three[name])) <= 320, name
+    search_opening = _opening(all_three["social_search"])
+    for each in ("X posts", "LinkedIn accounts", "Instagram accounts"):
+        assert each in search_opening, search_opening
+    assert "ambiguous" not in all_three["social_search"]
 
 
 async def test_unit_wake_routes_social_fetch_by_room_with_shared_budget(tmp_path):

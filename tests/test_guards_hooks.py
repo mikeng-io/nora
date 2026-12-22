@@ -111,7 +111,7 @@ def test_the_budget_a_vetoed_call_leaves_is_the_one_the_correction_uses():
 
 @pytest.mark.parametrize(("tool", "arguments"), [
     ("social_fetch", {"link": "https://t.co/example"}),
-    ("social_search", {"platform": "linkedin", "kind": "posts", "query": "Example"}),
+    ("social_search", {"platform": "unsupported", "query": "Example"}),
 ])
 async def test_rejected_social_calls_spend_the_turn_budget(tool, arguments):
     guard = _guard()

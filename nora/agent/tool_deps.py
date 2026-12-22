@@ -221,7 +221,7 @@ class ToolDeps:
     _search_person_names: Any = field(init=False, default=None)
     unwired_owners: Any = field(init=False, default=None)
     _instagram_slots: Any = field(init=False, default=None)
-    _instagram_story_urls: Any = field(init=False, default=None)
+    _instagram_story_frames: Any = field(init=False, default=None)
     _instagram_pages: Any = field(init=False, default=None)
     reaction_asked: Any = field(init=False, default=None)
     gif_candidates: Any = field(init=False, default=None)
@@ -323,8 +323,8 @@ class ToolDeps:
         object.__setattr__(self, "unwired_owners", unwired_owners)
         _instagram_slots = asyncio.Semaphore(_INSTAGRAM_READ_CONCURRENCY)
         object.__setattr__(self, "_instagram_slots", _instagram_slots)
-        _instagram_story_urls: set[str] = set()
-        object.__setattr__(self, "_instagram_story_urls", _instagram_story_urls)
+        _instagram_story_frames: dict[str, str] = {}
+        object.__setattr__(self, "_instagram_story_frames", _instagram_story_frames)
         _instagram_pages: dict[str, tuple[tuple[str, str], list[dict], str | None]] = {}
         object.__setattr__(self, "_instagram_pages", _instagram_pages)
         self._init_derived()

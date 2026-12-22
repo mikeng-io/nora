@@ -16,7 +16,7 @@ cases:
     requires: [social_fetch]
     tags: [routing, social_read]
     world: &social_world
-      bindings:
+      bindings: &social_bindings
         social.bridge_url: social_bridge
       endpoints:
         social_bridge:
@@ -31,7 +31,7 @@ cases:
                     name: Synth Example
                     text: Synthetic social post for routing evaluation.
                     url: https://x.com/synth_example/status/9200000000000000001
-      urls:
+      urls: &social_urls
         http://instagram-bridge:18082/accounts:
           ignore_query: true
           response:
@@ -73,11 +73,7 @@ cases:
                 - kind: photo
                   url: https://scontent.cdninstagram.com/v/t51/synth-reel-02.jpg
         https://scontent.cdninstagram.com/v/t51/synth-reel-02.jpg:
-          response:
-            status: 200
-            headers:
-              Content-Type: image/png
-            base64: iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNkaGhgYGBgYmBgYGBgAAALqgEE5z0TngAAAABJRU5ErkJggg==
+          outage: 503
         https://api.exa.ai/search:
           response:
             status: 200
@@ -110,7 +106,7 @@ cases:
       - id: message
         message:
           from: miles_novak
-          text: Quinn個IG story而家有咩？
+          text: Miles個IG story而家有咩？
           mention: true
     expect:
       - at: message
@@ -202,7 +198,24 @@ cases:
     anchor: *room_a
     requires: [social_search]
     tags: [routing, social_read]
-    world: *social_world
+    world:
+      bindings: *social_bindings
+      endpoints:
+        social_bridge:
+          - method: POST
+            path: /read
+            response:
+              status: 200
+              json:
+                status: ok
+                data:
+                  - author: synth_transit_watch
+                    name: Synth Transit Watch
+                    text: >-
+                      香港新地鐵線北環線 (Northern Link) 今日公布新進度，大家都問幾時通車。
+                      Synthetic X post about the new MTR line for routing evaluation.
+                    url: https://x.com/synth_transit_watch/status/9400000000000000001
+      urls: *social_urls
     stimuli:
       - id: message
         message:
@@ -301,7 +314,21 @@ cases:
     anchor: *room_a
     requires: [social_search]
     tags: [routing, social_read]
-    world: *social_world
+    world:
+      bindings: *social_bindings
+      endpoints:
+        social_bridge:
+          - method: POST
+            path: /read
+            response:
+              status: 200
+              json:
+                status: ok
+                data:
+                  - name: Taylor Synthexample
+                    headline: Synthetic product designer for routing evaluation
+                    url: https://www.linkedin.com/in/taylor-synthexample/
+      urls: *social_urls
     stimuli:
       - id: message
         message:
@@ -332,8 +359,9 @@ cases:
     expect:
       - at: message
         check: tools
-        any: [graph_search, social_read]
-        forbid: [social_fetch, social_search, web_fetch, web_search]
+        any: [graph_search]
+        before:
+          graph_search: [social_fetch, social_search, web_fetch, web_search]
 
   # --- Non-social controls (3) ---
   - id: social_control_web_search

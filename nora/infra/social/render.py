@@ -6,6 +6,7 @@ ids.
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -41,7 +42,7 @@ POST_SOURCE_KIND = "instagram_post"
 #: Frame the source briefly so the model can distinguish a story from prior knowledge.
 STORY_FRAMING = (
     "This is their Instagram STORY: it disappears about 24h after it was "
-    "posted (`taken_at`, and `expires_at` is when the links die). If you "
+    "posted (`taken_at`, and `expires_at` is when it disappears). If you "
     "mention any of it, say it was their story and when: «his story from "
     "this morning», never «he was at the gym». You saw something "
     "perishable; you don't know where he was."
@@ -52,15 +53,16 @@ STORY_FRAMING = (
 STORY_READ_FRAMING = (
     "Each shows line is a vision model's notes on that frame, so you can see "
     "it too, and a caption is what they wrote; the two can disagree. A frame "
-    "with no shows line says why, and where it can be read."
+    "with no shows line says why. Each frame's `code` in items opens it with "
+    "media_fetch(code=...) for a question the shows line does not answer."
 )
 
 #: Added to the story framing when no frame was seen because they were not
 #: read HERE (a long video, the video cap, the item cap): each can be read on
 #: request, so she is sent to `media_fetch`, never told she could not see it.
 STORY_NOT_READ_FRAMING = (
-    "Its frames were not read here (each says why): call media_fetch(url=...) "
-    "on a frame's link in items to see it, and don't describe a frame from "
+    "Its frames were not read here (each says why): call media_fetch(code=...) "
+    "with a frame's code in items to see it, and don't describe a frame from "
     "its caption alone."
 )
 
@@ -69,7 +71,8 @@ STORY_NOT_READ_FRAMING = (
 STORY_MIXED_FRAMING = (
     "None of the frames was seen. The ones that were looked at could not be "
     "seen just now; only the ones marked not read here can be opened with "
-    "media_fetch(url=...). Don't describe a frame from its caption alone."
+    "media_fetch(code=...) and their code in items. Don't describe a frame "
+    "from its caption alone."
 )
 
 #: Added to the story framing when every look at a frame failed.
@@ -191,13 +194,33 @@ _NOT_SEEN: dict[str, str] = {
     ),
 }
 
+#: A story frame's link is never shown, so the lines that offer a re-read name its code.
+_STORY_NOT_SEEN: dict[str, str] = {
+    **_NOT_SEEN,
+    "too_long": (
+        "not read here: longer than the automatic read limit; "
+        "media_fetch(code=...) with its code reads it"
+    ),
+    "over_video_cap": (
+        f"not read here: only {MAX_READ_VIDEOS} videos are read per post or story; "
+        "media_fetch(code=...) with its code reads it"
+    ),
+    "unknown_length": (
+        "not read here: a video of unknown length; "
+        "media_fetch(code=...) with its code reads it"
+    ),
+}
+
 #: The line an item past the item cap says, when the others were read.
 _PAST_THE_CAP = f"not read here (past the first {MAX_READ_ITEMS}); media_fetch reads it"
 
 
-def render(result: Result, *, max_chars: int) -> dict[str, Any]:
+def render(
+    result: Result, *, max_chars: int, frame_code: Callable[[str], str] | None = None,
+) -> dict[str, Any]:
     """`result` → the model-facing dict. A non-`ok` result is its status and
-    Nora's sentence, nothing else; an `ok` one is rendered from its view."""
+    Nora's sentence, nothing else; an `ok` one is rendered from its view.
+    `frame_code` names each story frame by the turn's code; a frame never carries its link."""
     if result.status != "ok":
         return {"status": result.status, "note": result.note}
     view = result.view
@@ -210,7 +233,7 @@ def render(result: Result, *, max_chars: int) -> dict[str, Any]:
     if isinstance(view, PostView):
         return _post(view, max_chars)
     if isinstance(view, StoryView):
-        return _story(view, max_chars)
+        return _story(view, max_chars, frame_code)
     raise TypeError(f"no render for {type(view).__name__}")
 
 
@@ -422,7 +445,9 @@ def _outcome(items: tuple[ItemView, ...]) -> str:
 # ---- story --------------------------------------------------------------------
 
 
-def _story(view: StoryView, max_chars: int) -> dict[str, Any]:
+def _story(
+    view: StoryView, max_chars: int, frame_code: Callable[[str], str] | None,
+) -> dict[str, Any]:
     text, truncated = _lay_out(_story_blocks(view, int(time.time())), max_chars)
     out: dict[str, Any] = {
         "status": "ok",
@@ -434,7 +459,7 @@ def _story(view: StoryView, max_chars: int) -> dict[str, Any]:
         # References only; the captions and readings are NOT here, because
         # this dict reaches the model whole and prose in `items` would sit
         # outside the wrap and the clamp.
-        "items": [_item_ref(item) for item in view.items],
+        "items": [_frame_ref(item, frame_code) for item in view.items],
         "text": wrap_outside_text("social_post", "instagram story", text),
         "truncated": truncated,
     }
@@ -452,7 +477,7 @@ def _story_blocks(view: StoryView, now: int) -> list[_Block]:
     blocks: list[_Block] = [[f"Story by @{view.author}"]] if view.author is not None else []
     looked = _looked(view.items)
     blocks += [
-        _item_block(number, item, now=now, looked=looked)
+        _item_block(number, item, now=now, looked=looked, story=True)
         for number, item in enumerate(view.items, 1)
     ]
     return blocks
@@ -482,7 +507,17 @@ def _item_ref(item: ItemView) -> dict[str, Any]:
     return ref
 
 
-def _item_block(number: int, item: ItemView, *, now: int | None, looked: bool) -> _Block:
+def _frame_ref(item: ItemView, frame_code: Callable[[str], str] | None) -> dict[str, Any]:
+    """A story frame's reference: its turn code in place of the CDN link, which stays here."""
+    ref = {key: value for key, value in _item_ref(item).items() if key not in ("url", "code")}
+    if frame_code is not None:
+        ref["code"] = frame_code(item.url)
+    return ref
+
+
+def _item_block(
+    number: int, item: ItemView, *, now: int | None, looked: bool, story: bool = False,
+) -> _Block:
     """Mark skipped items with a follow-up path and put outside captions last."""
     line = f"{number}. {item.kind}"
     if item.duration_seconds is not None:
@@ -491,7 +526,7 @@ def _item_block(number: int, item: ItemView, *, now: int | None, looked: bool) -
         line += _age(item.taken_at, now)
     block: _Block = [line]
     if item.reading is not None:
-        block.append(_reading_line(item.reading))
+        block.append(_reading_line(item.reading, story=story))
     elif looked:
         block.append(_PAST_THE_CAP)
     if item.caption is not None:
@@ -501,12 +536,13 @@ def _item_block(number: int, item: ItemView, *, now: int | None, looked: bool) -
     return block
 
 
-def _reading_line(reading: Reading) -> _Line:
+def _reading_line(reading: Reading, *, story: bool = False) -> _Line:
     """Keep coverage outside clipping because losing the caveat implies a complete read."""
     if reading.state == "seen" and reading.text:
         suffix = f" {_clean(reading.coverage)}" if reading.coverage else ""
         return _Prose("shows: ", reading.text, _READING_MAX_CHARS, suffix)
-    return _NOT_SEEN.get(reading.state, _NOT_SEEN["failed"])
+    lines = _STORY_NOT_SEEN if story else _NOT_SEEN
+    return lines.get(reading.state, lines["failed"])
 
 
 # ---- the layout: everything fits, and nothing is dropped ----------------------

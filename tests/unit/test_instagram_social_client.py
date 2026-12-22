@@ -11,6 +11,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from nora.infra.social import InstagramSocialClient
+from nora.infra.social.readings import TurnLook
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
 _IGID = "10000001"
@@ -84,6 +85,24 @@ def _story_with(items: list[dict]) -> dict:
     fx = copy.deepcopy(fixture("story_found.json"))
     fx["body"]["items"] = items
     return fx
+
+
+async def _unlooked(*, url: str) -> dict:
+    return {"status": "unavailable"}
+
+
+# A story read through a turn's minter: the result, and the frame links it named, in order.
+# The result itself never carries a link.
+async def _read_minting(provider, **read) -> tuple[dict, list[str]]:
+    minted: list[str] = []
+
+    def mint(url: str) -> str:
+        minted.append(url)
+        return f"igstory-{len(minted)}"
+
+    out = await provider.read(**read, look=TurnLook(fetch=_unlooked, frame_code=mint))
+    assert all("url" not in item for item in out.get("items", ()))
+    return out, minted
 
 
 def _frame(**extra) -> dict:
@@ -282,12 +301,12 @@ async def test_a_non_string_caption_is_dropped_not_stringified(client):
     fake.story = _story_with([
         _frame(caption={"secret": "smuggled-by-dict"}, alt_text=["smuggled-by-list"]),
     ])
-    out = await provider.read(**_STORY)
+    out, minted = await _read_minting(provider, **_STORY)
     assert out["status"] == "ok"
     assert "smuggled" not in str(out)
     assert "caption:" not in out["text"]   # positive control: the frame itself rendered
     assert "1. image" in out["text"]
-    assert out["items"][0]["url"].startswith("https://scontent.cdninstagram.com/")
+    assert minted[0].startswith("https://scontent.cdninstagram.com/")
 
 
 async def test_a_caption_cannot_forge_a_frame_line(client):
@@ -317,9 +336,9 @@ async def test_a_frame_id_never_reaches_the_model(client):
     fallback = fake.story["body"]["items"][2]
     owner_igid = fallback["id"].split("_")[1]
     assert owner_igid == fake.story["body"]["igid"]   # the fixture carries the leak shape
-    out = await provider.read(**_STORY)
+    out, minted = await _read_minting(provider, **_STORY)
     assert out["status"] == "ok"
-    assert fallback["url"] in [i["url"] for i in out["items"]]   # the frame itself is kept
+    assert fallback["url"] in minted   # the frame itself is kept
     assert all("id" not in i for i in out["items"])
     assert fallback["id"] not in str(out)
     assert owner_igid not in str(out)
@@ -340,8 +359,8 @@ async def test_a_media_url_off_the_instagram_cdn_is_dropped(client):
         _frame(url="file:///etc/passwd"),
         _frame(url="https://instagram.fxxx1-1.fbcdn.net/v/t50/x.mp4"),
     ])
-    out = await provider.read(**_STORY)
-    assert [i["url"] for i in out["items"]] == ["https://instagram.fxxx1-1.fbcdn.net/v/t50/x.mp4"]
+    out, minted = await _read_minting(provider, **_STORY)
+    assert minted == ["https://instagram.fxxx1-1.fbcdn.net/v/t50/x.mp4"]
     assert "evil.test" not in str(out)
 
 
@@ -361,16 +380,15 @@ async def test_a_bridge_error_text_never_reaches_the_model(client):
     assert "IGNORE" not in str(miss) and "IGNORE" not in str(fail)
 
 
-async def test_the_item_url_rides_items_in_the_order_the_text_numbers_them(client):
-    """The urls are not in the text: a CDN url is hundreds of characters of signature, re-sent
-    on every later model call, and `items` already carries each one,
-    UNESCAPED, for `media_fetch(url=...)`. The text numbers the frames in
-    the same order."""
+async def test_each_frame_code_rides_items_in_the_order_the_text_numbers_them(client):
+    """No frame link is in the result: `items` names each frame by the turn's code for
+    `media_fetch(code=...)`, and the text numbers the frames in the same order."""
     fake, provider = client
-    out = await provider.read(**_STORY)
+    out, minted = await _read_minting(provider, **_STORY)
     frames = fake.story["body"]["items"]
-    assert [i["url"] for i in out["items"]] == [f["url"] for f in frames]
-    assert not any(f["url"].split("?")[0] in out["text"] for f in frames)
+    assert minted == [f["url"] for f in frames]
+    assert [i["code"] for i in out["items"]] == [f"igstory-{n}" for n in range(1, len(frames) + 1)]
+    assert not any(f["url"].split("?")[0] in json.dumps(out) for f in frames)
     body = _inside_wrap(out["text"])
     positions = [body.index(f"{n}. {f['kind']}") for n, f in enumerate(frames, start=1)]
     assert positions == sorted(positions)
@@ -397,9 +415,9 @@ async def test_a_bad_first_frame_does_not_hide_the_good_second_one(client):
     fake, provider = client
     good = _frame(url="https://scontent.cdninstagram.com/v/t51/good.jpg")
     fake.story = _story_with([{"garbage": True}, good])
-    out = await provider.read(**{**_STORY, "limit": 1})
+    out, minted = await _read_minting(provider, **{**_STORY, "limit": 1})
     assert out["status"] == "ok"
-    assert [i["url"] for i in out["items"]] == [good["url"]]
+    assert minted == [good["url"]]
 
 
 async def test_a_story_line_carries_an_age_not_an_epoch(client):

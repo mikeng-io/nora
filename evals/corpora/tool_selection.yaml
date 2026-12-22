@@ -668,7 +668,7 @@ cases:
     entry: tag
     expect: reply
     mention: true
-    input: Quinn個IG story而家有咩？
+    input: Miles個IG story而家有咩？
     metadata:
       tools:
       - social_fetch

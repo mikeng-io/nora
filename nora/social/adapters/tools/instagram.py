@@ -11,6 +11,7 @@ from nora.agent.security import looks_like_coordinate as _looks_like_coordinate
 from nora.agent.toolkit.media import media_look
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.rooms import _asked_about
+from nora.domain.instagram_links import STORY_FRAME_CODE_PREFIX
 from nora.domain.instagram_links import is_handle as _is_instagram_handle
 from nora.infra.social.readings import TurnLook
 from nora.social.adapters.tools.shared import (
@@ -29,9 +30,19 @@ log = logging.getLogger("nora.tools")
 
 def _make__instagram_look(deps):
     _instagram_slots = deps._instagram_slots
+    frames: dict[str, str] = deps._instagram_story_frames
     import nora.media as _w_media
 
     media_fetch = _w_media.wire.media_fetch_impl(deps)
+
+    def _frame_code(url: str) -> str:
+        """The turn's code for a story frame, one per link, so the link stays here."""
+        for code, known in frames.items():
+            if known == url:
+                return code
+        code = STORY_FRAME_CODE_PREFIX + uuid.uuid4().hex[:10]
+        frames[code] = url
+        return code
 
     def _instagram_look(*, story: bool) -> TurnLook:
         return media_look(
@@ -39,6 +50,7 @@ def _make__instagram_look(deps):
             caller="social_fetch",
             persist=not story,
             slots=_instagram_slots,
+            frame_code=_frame_code if story else None,
         )
 
     return _instagram_look
@@ -97,7 +109,6 @@ def _make_instagram_fetch(deps, social_source):
             _instagram_look=_make__instagram_look(deps),
             _instagram_pages=deps._instagram_pages,
             _instagram_posts_page=_make__instagram_posts_page(deps),
-            _instagram_story_urls=deps._instagram_story_urls,
         )
         k_, _, v_ = await _instagram_fetch__resolve_link(c)
         if k_:
@@ -418,12 +429,6 @@ async def _instagram_fetch__read(c):
 
 
 async def _instagram_fetch__record_story(c):
-    if c.read == "story" and c.out.get("status") == "ok":
-        c._instagram_story_urls.update(
-            item["url"]
-            for item in c.out.get("items") or ()
-            if isinstance(item, dict) and isinstance(item.get("url"), str)
-        )
     _record(
         c.metrics, "social_fetch", c.out["status"], platform="instagram",
         what=c.read, input=c.source,

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import aiohttp
+import pytest
 
 from evals.case import load_corpus
 from nora.infra.search.exa import ExaSearchProvider
@@ -26,20 +28,40 @@ def _social_read_cases():
     }
 
 
-async def test_social_read_world_serves_every_declared_client_and_refuses_off_list(tmp_path):
+#: Each distinct world in the corpus, by the case that owns it, and the bridge read whose
+#: generated text that world must serve.
+_BRIDGE_READS = {
+    "social_ig_fetch_story": (("x", "search", "ferry timetables"), "Synthetic social post"),
+    "social_x_search": (("x", "search", "香港新地鐵線"), "Northern Link"),
+    "social_linkedin_search_person": (
+        ("linkedin", "search", "Taylor Synthexample"), "Taylor Synthexample",
+    ),
+}
+
+
+def _plan(case) -> str:
+    return json.dumps(case.world.http._data, sort_keys=True)
+
+
+def test_every_case_uses_one_of_the_proven_worlds():
     cases = _social_read_cases()
     assert len(cases) == 15
-    world = next(iter(cases.values())).world.http
+    proven = {_plan(cases[case_id]) for case_id in _BRIDGE_READS}
+    assert len(proven) == len(_BRIDGE_READS)
+    assert {_plan(case) for case in cases.values()} == proven
+
+
+@pytest.mark.parametrize("case_id", sorted(_BRIDGE_READS))
+async def test_social_read_world_serves_every_declared_client_and_refuses_off_list(
+    tmp_path, case_id,
+):
+    world = _social_read_cases()[case_id].world.http
+    (platform, what, target), served = _BRIDGE_READS[case_id]
 
     with evidence_run(tmp_path) as evidence:
         async with world.open("sqlite://") as env:
             bridge = OpenCliBridgeClient(bridge_url=env.urls["social.bridge_url"])
-            x_read = await bridge.read(
-                platform="x", what="search", target="ferry timetables", limit=5,
-            )
-            li_read = await bridge.read(
-                platform="linkedin", what="profile", target="synth-pr2-person", limit=5,
-            )
+            bridge_read = await bridge.read(platform=platform, what=what, target=target, limit=5)
 
             ig = InstagramSocialClient(base_url="http://instagram-bridge:18082")
             found = await ig.igid_for_username(username="synth.example")
@@ -58,7 +80,7 @@ async def test_social_read_world_serves_every_declared_client_and_refuses_off_li
             reel = await ig.read(
                 platform="instagram", what="post", target="SynthReel02", limit=5,
             )
-            frame, media_type = await download_media(
+            frame = await download_media(
                 "https://scontent.cdninstagram.com/v/t51/synth-reel-02.jpg"
             )
 
@@ -73,6 +95,7 @@ async def test_social_read_world_serves_every_declared_client_and_refuses_off_li
                     "https://x.com/synth_example/status/9200000000000000001",
                     "https://www.linkedin.com/in/synth-pr2-person",
                     "https://example.org/article",
+                    "https://scontent.cdninstagram.com/v/t51/synth-reel-02.jpg",
                 ):
                     async with http.get(url) as resp:
                         preview_statuses.append(resp.status)
@@ -80,17 +103,16 @@ async def test_social_read_world_serves_every_declared_client_and_refuses_off_li
             events_before_off_list = read_events(evidence.path)
             off_list = await download_media("https://unlisted.example.test/not-declared.png")
 
-    assert x_read["status"] == "ok"
-    assert li_read["status"] == "ok"
+    assert bridge_read["status"] == "ok" and served in bridge_read["text"], bridge_read
     assert found.status == "found" and found.igid == "9000001"
     assert search["status"] == "ok"
     assert profile["status"] == "ok"
     assert posts["status"] == "ok"
     assert story["status"] == "nothing_found"
     assert reel["status"] == "ok"
-    assert frame.startswith(b"\x89PNG") and media_type == "image/png"
+    assert frame == (b"", "")   # the reel's frame is a declared outage: no bytes reach ffmpeg
     assert web_search["status"] == "ok" and len(web_search["results"]) == 1
     assert web_fetch["status"] == "ok"
-    assert preview_statuses == [503, 503, 503, 503]
+    assert preview_statuses == [503, 503, 503, 503, 503]
     assert not [e for e in events_before_off_list if e["kind"] == "world.unavailable"]
     assert off_list == (b"", "")
