@@ -54,7 +54,7 @@ class _RecordingClient:
                 "legs": [], "note": "ok"}
 
 
-def _tools(*, location_trusted: bool):
+def _tools(*, location_trusted: bool, address: str | None = "Tsuen Wan Road", **build):
     fung = PersonRef(
         person_id="p_fung", name="Fung",
         first_name="Fung", aliases=("Fung",),
@@ -76,8 +76,8 @@ def _tools(*, location_trusted: bool):
         persons=persons, deliverer=None, metrics=Metrics(),
         room=room, route_source=client,
         presence_source=_CannedPresence(), presence_circles=(circle,),
-        location_trusted=location_trusted, geocoder=FakeReverseGeocoder("Tsuen Wan Road"),
-        question="幾點翻到屋企", context_window=40,
+        location_trusted=location_trusted, geocoder=FakeReverseGeocoder(address),
+        question="幾點翻到屋企", context_window=40, **build,
     )
     by_name = {t.tool_name: t for t in tools}
     return by_name["location_read"], by_name["place_read"], by_name["route_search"], client
@@ -101,6 +101,22 @@ async def _disclose_live_address(location_read, place_read):
     assert named["status"] == "ok"
     assert named["address"] == "Tsuen Wan Road"
     return named["address"]
+
+
+async def test_every_step_from_a_position_to_its_address_says_to_leave_the_coordinate_out():
+    """With content checks off, as Nora runs, only the notes keep numbers out of a reply."""
+    for address, status, rule in (
+        ("Tsuen Wan Road", "ok", "The coordinate never goes in it."),
+        (None, "not_found", "Never write the coordinate"),
+    ):
+        location_read, place_read, *_ = _tools(
+            location_trusted=True, address=address, content_checks=False,
+        )
+        position = await _call(location_read, person="Fung")
+        assert "Never write lat/lng" in position["note"]
+        named = await _call(place_read, lat=position["lat"], lng=position["lng"])
+        assert named["status"] == status
+        assert rule in named["note"]
 
 
 async def test_a_disclosed_live_position_is_refused_as_a_route_argument_in_an_untrusted_room():

@@ -8,7 +8,6 @@ log = logging.getLogger("nora.tools")
 
 
 def _make__place_by_coordinate(deps):
-    content_checks = deps.content_checks
     geocoder = deps.geocoder
     metrics = deps.metrics
     _disclosed_live_addresses = deps._disclosed_live_addresses
@@ -20,7 +19,7 @@ def _make__place_by_coordinate(deps):
             return {
                 "status": "unavailable",
                 "note": "I can't look up coordinates right now. Say you couldn't "
-                "check, and do not guess a place.",
+                "check. Never write the coordinate, and do not guess a place.",
             }
         try:
             lat_f = float(lat)
@@ -40,7 +39,9 @@ def _make__place_by_coordinate(deps):
             _record(metrics, "place_read", "not_found")
             return {
                 "status": "not_found",
-                "note": "I couldn't pin a place to that coordinate. Say so, and do not guess one.",
+                "note": "There is no address for that spot. Say where they are by a place name "
+                "another location result gave, or that you don't have one. Never write the "
+                "coordinate, and do not guess a place.",
             }
         _record(metrics, "place_read", "ok")
         # Screen addresses resolved this turn as stored positions so untrusted rooms cannot route
@@ -51,8 +52,7 @@ def _make__place_by_coordinate(deps):
             "address": address,
             "lat": lat_f,
             "lng": lng_f,
-            "note": "Say the address in your reply."
-            + (" The coordinate never goes in it." if content_checks else ""),
+            "note": "Say the address in your reply. The coordinate never goes in it.",
         }
 
     return by_coordinate
