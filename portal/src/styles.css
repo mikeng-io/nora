@@ -350,7 +350,7 @@ kbd { font: 450 12px/1 var(--mono); padding: 4px 6px; border-radius: 6px; backgr
   .leaf:hover::before { opacity: 1; transform: translateY(-4px) rotate(2.4deg); }
 }
 /* the rail carries these two; on a phone there is no rail */
-.more, .over { display: none; }
+.more { display: none; }
 .next-up { margin-bottom: 32px; }
 .going { margin-bottom: 4px; }
 .steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max(152px, 22%), 1fr); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; margin: 12px -10px 0; padding: 2px 26px 2px 2px; scroll-padding-inline: 2px; }
@@ -1218,7 +1218,6 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
   .rail .lg-menu-item:has([aria-current]) { color: var(--copper); }
   .rail .lg-menu-icon :is(svg, img) { width: 18px; height: 18px; }
   .more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
-  .over { display: inline-flex; }
   .more img { width: 18px; height: 18px; }
   .convo { top: 40px; left: 0; width: 100%; border: 0; border-radius: 24px 24px 0 0; transform: translateY(102%); }
   .in { padding: calc(24px + var(--off)) 16px calc(96px + env(safe-area-inset-bottom)); }

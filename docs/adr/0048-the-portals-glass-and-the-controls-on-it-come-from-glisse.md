@@ -11,6 +11,7 @@ owns: []
 - **Supersedes in part:** [0047](0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md):
   its decision 1, for switches, a choice among a few, the phone's bar, and the buttons on the map and to open the conversation.
   No shadcn source and no Tailwind stands, and so does the rest of 0047.
+- **Amended:** 2026-12-23 (operator): on a phone the places are behind one round `Menu`, not a bar, so `TabBar` is no longer used
 - **Index:** none until the portal is served
 
 ## Context

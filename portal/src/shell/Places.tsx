@@ -1,0 +1,47 @@
+import { useNavigate } from "@tanstack/react-router";
+import { Menu } from "glisse";
+import { FileText, Menu as MenuIcon, Music2, Settings, SlidersHorizontal, UserRound, UsersRound } from "lucide-react";
+import type { ReactNode, TouchEvent } from "react";
+import emblem from "../../../assets/nora-emblem.svg";
+import { talk } from "../conversation/state";
+import { t, type MessageKey } from "../i18n";
+import { Arches, Spool } from "./icons";
+
+type Place = { to: "/" | "/circle" | "/graph" | "/music" | "/documents" | "/you" | "/manage"; label: MessageKey; icon: ReactNode; under: string[] };
+
+const icon = (I: typeof UsersRound) => <I className="i" aria-hidden="true" />;
+export const PLACES: Place[] = [
+  { to: "/", label: "nav.threads", icon: <Spool />, under: ["/threads/"] },
+  { to: "/circle", label: "nav.circle", icon: icon(UsersRound), under: ["/people/", "/rooms/"] },
+  { to: "/graph", label: "nav.graph", icon: <Arches />, under: [] },
+  { to: "/music", label: "nav.music", icon: icon(Music2), under: [] },
+  { to: "/documents", label: "nav.documents", icon: icon(FileText), under: ["/documents/", "/files"] },
+  { to: "/you", label: "nav.you", icon: icon(UserRound), under: [] },
+  { to: "/manage", label: "nav.manage", icon: icon(SlidersHorizontal), under: [] },
+];
+
+/** Whether a page is this place or one of those under it. */
+export const isAt = (p: Place, path: string) => path === p.to || p.under.some((u) => path.startsWith(u));
+
+/** The menu acts as the finger lifts and is gone; the browser's own click would then press whatever lay under it. */
+const onlyOnce = (e: TouchEvent) => { if ((e.target as Element).closest(".lg-menu-item")) e.preventDefault(); };
+
+/** On a phone the places are behind one round button at the thumb. Nora is nearest to it, and opens over whatever is there. */
+export function Places({ path, manages }: { path: string; manages: boolean }) {
+  const navigate = useNavigate();
+  const places = PLACES.filter((p) => p.to !== "/manage" || manages);
+  const named = (label: MessageKey, here: boolean) => <span aria-current={here ? "page" : undefined}>{t(label)}</span>;
+  return (
+    <div onTouchEnd={onlyOnce}>
+      <Menu
+        aria-label={t("nav.label")} icon={<MenuIcon className="i" aria-hidden="true" />}
+        items={[
+          ...places.map((p) => ({ label: named(p.label, isAt(p, path)), icon: p.icon, onSelect: () => void navigate({ to: p.to, viewTransition: true }) })),
+          { label: named("nav.settings", path === "/settings"), icon: icon(Settings), onSelect: () => void navigate({ to: "/settings", viewTransition: true }) },
+          "separator" as const,
+          { label: "Nora", icon: <img src={emblem} alt="" />, onSelect: () => talk.open.set(true) },
+        ]}
+      />
+    </div>
+  );
+}
