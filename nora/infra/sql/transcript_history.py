@@ -76,10 +76,9 @@ class SqlTranscriptHistory:
         self, owners: frozenset[str], *, portal: bool, end_ms: int, as_of_ms: int, limit: int,
         kind: TranscriptKind = "all",
     ) -> tuple[tuple[RecordHit, ...], bool, bool]:
-        """Direct lines whose address one of `owners` held when each was written, in their portal
-        room or else on their accounts: the newest `limit` before `end_ms` as known at `as_of_ms`,
-        whether more exist, and whether any such line one of `owners` wrote has no owner. `kind`
-        keeps the lines a transcript read of that kind keeps."""
+        """Direct lines one of `owners` held the address of when written, in their portal room or
+        else on their accounts: the newest `limit` of `kind` before `end_ms` as known at
+        `as_of_ms`, whether more exist, and whether any such line they wrote has no owner."""
         if not owners or limit <= 0:
             return (), False, False
         lines = RecordQuery((), _EARLIEST_MS, end_ms, limit=limit)
