@@ -23,6 +23,11 @@ resort below, for routine review only.
 | devil's advocate on a brief, design or architecture verdict (advisory; may share an author's vendor) | Claude Sonnet 5.5 high (fresh session) | Gemini 4 Neon medium (`antigravity`, `gemini-4-neon`) |
 | adversarial review of a prompt or doctrine | DeepSeek V4.1 Flash (Nora's production model) | — |
 
+- **Claude only, until Mike lifts it.** Antigravity's quota is nearly gone and is shared by
+  every session. Launch nothing on it, and fill every role in this table with Claude Sonnet or
+  Claude Opus. A review goes to the one that authored nothing in the effort, in a fresh session,
+  and its reviewer row and the tally say "same vendor". A tripped circuit breaker goes straight
+  to Mike.
 - **Spend by plan.** Claude carries the most work, Antigravity less than
   Claude and Kimi light work. Codex fills no lane, as builder, reviewer or
   fallback: its quota is kept for Nora's image generation and Mike's own use.
