@@ -9,6 +9,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime, tzinfo
+from typing import Protocol
 
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.ports import MediaObjectStore
@@ -32,6 +33,12 @@ log = logging.getLogger("nora.app.social_perception")
 _READ_TOPS = ("image", "video")
 
 
+class Naming(Protocol):
+    """Names the members an item shows. Never raises, and ends within its own bounded time."""
+
+    async def beside_reading(self, network: str, item_id: str) -> str | None: ...
+
+
 class SocialPerception:
     def __init__(
         self,
@@ -46,6 +53,7 @@ class SocialPerception:
         chunk_max: int,
         tick_seconds: float,
         metrics: Metrics,
+        naming: Naming | None = None,
         batch: int = 50,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -60,6 +68,7 @@ class SocialPerception:
         self._chunk_max = chunk_max
         self._tick_seconds = tick_seconds
         self._metrics = metrics
+        self._naming = naming
         self._batch = batch
         self._clock = clock
         self._sleep = sleep
@@ -122,13 +131,13 @@ class SocialPerception:
                 network=item.network, kind=item.kind, collab=item.collab,
                 taken_at=item.taken_at, tz=self._tz,
             )
-            reads = [
-                await self._read(comprehension, item, obj, sha, context)
-                for sha, obj in zip(item.media, objs, strict=True)
-            ]
+            # Both before the item is recorded and raised, so the pass that looks at it has the
+            # names; naming never raises and ends within its own time.
+            reads, faces = await asyncio.gather(
+                self._read_all(comprehension, item, objs, context), self._faces(item))
             calls = await self._spent(reads, objs, item.media)
             outcome, reason = self._outcome(reads, item.failures)
-            await self._settle(item, units, outcome, calls, now, reason)
+            await self._settle(item, units, outcome, calls, now, reason, faces)
             for u in units:
                 spent = used.setdefault(u, {})
                 spent[item.origin] = spent.get(item.origin, 0) + calls
@@ -176,6 +185,20 @@ class SocialPerception:
             return "ok", ""
         return "nothing_found", reads[0].reason if reads else ""
 
+    async def _faces(self, item: Unperceived) -> str | None:
+        """What looking for the people of the item came to; None where nobody looks."""
+        return None if self._naming is None else await self._naming.beside_reading(
+            item.network, item.item_id)
+
+    async def _read_all(
+        self, comprehension: MediaComprehension, item: Unperceived,
+        objs: list[MediaObject | None], context: str,
+    ) -> list[Perceived]:
+        return [
+            await self._read(comprehension, item, obj, sha, context)
+            for sha, obj in zip(item.media, objs, strict=True)
+        ]
+
     async def _read(
         self, comprehension: MediaComprehension, item: Unperceived,
         obj: MediaObject | None, sha256: str, context: str,
@@ -194,10 +217,11 @@ class SocialPerception:
 
     async def _settle(
         self, item: Unperceived, units: tuple[str, ...], outcome: PerceptionOutcome,
-        calls: int, now: datetime, reason: str,
+        calls: int, now: datetime, reason: str, faces: str | None = None,
     ) -> None:
         await self._store.record_perception(
             network=item.network, item_id=item.item_id, person=item.person, units=units,
             origin=item.origin, outcome=outcome, calls=calls, at=now, reason=reason or None,
+            faces=faces,
         )
         self._metrics.inc("nora_perception_total", source="social", outcome=outcome)

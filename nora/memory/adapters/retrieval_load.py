@@ -134,6 +134,7 @@ def _social_content(image: Mapping[str, Any], target: RenderRoom | None) -> dict
         ]
     elif kind in ("story_frame", "post", "reel") and not image.get("media_ref"):
         content["media"] = "media were not kept"
+    content.update({key: image[key] for key in ("sighted", "faces") if image.get(key)})
     return content
 
 

@@ -9,6 +9,7 @@ import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
+import { sampleMusic } from "./music";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
 import { announce, sampleState } from "./state";
 import { threadRoom } from "./threads";
@@ -168,6 +169,7 @@ function offer(): Offer {
 }
 
 export const sampleProposed = {
+  ...sampleMusic,
   async progress(): Promise<Read<Progress>> {
     return { outcome: "ok", when: clockNow().toISOString(), payload: progress };
   },
