@@ -34,18 +34,19 @@ const take = async (message: AppendMessage) => {
   talk.about.set(null);
 };
 
-export function useConversation(offline: boolean) {
+/** `waits` while nothing can be sent: there is no way to Nora, or she has yet to say who is here. */
+export function useConversation(waits: boolean) {
   const latest = useQuery(q.portalLines);
   const first = latest.data?.payload?.lines[0]?.id;
   // Lines already said never change, so they are read once, back from the first one here.
   const before = useInfiniteQuery({ ...q.portalEarlier(first ?? ""), enabled: false });
-  const { who, waiting: written } = unsent.use();
-  useSending(offline);
-
+  const written = unsent.use().waiting;
   const recorded = useMemo(
     () => [...(before.data?.pages ?? [])].reverse().concat(latest.data ?? []).flatMap((page) => page.payload?.lines ?? []),
     [before.data, latest.data],
   );
+  // What she already has is known from the first read, so a page opened again does not send it twice.
+  useSending(waits || latest.isPending, recorded);
   useEffect(() => {
     const done = shown(written, recorded, latest.dataUpdatedAt);
     if (done.length) drop(...done);
@@ -62,14 +63,13 @@ export function useConversation(offline: boolean) {
         return { line, beside: { day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false } };
       }),
       ...written.filter((w) => !ids.has(w.id)).map((line): Entry => ({
-        line, beside: { day: null, when: t(line.refused ? "talk.refused" : offline ? "talk.waiting" : "talk.sending"), about: line.about, refused: !!line.refused },
+        line, beside: { day: null, when: t(line.refused ? "talk.refused" : waits ? "talk.waiting" : "talk.sending"), about: line.about, refused: !!line.refused },
       })),
     ];
-  }, [recorded, written, offline]);
+  }, [recorded, written, waits]);
 
   const runtime = useExternalStoreRuntime<Entry>({
     messages: entries,
-    isDisabled: who === null,
     convertMessage: asMessage,
     onNew: take,
     hasEarlier: before.data ? before.hasNextPage : latest.data?.payload?.earlier ?? false,
@@ -89,12 +89,12 @@ export function useConversation(offline: boolean) {
   return { runtime, unavailable: latest.isError || before.isError };
 }
 
-/** Sends what waits, oldest first, as soon as Nora can be reached. */
-function useSending(offline: boolean) {
-  const next = unsent.use().waiting.find((w) => !w.sent && !w.refused);
+/** Sends what waits, oldest first, as soon as it can go. */
+function useSending(waits: boolean, recorded: PortalLine[]) {
+  const next = unsent.use().waiting.find((w) => !w.sent && !w.refused && !recorded.some((l) => l.id === w.id));
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (offline || !next) return;
+    if (waits || !next) return;
     let again: ReturnType<typeof setTimeout>;
     let over = false;
     void proposed.sendMessage(next).catch((): Act => ({ outcome: "unavailable" })).then(({ outcome }) => {
@@ -104,5 +104,5 @@ function useSending(offline: boolean) {
       else refuse(next.id);
     });
     return () => { over = true; clearTimeout(again); };
-  }, [offline, next?.id, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [waits, next?.id, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 }

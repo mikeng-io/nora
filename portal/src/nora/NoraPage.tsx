@@ -6,6 +6,7 @@ import type { Skill } from "../api/proposed";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t, tn } from "../i18n";
+import { useMe } from "../shell/session";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 
@@ -16,7 +17,7 @@ export function NoraPage() {
   const tools = useQuery(q.tools);
   const skills = useQuery(q.skills);
   const lessons = useQuery(q.lessons);
-  const me = useQuery(q.me).data?.payload;
+  const me = useMe();
   const s = state.data?.payload;
   return (
     <div className="in wide">

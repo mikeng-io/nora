@@ -101,11 +101,15 @@ The device keeps the app itself, what the person has typed but not sent, what th
 ticked on a [list](../documents/catalog.md) of hers, and who was signed in last. It keeps nothing Nora holds: offline, the portal says so rather than showing an old
 copy as if it were current. A message written offline waits and is sent once, and
 only by its author: what someone typed is held under their identity, and is neither
-shown nor sent while anyone else is signed in. So nothing can be typed or ticked until
-the portal knows who is there; when Nora cannot be asked, that is whoever was signed in
-last, which signing out and the sign-in page forget. One she would not take stays with its
+shown nor sent while anyone else is signed in. One she would not take stays with its
 writer, who sends it again or lets it go. Signing out discards all of it, after saying so
 when something was not sent.
+
+**Nothing opens before Nora has said who is signed in.** No page is drawn and nothing is
+read until then, and what she answers one person is never held where the next could see it.
+When she cannot be asked, whoever was signed in last on the device finds their own unsent
+words and nothing of hers, and nothing is sent until she has said who is there. Signing out
+and the sign-in page forget who that was, and a change on one open page reaches the others.
 
 ## Invariants
 

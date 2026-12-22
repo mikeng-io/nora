@@ -12,6 +12,7 @@ import { discard, holdsText, unsent } from "../conversation/unsent";
 import { t, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
 import { platformName } from "../shell/people";
+import { askAgain, useMe } from "../shell/session";
 import { unitsOf } from "../threads/data";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
@@ -28,7 +29,7 @@ const GROUPS: { title: MessageKey; note: MessageKey; holds: (c: Claim) => boolea
 /** What Nora believes about you, and what is yours to control. Only you see this page. */
 export function YouPage() {
   const rooms = useQuery(q.rooms);
-  const mayManage = useQuery(q.me).data?.payload?.may_manage ?? false;
+  const mayManage = useMe()?.may_manage ?? false;
   const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
   return (
     <div className="in wide">
@@ -188,7 +189,9 @@ function Devices() {
       const outcome = data?.payload?.outcome;
       return { outcome: outcome === "complete" || outcome === "rejected" ? outcome : "unavailable" };
     });
-    if (done && here && own.who !== null) discard(own.who);
+    if (!done || !here) return;
+    if (own.who !== null) discard(own.who);
+    askAgain();
   };
   return (
     <div className="blk">

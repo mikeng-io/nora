@@ -25,4 +25,5 @@ describe("a message that was sent", () => {
   const sent = [{ id: "l3", sent: 1000 }, { id: "x", sent: 1000 }, { id: "y" }];
   it("goes from the waiting lines once a read shows it", () => expect(shown(sent, read(1, 6).payload!.lines, 1500)).toEqual(["l3"]));
   it("goes when the reads have long moved past it, and one not sent never does", () => expect(shown(sent, [], 60_000)).toEqual(["l3", "x"]));
+  it("goes when Nora has it, though the page never heard that she took it", () => expect(shown([{ id: "l3" }, { id: "y" }], read(1, 6).payload!.lines, 1500)).toEqual(["l3"]));
 });

@@ -10,15 +10,17 @@ const DRAWS = new Set([
   "filter", "feDropShadow", "feGaussianBlur", "feOffset", "feFlood", "feComposite", "feMerge", "feMergeNode", "feBlend", "feColorMatrix",
 ]);
 
+/** What could fetch something, in a style or an attribute. An escape could spell any of it out of sight, so none is let in. */
+const LOADS = /url\(\s*(?!["']?#)|image(-set)?\(|@import|javascript:|\\/i;
+
 /** The drawing if it only draws, else null: nothing that loads, links or runs is put on the page, whatever
-    the source did to the library's settings. The catalogue refuses such sources first. */
+    the source did to the library's settings. The catalogue refuses such sources first. It is judged as the
+    browser will read it, after the source's own spellings of a letter are gone. */
 export function passive(source: string): Element | null {
-  if (/url\(\s*(?!["']?#)|image(-set)?\(|@import|javascript:/i.test(source)) return null;
   const root = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
   const all = [root, ...root.querySelectorAll("*")];
-  // An escape can spell a word above in letters the check does not see.
-  const drawn = all.every((el) => el.namespaceURI === SVG && DRAWS.has(el.localName) && !(el.localName === "style" && el.textContent!.includes("\\")) && [...el.attributes].every(
-    ({ name, value }) => !/^on/i.test(name) && !value.includes("\\") && (!/^(xlink:)?href$/i.test(name) || value.startsWith("#")),
+  const drawn = all.every((el) => el.namespaceURI === SVG && DRAWS.has(el.localName) && !(el.localName === "style" && LOADS.test(el.textContent!)) && [...el.attributes].every(
+    ({ name, value }) => !/^on/i.test(name) && !LOADS.test(value) && (!/^(xlink:)?href$/i.test(name) || value.startsWith("#")),
   ));
   return drawn ? root : null;
 }

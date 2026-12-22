@@ -7,9 +7,9 @@ import { nowMs } from "../now";
 import { Avatar, useNames } from "../shell/people";
 import { CityPicture } from "./CityPicture";
 import { useWeek } from "./data";
-import { liveAt } from "./movement";
-import { lostSince, placed, signal } from "./signal";
+import { signal, whereNow } from "./signal";
 import { useWhereNow } from "./words";
+import { useMe } from "../shell/session";
 
 /** The small map in the frame and who is where now; both open Circle. */
 export function NowMap({ map }: { map: boolean }) {
@@ -18,18 +18,19 @@ export function NowMap({ map }: { map: boolean }) {
   signal.use();
   const where = useWhereNow();
   const positions = useQuery(q.positions).data?.payload?.items ?? [];
-  const me = useQuery(q.me).data?.payload?.person.id;
+  const me = useMe()?.person.id;
   const [now, setNow] = useState(nowMs);
   useEffect(() => {
     const timer = setInterval(() => setNow(nowMs()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const people = week ? week.tracks(0).filter((tr) => placed(tr.person.id)).flatMap((tr) => {
-    const l = liveAt(tr, now, lostSince(tr.person.id));
+  const tracks = week?.tracks(0) ?? [];
+  const people = tracks.flatMap((tr) => {
+    const l = whereNow(tr, now);
     return l ? [{ person: tr.person, at: l.at, key: tr.person.id }] : [];
-  }) : [];
+  });
   const near = people.map((p) => p.at);
-  const hidden = positions.filter((p) => p.sharing === "not_sharing");
+  const others = positions.filter((p) => !tracks.some((tr) => tr.person.id === p.person_id));
   if (!week) return null;
   return (
     <>
@@ -40,7 +41,7 @@ export function NowMap({ map }: { map: boolean }) {
         </Link>
       )}
       <div className="now">
-        {week.tracks(0).filter((tr) => tr.person.id !== me).map((tr) => {
+        {tracks.filter((tr) => tr.person.id !== me).map((tr) => {
           const line = where(tr.person.id, now);
           return (
             <Link key={tr.person.id} to="/circle" search={{ who: tr.person.id }}>
@@ -52,10 +53,10 @@ export function NowMap({ map }: { map: boolean }) {
             </Link>
           );
         })}
-        {hidden.map((p) => (
+        {others.map((p) => (
           <Link key={p.person_id} to="/people/$id" params={{ id: p.person_id }}>
             <Avatar person={{ id: p.person_id, name: p.name }} />
-            <span><b>{p.name}</b><span className="soft">{t("circle.notSharing")}</span></span>
+            <span><b>{p.name}</b><span className="soft">{where(p.person_id, now)}</span></span>
           </Link>
         ))}
       </div>

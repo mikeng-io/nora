@@ -1,42 +1,41 @@
-import { useQuery } from "@tanstack/react-query";
-import { q } from "../api/queries";
 import { t } from "../i18n";
 import { nowMs } from "../now";
 import { clock, hourMinute } from "../time";
 import { useWeek, type Week } from "./data";
 import { legAt, seenAt, type Leg, type Track } from "./movement";
-import { knownUntil, lostSince, placed, signal } from "./signal";
+import { knownUntil, patience, signal } from "./signal";
 
 /** Where someone is, was or was going, in words that never say more than is known. */
 export function whereabouts(week: Week, track: Track, ms: number, live: boolean): { line: string; age: string } {
   const id = track.person.id;
-  if (live && !placed(id)) return { line: t(signal.get().hidden.has(id) ? "circle.notSharing" : "circle.cantCheck"), age: "" };
+  const { down, heard: all, sharing } = signal.get();
+  const last = all.get(id);
+  if (live && (down !== null || !last)) return { line: down === null && !sharing ? "" : t("circle.cantCheck"), age: "" };
   const until = knownUntil(id);
   const l = legAt(track, Math.min(ms, until));
-  if (!l) return { line: "", age: "" };
-  const lost = live ? lostSince(id) : null;
-  if (lost !== null) return { line: t("move.lost", { time: clock(new Date(lost).toISOString()) }), age: minutes(ms - lost, 1) };
-  const taken = signal.get().heard.get(id)?.at;
-  const heard = taken === undefined ? "" : minutes(ms - taken);
-  if (l.kind === "stay") return { line: week.nameOf(l.place!), age: live ? heard : spanOf(l, until) };
+  if (!l || l.from > until) return { line: live ? "" : t("circle.cantCheck"), age: "" };
+  if (live && last!.stale) return { line: t("move.lost", { time: clock(new Date(last!.at).toISOString()) }), age: minutes(ms - last!.at, 1) };
+  if (l.kind === "stay") return { line: week.nameOf(l.place!), age: live ? minutes(ms - last!.at) : spanOf(l, until) };
   const [from, to] = l.ends!.map(week.nameOf) as [string, string];
   if (!live) return { line: l.to > until ? t("move.from", { from }) : t("move.fromTo", { from, to }), age: spanOf(l, until) };
   if (l.by === "train") {
-    const seen = seenAt(l, ms);
+    const seen = seenAt(l, until);
     return { line: t("move.train", { place: seen.name }), age: minutes(ms - seen.at) };
   }
-  return { line: t(l.by === "foot" ? "move.walking" : "move.driving", { place: from, time: hourMinute(l.from) }), age: heard };
+  return { line: t(l.by === "foot" ? "move.walking" : "move.driving", { place: from, time: hourMinute(l.from) }), age: minutes(ms - last!.at) };
 }
 
-/** Where anyone is now, on a page that is not the map: someone the map does not have is not sharing, or cannot be told. */
+/** Where anyone is now, on a page that is not the map. Someone the read of positions leaves out does not share with the viewer. */
 export function useWhereNow(): (person: string, ms: number) => string {
   const week = useWeek();
-  const failed = useQuery(q.week).isError;
-  const { down, hidden } = signal.use();
+  const { down, sharing } = signal.use();
   return (person, ms) => {
     const track = week?.tracks(0).find((tr) => tr.person.id === person);
     if (track) return whereabouts(week!, track, ms, true).line;
-    return t(hidden.has(person) || (week && !failed && down === null && !signal.get().unsure.has(person)) ? "circle.notSharing" : "circle.cantCheck");
+    const how = sharing?.get(person);
+    if (how === "not_sharing") return t("circle.notSharing");
+    if (!sharing) return down === null ? "" : t("circle.cantCheck");
+    return t(how || down !== null ? "circle.cantCheck" : "circle.notSharing");
   };
 }
 
@@ -49,7 +48,7 @@ const minutes = (ms: number, least = 0) => {
 export function spanOf(l: { from: number; to: number }, until = nowMs()): string {
   const from = hourMinute(l.from);
   if (l.to <= until) return t("circle.span", { from, to: hourMinute(l.to) });
-  return until < nowMs() - 60_000 ? t("circle.spanSeen", { from, to: hourMinute(until) }) : t("circle.spanNow", { from });
+  return until < nowMs() - patience() ? t("circle.spanSeen", { from, to: hourMinute(until) }) : t("circle.spanNow", { from });
 }
 
 /** A leg by where it was, or by where it began while its end is not known. */

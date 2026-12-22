@@ -12,8 +12,8 @@ export function join(old: Read<PortalLines> | undefined, fresh: Read<PortalLines
   return { ...fresh, payload: { lines: [...had.lines.slice(0, meets), ...now.lines], earlier: had.earlier } };
 }
 
-/** Which of what was sent can go from the waiting lines: a read has shown it, or has long since moved past it. */
+/** Which of the waiting lines can go: Nora has recorded it, whether or not this page heard her say so, or it was sent and the reads have long moved past it. */
 export function shown(sent: { id: string; sent?: number }[], lines: PortalLine[], readAt: number): string[] {
   const ids = new Set(lines.map((l) => l.id));
-  return sent.filter((w) => w.sent && (ids.has(w.id) || readAt > w.sent + 10_000)).map((w) => w.id);
+  return sent.filter((w) => ids.has(w.id) || (w.sent !== undefined && readAt > w.sent + 10_000)).map((w) => w.id);
 }

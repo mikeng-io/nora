@@ -9,7 +9,7 @@ import { countSeating, tableFill } from "../../../app/src/components/documents/s
 import type { Schemas } from "../api/client";
 import type { LngLat } from "../api/proposed";
 import { CityPicture } from "../circle/CityPicture";
-import { ownStorage, unsent } from "../conversation/unsent";
+import { ownStorage } from "../conversation/unsent";
 import { locale, t, tn } from "../i18n";
 import { nowMs } from "../now";
 import type { components, Props } from "./catalog";
@@ -91,9 +91,8 @@ function Picture({ props: { media, alt, caption } }: Part<"Image">) {
 function Checklist({ props: { title, items } }: Part<"Checklist">) {
   const { id } = use(Reading);
   const key = useMemo(() => checklistKey(id, title, items.map((i) => i.text)), [id, title, items]);
-  const { who } = unsent.use();
   const [ticked, setTicked] = useState(() => new Set(readTicks(ownStorage, key, items.length)));
-  useEffect(() => setTicked(new Set(readTicks(ownStorage, key, items.length))), [who, key, items.length]);
+  useEffect(() => setTicked(new Set(readTicks(ownStorage, key, items.length))), [key, items.length]);
   const flip = (i: number) => {
     const next = new Set(ticked);
     if (!next.delete(i)) next.add(i);
@@ -107,7 +106,7 @@ function Checklist({ props: { title, items } }: Part<"Checklist">) {
         {items.map((it, i) => (
           <li key={i}>
             <label className="tick">
-              <input type="checkbox" checked={ticked.has(i)} disabled={who === null} onChange={() => flip(i)} />
+              <input type="checkbox" checked={ticked.has(i)} onChange={() => flip(i)} />
               <span>{it.text}{it.note && <span className="small soft">{it.note}</span>}</span>
               {it.owner && <span className="tag">{it.owner}</span>}
             </label>

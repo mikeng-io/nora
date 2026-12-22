@@ -133,9 +133,14 @@ apart, so a ride is seen at most of its stations and
 
 ## When it cannot be read
 
-If positions cannot be read, the people leave the map, each row says it cannot be
-checked, and past days and plans stay as far as they can be read. An unreadable map is
-never an empty one.
+Where people are comes from their positions alone. The record of the day is followed no
+further than the newest one, so nobody is placed before a first position is read, without
+one, or while it cannot be told whether they share.
+
+If positions cannot be read, or stop coming for whatever reason, the people leave the map,
+each row says it cannot be checked, and past days and plans stay as far as they can be
+read. That nobody is at a place is said only when everyone who shares can be placed. An
+unreadable map is never an empty one.
 
 Everything on the map is also in the list beside it, so nothing needs the map, a
 pointer or colour to be understood. With reduced motion a person moves in one step.

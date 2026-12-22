@@ -23,13 +23,17 @@ export const beginsAt = ({ event, day }: Coming) => (event.from ? Date.parse(eve
 
 export function useWeek(): Week | null {
   const read = useQuery(q.week).data?.payload;
-  const hidden = [...signal.use().hidden].sort().join();
-  return useMemo(() => read && weekOf(read, new Set(hidden.split(","))), [read, hidden]) ?? null;
+  const { sharing } = signal.use();
+  const who = sharing && [...sharing].filter(([, how]) => how === "sharing").map(([person]) => person).sort().join();
+  return useMemo(() => read && weekOf(read, who === null ? null : new Set(who.split(","))), [read, who]) ?? null;
 }
 
-/** The week without those who do not share now: their days and routes go with them, whenever they were. */
-export function weekOf(read: MapWeek, hidden: ReadonlySet<string>): Week {
-  const sharing = (p: { id: string }) => !hidden.has(p.id);
+/**
+ * The week of those known to share now, whatever day it is: when someone stops, or it cannot be told, their
+ * days and routes go with them. Until the first answer (`who` null) it is as it was read, and nobody is anywhere today.
+ */
+export function weekOf(read: MapWeek, who: ReadonlySet<string> | null): Week {
+  const sharing = (p: { id: string }) => who === null || who.has(p.id);
   const seen = (d: MapDay): MapDay => ({
     ...d,
     people: d.people.filter((p) => sharing(p.person)),

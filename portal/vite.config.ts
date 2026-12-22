@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
-import { installable } from "./installable";
+import { installable } from "./installable.ts";
 
 // In development the browser still talks only to its own origin: /v1 is forwarded
 // to a Nora public door on this machine when NORA_API names one.

@@ -111,7 +111,7 @@ function Marks({ week }: { week: Week }) {
           <Avatar person={person} />
         </button>
       ))}
-      {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => c.event.places.map((id) => (
+      {events.filter(({ event }) => shows("events") || event.thread === v.event).flatMap((c) => c.event.places.filter((id) => week.placeOf(id)).map((id) => (
         <button
           key={c.event.thread + id} className={`at flag${c.event.places.length > 1 ? " open" : ""}`} data-event={id}
           aria-pressed={v.event === c.event.thread} aria-label={`${c.event.title}, ${flagTime(c)}, ${week.nameOf(id)}`} onClick={() => pickEvent(c.event.thread)}

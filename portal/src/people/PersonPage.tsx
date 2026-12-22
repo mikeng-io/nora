@@ -7,13 +7,14 @@ import { CityPicture } from "../circle/CityPicture";
 import { known, useWeek, type Week } from "../circle/data";
 import { EventRow } from "../circle/Events";
 import { useInstant } from "../circle/moment";
-import { liveAt, type Track } from "../circle/movement";
+import type { Track } from "../circle/movement";
 import { PlaceRow } from "../circle/Panel";
-import { knownUntil, lostSince, placed, signal } from "../circle/signal";
+import { knownUntil, signal, whereNow } from "../circle/signal";
 import { legHow, legName, spanOf, useWhereNow, whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
 import { Avatar, hue, platformName } from "../shell/people";
+import { useMe } from "../shell/session";
 import { useThreads } from "../threads/data";
 import { ReadNotice } from "../threads/ReadNotice";
 import { ThreadLinks } from "../threads/ThreadLinks";
@@ -22,7 +23,7 @@ import { ThreadLinks } from "../threads/ThreadLinks";
 export function PersonPage({ id }: { id: string }) {
   const identities = useQuery(q.identities);
   const rooms = useQuery(q.rooms);
-  const me = useQuery(q.me).data?.payload?.person.id;
+  const me = useMe()?.person.id;
   const person = identities.data?.payload?.items.find((p) => p.id === id);
   const name = id === me ? t("people.you") : person?.display_name;
   const week = useWeek();
@@ -119,7 +120,7 @@ function Today({ week, track }: { week: Week; track: Track }) {
   signal.use();
   const id = track.person.id;
   const until = knownUntil(id);
-  const here = placed(id) ? liveAt(track, now, lostSince(id)) : null;
+  const here = whereNow(track, now);
   const legs = known(track).reverse().slice(0, 5);
   return (
     <>
@@ -133,7 +134,7 @@ function Today({ week, track }: { week: Week; track: Track }) {
         <h2>{t("circle.today")}</h2>
         <ol className="line dayl" style={{ "--h": hue(id), "--k": "18px" } as CSSProperties}>
           {legs.map((l) => (
-            <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={(l.from <= now && now < l.to) || undefined}>
+            <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={(l.from <= until && until < l.to) || undefined}>
               <Link className="go" to="/circle" search={{ who: id, at: new Date(l.to > until ? until : (l.from + l.to) / 2).toISOString() }} viewTransition>
                 <div className={l.kind === "trip" ? "soft" : undefined}>{legName(week, l, until)}</div>
                 <div className="small soft">{[spanOf(l, until), legHow(l)].filter(Boolean).join(", ")}</div>

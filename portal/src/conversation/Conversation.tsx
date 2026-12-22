@@ -6,13 +6,15 @@ import { q } from "../api/queries";
 import { CardView } from "../cards/CardView";
 import { t } from "../i18n";
 import { useOffline } from "../shell/online";
+import { session } from "../shell/session";
 import { About, Composer } from "./Composer";
 import { useConversation, type Beside } from "./runtime";
 import { drop, say, unsent } from "./unsent";
 
 export default function Conversation({ onClose }: { onClose: () => void }) {
+  const { sure } = session.use();
   const progress = useQuery(q.progress).data?.payload;
-  const { runtime, unavailable } = useConversation(useOffline());
+  const { runtime, unavailable } = useConversation(useOffline() || !sure);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <div className="chead">

@@ -6,8 +6,8 @@ import type { MapPlace, Person } from "../api/proposed";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
-import { nowMs } from "../now";
 import { Avatar, Avatars, hue, platformName, useNames } from "../shell/people";
+import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
 import { Add } from "./Add";
 import { ReadNotice } from "../threads/ReadNotice";
@@ -16,8 +16,8 @@ import { EventRow, EventView } from "./Events";
 import { instant, MINUTE, pickPerson, pickPlace, seek, showAt, showEveryone, startOf, toggleKind, useInstant, view, type Kind } from "./moment";
 import { legAt, type Leg, type Track } from "./movement";
 import { Block, Head, PlaceMark } from "./parts";
-import { knownUntil, lostSince, placed, signal } from "./signal";
-import { legHow, legName, spanOf, whereabouts } from "./words";
+import { allPlaced, knownUntil, placed, signal } from "./signal";
+import { legHow, legName, spanOf, useWhereNow, whereabouts } from "./words";
 
 const KINDS: [Kind, LucideIcon][] = [["people", UsersRound], ["events", CalendarDays], ["places", MapPin]];
 
@@ -25,10 +25,10 @@ const KINDS: [Kind, LucideIcon][] = [["people", UsersRound], ["events", Calendar
 export function Panel() {
   const week = useWeek();
   const unread = useQuery(q.week).error;
-  const { hidden } = signal.use();
+  const { sharing } = signal.use();
   const { who, place, event, adding, day } = view.use();
-  // Someone who stops sharing while they are looked at leaves the page with everyone else on it.
-  useEffect(() => { if (who && hidden.has(who)) showEveryone(); }, [who, hidden]);
+  // Someone who stops sharing while they are looked at, or of whom it cannot be told, leaves the page with everyone else on it.
+  useEffect(() => { if (who && sharing && sharing.get(who) !== "sharing") showEveryone(); }, [who, sharing]);
   const box = useRef<HTMLDivElement>(null);
   const shown = adding ?? who ?? place ?? event ?? (day > 0 ? `day${day}` : "all");
   useEffect(() => { box.current?.scrollTo({ top: 0 }); }, [shown]);
@@ -53,7 +53,9 @@ export function Panel() {
 function Everyone({ week }: { week: Week }) {
   const { day, hidden: off } = view.use();
   const positions = useQuery(q.positions).data?.payload?.items ?? [];
-  const hidden = positions.filter((p) => p.sharing === "not_sharing");
+  const where = useWhereNow();
+  const tracks = week.tracks(day);
+  const others = positions.filter((p) => (p.sharing !== "sharing" || day === 0) && !tracks.some((tr) => tr.person.id === p.person_id));
   const d = week.day(day);
   const now = useInstant();
   const together = d?.together.filter((g) => Date.parse(g.from) <= now || day < 0) ?? [];
@@ -70,12 +72,12 @@ function Everyone({ week }: { week: Week }) {
       </div>
       {people && <Block title={t("circle.people")}>
         <ul className="list">
-          {week.tracks(day).map((tr) => <PersonRow key={tr.person.id} week={week} track={tr} />)}
-          {hidden.map((p) => (
+          {tracks.map((tr) => <PersonRow key={tr.person.id} week={week} track={tr} />)}
+          {others.map((p) => (
             <li key={p.person_id}>
               <Link className="li" to="/people/$id" params={{ id: p.person_id }}>
                 <Avatar person={{ id: p.person_id, name: p.name }} />
-                <div><b>{p.name}</b><div className="small soft">{t("circle.notSharing")}</div></div>
+                <div><b>{p.name}</b><div className="small soft">{where(p.person_id, now)}</div></div>
               </Link>
             </li>
           ))}
@@ -86,7 +88,7 @@ function Everyone({ week }: { week: Week }) {
           <ul className="list">
             {together.map((g) => (
               <li key={g.label}>
-                <button className="li" onClick={() => showAt((Date.parse(g.from) + Date.parse(g.to)) / 2, [week.placeOf(g.place)!.at])}>
+                <button className="li" onClick={() => showAt((Date.parse(g.from) + Date.parse(g.to)) / 2, [week.placeOf(g.place)?.at])}>
                   <div>
                     <b>{g.label}</b>
                     <div className="small soft">{t("circle.span", { from: hourMinute(Date.parse(g.from)), to: hourMinute(Date.parse(g.to)) })}</div>
@@ -119,7 +121,7 @@ function Everyone({ week }: { week: Week }) {
 /** What a place is and to whom, in a few words. */
 function usePlaceLine(): (p: MapPlace) => string {
   const names = useNames();
-  const me = useQuery(q.me).data?.payload?.person.id;
+  const me = useMe()?.person.id;
   return (p) => {
     if (p.kind === "public") return t(p.use ? `place.use.${p.use}` : "place.use.other");
     if (p.kind === "saved") return p.note ? t("place.savedWith", { names: names(p.by, true), note: p.note }) : t("place.savedBy", { names: names(p.by, true) });
@@ -150,10 +152,9 @@ export function PlaceRow({ place, here, linked = false }: { place: MapPlace; her
 
 /** Those known to be at a place at a moment. Nobody is put there by a position that has gone quiet. */
 function peopleAt(week: Week, place: string, ms: number): Person[] {
-  const { day, live } = view.get();
+  const { day } = view.get();
   if (day > 0) return [];
-  return week.tracks(day).filter(({ person }) => (live ? placed(person.id) && lostSince(person.id) === null : ms <= knownUntil(person.id)))
-    .filter((tr) => legAt(tr, ms)?.place === place).map((tr) => tr.person);
+  return week.tracks(day).filter((tr) => placed(tr.person.id, ms) && legAt(tr, Math.min(ms, knownUntil(tr.person.id)))?.place === place).map((tr) => tr.person);
 }
 
 function PersonRow({ week, track }: { week: Week; track: Track }) {
@@ -196,7 +197,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
   const ms = useInstant();
   const { day, live } = view.use();
   const names = useNames();
-  const me = useQuery(q.me).data?.payload?.person.id;
+  const me = useMe()?.person.id;
   const w = whereabouts(week, track, ms, live);
   const until = knownUntil(track.person.id);
   const here = legAt(track, Math.min(ms, until));
@@ -207,7 +208,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
   return (
     <>
       <Head mark={<Avatar person={track.person} />} title={name} line={w.line} side={w.age || undefined} />
-      {legs.length === 0 && <p className="soft">{t("circle.noMovement")}</p>}
+      {legs.length === 0 && until > startOf(day) && <p className="soft">{t("circle.noMovement")}</p>}
       <ol className="line dayl" style={{ "--h": hue(track.person.id), "--k": "18px" } as CSSProperties}>
         {guess && (
           <li className="will">
@@ -225,7 +226,7 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
           return (
             <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={l === here || undefined}>
               <div className="ev">
-                <button className="go" onClick={() => (l.to > startOf(1) || (day === 0 && l === here && live) ? seek(instant()) : showAt(l.kind === "stay" ? (l.from + l.to) / 2 : l.from + (l.to - l.from) * 0.6, l.kind === "stay" ? [l.at!] : l.line))}>
+                <button className="go" onClick={() => (l.to > startOf(1) || (day === 0 && l === here && live) ? seek(instant()) : showAt(l.kind === "stay" ? (l.from + l.to) / 2 : l.from + (l.to - l.from) * 0.6, l.kind === "stay" ? [l.at] : l.line))}>
                   <div className={l.kind === "trip" ? "soft" : undefined}>{title}</div>
                   <div className="small soft">{detail}</div>
                 </button>
@@ -248,15 +249,14 @@ function PlaceView({ week, place }: { week: Week; place: MapPlace }) {
   const ms = useInstant();
   const names = useNames();
   const here = peopleAt(week, place.id, ms);
-  // "Nobody" is only said when everyone who shares can be placed.
-  const all = !view.use().live || week.tracks(0).every(({ person }) => placed(person.id) && lostSince(person.id) === null);
   const visits = [0, -1, -2, -3].flatMap((day) => {
-    const stays = week.tracks(day).flatMap((tr) => known(tr).filter((l) => l.place === place.id).map((l) => ({ person: tr.person, l: { from: l.from, to: l.to > knownUntil(tr.person.id) && lostSince(tr.person.id) !== null ? knownUntil(tr.person.id) : l.to } })));
-    const groups: { from: number; to: number; people: Person[] }[] = [];
-    for (const { person, l } of stays.sort((a, b) => a.l.from - b.l.from)) {
+    const stays = week.tracks(day).flatMap((tr) => known(tr).filter((l) => l.place === place.id).map((l) => ({ person: tr.person, l, until: knownUntil(tr.person.id) })));
+    // How long a visit is known to have gone on is what is known of whoever was heard last.
+    const groups: { from: number; to: number; until: number; people: Person[] }[] = [];
+    for (const { person, l, until } of stays.sort((a, b) => a.l.from - b.l.from)) {
       const g = groups.find((x) => l.from < x.to && l.to > x.from);
-      if (g) (g.from = Math.min(g.from, l.from), g.to = Math.max(g.to, l.to), g.people.some((p) => p.id === person.id) || g.people.push(person));
-      else groups.push({ from: l.from, to: l.to, people: [person] });
+      if (g) (g.from = Math.min(g.from, l.from), g.to = Math.max(g.to, l.to), g.until = Math.max(g.until, until), g.people.some((p) => p.id === person.id) || g.people.push(person));
+      else groups.push({ from: l.from, to: l.to, until, people: [person] });
     }
     return groups.reverse().map((g) => ({ ...g, day }));
   });
@@ -268,7 +268,7 @@ function PlaceView({ week, place }: { week: Week; place: MapPlace }) {
       {place.note && <p className="said">{place.note}</p>}
       <p className="hereline">
         {here.length > 0 && <Avatars people={here} />}
-        <span className={here.length ? undefined : "soft"}>{here.length ? t("place.here", { names: names(here, true) }) : t(all ? "place.nobody" : "place.cantSay")}</span>
+        <span className={here.length ? undefined : "soft"}>{here.length ? t("place.here", { names: names(here, true) }) : t(allPlaced(ms) ? "place.nobody" : "place.cantSay")}</span>
       </p>
       {coming.length > 0 && (
         <Block title={t("place.next")}>
@@ -280,10 +280,10 @@ function PlaceView({ week, place }: { week: Week; place: MapPlace }) {
         <ul className="list">
           {visits.map((v) => (
             <li key={v.from}>
-              <button className="li" onClick={() => showAt((v.from + Math.min(v.to, nowMs())) / 2, [place.at])}>
+              <button className="li" onClick={() => showAt((v.from + Math.min(v.to, v.until)) / 2, [place.at])}>
                 <div>
                   <b>{v.day ? weekdayOf(v.from, true) : t("circle.today")}</b>
-                  <div className="small soft">{spanOf(v)}</div>
+                  <div className="small soft">{spanOf(v, v.until)}</div>
                 </div>
                 <Avatars people={v.people} />
               </button>

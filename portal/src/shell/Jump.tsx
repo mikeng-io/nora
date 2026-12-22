@@ -1,15 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CalendarPlus, CornerDownRight, FileText, MessageCircle, Moon, Search, Settings, SlidersHorizontal, Sun, UserRound, UsersRound } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { q } from "../api/queries";
 import { startAdding } from "../circle/moment";
 import { askAbout, talk } from "../conversation/state";
-import { say, unsent } from "../conversation/unsent";
+import { say } from "../conversation/unsent";
 import { t } from "../i18n";
 import { isDark } from "./dark";
 import { Spool } from "./icons";
 import { matching, useRecords } from "./records";
+import { useMe } from "./session";
 import { store } from "./store";
 import { setTheme } from "./theme";
 
@@ -50,8 +49,7 @@ function Box() {
   const list = useRef<HTMLUListElement>(null);
   const said = text.trim();
   const found = matching(items, said).slice(0, said ? 8 : 9);
-  const { who } = unsent.use();
-  const shown: Item[] = said && who !== null ? [...found, { id: "ask", name: t("jump.ask", { text: said }), mark: icon(MessageCircle), go: () => { talk.open.set(true); say(said, null); } }] : found;
+  const shown: Item[] = said ? [...found, { id: "ask", name: t("jump.ask", { text: said }), mark: icon(MessageCircle), go: () => { talk.open.set(true); say(said, null); } }] : found;
   const chosen = Math.min(at, shown.length - 1);
   useEffect(() => { list.current?.children[chosen]?.scrollIntoView({ block: "nearest" }); }, [chosen]);
   const take = (i: Item | undefined) => {
@@ -90,7 +88,7 @@ function Box() {
 
 function useItems(): Item[] {
   const navigate = useNavigate();
-  const me = useQuery(q.me).data?.payload;
+  const me = useMe();
   const records = useRecords();
   return useMemo(() => {
     const viewTransition = true;

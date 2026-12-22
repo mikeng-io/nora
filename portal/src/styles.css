@@ -441,6 +441,8 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 
 /* sign-in */
 .gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--canvas); }
+/* Most answers come before anyone could read this. */
+.asking .box { text-align: center; justify-items: center; animation: swap .24s .4s var(--in) both; }
 .gate form, .gate .box { width: 100%; max-width: 360px; display: grid; gap: 12px; }
 .gate .mark { padding: 0; font-size: 32px; }
 .gate .brand { width: 20px; height: 20px; fill: var(--brand); }
@@ -679,7 +681,7 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 }
 @media (pointer: coarse) {
   .b, .b.sm, .chip, .list .ans .chip, .seg button, .sug button, .kinds button { min-height: 44px; }
-  .say .b { width: 44px; min-height: 44px; }
+  .say .b, .say .ib { width: 44px; height: 44px; min-height: 44px; }
   .say textarea { height: 44px; padding: 10px 0; }
   .ev .ask { width: 44px; height: 44px; margin: -4px 0; }
   .range { height: 44px; margin: -6px 0; }

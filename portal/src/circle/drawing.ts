@@ -7,9 +7,9 @@ import type { Route } from "../map/routes";
 import { isDark } from "../shell/dark";
 import { hue } from "../shell/people";
 import type { Week } from "./data";
-import { knownUntil, lostSince, placed, signal } from "./signal";
+import { knownUntil, lostSince, whereAt, whereNow } from "./signal";
 import { advance, instant, spot, startOf, view, type View } from "./moment";
-import { FIX, legAt, liveAt, metres, placeAt, runAt, type Live, type Track } from "./movement";
+import { legAt, metres, runAt, type Live, type Track } from "./movement";
 
 const TRAIN = 180;
 /** How far apart two pictures stand, in pixels. */
@@ -43,12 +43,13 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
   }
 
   const moving = (ms: number) => week().tracks(view.get().day).some((tr) => (!shown.who || tr.person.id === shown.who) && legAt(tr, ms)?.kind === "trip");
+  const spotOf = (tr: Track): LngLat | null => (view.get().live ? whereNow(tr, instant())?.at ?? null : whereAt(tr, instant()));
   const whole = (tr: Track, until: number): LngLat[] => tr.legs.filter((l) => l.from <= until).flatMap((l) => (l.kind === "stay" ? (l.at ? [l.at] : []) : l.line));
   const spots = (ids: string[]): LngLat[] => ids.map((id) => week().placeOf(id)?.at).filter((p): p is LngLat => !!p);
 
   function everywhere(): LngLat[] {
     const { hidden, day } = view.get();
-    const people = hidden.includes("people") ? [] : week().tracks(day).map((tr) => placeAt(tr, instant()));
+    const people = hidden.includes("people") ? [] : week().tracks(day).map(spotOf);
     const events = hidden.includes("events") ? [] : spots(week().events.flatMap(({ event }) => event.places));
     const places = hidden.includes("places") ? [] : week().read.places.map((p) => p.at);
     const points = [...people, ...events, ...places].filter((p): p is LngLat => !!p);
@@ -61,16 +62,18 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     const at = instant();
     const track = w.tracks(v.day).find((tr) => tr.person.id === v.who);
     const event = w.events.find((c) => c.event.thread === v.event)?.event;
+    const there = track && spotOf(track);
+    const route = track ? whole(track, Math.min(at, knownUntil(track.person.id))) : [];
     missing = (!!v.event && !event) || (!!v.place && !w.placeOf(v.place));
     if (v.adding || missing) return;
     if (v.look) city.frame(v.look, { closest: 16.2 });
     else if (v.place) city.frame(spots([v.place]), { closest: 16.4, pitch: 60 });
-    else if (event) city.frame(spots(event.places), { closest: 16, pitch: 58, margin: 96 });
-    else if (track && (v.live || v.playing)) city.follow(placeAt(track, at) ?? w.read.places[0]!.at, v.live ? 15.7 : 15.2);
-    else if (track) city.frame(whole(track, at), { closest: 16 });
+    else if (event) city.frame(spots(event.places).length ? spots(event.places) : everywhere(), { closest: 16, pitch: 58, margin: 96 });
+    else if (there && (v.live || v.playing)) city.follow(there, v.live ? 15.7 : 15.2);
+    else if (route.length) city.frame(route, { closest: 16 });
     else if (v.day > 0) {
-      const there = spots(w.day(v.day)?.events.flatMap((e) => e.places) ?? []);
-      city.frame(there.length ? there : everywhere(), { closest: 16, margin: 96 });
+      const planned = spots(w.day(v.day)?.events.flatMap((e) => e.places) ?? []);
+      city.frame(planned.length ? planned : everywhere(), { closest: 16, margin: 96 });
     } else city.frame(everywhere(), { closest: 16, margin: Math.max(60, root.clientWidth * 0.085) });
     if (jump) city.tick(16, true);
   }
@@ -91,40 +94,37 @@ export function drawing(root: HTMLElement, city: City, week: () => Week) {
     advance(dt, moving);
     const v = view.get();
     const at = instant();
-    const down = signal.get().down !== null && v.live;
-    const people = v.day <= 0 && !down;
     city.repaint(isDark());
     city.setSun(v.day > 0 ? startOf(v.day) + 10 * 3_600_000 : at);
 
     const tracks = week().tracks(v.day);
     const where = new Map<string, Live | null>();
     for (const tr of tracks) {
-      const id = tr.person.id;
-      const l = v.live && placed(id) ? liveAt(tr, at, lostSince(id)) : null;
-      const p = v.live ? l?.at : placeAt(tr, Math.min(at, knownUntil(id)));
-      where.set(tr.person.id, people && p ? { at: p, ahead: v.live ? l!.ahead : null, guess: legAt(tr, at)?.by === "train" } : null);
+      const known = Math.min(at, knownUntil(tr.person.id));
+      const spot = v.live ? null : whereAt(tr, at);
+      where.set(tr.person.id, v.live ? whereNow(tr, at) : spot && { at: spot, moment: known, run: null, ahead: null, guess: legAt(tr, known)?.by === "train" });
     }
 
     const chosen = tracks.find((tr) => tr.person.id === v.who);
     const here = chosen && where.get(chosen.person.id);
-    const riding = !!here && legAt(chosen!, at)?.by === "train";
+    const riding = !!here?.guess;
     if (here && following && (v.live || v.playing) && !v.look) city.follow(here.at, riding ? 14.9 : v.live ? 15.7 : 15.2);
     city.setUnder(riding);
     city.tick(dt);
-    ink(chosen && people ? chosen : undefined, v.live ? at : Math.min(at, knownUntil(chosen?.person.id ?? "")), v);
+    // The route ends where the picture stands, or where they were last seen.
+    ink(v.live && !here ? undefined : chosen, here?.moment ?? Math.min(at, knownUntil(chosen?.person.id ?? "")), here?.run ?? null, v);
     place(where, v, dt);
   }
 
   /** One person's route, up to the moment shown and never for everyone at once. */
-  function ink(track: Track | undefined, at: number, v: View) {
+  function ink(track: Track | undefined, at: number, run: number | null, v: View) {
     const routes: Route[] = [];
     const now = performance.now();
     const newest = track ? track.legs.findLastIndex((l) => l.kind === "trip" && l.from <= at) : -1;
     track?.legs.forEach((l, i) => {
       if (l.kind === "stay" || l.from > at) return;
       const key = `${v.day}/${track.person.id}/${i}`;
-      const lost = v.live ? lostSince(track.person.id) : null;
-      const until = l.to <= at ? l.run.at(-1)! : runAt(l, Math.max(l.from, lost !== null ? Math.floor(lost / FIX) * FIX : v.live && l.by !== "train" ? at - FIX : at));
+      const until = l.to <= at ? l.run.at(-1)! : run ?? runAt(l, at);
       if (!born.has(key)) born.set(key, now);
       const fade = reduce ? 1 : Math.min(1, (now - born.get(key)!) / 240);
       const opacity = fade * (l.to > at || i === newest ? 1 : 0.4);

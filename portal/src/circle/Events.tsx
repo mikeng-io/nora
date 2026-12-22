@@ -1,12 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
 import { proposed, type Answer, type MapEvent } from "../api/proposed";
-import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
 import { t } from "../i18n";
 import { useAct } from "../shell/act";
 import { Avatar, Avatars, useNames } from "../shell/people";
+import { useMe } from "../shell/session";
 import { hourMinute, weekdayOf } from "../time";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { pickEvent, pickPlace, startOf } from "./moment";
@@ -33,12 +32,12 @@ function mineIn(event: MapEvent, me: string | undefined) {
   const made = event.by.id === me;
   return { made, invited: !!mine && !made, open: !!mine && !made && !mine.answer, answer: mine?.answer ?? null };
 }
-const useMine = (event: MapEvent) => mineIn(event, useQuery(q.me).data?.payload?.person.id);
+const useMine = (event: MapEvent) => mineIn(event, useMe()?.person.id);
 
 /** The event a thread is about, and where the viewer stands in it. */
 export function useInvite(thread: string): (Coming & { invited: boolean; open: boolean }) | null {
   const coming = useWeek()?.events.find((c) => c.event.thread === thread);
-  const me = useQuery(q.me).data?.payload?.person.id;
+  const me = useMe()?.person.id;
   return coming ? { ...coming, ...mineIn(coming.event, me) } : null;
 }
 
@@ -116,13 +115,15 @@ export function EventView({ week, coming }: { week: Week; coming: Coming }) {
       <Block title={t(event.places.length > 1 ? "event.whereOpen" : "event.where")}>
         <ul className="list">
           {event.places.map((id) => {
-            const place = week.placeOf(id)!;
+            const place = week.placeOf(id);
             return (
               <li key={id}>
-                <button className="li" onClick={() => pickPlace(id)}>
-                  <PlaceMark place={place} />
-                  <div><b>{place.name}</b></div>
-                </button>
+                {place ? (
+                  <button className="li" onClick={() => pickPlace(id)}>
+                    <PlaceMark place={place} />
+                    <div><b>{place.name}</b></div>
+                  </button>
+                ) : <div className="li"><div><b>{week.nameOf(id)}</b></div></div>}
               </li>
             );
           })}

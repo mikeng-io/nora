@@ -40,6 +40,10 @@ export const en = {
   "act.refused": "That could not be done. Nothing changed.",
   "act.unreached": "Nora did not answer. Try again.",
 
+  "who.asking": "Checking who you are",
+  "who.away": "Nora can't be reached, so the portal can't tell who you are. It keeps trying.",
+  "away.title": "Nora can't be reached",
+  "away.line": "Nothing of hers is kept on this device, so there is nothing to show yet. You can still write to her: it waits here and is sent once she answers.",
   "read.cantRead": "{what} can't be read right now.",
   "read.couldNotShow": "{what} could not be shown.",
   "read.shownAt": "What you see was read at {time}.",
@@ -133,7 +137,6 @@ export const en = {
   "talk.drop": "Remove it",
   "talk.aboutKept": "What you had open",
   "talk.placeholder": "Message Nora",
-  "talk.whoFirst": "Checking who you are",
   "talk.send": "Send",
   "talk.aboutClear": "Stop asking about this",
   "talk.openMap": "See it on the map",

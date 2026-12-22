@@ -15,6 +15,8 @@ describe("a drawing put on the page", () => {
     ["a picture chosen by size", "<style>g{fill:image-set('https://evil.example/i' 1x)}</style>"],
     ["an escaped word in a style", "<style>g{fill:u\\72l(https://evil.example/f)}</style>"],
     ["an escaped word in an attribute", '<g fill="u\\72l(https://evil.example/f)"/>'],
+    ["a style spelled in character codes", "<style>&#64;import 'https://evil.example/f'; g{fill:&#117;rl(https://evil.example/f)}</style>"],
+    ["an attribute spelled in character codes", '<g fill="&#117;rl(https://evil.example/f)"/>'],
     ["an HTML picture", '<img xmlns="http://www.w3.org/1999/xhtml" src="https://evil.example/i.png"/>'],
     ["an element that only looks like a drawing", '<form action="https://evil.example"/>'],
     ["a reference outside itself", '<use href="https://evil.example/f#a"/>'],

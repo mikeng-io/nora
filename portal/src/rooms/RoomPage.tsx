@@ -7,8 +7,7 @@ import { CityPicture } from "../circle/CityPicture";
 import { useWeek } from "../circle/data";
 import { EventRow } from "../circle/Events";
 import { useInstant } from "../circle/moment";
-import { liveAt } from "../circle/movement";
-import { lostSince, placed, signal } from "../circle/signal";
+import { signal, whereNow } from "../circle/signal";
 import { useWhereNow } from "../circle/words";
 import { t } from "../i18n";
 import { Avatar, platformName, useNames } from "../shell/people";
@@ -110,8 +109,8 @@ function Where({ people }: { people: Person[] }) {
   const where = useWhereNow();
   signal.use();
   const tracks = week?.tracks(0).filter((tr) => people.some((p) => p.id === tr.person.id)) ?? [];
-  const marks = tracks.filter((tr) => placed(tr.person.id)).flatMap((tr) => {
-    const l = liveAt(tr, now, lostSince(tr.person.id));
+  const marks = tracks.flatMap((tr) => {
+    const l = whereNow(tr, now);
     return l ? [{ key: tr.person.id, at: l.at, person: tr.person }] : [];
   });
   return (

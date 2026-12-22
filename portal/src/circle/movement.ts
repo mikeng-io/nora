@@ -104,26 +104,27 @@ export function placeAt(track: Track, t: number): LngLat | null {
   return l.kind === "stay" ? l.at : along(l, runAt(l, t));
 }
 
-export type Live = { at: LngLat; ahead: LngLat | null; guess: boolean };
+type Fix = { at: number; place: LngLat };
+/** A position as it was received, the one the picture sets out from, and when this page first had it. */
+export type Heard = Fix & { from: Fix; since: number; stale: boolean };
+/** Where the picture of someone stands, the moment it shows, and how far along a ride it is worked out to be. */
+export type Live = { at: LngLat; moment: number; run: number | null; ahead: LngLat | null; guess: boolean };
 
 /**
- * Where to draw someone now. They travel between the last two positions received, one behind
- * the newest, and rest where knowledge stops; `lost` is when their signal went.
+ * Where to draw someone now. They travel from the position before to the newest and rest there; once
+ * the signal has gone they only rest. A train alone is worked out further, to the next station.
  */
-export function liveAt(track: Track, now: number, lost: number | null): Live | null {
-  const l = legAt(track, now);
-  if (!l) return null;
-  const heard = Math.floor((lost ?? now) / FIX) * FIX;
-  if (lost !== null) {
-    const at = placeAt(track, heard);
-    return at && { at, ahead: null, guess: false };
+export function liveAt(track: Track, now: number, { at, place, from, since, stale }: Heard): Live {
+  const l = legAt(track, at);
+  if (!stale && l?.by === "train" && l.stops.length > 1) {
+    const next = l.stops[hop(l, at).i + 1]!.run;
+    const run = (t: number) => Math.min(next, runAt(l, t));
+    const m = run(now);
+    return { at: along(l, m), moment: at, run: m, ahead: m - run(now - 3_000) > 0.5 ? along(l, m + 40) : null, guess: true };
   }
-  if (l.kind === "trip" && l.by === "train") {
-    const m = runAt(l, now);
-    return { at: along(l, m), ahead: m - runAt(l, now - 3_000) > 0.5 ? along(l, m + 40) : null, guess: true };
-  }
-  const [a, b] = [placeAt(track, heard - FIX), placeAt(track, heard)];
-  if (!a || !b) return null;
-  const u = (now - heard) / FIX;
-  return { at: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], ahead: metres(a, b) > 3 ? b : null, guess: false };
+  const u = stale ? 1 : Math.min(1, Math.max(0, (now - since) / FIX));
+  return {
+    at: [from.place[0] + (place[0] - from.place[0]) * u, from.place[1] + (place[1] - from.place[1]) * u],
+    moment: from.at + (at - from.at) * u, run: null, ahead: u < 1 && metres(from.place, place) > 3 ? place : null, guess: false,
+  };
 }

@@ -3,24 +3,15 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/noto-sans-hk";
 import "./styles.css";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { SignedOut, Unavailable } from "./api/client";
+import { newCache } from "./api/cache";
 import { router } from "./router";
 
-// What Nora holds is never kept once the page is gone, and an old answer is shown only
-// while a new one is asked for.
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 15_000,
-      // Nora saying that she cannot is an answer; only silence is asked again.
-      retry: (count, error) => !(error instanceof SignedOut) && !(error instanceof Unavailable && error.when) && count < 2,
-    },
-  },
-});
+// Only who is signed in is read here; each person's own reads have a cache of their own.
+const queryClient = newCache();
 
 if (import.meta.env.PROD) void navigator.serviceWorker?.register("/worker.js");
 

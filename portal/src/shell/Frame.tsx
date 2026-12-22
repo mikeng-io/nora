@@ -1,10 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { CatchBoundary, Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import { FileText, MessageCircle, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
-import { Unavailable } from "../api/client";
-import { demo } from "../api/demo";
+import { newCache } from "../api/cache";
+import { SignedOut } from "../api/client";
 import { q } from "../api/queries";
 import { NowMap } from "../circle/Now";
 import { useSignalRead } from "../circle/signal";
@@ -15,7 +15,7 @@ import { unitsOf } from "../threads/data";
 import { Spool } from "./icons";
 import { Jump, jump } from "./Jump";
 import { Broken } from "./Lost";
-import { followOthers, recall, turn } from "./session";
+import { askAgain, doubt, onOthers, present, recall, session, useMe } from "./session";
 import { useLiveChanges } from "./live";
 import { useOffline } from "./online";
 import { Avatar } from "./people";
@@ -48,19 +48,62 @@ function useMedia(query: string): boolean {
 /** The page comes first; the conversation and what draws its cards follow. */
 const Conversation = lazy(() => import("../conversation/Conversation"));
 
+/** Asks Nora who is signed in and opens the portal for them. Until she has said, there is no page at all. */
 export function Frame() {
-  const signedIn = demo.signedIn.use();
-  const client = useQueryClient();
-  const person = turn.use();
-  useEffect(() => followOthers(client), [client]);
-  return signedIn ? <Inside key={person} /> : <Navigate to="/sign-in" />;
+  const offline = useOffline();
+  const { person, sure, asking } = session.use();
+  const { data, dataUpdatedAt, error, errorUpdateCount, refetch } = useQuery({ ...q.me(asking), refetchInterval: sure ? false : 5_000 });
+  useEffect(() => onOthers(askAgain), []);
+  // The way to Nora went or came back: what she said before is no longer enough to send anything on.
+  useEffect(() => {
+    doubt();
+    if (offline) recall();
+    else void refetch({ cancelRefetch: false });
+  }, [offline, refetch]);
+  useEffect(() => {
+    if (error) { if (!(error instanceof SignedOut)) { doubt(); recall(); } }
+    else if (data?.payload) present(data.payload);
+  }, [data, dataUpdatedAt, error]);
+  if (error instanceof SignedOut) return <Navigate to="/sign-in" />;
+  return person === null ? <Asking away={offline || errorUpdateCount > 0} /> : <Own key={person} ended={() => void refetch()}><Inside /></Own>;
+}
+
+/** One person's portal, with what Nora answers them and no one else. */
+function Own({ ended, children }: { ended: () => void; children: ReactNode }) {
+  const open = useRef(true);
+  const [cache] = useState(() => newCache(() => { if (open.current) ended(); }));
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
+  return <QueryClientProvider client={cache}>{children}</QueryClientProvider>;
+}
+
+function Asking({ away }: { away: boolean }) {
+  return (
+    <main className="gate asking">
+      <div className="box">
+        <div className="mark"><img src={emblem} alt="" /><span>NORA</span></div>
+        <p className="soft" role="status">{t(away ? "who.away" : "who.asking")}</p>
+      </div>
+    </main>
+  );
+}
+
+/** Nora cannot say who is here, so nothing of hers is shown; what the last person here wrote is their own. */
+function Away() {
+  return (
+    <div className="in">
+      <h1>{t("away.title")}</h1>
+      <p className="soft" style={{ marginTop: 8 }}>{t("away.line")}</p>
+    </div>
+  );
 }
 
 function Inside() {
   useLiveChanges();
   useSignalRead();
-  const { isPaused, error } = useQuery(q.me);
-  useEffect(() => { if (isPaused || error instanceof Unavailable) recall(); }, [isPaused, error]);
+  const me = useMe();
   const offline = useOffline();
   const open = talk.open.use();
   const wide = useMedia(WIDE);
@@ -102,7 +145,7 @@ function Inside() {
             Nora
           </button>
         )}
-        <Suspense><Outlet /></Suspense>
+        {me ? <Suspense><Outlet /></Suspense> : <Away />}
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />
       <aside className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : undefined} aria-modal={sheet || undefined} aria-label={t("talk.label")}>
@@ -117,11 +160,11 @@ function Inside() {
 
 function Rail({ inert }: { inert: boolean }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const me = useQuery(q.me);
+  const me = useMe();
   const rooms = useQuery(q.rooms);
   const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
   const wide = useMedia(WIDE);
-  const mayManage = me.data?.payload?.may_manage ?? false;
+  const mayManage = me?.may_manage ?? false;
   return (
     <nav className="rail" inert={inert} aria-label={t("nav.label")}>
       <div className="mark">
@@ -156,10 +199,10 @@ function Rail({ inert }: { inert: boolean }) {
         <Settings className="i" aria-hidden="true" />
         <span className="l">{t("nav.settings")}</span>
       </Link>
-      {me.data?.payload && (
+      {me && (
         <Link to="/you" className="me">
-          <Avatar person={me.data.payload.person} />
-          <span>{me.data.payload.person.name}</span>
+          <Avatar person={me.person} />
+          <span>{me.person.name}</span>
         </Link>
       )}
     </nav>

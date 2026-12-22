@@ -2,7 +2,8 @@
 import type { components } from "../contract.gen";
 import { demo } from "../demo";
 import { ago, nothing, ok, page, people, rooms, UNIT } from "./common";
-import { samplePlace } from "./days";
+import { placeAt, tracksOf } from "../../circle/movement";
+import { samplePlace, sampleWeek } from "./days";
 import { quiet, sampleState } from "./state";
 import { now as clockNow } from "../../now";
 
@@ -209,15 +210,17 @@ export function revisions(id: string, now = clockNow()): S["document_revisions.l
 export function positions(now = clockNow()): S["positions.list"] {
   if (demo.locationDown.get()) return { ...nothing(), outcome: "unavailable" };
   const heard = Math.floor(now.getTime() / 30_000) * 30_000;
-  const reading = (id: string, driving: boolean | null, lost: number | null = null) => {
-    const [longitude, latitude] = samplePlace(id).at;
+  const week = sampleWeek();
+  const today = tracksOf(week.days[3], (id) => week.places.find((p) => p.id === id)?.at ?? null);
+  const reading = (person: string, driving: boolean | null, lost: number | null = null) => {
     const taken = lost ?? heard;
+    const [longitude, latitude] = placeAt(today.find((tr) => tr.person.id === person)!, taken)!;
     return { coordinate: { latitude, longitude, accuracy_m: 20 }, taken_at: new Date(taken).toISOString(), age_seconds: Math.round((now.getTime() - taken) / 1000), stale: lost !== null, driving };
   };
   return ok(page([
-    { person_id: you.id, name: you.name, sharing: "sharing", position: reading("flat", null) },
-    { person_id: theo.id, name: theo.name, sharing: "sharing", position: reading("kiln", true, quiet()) },
-    { person_id: mei.id, name: mei.name, sharing: "sharing", position: reading("studio", null) },
+    { person_id: you.id, name: you.name, sharing: "sharing", position: reading(you.id, null) },
+    { person_id: theo.id, name: theo.name, sharing: "sharing", position: reading(theo.id, true, quiet()) },
+    { person_id: mei.id, name: mei.name, sharing: "sharing", position: reading(mei.id, null) },
     { person_id: ravi.id, name: ravi.name, sharing: "not_sharing", position: null },
   ]));
 }

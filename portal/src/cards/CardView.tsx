@@ -10,7 +10,8 @@ import { q } from "../api/queries";
 import { CityPicture } from "../circle/CityPicture";
 import { useWeek } from "../circle/data";
 import { dayOf } from "../circle/moment";
-import { legAt, placeAt } from "../circle/movement";
+import { legAt } from "../circle/movement";
+import { knownUntil, whereAt } from "../circle/signal";
 import { legName } from "../circle/words";
 import { parts } from "../documents/parts";
 import { t } from "../i18n";
@@ -42,16 +43,17 @@ function Moment({ props: { at, people } }: Named<"Moment">) {
   if (!week) return <Missing error={error} answered={false} what={t("read.map")} />;
   const ms = Date.parse(at);
   const seen = week.tracks(dayOf(ms)).filter((track) => people.includes(track.person.id)).flatMap((track) => {
-    const spot = placeAt(track, ms);
+    const spot = whereAt(track, ms);
     return spot ? [{ track, mark: { key: track.person.id, at: spot, person: track.person } }] : [];
   });
-  const leg = seen[0] && legAt(seen[0].track, ms);
+  const until = seen[0] ? Math.min(ms, knownUntil(seen[0].track.person.id)) : 0;
+  const leg = seen[0] && legAt(seen[0].track, until);
   if (!leg) return <Missing error={null} answered what="" />;
   return (
     <Link className="bleed moment" to="/circle" search={{ ...(people.length === 1 && { who: people[0] }), at }} viewTransition>
       <CityPicture points={seen.map((s) => s.mark.at)} marks={seen.map((s) => s.mark)} closest={14.8} />
       <span className="both">
-        <span><b>{legName(week, leg)}</b>, {clock(at)}</span>
+        <span><b>{legName(week, leg, until)}</b>, {clock(at)}</span>
         <span className="small soft">{t("talk.openMap")}</span>
       </span>
     </Link>

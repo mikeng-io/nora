@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { KeyRound, MessageCircle } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -22,9 +21,8 @@ export function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
-  const client = useQueryClient();
   // Whoever was here before, the next person starts from nothing.
-  useEffect(() => signedOut(client), [client]);
+  useEffect(() => signedOut(), []);
   const enter = () => {
     demo.signedIn.set(true);
     void navigate({ to: "/", viewTransition: true });

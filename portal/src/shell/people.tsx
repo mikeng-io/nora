@@ -1,6 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { q } from "../api/queries";
 import { locale, t, type MessageKey } from "../i18n";
+import { useMe } from "./session";
 
 /**
  * A steady hue for a person, from their id: one of ten, a clear step apart from each other
@@ -39,7 +38,7 @@ const list = new Intl.ListFormat(locale, { style: "long", type: "conjunction" })
 
 /** Names in a row, the signed-in person as "you": "You, Theo and Mei", or "you" inside a sentence. */
 export function useNames(): (people: Person[], inside?: boolean) => string {
-  const me = useQuery(q.me).data?.payload?.person.id;
+  const me = useMe()?.person.id;
   return (people, inside = false) => {
     const n = list.format(people.map((p) => (p.id === me ? t("people.you") : p.name)));
     return inside ? n : n.charAt(0).toUpperCase() + n.slice(1);

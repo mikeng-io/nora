@@ -1,56 +1,80 @@
-// Who the page is showing things to. When that changes, nothing the last person saw, chose or wrote stays.
-import type { QueryClient } from "@tanstack/react-query";
+// Who the page is shown to. No private page opens and no read leaves before that is known, and nothing
+// is sent while it is in doubt. When it changes, nothing the last person saw, chose or wrote stays.
+import { onlineManager } from "@tanstack/react-query";
+import type { Me } from "../api/proposed";
 import { startView, view } from "../circle/moment";
 import { talk } from "../conversation/state";
 import { writtenBy } from "../conversation/unsent";
 import { attempt, store } from "./store";
 
+type Session = {
+  /** Null while it is being asked. */
+  person: string | null;
+  /** What Nora said of them. Null when she could not be asked, and they are only who was here last. */
+  me: Me | null;
+  /** Whether she has said so since the last time anything could have changed it. */
+  sure: boolean;
+  /** How often it had to be asked anew. An answer to an earlier asking is about somebody who may have left. */
+  asking: number;
+};
+export const session = store<Session>({ person: null, me: null, sure: false, asking: 0 });
+export const useMe = (): Me | null => session.use().me;
+
 /** Who was signed in here last. Signing out forgets it, and so does the page where one signs in. */
 const LAST = "nora/last";
-let here: string | null = null;
-/** Counts the people this page has been shown to, so everything on it is built anew for each. */
-export const turn = store(0);
 
-function leave() {
-  talk.about.set(null);
-  view.set(startView);
-  turn.set(turn.get() + 1);
-}
-
-/** The read of who is signed in answered. It runs before any screen learns of another person. */
-export function present(person: string, client: QueryClient) {
-  attempt(() => localStorage.setItem(LAST, person), undefined);
-  if (person === here) return;
-  if (here !== null) {
-    client.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
-    leave();
+function become(next: Partial<Session> & Pick<Session, "person">) {
+  const was = session.get();
+  if (next.person !== was.person) {
+    talk.about.set(null);
+    view.set(startView);
+    writtenBy(next.person);
   }
-  here = person;
-  writtenBy(person);
+  session.set({ ...was, ...next });
 }
 
-/** Nora cannot be asked who is signed in: it is whoever was here last, since no one has signed in since. */
+/** Nora said who is signed in. */
+export function present(me: Me) {
+  attempt(() => localStorage.setItem(LAST, me.person.id), undefined);
+  become({ person: me.person.id, me, sure: true });
+}
+
+/** She has to say it again before anything more is sent. */
+export function doubt() {
+  if (session.get().sure) session.set({ ...session.get(), sure: false });
+}
+
+/** She cannot be asked: it is whoever was here last, since no one has signed in since. Only their own words are shown. */
 export function recall() {
-  if (here !== null) return;
-  here = attempt(() => localStorage.getItem(LAST), null);
-  writtenBy(here);
+  if (session.get().person !== null) return;
+  const last = attempt(() => localStorage.getItem(LAST), null);
+  if (last) become({ person: last, me: null, sure: false });
 }
 
-function nobody(client: QueryClient) {
-  here = null;
-  writtenBy(null);
-  client.clear();
-  leave();
-}
+/** It may be somebody else by now, so the page is nobody's until she says. */
+export const askAgain = () => become({ person: null, me: null, sure: false, asking: session.get().asking + 1 });
 
-export function signedOut(client: QueryClient) {
+export function signedOut() {
   attempt(() => localStorage.removeItem(LAST), undefined);
-  nobody(client);
+  askAgain();
 }
 
-/** Someone signed out or in on another page of this device: this one asks again who is here. */
-export function followOthers(client: QueryClient): () => void {
-  const on = (e: StorageEvent) => { if (e.key === LAST && here !== null && e.newValue !== here) nobody(client); };
+/** Someone signed out or in on another page of this device. */
+export function onOthers(changed: () => void): () => void {
+  const on = (e: StorageEvent) => {
+    const { person } = session.get();
+    if (person !== null && (e.key === null || (e.key === LAST && e.newValue !== person))) changed();
+  };
   addEventListener("storage", on);
   return () => removeEventListener("storage", on);
 }
+
+// Every read waits until Nora has said who asks; the read of that itself does not.
+onlineManager.setEventListener((set) => {
+  const tell = () => set(navigator.onLine && session.get().me !== null);
+  tell();
+  addEventListener("online", tell);
+  addEventListener("offline", tell);
+  const off = session.subscribe(tell);
+  return () => (off(), removeEventListener("online", tell), removeEventListener("offline", tell));
+});

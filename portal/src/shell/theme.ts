@@ -1,10 +1,10 @@
-import { store } from "./store";
+import { attempt, store } from "./store";
 
 export type Theme = "auto" | "light" | "dark";
 const KEY = "nora.theme";
 
 function saved(): Theme {
-  const v = localStorage.getItem(KEY);
+  const v = attempt(() => localStorage.getItem(KEY), null);
   return v === "light" || v === "dark" ? v : "auto";
 }
 
@@ -18,8 +18,7 @@ export const theme = store<Theme>(saved());
 apply(theme.get());
 
 export function setTheme(next: Theme) {
-  if (next === "auto") localStorage.removeItem(KEY);
-  else localStorage.setItem(KEY, next);
+  attempt(() => (next === "auto" ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, next)), undefined);
   apply(next);
   theme.set(next);
 }

@@ -4,6 +4,7 @@ import type {
   Offer, Passkey, PortalLine, PortalLines, Progress, Quoted, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
 import type { Card } from "../../cards/card";
+import { SignedOut } from "../client";
 import { demo } from "../demo";
 import { ago, at, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
@@ -81,10 +82,9 @@ function reply({ text, about, quote }: Said): { text: string; card?: Card } {
   }
   if (/loud|noisy|quiet/.test(asked)) return { text: "Harbour Lane is quiet, with a separate room at the back. Kiln Street is lively, and louder after eight." };
   if (/pier|nearest|harbour/.test(asked)) {
-    const last = sampleWeek().days[3]!.people.find((p) => p.person.id === theo.id)!.segments.at(-1)!;
     return {
-      text: "Theo. He is walking there now, or has just arrived. Mei left it at two and is probably on the train to Causeway Bay.",
-      card: card({ type: "Moment", props: { at: last.from, people: [theo.id] } }),
+      text: "Theo. This is where he was seen last. Mei left it at two and is probably on the train to Causeway Bay.",
+      card: card({ type: "Moment", props: { at: clockNow().toISOString(), people: [theo.id] } }),
     };
   }
   if (quote) return { text: "I said that from what the room told me. Open the thread and you can see each line it rests on." };
@@ -227,6 +227,7 @@ export const sampleProposed = {
     return complete;
   },
   async me(): Promise<Read<Me>> {
+    if (!demo.signedIn.get()) throw new SignedOut();
     return read({ person: you, may_manage: true, operator: true });
   },
   async roomPeople(room: string): Promise<Read<Person[]>> {

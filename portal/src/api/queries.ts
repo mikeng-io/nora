@@ -1,7 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { api, every, read, Unavailable } from "./client";
 import { join } from "../conversation/lines";
-import { present } from "../shell/session";
 import { proposed, type PortalLines, type Read } from "./proposed";
 
 /** A proposed read, held to the same rule as a real one: unavailable is thrown, never shown as empty. */
@@ -34,14 +33,8 @@ export const q = {
     }),
 
   week: queryOptions({ queryKey: ["map-week"], queryFn: () => proposal(proposed.mapWeek()), staleTime: Infinity }),
-  me: queryOptions({
-    queryKey: ["me"],
-    queryFn: async ({ client }) => {
-      const me = await proposal(proposed.me());
-      if (me.payload) present(me.payload.person.id, client);
-      return me;
-    },
-  }),
+  /** Who is signed in. The frame alone reads it, always afresh; every page takes it from the session. */
+  me: (asking: number) => queryOptions({ queryKey: ["me", asking], queryFn: () => proposal(proposed.me()), networkMode: "always", staleTime: 0, gcTime: 0 }),
   portalLines: queryOptions({
     queryKey: ["portal-lines"],
     queryFn: () => proposal(proposed.portalLines(null)),

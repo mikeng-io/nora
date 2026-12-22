@@ -1,14 +1,14 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { LngLat } from "../api/proposed";
 import { known, weekOf, type Week } from "./data";
-import { tracksOf } from "./movement";
-import { lostSince, signal } from "./signal";
+import { placeAt, tracksOf } from "./movement";
+import { allPlaced, lostSince, placed, signal, whereAt, whereNow } from "./signal";
 import { legName, spanOf, whereabouts } from "./words";
 
 const T0 = Date.parse("2026-12-20T14:00:00Z");
 const at = (s: number) => T0 + s * 1000;
 const iso = (s: number) => new Date(at(s)).toISOString();
-vi.mock("../now", () => ({ nowMs: () => Date.parse("2026-12-20T14:50:00Z"), now: () => new Date("2026-12-20T14:50:00Z") }));
+vi.mock("../now", () => ({ nowMs: () => Date.parse("2026-12-20T14:50:00Z"), now: () => new Date("2026-12-20T14:50:00Z"), pace: () => 1 }));
 const NOW = at(3000);
 
 const line: LngLat[] = [[0, 0], [0.01, 0]];
@@ -22,7 +22,8 @@ const track = tracksOf({
   ] }],
 }, () => line[0]!)[0]!;
 const week = { nameOf: (id: string) => id } as Week;
-const heard = (s: number, stale: boolean) => signal.set({ down: null, heard: new Map([["p", { at: at(s), stale }]]), hidden: new Set(), unsure: new Set() });
+const fix = (s: number) => ({ at: at(s), place: placeAt(track, at(s))! });
+const heard = (s: number, stale: boolean) => signal.set({ down: null, heard: new Map([["p", { ...fix(s), from: fix(s), since: at(s), stale }]]), sharing: new Map([["p", "sharing"]]) });
 
 beforeEach(() => heard(2990, false));
 
@@ -49,12 +50,29 @@ test("once the signal has gone, nothing later than the last position is told", (
 test("when positions cannot be read, nobody is anywhere", () => {
   signal.set({ ...signal.get(), down: at(1000) });
   expect(whereabouts(week, track, NOW, true).line).toBe("Can't check right now");
+  expect(whereNow(track, NOW)).toBeNull();
+  expect(whereAt(track, at(2000))).toBeNull();
+  expect(allPlaced(at(2000))).toBe(false);
   expect(known(track)).toHaveLength(2);
 });
 
-test("someone who stopped sharing has no place", () => {
-  signal.set({ down: null, heard: new Map(), hidden: new Set(["p"]), unsure: new Set() });
-  expect(whereabouts(week, track, NOW, true)).toEqual({ line: "Not sharing where they are", age: "" });
+test("nobody is anywhere today before a position of theirs is read", () => {
+  signal.set({ down: null, heard: new Map(), sharing: null });
+  expect(whereabouts(week, track, NOW, true)).toEqual({ line: "", age: "" });
+  signal.set({ down: null, heard: new Map(), sharing: new Map([["p", "sharing"]]) });
+  expect(whereabouts(week, track, NOW, true).line).toBe("Can't check right now");
+  expect(whereNow(track, NOW)).toBeNull();
+  expect(known(track)).toEqual([]);
+  expect(allPlaced(NOW)).toBe(false);
+});
+
+test("the day is followed no further than the newest position, even while the signal holds", () => {
+  heard(1200, false);
+  expect(known(track)).toHaveLength(2);
+  expect(whereabouts(week, track, NOW, true).line).toContain("Driving");
+  expect(whereNow(track, NOW)!.at).toEqual(fix(1200).place);
+  expect(whereAt(track, at(2000))).toEqual(fix(1200).place);
+  expect(placed("p", NOW + 1)).toBe(false);
 });
 
 test("someone who does not share now is on no day, and in no company", () => {
@@ -64,7 +82,7 @@ test("someone who does not share now is on no day, and in no company", () => {
     people: ["p", "o", "r"].map((id) => ({ person: person(id), segments: [{ kind: "stay" as const, place: "home", from: date, to: date }] })),
     together: [["p", "o"], ["p", "o", "r"]].map((ids) => ({ label: ids.join(), place: "home", from: date, to: date, people: ids.map(person) })),
   });
-  const left = weekOf({ places: [], rail: { line: [], stations: [] }, guess: null, days: [day(iso(-86_400)), day(iso(0))] }, new Set(["p"]));
+  const left = weekOf({ places: [], rail: { line: [], stations: [] }, guess: null, days: [day(iso(-86_400)), day(iso(0))] }, new Set(["o", "r"]));
   for (const n of [-1, 0]) {
     expect(left.tracks(n).map((tr) => tr.person.id)).toEqual(["o", "r"]);
     expect(left.day(n)!.together.map((g) => g.people.map((p) => p.id))).toEqual([["o", "r"]]);

@@ -5,6 +5,7 @@ import { q } from "../api/queries";
 import { t } from "../i18n";
 import { useAct } from "../shell/act";
 import { Avatar, useNames } from "../shell/people";
+import { useMe } from "../shell/session";
 import { weekdayOf } from "../time";
 import type { Week } from "./data";
 import { change, pickPlace, showEveryone, spot as pin, startOf } from "./moment";
@@ -17,7 +18,7 @@ const NEAR = 70;
 export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   const at = pin.use();
   const names = useNames();
-  const me = useQuery(q.me).data?.payload?.person.id;
+  const me = useMe()?.person.id;
   const rooms = useQuery(q.rooms).data?.payload?.items ?? [];
   const [chosen, setChosen] = useState<string | null>(null);
   const room = rooms.find((r) => r.id === chosen) ?? rooms[0];

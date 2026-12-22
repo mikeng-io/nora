@@ -5,8 +5,8 @@ import { useMemo } from "react";
 import type { AskedAbout } from "../api/proposed";
 import { t, type MessageKey } from "../i18n";
 import { matching, useRecords } from "../shell/records";
+import { useMe } from "../shell/session";
 import { talk } from "./state";
-import { unsent } from "./unsent";
 
 /** Suggestions follow the place the conversation was opened over. */
 function suggestions(path: string): MessageKey[] {
@@ -35,7 +35,7 @@ function point() {
 
 export function Composer() {
   const about = talk.about.use();
-  const known = unsent.use().who !== null;
+  const me = useMe();
   const path = useRouterState({ select: (s) => s.location.pathname });
   return (
     <ComposerPrimitive.TriggerPopoverRoot>
@@ -44,9 +44,11 @@ export function Composer() {
           <ArrowDown className="i" aria-hidden="true" />
         </ThreadPrimitive.ScrollToBottom>
         <Pointing />
-        <div className="sug">
-          {suggestions(path).map((key) => <ThreadPrimitive.Suggestion key={key} prompt={t(key)} send clearComposer={false}>{t(key)}</ThreadPrimitive.Suggestion>)}
-        </div>
+        {me && (
+          <div className="sug">
+            {suggestions(path).map((key) => <ThreadPrimitive.Suggestion key={key} prompt={t(key)} send clearComposer={false}>{t(key)}</ThreadPrimitive.Suggestion>)}
+          </div>
+        )}
         <ComposerPrimitive.Quote className="ctx">
           <Reply className="i" aria-hidden="true" />
           <ComposerPrimitive.QuoteText className="cut" />
@@ -63,11 +65,11 @@ export function Composer() {
           </div>
         )}
         <div className="say">
-          <button type="button" className="ib" onClick={point} disabled={!known} aria-label={t("talk.point")} title={t("talk.pointHint")}>
+          <button type="button" className="ib" onClick={point} aria-label={t("talk.point")} title={t("talk.pointHint")}>
             <AtSign className="i" aria-hidden="true" />
           </button>
           <label className="sr" htmlFor="say">{t("talk.placeholder")}</label>
-          <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t(known ? "talk.placeholder" : "talk.whoFirst")} cancelOnEscape={false} unstable_insertNewlineOnTouchEnter />
+          <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} unstable_insertNewlineOnTouchEnter />
           <ComposerPrimitive.Send className="b pri" aria-label={t("talk.send")}>
             <ArrowUp className="i" aria-hidden="true" />
           </ComposerPrimitive.Send>
