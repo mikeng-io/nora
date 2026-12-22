@@ -21,7 +21,7 @@ const shared = (text: string) => {
   return [...new Set(laid.filter((name, i) => laid.indexOf(name) !== i))];
 };
 
-test("no style name belongs to two pages, for all of them share this one sheet and the later one would undo the other", () => {
+test("outside of a condition no plain name is laid out twice, for every page shares this sheet and the later rule would undo the first", () => {
   expect(shared(".key { position: absolute; } .page .key { display: grid; } @media print { .key { display: none; } } .key:hover { display: flex; } .key { gap: 4px; }")).toEqual([]);
   expect(shared(".key { position: absolute; } .list, .key { display: flex; }")).toEqual([".key"]);
   expect(rules(css).length).toBeGreaterThan(500);

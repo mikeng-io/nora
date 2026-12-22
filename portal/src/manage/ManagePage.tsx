@@ -12,10 +12,10 @@ import { useMe } from "../shell/session";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { above, denied, given, inTree, looksAfter, reader, type Stands, type Who } from "./access";
 import { Board, called } from "./Board";
-import { Health } from "./Health";
 import { Opened } from "./Opened";
 import { ToSay } from "./parts";
 import { Rooms } from "./Rooms";
+import { Lamp, Status } from "./Status";
 import { VIEWS, type View } from "./views";
 
 /** With more people than this there is a box to find one, and so many more are drawn at a time. */
@@ -37,7 +37,6 @@ export function ManagePage({ view }: { view: View }) {
   const stands = useMemo(() => reader(statements), [statements]);
   const everyone = useMemo(() => { const ids = new Set(mine.map((p) => p.id)); return known(people.data?.payload ?? NONE, statements.filter((s) => ids.has(s.place))); }, [people.data, statements, mine]);
   const keepers = top ? everyone.filter((m) => looksAfter(stands, m.person.id, mine, top)).map((m) => m.person) : [];
-  const ill = health.data?.payload?.filter((h) => h.state !== "working").length;
   return (
     <div className="in wide manage-page">
       <div className="top">
@@ -51,12 +50,12 @@ export function ManagePage({ view }: { view: View }) {
         {VIEWS.map((v) => (
           <Link key={v} to="/manage" search={v === "people" ? {} : { view: v }} activeOptions={{ exact: true }} replace>
             {t(`manage.tab.${v}`)}
-            {v === "health" && ill !== undefined && <i className={ill ? "lamp bad" : "lamp"} role="img" aria-label={ill ? tn("manage.ill", ill) : t("manage.allWell")} />}
+            {v === "status" && health.data && <Lamp read={health.data} />}
           </Link>
         ))}
       </nav>
-      {view === "health"
-        ? <Held read={health} what={t("read.health")}>{(all) => <Health parts={all} />}</Held>
+      {view === "status"
+        ? <Held read={health} what={t("read.health")} none={t("status.nothing")}>{() => <Status read={health.data!} />}</Held>
         : (
           <Held read={managed} what={t("read.managed")} none={t("manage.nothing")}>{() => (!top ? <p className="soft">{t("manage.nothing")}</p> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : (
             <>
