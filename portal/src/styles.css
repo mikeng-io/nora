@@ -1264,10 +1264,10 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 .manage-page .tabs a:hover { color: var(--ink); }
 .lamp { width: 8px; height: 8px; border-radius: 99px; background: var(--ok); }
 .lamp.bad { background: var(--bad); }
-.legend { --hole: var(--canvas); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px; margin-bottom: 4px; }
-.legend h2 { flex: 1 1 auto; }
-.legend ul { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; color: var(--soft); }
-.legend li { display: inline-flex; align-items: center; gap: 8px; }
+.manage-legend { --hole: var(--canvas); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px; margin-bottom: 4px; }
+.manage-legend h2 { flex: 1 1 auto; }
+.manage-legend ul { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; color: var(--soft); }
+.manage-legend li { display: inline-flex; align-items: center; gap: 8px; }
 .manage-page .search { margin: 12px 0; }
 .reachw { --hole: var(--raised); overflow-x: auto; overscroll-behavior-x: contain; margin-top: 14px; padding: 6px 10px 8px; border-radius: 22px; border: 1px solid var(--p6); background: var(--raised); scrollbar-width: thin; scrollbar-color: var(--p7) transparent; }
 table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px)); border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 15px; }
@@ -1299,9 +1299,9 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .run path[data-pending]:is([data-over=talk], [data-over=speak], [data-over=look]) { stroke-dasharray: 7 8; }
 .run path[data-pending]:is([data-over=shut], [data-over=mute], [data-over=blind]) { stroke-dasharray: 4 9; }
 .any { --thread: var(--p11); }
-.soul td > i, .legend i { position: relative; z-index: 1; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 99px; background: var(--thread, var(--copper)); box-shadow: 0 0 0 4px var(--hole); vertical-align: middle; transition: translate .36s cubic-bezier(.3, 1.5, .5, 1), background-color .24s var(--in), scale .24s cubic-bezier(.3, 1.5, .5, 1); }
-.soul td[data-given=look] > i, .legend i[data-given=look] { background: var(--hole); border: 3px solid var(--thread, var(--copper)); }
-.soul td[data-given=speak] > i, .legend i[data-given=speak] { background: linear-gradient(var(--thread, var(--copper)) 50%, var(--hole) 50%); border: 2.5px solid var(--thread, var(--copper)); }
+.soul td > i, .manage-legend i { position: relative; z-index: 1; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 99px; background: var(--thread, var(--copper)); box-shadow: 0 0 0 4px var(--hole); vertical-align: middle; transition: translate .36s cubic-bezier(.3, 1.5, .5, 1), background-color .24s var(--in), scale .24s cubic-bezier(.3, 1.5, .5, 1); }
+.soul td[data-given=look] > i, .manage-legend i[data-given=look] { background: var(--hole); border: 3px solid var(--thread, var(--copper)); }
+.soul td[data-given=speak] > i, .manage-legend i[data-given=speak] { background: linear-gradient(var(--thread, var(--copper)) 50%, var(--hole) 50%); border: 2.5px solid var(--thread, var(--copper)); }
 .soul td[data-given=none] > i { translate: 0 12px; scale: .4; background: var(--p7); box-shadow: 0 0 0 6px var(--hole); }
 /* Reached by a line alone, there is no knot: the line passes through. */
 .soul td[data-given=none]:not([data-over=none]) > i { opacity: 0; }
@@ -1310,10 +1310,10 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 /* Given here and denied for all of a place around it, it stands and has no effect. */
 .soul td[data-beneath] > i { opacity: .55; }
 .soul td[data-partly] > i { box-shadow: 0 0 0 2px var(--hole), 0 0 0 4px var(--bad); }
-.soul td[data-pending] > i, .legend i[data-pending] { outline: 1.5px dashed var(--soft); outline-offset: 3px; }
+.soul td[data-pending] > i, .manage-legend i[data-pending] { outline: 1.5px dashed var(--soft); outline-offset: 3px; }
 .soul td[data-pending] > i { animation: fades 1.4s ease-in-out infinite; }
-.legend .i { width: 16px; height: 16px; stroke-width: 2.75; color: var(--bad); }
-.legend u { width: 24px; height: 4px; border-radius: 4px; background: var(--copper); }
+.manage-legend .i { width: 16px; height: 16px; stroke-width: 2.75; color: var(--bad); }
+.manage-legend u { width: 24px; height: 4px; border-radius: 4px; background: var(--copper); }
 @media (hover: hover) {
   .soul:hover > th > button { background: var(--p4); }
   .reach:has(.soul:hover) .soul:not(:hover, [data-open]) .run { opacity: .35; }
@@ -1332,21 +1332,21 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .where { margin-top: 4px; }
 .where > li { position: relative; padding: 10px 0; }
 .where > li + li { border-top: 1px solid var(--p6); }
-.one { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.one > div:first-child { flex: 1 1 92px; min-width: 0; display: grid; line-height: 1.4; }
-.one .lg-segmented { --lg-tab-width: 46px; }
-.one .lg-segmented .i { display: block; width: 18px; height: 18px; margin-inline: auto; stroke-width: 2; color: var(--soft); transition: color .16s var(--in); }
-.one .lg-segmented [data-selected] .i { color: var(--ink); stroke-width: 2.25; }
-.one .lg-segmented:is([data-stands=talk], [data-stands=speak]) [data-selected] .i { color: var(--copper-t); fill: color-mix(in oklab, currentColor 22%, transparent); }
-.one .lg-segmented[data-stands=look] [data-selected] .i { color: var(--copper-t); }
-.one .lg-segmented[data-stands=shut] [data-selected] .i { color: var(--bad); }
+.placed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.placed > div:first-child { flex: 1 1 92px; min-width: 0; display: grid; line-height: 1.4; }
+.placed .lg-segmented { --lg-tab-width: 46px; }
+.placed .lg-segmented .i { display: block; width: 18px; height: 18px; margin-inline: auto; stroke-width: 2; color: var(--soft); transition: color .16s var(--in); }
+.placed .lg-segmented [data-selected] .i { color: var(--ink); stroke-width: 2.25; }
+.placed .lg-segmented:is([data-stands=talk], [data-stands=speak]) [data-selected] .i { color: var(--copper-t); fill: color-mix(in oklab, currentColor 22%, transparent); }
+.placed .lg-segmented[data-stands=look] [data-selected] .i { color: var(--copper-t); }
+.placed .lg-segmented[data-stands=shut] [data-selected] .i { color: var(--bad); }
 .key { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
 .key ul { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--soft); }
 .key li { display: inline-flex; align-items: center; gap: 5px; }
 .key .i { width: 14px; height: 14px; }
 .key [data-choice=shut] .i { color: var(--bad); }
-.one .lg-segmented { transition: opacity .16s var(--in); }
-.one .lg-segmented[aria-busy=true] { opacity: .6; }
+.placed .lg-segmented { transition: opacity .16s var(--in); }
+.placed .lg-segmented[aria-busy=true] { opacity: .6; }
 .where .leave, .person1 .leave { margin-top: 10px; }
 .accounts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .accounts li { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px 0 10px; border-radius: 99px; background: var(--p4); font-size: 13px; }

@@ -98,7 +98,7 @@ function People({ people, unit, places, stands }: { people: Managed[]; unit: Pla
   return (
     <>
       <section className="blk">
-        <div className="legend">
+        <div className="manage-legend">
           <h2>{t("manage.people")}</h2>
           <ul>
             <li><i data-given="talk" aria-hidden="true" />{t("manage.given.talk")}</li>

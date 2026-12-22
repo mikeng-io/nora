@@ -339,7 +339,7 @@ test("what is not in force yet is marked wherever it reaches, and said", async (
   expect([...row("Jonas").querySelectorAll(".run path")].every((path) => path.hasAttribute("data-pending"))).toBe(true);
   expect(row("Jonas").querySelector("td")!.textContent).toBe("Shut out in all of Friends, Not in force yet");
   expect(knots("Lin", "data-pending")).toEqual([null, "true", null, null, null, null]);
-  expect(box.querySelector(".legend")!.textContent).toContain("Not in force yet");
+  expect(box.querySelector(".manage-legend")!.textContent).toContain("Not in force yet");
   await press(row("Jonas").querySelector("button"));
   expect(box.querySelector(".kept")!.textContent).toContain("Not in force yet");
 });
