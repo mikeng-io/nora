@@ -36,7 +36,8 @@ HOLDINGS_DESCRIPTION = (
     "row with `open=true`, or the words of `ids`. A page that is not complete and has no "
     "`next_cursor` stopped after many rows not shown to this person; older rows may follow, "
     "and in a window an earlier `until` reads past them. A row carries at most 64 lines and a "
-    "page 8,000; past either the page is not complete, and rows after the page's cut carry none."
+    "page 8,000; past either the page is not complete, and past the page's its later rows may "
+    "carry fewer or none."
 )
 
 

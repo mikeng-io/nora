@@ -187,7 +187,7 @@ async def holding_lines(
 ) -> GraphReadResult[GraphEdge]:
     """The lines leaving `sources` whose both ends the member may see, in source order. A row,
     and then the page, is read until it has one line more than it carries, so a hidden end never
-    counts; rows after the page's cut have none. Past either, or a row's examined edges, partial."""
+    counts; later rows may then have fewer or none. Past either, or a row's examined edges, partial."""
     if session._closed:
         return GraphReadResult("unavailable", cause="snapshot_closed")
     place = {source: index for index, source in enumerate(sources)}
@@ -196,7 +196,7 @@ async def holding_lines(
     walking, stop, cut, shown = list(sources), None, len(sources), 0
     try:
         async with asyncio.timeout_at(session._deadline):
-            while walking:
+            while walking and shown <= LINES_PER_PAGE:
                 found = await outbound_edge_ids(
                     session._conn, session.unit, tuple((key, after[key]) for key in walking),
                     LINES_PER_ROW + 1)
