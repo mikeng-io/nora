@@ -1,7 +1,7 @@
 // The conversation's lines, given to assistant-ui: what is recorded, then what still waits on this
 // device. It draws, scrolls, points and quotes; what is said and kept stays with ./unsent.
 import { useExternalStoreRuntime, type AppendMessage, type ThreadMessageLike } from "@assistant-ui/react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { live } from "../api/changes";
 import { SignedOut } from "../api/client";
@@ -43,23 +43,17 @@ const take = async (message: AppendMessage) => {
 /** `waits` while nothing can be sent: there is no way to Nora, or she has yet to say who is here. */
 export function useConversation(waits: boolean) {
   const told = live.use();
-  const latest = useQuery({ ...q.portalLines, refetchInterval: sampled || told ? false : 15_000 });
-  const first = latest.data?.payload?.lines[0]?.id;
-  // Lines already said never change, so they are read once, back from the first one here.
-  const before = useInfiniteQuery({ ...q.portalEarlier(first ?? "", latest.data?.payload?.before ?? null), enabled: false });
+  const room = useInfiniteQuery({ ...q.portalLines, refetchInterval: sampled || told ? false : 15_000 });
   const written = unsent.use().waiting;
-  const recorded = useMemo(
-    () => [...(before.data?.pages ?? [])].reverse().concat(latest.data ?? []).flatMap((page) => page.payload?.lines ?? []),
-    [before.data, latest.data],
-  );
+  const recorded = useMemo(() => [...(room.data?.pages ?? [])].reverse().flatMap((page) => page.payload?.lines ?? []), [room.data]);
   useSending(waits);
   useEffect(() => {
-    const done = shown(written, recorded, latest.dataUpdatedAt);
+    const done = shown(written, recorded, room.dataUpdatedAt);
     if (done.length) drop(...done);
-  }, [written, recorded, latest.dataUpdatedAt]);
+  }, [written, recorded, room.dataUpdatedAt]);
 
   // Her rosette answers with her: a line that arrives while the page is open, not those it opened with.
-  const hers = latest.data?.payload?.lines.findLast((l) => l.from === "nora")?.id;
+  const hers = recorded.findLast((l) => l.from === "nora")?.id;
   const heard = useRef<string | undefined>(undefined);
   const [arrived, setArrived] = useState<string | null>(null);
   useEffect(() => {
@@ -94,8 +88,13 @@ export function useConversation(waits: boolean) {
     messages: entries,
     convertMessage: asMessage,
     onNew: take,
-    hasEarlier: before.data ? before.hasNextPage : !!latest.data?.payload?.before,
-    onLoadEarlier: async () => void (await before.fetchNextPage()),
+    hasEarlier: room.hasNextPage,
+    onLoadEarlier: async () => {
+      // It takes the place of a read that was under way, which may have been for something new.
+      const cut = room.isRefetching;
+      await room.fetchNextPage();
+      if (cut) void room.refetch();
+    },
   });
 
   // What is typed is kept on the device as it is typed, and comes back when its writer does.
@@ -112,7 +111,7 @@ export function useConversation(waits: boolean) {
     return () => off.forEach((stop) => stop());
   }, [runtime]);
 
-  return { runtime, over, unavailable: latest.isError || before.isError };
+  return { runtime, over, unavailable: room.isError };
 }
 
 /** Sends what waits, oldest first, as soon as it can go. Sent again after a page was closed on it, it is still one message. */

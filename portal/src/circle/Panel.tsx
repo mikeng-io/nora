@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CalendarDays, MapPin, MessageCircle, UsersRound, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
+import { refers } from "../api/messages";
 import type { MapPlace, Person } from "../api/proposed";
 import { q } from "../api/queries";
 import { askAbout } from "../conversation/state";
@@ -231,9 +232,9 @@ function PersonDay({ week, track }: { week: Week; track: Track }) {
                   <div className={l.kind === "trip" ? "soft" : undefined}>{title}</div>
                   <div className="small soft">{detail}</div>
                 </button>
-                <button className="ib ask" onClick={() => askAbout(place ? { kind: "place", id: place.id, label: place.name } : { kind: "person", id: track.person.id, label: track.person.name })} aria-label={t("circle.askThis")}>
+                {refers && <button className="ib ask" onClick={() => askAbout(place ? { kind: "place", id: place.id, label: place.name } : { kind: "person", id: track.person.id, label: track.person.name })} aria-label={t("circle.askThis")}>
                   <MessageCircle className="i" aria-hidden="true" />
-                </button>
+                </button>}
               </div>
             </li>
           );
@@ -299,10 +300,10 @@ function PlaceView({ week, place }: { week: Week; place: MapPlace }) {
       </Block>
       {place.circle && <p className="small soft" style={{ marginTop: 24 }}>{t("place.seenBy", { circle: place.circle })}</p>}
       <div className="acts">
-        <button className="b" onClick={() => askAbout({ kind: "place", id: place.id, label: place.name })}>
+        {refers && <button className="b" onClick={() => askAbout({ kind: "place", id: place.id, label: place.name })}>
           <MessageCircle className="i" aria-hidden="true" />
           {t("circle.askThis")}
-        </button>
+        </button>}
       </div>
     </>
   );
