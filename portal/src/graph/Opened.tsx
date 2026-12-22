@@ -1,0 +1,89 @@
+import { Link } from "@tanstack/react-router";
+import { ArrowRight, Film, MessageCircle, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { refers } from "../api/messages";
+import { askAbout } from "../conversation/state";
+import { t, tn, type MessageKey } from "../i18n";
+import { useNames } from "../shell/people";
+import { clock } from "../time";
+import type { Held } from "./holdings";
+import type { Knot, Link as Edge } from "./model";
+import { storyOf } from "./story";
+import { quoted, useRowWords, Words } from "./words";
+
+const FEW = 9;
+/** How many of the rows one further on have their words read before somebody goes there. */
+const BEYOND = 50;
+
+/** A row that is read: its words in the middle, what it rests on before it and what came of it after. The threads of the picture run between them. */
+export function Opened({ held, knot, open, tell, close }: { held: Held; knot: Knot; open: (k: Knot) => void; /** Missing when there is no picture to tell it on. */ tell?: (k: Knot) => void; close: () => void }) {
+  const r = knot.row;
+  const words = useRowWords(), names = useNames();
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus({ preventScroll: true }), [knot]);
+  const came = held.came.use();
+  const before = knot.before.map((l) => ({ l, k: l.from })).sort((a, b) => a.k.t - b.k.t);
+  const after = knot.after.map((l) => ({ l, k: l.to })).sort((a, b) => a.k.t - b.k.t);
+  // Whatever fails here is said where the page says so, and asked again.
+  useEffect(() => { held.one(r.id).catch(() => {}); held.follow(knot, 1).catch(() => {}); }, [held, knot, r.id]);
+  useEffect(() => {
+    const beside = [...before, ...after].map((o) => o.k);
+    held.say(beside);
+    held.say(beside.flatMap((k) => [...k.before.map((l) => l.from), ...k.after.map((l) => l.to)]).slice(0, BEYOND), false);
+  }, [held, knot, came]); // eslint-disable-line react-hooks/exhaustive-deps
+  const facts = [words.how(r), words.ended(r)].filter(Boolean);
+  return (
+    <section className="gread" aria-label={t("graph.reading")} onKeyDown={(e) => { if (e.key === "Escape") (e.stopPropagation(), close()); }}>
+      <Side key={`b${r.id}`} name="graph.restsOn" rows={before} open={open} />
+      <div className="gmid">
+        <div className="gself swap" key={r.id}>
+          <i className="gpin" data-pin={r.id} />
+          <p className="gkind">{words.what(r)}</p>
+          <h2 ref={title} tabIndex={-1} className={quoted(knot) ? "quoted" : undefined}><Words k={knot} /></h2>
+          <p className="small soft">{words.when(r)}</p>
+          {facts.map((f) => <p key={f} className="small">{f}</p>)}
+          {(r.people.length > 0 || r.room) && (
+            <div className="gabout">
+              {r.kind !== "item" && <span className="small soft">{t("graph.about")}</span>}
+              {r.people.map((p) => <Link key={p.id} className="chip" to="/people/$id" params={{ id: p.id }} viewTransition>{names([p])}</Link>)}
+              {r.room && <Link className="chip" to="/rooms/$id" params={{ id: r.room.id }} viewTransition>{r.room.name}</Link>}
+            </div>
+          )}
+          <div className="gacts">
+            {knot.thread && <Link className="b pri sm" to="/threads/$id" params={{ id: knot.thread }} viewTransition>{t("graph.openThread")}<ArrowRight className="i" aria-hidden="true" /></Link>}
+            {tell && storyOf(knot).length > 3 && <button className="b sm" onClick={() => tell(knot)}><Film className="i" aria-hidden="true" />{t("graph.tellThis")}</button>}
+            {refers && <button className="b sm" onClick={() => askAbout({ kind: "row", id: r.id, label: r.text ?? "" })}><MessageCircle className="i" aria-hidden="true" />{t("graph.ask")}</button>}
+          </div>
+        </div>
+        <Side key={`a${r.id}`} name="graph.cameOfIt" {...(r.state === "open" && { none: "graph.notYet" as const })} rows={after} open={open} />
+      </div>
+      <button className="ib gclose" onClick={close} aria-label={t("graph.close")}><X className="i" aria-hidden="true" /></button>
+    </section>
+  );
+}
+
+const LINE: Record<Edge["as"], MessageKey | null> = { cites: null, draws_on: "graph.line.drawsOn", rests_on: null, serves: "graph.line.serves", closed_by: "graph.line.closed" };
+
+function Side({ name, none, rows, open }: { name: MessageKey; none?: MessageKey; rows: { l: Edge; k: Knot }[]; open: (k: Knot) => void }) {
+  const words = useRowWords();
+  const [most, setMost] = useState(FEW);
+  // That nothing is there to show is not said: it could be there for somebody else.
+  if (!rows.length && !none) return <div className="gside none" />;
+  const row = ({ l, k }: { l: Edge; k: Knot }, i: number): ReactNode => (
+    <li key={k.row.id + l.as} style={{ "--n": Math.min(i, 9) } as React.CSSProperties}>
+      <button className="gto" onClick={() => open(k)}>
+        <i className="gpin" data-pin={k.row.id} />
+        <span className={quoted(k) ? "quoted" : undefined}><Words k={k} /></span>
+        <span className={k.row.state === "open" ? "small will-t" : "small soft"}>{[LINE[l.as] && k.row.state !== "disputed" ? t(LINE[l.as]!) : words.what(k.row), words.ended(k.row) ?? clock(k.row.at)].join(" · ")}</span>
+      </button>
+    </li>
+  );
+  return (
+    <div className="gside">
+      <h3>{t(name)}</h3>
+      {rows.length === 0 && none && <p className="small soft">{t(none)}</p>}
+      <ol>{rows.slice(0, most).map(row)}</ol>
+      {rows.length > most && <button className="b sm gmore" onClick={() => setMost(most + 30)}>{tn("graph.more", rows.length - most)}</button>}
+    </div>
+  );
+}

@@ -152,6 +152,8 @@
 | grant store | the store that holds the statements in force as grants and evaluates every access question |  | [design/identity/access.md](design/identity/access.md) |
 | graph cutover | the stopped, backed-up, verified replacement of a pre-graph production database by a copy of itself that carries the backfill's graph |  | [operations/graph-cutover.md](operations/graph-cutover.md) |
 | graph import | copying everything the backfill's passes made from the finished copy into a freshly registered copy of production |  | [operations/graph-cutover-catch-up.md](operations/graph-cutover-catch-up.md) |
+| graph moment | the one moment the graph place shows, from the first day it holds to now; what came later is not drawn |  | [design/web/graph.md](design/web/graph.md) |
+| graph place | the portal's picture of the rows and edges one person may see: what happened stitched on the ground, and what Nora made of it standing over it on threads |  | [design/web/graph.md](design/web/graph.md) |
 | group room | a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | handoff note | what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
@@ -334,6 +336,7 @@
 | tag | a message that addresses Nora by mention, reply or trigger text and opens one called pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | target provenance | code-verified classification of a social action target as a listed unit member, a user-supplied target from the current turn, or an untrusted external reference |  | [design/social/actions.md](design/social/actions.md) |
 | telegram bridge | the only reader of Nora's Telegram bot account, which owns its capture, queueing and the platform contract for Telegram |  | [design/platform/telegram.md](design/platform/telegram.md) |
+| telling | one matter shown row by row in the order it came about, from the words somebody said to what Nora will do next |  | [design/web/graph.md](design/web/graph.md) |
 | tension | a lesson or learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |
 | the parts and connections of identity, resources, access and rooms |  |  | [design/identity/README.md](design/identity/README.md) |
