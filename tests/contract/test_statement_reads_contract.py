@@ -1,5 +1,6 @@
 """Shared contract for `StatementReads` (`FakeStatementReads` and `SqlStatementReads`): the rows
-standing on one resource, each subject as the identity it now is."""
+standing on one resource, each subject as the identity it now is, and the pages of subjects
+across many, in one order."""
 
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ from nora.domain.managed import (
     OutcomeStatus,
     PersonLifecycle,
 )
-from nora.domain.managed_ports import BindingStore, StatementReads
+from nora.domain.managed_ports import BindingStore, StatementReads, SubjectsAsked
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.statement_record import SqlStatementRecord
@@ -119,3 +120,93 @@ async def test_a_merged_subject_is_read_as_the_one_it_became_and_suspension_chan
     assert (rows[Identity("cy")].holder, rows[Identity("cy")].name) == (Identity("cy"), "Cy")
     unknown = rows[Identity("nobody-known")]
     assert (unknown.holder, unknown.name) == (Identity("nobody-known"), "")
+
+
+SPACE = ResourceAddress(ResourceKind.SPACE, "signal/space-1")
+EVERY = frozenset(Action)
+
+
+async def _subjects(stores: Stores, asked: SubjectsAsked, limit: int = 50) -> list[Any]:
+    """Every page of `asked` walked with `limit`, each holder with their name and count."""
+    found: list[Any] = []
+    after = None
+    while True:
+        page = await stores.reads.subjects_within(asked, after=after, limit=limit)
+        found += [(item.holder, item.name, item.statements) for item in page]
+        if len(page) < limit:
+            return found
+        after = page[-1].holder
+
+
+async def test_subjects_come_in_one_total_order_case_ignored_nameless_last(
+    stores: Stores,
+) -> None:
+    for person, name in (("p-b", "bea"), ("p-a2", "Ann"), ("p-a1", "ann"), ("p-z", "Zed"),
+                         ("p-same2", "Mo"), ("p-same1", "Mo"), ("p-blank", "")):
+        await _person(stores.bindings, person, name)
+    people = ("p-b", "p-a2", "p-a1", "p-z", "p-same2", "p-same1", "p-blank", "p-unknown")
+    out = await stores.record.change(add=(
+        *(_allow(p, ROOM) for p in people),
+        _allow("p-z", UNIT), _allow("p-z", ROOM, ROSTER),
+        Statement(ANYONE, Action.SPEAK, ROOM, Effect.ALLOW, authored()),
+    ), operation_id="op-seed")
+    assert out.status is OutcomeStatus.COMPLETE
+    asked = SubjectsAsked(places={ROOM: EVERY, UNIT: EVERY})
+    expected = [
+        (ANYONE, "", 1), (Identity("p-a1"), "ann", 1), (Identity("p-a2"), "Ann", 1),
+        (Identity("p-b"), "bea", 1), (Identity("p-same1"), "Mo", 1),
+        (Identity("p-same2"), "Mo", 1), (Identity("p-z"), "Zed", 2),
+        (Identity("p-blank"), "", 1), (Identity("p-unknown"), "", 1),
+    ]
+
+    assert await _subjects(stores, asked) == expected
+    assert await _subjects(stores, asked, limit=1) == expected
+    assert await _subjects(stores, asked, limit=2) == expected
+
+
+async def test_subjects_read_only_the_places_and_actions_asked(stores: Stores) -> None:
+    for person, name in (("ada", "Ada"), ("ada-before", "Ada too"), ("cy", "Cy")):
+        await _person(stores.bindings, person, name)
+    out = await stores.record.change(add=(
+        _allow("ada", ROOM), _allow("ada-before", ROOM), _allow("ada-before", OTHER),
+        Statement(Identity("cy"), Action.SPEAK, ROOM, Effect.DENY, authored()),
+        _allow("cy", SPACE),
+    ), operation_id="op-seed")
+    assert out.status is OutcomeStatus.COMPLETE
+    assert (await stores.bindings.consolidate(survivor="ada", former="ada-before")).status \
+        is OutcomeStatus.COMPLETE
+    asked = SubjectsAsked(places={ROOM: frozenset({Action.VIEW}), SPACE: EVERY})
+
+    assert await _subjects(stores, asked) == [
+        (Identity("ada"), "Ada", 1), (Identity("cy"), "Cy", 1)]
+    rows = await stores.reads.statements_of(asked, (Identity("ada"),))
+    assert {(row.statement.subject, row.statement.resource, row.holder) for row in rows} == {
+        (Identity("ada"), ROOM, Identity("ada")), (Identity("ada-before"), ROOM, Identity("ada"))}
+    assert await stores.reads.statements_of(asked, ()) == ()
+
+
+async def test_subjects_filter_by_person_and_by_part_of_a_name_taken_literally(
+    stores: Stores,
+) -> None:
+    for person, name in (("p1", "50%_off"), ("p2", "50xyoff"), ("p3", "Half_Moon"),
+                         ("p4", "halfmoon")):
+        await _person(stores.bindings, person, name)
+    out = await stores.record.change(add=(
+        *(_allow(p, ROOM) for p in ("p1", "p2", "p3", "p4")),
+        Statement(ANYONE, Action.VIEW, ROOM, Effect.ALLOW, authored()),
+    ), operation_id="op-seed")
+    assert out.status is OutcomeStatus.COMPLETE
+
+    async def holders(**filters: Any) -> list[Any]:
+        found = await _subjects(stores, SubjectsAsked(places={ROOM: EVERY}, **filters))
+        return [holder for holder, _, _ in found]
+
+    assert await holders(text="%_") == [Identity("p1")]
+    assert await holders(text="F_m") == [Identity("p3")]
+    assert await holders(text="50") == [Identity("p1"), Identity("p2")]
+    assert await holders(person=Identity("p4")) == [Identity("p4")]
+    assert await holders(person=ANYONE) == [ANYONE]
+    assert await holders(person=Identity("p4"), text="50") == []
+    rows = await stores.reads.statements_of(
+        SubjectsAsked(places={ROOM: EVERY}, text="moon"), (Identity("p3"), Identity("p1")))
+    assert {row.holder for row in rows} == {Identity("p3")}

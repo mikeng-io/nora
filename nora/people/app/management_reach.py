@@ -105,6 +105,8 @@ class Reach:
     lists: Mapping[tuple[str, str], tuple[ResourceAddress, ...]]
     questions: tuple[AccessQuestion, ...]
     verdicts: tuple[Verdict, ...]
+    #: Each resource of the tree with its parent, in reach or not: what lies below what.
+    above: Mapping[ResourceAddress, ResourceAddress | None] = MappingProxyType({})
 
     def find(self, resource_id: str) -> ReachedResource | None:
         return next((item for item in self.resources if item.id == resource_id), None)
@@ -271,6 +273,7 @@ async def read_reach(
         lists=MappingProxyType({key: tuple(value) for key, value in lists.items()}),
         questions=questions,
         verdicts=verdicts,
+        above=MappingProxyType({held.address: held.parent for held, _ in described}),
     )
 
 
@@ -291,9 +294,22 @@ def _readable(action: Action, asked: ReachedResource, reach: Reach) -> bool:
     return Action.DELEGATE in asked.actions
 
 
-def _opens(asked: ReachedResource, reach: Reach) -> bool:
-    """Whether the caller may read any statement at all on the asked resource."""
-    return any(_readable(action, asked, reach) for action in Action)
+def readable_actions(asked: ReachedResource, reach: Reach) -> frozenset[Action]:
+    """The actions whose statements the caller may read on `asked`: the one rule every read
+    of statements applies, none where the caller may read nothing."""
+    return frozenset(action for action in Action if _readable(action, asked, reach))
+
+
+def below(top: ReachedResource, reach: Reach) -> tuple[ReachedResource, ...]:
+    """`top` and every resource in reach beneath it in the tree, in or out of reach between."""
+    found = []
+    for item in reach.resources:
+        address: ResourceAddress | None = item.address
+        while address is not None and address != top.address:
+            address = reach.above.get(address)
+        if address is not None:
+            found.append(item)
+    return tuple(found)
 
 
 def _source(
@@ -315,12 +331,14 @@ def _source(
     return ShownSource("member_list", reach.id_of(places[0]) if len(places) == 1 else None)
 
 
-async def _pending(
+async def pending_on(
     record: StatementRecord, bindings: BindingStore, topology: TopologySource,
-    asked: ResourceAddress,
-) -> frozenset[Subject] | None:
-    """Subjects unpublished here (any block, an open operation here); None is unknown."""
-    pending: set[Subject] = set(await record.blocked_subjects())
+    places: frozenset[ResourceAddress],
+) -> Mapping[ResourceAddress, frozenset[Subject]] | None:
+    """Subjects unpublished on each place (any block, an open operation there); None is
+    unknown. An operation on another place is never read beyond where it stands."""
+    blocked = frozenset(await record.blocked_subjects())
+    pending: dict[ResourceAddress, set[Subject]] = {place: set(blocked) for place in places}
     for operation in await bindings.incomplete_operations():
         if operation.kind not in _SUBJECT_OPS:
             continue
@@ -332,7 +350,8 @@ async def _pending(
             scope = Scope(ScopeKind(target.get("kind")), str(target.get("id", "")))
         except (ValueError, OperationError):
             return None
-        if await topology.address_of(scope) != asked:
+        place = await topology.address_of(scope)
+        if place not in pending:
             continue
         if "subject" not in snapshot:
             return None
@@ -340,16 +359,41 @@ async def _pending(
         if subject is None:
             if operation.kind == "revoke_access":
                 return None
-            pending.add(ANYONE)
+            pending[place].add(ANYONE)
         elif isinstance(subject, str) and subject.strip() == subject and subject:
-            pending.add(Identity(subject))
+            pending[place].add(Identity(subject))
         else:
             return None
-    return frozenset(pending)
+    return MappingProxyType({place: frozenset(held) for place, held in pending.items()})
 
 
 def _source_order(source: ShownSource) -> tuple[str, bool, str]:
     return source.kind, source.resource is None, source.resource or ""
+
+
+def shown_on(
+    asked: ReachedResource, rows: tuple[HeldStatement, ...], reach: Reach,
+    services: Mapping[str, frozenset[str]], pending: frozenset[Subject],
+) -> list[ShownStatement]:
+    """The rows standing on `asked` that the caller may read, each statement once under its
+    holder with all of its sources."""
+    readable = readable_actions(asked, reach)
+    grouped: dict[tuple[Subject, Action, Effect], list[HeldStatement]] = {}
+    for row in rows:
+        statement = row.statement
+        if statement.resource == asked.address and statement.action in readable:
+            grouped.setdefault((row.holder, statement.action, statement.effect), []).append(row)
+    shown = []
+    for (holder, action, effect), held in grouped.items():
+        sources = {_source(row, reach, services) for row in held}
+        shown.append(ShownStatement(
+            holder=holder, name=held[0].name, action=action, effect=effect,
+            sources=tuple(sorted(sources, key=_source_order)),
+            since=min(row.since for row in held),
+            in_force=not asked.retired and not any(
+                {row.statement.subject, row.holder} & pending for row in held),
+        ))
+    return shown
 
 
 def statement_key(item: ShownStatement) -> tuple[str, str, str]:
@@ -369,27 +413,13 @@ async def list_statements(
     if reach is None:
         return outcome, None
     asked = reach.find(resource)
-    if asked is None or not _opens(asked, reach):
+    if asked is None or not readable_actions(asked, reach):
         return complete(), None
     rows = await reads.statements_on(asked.address)
-    pending = await _pending(record, bindings, topology, asked.address)
+    pending = await pending_on(record, bindings, topology, frozenset({asked.address}))
     if pending is None:
         return unavailable("publication-unknown"), None
-    grouped: dict[tuple[Subject, Action, Effect], list[HeldStatement]] = {}
-    for row in rows:
-        statement = row.statement
-        if _readable(statement.action, asked, reach):
-            grouped.setdefault((row.holder, statement.action, statement.effect), []).append(row)
-    shown = []
-    for (holder, action, effect), held in grouped.items():
-        sources = {_source(row, reach, services) for row in held}
-        shown.append(ShownStatement(
-            holder=holder, name=held[0].name, action=action, effect=effect,
-            sources=tuple(sorted(sources, key=_source_order)),
-            since=min(row.since for row in held),
-            in_force=not asked.retired and not any(
-                {row.statement.subject, row.holder} & pending for row in held),
-        ))
+    shown = shown_on(asked, rows, reach, services, pending[asked.address])
     if not await still_held(reach, authority=authority):
         return unavailable("reach-changed"), None
     return complete(), tuple(sorted(shown, key=statement_key))

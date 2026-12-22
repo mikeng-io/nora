@@ -10,7 +10,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
-from nora.domain.access_contract import ResourceAddress, ResourceRegistry, Statement, Subject
+from nora.domain.access_contract import (
+    Action,
+    Identity,
+    ResourceAddress,
+    ResourceRegistry,
+    Statement,
+    Subject,
+)
 from nora.domain.account_linking import ConsentProof, PendingLink
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
@@ -443,10 +450,53 @@ class HeldStatement:
     since: datetime
 
 
+@dataclass(frozen=True)
+class SubjectsAsked:
+    """The statements a page of subjects is read from: on each place, only the actions named
+    there; then only those of `person` (*anyone* is ANYONE) and of a holder whose display
+    name holds `text`, case ignored and every character literal."""
+
+    places: Mapping[ResourceAddress, frozenset[Action]]
+    person: Subject | None = None
+    text: str | None = None
+
+
+@dataclass(frozen=True)
+class HeldSubject:
+    """A holder of statements as `subjects_within` finds them, with how many statements (a
+    resource, an action and an effect) they hold there."""
+
+    holder: Subject
+    name: str
+    statements: int
+
+
+def subject_place(holder: Subject, name: str) -> tuple[int, str, str]:
+    """The order of subjects and a cursor's place in it: *anyone*, then by display name case
+    ignored, then by id; nameless last. Compared code point by code point, as SQL's "C"."""
+    if not isinstance(holder, Identity):
+        return 0, "", ""
+    return (1 if name else 2), name.lower(), holder.id
+
+
 @runtime_checkable
 class StatementReads(Protocol):
-    """Reads Nora's statement record one resource at a time; a failure raises."""
+    """Reads Nora's statement record one resource at a time, or a page of subjects across
+    many; a failure raises."""
 
     async def statements_on(self, resource: ResourceAddress) -> tuple[HeldStatement, ...]:
         """Every row standing on `resource` itself, never on its ancestors or children."""
+        ...
+
+    async def subjects_within(
+        self, asked: SubjectsAsked, *, after: Subject | None, limit: int,
+    ) -> tuple[HeldSubject, ...]:
+        """At most `limit` holders of a statement `asked` names, in `subject_place` order and
+        past `after`'s place as their name now gives it."""
+        ...
+
+    async def statements_of(
+        self, asked: SubjectsAsked, holders: tuple[Subject, ...],
+    ) -> tuple[HeldStatement, ...]:
+        """Every row `asked` names that `holders` hold, a merged subject's under its survivor."""
         ...
