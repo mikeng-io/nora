@@ -3,7 +3,7 @@
 // months once a hand goes there.
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { SignedOut, Refused, Unavailable } from "../api/client";
-import { holding, holdings, holdingWords, LINES, type Holding, type Holdings, type HoldingsAsked } from "../api/holdings";
+import { holding, holdings, holdingWords, LINES, type Holding, type Holdings, type HoldingsAsked, type HoldingWhole } from "../api/holdings";
 import { q } from "../api/queries";
 import { nowMs } from "../now";
 import { store, type Store } from "../shell/store";
@@ -140,28 +140,40 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
 
   /** Those that a whole answer did not have, so they are not there, or not any more. */
   const gone = new Set<string>();
+  /** The last round of reading that found something changed or taken back in each room. What was asked for before that may come with words that are not so any more. */
+  const turned = new Map<string | undefined, number>();
+  let round = 0;
+  const late = (row: Holding, asked: number) => row.kind === "item" && (turned.get(row.room?.id) ?? 0) > asked;
   /** Reads rows by name, with their words. What an answer in part does not have is asked for again. */
   async function words(unit: string, ids: string[]) {
     for (let left = ids; left.length;) {
-      const names = left;
-      const got = await ask([unit, names], async () => {
+      const names = left, began = round;
+      const got = await ask([unit, names, began], async () => {
         const read = await holdingWords(unit, names);
         if (!all(read.payload) && !read.payload!.items.length) throw new Part(read.when);
         return read;
       });
-      const part = !all(got), there = new Set(got?.items.map((row) => (enter(foundIn(got, row, unit), true), row.id)));
-      left = names.filter((id) => !there.has(id));
+      const part = !all(got), there = new Set<string>();
+      left = [];
+      for (const row of got?.items ?? []) {
+        there.add(row.id);
+        if (late(row, began)) left.push(row.id); else enter(foundIn(got!, row, unit), true);
+      }
+      const lost = names.filter((id) => !there.has(id));
       came.set(came.get() + 1);
-      if (part) { await drop(); continue; }
-      left.forEach((id) => gone.add(id));
-      return drop(left);
+      if (part) { left.push(...lost); await drop(); continue; }
+      lost.forEach((id) => gone.add(id));
+      await drop(lost);
     }
   }
   /* Words that somebody waits for go before those that are only good to have. */
   const wanted = new Set<Knot>(), later = new Set<Knot>(), asked = new Set<Knot>();
+  /** Those that are to be read again though they are being read: they may have been answered before that, and wait for others that were not. */
+  const twice = new Set<Knot>();
   let out = 0, gathers = false;
   function say(knots: Iterable<Knot>, now = true, again = false) {
     for (const k of knots) {
+      if (again && asked.has(k)) twice.add(k);
       if ((k.read && !again) || asked.has(k) || wanted.has(k)) continue;
       if (now) later.delete(k);
       (now ? wanted : later).add(k);
@@ -177,18 +189,18 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
       if (!batch.length) return;
       for (const k of batch) (wanted.delete(k), later.delete(k), asked.add(k));
       out++;
-      void words(batch[0]!.unit, batch.map((k) => k.row.id)).catch(() => {}).finally(() => { batch.forEach((k) => asked.delete(k)); out--; send(); });
+      void words(batch[0]!.unit, batch.map((k) => k.row.id)).catch(() => {}).finally(() => { batch.forEach((k) => asked.delete(k)); out--; say(batch.filter((k) => twice.delete(k)), true, true); send(); });
     }
   }
   /** What she believes and means to do is little and matters most, so all of it is read once the picture stands. */
   const quietly = () => say(graph.get().knots.filter((k) => k.row.kind === "claim" || k.row.kind === "intention").reverse(), false);
 
-  let reach = 0;
+  let reach = 0, rests = 0;
   const reading = store(false);
   async function back() {
     const { since, knots } = graph.get();
     // While there is nothing yet to look at it goes on by itself.
-    if (reading.get() || since <= -FARTHEST || (knots.length && reach > since + AHEAD)) return;
+    if (reading.get() || performance.now() < rests || since <= -FARTHEST || (knots.length && reach > since + AHEAD)) return;
     reading.set(true);
     try {
       const more = await rows(slices(since - WINDOW, since));
@@ -197,6 +209,10 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
       tell();
       if (!whole && !next) soon(pause);
       quietly();
+    } catch (error) {
+      // What is refused now is refused in a moment too, however many notices come.
+      if (error instanceof Refused) rests = performance.now() + APART;
+      throw error;
     } finally {
       reading.set(false);
     }
@@ -212,11 +228,13 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
     whole = now.whole && (whole || graph.get().since === since);
     const there = new Set(now.found.map((f) => f.row.id));
     // What was changed or taken back says only in which room, so all that was said there may read otherwise now.
-    const turned = new Set(now.found.flatMap(({ row }) => ((row.form === "edit" || row.form === "removal") && !graph.get().of(row.id) ? [row.room?.id] : [])));
+    const before = round;
+    for (const { row } of now.found) if ((row.form === "edit" || row.form === "removal") && !graph.get().of(row.id)) turned.set(row.room?.id, before + 1);
+    round++;
     gone.clear();
     await weave(now.found);
     tell();
-    say([...were.filter(({ row }) => !there.has(row.id) || (row.kind === "item" && row.text && turned.has(row.room?.id))), ...stale], true, true);
+    say([...were.filter((k) => !there.has(k.row.id)), ...every().filter(({ row }) => row.text && late(row, before)), ...stale], true, true);
     quietly();
   }
   let last = -Infinity, going: Promise<void> | undefined, also = false, next = 0, apart = APART, pause = APART;
@@ -245,7 +263,8 @@ async function begin(client: QueryClient, me: string): Promise<Held> {
     graph, came, trouble, back: reading, say,
     earlier(day) { reach = Math.min(reach, day); back().catch(() => {}); },
     async one(id) {
-      const got = await ask(id, () => holding(id));
+      let began: number, got: HoldingWhole | null;
+      do { began = round; got = await ask([id, began], () => holding(id)); } while (got && late(got, began));
       if (!got) { gone.add(id); await drop([id]); return null; }
       const { thread, unit, ...row } = got, k = enter({ row, unit, part: cutOf(row) }, true);
       if (k) k.thread = thread;
