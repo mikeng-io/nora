@@ -1,24 +1,4 @@
-"""A shared item's still picture renders as `[cover image …]` and is recorded
-as one.
-
-A reel shared into an Instagram group must not render as
-`[shared reel by @x <link>] [image <handle>]`: asked "what is in this reel",
-the model would fetch the `[image …]`, read the one frame the reel's cover is,
-and tell the room it could not see the clip, with `instagram_read` in its
-tools and the link in the line. "image" would name a picture that is not the
-thing being asked about. These pin the vocabulary half:
-
-* the label a preview ref earns, and only a preview ref;
-* the placeholder grammar every consumer shares (`placeholders_in`,
-  `enrich_placeholders`, `body_with_handles`, `label_agrees`), so the new
-  label is found and rewritten exactly like the old one;
-* `MediaBlob.role`, the one field that carries "this is a cover" past the
-  parser into `media_json`, where `media_fetch` reads it, and its backward
-  compatibility with every row written without it.
-
-A share whose link validated carries no picture at all, so `[cover image …]`
-is the fallback for a share with no link, and the lines here are that shape.
-"""
+"""A shared item's still picture renders as `[cover image …]` and is recorded as one."""
 
 from __future__ import annotations
 

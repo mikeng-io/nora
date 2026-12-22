@@ -8,7 +8,6 @@ import { CityPicture } from "../circle/CityPicture";
 import { AnswerChips, useInvite } from "../circle/Events";
 import { OfferChips } from "../cards/OfferChips";
 import { listed, t } from "../i18n";
-import { Arches } from "../shell/icons";
 import { Avatars, useNames } from "../shell/people";
 import { Pull } from "../thread/Pull";
 import { clock } from "../time";
@@ -28,7 +27,6 @@ export function ThreadsPage({ unit: chosen }: { unit?: string }) {
         <div>
           <h1>{t("threads.title")}</h1>
         </div>
-        <Link className="b over" to="/graph" viewTransition><Arches />{t("nav.graph")}</Link>
         {units.length > 1 && <UnitChoice units={units} current={unit} />}
       </div>
       <ReadNotice error={rooms.error} what={t("read.rooms")} />

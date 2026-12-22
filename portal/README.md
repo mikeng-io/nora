@@ -60,7 +60,7 @@ one still picture when it says so.
 
 ## Glass
 
-The menu, the conversation, what lies on the map and the phone's bar are Glisse's glass
+The menu, the conversation, what lies on the map and the phone's button are Glisse's glass
 ([ADR 0048](../docs/adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md)), coloured by the
 `--lg-` tokens at the top of `styles.css`. A large pane is `src/shell/Glaze.tsx`, which is frosted and does
 not bend; an element with a `view-transition-name` hides what is behind it from glass inside it, so
@@ -80,6 +80,20 @@ The conversation is `src/conversation/`: assistant-ui's unstyled parts for behav
 given its lines by `runtime.ts`. `src/api/messages.ts` reads and writes the person's portal room, and
 `src/api/changes.ts` listens for Nora's notices while the page is looked at. What a message cannot carry
 yet, such as what it is about, is offered on the sample only (`refers`). Diagrams, the conversation and documents load when first needed.
+
+## Music
+
+`src/music/queue.ts` holds the rules of [a group's music](../docs/design/web/music.md), `speaker.ts` is this device
+as the one that plays, and `Dance.tsx` draws the song from loudness that `levels.ts` works out beforehand. The sample
+plays invented tunes. To play real songs from several devices, with yt-dlp and ffmpeg installed:
+
+```bash
+export VITE_NORA_MUSIC=1
+npm run build && npm run preview
+```
+
+`dev/music.ts` then keeps one list for every page that is open, and logs each step with whether that screen was on.
+It asks nobody who they are, so it is for this machine or a private network only.
 
 ## On the device
 

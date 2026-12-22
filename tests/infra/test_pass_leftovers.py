@@ -14,6 +14,8 @@ from nora.agent.egress import LeakGuard
 from nora.agent.guards import ToolCallLog
 from nora.agent.ports import adapt
 from nora.doctrine.loader import Doctrine
+from nora.infra.social.render import render
+from nora.infra.social.views import ItemView, PostView, Result, StoryView
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, PENDING_PASS_STIMULUS
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -29,6 +31,7 @@ from nora.memory.wire import admission
 from nora.obs.metrics import Metrics
 from nora.testing.room_slots import FakeRoomSlots
 from tests.infra.test_cognitive_graph_admission import PASS
+from tests.infra.test_graph_read_tools import specs
 from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.unit.test_engagement_pipeline import _msg
@@ -135,6 +138,139 @@ async def test_document_pass_records_only_identity_and_revision_with_status(scen
     assert receipt["tool"] == "document_read" and receipt["status"] == "ok"
     assert receipt["arguments"] == {"document_id": key.hex[:12]}
     assert [json.loads(text) for text in receipt["result"]] == [result]
+
+
+async def test_interactive_story_caption_is_never_searchable(scenario):
+    story_term = "generatedmoonflower"
+    post_term = "generatedsunflower"
+    control_term = "generatedsearchcontrol"
+    await scenario.claim("claim:story-control", content={"text": control_term})
+    frame = ItemView("image", "https://example.test/story-frame.jpg", caption=story_term)
+    post_link = "https://www.instagram.com/p/SynthPost01/"
+    views = (
+        ("https://www.instagram.com/stories/fixture.friend/",
+         StoryView(author="fixture.friend", expires_at=None, items=(frame,)), story_term),
+        (post_link,
+         PostView(author="fixture.friend", caption=post_term, taken_at=None, items=()), post_term),
+    )
+    w, acts = wiring(scenario, clock=lambda: AT)
+    hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",
+                       tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None, metrics=w.metrics)
+    with act_pass(AUTHORITY, ActEnvelope(acts)):
+        for index, (link, view, term) in enumerate(views):
+            result = render(Result("ok", view=view), max_chars=1000)
+            assert term in result["text"]
+            call = event(tool_use("social_fetch", key=f"use-{index}", link=link), result)
+            hook._before_pass_tool(call)
+            await hook._record_pass_tool(call)
+
+    async with scenario.engine.connect() as conn:
+        items = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+    raw = "\n".join(part for item in items for part in item.content)
+    receipts = [json.loads(item.content[0]) for item in items]
+    assert len(receipts) == 2
+    assert post_term in raw and post_link in raw
+    assert story_term not in raw and "story-frame.jpg" not in raw
+    assert {
+        "tool": "social_fetch", "native": True, "arguments": {}, "status": "ok",
+        "result": [json.dumps({"source_kind": "instagram_story"})],
+    } in receipts
+
+    search = specs(scenario, clock=lambda: WALL + timedelta(minutes=1))["graph_search"]
+    found = await search(exact_terms=[control_term])
+    assert found["status"] == "ok" and control_term in found["rows"], found
+    missed = await search(exact_terms=[story_term])
+    assert missed["status"] == "nothing_found", missed
+
+
+@pytest.mark.parametrize("asked", [
+    {"platform": "instagram", "person": "generatedsubject", "what": "story"},
+    {"link": "https://www.instagram.com/stories/generatedsubject/"},
+    {"url": "https://www.instagram.com/stories/generatedsubject/101/"},
+    {"link": " instagram.com/stories/generatedsubject/"},
+    {"tool": "media_fetch", "code": "[image igstory-0a1b2c3d4e]",
+     "question": "is it generatedsubject?"},
+])
+async def test_a_story_read_without_a_story_result_keeps_no_subject(scenario, asked):
+    asked = dict(asked)
+    tool = asked.pop("tool", "social_fetch")
+    w, acts = wiring(scenario, clock=lambda: AT)
+    hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",
+                       tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None, metrics=w.metrics)
+    failed = {"status": "unavailable", "note": "I couldn't open generatedsubject just now."}
+    profile = {"platform": "instagram", "person": "generatedcontrol", "what": "profile"}
+    with act_pass(AUTHORITY, ActEnvelope(acts)):
+        for key, name, arguments in (
+            ("story", tool, asked), ("profile", "social_fetch", profile),
+        ):
+            call = event(tool_use(name, key=f"use-{key}", **arguments), failed)
+            hook._before_pass_tool(call)
+            await hook._record_pass_tool(call)
+
+    async with scenario.engine.connect() as conn:
+        items = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+    receipts = [json.loads(item.content[0]) for item in items]
+    assert len(receipts) == 2 and all(r["status"] == "unavailable" for r in receipts)
+    assert {} in [r["arguments"] for r in receipts]
+    assert profile in [r["arguments"] for r in receipts]
+    story = next(r for r in receipts if r["arguments"] != profile)
+    assert "generatedsubject" not in json.dumps(story)
+
+
+async def test_interactive_story_media_fetch_followup_is_never_searchable(scenario):
+    """A story frame look keeps only the receipt whether it answered, was cancelled or crashed:
+    the code and the question go with the content, even with no `source_kind` to read."""
+    story_term = "generatedstoryvision"
+    question_term = "generatedstoryquestion"
+    story_code = "igstory-0a1b2c3d4e"
+    other_term = "generatedpublicvision"
+    other_url = "https://example.test/generated-public-photo.jpg"
+    control_term = "generatedmediacontrol"
+    await scenario.claim("claim:media-control", content={"text": control_term})
+    w, acts = wiring(scenario, clock=lambda: AT)
+    hook = ToolCallLog(conversation_id=ROOM, conversation_type="group",
+                       tag_id=CONTEXT.pass_id, cacheable=frozenset(), store=None, metrics=w.metrics)
+    asked = {"code": story_code, "question": f"what is the {question_term}?"}
+    crashed = SimpleNamespace(
+        tool_use=tool_use("media_fetch", key="use-story-crashed", **asked), cancel_message=None,
+        result={"status": "error", "content": [{"text": "Error: RuntimeError - generated"}]},
+    )
+    calls = (
+        event(tool_use("media_fetch", key="use-story-frame", **asked), {
+            "status": "ok", "code": story_code, "description": story_term,
+            "source_kind": "instagram_story",
+        }),
+        event(tool_use("media_fetch", key="use-story-cancelled", **asked),
+              {"status": "error"}, cancel="guard veto"),
+        crashed,
+        event(tool_use("media_fetch", key="use-public-photo", url=other_url),
+              {"status": "ok", "description": other_term}),
+    )
+    with act_pass(AUTHORITY, ActEnvelope(acts)):
+        for call in calls:
+            hook._before_pass_tool(call)
+            await hook._record_pass_tool(call)
+
+    async with scenario.engine.connect() as conn:
+        items = await acts.read_pass_items(conn, UNIT, CONTEXT.pass_id)
+    raw = "\n".join(part for item in items for part in item.content)
+    receipts = [json.loads(item.content[0]) for item in items]
+    assert len(receipts) == 4
+    assert other_term in raw and other_url in raw
+    for term in (story_term, question_term, story_code):
+        assert term not in raw, term
+    for status in ("ok", "cancelled", "error"):
+        assert {
+            "tool": "media_fetch", "native": True, "arguments": {}, "status": status,
+            "result": [json.dumps({"source_kind": "instagram_story"})],
+        } in receipts, status
+
+    search = specs(scenario, clock=lambda: WALL + timedelta(minutes=1))["graph_search"]
+    found = await search(exact_terms=[control_term])
+    assert found["status"] == "ok" and control_term in found["rows"], found
+    for term in (story_term, question_term):
+        missed = await search(exact_terms=[term])
+        assert missed["status"] == "nothing_found", missed
 
 
 async def test_unavailable_graph_search_is_recorded_as_unavailable(scenario):

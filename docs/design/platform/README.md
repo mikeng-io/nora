@@ -1,6 +1,6 @@
 ---
 class: design
-subject: "the platform layer: bridges, the queue between them and Nora, admission, durable capture and one outbound contract"
+subject: "the platform layer: bridges, how their events are handed over to Nora, admission, durable capture and one outbound contract"
 owns:
   - platform bridge: the independent process that holds one platform account and turns its native traffic into Nora's typed events
   - admission projection: the read-only copy of policy and identity a bridge checks before it captures anything
@@ -31,8 +31,8 @@ A bridge produces [items](../cognition/observation.md) and performs
 | part | responsibility |
 |---|---|
 | **bridge** (one per platform) | the account session; normalising native events once; admission before capture; the durable journal; media custody; synchronous sends, reactions and reads |
-| **queue** | one ordered stream of captured events per platform account, with pending-delivery state, persisted across app restarts |
-| **app side** | one client for every bridge; one stream reader per stream; the ingest and engagement work that follows |
+| **hand-over** | one of two, by the bridge's configuration: the **queue**, one ordered stream of captured events per platform account with pending-delivery state, persisted across app restarts; or [`intake`](../api/contracts.md#telling-nora-something), to which the bridge submits each event as an operation, keeping its own place in the journal |
+| **app side** | one client for every bridge; one stream reader per queue stream, and the owner of bridge events in `intake`, which record an event and its work by one rule; the ingest and engagement work that follows |
 | **action record** | each outbound effect's identity, request, state and platform reference |
 
 Platform differences stop at the bridge: how an account is identified, which
@@ -66,13 +66,27 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    identity.
 3. **Capture commit point.** The bridge appends the event to its journal and
    syncs it before anything else. The journal is a retry spool for the
-   queue, not a second record. If it cannot hold the event, the bridge stops
+   hand-over, not a second record. If it cannot hold the event, the bridge stops
    receiving from the platform rather than dropping the oldest input and
    continuing as though capture were complete.
-4. **Enqueue and receipt.** The journal publishes to the queue in order.
-   A queued receipt, such as a reaction, means *queued* and nothing more. It is
-   sent only for an addressed event from an admitted sender, once the event is
-   in the queue, and never for a room or sender the policy denies.
+4. **Hand-over and receipt.** The journal hands its events over in order,
+   one at a time, to the queue or to `intake`. An event is *handed over* when
+   Nora owns it durably: `intake` answers only once her record of the event and
+   its work is durable, and the queue holds an entry until the reader has made
+   that record. Either way a repeat is recognised by its source and acts once.
+   Over `intake` the bridge keeps how far it has handed over, so a restart
+   sends nothing Nora already holds; a lost place means sending from the start.
+   An event Nora refuses as broken or too large is **set aside** for the
+   operator, as evidence the bridge keeps and Nora does not, and never holds up
+   the ones behind it. The operator sees how many are set aside and the age of
+   the oldest, in the bridge's health and in `system`, and can have them sent
+   again. A refusal that says the installation is wrong, not the
+   event (not signed in, not allowed, a version Nora does not know), holds the
+   journal where it is while capture goes on. A queued receipt, such as a
+   reaction, means *queued*: handed over, by either route, and nothing more. It
+   is sent only for an addressed event from an admitted sender, once the event
+   is handed over, never for one set aside, and never for a room or sender the
+   policy denies.
 5. **Ownership until durable.** The app keeps a queue entry pending until the
    event's ingest and turn are finished, or each piece of deferred work has a
    durable owner. A swallowed failure is a typed outcome (done, intentionally
@@ -86,7 +100,7 @@ Events from different conversations run in parallel. Within a conversation,
 ingest keeps arrival order, so an edit cannot be recorded before the message it
 edits, while recording later input never waits for a model turn in progress.
 
-**Limits.** The queue guarantees continuity across app stops and replacements.
+**Limits.** The journal and the hand-over guarantee continuity across app stops and replacements.
 It cannot recover what the platform delivered before the bridge captured it, a
 destroyed disk, or exactly-once effects a destination cannot provide.
 
@@ -135,15 +149,15 @@ subject; this bundle owns only the handoff.
 
 Bridges and the app talk over a private network. Each service proves itself with a
 credential of its own ([callers](../api/callers.md#who-is-asking)), so a bridge is known
-as that bridge and reaches only its own account's scope; no bridge publishes a port. A bridge sees the queue, its own
-session state and its own journal, never the app's database or model
+as that bridge and reaches only its own account's scope; no bridge publishes a port. A bridge sees the queue or `intake`,
+its own session state and its own journal, never the app's database or model
 configuration, and the app never holds a platform credential.
 
 ## Why this shape
 
 - **Independent bridges** keep a release of the app from dropping the
   platform's session or its connection to a voice channel.
-- **A durable journal and an ordered queue** make the loss window explicit:
+- **A durable journal and an ordered hand-over** make the loss window explicit:
   before capture, nothing is promised; after it, nothing is dropped.
 - **One contract** keeps platform code out of cognition and makes every
   platform's failure look the same to it.

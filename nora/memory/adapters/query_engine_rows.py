@@ -513,7 +513,11 @@ def _live_rows(
             latest.c.exposure == c.exposure,
             latest.c.lineage == c.lineage,
         )
-        image = sa.case((safe, image.op("||")(updated)), else_=image)
+        # An edit whose limits differ from its message's is not applied, and the old words
+        # are not offered in its place.
+        withheld = sa.func.jsonb_build_object("edit_withheld", sa.true(), type_=JSONB)
+        image = sa.case((safe, image.op("||")(updated)),
+                        (latest.c.ts.is_not(None), image.op("||")(withheld)), else_=image)
     return sa.select(
         key.label("graph_id"), image.label("image"), revoked.label("revoked"),
     ).select_from(source_table).where(
