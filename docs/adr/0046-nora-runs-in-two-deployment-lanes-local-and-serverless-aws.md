@@ -45,8 +45,8 @@ scales on demand.
    `app/` packages and satisfy the same behavioral and contract suites. Cloud bindings live
    strictly in optional adapters, slim runtime entrypoints, and deployment infrastructure (with
    operational topology documented under `docs/operations/` when built). AWS is a deployment
-   option in this repository, for anyone who deploys Nora (operator, 2026-12-22): its Terraform
-   lives under `deploy/aws/`. The operator's own running Nora stays on the local lane.
+   option in this repository, and its Terraform lives here (operator, 2026-12-22), proposed under
+   `deploy/aws/`. The operator's own running Nora never moves to AWS (operator, 2026-12-22).
 2. **Multi-process safety becomes a core prerequisite.** Before any horizontal AWS lane runs:
    - The room conversation slot (`docs/design/cognition/execution.md`) moves from process memory
      into PostgreSQL, as a lease with an owner and an expiry time, because a frozen function keeps
@@ -69,10 +69,10 @@ scales on demand.
      zero model logic.
    - **One minimal Fargate task for the self-hosted Ory stack** (Kratos, Keto and,
      once client sign-in ships, Hydra; VPC-local on AWS),
-     avoiding external cross-cloud hops on every room admission check. If Nora's Cognitive Graph
-     Aurora cluster is configured to auto-pause at `0 ACU`, Ory uses its own small store (because
-     an always-on Kratos courier polling a shared cluster prevents auto-pause); if Ory shares
-     Nora's Aurora cluster, the cluster stays warm at `≥ 0.5 ACU`. **Ory Network** remains an
+     avoiding external cross-cloud hops on every room admission check. If Nora's database
+     is set to pause when idle (Aurora at `0 ACU`, or Neon's scale to zero), Ory uses its own
+     small store, because an always-on Kratos courier polling a shared database keeps it awake. If
+     Ory shares Nora's database, that database never pauses. **Ory Network** remains an
      optional cloud-portable alternative for operators willing to accept its non-AWS hosting and
      non-SLA tier trade-offs.
 5. **Direct per-room intake, single Engagement SQS FIFO queue, and event-driven waking.**
@@ -86,13 +86,16 @@ scales on demand.
      onto **one Engagement SQS FIFO queue** (`MessageGroupId = room_id`), while durable
      `bridge_work` rows in PostgreSQL remain the authority for retry and outage waiting so SQS
      receive-count DLQs never drop human input during an outage.
+   - The change feed (`nora/infra/sql/changes.py`) holds a `LISTEN` connection, which keeps the
+     database awake and is lost when a function freezes. This ADR proposes no live stream on AWS:
+     the portal reads at intervals, as it does whenever it has none.
    - Today's bridges hand events over through Redis. They must first move to `intake`
      ([contracts](../design/api/contracts.md)), which this lane depends on.
    - **EventBridge Scheduler** drives mutable due intentions, reminders, and scheduled reviews
      (which may be revised or dropped in PostgreSQL before due time), and replaces every in-process
      polling loop, because a loop would keep the database awake; cross-loop exclusion between
-     room-keyed engagement and unit-keyed reflection is enforced by the durable PostgreSQL
-     room-slot locks (Decision 2).
+     room-keyed engagement and unit-keyed reflection is enforced by the PostgreSQL
+     room-slot lease (Decision 2).
 6. **Full serverless cognition and API compute via Lambda Durable Functions.**
    - **Unified API:** The unmodified `aiohttp` v1 API runs on **Standard AWS Lambda** via **AWS
      Lambda Web Adapter** (API Gateway / Function URLs act strictly as HTTP transport; Nora's doors
@@ -123,15 +126,16 @@ scales on demand.
      Lambda Network Connectors (`docs/design/security/README.md`).
 8. **Neon or Aurora PostgreSQL Serverless v2, with direct `asyncpg` connections (no pooler, no RDS
    Proxy).**
-   - The deployer chooses the database (operator, 2026-12-22). Nora receives an ordinary PostgreSQL
-     address and holds no code for either vendor. Neon suits a small install; Aurora keeps the
-     data inside the AWS account.
+   - The operator is considering Neon because it is free at small scale, and wants Aurora offered
+     as an option (2026-12-22). This ADR proposes that whoever deploys Nora chooses. Nora receives
+     an ordinary PostgreSQL address and holds no code for either vendor.
    - On Neon she uses the direct address: its transaction pooler carries neither `LISTEN` nor
      session locks. Neon also suspends an idle database and drops its connections, so nothing
      may depend on a connection staying open.
    - Nora connects directly over wire-protocol `asyncpg` with small per-Lambda pools
-     (`pool_size=1`) and explicit **Lambda reserved-concurrency caps** sized to Aurora's
-     `max_connections` for the configured ACU range so elastic bursts cannot exhaust connections.
+     (`pool_size=1`) and explicit **Lambda reserved-concurrency caps** sized to the
+     database's connection limit (Aurora's for its ACU range, or the Neon compute's) so elastic
+     bursts cannot exhaust connections.
    - Dropping RDS Proxy removes its fixed hourly floor, enables Aurora `0 ACU` auto-pause (when
      Ory does not poll the same cluster and no frequent poller keeps it awake), preserves
      `default_transaction_read_only` startup enforcement, and avoids proxy session pinning on
@@ -163,20 +167,23 @@ scales on demand.
 - Moving room-slot locks to PostgreSQL and making boot recovery peer-safe strengthens correctness
   even for local upgrades and multi-worker testing.
 - Dropping RDS Proxy and running Ory on a minimal VPC-local Fargate task cuts fixed monthly floor
-  costs while keeping identity inside AWS and preserving Aurora `0 ACU` auto-pause.
+  costs while keeping identity inside AWS and letting the database pause when idle.
 
 **Worse**
 
+- **On Neon, Nora's memory leaves the operator's cloud account.** Every message, claim and profile
+  is then held by a company other than AWS, a wider step than the trace custody in Decision 3.
+  Whoever chooses Neon accepts that; Aurora avoids it.
 - **Not a zero-dollar idle floor — and direct-connection / Durable Function constraints.** Two
   minimal Fargate tasks (bridges + Ory), VPC networking, and either a separate tiny Ory database or
   a warm Aurora ACU floor (`≥ 0.5 ACU` when shared with Ory) carry continuous cost. Scaling a
   dedicated Cognitive Graph Aurora cluster to `0 ACU` trades that floor for ~15-second cold resumes
   and evicted `pgvector` HNSW / `pg_trgm` GIN shared buffers, while direct connections require
-  reserved concurrency caps so elastic bursts do not exceed Aurora `max_connections`. Lambda
+  reserved concurrency caps so elastic bursts do not exceed the database's connection limit. Lambda
   Durable Functions add checkpoint operation/storage charges and require deterministic code between
   `step()` boundaries.
 - **Prerequisite core work before serverless passes.** Slim composition entrypoints (splitting
-  `nora/app/composition.py`), durable Postgres room locks, peer-safe boot recovery, configurable
+  `nora/app/composition.py`), a Postgres room-slot lease, peer-safe boot recovery, configurable
   vector widths, and a native Strands `BedrockModel` adapter must land before the AWS lane works.
 - **Regional and language constraints on Bedrock.** Nova Multimodal Embeddings currently pins the
   embedding Region to `us-east-1` (or GovCloud), and Nova/Ergo quality on Traditional Chinese and
@@ -225,12 +232,14 @@ Three comparisons stay open for measurement rather than premature rejection:
 
 Three bounded probes gate moving the AWS bindings from `proposed` to `accepted`:
 1. **Local two-process probe (zero AWS cost):** hold a room slot in process A while running a
-   reflection write, proactive pass, and peer cold boot in process B to verify durable locking and
+   reflection write, proactive pass, and peer cold boot in process B to verify the lease and
    peer-safe recovery.
 2. **Direct Aurora Serverless v2 probe:** run Nora's SQL store suite directly via `asyncpg` (no
    proxy), verify `default_transaction_read_only` refusal, confirm connection-limit behavior under
    concurrent Lambda bursts with reserved concurrency, and measure `0 ACU` wake + `pgvector` /
    `pg_trgm` warm-up latency (with Ory isolated from the cluster) vs. a shared `0.5 ACU` floor.
+   Repeat the store suite on a Neon direct address: a suspend drops the connections, the pool
+   reconnects, and a lease taken before the suspend still stands.
 3. **Bedrock model and recall replay (eval budget required):** replay recorded Cantonese /
    Traditional Chinese and multimodal cases on `Nova` + `Ergo` + `Nova Multimodal Embeddings`
    against Nora's current baseline (with Cohere Embed 4 as fallback if CJK recall lags).
