@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
@@ -390,3 +391,31 @@ async def preceding_gathering_ids(
         candidates.c.started.desc(), candidates.c.family, candidates.c.graph_id,
     ).limit(cap)
     return tuple(await conn.scalars(statement))
+
+
+#: Tables whose rows go with their message: a picture, an edit, a reaction, a removal.
+_OF_A_MESSAGE = ("media_item", "message_edit", "message_reaction", "message_delete")
+
+
+def never_sent(message: Any) -> sa.ColumnElement[bool]:
+    """Nora's own message that was never delivered, as every other reader leaves it out."""
+    return sa.not_(sa.func.coalesce(
+        sa.or_(message.is_nora == 0, message.delivery_status == "sent"), sa.false()))
+
+
+async def unsent_rows(conn: AsyncConnection, unit: str, keys: tuple[str, ...]) -> set[str]:
+    """Of `keys`, Nora's messages never delivered, and what of them was a picture, an edit, a
+    reaction or a removal."""
+    if not keys:
+        return set()
+    m = MESSAGES.c
+    # One array, however many keys: a page's line ends reach thousands.
+    asked = sa.bindparam("unsent_keys", list(keys), type_=pg.ARRAY(sa.Text))
+    paths = [sa.select(m.graph_id).where(
+        m.unit == unit, m.graph_id == sa.any_(asked), never_sent(m))]
+    for name in _OF_A_MESSAGE:
+        t = METADATA.tables[name].c
+        paths.append(sa.select(t.graph_id).join_from(
+            METADATA.tables[name], MESSAGES, m.id == t.message_id,
+        ).where(t.unit == unit, t.graph_id == sa.any_(asked), never_sent(m)))
+    return set(await conn.scalars(sa.union_all(*paths)))

@@ -113,11 +113,13 @@ def member_permits(
     places: Mapping[str, Place],
     removed: bool,
     social_blocked: bool,
+    unsent: bool = False,
 ) -> bool:
     """Whether the member may be shown this row; anything not established refuses it.
-    `places` holds each evidence reference the caller placed; an unplaced one refuses."""
+    `places` holds each evidence reference the caller placed; an unplaced one refuses.
+    `unsent` marks Nora's message never delivered, or its picture, edit, reaction or removal."""
     exposure = image.get("exposure")
-    if removed or social_blocked or exposure not in ("external", "location"):
+    if removed or social_blocked or unsent or exposure not in ("external", "location"):
         return False
     if source == "nora_pass_output" and image.get("output_kind") == "handoff_note":
         return False
