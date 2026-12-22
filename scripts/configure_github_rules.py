@@ -8,9 +8,6 @@ owner `gh` login, never from a PR job:
     python3 scripts/configure_github_rules.py           # show what would change
     python3 scripts/configure_github_rules.py --apply   # apply, then read it all back
 
-`acceptance` is the verdict on the tests a PR's diff affects. An up-to-date branch is not
-required: when a PR must take master in is the `nora-land` skill's rule.
-
 `pr-metadata` is the job that runs the PR content check; it fails when the title, body or
 branch break the rules. The `PR content` check run it also publishes is NOT required: GitHub's
 merge evaluation answered "Required status check 'PR content' is expected" for it although it
@@ -71,12 +68,15 @@ def branch_ruleset() -> dict:
                     "require_code_owner_review": False,
                     "require_last_push_approval": False,
                     "required_review_thread_resolution": True,
+                    "require_extra_approval_for_unattributed_changes": True,
+                    "required_reviewers": [],
                     "allowed_merge_methods": ["merge"],
                 },
             },
             {
                 "type": "required_status_checks",
                 "parameters": {
+                    # The `nora-land` skill says when a PR must take master in.
                     "strict_required_status_checks_policy": False,
                     "do_not_enforce_on_create": False,
                     "required_status_checks": checks_wanted(),
@@ -128,11 +128,11 @@ def problems(repo_state: dict, branch: dict, tag: dict) -> list[str]:
     if seen != wanted:
         found.append(f"required checks are bound to {seen}, wanted {wanted}")
     pull = by_type.get("pull_request", {}).get("parameters", {})
-    if pull.get("allowed_merge_methods") != ["merge"]:
-        found.append(f"merge methods are {pull.get('allowed_merge_methods')}, wanted ['merge']")
-    for key in ("dismiss_stale_reviews_on_push", "required_review_thread_resolution"):
-        if not pull.get(key):
-            found.append(f"pull request rule {key} is off")
+    for rule in branch_ruleset()["rules"]:
+        if rule["type"] == "pull_request":
+            for key, want in rule["parameters"].items():
+                if pull.get(key) != want:
+                    found.append(f"pull request rule {key} is {pull.get(key)!r}, wanted {want!r}")
     for ruleset, want in ((branch, branch_ruleset()), (tag, tag_ruleset())):
         if ruleset.get("conditions") != want["conditions"]:
             found.append(f"{want['name']}: applies to {ruleset.get('conditions')}")

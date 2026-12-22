@@ -120,9 +120,12 @@ def test_a_matching_readback_passes_and_every_drift_is_named():
     for rule in branch["rules"]:
         if rule["type"] == "pull_request":
             rule["parameters"]["required_review_thread_resolution"] = False
-    assert any(
-        "required_review_thread_resolution" in p for p in rules.problems(repo_state, branch, tag)
-    )
+            rule["parameters"]["allowed_merge_methods"] = ["merge", "squash"]
+            del rule["parameters"]["require_extra_approval_for_unattributed_changes"]
+    found = " ".join(rules.problems(repo_state, branch, tag))
+    for key in ("required_review_thread_resolution", "allowed_merge_methods",
+                "require_extra_approval_for_unattributed_changes"):
+        assert key in found
 
     repo_state, branch, tag = _readback(rules)
     for rule in branch["rules"]:

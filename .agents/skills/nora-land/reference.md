@@ -72,14 +72,16 @@ rerunning CI. In the PR's own worktree, on `FINAL_SHA` with nothing uncommitted:
 
 ```bash
 git merge --no-ff --no-commit origin/master
-uv run python scripts/affected_tests.py --base origin/master --include-worktree | tee /dev/stderr | wc -w
-make lint typecheck imports && make test-affected BASE=origin/master; RC=$?; echo "RC=$RC"
-git merge --abort                                                      # nothing is pushed
+T=$(uv run python scripts/affected_tests.py --base origin/master --include-worktree)
+N=$(echo "$T" | wc -w); RC=ci
+if [ -n "$T" ] && [ "$T" != ALL ] && [ "$N" -le 40 ]; then             # spares the disk
+  make lint typecheck imports && make test-affected BASE=origin/master; RC=$?
+fi
+git merge --abort; echo "RC=$RC files=$N"                              # nothing is pushed
 ```
 
-`RC=0` merges the PR: record master's SHA and the counts in its gate section. To spare the
-disk, do this only for 40 test files or fewer, one PR at a time. `ALL`, more files or a red
-result goes to CI.
+`RC=0` merges the PR: record master's SHA and the counts in its gate section. Any other `RC`
+goes to CI; `ci` means the selection was the whole suite or over 40 files. One PR at a time.
 
 Otherwise merge master in once, when the PR is next to land, and let CI run again.
 Never refresh a PR that is still waiting for a review or for another PR.
