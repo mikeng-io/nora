@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Paperclip, Search } from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { language, t } from "../i18n";
 import { ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
-import { DocumentView } from "./render";
+import { DocumentView, readDocument } from "./render";
 import { sheetName } from "./sheet";
 
 export default function DocumentsPage({ tab }: { tab: "documents" | "files" }) {
@@ -52,9 +52,10 @@ function Documents() {
 /** A document as the page it is, small. Reading it here also has it ready when it is opened. */
 function Sheet({ item: d }: { item: Schemas["DocumentItem"] }) {
   const whole = useQuery(q.document(d.id)).data?.payload;
+  const root = useMemo(() => (whole ? readDocument(whole.spec) : null), [whole]);
   return (
     <li className="leaf">
-      <div className="paper" style={{ viewTransitionName: sheetName(d.id) }} aria-hidden="true" inert>{whole && <div className="swap"><DocumentView of={whole} /></div>}</div>
+      <div className="paper" style={{ viewTransitionName: sheetName(d.id) }} aria-hidden="true" inert>{whole && <div className="swap"><DocumentView id={d.id} root={root} blobs={whole.blobs} brief /></div>}</div>
       <Link to="/documents/$id" params={{ id: d.id }} viewTransition>{d.title}</Link>
       <span className="small soft">{[d.room ?? t("documents.yours"), clock(d.updated_at)].join(" · ")}</span>
     </li>

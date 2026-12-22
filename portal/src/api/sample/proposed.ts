@@ -3,8 +3,8 @@ import type {
   Act, Answer, LngLat, Person, AskedAbout, Choices, ClientGrant, Doctrine, Draft, FileItem, Lesson, Look, MapWeek, NoraState,
   Offer, Passkey, Progress, Read, Skill, ThreadExtra, Tool,
 } from "../proposed";
-import type { Card } from "../../cards/card";
-import type { SaidLine } from "../messages";
+import type { Node, Root } from "../../blocks/blocks";
+import type { Extras, SaidLine } from "../messages";
 import { en } from "../../i18n/en";
 import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
@@ -13,6 +13,7 @@ import { sampleMusic } from "./music";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
 import { sampleHealth } from "./health";
 import { sampleManage } from "./manage";
+import { blobs, mediaOf } from "./pictures";
 import { announce, sampleState } from "./state";
 import { threadRoom } from "./threads";
 import { now as clockNow } from "../../now";
@@ -31,7 +32,7 @@ const complete: Act = { outcome: "complete" };
 type Said = { text: string; about: AskedAbout | null; reply_to: SaidLine["reply_to"] | null };
 
 /** A card as Nora composes one: the parts under each other, records by their ids. */
-const card = (...children: Card["root"]["children"]): Card => ({ version: 1, root: { type: "Card", props: {}, children } });
+const card = (...children: Node[]): NonNullable<Extras["card"]> => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
 const line = (id: string, said_by: SaidLine["said_by"], said_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
   ({ id, said_by, said_at, text, platform: "portal", person_id: said_by === "person" ? you.id : null, attachments: [], reply_to: null, answer: said_by === "person" ? { state: "answered" } : null, ...more });
@@ -46,16 +47,18 @@ let lines: SaidLine[] = [
   line("h7", "person", ago(24 * 2 + 3), "how many days in kyoto are still empty"),
   line("h8", "nora", ago(24 * 2 + 2.9), "Two of the five. Day three has only the tram, and day one is the river and an early night.", {
     card: card(
-      { type: "Chart", props: { kind: "bar", caption: "Hours already planned, day by day", unit: "h", data: [["Day 1", 2], ["Day 2", 6], ["Day 3", 3], ["Day 4", 5], ["Day 5", 4]].map(([label, value]) => ({ label, value })) } },
+      { type: "Chart", props: { kind: "bar", caption: "Hours already planned, day by day", unit: "h", data: ([["Day 1", 2], ["Day 2", 6], ["Day 3", 3], ["Day 4", 5], ["Day 5", 4]] as const).map(([label, value]) => ({ label, value })) } },
       { type: "Open", props: { kind: "document", id: "doc-kyoto" } },
     ),
   }),
   line("l1", "person", ago(29.2), "can you find somewhere for wednesday, 8 people, not loud"),
   line("l2", "nora", ago(29), "Two that fit. Harbour Lane is the quiet one. Kiln Street is closer, but you would be shouting by nine.", {
     card: card(
-      { type: "Places", props: { ids: ["place-pier", "place-kiln"] } },
-      { type: "Table", props: { columns: ["", "Harbour Lane", "Kiln Street"], rows: [["Noise", "Quiet", "Lively"], ["Seats", "Eight, inside", "Eight, outside"], ["From you", "25 min", "12 min"]] } },
-      { type: "Offer", props: { id: "offer-dinner" } },
+      { type: "Compare", props: { offer: "offer-dinner", options: [
+        { id: "harbour", best: true, picture: { media: mediaOf("harbour"), alt: "The city over the harbour" }, facts: [{ label: "Noise", value: "Quiet" }, { label: "Seats", value: "Eight, inside" }, { label: "From you", value: "25 min" }] },
+        { id: "kiln", picture: { media: mediaOf("street"), alt: "A narrow street under lanterns" }, facts: [{ label: "Noise", value: "Lively" }, { label: "Seats", value: "Eight, outside" }, { label: "From you", value: "12 min" }] },
+      ] } },
+      { type: "Map", props: { ids: ["place-pier", "place-kiln"] } },
       { type: "Open", props: { kind: "thread", id: "thread-dinner" } },
     ),
   }),
@@ -75,7 +78,7 @@ function inEnglish(text: string): string {
   return key ? en[key] : text;
 }
 
-function reply({ text, about, reply_to }: Said): { text: string; card?: Card } {
+function reply({ text, about, reply_to }: Said): { text: string; card?: Extras["card"] } {
   const answers = reply_to ? reply_to.part ?? lines.find((l) => l.id === reply_to.message_id)?.text ?? "" : "";
   const asked = inEnglish(text).toLowerCase();
   if (/late/.test(asked)) {
@@ -90,14 +93,14 @@ function reply({ text, about, reply_to }: Said): { text: string; card?: Card } {
   if (/leave|peak/.test(asked)) {
     return {
       text: "At five past twelve, the three of you together. Mei went on to Harbour Lane; you and Theo walked home.",
-      card: card({ type: "Moment", props: { at: peakMoment(), people: [theo.id, mei.id, you.id] } }),
+      card: card({ type: "Map", props: { at: peakMoment(), people: [theo.id, mei.id, you.id] } }),
     };
   }
   if (/loud|noisy|quiet/.test(asked)) return { text: "Harbour Lane is quiet, with a separate room at the back. Kiln Street is lively, and louder after eight." };
   if (/pier|nearest|harbour/.test(asked)) {
     return {
       text: "Theo. This is where he was seen last. Mei left it at two and is probably on the train to Causeway Bay.",
-      card: card({ type: "Moment", props: { at: clockNow().toISOString(), people: [theo.id] } }),
+      card: card({ type: "Map", props: { at: clockNow().toISOString(), people: [theo.id] } }),
     };
   }
   if (reply_to) return { text: "I said that from what the room told me. Open the thread and you can see each line it rests on." };
