@@ -22,6 +22,7 @@ from nora.app.assess_run import run_nightly as assess_run_nightly
 from nora.app.pending import correlate
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
+from nora.app.service_credentials import add_auth_subcommand
 from nora.clients import (
     EXIT_NOT_SIGNED_IN,
     add_sign_in_subcommands,
@@ -241,7 +242,7 @@ def _add_get_subcommand(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     parent: argparse.ArgumentParser,
 ) -> None:
-    """Register `nora get <collection> [id]` against Nora's private API door."""
+    """Register `nora get <collection> [id]`, sign-in and `nora auth`: Nora's API commands."""
     get_cmd = subparsers.add_parser(
         "get", parents=[parent],
         help="read a collection or item through Nora's API",
@@ -258,6 +259,7 @@ def _add_get_subcommand(
     )
     get_cmd.set_defaults(func=cmd_get)
     add_sign_in_subcommands(subparsers, parent, login=cmd_login, logout=cmd_logout)
+    add_auth_subcommand(subparsers, parent)
 
 
 async def cmd_login(args: argparse.Namespace) -> int:
