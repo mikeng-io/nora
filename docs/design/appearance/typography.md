@@ -18,6 +18,7 @@ links:
 | **Bricolage Grotesque** | display, headings and the wordmark, always set in capitals: NORA |
 | **Inter** | interface and reading text |
 | **Noto Sans HK**, then PingFang HK | every Chinese glyph, in both families' stacks |
+| **Noto Sans SC**, then PingFang SC | the same where the portal is read in Simplified Chinese: one character has another form in each script |
 | **JetBrains Mono**, tabular | IDs, hashes, counts, times, coordinates |
 
 Character: confident and contemporary, never shouting at the desk.
@@ -28,7 +29,7 @@ Character: confident and contemporary, never shouting at the desk.
 | wordmark | 1.5rem | 650 | 1 | -0.02em |
 | heading | 1.5rem | 600 | 1.15 | -0.015em |
 | desk page, section, row | 1.75rem, 1.25rem, 1.0625rem | 650, 600, 600 | 1.15 | -0.015em |
-| body | 0.9375rem (stage 1.0625rem) | 400 | 1.6 (zh-Hant 1.75) | normal |
+| body | 0.9375rem (stage 1.0625rem) | 400 | 1.6 (Chinese 1.75) | normal |
 | label | 0.75rem | 500 | 1.3 | 0.01em |
 | mono | 0.8125rem, tabular | 450 | 1.4 | normal |
 

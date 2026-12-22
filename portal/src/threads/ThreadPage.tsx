@@ -9,7 +9,7 @@ import { CityPicture } from "../circle/CityPicture";
 import { AnswerChips, EventPeople, eventTime, useInvite } from "../circle/Events";
 import { closed, Missing } from "../cards/OfferChips";
 import { askAbout } from "../conversation/state";
-import { t, tn, type MessageKey } from "../i18n";
+import { parts, t, tn, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
 import { Avatars, useNames } from "../shell/people";
 import { age, clock } from "../time";
@@ -56,7 +56,7 @@ export function ThreadPage({ id }: { id: string }) {
               <span>{names(head.people)}</span>
               {head.room && <span className="tag">{head.room}</span>}
               {head.state === "settled" && <span className="tag">{t("tag.settled")}</span>}
-              {head.ending && <span>{[ended(head.ending), head.ended_at && clock(head.ended_at)].filter(Boolean).join(", ")}</span>}
+              {head.ending && <span>{parts([ended(head.ending), head.ended_at && clock(head.ended_at)])}</span>}
               {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
             </div>
           )}
@@ -204,7 +204,7 @@ function Rests({ row }: { row: ThreadRow }) {
           <div className={row.state === "retired" ? "gone" : undefined}>
             {guess && <span className="tag">{t("tag.guess")}</span>} {row.state === "disputed" && <span className="tag">{t("tag.disputed")}</span>} {row.text}
           </div>
-          <div className="small soft">{[row.by?.name, when, since].filter(Boolean).join(", ")}</div>
+          <div className="small soft">{parts([row.by?.name, when, since])}</div>
         </div>
       </div>
     </li>

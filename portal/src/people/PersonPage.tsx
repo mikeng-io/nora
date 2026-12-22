@@ -12,7 +12,7 @@ import { PlaceRow } from "../circle/Panel";
 import { knownUntil, placed, signal, whereNow } from "../circle/signal";
 import { legHow, legName, spanOf, useWhereNow, whereabouts } from "../circle/words";
 import { askAbout } from "../conversation/state";
-import { t } from "../i18n";
+import { parts, t } from "../i18n";
 import { Avatar, hue, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { useThreads } from "../threads/data";
@@ -137,7 +137,7 @@ function Today({ week, track }: { week: Week; track: Track }) {
             <li key={l.from} className={l.kind === "trip" ? "tr" : undefined} aria-current={(l.from <= until && until < l.to) || undefined}>
               <Link className="go" to="/circle" search={{ who: id, at: new Date(l.to > until ? until : (l.from + l.to) / 2).toISOString() }} viewTransition>
                 <div className={l.kind === "trip" ? "soft" : undefined}>{legName(week, l, until)}</div>
-                <div className="small soft">{[spanOf(l, until, placed(id)), legHow(l)].filter(Boolean).join(", ")}</div>
+                <div className="small soft">{parts([spanOf(l, until, placed(id)), legHow(l)])}</div>
               </Link>
             </li>
           ))}

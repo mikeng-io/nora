@@ -5,6 +5,8 @@ import type {
 } from "../proposed";
 import type { Card } from "../../cards/card";
 import type { SaidLine } from "../messages";
+import { en } from "../../i18n/en";
+import { t, type MessageKey } from "../../i18n";
 import { demo } from "../demo";
 import { ago, at, page, people, rooms } from "./common";
 import { peakMoment, samplePlace, sampleWeek } from "./days";
@@ -63,8 +65,15 @@ let progress: Progress = null;
 let seq = 5;
 const drafts = new Map<string, Draft>();
 
+const SUGGESTED = (Object.keys(en) as MessageKey[]).filter((k) => k.startsWith("talk.suggest."));
+/** What was asked, in English when it is one of the suggestions in another language. */
+function inEnglish(text: string): string {
+  const key = SUGGESTED.find((k) => t(k) === text);
+  return key ? en[key] : text;
+}
+
 function reply({ text, about, quote }: Said): { text: string; card?: Card } {
-  const asked = text.toLowerCase();
+  const asked = inEnglish(text).toLowerCase();
   if (/late/.test(asked)) {
     const id = `draft-${seq}`;
     drafts.set(id, { id, room: rooms.hikers.name, text: `${you.name} will be about 20 minutes late on Wednesday. Start without waiting.`, state: "waiting" });
@@ -93,7 +102,7 @@ function reply({ text, about, quote }: Said): { text: string; card?: Card } {
 }
 
 async function answer(said: Said) {
-  const steps: NonNullable<Progress>["step"][] = /late/i.test(said.text) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
+  const steps: NonNullable<Progress>["step"][] = /late/i.test(inEnglish(said.text)) ? ["reading", "drafting", "writing"] : ["reading", "looking", "writing"];
   for (const step of steps) {
     progress = { step };
     announce("conversation");
