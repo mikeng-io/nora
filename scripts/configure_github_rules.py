@@ -27,7 +27,13 @@ import sys
 from scripts.configure_public_github import api
 
 GITHUB_ACTIONS_APP_ID = 15368
-REQUIRED = ["checks", "pr-metadata"]
+GITGUARDIAN_APP_ID = 46505
+REQUIRED = {
+    "checks": GITHUB_ACTIONS_APP_ID,
+    "pr-metadata": GITHUB_ACTIONS_APP_ID,
+    "acceptance": GITHUB_ACTIONS_APP_ID,
+    "GitGuardian Security Checks": GITGUARDIAN_APP_ID,
+}
 BRANCH_RULESET = "master requires a conforming pull request"
 TAG_RULESET = "Release tags are immutable"
 REPO_SETTINGS = {
@@ -41,7 +47,7 @@ REPO_SETTINGS = {
 
 
 def checks_wanted() -> list[dict]:
-    return [{"context": name, "integration_id": GITHUB_ACTIONS_APP_ID} for name in REQUIRED]
+    return [{"context": name, "integration_id": app} for name, app in REQUIRED.items()]
 
 
 def branch_ruleset() -> dict:
@@ -62,13 +68,16 @@ def branch_ruleset() -> dict:
                     "require_code_owner_review": False,
                     "require_last_push_approval": False,
                     "required_review_thread_resolution": True,
+                    "require_extra_approval_for_unattributed_changes": True,
+                    "required_reviewers": [],
                     "allowed_merge_methods": ["merge"],
                 },
             },
             {
                 "type": "required_status_checks",
                 "parameters": {
-                    "strict_required_status_checks_policy": True,
+                    # The `nora-land` skill says when a PR must take master in.
+                    "strict_required_status_checks_policy": False,
                     "do_not_enforce_on_create": False,
                     "required_status_checks": checks_wanted(),
                 },
@@ -111,19 +120,19 @@ def problems(repo_state: dict, branch: dict, tag: dict) -> list[str]:
     checks = by_type.get("required_status_checks", {}).get("parameters", {})
     contexts = [c["context"] for c in checks.get("required_status_checks", [])]
     if sorted(contexts) != sorted(REQUIRED):
-        found.append(f"required checks are {contexts}, wanted {REQUIRED}")
-    if not checks.get("strict_required_status_checks_policy"):
-        found.append("required checks do not need an up-to-date branch")
+        found.append(f"required checks are {contexts}, wanted {list(REQUIRED)}")
+    if checks.get("strict_required_status_checks_policy") is not False:
+        found.append("required checks need an up-to-date branch, so every merge reruns every PR")
     wanted = {c["context"]: c["integration_id"] for c in checks_wanted()}
     seen = {c["context"]: c.get("integration_id") for c in checks.get("required_status_checks", [])}
     if seen != wanted:
         found.append(f"required checks are bound to {seen}, wanted {wanted}")
     pull = by_type.get("pull_request", {}).get("parameters", {})
-    if pull.get("allowed_merge_methods") != ["merge"]:
-        found.append(f"merge methods are {pull.get('allowed_merge_methods')}, wanted ['merge']")
-    for key in ("dismiss_stale_reviews_on_push", "required_review_thread_resolution"):
-        if not pull.get(key):
-            found.append(f"pull request rule {key} is off")
+    for rule in branch_ruleset()["rules"]:
+        if rule["type"] == "pull_request":
+            for key, want in rule["parameters"].items():
+                if pull.get(key) != want:
+                    found.append(f"pull request rule {key} is {pull.get(key)!r}, wanted {want!r}")
     for ruleset, want in ((branch, branch_ruleset()), (tag, tag_ruleset())):
         if ruleset.get("conditions") != want["conditions"]:
             found.append(f"{want['name']}: applies to {ruleset.get('conditions')}")
@@ -140,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true", help="write the settings, then read back")
     args = parser.parse_args(argv)
     if not args.apply:
-        print(f"Would require {REQUIRED} on the default branch of {args.repo}, with no bypass.")
+        print(f"Would require {list(REQUIRED)} on master of {args.repo}, with no bypass.")
         print("Run with --apply to write it.")
         return 0
     api(args.repo, method="PATCH", body=REPO_SETTINGS)

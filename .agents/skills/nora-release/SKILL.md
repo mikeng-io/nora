@@ -62,8 +62,9 @@ body, and exactly `CHANGELOG.md`, `.release-please-manifest.json`,
 is that candidate, on the selected base. The required contribution
 check refuses a changed base, a changed head or added Update branch commit.
 Never edit the generated branch or use Update branch. When master advances,
-its push run re-prepares the whole range; strict branch checks prevent stale
-metadata from merging. Actions serializes runs and each run reads latest master,
+its push run re-prepares the whole range. The merge rules do not need an
+up-to-date branch, so a merge that lands during the wait can ship without its
+changelog line. Actions serializes runs and each run reads latest master,
 so coalesced pushes do not omit changes. Concurrent changes may collect into one
 pending release. If master advances during the Complete wait, the newer push
 checks its own source and enables auto-merge.

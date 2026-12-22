@@ -503,6 +503,8 @@ async def test_rollup_registers_and_inherits_actual_input_scope(
     }
     exposure = aggregate_minimum_exposure(family, Lineage.from_json(row["build_lineage"]))
     assert row["exposure"] == ("operator" if restricted_graph_input else exposure)
+    if "conversation_id" in row:
+        assert row["origin_room"] == f"signal:{row['conversation_id']}"
     assert row["rev_config"] == "test-config"
     assert all(row[name] is None for name in ("replaces", "occasion", "pass", "model", "trace"))
 

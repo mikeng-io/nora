@@ -478,16 +478,17 @@ class SocialActionExecutor:
         verb = authority.verb
         guarantee = adapter.guarantees.get(verb, "unknown")
         event_id = authority.deterministic_event_id(pass_id=ctx.pass_id)
+        room = room_key(ctx.platform, ctx.room_id) if ctx.platform and ctx.room_id else None
+        # A turn with a room this cannot name records no unit either, or the act would read as
+        # unit-wide. A turn with no room at all keeps its unit.
+        unit = ctx.unit_id if room is not None or not ctx.room_id else None
         # The identity follows the pass, verb, target and authority, never the call order, so a
         # rebuilt pass cannot send an act twice or mistake a new one for a repeat.
         act = declare_act(
             _EXECUTOR,
             f"{authority.network}:{authority.account}:{verb.value}:{authority.canonical_target_id}",
             event=event_id, identity_key=event_id,
-            authority=ActAuthority(
-                unit=ctx.unit_id, identity=authority.caller,
-                room=room_key(ctx.platform, ctx.room_id) if ctx.platform and ctx.room_id else None,
-            ),
+            authority=ActAuthority(unit=unit, identity=authority.caller, room=room),
             guarantee=guarantee,
             key=event_id if guarantee == "idempotent_effect" else None,
         )

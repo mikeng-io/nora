@@ -139,7 +139,7 @@ jobs:
           git commit -m "chore(master): release $version"
           head=$(git rev-parse HEAD)
           # One generated branch, protected from other writers. A moving master
-          # is re-prepared by its push run; strict branch rules prevent stale merges.
+          # is re-prepared by its push run.
           lease=$(git ls-remote origin "refs/heads/$PR_HEAD" | cut -f1)
           git push --force-with-lease="refs/heads/$PR_HEAD:$lease" origin "HEAD:$PR_HEAD"
           number=$(gh pr list --head "$PR_HEAD" --base master --state open --json number --jq '.[0].number // empty')
@@ -155,7 +155,7 @@ jobs:
             exit 0
           }
           test "$(gh pr view "$number" --json headRefOid --jq .headRefOid)" = "$head"
-          # GitHub waits for required checks and an up-to-date branch. No bypass,
+          # GitHub waits for required checks. No bypass,
           # admin mode or fallback token; this authority is metadata-only.
           gh pr merge "$number" --auto --merge --match-head-commit "$head" \
             --subject "merge: prepare release v$version (#$number)" \

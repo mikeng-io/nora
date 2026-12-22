@@ -154,6 +154,9 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.stored_row_registration", "_unit_parents"),
     # Returns only the keys of images a restore batch did not insert, to skip their versions.
     ("nora.infra.sql.snapshot_at", "_unrestored"),
+    # An exchange's or deed's edge write asks whether a row it rests on is about the room's
+    # hub; one boolean leaves SQL.
+    ("nora.infra.sql.cognitive_graph_store", "followed_room_hub"),
     # Derives media items from their registered messages; returns only a row count.
     ("nora.infra.sql.media_items", "derivation"),
     ("nora.infra.sql.media_items", "derive_media_items"),

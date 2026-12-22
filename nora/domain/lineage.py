@@ -210,8 +210,9 @@ def split_room(ref: str) -> tuple[str | None, str]:
 
 
 def room_ref(platform: str | None, room: str | None) -> str | None:
-    """The room a row records: a bare id gains its platform when the writer knows it."""
-    if not room or not platform or split_room(room)[0] is not None:
+    """The room a row records. With its platform known, a conversation id is always qualified,
+    even one that looks like `platform:id`; without it, a room inherited from a row stays."""
+    if not room or not platform:
         return room or None
     return room_key(platform, room)
 

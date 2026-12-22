@@ -105,19 +105,20 @@ async def test_an_answer_names_only_rows_its_own_wake_wrote(scenario):
     })
 
     async def answer(written: str) -> str:
-        return (await submit_operations(
+        [result] = (await submit_operations(
             [{"op": "answer_deed", "deed": handles[deed_id], "revision": 1,
               "written": [handles[written]]}],
             services.admission, Metrics(), "graph_commit", _parse_wake_commit,
-        ))["status"]
+        ))["operations"]
+        return result.get("reason", result["status"])
 
     with act_pass(ActAuthority(UNIT, pass_context=wake_ctx), envelope):
         shown = {deed_id, "answer-shown", "wake-wrote"}
         seed_pass_shown(shown)
         handles = graph_handles(shown)
-        assert await answer(deed_id) == "refused"
-        assert await answer("answer-shown") == "refused"
-        assert await answer("wake-wrote") == "ok"
+        assert await answer(deed_id) == "not_written_here"
+        assert await answer("answer-shown") == "not_written_here"
+        assert await answer("wake-wrote") == "admitted"
 
 
 async def test_an_answer_closes_only_what_its_own_wake_was_shown(scenario):
@@ -139,26 +140,27 @@ async def test_an_answer_closes_only_what_its_own_wake_was_shown(scenario):
         with act_pass(ActAuthority(UNIT, pass_context=context), envelope):
             seed_pass_shown({deed_id})
             remember_deed_revision(deed_id, shown)
-            return (await submit_operations(
+            [result] = (await submit_operations(
                 [{"op": "answer_deed", "deed": graph_handles({deed_id})[deed_id],
                   "revision": revision, "dismissal_reason": "Handled."}],
                 services.admission, Metrics(), "graph_commit", _parse_wake_commit,
-            ))["status"]
+            ))["operations"]
+            return result.get("reason", result["status"])
 
     def wake_context(pass_id: str):
         return replace(CONTEXT, room=None, occasion="wake", writer="reflection",
                        pass_id=pass_id, trace="trace-split")
 
     # A wake that never claimed the deed was never shown what it owes.
-    assert await answer(wake_context("wake:unclaimed"), 1) == "refused"
+    assert await answer(wake_context("wake:unclaimed"), 1) == "no_answer_due"
     first = await claims.claim(GROUP, AT + timedelta(minutes=5), POLICY)
     assert first is not None
     # The job finishes while the first wake works: it cannot answer what it was not shown.
     await store.observe(job_act, Outcome("done", {"summary": "Job done"}))
-    assert await answer(wake_context(first.pass_id), 2) == "refused"
+    assert await answer(wake_context(first.pass_id), 2) == "invalid_field"
     # Read again it shows revision 2, but not the job's report: answering it closes only
     # the note this wake claimed.
-    assert await answer(wake_context(first.pass_id), 2, shown=2) == "ok"
+    assert await answer(wake_context(first.pass_id), 2, shown=2) == "admitted"
     await claims.settle(first, WakeClosed(), AT + timedelta(minutes=6))
 
     # The next read shows the job's outcome still owed, and the answered note no longer.
