@@ -1,7 +1,7 @@
 // What the screens need that Nora's API does not serve yet, typed as the screens use it.
 // It is a proposal for the API, answered from the sample until a route exists: when one
 // merges, the screen moves to the generated types and its entry here goes.
-import { demo } from "./demo";
+import { demo, sampled } from "./demo";
 import { sampleProposed } from "./sample/proposed";
 
 export type Outcome = "ok" | "nothing_found" | "unavailable";
@@ -95,7 +95,7 @@ export type ThreadExtra = {
   ahead: { text: string; at: string }[];
 };
 
-/** Who is signed in, and whether Manage is theirs to see. */
+/** Who is signed in, which Nora says, and what they may open, which she does not say yet. */
 export type Me = { person: Person; may_manage: boolean; operator: boolean };
 
 export type NoraState = {
@@ -124,10 +124,10 @@ export type Choices = { social_reading: boolean };
 export type Health = { part: string; detail: string; state: "working" | "down" | "unknown"; since: string | null };
 export type Grant = { person: Person; action: string; where: string };
 
-/** The proposed calls, answered from the sample; with no network none of them answers. */
+/** The proposed calls, answered from the sample; with no network, or with Nora herself asked, none of them answers. */
 export const proposed = new Proxy(sampleProposed, {
   get(calls, name: keyof typeof sampleProposed) {
     const away = async () => ({ outcome: "unavailable", when: new Date().toISOString(), payload: null });
-    return demo.offline.get() ? away : calls[name];
+    return demo.offline.get() || !sampled ? away : calls[name];
   },
 });

@@ -21,12 +21,11 @@ NORA_WRITE_PORTAL_CONTRACT=1 uv run pytest tests/web/test_portal_contract.py
 ```
 
 `npm run contract` turns it into `src/api/contract.gen.ts`, which is not
-committed. Routes still in review are typed in `src/api/pending.ts`, each
-under its pull request, and move to the generated types when it merges.
+committed.
 
 ## Data
 
-Until sign-in is wired, every screen reads sample data: invented people and places
+Every screen reads sample data by default: invented people and places
 (`src/api/sample/`), answered through the same client in the contract's exact shape.
 `VITE_NORA_DATA=api` sends the reads to the door instead; with `NORA_API` naming a door
 on this machine, the dev server forwards `/v1` to it, so the browser still talks only to
@@ -34,7 +33,8 @@ its own origin.
 
 What a screen needs that no route serves yet is typed in `src/api/proposed.ts`: a
 proposal for the API, answered from the sample. When a route merges, the screen moves
-to the generated types and its entry there goes.
+to the generated types and its entry there goes. With `VITE_NORA_DATA=api` none of these is
+answered, so a screen says it could not be read and never shows an invented answer.
 
 Settings has switches for the sample: another person answering an offer, a phone losing
 signal, location stopping, and going offline, so each state a screen must show can be

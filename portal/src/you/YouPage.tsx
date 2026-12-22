@@ -3,10 +3,9 @@ import { Link } from "@tanstack/react-router";
 import { KeyRound, Laptop, MessageCircle, Settings, SlidersHorizontal, Smartphone } from "lucide-react";
 import { useMemo, useState, type CSSProperties } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
-import { api } from "../api/client";
-import { proposed, type Act } from "../api/proposed";
+import { acted, api, type Schemas } from "../api/client";
+import { proposed } from "../api/proposed";
 import { q } from "../api/queries";
-import type { Schemas } from "../api/client";
 import { askAbout } from "../conversation/state";
 import { discard, holdsText, unsent } from "../conversation/unsent";
 import { t, type MessageKey } from "../i18n";
@@ -184,11 +183,9 @@ function Devices() {
   const end = async (id: string, here: boolean) => {
     if (here && written && !warned) return setWarned(true);
     setEnding(id);
-    const done = await act(async (): Promise<Act> => {
-      const { data } = await api.POST("/v1/management/operations", { body: { id: crypto.randomUUID(), kind: "end_session", subject: id } });
-      const outcome = data?.payload?.outcome;
-      return { outcome: outcome === "complete" || outcome === "rejected" ? outcome : "unavailable" };
-    });
+    const done = await act((person) => acted(api.POST("/v1/management/operations", {
+      params: { header: { "Nora-Person": person } }, body: { id: crypto.randomUUID(), kind: "end_session", subject: id },
+    })));
     if (!done || !here) return;
     if (own.who !== null) discard(own.who);
     signedOut();

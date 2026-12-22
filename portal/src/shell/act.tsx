@@ -1,15 +1,20 @@
 import { useState, type ReactNode } from "react";
+import { SignedOut } from "../api/client";
 import type { Act } from "../api/proposed";
 import { t } from "../i18n";
-import { certain } from "./session";
+import { askAgain, certain, session } from "./session";
 
-/** Does what a person asked for and says so when it was not done; one that got no answer may have been. */
-export function useAct(): { act: (work: () => Promise<Act>) => Promise<boolean>; busy: boolean; failure: ReactNode } {
+/** Does what a person asked for, in their name, and says so when it was not done; one that got no answer may have been. */
+export function useAct(): { act: (work: (person: string) => Promise<Act>) => Promise<boolean>; busy: boolean; failure: ReactNode } {
   const [state, setState] = useState<"idle" | "busy" | "refused" | "unreached">("idle");
-  const act = async (work: () => Promise<Act>) => {
+  const act = async (work: (person: string) => Promise<Act>) => {
     setState("busy");
+    const { person } = session.get();
     // Nothing is done in the name of somebody who may have left.
-    const { outcome } = await certain().then((sure): Act | Promise<Act> => (sure ? work() : { outcome: "unavailable" })).catch((): Act => ({ outcome: "unavailable" }));
+    const { outcome } = await certain().then((sure): Act | Promise<Act> => (sure && person ? work(person) : { outcome: "unavailable" })).catch((e): Act => {
+      if (e instanceof SignedOut) askAgain();
+      return { outcome: "unavailable" };
+    });
     setState(outcome === "complete" ? "idle" : outcome === "unavailable" ? "unreached" : "refused");
     return outcome === "complete";
   };

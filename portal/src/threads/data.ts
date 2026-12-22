@@ -1,6 +1,5 @@
 import { infiniteQueryOptions, queryOptions, useQueries, useQuery, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { api, every, read } from "../api/client";
-import type { ThreadItem, ThreadsListEnvelope } from "../api/pending";
+import { api, every, read, type Schemas, type ThreadItem } from "../api/client";
 import { q } from "../api/queries";
 
 export type Unit = { id: string; rooms: string[] };
@@ -35,7 +34,7 @@ const allThreads = (unit: string) =>
     queryFn: () => every((cursor) => read(api.GET("/v1/graph/threads", { params: { query: { unit, ...(cursor && { cursor }) } } }))),
   });
 
-const together = (reads: UseQueryResult<ThreadsListEnvelope>[]) => ({
+const together = (reads: UseQueryResult<Schemas["threads.list"]>[]) => ({
   items: reads.flatMap((r) => r.data?.payload?.items ?? []),
   error: reads.find((r) => r.error)?.error ?? null,
   all: reads.every((r) => r.data),

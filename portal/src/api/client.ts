@@ -1,21 +1,24 @@
 import createClient from "openapi-fetch";
 import type { components, paths } from "./contract.gen";
-import type { pendingPaths } from "./pending";
+import { sampled } from "./demo";
+import type { Act } from "./proposed";
 import { sampleFetch } from "./sample/fetch";
 
 export type Schemas = components["schemas"];
 export type ReadOutcome = Schemas["ReadOutcome"];
+export type ThreadItem = Schemas["ThreadItem"];
+export type ThreadDetail = Schemas["ThreadDetail"];
+export type ThreadRow = Schemas["ThreadRow"];
+export type ThreadClosed = Schemas["ThreadClosed"];
+export type ThreadDeed = Schemas["ThreadDeed"];
 
-// Sample data answers until sign-in is wired; set VITE_NORA_DATA=api to call the door.
-const useSample = import.meta.env.VITE_NORA_DATA !== "api";
-
-export const api = createClient<paths & pendingPaths>({
-  baseUrl: "",
+export const api = createClient<paths>({
+  baseUrl: location.origin,
   credentials: "same-origin",
-  ...(useSample ? { fetch: sampleFetch } : {}),
+  ...(sampled ? { fetch: sampleFetch } : {}),
 });
 
-/** The person is not signed in, or their session ended. */
+/** The person is not signed in, their session ended, or somebody else is signed in by now. */
 export class SignedOut extends Error {}
 
 /** Nora could not make the read; `when` says when she tried. */
@@ -51,6 +54,15 @@ export async function read<T extends { outcome: ReadOutcome; when: string }>(
   }
   if (answer.response.status === 401) throw new SignedOut();
   const data = answer.data;
-  if (!data || data.outcome === "unavailable") throw new Unavailable(data?.when);
+  // She answers that she cannot tell with a failed status, so what she says of it arrives as the error.
+  if (!data || data.outcome === "unavailable") throw new Unavailable((data ?? (answer.error as Partial<T> | undefined))?.when);
   return data;
+}
+
+/** What became of an operation. Whatever is neither done nor refused may still have happened, so it is said as unanswered. */
+export async function acted(call: Promise<Answer<{ payload: { outcome: Schemas["OperationOutcome"] } | null }>>): Promise<Act> {
+  const { data, error, response } = await call;
+  if (response.status === 401 || (error as { error?: string } | undefined)?.error === "different_person") throw new SignedOut();
+  const outcome = data?.payload?.outcome;
+  return { outcome: outcome === "complete" || outcome === "denied" || outcome === "rejected" ? outcome : "unavailable" };
 }

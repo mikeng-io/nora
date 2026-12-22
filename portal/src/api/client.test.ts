@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { read, SignedOut, Unavailable } from "./client";
+import { acted, api, read, SignedOut, Unavailable } from "./client";
 
 const envelope = (outcome: "ok" | "nothing_found" | "unavailable") => ({
   outcome,
@@ -25,7 +25,33 @@ describe("read", () => {
     await expect(read(answer(503))).rejects.toBeInstanceOf(Unavailable);
   });
 
+  it("knows Nora saying she cannot tell from not reaching her, so only the second is tried again", async () => {
+    const told = { data: undefined, error: envelope("unavailable"), response: new Response(null, { status: 503 }) };
+    await expect(read(Promise.resolve(told))).rejects.toMatchObject({ when: "2026-12-22T10:00:00Z" });
+    await expect(read(answer(503))).rejects.toMatchObject({ when: undefined });
+  });
+
   it("says signed out when no session is known", async () => {
     await expect(read(answer(401))).rejects.toBeInstanceOf(SignedOut);
+  });
+});
+
+describe("acted", () => {
+  const ended = (status: number, answer: { outcome?: "complete" | "denied" | "uncertain" | "pending"; error?: string }) =>
+    acted(Promise.resolve({ data: answer.outcome && { payload: { outcome: answer.outcome } }, error: answer.error && { error: answer.error }, response: new Response(null, { status }) }));
+
+  it("tells done from refused, and says neither when Nora did not say so herself", async () => {
+    await expect(ended(200, { outcome: "complete" })).resolves.toEqual({ outcome: "complete" });
+    await expect(ended(200, { outcome: "denied" })).resolves.toEqual({ outcome: "denied" });
+    for (const outcome of ["uncertain", "pending"] as const) await expect(ended(200, { outcome })).resolves.toEqual({ outcome: "unavailable" });
+    await expect(ended(403, { error: "forbidden" })).resolves.toEqual({ outcome: "unavailable" });
+  });
+
+  it("stops when the person it was for is not the one signed in", async () => {
+    const end = (person: string) => acted(api.POST("/v1/management/operations", {
+      params: { header: { "Nora-Person": person } }, body: { id: "op", kind: "end_session", subject: "session-other" },
+    }));
+    await expect(end("person-theo")).rejects.toBeInstanceOf(SignedOut);
+    await expect(ended(401, { error: "not signed in" })).rejects.toBeInstanceOf(SignedOut);
   });
 });

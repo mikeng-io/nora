@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { demo } from "../api/demo";
+import { demo, sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { t } from "../i18n";
 import { ThemeSwitch } from "../shell/Frame";
@@ -49,7 +49,7 @@ export function SettingsPage() {
             </div>
           </li>
         </ul>
-        <SampleControls />
+        {sampled && <SampleControls />}
       </div>
     </div>
   );
