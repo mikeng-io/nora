@@ -51,13 +51,13 @@ of several owners; a collection is never shared by two.
 | | messages, rooms as a reader sees them | none | conversation |
 | `intake` | | message, pick, approval | conversation |
 | | | stop, dispute, forget, correction | memory |
-| | | naming or refusing a face or thing, removing a [reference](../media/recognition.md#where-references-come-from) | media |
+| | | naming or refusing a face or thing, removing a [reference](../media/recognition.md#where-references-come-from), turning recognition off or on | media |
 | | unplaced events | an event, a woken utterance, a roster observation or a reading from a source | the source's area |
 | `presence` | positions, stays, trips, places, time together | none | location |
 | | activity | none | people |
 | `documents` | documents, revisions | publish, revise, restore, archive, delete | documents |
 | | exports, what the computer made | none | computer |
-| | media, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from) and possible matches, read by them alone | none | media |
+| | media, what was sent, and what Nora generated; a person's own [references](../media/recognition.md#where-references-come-from), read by them alone | none | media |
 | `management` | identities, accounts, sessions, [client sign-ins](callers.md#client-sign-in), rooms, statements | register, profile, link, unlink, grant, retract, suspend, end a session | people |
 | | admission projections, each read only by the bridge of its account | none | people |
 | `system` | health, tools, skills, doctrine, queues | reload, pause, resume, maintain, clear a halt | the shared runtime |
