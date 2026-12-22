@@ -63,6 +63,14 @@ from nora.memory.domain.intention_operations import limit_to_delivery as limit_t
 from nora.memory.domain.intention_operations import (
     parse_intention_operation as parse_intention_operation,
 )
+from nora.memory.domain.operations import ClaimActing as ClaimActing
+from nora.memory.domain.operations import (
+    MemoryCommitUncertainError as MemoryCommitUncertainError,
+)
+from nora.memory.domain.operations import MemoryOperationIn as MemoryOperationIn
+from nora.memory.domain.operations import MemoryOperationRecord as MemoryOperationRecord
+from nora.memory.domain.operations import MemoryOperations as MemoryOperations
+from nora.memory.domain.operations import MemoryOperationWrite as MemoryOperationWrite
 from nora.memory.domain.pass_declarations import PassName as PassName
 from nora.memory.domain.pass_inputs import (
     AnchorItem as AnchorItem,
@@ -157,6 +165,8 @@ def __getattr__(name: str) -> Any:
         return import_module(".wire", __name__)
     if name in _API_EXPORTS:
         return getattr(import_module(".adapters.api", __name__), name)
+    if name == "intake_operations_route":
+        return getattr(import_module(".adapters.intake_api", __name__), name)
     if name == "SubjectClaimsRead":
         return getattr(import_module(".app.subject_claims", __name__), name)
     raise AttributeError(name)

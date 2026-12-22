@@ -64,7 +64,7 @@ def _valid_session_token(token: str | None) -> str | None:
     return token
 
 
-def _bearer_token(authorization: str | None) -> str | None:
+def bearer_token(authorization: str | None) -> str | None:
     """Extract a non-empty bearer token with no whitespace or control characters."""
     if not authorization or not authorization.startswith("Bearer "):
         return None
@@ -91,18 +91,23 @@ async def identify_person_token(
         raise PersonAuthenticationError("session check unavailable")
     if not session.active:
         return None
-    if not session.external_id or not session.external_id.strip():
+    return await person_caller(session.external_id, session_id=session.session_id,
+                               bindings=bindings)
+
+
+async def person_caller(
+    external_id: str | None, *, session_id: str | None, bindings: BindingStore,
+) -> Caller | None:
+    """The person caller a live credential proves: `None` for nobody Nora holds or someone
+    suspended; raises when that cannot be checked."""
+    if not external_id or not external_id.strip():
         return None
-    verdict, person = await active_canonical_person(bindings, session.external_id)
+    verdict, person = await active_canonical_person(bindings, external_id)
     if verdict in (Verdict.DENIED, Verdict.UNKNOWN_SCOPE):
         return None
     if verdict is not Verdict.ALLOWED or person is None:
         raise PersonAuthenticationError("person binding check unavailable")
-    return Caller(
-        kind=CallerKind.PERSON,
-        person_id=person.person_id,
-        session_id=session.session_id,
-    )
+    return Caller(kind=CallerKind.PERSON, person_id=person.person_id, session_id=session_id)
 
 
 async def identify_person(
@@ -113,7 +118,7 @@ async def identify_person(
 ) -> Caller | None:
     """Identify an active canonical person from a bearer session credential."""
     return await identify_person_token(
-        _bearer_token(authorization),
+        bearer_token(authorization),
         bindings=bindings,
         sessions=sessions,
     )

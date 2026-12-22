@@ -29,7 +29,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.api import Caller, ContractName
 from nora.domain.authentication import PersonSession
-from nora.domain.changes import Change
+from nora.domain.changes import Change, ChangeKind
 from nora.domain.documents import WRITTEN_COLLECTIONS, document_change
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -50,6 +50,8 @@ from nora.web.v1 import ChangeHub, ChangeTimings
 from nora.web.v1.changes import KEEPALIVE, notice_frame
 from tests.fakes import ManualClock, settle
 
+CONTENT = ChangeKind.CONTENT_CHANGED
+
 TIMINGS = ChangeTimings(
     keepalive=10.0, decide=1.0, check=30.0, check_timeout=5.0, life=100.0,
     per_person=2, total=3, slow_bound=3,
@@ -67,14 +69,21 @@ def _addr(room: tuple[str, str]) -> ResourceAddress:
 
 
 class _SlowGrants(FakeGrantStore):
-    """Keto that answers only after `delay` seconds of the injected clock."""
+    """Keto that answers only after `delay` seconds of the injected clock; while `late` holds
+    waits, each question is answered when asked but returned only after the next of them."""
 
     def __init__(self, clock: ManualClock) -> None:
         super().__init__()
         self.clock = clock
         self.delay = 0.0
+        self.late: list[float] = []
 
     async def ask(self, questions: Any, registry: Any) -> Any:
+        if self.late:
+            wait = self.late.pop(0)
+            answer = await super().ask(questions, registry)
+            await self.clock.sleep_until(self.clock.time() + wait)
+            return answer
         if self.delay:
             await self.clock.sleep_until(self.clock.time() + self.delay)
         return await super().ask(questions, registry)
@@ -87,7 +96,10 @@ class World:
     bindings: FakeBindingStore
     sessions: FakeSessionAuthority
     grants: _SlowGrants
+    statements: FakeStatementRecord
+    authority: AuthorityService
     frames: list[tuple[float, bytes]] = field(default_factory=list)
+    session_late: list[float] = field(default_factory=list)  # waits before session answers
     closed_at: list[float] = field(default_factory=list)
 
 
@@ -133,16 +145,19 @@ async def _world() -> World:
     assert await named("alice") == frozenset({ROOM_A})  # the rule, read from the real code
     hub = ChangeHub({ContractName.DOCUMENTS: DocumentChangeAudience(named)}, TIMINGS, clock)
     hub.listening(True)
-    return World(clock, hub, bindings, sessions, grants)
+    return World(clock, hub, bindings, sessions, grants, statements, authority)
 
 
 async def _open(world: World, *, stall: asyncio.Event | None = None) -> asyncio.Task[None]:
     async def reidentify() -> Caller | None:
-        return await identify_person_token(TOKEN, bindings=world.bindings, sessions=world.sessions)
+        found = await identify_person_token(TOKEN, bindings=world.bindings, sessions=world.sessions)
+        if world.session_late:
+            await world.clock.sleep_until(world.clock.time() + world.session_late.pop(0))
+        return found
 
     caller = await reidentify()
     assert caller is not None
-    stream = world.hub.open(caller, reidentify)
+    stream = await world.hub.open(caller, reidentify)
     assert stream is not None
 
     async def write(frame: bytes) -> None:
@@ -170,9 +185,9 @@ class _SlowNobody:
 async def _run(*, keto: str, writes: list[tuple[float, Change]], other: bool = False) -> World:
     """One stream from 0 to past its life; `writes` are published at their times."""
     world = await _world()
+    task = await _open(world)
     if other:
         world.hub.audiences[ContractName.GRAPH] = _SlowNobody(world.clock)
-    task = await _open(world)
     world.grants.delay = 2.0 if keto == "slow" else 0.0
     world.grants.down = keto == "failing"
     for at, change in writes:
@@ -250,8 +265,8 @@ async def test_a_visible_change_sends_one_notice_per_collection_and_keepalives_k
     world.hub.received(document_change(ROOM_A, ("documents",)))
     await world.clock.advance_to(25.0)
     assert world.frames == [  # decided at the grid point after it arrived
-        (4.0, notice_frame(ContractName.DOCUMENTS, "documents")
-         + notice_frame(ContractName.DOCUMENTS, "revisions")),
+        (4.0, notice_frame(ContractName.DOCUMENTS, "documents", CONTENT)
+         + notice_frame(ContractName.DOCUMENTS, "revisions", CONTENT)),
         (10.0, KEEPALIVE),
         (20.0, KEEPALIVE),
     ]
@@ -326,7 +341,8 @@ async def test_a_change_unanswerable_at_first_is_decided_at_the_next_fixed_check
     world.grants.down = False
     await world.clock.advance_to(TIMINGS.check)
     assert not task.done()
-    assert (TIMINGS.check, notice_frame(ContractName.DOCUMENTS, "documents")) in world.frames
+    documents = notice_frame(ContractName.DOCUMENTS, "documents", CONTENT)
+    assert (TIMINGS.check, documents) in world.frames
     assert all(frame == KEEPALIVE for at, frame in world.frames if at < TIMINGS.check)
 
 
@@ -352,7 +368,7 @@ async def test_a_person_past_their_limit_is_refused_and_shutdown_leaves_no_task(
     before = asyncio.all_tasks()
     tasks = [await _open(world) for _ in range(TIMINGS.per_person)]
     caller = await identify_person_token(TOKEN, bindings=world.bindings, sessions=world.sessions)
-    assert caller is not None and world.hub.open(caller, lambda: caller) is None
+    assert caller is not None and await world.hub.open(caller, lambda: caller) is None
     await world.hub.shutdown()
     await settle()
     assert all(task.done() for task in tasks)

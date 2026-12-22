@@ -4,8 +4,7 @@ route below stays importable by the composition root without the tool adapter tr
 from typing import Any
 
 from nora.conversation.adapters.api import messages_route as messages_route
-from nora.conversation.domain.direct_transcript import DirectScope as DirectScope
-from nora.conversation.domain.direct_transcript import DirectScopeSource as DirectScopeSource
+from nora.conversation.domain.direct_transcript import DirectAccess as DirectAccess
 from nora.conversation.domain.direct_transcript import TranscriptRows as TranscriptRows
 
 

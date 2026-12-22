@@ -118,6 +118,7 @@ def setup(
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     audit = SqlRecordStore(
         scenario.engine, delivery_acts=DeliveryActs(acts, scope, services.revisions),
+        direct_owner=access.direct_owner,
     )
     claims = SqlProactiveClaims(scenario.engine)
     sender = sender or SinkSender()

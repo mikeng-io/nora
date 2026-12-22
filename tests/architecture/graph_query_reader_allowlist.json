@@ -5240,11 +5240,11 @@
   },
   {
     "module": "nora.memory.adapters.memory_intake",
-    "symbol": "SqlMemoryIntake.dispute",
-    "fingerprint": "5d997496165324bc0dac",
+    "symbol": "_lock_claim",
+    "fingerprint": "6002ba50f96c6cb64e51",
     "count": 1,
     "tables": "claim, E via dependent_claims",
-    "purpose": "Claim identities and room feed a new dispute even when claim state stays unchanged. Dependent edges are separate evidence.",
+    "purpose": "Claim identities and room feed a new dispute even when claim state stays unchanged; an intake dispute or forget locks the row only while the shared claim rule holds on it. Dependent edges are separate evidence.",
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the exact claim whose subject authority and current lifecycle are checked before the dispute write."
@@ -5791,9 +5791,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "60f40eda2ac88b51f12f",
-    "replaces": "fa64f39ca018afb6918f",
-    "replacement_reason": "The claim heads also read lineage and the unit's room kinds to exclude other direct rooms.",
+    "fingerprint": "80b874ac4e8ed17fd075",
+    "replaces": "60f40eda2ac88b51f12f",
+    "replacement_reason": "The claim heads take their rows and predicate from the shared claim rule; can_act narrows them to one claim the actor may dispute or forget.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",

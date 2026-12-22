@@ -13,12 +13,16 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import sqlalchemy as sa
 
+from nora.access import IdentityAccess
 from nora.app.otp import OtpService
 from nora.doctrine.loader import DoctrineStore
+from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import run_migrations
 from nora.infra.sql.otp import SqlOtpStore
+from nora.infra.sql.schema import MESSAGES
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing.fakes import FakeAdapter, FakeRecordStore
@@ -94,6 +98,32 @@ async def test_a_code_goes_to_the_persons_own_account_and_verifies_once(parts):
     assert metrics.get("nora_otp_requests_total", platform="signal", outcome="sent") == 1
     assert await service.verify(challenge_id=challenge, code=code, purpose="sign_in") == "miles"
     assert await service.verify(challenge_id=challenge, code=code, purpose="sign_in") is None
+
+
+async def test_a_code_records_who_holds_the_address_it_went_to(store, tmp_path):
+    identity = tmp_path / "identity.toml"
+    identity.write_text(IDENTITY)
+    persons = load_persons(identity)
+    records = SqlRecordStore(store._engine,
+                             direct_owner=IdentityAccess.for_files(persons, None).direct_owner)
+    doctrine = tmp_path / "doctrine"
+    doctrine.mkdir()
+    write(doctrine, "constraints.md", name="guardrails", order=40, body="# Guardrails\n\nBe kind.")
+    metrics = Metrics()
+    service = OtpService(
+        store=store, persons=persons, adapters={"signal": FakeAdapter()}, records=records,
+        doctrine_store=DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora",
+                                     metrics=metrics),
+        canary="CANARY-1", metrics=metrics, secret=b"k" * 32, ttl=timedelta(minutes=5),
+        max_attempts=3, max_per_hour=2, max_per_day=3, clock=_Clock(),
+    )
+
+    await service.request(identifier="+852 1234 5678", platform="signal", purpose="sign_in")
+
+    async with store._engine.connect() as conn:
+        rows = (await conn.execute(sa.select(
+            MESSAGES.c.conversation_id, MESSAGES.c.direct_owner))).all()
+    assert [tuple(r) for r in rows] == [(ACI, "miles")]
 
 
 async def test_somebody_not_in_identity_toml_is_sent_nothing_and_answered_the_same(parts):

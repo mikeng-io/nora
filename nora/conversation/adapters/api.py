@@ -15,7 +15,7 @@ from nora.conversation.app.direct_transcript import (
     ShownMessage,
     TextScreen,
 )
-from nora.conversation.domain.direct_transcript import DirectScopeSource, TranscriptRows
+from nora.conversation.domain.direct_transcript import DirectAccess, TranscriptRows
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     CallerKind,
@@ -24,7 +24,6 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
-from nora.domain.managed_ports import BindingStore
 from nora.web.v1 import CollectionRoute
 
 
@@ -67,16 +66,16 @@ def _now_utc() -> datetime:
 
 def messages_route(
     *,
-    scope: DirectScopeSource,
+    access: DirectAccess,
+    primary_unit: Callable[[], str | None],
     rows: TranscriptRows,
-    bindings: BindingStore,
     screen: TextScreen,
     clock: Callable[[], datetime] = _now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> CollectionRoute[MessageItem]:
-    """Declare the `graph` `messages` collection: the caller's own direct room, paged."""
+    """Declare the `graph` `messages` collection: the caller's own direct line, paged."""
     reads = DirectTranscriptReads(
-        scope=scope, rows=rows, bindings=bindings, screen=screen,
+        access=access, primary_unit=primary_unit, rows=rows, screen=screen,
         clock=clock, read_timeout=read_timeout,
     )
 

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -24,6 +22,9 @@ from nora.domain.api import (
     ReadOutcome,
     Scope,
     ScopeKind,
+)
+from nora.domain.api import (
+    operation_digest as effect_digest,
 )
 from nora.domain.documents import (
     DocumentCommitUncertainError,
@@ -67,8 +68,7 @@ def operation_digest(
     }
     if revision is not None:
         canonical["revision"] = revision
-    raw = json.dumps(canonical, separators=(",", ":"), sort_keys=True, ensure_ascii=True)
-    return hashlib.sha256(raw.encode("ascii")).hexdigest()
+    return effect_digest(canonical)
 
 
 def _conflict_record(
