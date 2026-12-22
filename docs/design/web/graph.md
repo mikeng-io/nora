@@ -30,7 +30,7 @@ It is a piece of cloth. The ground is what happened, and threads rise from it to
 
 | in the picture | is | told apart by |
 |---|---|---|
-| a stitch on the ground | an item: something said, sent, seen or looked up | its strip and colour, whose it is |
+| a stitch on the ground | an item: something said, shared, seen or looked up | its strip and colour, whose it is |
 | a bead just above it | an aggregate: what code counted or put together | an open ring |
 | a knot higher up | a claim: what Nora believes | how it is tied: whole when she is sure, with a hole when fairly sure, an open loop when she guesses |
 | a button at the top | an intention: what she means to do | a ring around a dot |
@@ -42,8 +42,12 @@ Where a row stands is never chance:
 - **Along** the cloth is time. The present is nearest and the past recedes.
 - **Up** is how far a row is from what was said: she can only stand on what is under it.
 - **Across** is whose it is. Each person has a strip, the viewer's the nearest and Nora's the
-  farthest, with one before hers for what came from outside; across one strip runs the hour of
-  the day. What rests on several people stands over the middle of them.
+  farthest; across one strip runs the hour of the day. What concerns several people stands over
+  the middle of them. Whose strips there are is settled by the rows the picture opens with. What
+  came from outside, and whoever only comes up further back, shares the strip before Nora's.
+
+**A row keeps its place.** Where it stands follows from the row itself and from the strips,
+never from what else has been read, so nothing in the picture moves when more of it comes.
 
 **A belief is shown as it stands.** One she holds is worded in the present. One about something
 that is over, as most [situations](../cognition/claims.md#situations) come to be, is worded as
@@ -53,34 +57,35 @@ worded as questioned, never as sure, and is tied and hung like a guess until she
 Copper is only what has not landed yet. Shape, height and place carry every difference, so
 colour is never needed to tell two things apart.
 
-Entities are not in the picture: they have no moment. A person, a room, a place or a topic is
-read from any row about it, and leads to everything that concerns it.
+Entities are not in the picture: they have no moment. Where a row names a person or a room, the
+name leads to that person's or that room's own page.
 
 ## Ways through it
 
 - **From afar** the open matters are named, each over its own button: as many as there is room
-  for, the soonest due first, while the moment shown is now. They are the same
-  [threads](threads.md) as on the home page, by the same names.
+  for, the soonest due first, while the moment shown is now. They are what
+  [anchors a thread](threads.md#what-a-thread-is-made-of), by the same names as on the home page.
 - **Coming nearer** turns the cloth to face the reader, days become hours, and rows begin to
   say their own words.
 - **Under a hand** a row lights all that led to it and all that came of it; the rest steps back.
 - **Opened**, a row is read: its words, when it was, how she came to it and how sure she is. Its
   threads leave the picture and run to the words of what it rests on and what rests on it, and
-  each of those opens in turn. A thread, person, room, place or document leads to its own page.
+  each of those opens in turn. One that is a thread leads to its own page.
 - **The moment** can be drawn back. What came later is undone, what was open then is open
-  again, and the cloth can be watched being woven from its first day.
+  again, and the cloth can be watched being woven from its first day. A belief is still shown as
+  it stands now, since how it stood then is not in the read, and the place says so.
 - **A telling** is the same picture with a camera and a voice: one matter, a row at a time, in
   the order it came about. The words stand still while the picture moves. The rows and their
   order are chosen by code, and the words are the rows' own, so nothing is told that is not
-  held. It can be stopped, stepped and left at any point. What has no time did not come about,
-  so it is read and not told.
+  held. It begins once all of its words are there, and can be stopped, stepped and left at any
+  point.
 
 Every row and every telling has an address, so a thread's page leads to how it came about.
 
 ## Who sees what
 
 The graph place follows [who sees a thread](threads.md#who-sees-a-thread) for every row: its
-rules decide which rows are there, and whose words. Four things follow for a picture:
+rules decide which rows are there, and whose words. Five things follow for a picture:
 
 - **An edge to a row the viewer may not see is not there.** No stub, count, gap or blurred
   mark says that there was one, and height, place and order are worked out from the visible
@@ -88,25 +93,43 @@ rules decide which rows are there, and whose words. Four things follow for a pic
   the place is silent, because it cannot tell nothing from nothing to be shown.
 - **A belief its subject disputes, and one that is retired, never reach the page.** Disputing one
   under You takes it out of the picture at once; what had been said stays.
-- **A row from a direct room is there for its holder without its words**, so that a belief can
-  be seen to rest on something said in private.
+- **What people said in a direct room is there for its holder without its words**, so that a
+  belief can be seen to rest on something said in private. Nora's own sentence is shown to them.
+- **A row that is no longer visible when its words are asked for leaves the picture**, with every
+  line to it, and nothing says that it was there.
 - What Nora believes about someone's character is in that person's picture and in nobody else's.
 
 ## The read
 
-The place reads one unit's rows newest first, in pages, each row with the edges that leave it.
-How far back it goes, the rows of a page and the edges of a row are all bounded. It is a read
-of Nora's API under the [member authority](../cognition/query-engine.md#authority), like every
-other, and it writes nothing.
+The place reads the rows of the viewer's units through Nora's API, under the
+[member authority](../cognition/query-engine.md#authority), and writes nothing. It reads them in
+two steps, because only one of them decides what the picture looks like:
 
-A picture is drawn once all of what was asked for has arrived, since half a graph would show
-beliefs that rest on nothing. When Nora answers that part of it could not be read, the place
-draws what came and says that some of it is missing.
+| step | brings | when |
+|---|---|---|
+| **the shape** | every row of a stretch of time with the edges that leave it, and no words | before anything is drawn |
+| **the words** | the sentence or the words of a few rows that are named | where somebody looks, and what lies beside it |
+
+- **It opens on the last months**, and on whatever is still open, however old that is. An edge may
+  name a row further back; it is drawn once that row has been read.
+- **Older months join at the far end** when a hand goes there, before it arrives, up to a year back.
+- **Nothing is drawn by halves**, since half a graph would show beliefs that rest on nothing: a
+  stretch appears once all of it came. When Nora answers that part of it could not be read, the
+  place draws what came and says that some of it is missing.
+- **A row whose words have not come is still a row**: it can be lit and opened, and shows
+  everything else about it. Words still to come and words that stay in a direct room are never
+  shown as the same thing.
+- **Nora's own sentences are all read** once the picture stands, for they are few and say the most.
+  Other words are read only where somebody looks.
+- **What was read is kept while the person stays signed in**, in the page's memory and nowhere
+  else. Coming back asks only for what is new and for what became of what was open. When less may
+  be seen than before, all of it is let go at once and read anew.
 
 ## Without the picture
 
-The same rows are a list that can be searched and narrowed to one kind, and a row opens there as
-it does in the picture. Where nothing can be drawn, the list is the place. The keyboard walks the
+The same rows are a list that can be narrowed to one kind and searched, and a row opens there as
+it does in the picture. The search knows Nora's sentences and the words that were read, and says
+that this is not all of it. Where nothing can be drawn, the list is the place. The keyboard walks the
 picture along its threads, among what is there at the moment shown, and hears each row in words;
 what is closed gives the keyboard back to where it was opened from. With reduced motion the picture is still,
 the moment changes in one step, and a telling waits to be stepped.
@@ -119,6 +142,8 @@ If the rows cannot be read, the place says so and draws nothing.
   in every graph and lie somewhere else each time. A place that means something can be learned.
 - **Cloth and thread, not nodes and links.** It is what the rest of the portal is made of, and
   it says the thing that matters most about a belief: what it hangs on, and how firmly.
+- **The shape first, words later.** A row that came late would push the picture about. Words that
+  come late move nothing, because every stitch and every thread is already in its place.
 - **Told by code.** A model asked to tell how something came about would tell a good story. The
   edges already are the story.
 - **A picture beside the [world](world.md), not instead of it.** The world is a place people
