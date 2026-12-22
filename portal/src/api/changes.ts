@@ -22,8 +22,9 @@ function rereading(client: QueryClient) {
     going.set(key, busy);
     if (busy) return;
     do {
-      going.set(key, false);
-      await client.invalidateQueries({ queryKey });
+      // A read that is going on already may have been answered before the change.
+      going.set(key, client.isFetching({ queryKey }) > 0);
+      await client.invalidateQueries({ queryKey }, { cancelRefetch: false });
     } while (going.get(key));
     going.delete(key);
   };
