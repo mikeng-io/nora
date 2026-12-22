@@ -29,13 +29,15 @@ class SqlRecordedSocialItems:
             self._engine, unit, GraphReadTime(self._clock()), budget,
         ) as graph:
             read = await graph.open_rows((graph_id,))
+        if read.cause == "revoked_content":
+            return None
         if read.status != "ok":
             raise RetrievalUnavailableError(read.cause or "recorded_item_unavailable")
         for row in read.values:
             image = row.image or {}
             if (
                 row.source != "social_item" or row.state != "live" or row.revoked
-                or row.deleted_source or image.get("media_withheld")
+                or row.deleted_source
                 or image.get("network") != "instagram"
                 or image.get("source_kind") not in ("post", "reel")
             ):
