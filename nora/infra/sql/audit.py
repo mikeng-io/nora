@@ -369,6 +369,7 @@ class SqlRecordStore:
         delivery_status: DeliveryStatus = DeliveryStatus.PENDING,
         person_id: str | None = None,
         tx_hook: Any = None,
+        owner_required: bool = False,
     ) -> int:
         registration = self._registration
         if (is_nora and delivery_status == DeliveryStatus.PENDING and registration is not None
@@ -380,7 +381,7 @@ class SqlRecordStore:
             author = await registration.scope.person_id(message.platform, message.sender_id)
         mentions = await resolve_live_mentions(message, self._mention_persons)
         owner = await direct_line_owner(
-            message, person_id, is_nora, self._direct_owner, self._metrics)
+            message, person_id, is_nora, self._direct_owner, self._metrics, owner_required)
         stmt = sa.insert(MESSAGES).values(**record_insert_values(
             message, is_nora, delivery_status, person_id, mentions, owner,
         )).returning(MESSAGES.c.id)

@@ -79,10 +79,10 @@ def _policy(direct: frozenset[str] = frozenset()) -> Policy:
 
 class Access:
     """The file backend's identity access, rebuilt to take `direct` away or merge an id;
-    `down` makes the access question unanswerable."""
+    `down` makes the access question unanswerable, `holder_unread` who holds a room."""
 
     def __init__(self) -> None:
-        self.down = False
+        self.down = self.holder_unread = False
         self.set(direct=frozenset({PERSON, OTHER, FORMER}), merged=False)
 
     def set(self, *, direct: frozenset[str], merged: bool) -> None:
@@ -97,6 +97,8 @@ class Access:
         return await self.now.former_persons(person_id)
 
     async def direct_owner(self, platform: str, address: str) -> str | None:
+        if self.holder_unread:
+            raise ConnectionError("holder unreachable")
         return await self.now.direct_owner(platform, address)
 
 
@@ -243,9 +245,8 @@ async def test_the_same_id_twice_and_at_once_is_one_line_and_another_text_is_rej
     world: World,
 ) -> None:
     op_id = str(uuid4())
-    first = await send(world, op_id=op_id)
-    again = await send(world, op_id=op_id)
     together = await asyncio.gather(*(send(world, op_id=op_id) for _ in range(3)))
+    first, again = together[0], await send(world, op_id=op_id)
     other = await send(world, op_id=op_id, text="Generated other words")
 
     assert {(s, b["outcome"], json.dumps(b["payload"], sort_keys=True))
@@ -319,11 +320,16 @@ def _no_primary_unit(world: World) -> None:
     world.unit[0] = None
 
 
+def _holder_unread(world: World) -> None:
+    world.access.holder_unread = True
+
+
 def _turn_row_fails(world: World) -> None:
     world.turn_fails[0] = True
 
 
-@pytest.mark.parametrize("fault", [_access_down, _no_primary_unit, _turn_row_fails])
+@pytest.mark.parametrize(
+    "fault", [_access_down, _no_primary_unit, _holder_unread, _turn_row_fails])
 async def test_what_cannot_be_asked_or_written_is_unavailable_and_leaves_nothing(
     world: World, fault: Callable[[World], None],
 ) -> None:

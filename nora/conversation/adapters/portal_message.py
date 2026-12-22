@@ -78,7 +78,7 @@ def _person(caller: Any) -> str:
 class SqlPortalLines:
     """`PortalLines` on the record: a line is found by its operation as an edit finds its
     target, and written through `SqlRecordStore.append` with its turn in the append's own
-    transaction, so neither is written without the other."""
+    transaction, so neither is written without the other, nor a line its sender cannot read."""
 
     def __init__(self, *, records: Any, owe_turn: OweTurn) -> None:
         self._records = records
@@ -89,7 +89,8 @@ class SqlPortalLines:
         for owner in sorted(owners):
             found = await self._records.find_edited(
                 conversation_id=owner, target=handle, sender_id=owner)
-            if found is not None and not found.is_nora:
+            # The lookup asks no platform; only a portal room's holder sends from its own id.
+            if found is not None and not found.is_nora and found.sender_id == owner:
                 return PortalLine(message_id=found.id, body=found.first_body,
                                   recorded_at=datetime.fromtimestamp(found.ts / 1000, tz=UTC))
         return None
@@ -99,7 +100,7 @@ class SqlPortalLines:
             await self._owe_turn(conn, message, row_id)
 
         row_id: int = await self._records.append(
-            message=message, person_id=person_id, tx_hook=_turn)
+            message=message, person_id=person_id, tx_hook=_turn, owner_required=True)
         return row_id
 
 
