@@ -413,7 +413,7 @@ def _make_submit_view(
             if len(owners) == 1:
                 answer = await owner.submit_handler(op_request)
             else:
-                identity = (route.contract, caller.kind, caller.person_id, str(payload.id))
+                identity = (route.contract, caller.person_id, str(payload.id))
                 async with locks.hold(identity):
                     others = [o for o in owners if o is not owner]
                     answer = await _submit_to_owner(owner, others, op_request)
