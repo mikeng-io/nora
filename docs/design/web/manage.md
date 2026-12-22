@@ -29,7 +29,6 @@ the same one that a request in a room goes through.
 |---|---|
 | **people** | everyone Nora knows in the unit against every room of it, and what anyone at all may do; before them, the accounts seen in its rooms that belong to nobody she knows |
 | **rooms** | each room, how it was [registered](../identity/resources.md#declared-and-discovered), who talks there, and its [settings](../identity/resources.md#settings) to read |
-| **what changed** | each management operation in the unit: who made it, when, from the portal, a chat or the host, and whether it finished |
 | **Nora's parts** | which of them work, which do not answer, and which cannot be checked |
 
 A person opened in their row shows the accounts they were seen with in this unit, each place
@@ -50,7 +49,8 @@ one of these, in words and by a mark:
 | **shut out** | a deny decides it |
 
 - **Every verdict comes with its reason**: who gave it, when and for which place, or which
-  room's list it comes from. The page never works a verdict out from statements.
+  room's list it comes from. The page never works a verdict out from statements. A reason that
+  lies outside the viewer's reach still counts and is said without naming its place.
 - **A reason from elsewhere cannot be taken back here.** Where a room's list, a wider place or
   *anyone* still allows what somebody wants to end, the page says so and offers a deny in its
   place. It never reports an access as ended that still stands.
@@ -82,7 +82,11 @@ one of these, in words and by a mark:
 - Another unit's people, rooms or statements, or that a person is in one.
 - Whether somebody has a private room with Nora, only whether they are allowed one.
 - That two accounts were linked, a link that is waiting, or an account that was not seen in
-  this unit.
+  this unit. An account of somebody else is shown by its label, not by a full number or handle.
+- Why somebody was suspended, only that they are.
+- What others changed or took back. An operation's record is
+  [read by whoever made it](../api/conventions.md#operations); each reason says who gave what
+  still stands.
 - What was said in a room, and what a person chose about social reading or recognition.
 
 Suspending a person, the first administrator, workspaces, units and the operator's settings

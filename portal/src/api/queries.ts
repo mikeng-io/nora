@@ -74,5 +74,4 @@ export const q = {
   managed: queryOptions({ queryKey: ["managed", "places"], queryFn: () => proposal(proposed.places()) }),
   access: queryOptions({ queryKey: ["managed", "access"], queryFn: () => proposal(proposed.access()) }),
   seenAccounts: queryOptions({ queryKey: ["managed", "seen"], queryFn: () => proposal(proposed.seenAccounts()) }),
-  changes: queryOptions({ queryKey: ["managed", "changes"], queryFn: () => proposal(proposed.changes()) }),
 };

@@ -36,11 +36,12 @@ export function Sure({ children, go, busy, onGo, onLeave }: { children: ReactNod
 
 const nameOf = (places: Place[], id: string) => places.find((p) => p.id === id)?.name ?? t("room.unnamed");
 
-/** Why something is so in a place: who gave it and when, or which room's list it comes from. */
+/** Why something is so in a place: who gave it and when, or which room's list it comes from. What lies outside their reach is not named. */
 export function useWhy(places: Place[]): (reasons: Reason[], at: string) => string[] {
   const names = useNames();
   return (reasons, at) => [...new Set(reasons.map(({ effect, place, to, source }) => {
-    if (source.kind === "list") return t("manage.why.list", { room: nameOf(places, source.room) });
+    if (source.kind === "list") return source.room ? t("manage.why.list", { room: nameOf(places, source.room) }) : t("manage.why.listOther");
+    if (place === null) return t(effect === "allow" ? "manage.why.wider" : "manage.why.widerDeny");
     if (to === "anyone") return t("manage.why.anyone");
     if (!source.by) return t("manage.why.host");
     const above = place === at ? "" : "Above", said = { who: names([source.by]), when: clock(source.at), place: nameOf(places, place) };

@@ -130,24 +130,19 @@ export type RoomFacts = {
   /** Whether she takes in everything said there or only what is said to her, what she may use there, and whether she may say there where people are. */
   hears: "all" | "addressed"; tools: string[]; tells_where: boolean;
 };
-/** One statement that decides a verdict, and how it came to be held: somebody gave it, or a room's list did. */
+/** One statement that decides a verdict, and how it came to be held: somebody gave it, or a room's list did. A place or a room that the one who asks does not manage is null, and nothing more is said of it. */
 export type Reason = {
-  effect: "allow" | "deny"; place: string; to: "person" | "anyone";
-  source: { kind: "given"; by: Person | null; at: string } | { kind: "list"; room: string };
+  effect: "allow" | "deny"; place: string | null; to: "person" | "anyone";
+  source: { kind: "given"; by: Person | null; at: string } | { kind: "list"; room: string | null };
 };
 /** What was decided for one action in one place, with every statement it rests on, nearest first. One nobody ever allowed is not there. */
 export type Verdict = { place: string; action: Action; allowed: boolean; because: Reason[] };
+/** An account of somebody else is said by its label, never by a full number or handle. */
 export type Member = { person: Person; accounts: { platform: string; label: string | null }[]; suspended: boolean; verdicts: Verdict[] };
 /** What anyone at all may do, known to Nora or not. */
 export type Access = { members: Member[]; anyone: Verdict[] };
 /** An account that was seen in a room and belongs to nobody Nora knows. */
 export type SeenAccount = { id: string; platform: string; label: string; room: string; since: string };
-/** What was changed, by whom and from where. No row ever says that two accounts are one person. */
-export type Change = {
-  id: string; at: string; by: Person | null; from: "portal" | "chat" | "host"; outcome: "complete" | "incomplete";
-  kind: "register" | "allow" | "deny" | "retract_allow" | "retract_deny" | "register_room" | "remove_room" | "rename_room";
-  person: Person | "anyone" | null; actions: Action[]; place: string | null; name: string | null;
-};
 export type ManageOp =
   | { kind: "register"; account: string; name: string }
   | { kind: "allow" | "deny" | "retract_allow" | "retract_deny"; person: string | "anyone"; actions: Action[]; place: string }

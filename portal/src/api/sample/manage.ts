@@ -1,6 +1,6 @@
 // The sample's unit as somebody who looks after it reads and changes it. Here the sample decides
 // what Nora would: from statements, each allowing or denying something in a place and all below it.
-import type { Access, Action, Change, ManageOp, Managed, Member, Person, Place, Read, Reason, SeenAccount, Verdict } from "../proposed";
+import type { Access, Action, ManageOp, Managed, Member, Person, Place, Read, Reason, SeenAccount, Verdict } from "../proposed";
 import { now as clockNow } from "../../now";
 import { ago, people, rooms } from "./common";
 import { announce } from "./state";
@@ -54,13 +54,13 @@ let statements: Statement[] = [
 
 const ACCOUNTS: Record<string, Member["accounts"]> = {
   [you.id]: [{ platform: "signal", label: "Number ending 4821" }, { platform: "discord", label: "ines.k" }],
-  [theo.id]: [{ platform: "signal", label: "Theo" }, { platform: "whatsapp", label: "Theo" }, { platform: "discord", label: "theo_up" }],
-  [mei.id]: [{ platform: "signal", label: "Mei" }, { platform: "discord", label: "meiprints" }, { platform: "telegram", label: "mei" }],
-  [ravi.id]: [{ platform: "signal", label: "Ravi" }, { platform: "discord", label: "ravi.exe" }],
-  [ada.id]: [{ platform: "discord", label: "ada.lines" }],
-  [jonas.id]: [{ platform: "discord", label: "jonas" }],
+  [theo.id]: [{ platform: "signal", label: "Theo" }, { platform: "whatsapp", label: "Theo" }, { platform: "discord", label: "Theo" }],
+  [mei.id]: [{ platform: "signal", label: "Mei" }, { platform: "discord", label: "Mei" }, { platform: "telegram", label: "Mei" }],
+  [ravi.id]: [{ platform: "signal", label: "Ravi" }, { platform: "discord", label: "Ravi" }],
+  [ada.id]: [{ platform: "discord", label: "Ada" }],
+  [jonas.id]: [{ platform: "discord", label: "Jonas" }],
   [lin.id]: [{ platform: "whatsapp", label: "Lin" }],
-  [tobias.id]: [{ platform: "discord", label: "tobi.climbs" }],
+  [tobias.id]: [{ platform: "discord", label: "Tobi" }],
   [bo.id]: [{ platform: "whatsapp", label: "Bo" }],
 };
 let known: Person[] = [you, theo, ada, bo, jonas, lin, mei, ravi, tobias];
@@ -68,21 +68,6 @@ let seen: SeenAccount[] = [
   { id: "account-pocketjam", platform: "discord", label: "pocketjam", room: "room-crag-lifts", since: ago(24 * 3) },
   { id: "account-nadia", platform: "telegram", label: "Nadia", room: "room-kyoto", since: ago(24 * 1.5) },
   { id: "account-crimpy", platform: "discord", label: "crimpy", room: "room-crag-topos", since: ago(20) },
-];
-
-let made = 1;
-const change = (c: Omit<Change, "id" | "from" | "outcome" | "person" | "actions" | "place" | "name"> & Partial<Change>): Change =>
-  ({ id: `change-${made++}`, from: "portal", outcome: "complete", person: null, actions: [], place: null, name: null, ...c });
-let changes: Change[] = [
-  change({ kind: "deny", at: ago(24 * 2), by: you, person: bo, actions: [...TALK, "direct"], place: UNIT }),
-  change({ kind: "deny", at: ago(24 * 6), by: you, person: tobias, actions: TALK, place: "room-crag-general" }),
-  change({ kind: "allow", at: ago(24 * 9), by: theo, from: "chat", person: jonas, actions: TALK, place: "room-crag-lifts" }),
-  change({ kind: "allow", at: ago(24 * 9 + 0.1), by: theo, from: "chat", person: ravi, actions: TALK, place: "room-crag-lifts" }),
-  change({ kind: "register", at: ago(24 * 9 + 0.2), by: theo, from: "chat", person: jonas }),
-  change({ kind: "allow", at: ago(24 * 11), by: theo, person: mei, actions: TALK, place: "room-kyoto", outcome: "incomplete" }),
-  change({ kind: "register_room", at: ago(24 * 11 + 0.2), by: theo, from: "chat", place: "room-kyoto" }),
-  change({ kind: "allow", at: ago(24 * 90), by: you, person: theo, actions: ["manage_members"], place: UNIT }),
-  change({ kind: "allow", at: ago(24 * 96), by: null, from: "host", person: you, actions: ["manage_members", "manage_grants", "delegate"], place: UNIT }),
 ];
 
 /** The place and all it is in, nearest first. */
@@ -107,7 +92,6 @@ const GOOD = 5 * 60_000;
 let provenAt = -Infinity;
 
 function apply(op: ManageOp): Managed {
-  const at = clockNow().toISOString(), write = (c: Partial<Change> & Pick<Change, "kind">) => { changes = [change({ at, by: you, ...c }), ...changes]; };
   if (op.kind === "register") {
     const account = seen.find((s) => s.id === op.account), name = op.name.trim();
     if (!account || !name) return { outcome: "rejected" };
@@ -115,7 +99,6 @@ function apply(op: ManageOp): Managed {
     known = [...known, person];
     ACCOUNTS[person.id] = [{ platform: account.platform, label: account.label }];
     seen = seen.filter((s) => s !== account);
-    write({ kind: "register", person });
     return { outcome: "complete", subject: person.id };
   }
   if (op.kind === "rename_room" || op.kind === "remove_room") {
@@ -123,7 +106,6 @@ function apply(op: ManageOp): Managed {
     if (!room?.room || (op.kind === "remove_room" && room.room.from !== "room")) return { outcome: "rejected" };
     // As on the platforms: she can rename a room only where she looks after it there too.
     if (op.kind === "rename_room" && room.platform === "whatsapp") return { outcome: "denied", reason: "platform" };
-    write({ kind: op.kind, place: room.id, name: op.kind === "rename_room" ? op.name : room.name });
     places = op.kind === "remove_room" ? places.filter((p) => p !== room) : places.map((p) => (p === room ? { ...p, name: op.name } : p));
     return { outcome: "complete" };
   }
@@ -131,8 +113,7 @@ function apply(op: ManageOp): Managed {
   if (!person || !places.some((p) => p.id === op.place)) return { outcome: "rejected" };
   const mine = (s: Statement) => s.who === op.person && s.place === op.place && s.effect === effect && op.actions.includes(s.action) && s.source.kind === "given";
   statements = statements.filter((s) => !mine(s));
-  if (!op.kind.startsWith("retract")) statements = [...statements, ...state(person, op.actions, op.place, { kind: "given", by: you, at }, effect)];
-  write({ kind: op.kind, person, actions: op.actions, place: op.place });
+  if (!op.kind.startsWith("retract")) statements = [...statements, ...state(person, op.actions, op.place, { kind: "given", by: you, at: clockNow().toISOString() }, effect)];
   return { outcome: "complete" };
 }
 
@@ -146,9 +127,6 @@ export const sampleManage = {
   },
   async seenAccounts(): Promise<Read<SeenAccount[]>> {
     return read(seen);
-  },
-  async changes(): Promise<Read<Change[]>> {
-    return read(changes);
   },
   /** One management operation. The same id again is the same operation. */
   async manage(_id: string, op: ManageOp): Promise<Managed> {

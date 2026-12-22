@@ -27,7 +27,7 @@ async function open(view: View = "people", { proven = true } = {}) {
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
   await act(async () => root!.render(<QueryClientProvider client={client}><ManagePage view={view} /></QueryClientProvider>));
-  await sees(() => expect(box.querySelector(".reach, .rooms, .changes, .vitals")).not.toBeNull());
+  await sees(() => expect(box.querySelector(".reach, .rooms, .vitals")).not.toBeNull());
   return { manage: vi.spyOn(nora, "manage"), nora };
 }
 const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
@@ -140,10 +140,19 @@ test("a room says how it came and what of it can be changed here", async () => {
   await sees(() => expect(room("Kyoto in March")).toBeUndefined());
 });
 
-test("what changed says who, what and from where, and what is not finished", async () => {
-  await open("changes");
-  const said = [...box.querySelectorAll(".change")].map((c) => c.textContent);
-  expect(said[0]).toContain("You shut Bo out of all of Friends");
-  expect(said.find((s) => s!.includes("Mei"))).toContain("Not all of this is done yet");
-  expect(said.some((s) => s!.includes("Theo let Jonas talk in lifts") && s!.includes("in a chat"))).toBe(true);
+test("what lies outside their reach is said without a name", async () => {
+  const { nora } = await open();
+  await act(async () => root!.unmount());
+  const access = (await nora.access()).payload!, place = "room-flat", given = { kind: "given" as const, by: null, at: "2026-12-01T00:00:00Z" };
+  const jonas = access.members.find((m) => m.person.name === "Jonas")!;
+  jonas.verdicts = [
+    { place, action: "view", allowed: true, because: [{ effect: "allow", place, to: "person", source: { kind: "list", room: null } }] },
+    { place: "room-kyoto", action: "speak", allowed: false, because: [{ effect: "deny", place: null, to: "person", source: given }] },
+  ];
+  vi.spyOn(nora, "access").mockResolvedValue({ outcome: "ok", when: "w", payload: access });
+  await open();
+  await press(row("Jonas").querySelector("button"));
+  expect(at("Flat 12").textContent).toContain("It comes with a member list");
+  expect(at("Kyoto in March").textContent).toContain("They were shut out of more than this place");
+  expect(button(at("Kyoto in March"), "Let back in")).toBeUndefined();
 });

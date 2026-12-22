@@ -12,7 +12,6 @@ import { useMe } from "../shell/session";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { inTree, looksAfter, may } from "./access";
 import { Board } from "./Board";
-import { Changes } from "./Changes";
 import { Health } from "./Health";
 import { Newcomers } from "./Newcomers";
 import { Opened } from "./Opened";
@@ -22,9 +21,9 @@ import { VIEWS, type View } from "./views";
 /** With more people than this there is a box to find one. */
 const MANY = 12;
 
-/** For those who look after a unit: who may do what in it and why, its rooms, what was changed, and whether Nora's parts work. */
+/** For those who look after a unit: who may do what in it and why, its rooms, and whether Nora's parts work. */
 export function ManagePage({ view }: { view: View }) {
-  const managed = useQuery(q.managed), access = useQuery(q.access), changes = useQuery(q.changes), health = useQuery(q.health);
+  const managed = useQuery(q.managed), access = useQuery(q.access), health = useQuery(q.health);
   const [chosen, setChosen] = useState<string | null>(null);
   const names = useNames();
   const places = managed.data?.payload ?? [], units = places.filter((p) => p.kind === "unit");
@@ -52,7 +51,6 @@ export function ManagePage({ view }: { view: View }) {
       <ReadNotice error={managed.error} what={t("read.managed")} />
       {unit && view === "people" && <Held read={access} what={t("read.grants")}>{(a) => <People access={a} unit={unit} places={mine} />}</Held>}
       {unit && view === "rooms" && <Held read={access} what={t("read.grants")}>{(a) => <Rooms access={a} unit={unit} places={mine} />}</Held>}
-      {unit && view === "changes" && <Held read={changes} what={t("read.changes")} none={t("manage.noChanges")}>{(all) => <Changes changes={all} places={places} />}</Held>}
       {view === "health" && <Held read={health} what={t("read.health")}>{(all) => <Health parts={all} />}</Held>}
       <ProofAsked />
     </div>

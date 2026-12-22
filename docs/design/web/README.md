@@ -43,7 +43,7 @@ what a person does in it is that person's own recorded act. Its look is
 | **Threads**, the home | what is going on for you and the people you share rooms with, and what Nora will do about it ([threads](threads.md)) |
 | **Circle** | the people, rooms and places you share: the [map](map.md) of who is where, how a day went, what is coming and the places you keep; the [gallery](gallery.md); a room's threads, documents and files; Nora among them, with her state, her doctrine as a reader and her tools |
 | **You** | what Nora believes about you, with the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay); your accounts, your choices about social reading and [recognition](../media/recognition.md), your signed-in devices and the outside clients you allowed; and your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
-| **Manage** | for those allowed a management action, who may do what in the unit they look after and why, its rooms, what was changed, and whether Nora's parts are healthy ([manage](manage.md)) |
+| **Manage** | for those allowed a management action, who may do what in the unit they look after and why, its rooms, and whether Nora's parts are healthy ([manage](manage.md)) |
 
 A document and a file keep the address Nora gave for them, for as long as they are held: links
 to them are already in people's chats. The privacy and terms pages are fixed text that anyone
