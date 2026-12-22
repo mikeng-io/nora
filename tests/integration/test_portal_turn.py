@@ -213,6 +213,45 @@ async def test_a_turn_whose_process_died_after_her_line_ends_with_one_line_and_i
     assert row["state"] == "done" and row["result"]["disposition"] == "answered"
 
 
+class _ObservesLater(SqlActStore):
+    """The act's outcome cannot be recorded while `down`."""
+
+    down = True
+
+    async def observe(self, act, outcome) -> None:
+        if self.down and act.identity.executor == "platform.reply":
+            raise ConnectionError("act store unreachable")
+        await super().observe(act, outcome)
+
+
+async def test_a_turn_is_not_closed_before_its_written_lines_act_is_settled(world):
+    turn_id = await owe(world, "Fixture question", at_ms=MS)
+    reached = asyncio.Event()
+    dead = process(world, Echo(), acts=type("Dies", (_DiesObserving,), {"reached": reached}))
+    running = asyncio.create_task(dead.run_next())
+    acts = type("Later", (_ObservesLater,), {})
+    nora = process(world, Echo(), acts=acts)
+    try:
+        await asyncio.wait_for(reached.wait(), timeout=30)
+        await died(world, dead, turn_id)
+        await nora.run_next()
+        unsettled = await turn_row(world, turn_id)
+        acts.down = False
+        await due(world, turn_id)
+        await nora.run_next()
+    finally:
+        running.cancel()
+        with contextlib.suppress(BaseException):
+            await running
+        await dead.close()
+        await nora.close()
+    assert unsettled["state"] == "retryable_failure"
+    row = await turn_row(world, turn_id)
+    assert row["state"] == "done" and nora.model.invocations == 0
+    assert await reply_acts(world, row["payload"]["tag_id"]) == ["done"]
+    assert len(await portal_lines(world)) == 2
+
+
 async def test_a_reply_whose_room_has_no_readable_holder_is_not_written(world):
     """Nobody could read it, so it is not recorded as answered."""
     turn_id = await owe(world, "Fixture question", at_ms=MS)

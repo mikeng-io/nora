@@ -52,11 +52,8 @@ class PortalTurns:
         if self._acts is None:
             return
         target = ConversationTarget(PORTAL, work.conversation_id, "dm")
-        for handle in lines:
-            try:
-                await self._acts.settle_done(target, work.payload["tag_id"], handle)
-            except Exception as error:  # noqa: BLE001 — her line stands; the act stays unsettled
-                log.warning("portal reply act left unsettled (%s)", type(error).__name__)
+        for handle in lines:  # one that fails is a failed attempt: the turn is tried again
+            await self._acts.settle_done(target, work.payload["tag_id"], handle)
 
     async def _direct(self, person: str) -> bool | None:
         """`direct` for the room's holder on the primary unit; None when it cannot be asked."""
