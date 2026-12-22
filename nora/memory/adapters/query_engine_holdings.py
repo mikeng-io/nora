@@ -187,7 +187,7 @@ async def holding_lines(
 ) -> GraphReadResult[GraphEdge]:
     """The lines leaving `sources` whose both ends the member may see, in source order. A row,
     and then the page, is read until it has one line more than it carries, so a hidden end never
-    counts; later rows may then have fewer or none. Past either, or a row's examined edges, partial."""
+    counts; later rows may then have fewer. Past either, or a row's examined edges, partial."""
     if session._closed:
         return GraphReadResult("unavailable", cause="snapshot_closed")
     place = {source: index for index, source in enumerate(sources)}
