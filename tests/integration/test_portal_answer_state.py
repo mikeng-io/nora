@@ -17,6 +17,7 @@ from nora.domain.api import encode_cursor
 from nora.domain.lineage import PORTAL
 from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
+from nora.infra.sql import transcript_history
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGE_DELETE, MESSAGES
 from tests.integration.portal_world import (
     FORMER,
@@ -201,6 +202,19 @@ async def test_a_message_written_under_a_former_id_has_its_state(world, door):
 
     assert await states(door) == [("Fixture before", "waiting")]
 
+    turn = await newest_turn(world)
+    await _store(world, FORMER).append(
+        message=NormalizedMessage(
+            PORTAL, FORMER, "dm", "fixture-nora", None, MS + 1, "Fixture answer",
+            {"message_id": f"turn:{turn}:0", "fulfils": True}, message_id=f"turn:{turn}:0",
+            admitted_unit=UNIT),
+        is_nora=True, delivery_status=DeliveryStatus.SENT, owner_required=True)
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(BRIDGE_WORK).where(BRIDGE_WORK.c.id == turn).values(
+            state="done"))
+
+    assert await states(door) == [("Fixture before", "answered")]
+
 
 async def test_another_persons_turn_naming_the_same_row_never_gives_one(world, door):
     _, body = await door.send("Fixture question")
@@ -255,6 +269,21 @@ async def test_a_turn_read_that_fails_keeps_the_lines_unknown_and_the_page_parti
                             "failed": ["graph.messages.answers"]}
     assert [(m["said_by"], m["answer"]) for m in read["payload"]["items"]] == [
         ("nora", None), ("person", {"state": "unknown"})]
+
+
+async def test_more_lines_of_hers_than_one_read_returns_is_unknown_never_an_end(
+    world, door, monkeypatch,
+):
+    monkeypatch.setattr(transcript_history, "_TURN_LINES_MAX", 1)
+    await door.send("Fixture question")
+    await run(world, Echo(texts=("Fixture first", "Fixture second")))
+
+    read = await door.read()
+
+    assert read["from"] == {"source": "graph.messages", "complete": False,
+                            "failed": ["graph.messages.answers"]}
+    assert [(m["said_by"], m["answer"]) for m in read["payload"]["items"]] == [
+        ("nora", None), ("nora", None), ("person", {"state": "unknown"})]
 
 
 async def test_a_line_with_no_turn_is_unknown_on_a_whole_page(world, door):

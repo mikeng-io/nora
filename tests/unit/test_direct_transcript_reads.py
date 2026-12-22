@@ -338,6 +338,22 @@ async def test_an_answer_past_the_page_is_found_and_no_cursor_changes_a_state() 
     assert set(rows.turns_asked) == {(frozenset({7, 8}), TS + 1 - 60_000)}
 
 
+@pytest.mark.parametrize("handle", ["turn:7:0", "turn:²:0"], ids=["fails", "malformed"])
+async def test_her_lines_that_cannot_be_read_leave_the_answers_unknown(handle: str) -> None:
+    class Rows(FakeTranscriptRows):
+        async def turn_lines(self, owners, turns, *, since_ms):
+            if handle == "turn:7:0":
+                raise RuntimeError("no such read")
+            return (portal_hit(2, nora=True, handle=handle),)
+
+    read = await _reads(Rows((portal_hit(1),)), turns=FakeOwedTurns(
+        {1: OwedTurn(7, working=False, ended=True)})).list_messages("alice", room="portal")
+
+    assert read.outcome is ReadOutcome.OK and read.payload is not None
+    assert [m.answer for m in read.payload.items] == ["unknown"]
+    assert read.complete is False and read.failed_sources == ("graph.messages.answers",)
+
+
 async def test_no_line_of_hers_is_asked_for_while_no_turn_has_ended() -> None:
     rows = FakeTranscriptRows((portal_hit(1),))
     reads = _reads(rows, turns=FakeOwedTurns({1: OwedTurn(7, working=True, ended=False)}))
