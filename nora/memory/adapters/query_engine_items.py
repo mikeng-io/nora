@@ -70,7 +70,7 @@ def _social(unit: str, condition: ItemMatch, intention: str) -> sa.Select[Any]:
         _NO_ROWS.label("requires"),
     ).where(
         c.unit == unit, c.person == condition.about, c.source_kind == condition.kind,
-        *_compared(condition, {"network": c.network, "account": c.account}),
+        *_compared(condition, {"network": c.network}),
     )
 
 

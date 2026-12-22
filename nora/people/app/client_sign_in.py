@@ -8,12 +8,13 @@ approval, made with fresh proof (docs/design/api/callers.md, «Client sign-in»)
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 
-from nora.domain.api import Caller, CallerKind
-from nora.domain.authentication import ConsentRequest, PersonSession
-from nora.domain.managed import Outcome, OutcomeStatus, denied, unavailable
+from nora.domain.api import Caller, CallerKind, FreshProofStep
+from nora.domain.authentication import ConsentRequest
+from nora.domain.managed import Outcome, OutcomeStatus, denied
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import (
     PersonAuthenticationError,
@@ -25,8 +26,6 @@ from nora.people.domain.sessions import Issuer, SessionAuthority
 
 # Hydra prefixes its access tokens; a Kratos session token never carries this prefix.
 ISSUED_TOKEN_PREFIX = "ory_at_"  # noqa: S105 — a prefix, not a credential
-# How long ago a session may have been proven and still approve a client sign-in.
-FRESH_PROOF_WINDOW = timedelta(minutes=5)
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 # The longest a token may live from issue to expiry: Hydra's own default for an access token.
 MAX_TOKEN_LIFETIME = timedelta(hours=1)
@@ -73,19 +72,15 @@ async def identify_bearer(
     return await identify_person_token(token, bindings=bindings, sessions=sessions)
 
 
-def has_fresh_proof(session: PersonSession, *, now: datetime, window: timedelta) -> bool:
-    """Whether the session was proven within `window`. A stand-in: the shared fresh-proof
-    check must replace it before anything goes live."""
-    return timedelta(0) <= now - session.authenticated_at <= window
-
-
 @dataclass(frozen=True)
 class HandOff:
-    """Nora's answer to one hand-off: where the browser goes next, or what is waiting."""
+    """Nora's answer to one hand-off: where the browser goes next, what is waiting, or the
+    fresh proof the person must give first."""
 
     outcome: Outcome
     redirect_to: str | None = None
     asked: ConsentRequest | None = None
+    step: FreshProofStep | None = None
 
 
 def _person(caller: Caller) -> str | None:
@@ -135,9 +130,8 @@ async def describe_consent(caller: Caller, *, challenge: str, issuer: Issuer) ->
 
 
 async def decide_consent(
-    caller: Caller, *, challenge: str, client_id: str, approve: bool, session_token: str,
-    sessions: SessionAuthority, issuer: Issuer, audience: str, now: datetime,
-    window: timedelta = FRESH_PROOF_WINDOW,
+    caller: Caller, *, challenge: str, client_id: str, approve: bool, issuer: Issuer,
+    audience: str, missing_step: Callable[[Caller], Awaitable[FreshProofStep | None]],
 ) -> HandOff:
     """Approve or refuse the waiting client sign-in the person was shown. Approving needs
     fresh proof on the very session asking, names the client and grants only this Nora."""
@@ -149,19 +143,15 @@ async def decide_consent(
     if not approve:
         outcome, target = await issuer.refuse_consent(challenge=challenge)
         return HandOff(outcome, target)
-    who, session = await sessions.whoami(session_token)
-    if who.status is OutcomeStatus.DENIED:
+    if caller.session_id is None or audience not in found.asked.audience \
+            or not approvable(found.asked):
         return HandOff(denied("refused"))
-    if who.status is not OutcomeStatus.COMPLETE or session is None:
-        return HandOff(unavailable(who.detail or "session-unavailable"))
-    if session.session_id != caller.session_id:
-        return HandOff(denied("refused"))
-    if not has_fresh_proof(session, now=now, window=window):
-        return HandOff(denied("fresh-proof-needed"))
-    if audience not in found.asked.audience or not approvable(found.asked):
-        return HandOff(denied("refused"))
+    # Raises when it cannot be checked, and nothing is approved. Its read also requires the
+    # caller's own session to be live still.
+    if (step := await missing_step(caller)) is not None:
+        return HandOff(denied("fresh-proof-required"), step=step)
     outcome, target = await issuer.accept_consent(
         challenge=challenge, scopes=tuple(sorted(GRANTED_SCOPES & set(found.asked.scopes))),
-        audience=(audience,), approved_with=session.session_id,
+        audience=(audience,), approved_with=caller.session_id,
     )
     return HandOff(outcome, target)

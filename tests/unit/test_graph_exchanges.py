@@ -40,6 +40,27 @@ def test_citation_and_about_resolve_only_handles_rendered_in_the_pass():
         }
 
 
+def test_a_trigger_resolves_the_place_or_watched_entity_it_was_shown():
+    """An unresolved handle was stored as it stood and matched nothing."""
+    from nora.memory import ActAuthority
+    from nora.memory.adapters.tools.intentions import resolve_operation_handles
+    from nora.memory.app.act_scope import act_event, graph_handles
+
+    def trigger(about, family, *where):
+        return {"trigger": {"kind": "condition", "form": "item_match", "value": {
+            "family": family, "about": about, "kind": "any", "where": list(where)}}}
+
+    home = "a" * 64
+    with act_event("fixture", ActAuthority("fixture"), shown=frozenset({home})):
+        handle = graph_handles({home})[home]
+        assert resolve_operation_handles(trigger(
+            "person", "presence", {"field": "place", "op": "equals", "value": f"[{handle}]"},
+        )) == trigger("person", "presence", {"field": "place", "op": "equals", "value": home})
+        assert resolve_operation_handles(trigger(handle, "watch")) == trigger(home, "watch")
+        network = trigger(handle, "social", {"field": "network", "op": "equals", "value": handle})
+        assert resolve_operation_handles(network) == network
+
+
 def test_a_graph_handle_is_never_digits_only():
     from nora.memory import graph_handles
 
