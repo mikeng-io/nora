@@ -2483,7 +2483,7 @@
       "to": "excused",
       "reason": "The newly stored exact observation supplies its scope planes for the head write.",
       "proof_kind": "write-base",
-      "owner": "75cb986f62665bf834db"
+      "owner": "4ccff414b621e12927f5"
     }
   },
   {
@@ -5240,11 +5240,11 @@
   },
   {
     "module": "nora.memory.adapters.memory_intake",
-    "symbol": "SqlMemoryIntake.dispute",
-    "fingerprint": "5d997496165324bc0dac",
+    "symbol": "_lock_claim",
+    "fingerprint": "6002ba50f96c6cb64e51",
     "count": 1,
     "tables": "claim, E via dependent_claims",
-    "purpose": "Claim identities and room feed a new dispute even when claim state stays unchanged. Dependent edges are separate evidence.",
+    "purpose": "Claim identities and room feed a new dispute even when claim state stays unchanged; an intake dispute or forget locks the row only while the shared claim rule holds on it. Dependent edges are separate evidence.",
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the exact claim whose subject authority and current lifecycle are checked before the dispute write."
@@ -5791,9 +5791,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "60f40eda2ac88b51f12f",
-    "replaces": "fa64f39ca018afb6918f",
-    "replacement_reason": "The claim heads also read lineage and the unit's room kinds to exclude other direct rooms.",
+    "fingerprint": "80b874ac4e8ed17fd075",
+    "replaces": "60f40eda2ac88b51f12f",
+    "replacement_reason": "The claim heads take their rows and predicate from the shared claim rule; can_act narrows them to one claim the actor may dispute or forget.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",
@@ -7266,6 +7266,28 @@
     "proof": "Lists other units with a wake claim in flight or an unruled partial, so a unit switch waits for settled state; returns unit names only."
   },
   {
+    "module": "nora.memory.adapters.cutover",
+    "symbol": "_inputs",
+    "fingerprint": "31bc7944f2596a1fa091",
+    "count": 1,
+    "owner": "9b54f7576c4409a2ef9b",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists the person ids named by the offline cutover result's social rows, to read each one's opt-out; returns ids only."
+  },
+  {
+    "module": "nora.memory.adapters.cutover",
+    "symbol": "_refuse_unimported",
+    "fingerprint": "e353136affe75433f1a1",
+    "count": 1,
+    "owner": "f18f80482d985e037cf4",
+    "guard": "excused",
+    "excuse": "backfill-bookkeeping",
+    "reachable_from": null,
+    "proof": "Counts the registered claims of the finished copy and of the offline result, to refuse a step before the import; returns one count each."
+  },
+  {
     "module": "nora.memory.adapters.cutover_check",
     "symbol": "_broken_constraints",
     "fingerprint": "8df7ff5c21ed75014fd7",
@@ -7325,7 +7347,7 @@
     "symbol": "check_settled",
     "fingerprint": "e48f8e987f213379a31d",
     "count": 1,
-    "owner": "73ccc8c444a8a656738b",
+    "owner": "8fcf1a766c3a31ae6f62",
     "guard": "excused",
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,

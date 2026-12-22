@@ -239,6 +239,13 @@ class IdentityAccess:
         person = await self.resolve_ref(platform, address)
         return person.person_id if person is not None else None
 
+    async def direct_owner(self, platform: str, address: str) -> str | None:
+        """The canonical person who holds a direct conversation's address, or None."""
+        holder = await self.direct_holder(platform, address)
+        if holder is None:
+            return None
+        return await self.canonical_person(holder) or holder
+
     async def direct_addresses(self, platform: str) -> frozenset[str]:
         """Every direct-message address on `platform` belonging to a known
         ACTIVE person — the outbound DM allowlist."""

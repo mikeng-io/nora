@@ -23,6 +23,7 @@ from .envelope import (
 from .envelope import (
     ScopePayload as ScopePayload,
 )
+from .operations import FreshProofCheck as FreshProofCheck
 from .operations import OperationEnvelope as OperationEnvelope
 from .operations import OperationHandler as OperationHandler
 from .operations import OperationKindSpec as OperationKindSpec

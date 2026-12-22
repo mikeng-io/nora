@@ -68,6 +68,7 @@ from tests.architecture.test_graph_reader_structural_proofs import (
     computed_registration_writes,
     keyed_write_bases,
     reader_classification,
+    relocated_readers,
     require_bound_structural_statement,
     require_held_build_key,
     require_write_base_statement,
@@ -97,6 +98,9 @@ _EXCUSES = {
 } | {backfill.BACKFILL_EXCUSE, backfill.WAKE_EXCUSE}
 SUBJECT_ROOM_KINDS = Site(
     "nora.memory.adapters.subject_claims", "_is_dm_origin", "6cba305067df34541f08",
+)
+SUBJECT_CLAIM_HEADS = Site(
+    "nora.memory.adapters.subject_claims", "SqlSubjectClaims.read", "80b874ac4e8ed17fd075",
 )
 _REVOCATION_TABLES = {
     "forget_request", "graph_restore_revocation", "graph_claim_revocation",
@@ -376,6 +380,7 @@ def test_graph_query_engine_is_only_new_reader(reader_sites):
         )
         history_split = _history_identity_split(raw, base)
         moved = _relocated_transcript_readers(pinned, prior, raw, base)
+        moved += relocated_readers(pinned, prior, _by_site(base), _by_site(raw))
         _require_shrink(pinned - replacements - history_split - moved,
                         prior | _scanner_discoveries(raw, base, ref))
         _require_same_classifications(raw, base, _metadata_corrections(base))
@@ -511,6 +516,10 @@ def _guarded_replacements(
                 # Room kinds are read for the unit, no longer joined to each claim.
                 assert old_guard == new_guard == "guarded"
                 assert old_tables == new_tables | {"claim"}
+            elif new == SUBJECT_CLAIM_HEADS:
+                # A forget may take a claim only its actor's own live dispute hid.
+                assert old_guard == new_guard == "guarded"
+                assert new_tables == old_tables | {"dispute", "registry"}
             else:
                 assert old_tables == new_tables, (old, new, old_tables, new_tables)
             if new_guard == "excused":
@@ -577,6 +586,9 @@ def _require_same_classifications(
             Site("nora.infra.sql.snapshot_at", "seed", "df74ea054ba4b3ebdd16"),
             Site("nora.infra.sql.revisions", "SqlRevisionStore.history_sizes",
                  "60ef0716c3b7416b7be6"),
+            # The head write names its full room; the re-read it owns is unchanged.
+            Site("nora.infra.sql.observation_heads", "SqlObservationHeadWriter._head_values",
+                 "f262f835a7679dcf000c"),
             *(Site(*entry) for entry in UNCHANGED_SIBLING_SITES), *backfill.REVIEWED_OWNER_CHANGES,
         }:
             proof, held = previous["reclassification"], entry["reclassification"]

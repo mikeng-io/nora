@@ -441,7 +441,7 @@ async def test_the_file_backend_refuses_the_write_and_reads_absent():
     assert await store.identity_ids("generated-absent") is None
 
 
-async def test_the_direct_scoped_service_honors_a_pending_authority_revocation():
+async def test_the_scoped_profile_service_honors_a_pending_authority_revocation():
     services = _services()
     store = services.bindings
     await _person(services)

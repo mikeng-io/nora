@@ -1,4 +1,4 @@
-"""Read use case for `GET /v1/graph/messages`: the signed-in person's direct room with Nora."""
+"""Read use case for `GET /v1/graph/messages`: the signed-in person's direct line with Nora."""
 
 from __future__ import annotations
 
@@ -10,11 +10,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from nora.agent.egress import mask_coordinates
-from nora.conversation.domain.direct_transcript import (
-    DirectScope,
-    DirectScopeSource,
-    TranscriptRows,
-)
+from nora.conversation.domain.direct_transcript import DirectAccess, TranscriptRows
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -27,10 +23,12 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.managed_ports import BindingStore
+from nora.domain.managed import Verdict
+from nora.domain.management import Scope as AccessScope
+from nora.domain.management import ScopeKind as AccessScopeKind
 from nora.domain.media import blobs_from_media_json
 from nora.domain.models import DeliveryStatus
-from nora.domain.transcript_history import RecordHit, RecordQuery
+from nora.domain.transcript_history import RecordHit
 
 log = logging.getLogger("nora.conversation.direct_transcript")
 
@@ -39,7 +37,6 @@ DEFAULT_READ_TIMEOUT_SECONDS = 5.0
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _SOURCE = "graph.messages"
 _ORDER = "said_at desc,id"
-_EARLIEST_MS = -(2**63)
 _MAX_MS = 2**62
 
 TextScreen = Callable[[str], str | None]
@@ -73,12 +70,11 @@ class _Place:
 
 
 class _NotVisible(Exception):  # noqa: N818 — becomes the `nothing_found` answer
-    """The viewer holds no admitted direct room."""
+    """The viewer is not allowed `direct`, or lost it during the read."""
 
 
 class _Unsettled(Exception):  # noqa: N818 — becomes the `unavailable` answer
-    """The scope changed during the read, a row is not the viewer's or Nora's, or the walk
-    cannot advance."""
+    """Access could not be decided, or the walk cannot advance."""
 
 
 def _ms(raw: object) -> int:
@@ -108,39 +104,40 @@ def _now_utc() -> datetime:
 
 
 class DirectTranscriptReads:
-    """Page one person's direct room, every account of theirs as one transcript, newest first."""
+    """Page one person's direct line, every account of theirs as one transcript, newest first.
+    A line is theirs when they held its address as it was written; nothing else is asked."""
 
     def __init__(
         self,
         *,
-        scope: DirectScopeSource,
+        access: DirectAccess,
+        primary_unit: Callable[[], str | None],
         rows: TranscriptRows,
-        bindings: BindingStore,
         screen: TextScreen,
         clock: Callable[[], datetime] = _now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
         if read_timeout <= 0:
             raise ValueError("read_timeout must be positive")
-        self._scope = scope
+        self._access = access
+        self._primary_unit = primary_unit
         self._rows = rows
-        self._bindings = bindings
         self._screen = screen
         self._clock = clock
         self._read_timeout = read_timeout
 
-    async def _direct(self, viewer: str) -> DirectScope:
-        scope = await self._scope(viewer)
-        if scope is None:
+    async def _allowed(self, viewer: str) -> None:
+        unit = self._primary_unit()
+        if unit is None:
             raise _NotVisible
-        return scope
-
-    async def _authors_are_viewer(self, viewer: str, hits: list[RecordHit]) -> None:
-        # A direct room holds only its person and Nora; any other author means the room map
-        # is wrong, and the answer is unavailable rather than another person's words.
-        for raw in {h.row.person_id for h in hits if not h.row.is_nora and h.row.person_id}:
-            if raw != viewer and await self._bindings.canonical_person(raw) != viewer:
-                raise _Unsettled
+        result = await self._access.check(
+            scope=AccessScope(AccessScopeKind.UNIT, unit), person_id=viewer, permit="direct",
+        )
+        # Only an allow or a deny decides; anything else is an access question left open.
+        if result.verdict is Verdict.DENIED:
+            raise _NotVisible
+        if result.verdict is not Verdict.ALLOWED:
+            raise _Unsettled
 
     def _shown(self, viewer: str, hit: RecordHit) -> ShownMessage | None:
         row = hit.row
@@ -169,20 +166,21 @@ class DirectTranscriptReads:
     async def list_messages(
         self, viewer: str, *, cursor: str | None = None, limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Read[Page[ShownMessage]]:
-        """Return the next `limit` lines older than `cursor`. Every page reads the room as it
-        is now, so an edit or an unsend is current; the cursor's place keeps the walk stable."""
+        """Return the next `limit` lines older than `cursor`. Every page reads the line as it
+        is now, so an edit or an unsend is current; the cursor's place keeps the walk stable.
+        The answer is incomplete while a line the viewer wrote has no recorded owner."""
         place = decode_message_cursor(cursor) if cursor is not None else None
         observed_at = self._clock()
 
-        async def _work() -> Page[ShownMessage]:
-            scope = await self._direct(viewer)
+        async def _work() -> tuple[Page[ShownMessage], bool]:
+            await self._allowed(viewer)
+            owners = frozenset({viewer, *await self._access.former_persons(viewer)})
             as_of = int(observed_at.timestamp() * 1000)
             end = min(place.ts, as_of) + 1 if place else as_of + 1
             # Same-millisecond rows the last page already released come back first; the slack
             # leaves room for them before this page's own rows.
-            hits, more, _ = await self._rows.context_rows(
-                RecordQuery(scope.rooms, _EARLIEST_MS, end, limit=limit + MAX_PAGE_LIMIT),
-                as_of_ms=as_of, unit=scope.unit, wake_rooms=scope.aliases, direct=True,
+            hits, more, unowned = await self._rows.direct_rows(
+                owners, end_ms=end, as_of_ms=as_of, limit=limit + MAX_PAGE_LIMIT,
             )
             older = sorted(
                 (h for h in hits
@@ -193,9 +191,7 @@ class DirectTranscriptReads:
             has_more = more or len(older) > limit
             if has_more and not taken:
                 raise _Unsettled
-            await self._authors_are_viewer(viewer, taken)
-            if await self._direct(viewer) != scope:
-                raise _Unsettled
+            await self._allowed(viewer)
             last = taken[-1].row if taken else None
             return Page(
                 items=tuple(s for h in taken if (s := self._shown(viewer, h)) is not None),
@@ -203,10 +199,10 @@ class DirectTranscriptReads:
                 next_cursor=(encode_message_cursor(_Place(last.ts, last.id))
                              if has_more and last is not None else None),
                 complete=not has_more,
-            )
+            ), unowned
 
         try:
-            payload = await asyncio.wait_for(_work(), timeout=self._read_timeout)
+            payload, unowned = await asyncio.wait_for(_work(), timeout=self._read_timeout)
         except _NotVisible:
             return Read(
                 outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=observed_at,
@@ -220,5 +216,5 @@ class DirectTranscriptReads:
             )
         return Read(
             outcome=ReadOutcome.OK, payload=payload, observed_at=observed_at,
-            source=_SOURCE, scope=_SELF_SCOPE,
+            source=_SOURCE, scope=_SELF_SCOPE, complete=not unowned,
         )

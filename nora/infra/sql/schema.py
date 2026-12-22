@@ -83,6 +83,9 @@ from nora.infra.sql.schema_managed import (
 from nora.infra.sql.schema_managed import (
     MANAGED_LINK_REQUEST as MANAGED_LINK_REQUEST,
 )
+from nora.infra.sql.schema_memory_operation import (
+    MEMORY_OPERATION as MEMORY_OPERATION,
+)
 
 #: Qwen3-VL-Embedding-2B's width, and the leading slice the HNSW index holds
 #: (migration 0106 spells both).
@@ -170,6 +173,9 @@ MESSAGES = sa.Table(
     # Epoch milliseconds of first withdrawal. Keep the row for history while excluding
     # it from visible reads.
     sa.Column("hidden_at", sa.BigInteger, nullable=True),
+    # The canonical person who held a direct line's address when it was written; NULL on a
+    # group line and on a direct line whose holder was unknown, which no person then reads.
+    sa.Column("direct_owner", sa.Text, nullable=True),
     sa.CheckConstraint("conversation_type IN ('group','dm')"),
     # An uncertain send may have landed and cannot safely be retried.
     sa.CheckConstraint(
@@ -272,6 +278,14 @@ IDX_MESSAGE_DELETE_MESSAGE = sa.Index("idx_message_delete_message", MESSAGE_DELE
 # Declare after the table because the descending expression needs its column object.
 IDX_CONV_TS = sa.Index("idx_messages_conv_ts", MESSAGES.c.conversation_id, sa.text("ts DESC"))
 IDX_IS_NORA = sa.Index("idx_messages_is_nora", MESSAGES.c.is_nora)
+IDX_MESSAGES_DIRECT_OWNER = sa.Index(
+    "idx_messages_direct_owner", MESSAGES.c.direct_owner, MESSAGES.c.ts, MESSAGES.c.id,
+    postgresql_where=MESSAGES.c.direct_owner.is_not(None),
+)
+IDX_MESSAGES_UNOWNED_DIRECT = sa.Index(
+    "idx_messages_unowned_direct", MESSAGES.c.person_id,
+    postgresql_where=sa.text("conversation_type = 'dm' AND direct_owner IS NULL"),
+)
 
 # Trigrams support substring search without relying on word boundaries.
 IDX_MESSAGES_BODY_TRGM = sa.Index(

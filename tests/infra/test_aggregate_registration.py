@@ -503,6 +503,8 @@ async def test_rollup_registers_and_inherits_actual_input_scope(
     }
     exposure = aggregate_minimum_exposure(family, Lineage.from_json(row["build_lineage"]))
     assert row["exposure"] == ("operator" if restricted_graph_input else exposure)
+    if "conversation_id" in row:
+        assert row["origin_room"] == f"signal:{row['conversation_id']}"
     assert row["rev_config"] == "test-config"
     assert all(row[name] is None for name in ("replaces", "occasion", "pass", "model", "trace"))
 
@@ -654,7 +656,8 @@ async def test_platform_head_inherits_scope_folds_partial_and_survives_replay(
     assert before["graph_id"] == reg["id"] and before["unit"] == reg["unit"] == _UNITS[0]
     assert before["occurred_at"] == datetime.fromtimestamp(_END / 1000, tz=UTC)
     assert before["asserted_at"] == before["updated_at"]
-    assert before["origin_room"] == room and before["valid_from"] is before["valid_to"] is None
+    assert before["origin_room"] == f"signal:{room}"
+    assert before["valid_from"] is before["valid_to"] is None
     assert before["exposure"] == ("internal" if restricted else "external")
     assert len(before["source_state"]["pins"]) == 2
     graph = SqlCognitiveGraph(engine)

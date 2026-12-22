@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 #: — so it either joins or it renders less than the room saw.
 _TRANSCRIPT_READS = (
     "recent", "since", "since_including_nora", "unattributed", "media_rows", "context_rows",
+    "direct_rows",
 )
 
 #: Modules that call one of the reads above and are NOT transcript builders,

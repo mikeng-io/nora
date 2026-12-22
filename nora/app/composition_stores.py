@@ -133,6 +133,7 @@ def build_audit(
         self_ids=self_ids,
         metrics=metrics,
         mention_persons=access.resolve_ref,
+        direct_owner=access.direct_owner,
         registration=registration,
         on_evidence_revoked=memory.wire.claim_support(
             engine, timezone=cfg.cognition.timezone,

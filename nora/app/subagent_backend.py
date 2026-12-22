@@ -16,6 +16,7 @@ from nora.agent.subagent_progress import SubagentProgress
 from nora.app.subagent_runner import REASON_TEXT, SubagentOutcome, SubagentRunner
 from nora.domain.checkpoint import Checkpoint
 from nora.domain.compute import ComputeJobStore
+from nora.domain.lineage import room_key
 from nora.domain.ports import JobResult, JobStatus, LaunchRequest
 from nora.memory import Act, ActAuthority, ActEnvelope, ActInvocation, Outcome, declare_act
 from nora.obs.metrics import Metrics
@@ -100,10 +101,11 @@ class SubagentBackend:
                 self._room_unit(request.platform, request.conversation_id)
                 if self._room_unit is not None else None
             )
+            room = (room_key(request.platform, request.conversation_id)
+                    if request.platform and request.conversation_id else None)
             job.act = declare_act(
                 "subagent.launch", f"subagent:{job_id}", event=job_id,
-                authority=ActAuthority(unit, request.requester_person_id,
-                                        room=request.conversation_id),
+                authority=ActAuthority(unit, request.requester_person_id, room=room),
             )
             if await self._acts.invoke(job.act, lambda _key: self._dispatch(job)) is None:
                 raise RuntimeError("the sub-agent launch was already invoked")

@@ -118,6 +118,7 @@ def setup(
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     audit = SqlRecordStore(
         scenario.engine, delivery_acts=DeliveryActs(acts, scope, services.revisions),
+        direct_owner=access.direct_owner,
     )
     claims = SqlProactiveClaims(scenario.engine)
     sender = sender or SinkSender()
@@ -644,7 +645,7 @@ async def test_restart_recovery_releases_an_incomplete_recheck_without_counting_
     assert claim is not None
     _, store = wiring(scenario)
     context = replace(CONTEXT, pass_id=claim.pass_id, occasion="proactive")
-    authority = ActAuthority(UNIT, intention=due.intention, room=ROOM, pass_context=context)
+    authority = ActAuthority(UNIT, intention=due.intention, room=context.room, pass_context=context)
     await ActEnvelope(store).record_silence(
         authority, reason="recheck_unavailable", recheck_reason="unresolved_destination",
     )

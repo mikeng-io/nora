@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 
 from nora.app.api import build_public_door, public_routes
-from nora.conversation import DirectScope
 from nora.domain.authentication import PersonSession
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
@@ -19,7 +18,12 @@ from nora.domain.transcript_history import RecordHit
 from nora.obs.metrics import Metrics
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
-from tests.unit.test_direct_transcript_reads import PNG, SCOPE, FakeTranscriptRows, hit
+from tests.unit.test_direct_transcript_reads import (
+    PNG,
+    FakeDirectAccess,
+    FakeTranscriptRows,
+    hit,
+)
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 TOKEN = "synthetic-messages-token"  # noqa: S105 — synthetic test fixture
@@ -43,11 +47,9 @@ async def _door(aiohttp_client: Any, hits: tuple[RecordHit, ...]) -> Any:
         expires_at=NOW + timedelta(hours=1), methods=("code",),
     ))
 
-    async def _scope(viewer: str) -> DirectScope | None:
-        return SCOPE if viewer == "alice" else None
-
-    routes = public_routes(bindings=bindings, sessions=sessions, direct_scope=_scope,
-                           transcript=FakeTranscriptRows(hits), screen=lambda _text: None)
+    routes = public_routes(bindings=bindings, sessions=sessions, direct_access=FakeDirectAccess(),
+                           primary_unit=lambda: "u1", transcript=FakeTranscriptRows(hits),
+                           screen=lambda _text: None)
     return await aiohttp_client(build_public_door(
         routes=routes, metrics=Metrics(), bindings=bindings, sessions=sessions,
     ))

@@ -8,6 +8,7 @@ from functools import wraps
 from inspect import signature
 from typing import Any, TypeVar
 
+from nora.domain.lineage import room_ref
 from nora.memory import ActAuthority, ActEnvelope, ActInvocation, Outcome, act_event, declare_act
 
 T = TypeVar("T")
@@ -62,7 +63,7 @@ class DiscordCommandActs:
             await self._person_id(str(interaction.user.id))
             if unit is not None and self._person_id is not None else None
         )
-        return ActAuthority(unit, person, room=room)
+        return ActAuthority(unit, person, room=room_ref("discord", room))
 
     @staticmethod
     def _room(interaction: Any) -> str | None:
@@ -83,7 +84,8 @@ class DiscordCommandActs:
         self, interaction: Any, line: str, *, room: str | None = None, admitted: bool = False,
     ) -> None:
         authority = (
-            await self._authority(interaction, room) if admitted else ActAuthority(None, room=room)
+            await self._authority(interaction, room) if admitted
+            else ActAuthority(None, room=room_ref("discord", room))
         )
         await self._execute(
             "discord.command_denial", f"discord:{room or 'dm'}",
@@ -131,7 +133,8 @@ class DiscordCommandActs:
         unit = self._room_unit(room) if room and self._room_unit is not None else None
         act = declare_act(
             "discord.music_notice", f"discord-channel:{channel.id}", event=event,
-            authority=ActAuthority(unit, room=room), ordinal=ordinal, from_pass=False,
+            authority=ActAuthority(unit, room=room_ref("discord", room)), ordinal=ordinal,
+            from_pass=False,
         )
         return (await self._envelope.perform(
             act, call, lambda status: Outcome(

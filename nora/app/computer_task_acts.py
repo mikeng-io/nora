@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from nora.domain.computer_tasks import ComputerTask
+from nora.domain.lineage import room_key
 from nora.infra.sql.item_registration import RegistrationScope
 from nora.memory import Act, ActAuthority, ActEnvelope, ActInvocation, Outcome, declare_act
 
@@ -28,9 +29,10 @@ class ComputerTaskActs:
         room = task.origin.get("conversation_id")
         platform = task.origin.get("platform")
         unit = self._scope.room_unit(platform, room) if self._scope and room and platform else None
+        origin = room_key(platform, room) if room and platform else None
         return declare_act(
             _EXECUTOR, f"computer-job:{task.id}", event=str(task.id), key=str(task.id),
-            authority=ActAuthority(unit, task.origin.get("requester_person_id"), room=room),
+            authority=ActAuthority(unit, task.origin.get("requester_person_id"), room=origin),
             from_pass=from_pass,
         )
 

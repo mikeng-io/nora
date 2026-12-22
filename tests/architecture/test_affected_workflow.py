@@ -48,6 +48,12 @@ def test_a_draft_event_skips_every_job_and_a_ready_one_concludes_acceptance():
     assert acceptance["if"] == "${{ !cancelled() && github.event.pull_request.draft == false }}"
 
 
+def test_a_drafts_skipped_verdict_never_carries_the_required_check_name():
+    assert JOBS["acceptance"]["name"] == (
+        "${{ github.event.pull_request.draft && 'acceptance skipped on a draft' || 'acceptance' }}"
+    )
+
+
 def test_zero_shards_skip_the_shard_job_by_its_own_condition():
     shard = JOBS["affected-shard"]
     assert shard["if"] == "needs.affected-plan.outputs.count != '0'"
