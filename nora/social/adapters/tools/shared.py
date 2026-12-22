@@ -188,22 +188,17 @@ _INSTAGRAM_SEARCH_MAX_ACCOUNTS = 5
 
 
 def social_read_vocabulary() -> Mapping[str, frozenset[tuple[str, str]]]:
-    """Derive the disjoint platform and read pairs from tool constants so router checks cannot drift
-    from actual calls."""
-    return MappingProxyType(
-        {
-            "x_read": frozenset(("x", what) for what in _X_READ_VOCABULARY),
-            # One read, fixed: the closure constructs nothing else.
-            "x_search": frozenset({("x", "search")}),
-            "linkedin_read": frozenset(("linkedin", what) for what in _LINKEDIN_READ_VOCABULARY),
-            "linkedin_search": frozenset({("linkedin", "search")}),
-            "instagram_read": frozenset(
-                ("instagram", what) for _source, what in _INSTAGRAM_TARGET_KINDS
-            ),
-            # One read, fixed: the closure constructs nothing else.
-            "instagram_search": frozenset({("instagram", "search")}),
-        }
-    )
+    """The disjoint fetch and search operations available to the live surface."""
+    return {
+        "social_fetch": (
+            frozenset(("x", what) for what in _X_READ_VOCABULARY)
+            | frozenset(("linkedin", what) for what in _LINKEDIN_READ_VOCABULARY)
+            | frozenset(("instagram", what) for _source, what in _INSTAGRAM_TARGET_KINDS)
+        ),
+        "social_search": frozenset(
+            (network, "search") for network in ("x", "linkedin", "instagram")
+        ),
+    }
 
 
 _SOCIAL_QUERY_MAX_CHARS = 200

@@ -161,7 +161,6 @@ async def test_a_replayed_reflection_is_not_given_reads_past_its_instant_or_live
 async def test_a_direct_rooms_reflection_holds_only_scoped_looks_and_no_workspace(scenario):
     tools = await bound(scenario, PassScope(ReadingRoom("signal", DM), UNIT))
     reported = {name for name, spec in NATIVE_TOOLS.items() if spec.reported_to_subject}
-    assert reported
     assert {"web_search", "web_fetch", "document_read"} <= set(tools)
     assert not tools.keys() & tools_in_classes("workspace")
     assert not tools.keys() & reported

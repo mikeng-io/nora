@@ -210,3 +210,15 @@ def instagram_handle_in(text: str) -> str | None:
         return None
     parsed = parse_link(text)
     return parsed.key.casefold() if parsed is not None and parsed.kind == "profile" else None
+
+
+
+#: A story frame's turn-scoped code. Its link is never shown, so a frame is named only by this.
+STORY_FRAME_CODE_PREFIX = "igstory-"
+_STORY_FRAME_CODE = re.compile(rf"(?<![\w/.-]){STORY_FRAME_CODE_PREFIX}", re.IGNORECASE)
+
+
+def is_story_frame_code(text: object) -> bool:
+    """True for a story frame code, bare or inside a marker, valid in this turn or not. The same
+    letters inside a link's path are not one."""
+    return isinstance(text, str) and _STORY_FRAME_CODE.search(text) is not None

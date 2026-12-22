@@ -5,7 +5,7 @@ import { nowMs } from "../../now";
 import { demo } from "../demo";
 import type { Answer, Look, MapPlace } from "../proposed";
 
-export type Topic = "threads" | "conversation" | "offers" | "you" | "manage" | "documents" | "map" | "people" | "positions";
+export type Topic = "threads" | "conversation" | "offers" | "you" | "manage" | "documents" | "map" | "people" | "positions" | "music";
 /** An event someone added on the map while the page was open. */
 export type AddedEvent = { thread: string; title: string; room: string; from: string; to: string; place: string; invited: string[] };
 

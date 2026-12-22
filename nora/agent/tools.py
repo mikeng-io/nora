@@ -50,6 +50,7 @@ from nora.domain.ports import (
     MusicToolBridge,
     SandboxRuntime,
 )
+from nora.infra.social.policy import LiveReadBudget
 from nora.infra.vision.preprocess import (
     VIDEO_CHUNK_SECONDS,
     VIDEO_MAX_CHUNKS,
@@ -107,12 +108,8 @@ _ORDER = [
     "document_set_status",
     "web_search",
     "web_fetch",
-    "x_read",
-    "x_search",
-    "linkedin_read",
-    "linkedin_search",
-    "instagram_read",
-    "instagram_search",
+    "social_fetch",
+    "social_search",
     "social_engage",
     "social_relation",
     "music_play",
@@ -174,7 +171,6 @@ def build_tool_specs(
     # the sealed copy. None (offline, eval) means no persistence.
     fetched_pages=None,
     social_source=None,
-    linkedin_source=None,
     presence_source=None,
     presence_circles=(),
     location_trusted: bool = False,
@@ -190,6 +186,7 @@ def build_tool_specs(
     fire_turn: bool = False,
     # A relayed turn may answer here but cannot send onward to another room.
     relay_turn: bool = False,
+    social_budget: LiveReadBudget | None = None,
     dream_adaptor: str = "",
     # Preserve the admitting grant in the queued segment's origin.
     grant: frozenset[str] | None = None,
@@ -272,10 +269,8 @@ def build_tool_specs(
     graph_retrieval: Any = None,
     pass_scope: PassScope | None = None,
     intention_admission: Any = None,
-    # The graph's dispute and forget verbs; `None` withholds `graph_dispute`.
-    memory_intake: Any = None,
-    # Turns one person's face recognition off; `None` withholds `recognition_cancel`.
-    recognition_off: Any = None,
+    # `graph_dispute`'s verbs and `recognition_cancel`'s off; `None` withholds that tool.
+    memory_intake: Any = None, recognition_off: Any = None,
     all_memory_surfaces: bool = False,
     # Management requires both the shared invocation and verified trigger message.
     room_management=None,
@@ -311,7 +306,6 @@ def build_tool_specs(
         fetch_source=fetch_source,
         fetched_pages=fetched_pages,
         social_source=social_source,
-        linkedin_source=linkedin_source,
         presence_source=presence_source,
         presence_circles=presence_circles,
         location_trusted=location_trusted,
@@ -326,7 +320,7 @@ def build_tool_specs(
         display_name=display_name,
         fire_turn=fire_turn,
         relay_turn=relay_turn,
-        dream_adaptor=dream_adaptor,
+        dream_adaptor=dream_adaptor, social_budget=social_budget,
         grant=grant,
         subagent_job=subagent_job,
         checkpoint_sink=checkpoint_sink,
@@ -457,7 +451,6 @@ def build_tools(
     fetch_source=None,
     fetched_pages=None,
     social_source=None,
-    linkedin_source=None,
     presence_source=None,
     presence_circles=(),
     location_trusted: bool = False,
@@ -477,6 +470,7 @@ def build_tools(
     supplied_unit: str | None = None,
     # Forwarded, not defaulted away: a wrapper that dropped it would build
     # the tools for a Dreamer caller as if for a tag turn.
+    social_budget: LiveReadBudget | None = None,
     dream_adaptor: str = "",
     image_generator: ImageGenerator | None = None,
     image_refs_allowed: bool = False,
@@ -517,13 +511,14 @@ def build_tools(
         describe_models=describe_models, describe_providers=describe_providers,
         search_source=search_source, fetch_source=fetch_source,
         fetched_pages=fetched_pages, social_source=social_source,
-        linkedin_source=linkedin_source, presence_source=presence_source,
+        presence_source=presence_source,
         presence_circles=presence_circles, location_trusted=location_trusted, mobility=mobility,
         refresher=refresher, geocoder=geocoder, question=question, context_window=context_window,
         transcript=transcript, lookup_window=lookup_window, ai_peer=ai_peer,
         display_name=display_name, links=links, giphy_source=giphy_source,
         reaction_picker=reaction_picker,
         unit_for=unit_for, supplied_unit=supplied_unit, dream_adaptor=dream_adaptor,
+        social_budget=social_budget,
         image_generator=image_generator, image_refs_allowed=image_refs_allowed,
         media_store=media_store, documents=documents,
         on_rows=on_rows,

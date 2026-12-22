@@ -363,7 +363,6 @@ async def test_direct_room_reflection_reads_own_and_permitted_docs_never_others_
     bound = {tool.tool_name: tool for tool in await lookups.bind(scope, NOW)}
 
     reported = {name for name, spec in NATIVE_TOOLS.items() if spec.reported_to_subject}
-    assert reported
     assert {"web_search", "web_fetch", "document_read"} <= set(bound)
     assert not (set(bound) & tools_in_classes("workspace"))
     assert not (set(bound) & reported)

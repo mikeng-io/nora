@@ -32,6 +32,7 @@ from nora.agent.toolkit.ports import (
     SocialItemsSource,
 )
 from nora.agent.tools import build_tool_specs
+from nora.infra.social.policy import LiveReadBudget
 from nora.memory import GraphProfileReader
 
 from ..domain.computer import ComputerToolSettings
@@ -123,7 +124,6 @@ class ToolRegistry:
         # serving straight from the provider's text with no persistence.
         fetched_pages: Any = None,
         social: SocialProvider | None = None,
-        linkedin: SocialProvider | None = None,
         presence: PresenceReader | None = None,
         circles: Sequence[Circle] = (),
         # Without a room sender, offline compositions must report unavailability.
@@ -274,9 +274,6 @@ class ToolRegistry:
         self._fetched_pages = fetched_pages
         # An unwired social bridge makes the tool unavailable without going online.
         self._social = social
-        # Gate LinkedIn separately because the router also serves X. None leaves both LinkedIn tools
-        # unconfigured.
-        self._linkedin = linkedin
         # Leave missing readers unavailable because there is no default source of presence fixes.
         self._presence = presence
         self._circles = circles
@@ -346,7 +343,6 @@ class ToolRegistry:
         """Derive terminal verbs from the same declarations as budgets. With tool choice required,
         the guard must cancel the next pass to end a turn."""
         return frozenset(name for name, spec in NATIVE_TOOLS.items() if spec.terminal)
-
     def cacheable_tools(self) -> frozenset[str]:
         """Identify successful results eligible for the graph log."""
         return frozenset(name for name, spec in NATIVE_TOOLS.items() if spec.cacheable)
@@ -465,6 +461,8 @@ class ToolRegistry:
             plugins=self._plugins,
             # Supply the real generator so image_create states the deployed reference limit.
             image_generator=self._image_generator,
+            # Supply the real social router so social_fetch/social_search name connected networks.
+            social_source=self._social,
             content_checks=self._content_checks,
         )
 
@@ -524,7 +522,7 @@ class ToolRegistry:
         location_trusted: bool = False,
         links: LinkCarry | None = None,
         supplied_unit: str | None = None,
-        dream_adaptor: str = "",
+        dream_adaptor: str = "", social_budget: LiveReadBudget | None = None,
         subagent_job: str = "",
         checkpoint_sink: Any = None,
         grant: frozenset[str] | None = None,
@@ -552,7 +550,6 @@ class ToolRegistry:
             fetch_source=self._fetch, fetched_pages=self._fetched_pages,
             plugins=self._plugins,
             social_source=self._social,
-            linkedin_source=self._linkedin,
             presence_source=self._presence, presence_circles=self._circles,
             location_trusted=location_trusted,
             mobility=self._mobility,
@@ -561,7 +558,7 @@ class ToolRegistry:
             question=question, context_window=context_window,
             transcript=transcript, lookup_window=lookup_window,
             ai_peer=self._ai_peer, fire_turn=fire_turn, relay_turn=relay_turn,
-            dream_adaptor=dream_adaptor,
+            dream_adaptor=dream_adaptor, social_budget=social_budget,
             subagent_job=subagent_job, checkpoint_sink=checkpoint_sink,
             grant=grant,
             clock=self._clock, historical=self._historical,
@@ -629,7 +626,7 @@ class ToolRegistry:
         location_trusted: bool = False,
         links: LinkCarry | None = None,
         supplied_unit: str | None = None,
-        dream_adaptor: str = "",
+        dream_adaptor: str = "", social_budget: LiveReadBudget | None = None,
         on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
         message: Any = None,
     ) -> list[Any]:
@@ -641,7 +638,7 @@ class ToolRegistry:
             transcript=transcript, lookup_window=lookup_window,
             fire_turn=fire_turn, allowed_mcp=allowed_mcp,
             location_trusted=location_trusted, links=links,
-            supplied_unit=supplied_unit, dream_adaptor=dream_adaptor,
+            supplied_unit=supplied_unit, dream_adaptor=dream_adaptor, social_budget=social_budget,
             on_rows=on_rows, message=message,
         ).tools
 
@@ -665,7 +662,7 @@ class ToolRegistry:
         location_trusted: bool = False,
         links: LinkCarry | None = None,
         supplied_unit: str | None = None,
-        dream_adaptor: str = "",
+        dream_adaptor: str = "", social_budget: LiveReadBudget | None = None,
         subagent_job: str = "",
         checkpoint_sink: Any = None,
         grant: frozenset[str] | None = None,
@@ -696,7 +693,7 @@ class ToolRegistry:
             transcript=transcript, lookup_window=lookup_window,
             fire_turn=fire_turn, relay_turn=relay_turn,
             location_trusted=location_trusted, links=links,
-            supplied_unit=supplied_unit, dream_adaptor=dream_adaptor,
+            supplied_unit=supplied_unit, dream_adaptor=dream_adaptor, social_budget=social_budget,
             subagent_job=subagent_job, checkpoint_sink=checkpoint_sink,
             grant=grant, shelf=shelf, on_rows=on_rows, message=message, engagement=engagement,
             commit_intentions=commit_intentions,

@@ -79,20 +79,8 @@ def test_every_declared_tool_is_built(wiring):
         "media_search",
         "web_search",
         "web_fetch",
-        # x_read and x_search:
-        # READ-ONLY X via the host bridge.
-        "x_read",
-        "x_search",
-        # linkedin_read and linkedin_search: READ-ONLY LinkedIn via
-        # the same host bridge, inert unless [social.linkedin] enabled.
-        "linkedin_read",
-        "linkedin_search",
-        # instagram_read: a person's Instagram
-        # profile or story, over the instagram-bridge.
-        "instagram_read",
-        # instagram_search: Instagram
-        # accounts matching free text, over the instagram-bridge.
-        "instagram_search",
+        "social_fetch",
+        "social_search",
         "social_engage",
         "social_relation",
         # The six music verbs are built here too. The Discord-only cut
@@ -155,13 +143,7 @@ def test_exactly_these_tools_are_cacheable():
     cacheable = {name for name, spec in NATIVE_TOOLS.items() if spec.cacheable}
     assert cacheable == {
         "place_read", "route_search", "web_search", "web_fetch",
-        # x_read and x_search: a public social read carries no
-        # room/person disclosure decision baked into the moment it ran, the
-        # same exemption shape as `web_search`/`web_fetch`.
-        "music_read", "x_read", "x_search",
-        # instagram_search: free text in,
-        # public accounts out, no roster or Tier 0 decision in the answer.
-        "instagram_search",
+        "music_read", "social_fetch", "social_search",
         # location_query is deliberately NOT cacheable: its disclosure gate runs against the live
         # roster, and the recall log replays verbatim with no guard re-check.
     }
