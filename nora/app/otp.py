@@ -1,16 +1,18 @@
-"""Send only to the selected account. Revalidate managed bindings at redemption and exchange. Blank
-the audited code and store only its HMAC. Return a challenge ID even for unknown and rate-limited
-accounts to prevent enumeration through the response. A real send can still take longer."""
+"""Record a request without its code; the process holding the platform makes the code and sends
+it, so the code exists only in that send. Send only to the selected account, checked again at the
+claim and at redemption. Blank the audited code and store only its HMAC. Return a challenge ID even
+for unknown and rate-limited accounts to prevent enumeration through the response."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import logging
 import re
 import secrets
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -19,7 +21,7 @@ from nora.domain.actions import ActionOwner
 from nora.domain.audience import ONE_TIME_CODE
 from nora.domain.managed_ports import BindingStore, IdentityRegistry
 from nora.domain.otp import PURPOSES, OtpUnavailableError
-from nora.domain.otp_account import VerifiedAccountCode
+from nora.domain.otp_account import VerifiedAccountCode, WaitingCode
 from nora.engagement.stages import deliver
 from nora.infra.sql.otp import SqlOtpStore
 from nora.persons import DIRECT_PLATFORMS, Persons, direct_account_target
@@ -27,6 +29,8 @@ from nora.persons import DIRECT_PLATFORMS, Persons, direct_account_target
 log = logging.getLogger("nora.app.otp")
 
 _CODE = re.compile(r"[0-9]{6}")
+# One tick claims at most this many; the rest wait for the next tick.
+_SEND_BATCH = 16
 
 _MESSAGES = {
     "sign_in": "{code} is your Nora sign-in code. It expires in {lifetime}. "
@@ -79,7 +83,7 @@ class OtpService:
         if platform not in DIRECT_PLATFORMS or purpose not in PURPOSES:
             raise ValueError(f"unknown platform {platform!r} or purpose {purpose!r}")
         challenge_id = uuid.uuid4()
-        await self.deliver_request(
+        await self.record_request(
             challenge_id=challenge_id,
             identifier=identifier,
             platform=platform,
@@ -87,10 +91,11 @@ class OtpService:
         )
         return str(challenge_id)
 
-    async def deliver_request(
+    async def record_request(
         self, *, challenge_id: uuid.UUID, identifier: str, platform: str, purpose: str,
     ) -> None:
-        """Resolve, rate-limit, record and send one code for a pre-minted `challenge_id`."""
+        """Resolve, rate-limit and record one request for a pre-minted `challenge_id`, without its
+        code: `send_waiting`, where the platform is held, makes the code and sends it."""
         if platform not in DIRECT_PLATFORMS or purpose not in PURPOSES:
             raise ValueError(f"unknown platform {platform!r} or purpose {purpose!r}")
         try:
@@ -106,37 +111,66 @@ class OtpService:
         recipient = await self._identities.resolve(platform, identifier)
         if recipient is None:
             return "unknown"
-        account = recipient.account
-        person_id = account.person_id
-        target = direct_account_target(account)
-        if target is None:
+        if direct_account_target(recipient.account) is None:
             return "no_account"
-        adapter = self._adapters.get(platform)
-        if adapter is None:
-            return "unavailable"
         now = self._clock()
-        # ponytail: Separate count and insert allow small concurrent overruns behind the portal
-        # token. The hourly limit bounds bursts and the daily limit bounds messages and guesses.
-        for window, cap in ((timedelta(hours=1), self._max_per_hour),
-                            (timedelta(days=1), self._max_per_day)):
-            if await self._store.issued_since(
-                person_id=person_id, since=now - window,
-            ) >= cap:
-                return "rate_limited"
-        code = f"{secrets.randbelow(10**6):06d}"
-        # Recorded BEFORE the send, deliberately: a send that fails still
-        # supersedes the person's earlier code and counts toward the hourly cap,
-        # because a send that times out may have arrived anyway.
-        await self._store.issue(
-            challenge_id=challenge_id, person_id=person_id, purpose=purpose,
-            platform=platform, code_hash=self._hash(challenge_id, code),
-            issued_at=now, expires_at=now + self._ttl,
+        # A recorded request counts toward the caps and supersedes the person's earlier code
+        # before its own exists, so requests make nobody's phone buzz past the caps.
+        recorded = await self._store.issue(
+            challenge_id=challenge_id, person_id=recipient.account.person_id, purpose=purpose,
+            platform=platform, issued_at=now, expires_at=now + self._ttl,
             account=recipient.proof,
+            limits=((now - timedelta(hours=1), self._max_per_hour),
+                    (now - timedelta(days=1), self._max_per_day)),
         )
-        text = _MESSAGES[purpose].format(code=code, lifetime=self._lifetime())
+        return "recorded" if recorded else "rate_limited"
+
+    async def send_forever(
+        self, *, interval_seconds: float,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        """Send waiting codes every `interval_seconds` until cancelled."""
+        while True:
+            try:
+                await self.send_waiting()
+            except Exception as error:  # noqa: BLE001 — the next tick tries again
+                log.error("one-time code sending unavailable: %s", type(error).__name__)
+            await sleep(interval_seconds)
+
+    async def send_waiting(self) -> None:
+        """Claim and send each waiting request on a platform this process holds."""
+        held = [platform for platform in DIRECT_PLATFORMS if platform in self._adapters]
+        if not held:
+            return
+        for waiting in await self._store.unclaimed(
+                now=self._clock(), platforms=held, limit=_SEND_BATCH):
+            code = f"{secrets.randbelow(10**6):06d}"
+            # The claim spends the request: a send that fails or dies after it is never retried.
+            if not await self._store.claim(challenge_id=waiting.challenge_id,
+                                           code_hash=self._hash(waiting.challenge_id, code),
+                                           now=self._clock()):
+                continue
+            outcome = await self._send(waiting, code)
+            self._metrics.inc("nora_otp_sends_total", platform=waiting.platform, outcome=outcome)
+
+    async def _send(self, waiting: WaitingCode, code: str) -> str:
+        proof = waiting.account
+        try:
+            recipient = (None if proof is None else
+                         await self._identities.resolve(waiting.platform, proof.account.value))
+        except Exception as error:  # noqa: BLE001 — never log challenge, account or code
+            log.error("one-time code account check unavailable: %s", type(error).__name__)
+            return "unavailable"
+        target = None if recipient is None else direct_account_target(recipient.account)
+        if (recipient is None or target is None or recipient.proof != proof
+                or recipient.account.person_id != waiting.person_id):
+            return "changed"
+        adapter = self._adapters[waiting.platform]
+        challenge_id = waiting.challenge_id
+        text = _MESSAGES[waiting.purpose].format(code=code, lifetime=self._lifetime())
         try:
             identity = await adapter.resolve_identity()
-            # Commit the challenge before sending because the bridge revalidates that durable
+            # The claim is committed before sending because the bridge revalidates that durable
             # authority.
             if hasattr(adapter, "bind_owner"):
                 adapter = adapter.bind_owner(ActionOwner(
@@ -152,7 +186,8 @@ class OtpService:
             )
             sent = await handle.deliverer.deliver(
                 text, source=ONE_TIME_CODE,
-                record_text=_MESSAGES[purpose].format(code="······", lifetime=self._lifetime()),
+                record_text=_MESSAGES[waiting.purpose].format(
+                    code="······", lifetime=self._lifetime()),
             )
         except Exception as error:  # noqa: BLE001 — never log challenge, account or code on failure
             log.error("one-time code send failed: %s", type(error).__name__)

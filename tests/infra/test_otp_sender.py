@@ -1,0 +1,382 @@
+"""A code request is recorded by whoever takes it and sent by the process holding the platform,
+against real Postgres: one sender, once, across processes, is decided by `otp_claim`'s primary
+key and the caps by a per-person lock, and a double would re-implement the statements under test.
+Each process is its own `OtpService` on its own engine.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import uuid
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+import sqlalchemy as sa
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+from nora.app.api import build_public_door, public_routes
+from nora.app.otp import OtpService
+from nora.doctrine.loader import DoctrineStore
+from nora.domain.actions import ActionOwner
+from nora.domain.identity import Identifier
+from nora.domain.managed import (
+    AccountState,
+    ManagedAccount,
+    ManagedPerson,
+    OutcomeStatus,
+    PersonLifecycle,
+)
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.migrations_runner import run_migrations
+from nora.infra.sql.otp import SqlOtpStore
+from nora.infra.sql.schema import MESSAGES, OTP_ATTEMPT, OTP_CHALLENGE
+from nora.obs.metrics import Metrics
+from nora.people import AccountSessions, CodeSignIn
+from nora.persons import Persons
+from nora.platform.bridge.actions import validate_owner
+from nora.testing.fakes import FakeAdapter, FakeRecordStore
+from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
+from nora.testing.session_authority import FakeSessionAuthority
+from nora.testing.session_opener import FakeSessionOpener
+from tests.test_doctrine_loader import write
+
+T0 = datetime(2026, 10, 5, 9, 0, tzinfo=UTC)
+PERSON, ACCOUNT = "generated-person", "generated-account"
+PHONE = Identifier("signal", "phone", "+85290000101")
+ACI = Identifier("signal", "uuid", "a1000001-0000-4000-8000-000000000001")
+OTHER = Identifier("signal", "phone", "+85290000102")
+PORTAL_ORIGIN = "https://portal.example"
+_CODE = re.compile(r"\b(\d{6})\b")
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = T0
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+class _Gated(FakeBindingStore):
+    """The binding store, with every account lookup held until `opened` is set."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.opened = asyncio.Event()
+        self.opened.set()
+
+    async def resolve(self, platform: str, value: str) -> Any:
+        await self.opened.wait()
+        return await super().resolve(platform, value)
+
+
+class _Dying(FakeAdapter):
+    """A platform that takes the message and never answers: the sender dies holding it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.taken: list[str] = []
+        self.holding = asyncio.Event()
+
+    async def send(self, target: Any, text: str, *args: Any, **kwargs: Any) -> Any:
+        self.taken.append(text)
+        self.holding.set()
+        await asyncio.Event().wait()
+
+
+class _World:
+    def __init__(self, url: str, tmp_path: Any) -> None:
+        self.url = url
+        self.clock = _Clock()
+        self.metrics = Metrics()
+        self.records = FakeRecordStore()
+        self.bindings = _Gated()
+        self.registry = FakeIdentityRegistry()
+        self.engines: list[Any] = []
+        doctrine = tmp_path / "doctrine"
+        doctrine.mkdir()
+        write(doctrine, "constraints.md", name="guardrails", order=40,
+              body="# Guardrails\nBe kind.")
+        self.doctrine = DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora",
+                                      metrics=self.metrics)
+
+    def process(self, adapters: dict[str, Any] | None = None) -> OtpService:
+        """One process's `OtpService` on an engine of its own: a door holds no platform."""
+        engine = create_sql_engine(self.url)
+        self.engines.append(engine)
+        return OtpService(
+            store=SqlOtpStore(engine), persons=Persons(by_person={}, index={}),
+            bindings=self.bindings, registry=self.registry, adapters=adapters or {},
+            records=self.records, doctrine_store=self.doctrine, canary="CANARY-1",
+            metrics=self.metrics, secret=b"generated-otp-storage-key",
+            ttl=timedelta(minutes=5), max_attempts=3, max_per_hour=2, max_per_day=3,
+            clock=self.clock,
+        )
+
+    async def admit(self, person: str, account: str, *identifiers: Identifier) -> None:
+        await self.bindings.register(
+            person=ManagedPerson(person, PersonLifecycle.ACTIVE),
+            account=ManagedAccount(account, person, "signal", frozenset(identifiers),
+                                   AccountState.BOUND))
+        await self.registry.ensure_identity(external_id=person, traits={})
+
+    async def every_row(self) -> str:
+        """The text of every row of every table, to search for what must not be there."""
+        async with self.engines[0].connect() as conn:
+            tables = (await conn.execute(sa.text(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))).scalars().all()
+            texts = [(await conn.execute(sa.select(sa.func.coalesce(sa.func.string_agg(
+                sa.literal_column("t::text"), "\n"), "")).select_from(
+                sa.table(name).alias("t")))).scalar_one() for name in tables]
+        return "\n".join(texts)
+
+    async def close(self) -> None:
+        for engine in self.engines:
+            await engine.dispose()
+
+
+@pytest.fixture
+async def world(clean_pg_url, tmp_path):
+    run_migrations(clean_pg_url)
+    made = _World(clean_pg_url, tmp_path)
+    await made.admit(PERSON, ACCOUNT, PHONE, ACI)
+    try:
+        yield made
+    finally:
+        await made.close()
+
+
+async def _record(door: OtpService, identifier: str = PHONE.value,
+                  purpose: str = "sign_in") -> str:
+    challenge = uuid.uuid4()
+    await door.record_request(challenge_id=challenge, identifier=identifier, platform="signal",
+                              purpose=purpose)
+    return str(challenge)
+
+
+def _code(adapter: FakeAdapter) -> str:
+    return _CODE.search(adapter.sent[-1][1]).group(1)
+
+
+def _sign_in(world: _World, codes: OtpService) -> tuple[CodeSignIn, FakeSessionAuthority]:
+    authority = FakeSessionAuthority()
+    authority.admitted.add(PERSON)
+    return CodeSignIn(codes=codes, opener=FakeSessionOpener(authority),
+                      account_sessions=AccountSessions(world.bindings, world.registry)), authority
+
+
+async def test_a_door_without_platforms_records_and_nora_sends_a_code_that_signs_in(world):
+    door, adapter = world.process(), FakeAdapter()
+    nora = world.process({"signal": adapter})
+    sign_in, _ = _sign_in(world, door)
+    challenge = await _record(door)
+    await door.send_waiting()
+    assert adapter.sent == []
+    await nora.send_waiting()
+    target, _ = adapter.sent[-1]
+    assert target.conversation_id == ACI.value
+    outcome, opened = await sign_in.redeem(challenge_id=challenge, code=_code(adapter))
+    assert outcome.status is OutcomeStatus.COMPLETE
+    assert opened.session.external_id == PERSON
+
+
+@pytest.mark.parametrize("platforms", [False, True], ids=["no-sender", "nora-sends-later"])
+async def test_the_door_answers_alike_before_any_lookup_for_every_kind_of_account(
+    world, aiohttp_client, platforms,
+):
+    """Known, unknown, suspended and capped: the same answer, given while every lookup waits."""
+    await world.admit("generated-suspended", "generated-suspended-account", OTHER)
+    await world.bindings.set_lifecycle(person_id="generated-suspended",
+                                       lifecycle=PersonLifecycle.SUSPENDED)
+    door, adapter = world.process(), FakeAdapter()
+    capped = Identifier("signal", "phone", "+85290000103")
+    await world.admit("generated-capped", "generated-capped-account", capped)
+    for _ in range(2):
+        await _record(door, capped.value)
+    sign_in, authority = _sign_in(world, door)
+    client = await aiohttp_client(build_public_door(
+        routes=public_routes(bindings=world.bindings, sessions=authority), metrics=world.metrics,
+        bindings=world.bindings, sessions=authority, sign_in=sign_in,
+        portal_origin=PORTAL_ORIGIN))
+    world.bindings.opened.clear()
+    answers = []
+    for account in (PHONE.value, "+85290000199", OTHER.value, capped.value):
+        response = await client.post("/v1/sign-in/code", headers={"Origin": PORTAL_ORIGIN},
+                                     json={"platform": "signal", "account": account})
+        answers.append((response.status, sorted(await response.json())))
+    assert answers == [(202, ["challenge_id"])] * 4
+    world.bindings.opened.set()
+    await sign_in.close()
+    if platforms:
+        await world.process({"signal": adapter}).send_waiting()
+    assert len(adapter.sent) == (1 if platforms else 0)
+
+
+async def test_two_senders_on_one_request_send_one_message(world):
+    door = world.process()
+    first, second = FakeAdapter(), FakeAdapter()
+    await _record(door)
+    await asyncio.gather(world.process({"signal": first}).send_waiting(),
+                         world.process({"signal": second}).send_waiting())
+    assert len(first.sent) + len(second.sent) == 1
+    assert world.metrics.get("nora_otp_sends_total", platform="signal", outcome="sent") == 1
+
+
+async def test_a_sender_that_dies_after_its_claim_is_not_followed_by_another(world):
+    door, dying, other = world.process(), _Dying(), FakeAdapter()
+    await _record(door)
+    sending = asyncio.create_task(world.process({"signal": dying}).send_waiting())
+    await dying.holding.wait()
+    sending.cancel()
+    await asyncio.gather(sending, return_exceptions=True)
+    await world.process({"signal": other}).send_waiting()
+    assert other.sent == []
+    code = _CODE.search(dying.taken[-1]).group(1)
+    assert code not in await world.every_row()
+    assert all(code not in str(row) for row in world.records.rows)
+
+
+async def test_a_guess_before_the_code_exists_is_refused_and_spends_none_of_its_attempts(world):
+    door, adapter = world.process(), FakeAdapter()
+    challenge = await _record(door)
+    for guess in ("000000", "123456", "999999", "424242", "777777"):
+        assert await door.verify_account(challenge_id=challenge, code=guess,
+                                         purpose="sign_in") is None
+    async with world.engines[0].connect() as conn:
+        assert (await conn.execute(sa.select(sa.func.count()).select_from(OTP_ATTEMPT))
+                ).scalar_one() == 0
+    await world.process({"signal": adapter}).send_waiting()
+    assert await door.verify_account(challenge_id=challenge, code=_code(adapter),
+                                     purpose="sign_in") is not None
+
+
+async def test_a_request_that_expires_before_a_sender_comes_is_never_sent(world):
+    door, adapter = world.process(), FakeAdapter()
+    await _record(door)
+    world.clock.now = T0 + timedelta(minutes=5)
+    await world.process({"signal": adapter}).send_waiting()
+    assert adapter.sent == []
+    assert world.metrics.get("nora_otp_sends_total", platform="signal", outcome="sent") == 0
+
+
+async def test_with_no_sender_nothing_is_sent_and_the_request_metric_says_so_namelessly(world):
+    door = world.process()
+    challenge = await _record(door)
+    await door.send_waiting()
+    rendered = world.metrics.render()
+    assert world.metrics.get("nora_otp_requests_total", platform="signal",
+                             outcome="recorded") == 1
+    assert "nora_otp_sends_total{" not in rendered
+    assert world.records.rows == []
+    for name in (challenge, PERSON, ACCOUNT, PHONE.value, ACI.value):
+        assert name not in rendered
+
+
+@pytest.mark.parametrize("change", ["revoked", "suspended", "revision", "registry"])
+async def test_an_account_that_changed_after_the_request_is_sent_nothing(world, change):
+    door, adapter = world.process(), FakeAdapter()
+    await _record(door)
+    if change == "revoked":
+        await world.bindings.revoke_binding(account=PHONE)
+    elif change == "suspended":
+        await world.bindings.set_lifecycle(person_id=PERSON,
+                                           lifecycle=PersonLifecycle.SUSPENDED)
+    elif change == "revision":
+        account = world.bindings.accounts[ACCOUNT]
+        world.bindings.accounts[ACCOUNT] = replace(account, revision=account.revision + 1)
+    else:
+        await world.registry.set_state(external_id=PERSON, active=False)
+    sender = world.process({"signal": adapter})
+    await sender.send_waiting()
+    await sender.send_waiting()
+    assert adapter.sent == []
+    assert world.metrics.get("nora_otp_sends_total", platform="signal", outcome="changed") == 1
+
+
+async def test_the_caps_hold_over_two_processes_asking_at_once(world):
+    doors = (world.process(), world.process())
+    await asyncio.gather(*(_record(doors[i % 2]) for i in range(6)))
+    async with world.engines[0].connect() as conn:
+        assert (await conn.execute(sa.select(sa.func.count()).select_from(OTP_CHALLENGE))
+                ).scalar_one() == 2
+    assert world.metrics.get("nora_otp_requests_total", platform="signal",
+                             outcome="rate_limited") == 4
+
+
+async def test_a_later_request_without_its_code_supersedes_an_earlier_code(world):
+    door, adapter = world.process(), FakeAdapter()
+    nora = world.process({"signal": adapter})
+    earlier = await _record(door)
+    await nora.send_waiting()
+    code = _code(adapter)
+    await _record(door)
+    assert await door.verify_account(challenge_id=earlier, code=code, purpose="sign_in") is None
+
+
+async def test_only_the_latest_of_two_waiting_requests_is_sent(world):
+    door, adapter = world.process(), FakeAdapter()
+    await _record(door)
+    latest = await _record(door)
+    await world.process({"signal": adapter}).send_waiting()
+    assert len(adapter.sent) == 1
+    assert await door.verify_account(challenge_id=latest, code=_code(adapter),
+                                     purpose="sign_in") is not None
+
+
+async def test_the_bridge_takes_a_code_send_only_for_a_request_whose_code_was_claimed(world):
+    world.clock.now = datetime.now(UTC)
+    door = world.process()
+    challenge = await _record(door)
+    owner = ActionOwner(kind="otp_challenge", id=challenge)
+    engine = world.engines[0]
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(MESSAGES).values(
+            platform="signal", conversation_id=ACI.value, conversation_type="dm",
+            sender_id="generated-nora", ts=1, body="pending body", is_nora=1,
+            delivery_status="pending", raw_json=json.dumps({"tag_id": f"otp-{challenge}"})))
+
+    async def verdict() -> bool:
+        async with engine.begin() as conn:
+            return (await validate_owner(conn, platform="signal", account_key="generated",
+                                         owner=owner, target_id=ACI.value)).ok
+
+    assert await verdict() is False
+    assert await SqlOtpStore(engine).claim(challenge_id=uuid.UUID(challenge),
+                                           code_hash="a" * 64, now=world.clock.now)
+    assert await verdict() is True
+
+
+async def test_a_full_round_leaves_no_code_or_name_in_logs_spans_metrics_or_rows(
+    world, caplog, monkeypatch,
+):
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
+    door, adapter = world.process(), FakeAdapter()
+    sign_in, _ = _sign_in(world, door)
+    with caplog.at_level(logging.DEBUG):
+        challenge = await _record(door)
+        await world.process({"signal": adapter}).send_waiting()
+        code = _code(adapter)
+        outcome, opened = await sign_in.redeem(challenge_id=challenge, code=code)
+    assert outcome.status is OutcomeStatus.COMPLETE
+    spans = repr([(span.name, dict(span.attributes or {}), [e.attributes for e in span.events])
+                  for span in exporter.get_finished_spans()])
+    rendered = world.metrics.render()
+    rows = await world.every_row()
+    assert challenge in rows and code not in rows
+    assert all(code not in str(row) for row in world.records.rows)
+    for secret in (code, challenge, PERSON, ACCOUNT, PHONE.value, ACI.value, opened.token):
+        assert secret not in caplog.text
+        assert secret not in spans
+        assert secret not in rendered
+    provider.shutdown()

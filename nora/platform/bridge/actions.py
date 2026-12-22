@@ -19,6 +19,7 @@ from nora.infra.sql.schema import (
     BRIDGE_WORK,
     MESSAGES,
     OTP_CHALLENGE,
+    OTP_CLAIM,
 )
 
 # Match the JavaScript contract because a work claim may act only while running.
@@ -130,11 +131,14 @@ async def validate_owner(
             challenge = uuid.UUID(oid)
         except (ValueError, AttributeError, TypeError):
             return OwnerVerdict(False, "malformed otp challenge owner id")
+        # A request a sender has not claimed has no code yet, so there is nothing to send.
         row = (await conn.execute(sa.select(OTP_CHALLENGE).where(
             OTP_CHALLENGE.c.challenge_id == challenge,
-            OTP_CHALLENGE.c.expires_at > sa.func.now()))).mappings().one_or_none()
+            OTP_CHALLENGE.c.expires_at > sa.func.now(),
+            OTP_CHALLENGE.c.code_hash.is_not(None) | sa.exists().where(
+                OTP_CLAIM.c.challenge_id == challenge)))).mappings().one_or_none()
         if row is None or row["platform"] != platform:
-            return OwnerVerdict(False, "unknown or expired otp challenge owner")
+            return OwnerVerdict(False, "unknown, expired or uncoded otp challenge owner")
         message_id = await _pending_outbound(
             conn, platform=platform, conversation_id=target_id,
             tag_id=f"otp-{oid}")

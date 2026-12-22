@@ -23,6 +23,7 @@ from nora.domain.memory_index import (
 )
 from nora.domain.otp import CHECK_OUTCOMES as OTP_CHECK_OUTCOMES
 from nora.domain.otp import REQUEST_OUTCOMES as OTP_REQUEST_OUTCOMES
+from nora.domain.otp import SEND_OUTCOMES as OTP_SEND_OUTCOMES
 from nora.domain.platform_state import PLATFORM_STATES
 from nora.domain.reasoning_strip import (
     PATHS_HELP,
@@ -981,12 +982,18 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         ("check",),
     ),
     # One-time codes (`nora.app.otp`). The API answers every request the same
-    # way, so these are where "sent", "nobody by that name" and "rate limited" can be
-    # told apart.
+    # way, so these are where "recorded", "nobody by that name" and "rate limited" can be
+    # told apart; a recorded request with no send beside it was never sent.
     _CounterSpec(
         "nora_otp_requests_total",
         "Requests for a one-time code, by platform and outcome ("
         + " / ".join(OTP_REQUEST_OUTCOMES) + ").",
+        ("platform", "outcome"),
+    ),
+    _CounterSpec(
+        "nora_otp_sends_total",
+        "Recorded code requests a sender claimed, by platform and outcome ("
+        + " / ".join(OTP_SEND_OUTCOMES) + ").",
         ("platform", "outcome"),
     ),
     _CounterSpec(

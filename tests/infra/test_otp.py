@@ -16,7 +16,6 @@ import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.app.otp import OtpService
 from nora.doctrine.loader import DoctrineStore
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
@@ -26,6 +25,7 @@ from nora.infra.sql.schema import MESSAGES
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing.fakes import FakeAdapter, FakeRecordStore
+from tests.fakes import RequestThenSend
 from tests.test_doctrine_loader import write
 
 T0 = datetime(2026, 10, 5, 9, 0, tzinfo=UTC)
@@ -70,7 +70,7 @@ def parts(tmp_path, store, request):
     doctrine.mkdir()
     write(doctrine, "constraints.md", name="guardrails", order=40, body="# Guardrails\n\nBe kind.")
     adapter, records, metrics, clock = FakeAdapter(), FakeRecordStore(), Metrics(), _Clock()
-    service = OtpService(
+    service = RequestThenSend(
         store=store, persons=load_persons(identity), adapters={"signal": adapter},
         records=records,
         doctrine_store=DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora",
@@ -95,7 +95,8 @@ async def test_a_code_goes_to_the_persons_own_account_and_verifies_once(parts):
     code = _code(adapter)
     # The audit row says a code went out, never which code.
     assert code not in records.rows[-1]["body"]
-    assert metrics.get("nora_otp_requests_total", platform="signal", outcome="sent") == 1
+    assert metrics.get("nora_otp_requests_total", platform="signal", outcome="recorded") == 1
+    assert metrics.get("nora_otp_sends_total", platform="signal", outcome="sent") == 1
     assert await service.verify(challenge_id=challenge, code=code, purpose="sign_in") == "miles"
     assert await service.verify(challenge_id=challenge, code=code, purpose="sign_in") is None
 
@@ -110,7 +111,7 @@ async def test_a_code_records_who_holds_the_address_it_went_to(store, tmp_path):
     doctrine.mkdir()
     write(doctrine, "constraints.md", name="guardrails", order=40, body="# Guardrails\n\nBe kind.")
     metrics = Metrics()
-    service = OtpService(
+    service = RequestThenSend(
         store=store, persons=persons, adapters={"signal": FakeAdapter()}, records=records,
         doctrine_store=DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora",
                                      metrics=metrics),
