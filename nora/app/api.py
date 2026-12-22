@@ -20,6 +20,7 @@ from nora.computer import (
 from nora.conversation import (
     DirectAccess,
     DirectChangeAudience,
+    OwedTurns,
     PortalLines,
     TranscriptRows,
     message_operations_route,
@@ -275,6 +276,7 @@ def public_routes(
     direct_access: DirectAccess | None = None,
     primary_unit: Callable[[], str | None] | None = None,
     transcript: TranscriptRows | None = None,
+    owed_turns: OwedTurns | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
@@ -349,13 +351,14 @@ def public_routes(
                 room_label=room_label,
             )
         )
-    if direct_access is not None or transcript is not None:
+    if any(dep is not None for dep in (direct_access, transcript, owed_turns)):
         if direct_access is None or primary_unit is None or transcript is None or screen is None:
             raise ValueError(
                 "direct_access, primary_unit, transcript and screen must be provided together"
             )
         routes.append(messages_route(
             access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
+            turns=owed_turns,
         ))
     if thread_graph is not None:
         if screen is None or topology is None or authority is None:

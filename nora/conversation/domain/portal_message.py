@@ -55,6 +55,17 @@ def read_envelope(raw_json: str | None) -> tuple[str | None, LineReference | Non
     return (digest if isinstance(digest, str) else None), reference
 
 
+def answered_turn(raw_json: str | None) -> int | None:
+    """The turn a line of hers in a portal room answers, by its handle `turn:<id>:<n>`; None for
+    a heads-up or a line no turn wrote. One recorded before lines said whether they answer
+    answers, as its turn counts it."""
+    raw = json.loads(raw_json) if raw_json else {}
+    if not isinstance(raw, dict) or raw.get("fulfils") is False:
+        return None
+    parts = str(raw.get("message_id", "")).split(":")
+    return int(parts[1]) if len(parts) == 3 and parts[0] == "turn" and parts[1].isdigit() else None
+
+
 @dataclass(frozen=True, slots=True)
 class PortalLine:
     """A line said in a portal room, found by the operation that recorded it."""

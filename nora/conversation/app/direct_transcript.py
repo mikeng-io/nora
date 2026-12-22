@@ -4,14 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
 from nora.agent.egress import mask_coordinates
-from nora.conversation.domain.direct_transcript import DirectAccess, DirectRoomName, TranscriptRows
-from nora.conversation.domain.portal_message import read_envelope
+from nora.conversation.domain.direct_transcript import (
+    AnswerState,
+    DirectAccess,
+    DirectRoomName,
+    OwedTurn,
+    OwedTurns,
+    TranscriptRows,
+)
+from nora.conversation.domain.portal_message import answered_turn, read_envelope
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -39,6 +46,7 @@ DEFAULT_READ_TIMEOUT_SECONDS = 5.0
 
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _SOURCE = "graph.messages"
+_ANSWERS = "graph.messages.answers"
 _ORDER = "said_at desc,id"
 _MAX_MS = 2**62
 
@@ -74,6 +82,8 @@ class ShownMessage:
     platform: str
     attachments: tuple[Attachment, ...]
     reply_to: ShownReply | None = None
+    #: On the person's own portal lines; None on every other line.
+    answer: AnswerState | None = None
 
 
 def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
@@ -89,6 +99,19 @@ def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
 def _kept(part: str | None, said: str | None) -> str | None:
     """`part` while the line is shown and still says it, else None."""
     return part if part is not None and said and contains_source_span(part, said) else None
+
+
+def _answer(turn: OwedTurn | None, answering: frozenset[int], bound_ms: int) -> AnswerState:
+    """Where a line's answer stands, by its newest turn and the turns her lines answer."""
+    # An ended turn's lines were written before it ended: below the page's newest bound they are
+    # among its rows, past it one may lie on a newer page.
+    if turn is None:
+        return "unknown"
+    if turn.ended_ms is None:
+        return "working" if turn.working else "waiting"
+    if turn.id in answering:
+        return "answered"
+    return "ended" if turn.ended_ms < bound_ms else "unknown"
 
 
 @dataclass(frozen=True)
@@ -143,6 +166,7 @@ class DirectTranscriptReads:
         primary_unit: Callable[[], str | None],
         rows: TranscriptRows,
         screen: TextScreen,
+        turns: OwedTurns | None = None,
         clock: Callable[[], datetime] = _now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
@@ -152,6 +176,7 @@ class DirectTranscriptReads:
         self._primary_unit = primary_unit
         self._rows = rows
         self._screen = screen
+        self._turns = turns
         self._clock = clock
         self._read_timeout = read_timeout
 
@@ -168,8 +193,8 @@ class DirectTranscriptReads:
         if result.verdict is not Verdict.ALLOWED:
             raise _Unsettled
 
-    def _shown(self, viewer: str, hit: RecordHit,
-               replies: dict[int, ShownReply]) -> ShownMessage | None:
+    def _shown(self, viewer: str, hit: RecordHit, replies: dict[int, ShownReply],
+               answers: Mapping[int, AnswerState]) -> ShownMessage | None:
         row = hit.row
         if (text := shown_text(hit, self._screen)) is None:
             return None
@@ -188,6 +213,7 @@ class DirectTranscriptReads:
             platform=hit.platform,
             attachments=attachments,
             reply_to=replies.get(row.id),
+            answer=answers.get(row.id),
         )
 
     async def _replies(
@@ -203,17 +229,37 @@ class DirectTranscriptReads:
         return {row_id: ShownReply(str(ref.row_id), _kept(ref.part, lines.get(ref.row_id)))
                 for row_id, ref in refs.items()}
 
+    async def _answers(
+        self, owners: frozenset[str], hits: list[RecordHit], bound_ms: int,
+    ) -> tuple[dict[int, AnswerState], bool]:
+        """The person's portal lines' answers, one read of their turns, and whether it was read."""
+        mine = frozenset(h.row.id for h in hits if h.platform == PORTAL and not h.row.is_nora)
+        if not mine:
+            return {}, True
+        turns: Mapping[int, OwedTurn] | None = None
+        if self._turns is not None:
+            try:
+                turns = await self._turns.newest(owners, mine)
+            except Exception as exc:  # noqa: BLE001 — the lines stand; never log whose turns
+                log.warning("%s read failed: error=%s", _ANSWERS, type(exc).__name__)
+        if turns is None:
+            return dict.fromkeys(mine, "unknown"), False
+        answering = frozenset(turn for h in hits if h.platform == PORTAL and h.row.is_nora
+                              and (turn := answered_turn(h.row.raw_json)) is not None)
+        return {row_id: _answer(turns.get(row_id), answering, bound_ms) for row_id in mine}, True
+
     async def list_messages(
         self, viewer: str, *, room: DirectRoomName, cursor: str | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Read[Page[ShownMessage]]:
         """Return the next `limit` lines older than `cursor`. Every page reads the line as it
         is now, so an edit or an unsend is current; the cursor's place keeps the walk stable.
-        The answer is incomplete while a line the viewer wrote has no recorded owner."""
+        The answer is incomplete while a line the viewer wrote has no recorded owner, or while
+        their portal lines' answers cannot be read."""
         place = decode_message_cursor(cursor) if cursor is not None else None
         observed_at = self._clock()
 
-        async def _work() -> tuple[Page[ShownMessage], bool]:
+        async def _work() -> tuple[Page[ShownMessage], bool, bool]:
             await self._allowed(viewer)
             owners = frozenset({viewer, *await self._access.former_persons(viewer)})
             as_of = int(observed_at.timestamp() * 1000)
@@ -234,19 +280,22 @@ class DirectTranscriptReads:
             if has_more and not taken:
                 raise _Unsettled
             replies = await self._replies(owners, taken, as_of)
+            answers, answered = await self._answers(
+                owners, taken, min(place.ts, as_of + 1) if place else as_of + 1)
             await self._allowed(viewer)
             last = taken[-1].row if taken else None
             return Page(
                 items=tuple(s for h in taken
-                            if (s := self._shown(viewer, h, replies)) is not None),
+                            if (s := self._shown(viewer, h, replies, answers)) is not None),
                 order=_ORDER,
                 next_cursor=(encode_message_cursor(_Place(last.ts, last.id))
                              if has_more and last is not None else None),
                 complete=not has_more,
-            ), unowned
+            ), unowned, answered
 
         try:
-            payload, unowned = await asyncio.wait_for(_work(), timeout=self._read_timeout)
+            payload, unowned, answered = await asyncio.wait_for(
+                _work(), timeout=self._read_timeout)
         except _NotVisible:
             return Read(
                 outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=observed_at,
@@ -260,5 +309,6 @@ class DirectTranscriptReads:
             )
         return Read(
             outcome=ReadOutcome.OK, payload=payload, observed_at=observed_at,
-            source=_SOURCE, scope=_SELF_SCOPE, complete=not unowned,
+            source=_SOURCE, scope=_SELF_SCOPE, failed_sources=() if answered else (_ANSWERS,),
+            complete=answered and not unowned,
         )
