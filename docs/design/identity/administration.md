@@ -104,9 +104,11 @@ taken back by any administrator.
 
 ### Taking access away
 
-Where another statement would still let the person in, such as an allow for *anyone*,
-taking access away writes a deny, and giving it back retracts that deny. She answers with
-what the person may do now, not with what was written.
+Taking an action away retracts the person's own allow of it there and always writes a deny,
+because another statement, such as an allow for *anyone*, may still let them in. Giving it
+back retracts that deny and writes the allow. She answers with what was changed, never with
+a computed verdict, which could tell of statements above the asker's
+[reach](access.md#reading-access).
 
 ## Registering a room
 
@@ -130,7 +132,7 @@ else: until the group is a registered room she records nothing there and answers
   manage grants as well; without it the room is registered without one, and she says so.
 - **It never allows *anyone* to view.** *Anyone* is everybody Nora meets, not the group, so
   the portal would show the room to people who were never in it. Where the
-  [member list is used](access.md#who-is-registered-and-when), each member is allowed view
+  [member list is used](registration.md), each member is allowed view
   from it, under the same manage grants, and loses it on leaving. Elsewhere view is given
   to a person by name.
 - **A channel of a server, and a group its platform marks as public, get no such
@@ -153,7 +155,7 @@ How such a room sits beside the configured ones is in
 Registering a group room approves it as a [collection](access.md#roster-synchronisation).
 Its people become identities without anyone being asked to do anything: a small closed
 group from its member list, and a server, an open group or a large one as each person
-first speaks ([who is registered, and when](access.md#who-is-registered-and-when)). Being
+first speaks ([who is registered, and when](registration.md)). Being
 registered allows nothing by itself and joins nobody to an identity that already exists;
 only the member list also gives [view](#registering-a-room) of that room.
 

@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 
 import discord
 
+from nora.app.otp import OtpService
 from nora.domain.managed import (
     ManagedAccount,
     ManagedError,
@@ -116,6 +117,16 @@ class SinkSender:
     @property
     def texts(self) -> list[str]:
         return [text for _, text in self.sent]
+
+
+class RequestThenSend(OtpService):
+    """A code request, then one tick of the sender, as the process holding the platform runs it:
+    the legacy portal's caller sees the code arrive after its 202."""
+
+    async def request(self, **kwargs: Any) -> str:
+        challenge = await super().request(**kwargs)
+        await self.send_waiting()
+        return challenge
 
 
 class FakeClock:

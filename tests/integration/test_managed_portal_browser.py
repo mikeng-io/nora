@@ -39,7 +39,6 @@ import sqlalchemy as sa
 from aiohttp import web
 
 from nora.app.documents_service import rooms_named
-from nora.app.otp import OtpService
 from nora.config_identity import ManagedOryConfig
 from nora.domain.documents import RevisionIn
 from nora.domain.identity import Identifier
@@ -64,6 +63,7 @@ from nora.web.management_auth import AuthenticationIssuer, AuthenticationVerifie
 from nora.web.management_sessions import register_session_routes
 from nora.web.otp import register_otp_routes
 from tests.doctrine_helpers import build_test_doctrine_store
+from tests.fakes import RequestThenSend
 from tests.integration.browser_driver import _Browser
 from tests.integration.managed_ory import ory as ory
 from tests.integration.test_managed_identity_journey import (
@@ -381,7 +381,7 @@ async def portal_world(pg_module_url, ory, aiohttp_client, tmp_path):
             sig_adapter, wa_adapter = FakeAdapter(), FakeAdapter()
             wa_adapter.platform = "whatsapp"
             doctrine = build_test_doctrine_store()
-            otp = OtpService(
+            otp = RequestThenSend(
                 store=SqlOtpStore(engine), persons=Persons(by_person={}, index={}),
                 bindings=services.bindings, registry=services.registry,
                 adapters={"signal": sig_adapter, "whatsapp": wa_adapter},

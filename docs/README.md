@@ -54,6 +54,7 @@
 | design | [design/identity/direct-messages.md](design/identity/direct-messages.md) | a person's two private conversations with Nora, one across their linked accounts and one on her own surface |
 | design | [design/identity/identity.md](design/identity/identity.md) | identity, platform accounts and identifiers, and where each fact about them is held |
 | design | [design/identity/linking.md](design/identity/linking.md) | how two platform accounts become one identity, by both holders' consent |
+| design | [design/identity/registration.md](design/identity/registration.md) | which people are registered as identities without anyone's work, and when, on every platform |
 | design | [design/identity/resources.md](design/identity/resources.md) | the resource registry, the topology of workspace, unit, space and room that access is granted on |
 | design | [design/identity/rooms.md](design/identity/rooms.md) | rooms and conversation ids, and how a room is resolved, addressed and listed |
 | design | [design/location/README.md](design/location/README.md) | location, reading where people have been and grounding journeys, places and live conditions |

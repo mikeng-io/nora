@@ -88,14 +88,15 @@ class SessionOpener(Protocol):
 
 @runtime_checkable
 class SignInCodes(Protocol):
-    """Managed one-time sign-in codes: background delivery and account-bound redemption."""
+    """Managed one-time sign-in codes: a recorded request, sent where the account is held, and
+    account-bound redemption."""
 
     @property
     def managed(self) -> bool:
         """True only when backed by managed identity authorities (never file identity)."""
         ...
 
-    async def deliver_request(
+    async def record_request(
         self,
         *,
         challenge_id: uuid.UUID,
@@ -103,7 +104,8 @@ class SignInCodes(Protocol):
         platform: str,
         purpose: str,
     ) -> None:
-        """Resolve, rate-limit, record and send one code for `challenge_id`."""
+        """Resolve, rate-limit and record a request for `challenge_id`; its code is made and sent
+        by the process that holds the account's platform."""
         ...
 
     async def verify_account(

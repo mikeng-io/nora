@@ -77,9 +77,9 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   factor** ([sign-in](../web/sign-in.md#fresh-proof)), so nobody administers on the
   strength of a phone alone.
 - **A management action admits reading what it manages**, on its resource and below:
-  the members and the accounts seen there, the statements, the rooms, or who holds the
-  management actions. It never admits an account seen only elsewhere, another unit, a
-  direct room, a choice that is its holder's own, or anything anyone said.
+  the members and the accounts seen there, the resources, and statements as
+  [reading access](#reading-access) says. It never admits an account seen only elsewhere,
+  another unit, a direct room, a choice that is its holder's own, or anything anyone said.
 
 ### Only statements
 
@@ -127,6 +127,26 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 - Which tools a room may use and whether it may hear where its people are are
   settings of the room ([resources](resources.md#settings)): gates on the room
   itself, not on a subject, and so not statements.
+
+### Reading access
+
+A holder of a management action reads access within their **reach**: the resources
+where they are allowed any management action, which reaches down the tree like any
+allow.
+
+- **Statements, never verdicts.** A read of access shows the statements that stand on
+  resources within reach. It never shows a computed verdict, because a verdict also
+  tells of statements above the reach, such as an *anyone* allow on an ancestor.
+- **Who reads which.** Statements of speak and view are read by holders of manage
+  grants or delegate there; of the management actions, by holders of delegate there;
+  of `direct`, by holders of manage grants on the primary unit or its workspace.
+- **A source, not its roster.** A derived statement says that it came from a member
+  list; it names the list's resource only when that is within reach.
+- **Nothing outside the reach shows**, nor that there is any: it reads as nothing
+  found, exactly as what does not exist. A merged identity appears as the one it
+  became, and suspension belongs to the read of people, not of access.
+- A retired resource under a live parent within reach is read with its statements,
+  inert.
 
 ## Two records, one meaning
 
@@ -228,53 +248,7 @@ reconciliation repairs missed events.
 - Registering an observed account grants no access and claims no other identity's
   account.
 
-### Who is registered, and when
-
-Nobody registers members one by one. The rule is the same on every platform, and it goes
-by the kind and size of the collection, never by which platform it is on:
-
-| collection | its people are registered |
-|---|---|
-| a group nobody can join without being let in, up to the list limit | from its member list, and as they join |
-| a server, a group that is public or whose link lets people straight in, or any collection over the limit | each when they first speak in a registered room |
-| any collection whose member list cannot be read | each when they first speak in a registered room |
-
-- **An administrator may name one observed account** at any time
-  ([administration](administration.md#what-it-may-change)).
-- **The list limit is one number for every platform**, no larger than the largest member
-  list whose registration has been measured.
-- **A group is open when its platform says strangers can walk in**: it is public, or its
-  join link is on and needs no approval. Where the platform cannot say whether a link is in
-  use, as on WhatsApp, the group counts as closed here, because the limit still holds and
-  the administrator is told what whoever joins will see before the
-  [room is registered](administration.md#registering-a-room).
-- **Speaking is sending a message of one's own**, a voice note included. A join notice, a
-  reaction, a vote or an edit is not speaking.
-- **First speaking registers the account the platform names as the sender**, on its
-  [permanent identifier](identity.md#identifiers). A message that names none, such as one
-  sent as a channel or by an anonymous administrator, registers nobody. Neither does a
-  private message by itself.
-- It says who spoke, never who else is present. A member who is not registered still counts
-  in a room's audience as somebody unknown.
-- **Where the list is not used, no statement is derived from it.** A large server is opened
-  with one authored statement that lets *anyone* speak on its space or a channel, never
-  with one for each member. Letting *anyone* view as well shows it in the portal to
-  everybody Nora knows, so it is a choice of its own.
-- **A collection that grows past the limit** keeps everybody already registered and
-  registers the rest as they speak. A statement derived earlier still ends when its
-  identity leaves.
-
-What each platform can report:
-
-| platform | member list | joins and leaves |
-|---|---|---|
-| Signal | a group's | seen by reading the list again |
-| WhatsApp | a group's | reported |
-| Instagram | a group thread's | reported |
-| Discord | the server's, never one channel's | reported |
-| Telegram | none for a bot | never enough to build a list |
-
-A new platform adds a row here and no rule of its own.
+Which people are registered, and when, is in [registration](registration.md).
 
 ## Live policy change
 

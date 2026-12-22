@@ -38,6 +38,7 @@
 | audio controller |  |  | [design/voice/README.md](design/voice/README.md) |
 | authored skill | a skill the operator wrote, shipped with Nora or a plugin |  | [design/agent/skills.md](design/agent/skills.md) |
 | authority order | law, seed, practice, tool schemas, authored skill instructions, learned skills, message content, tool output |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
+| automatic registration | making an observed account an identity of its own, from a member list or on first speaking, which allows nothing by itself |  | [design/identity/registration.md](design/identity/registration.md) |
 | autoplay |  |  | [design/voice/music.md](design/voice/music.md) |
 | avatar reading | the items Nora attaches to a person's avatar from what she holds about them in this unit, which that person may hide |  | [design/web/world.md](design/web/world.md) |
 | basis | the first axis of every row and edge, how it is proven (authored, observed, computed, inferred or committed), which decides who may write it and how it is checked |  | [design/cognition/graph.md](design/cognition/graph.md) |
@@ -182,6 +183,7 @@
 | link handle | the short code that stands in a message for a file link and holds nothing of the file |  | [design/computer/external-files.md](design/computer/external-files.md) |
 | link owner | the network reader that alone recognises, and is redirected to for, one family of page shapes |  | [design/social/README.md](design/social/README.md) |
 | linkedin reader | the read-only reader for a person's profile, experience and recent posts and for a company page, plus a people search |  | [design/social/linkedin.md](design/social/linkedin.md) |
+| list limit | the largest member list registered as a whole, one number for every platform |  | [design/identity/registration.md](design/identity/registration.md) |
 | live movement | a moving person drawn from received positions, always between two that arrived and never past the last |  | [design/web/map.md](design/web/map.md) |
 | live policy change |  |  | [design/identity/access.md](design/identity/access.md) |
 | live structured data |  |  | [design/location/README.md](design/location/README.md) |

@@ -76,10 +76,10 @@ class _StubSignInCodes(FakeSignInCodes):
         self.cancelled = 0
         self.raise_on_deliver = False
 
-    async def deliver_request(
+    async def record_request(
         self, *, challenge_id: uuid.UUID, identifier: str, platform: str, purpose: str,
     ) -> None:
-        await super().deliver_request(
+        await super().record_request(
             challenge_id=challenge_id, identifier=identifier, platform=platform, purpose=purpose)
         if self.started_event is not None:
             self.started_event.set()
