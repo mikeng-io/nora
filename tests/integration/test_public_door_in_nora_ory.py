@@ -24,14 +24,19 @@ import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
 from nora.__main__ import App
-from nora.app.public_door_nora import open_public_door
+from nora.app.door_share import PERMITS
+from nora.app.public_door_nora import FINISH_SECONDS, OPEN_SECONDS, NoraDoor, open_public_door
 from nora.domain.access_contract import Action, Effect
 from nora.domain.api import SESSION_COOKIE_NAME
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import NormalizedMessage
 from nora.domain.resource_registry import room_address
+from nora.infra.sql.changes import LISTENER_NAME
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.schema_otp import OTP_CHALLENGE
 from tests.integration.nora_door_world import (
     CHANNEL,
     GROUP,
@@ -52,7 +57,7 @@ from tests.integration.nora_door_world import (
     until,
 )
 from tests.integration.portal_world import Echo
-from tests.integration.public_door_world import ory, titled
+from tests.integration.public_door_world import ory, paused, titled
 
 pytestmark = pytest.mark.integration
 
@@ -238,18 +243,25 @@ async def _answers_on_signal(world: Nora) -> None:
 
 @pytest.mark.parametrize(("door", "reason"), [
     ({"port": "taken"}, "public api door not opened on port"),
+    ({"raises": True}, "public api door not opened: a part failed (RuntimeError)"),
     ({"portal_origin": "https://portal.example/a-path"}, "[api.public] portal_origin:"),
     ({"portal_origin": ""}, "[api.public] portal_origin is unset"),
-], ids=["port taken", "a part that raises", "no origin"])
+], ids=["port taken", "a part that raises", "a malformed origin", "no origin"])
 async def test_a_door_that_cannot_open_leaves_nora_answering_and_says_why_once(
     nora: Opened, caplog: pytest.LogCaptureFixture, clean_pg_url: str, door: dict[str, Any],
-    reason: str,
+    reason: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     held = socket.socket()
     held.bind(("127.0.0.1", 0))
     held.listen()
     if door.get("port") == "taken":
         door = {"port": int(held.getsockname()[1])}
+    if door.pop("raises", False):
+        async def _raising(*_args: Any, **_kwargs: Any) -> Any:
+            # A fault injected where the parts are built: its words name the database and key.
+            raise RuntimeError(f"could not reach {clean_pg_url}")
+
+        monkeypatch.setattr("nora.app.public_door_nora.open_door_parts", _raising)
     # Her logging is set up as she starts; the door's own logger is heard from the first line.
     logging.getLogger("nora.app.public_door_nora").addHandler(caplog.handler)
     with held:
@@ -400,3 +412,236 @@ async def test_a_driven_or_replayed_nora_opens_no_door(
     said = [r.getMessage() for r in caplog.records
             if "public api door not opened" in r.getMessage()]
     assert said == ["public api door not opened: this Nora is driven or replayed"] * 2
+
+
+async def _she_answers_promptly(world: Nora, *, within: float = 1.5) -> None:
+    """A turn's read on her engine and her grant check each answer within `within` seconds."""
+    mine = world.app.deps.managed_services
+    person = world.person.person_id
+    async with asyncio.timeout(within):
+        assert await mine.bindings.person(person) is not None
+    async with asyncio.timeout(within):
+        checked = await mine.access.check(
+            scope=Scope(ScopeKind.ROOM, room_scope_id(*GROUP)), person_id=person, permit="view")
+    assert checked.allowed
+
+
+async def test_redeems_held_behind_a_lock_take_nothing_of_hers(
+    nora: Opened, clean_pg_url: str,
+) -> None:
+    async with nora(statement_timeout_seconds=6.0) as world:
+        origin = {"Origin": PORTAL_ORIGIN}
+        asked = await world.post("/v1/sign-in/code", {"platform": "signal",
+                                                      "account": world.person.signal_uuid},
+                                 **origin)
+        challenge = json.loads(await asked.text())["challenge_id"]
+
+        async def _recorded() -> bool:
+            async with engine.connect() as conn:
+                return bool((await conn.execute(sa.select(OTP_CHALLENGE.c.challenge_id).where(
+                    OTP_CHALLENGE.c.challenge_id == uuid.UUID(challenge)))).first())
+
+        engine = create_sql_engine(clean_pg_url)
+        try:
+            await until(_recorded)
+            async with engine.connect() as writer:
+                await writer.begin()
+                await writer.execute(sa.select(OTP_CHALLENGE.c.challenge_id).where(
+                    OTP_CHALLENGE.c.challenge_id == uuid.UUID(challenge)).with_for_update())
+                # More redeems than her pool and its overflow hold, each waiting on the lock.
+                redeems = asyncio.gather(*(
+                    world.post("/v1/sign-in/session", {"challenge_id": challenge,
+                                                       "code": f"{n:06d}"}, **origin)
+                    for n in range(30)))
+                await asyncio.sleep(1.0)
+                await _she_answers_promptly(world)
+                await writer.rollback()
+            answered = await redeems
+        finally:
+            await engine.dispose()
+    assert {resp.status for resp in answered} <= {401, 503}
+
+
+async def test_callers_kratos_cannot_answer_take_nothing_of_hers(
+    nora: Opened, ory: Any,
+) -> None:
+    kratos = next(name for name in ory.containers if "kratos" in name)
+    async with nora() as world:
+        with paused(kratos):
+            # More than her Ory session's connections, each a token Kratos never answers for.
+            bogus = asyncio.gather(*(world.get("/v1/files/documents", f"generated-bogus-{n}")
+                                     for n in range(150)))
+            await asyncio.sleep(0.5)
+            # What the callers hold of her Ory session's connections (aiohttp keeps no public
+            # count); a busy one may still serve her from an idle connection, so it is counted.
+            held = len(world.app.deps.managed_session.connector._acquired)
+            await _she_answers_promptly(world)
+            answered = await bogus
+    assert held <= PERMITS * 2
+    assert {status for status, _ in answered} <= {401, 503}
+
+
+async def test_portal_messages_beyond_the_doors_writes_wait_then_record_nothing(
+    nora: Opened, clean_pg_url: str,
+) -> None:
+    async with nora(statement_timeout_seconds=2.0) as world:
+        token = await sign_in(world)
+        person = world.person.person_id
+        engine = create_sql_engine(clean_pg_url)
+        try:
+            async with engine.connect() as writer:
+                await writer.begin()
+                # Her room's lock, as a turn writing there holds it.
+                await writer.execute(sa.select(sa.func.pg_advisory_xact_lock(
+                    sa.func.hashtextextended(sa.func.jsonb_build_array(
+                        UNIT, PORTAL, person).cast(sa.Text), 100213))))
+                sends = asyncio.gather(*(world.post(
+                    "/v1/intake/operations",
+                    {"id": str(uuid.uuid4()), "kind": "message", "text": f"Fixture {n}?"},
+                    Authorization=f"Bearer {token}") for n in range(3)))
+                await asyncio.sleep(3.0)
+                await _she_answers_promptly(world)
+                await writer.commit()
+            statuses = sorted(resp.status for resp in await sends)
+            async with engine.connect() as conn:
+                recorded = (await conn.execute(sa.select(sa.func.count()).select_from(
+                    MESSAGES).where(MESSAGES.c.platform == PORTAL,
+                                    MESSAGES.c.is_nora == 0))).scalar_one()
+        finally:
+            await engine.dispose()
+    # One is written once the room is free; the others waited, unavailable, with nothing kept.
+    assert (statuses, recorded) == ([200, 503, 503], 1)
+
+
+async def test_a_cancel_while_opening_leaves_nothing_open(
+    nora: Opened, clean_pg_url: str,
+) -> None:
+    async with nora(served_by="nobody") as world:
+        cfg = world.app.cfg.model_copy(update={"api": world.app.cfg.api.model_copy(update={
+            "public": world.app.cfg.api.public.model_copy(update={"served_by": "nora"})})})
+        engine = create_sql_engine(clean_pg_url)
+        try:
+            for steps in range(0, 60, 3):
+                opening = asyncio.ensure_future(open_public_door(cfg, world.app.deps,
+                                                                 driven=False))
+                for _ in range(steps):
+                    await asyncio.sleep(0)
+                opening.cancel()
+                done = await asyncio.gather(opening, return_exceptions=True)
+                if isinstance(done[0], NoraDoor):
+                    await done[0].aclose()
+                await asyncio.sleep(0.6)  # a listener left behind would have connected by now
+                async with engine.connect() as conn:
+                    left = (await conn.execute(sa.text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+                        " AND application_name IN (:door, :listener)"),
+                        {"door": "nora_public_door", "listener": LISTENER_NAME})).scalar_one()
+                assert left == 0, steps
+        finally:
+            await engine.dispose()
+
+
+async def test_a_handler_past_the_closing_limit_ends_with_the_door_and_opens_nothing(
+    nora: Opened, clean_pg_url: str,
+) -> None:
+    disposed: list[str] = []
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with nora(statement_timeout_seconds=30.0) as world, \
+                engine.connect() as writer:
+            token = await sign_in(world)
+            door = world.app._public_door
+            assert door is not None and door.parts.sign_in is not None
+            sa.event.listen(door.engine.sync_engine, "engine_disposed",
+                            lambda _engine: disposed.append("door"))
+            await writer.begin()
+            await writer.execute(sa.text("LOCK TABLE documents IN ACCESS EXCLUSIVE MODE"))
+            held = asyncio.ensure_future(world.get("/v1/files/documents", token))
+            await asyncio.sleep(0.5)
+            started = time.monotonic()
+            await door.aclose()
+            took = time.monotonic() - started
+            world.app._public_door = None  # closed here; her stop has nothing left to close
+            await writer.rollback()
+            await asyncio.gather(held, return_exceptions=True)
+            with pytest.raises(Exception, match="the public door is closed"):
+                async with door.engine.connect():
+                    pass
+            async with engine.connect() as conn:
+                left = (await conn.execute(sa.text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                    "AND application_name = 'nora_public_door'"))).scalar_one()
+    finally:
+        await engine.dispose()
+
+    assert took < door.close_seconds + 2 * FINISH_SECONDS
+    assert door.parts.sign_in._closed
+    assert disposed == ["door"]
+    assert left == 0  # the connection that handler held is closed as it comes back
+
+
+async def test_a_database_that_does_not_answer_delays_her_start_by_the_opening_limit_at_most(
+    nora: Opened, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def _silent(_reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await asyncio.sleep(30)  # accepts, and never says a word
+        writer.close()
+
+    silent = await asyncio.start_server(_silent, "127.0.0.1", 0)
+    port = silent.sockets[0].getsockname()[1]
+    async with nora(served_by="nobody") as world, silent:
+        cfg = world.app.cfg.model_copy(update={"api": world.app.cfg.api.model_copy(update={
+            "public": world.app.cfg.api.public.model_copy(update={"served_by": "nora"})})})
+        monkeypatch.setenv("DATABASE_URL",
+                           f"postgresql+asyncpg://door:generated-secret@127.0.0.1:{port}/none")
+        logging.getLogger("nora.app.public_door_nora").addHandler(caplog.handler)
+        started = time.monotonic()
+        opened = await open_public_door(cfg, world.app.deps, driven=False)
+        took = time.monotonic() - started
+        logging.getLogger("nora.app.public_door_nora").removeHandler(caplog.handler)
+    said = [r.getMessage() for r in caplog.records if "public api door" in r.getMessage()]
+
+    assert opened is None
+    assert took < OPEN_SECONDS + 1
+    assert said == [f"public api door not opened: opening took over {OPEN_SECONDS} s"]
+
+
+async def _her_waiting(conn: Any) -> int:
+    """Her engine's connections (unnamed) that wait on a lock."""
+    waiting = (await conn.execute(sa.text(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+        "AND application_name = '' AND wait_event_type = 'Lock'"))).scalar_one()
+    await conn.rollback()  # the activity view is read once per transaction
+    return int(waiting)
+
+
+async def test_signed_in_callers_held_by_a_writer_on_her_bindings_take_few_of_hers(
+    nora: Opened, clean_pg_url: str,
+) -> None:
+    async with nora(statement_timeout_seconds=6.0) as world:
+        token = await sign_in(world)
+        engine = create_sql_engine(clean_pg_url)
+        seen: list[int] = []
+        try:
+            async with engine.connect() as watch, engine.connect() as writer:
+                await writer.begin()
+                await writer.execute(sa.text("LOCK TABLE managed_person IN ACCESS EXCLUSIVE MODE"))
+                reads = asyncio.gather(*(world.get("/v1/files/documents", token)
+                                         for _ in range(30)))
+
+                async def _held() -> bool:
+                    seen.append(await _her_waiting(watch))
+                    return seen[-1] >= 1
+
+                await until(_held)
+                await asyncio.sleep(1.0)
+                seen.append(await _her_waiting(watch))
+                # A turn still gets one of her connections at once.
+                async with asyncio.timeout(1.5), world.app.deps.audit._engine.connect() as mine:
+                    assert (await mine.execute(sa.text("SELECT 1"))).scalar() == 1
+                await writer.rollback()
+            answered = await reads
+        finally:
+            await engine.dispose()
+    assert max(seen) <= PERMITS
+    assert {status for status, _ in answered} <= {200, 503}

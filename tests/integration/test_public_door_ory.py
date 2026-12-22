@@ -228,8 +228,8 @@ async def test_parts_handed_in_outlive_the_door_and_parts_it_built_are_closed(
 ) -> None:
     cfg = door_config(example_config, tmp_path, ory)
     async with started(cfg) as own:
-        built = own.parts.shared
-    assert built.session.closed
+        built, kratos = own.parts.shared, own.parts.kratos_public
+    assert kratos.session.closed  # the door's own Kratos connections
 
     policy = load_policy(cfg.policy_file)
     engine = create_sql_engine(clean_pg_url)
@@ -242,7 +242,7 @@ async def test_parts_handed_in_outlive_the_door_and_parts_it_built_are_closed(
             managed = managed_services(managed=cfg.identity.managed, session=session,
                                        policy=policy, engine=engine, credentials={})
             shared = SharedParts(managed=managed, doctrine=built.doctrine, blobs=None,
-                                 metrics=built.metrics, session=session)
+                                 metrics=built.metrics)
             parts = await open_door_parts(cfg, engine, policy=policy,
                                           database_url=clean_pg_url, shared=shared)
             runner = await serve(public_door(parts), 0, host="127.0.0.1")

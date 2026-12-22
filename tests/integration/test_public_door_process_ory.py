@@ -7,8 +7,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -22,28 +20,18 @@ from nora.app.public_door_process import PublicDoorProcess
 from nora.infra.sql.changes import LISTENER_NAME
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import alembic_config, head_revision
-from tests.integration.managed_ory import _docker
 from tests.integration.public_door_world import (
     POLICY,
     door_config,
     door_world,
     ory,
+    paused,
     started,
 )
 
 pytestmark = pytest.mark.integration
 
 __all__ = ["ory"]
-
-
-@contextmanager
-def paused(container: str) -> Iterator[None]:
-    """`container` stops answering, keeping its ports, until the block ends."""
-    _docker("pause", container)
-    try:
-        yield
-    finally:
-        _docker("unpause", container)
 
 
 async def _ready_answer(process: Any) -> tuple[int, Any]:
@@ -112,8 +100,18 @@ async def test_a_reload_that_adds_a_discord_server_is_said_once_naming_no_server
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://door:generated@127.0.0.1:9/none")
     cfg = door_config(example_config, tmp_path, ory)
     caplog.set_level(logging.INFO)
-    async with started(cfg) as process:
-        assert not [r for r in caplog.records if "Discord server" in r.getMessage()]
+    process = PublicDoorProcess(cfg, readiness_seconds=60.0, reload_seconds=0.1)
+    running = asyncio.ensure_future(process.run())
+
+    def _said() -> list[str]:
+        return [r.getMessage() for r in caplog.records if "Discord server" in r.getMessage()]
+
+    try:
+        async def _listening() -> bool:
+            return process.listening
+
+        await _until(_listening)
+        assert _said() == []
         cfg.policy_file.write_text(POLICY + f"""
 [[conversations]]
 platform = "discord"
@@ -122,12 +120,19 @@ unit = "family"
 label = "Zone"
 persons = []
 """, encoding="utf-8")
-        await process.reload_once()
-        await process.reload_once()  # the same server again is not said again
-    said = [r.getMessage() for r in caplog.records if "Discord server" in r.getMessage()]
 
-    assert len(said) == 1
-    assert guild not in said[0]
+        async def _warned() -> bool:
+            return bool(_said())
+
+        await _until(_warned)  # by the process's own reload loop
+        await asyncio.sleep(0.5)  # the same server, reloaded again, is not said again
+    finally:
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+        await process.shutdown()
+
+    assert len(_said()) == 1
+    assert guild not in _said()[0]
 
 
 @pytest.mark.parametrize("which", [0, 1], ids=["keto", "kratos"])

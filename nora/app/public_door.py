@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import unquote
 
 import aiohttp
+import sqlalchemy as sa
 from aiohttp import web
 
 from nora.access import EmptyPersons
@@ -35,9 +36,11 @@ from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_stores import build_doctrine, circle_observations
 from nora.app.documents_service import room_label
+from nora.app.door_share import BoundedLines, Share
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
-from nora.conversation import SqlOwedTurns, SqlPortalLines
+from nora.conversation import PortalLines, SqlOwedTurns, SqlPortalLines
+from nora.domain.api import SignInStepName
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blobs.cipher import BlobCipher
@@ -61,10 +64,11 @@ from nora.people import (
     CodeSignIn,
     KratosSessionAuthority,
     KratosSessionOpener,
-    SignInCodes,
     SqlStatementReads,
     managed_services,
 )
+from nora.web.v1.changes_route import CHANGES_PATH
+from nora.web.v1.door import validate_portal_origin
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -80,6 +84,12 @@ if TYPE_CHECKING:
 log = logging.getLogger("nora.app.public_door")
 
 Close = Callable[[], Awaitable[None]]
+#: The door's own Kratos connections at once: a caller who is not signed in is asked of Kratos,
+#: so it waits here, never in her session.
+KRATOS_CONNECTIONS = 8
+#: Sign-in requests recorded at once; each reads her bindings and registry.
+SIGN_IN_RECORDINGS = 4
+_CLOSED = "nora_public_door_closed"
 _MANAGED_URLS = ("kratos_admin_url", "kratos_public_url", "keto_read_url", "keto_write_url")
 
 
@@ -97,6 +107,10 @@ def door_settings(cfg: Config, server: DoorServer) -> tuple[PublicDoorConfig, st
         raise PublicDoorError('[identity] backend must be "managed"')
     if not door.portal_origin:
         raise PublicDoorError("[api.public] portal_origin is unset")
+    try:
+        validate_portal_origin(door.portal_origin)
+    except ValueError as exc:
+        raise PublicDoorError(f"[api.public] portal_origin: {exc}") from None
     for name in _MANAGED_URLS:
         if not getattr(cfg.identity.managed, name):
             raise PublicDoorError(f"[identity.managed] {name} is unset")
@@ -109,7 +123,7 @@ def door_settings(cfg: Config, server: DoorServer) -> tuple[PublicDoorConfig, st
 def door_engine(database_url: str, door: PublicDoorConfig) -> AsyncEngine:
     """The door's own small share of the database: `pool_size` connections and no more, each
     statement, and each wait for a connection, held to `statement_timeout_seconds`."""
-    return create_sql_engine(
+    engine = create_sql_engine(
         database_url, pool_size=door.pool_size, pool_timeout=door.statement_timeout_seconds,
         session_settings={
             "statement_timeout": str(int(door.statement_timeout_seconds * 1000)),
@@ -117,20 +131,40 @@ def door_engine(database_url: str, door: PublicDoorConfig) -> AsyncEngine:
         },
     )
 
+    def _closed() -> bool:
+        return bool(engine.sync_engine.get_execution_options().get(_CLOSED))
+
+    @sa.event.listens_for(engine.sync_engine, "do_connect")
+    def _refused(*_args: object) -> None:
+        if _closed():
+            raise PublicDoorError("the public door is closed")
+
+    @sa.event.listens_for(engine.sync_engine, "checkin")
+    def _ended(_connection: object, record: Any) -> None:
+        # One a handler still held when the door closed would stay open in the disposed pool.
+        if _closed() and record is not None:
+            record.invalidate()
+
+    return engine
+
+
+def refuse_connections(engine: AsyncEngine) -> None:
+    """From now on `engine`, a door's own, opens no connection: a disposed engine would."""
+    engine.update_execution_options(**{_CLOSED: True})
+
 
 @dataclass(frozen=True)
 class SharedParts:
     """What a running Nora holds and hands the door instead of a second copy: one grant store,
-    alias snapshot, doctrine and blob store. Without `codes` both sign-in steps are unavailable;
-    `records`, her record store, writes a portal message with its turn as her intake does."""
+    alias snapshot, doctrine and blob store. `records`, her record store, writes a portal
+    message with its turn as her intake does; `share` bounds what of hers the door uses."""
 
     managed: ManagedServices
     doctrine: DoctrineStore
     blobs: BlobStore | None
     metrics: Metrics
-    session: aiohttp.ClientSession
-    codes: SignInCodes | None = None
-    records: Any = None
+    records: SqlRecordStore | None = None
+    share: Share | None = None
 
 
 @dataclass(frozen=True)
@@ -142,6 +176,8 @@ class DoorParts:
     sessions: KratosSessionAuthority
     kratos_public: KratosPublicClient
     kratos_admin: KratosClient
+    #: Records a sign-in code's request; None leaves both sign-in steps unavailable.
+    sign_in: CodeSignIn | None
     documents: SqlDocumentStore
     exports: SqlComputerExportStore
     claims: Any
@@ -155,7 +191,7 @@ class DoorParts:
     statement_reads: SqlStatementReads
     #: Each roster sync service with the platforms it stands for.
     roster_services: Mapping[str, frozenset[str]]
-    portal_lines: SqlPortalLines
+    portal_lines: PortalLines
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -195,7 +231,11 @@ async def open_door_parts(
     try:
         if shared is None:
             shared = await _own_shared(cfg, engine, policy, owned)
-        return _parts(cfg, engine, policy, database_url, shared, tuple(owned))
+        # Kratos is asked for every caller, signed in or not: never through her session.
+        session = aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(limit=KRATOS_CONNECTIONS))
+        owned.append(session.close)
+        return _parts(cfg, engine, policy, database_url, shared, session, owned)
     except BaseException:
         with contextlib.suppress(Exception):  # each close failure is logged; the cause is raised
             await close_each(reversed(owned))
@@ -225,15 +265,13 @@ async def _own_shared(
     except StartupError:
         raise PublicDoorError("[doctrine] dir holds doctrine that does not load") from None
     blobs = _blob_store(cfg, owned)
-    return SharedParts(managed=managed, doctrine=doctrine, blobs=blobs, metrics=metrics,
-                       session=session, codes=_codes(cfg, engine, managed, doctrine, metrics))
+    return SharedParts(managed=managed, doctrine=doctrine, blobs=blobs, metrics=metrics)
 
 
 def _codes(
-    cfg: Config, engine: AsyncEngine, managed: ManagedServices, doctrine: DoctrineStore,
-    metrics: Metrics,
+    cfg: Config, engine: AsyncEngine, shared: SharedParts, gate: Callable[[Any], Any],
 ) -> OtpService | None:
-    """Requests recorded under Nora's key and caps, for a running Nora to send; None if off."""
+    """Requests recorded on the door's engine under Nora's key and caps, for her to send."""
     otp = cfg.otp
     if not otp.enabled:
         return None
@@ -245,11 +283,11 @@ def _codes(
         # Managed identity resolves the account; the file roster is never asked.
         store=SqlOtpStore(engine), persons=cast("Persons", EmptyPersons()), adapters={},
         records=None,
-        doctrine_store=doctrine, canary=cfg.doctrine.canary, metrics=metrics,
+        doctrine_store=shared.doctrine, canary=cfg.doctrine.canary, metrics=shared.metrics,
         secret=secret.encode(), ttl=timedelta(seconds=otp.ttl_seconds),
         max_attempts=otp.max_attempts, max_per_hour=otp.max_per_hour,
         max_per_day=otp.max_per_day, clock=lambda: datetime.now(UTC),
-        bindings=managed.bindings, registry=managed.registry,
+        bindings=gate(shared.managed.bindings), registry=gate(shared.managed.registry),
     )
 
 
@@ -291,17 +329,30 @@ def _blob_store(cfg: Config, owned: list[Close]) -> BlobStore | None:
 
 def _parts(
     cfg: Config, engine: AsyncEngine, policy: Policy, database_url: str, shared: SharedParts,
-    owned: tuple[Close, ...],
+    session: aiohttp.ClientSession, owned: list[Close],
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
              for name in ("documents", "location", "memory", "people")}
-    access = shared.managed.access
+    managed, share = shared.managed, shared.share
+    access = managed.access
     ory = cfg.identity.managed
-    kratos_public = KratosPublicClient(shared.session, ory.kratos_public_url,
+    kratos_public = KratosPublicClient(session, ory.kratos_public_url,
                                        timeout_seconds=ory.timeout_seconds)
-    kratos_admin = KratosClient(shared.session, ory.kratos_admin_url,
+    kratos_admin = KratosClient(session, ory.kratos_admin_url,
                                 timeout_seconds=ory.timeout_seconds,
                                 api_key=_key(cfg, ory.kratos_admin_key_env))
+    gate: Callable[[Any], Any] = _as_is if share is None else share.gated
+    codes = _codes(cfg, engine, shared, gate)
+    sign_in = None if codes is None else CodeSignIn(
+        codes=codes, opener=KratosSessionOpener(public=kratos_public, admin=kratos_admin),
+        account_sessions=AccountSessions(gate(managed.bindings), gate(managed.registry)),
+        max_in_flight=SIGN_IN_RECORDINGS)
+    if sign_in is not None:
+        owned.append(sign_in.close)
+    wait = cfg.api.public.statement_timeout_seconds
+    lines = SqlPortalLines(
+        records=shared.records if shared.records is not None else SqlRecordStore(engine),
+        owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine)))
     registration = SqlItemRegistration(
         RegistrationScope(policy, None, access=access),
         RuntimeRevisions(cfg.model_dump(), policy, None),
@@ -313,7 +364,7 @@ def _parts(
     return DoorParts(
         shared=shared, policy=policy,
         sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
-        kratos_public=kratos_public, kratos_admin=kratos_admin,
+        kratos_public=kratos_public, kratos_admin=kratos_admin, sign_in=sign_in,
         documents=SqlDocumentStore(engine),
         exports=SqlComputerExportStore(engine),
         claims=memory.subject_claims(engine, access=access),
@@ -332,15 +383,18 @@ def _parts(
         roster_services={
             name: service.sources for name, service in cfg.identity.provisioning.items()},
         # Without her record store a message is never recorded here: the read-back's two reads
-        # use the engine alone, so the store gets nothing the audit store's writes need.
-        portal_lines=SqlPortalLines(
-            records=shared.records if shared.records is not None else SqlRecordStore(engine),
-            owe_turn=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine))),
+        # use the engine alone, so the store gets nothing the audit store's writes need. With it,
+        # a message waits on her room's lock, so few are written at once.
+        portal_lines=lines if share is None else BoundedLines(lines, wait_seconds=wait),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
-        owned=owned,
+        owned=tuple(owned),
     )
+
+
+def _as_is(part: Any) -> Any:
+    return part
 
 
 def _key(cfg: Config, name: str) -> str | None:
@@ -353,11 +407,12 @@ def _key(cfg: Config, name: str) -> str | None:
 
 
 def public_door(parts: DoorParts, *, portal_answered: bool = False) -> web.Application:
-    """The public door over `parts`: every person route, the sign-in steps (each unavailable
-    without `codes`), a portal message unavailable unless `portal_answered` says this process
-    runs the portal's turns, and the change stream, whose listener opens and closes with it."""
-    managed, access = parts.shared.managed, parts.shared.managed.access
+    """The public door over `parts`: every person route, the sign-in steps, a portal message
+    (unavailable unless `portal_answered`) and the change stream; with a `share`, every call
+    into what she holds waits for a permit of it."""
+    managed, access, share = parts.shared.managed, parts.shared.managed.access, parts.shared.share
     topology, authority, unit = managed.topology, managed.authority, parts.primary_unit
+    gate: Callable[[Any], Any] = _as_is if share is None else share.gated
     routes = public_routes(
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
@@ -380,15 +435,19 @@ def public_door(parts: DoorParts, *, portal_answered: bool = False) -> web.Appli
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports)
+    # A stream's checks run outside any request, so each of its calls takes a permit itself.
     changes = live_changes(database_url=parts.database_url, topology=topology,
-                           authority=authority, direct_access=access, primary_unit=unit)
-    codes = parts.shared.codes
-    sign_in = None if codes is None else CodeSignIn(
-        codes=codes,
-        opener=KratosSessionOpener(public=parts.kratos_public, admin=parts.kratos_admin),
-        account_sessions=AccountSessions(managed.bindings, managed.registry))
-    return build_public_door(
-        routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
-        sessions=parts.sessions, sign_in=sign_in, sign_in_unavailable=sign_in is None,
-        portal_origin=parts.portal_origin, operations=operations, blobs=blobs, changes=changes,
+                           authority=gate(authority), direct_access=gate(access),
+                           primary_unit=unit)
+    app = build_public_door(
+        # Identifying a caller reads her bindings once Kratos has answered for them.
+        routes=routes, metrics=parts.shared.metrics, bindings=gate(managed.bindings),
+        sessions=parts.sessions, sign_in=parts.sign_in,
+        sign_in_unavailable=parts.sign_in is None, portal_origin=parts.portal_origin,
+        operations=operations, blobs=blobs, changes=changes,
     )
+    if share is not None:
+        # Innermost: a handler waits for its permit once its caller is known.
+        app.middlewares.append(share.middleware(frozenset(
+            {CHANGES_PATH, *(f"/v1/sign-in/{step.value}" for step in SignInStepName)})))
+    return app

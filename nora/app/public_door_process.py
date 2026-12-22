@@ -250,11 +250,7 @@ class PublicDoorProcess:
                 boot=lambda: parts.shared.managed.access.refresh_aliases(ttl_seconds=0),
                 timeout=timeout,
             )
-            try:
-                door_app = public_door(parts)
-            except ValueError as exc:
-                raise PublicDoorStartupError(f"[api.public] portal_origin: {exc}") from None
-            app = with_health(door_app, self.readiness)
+            app = with_health(public_door(parts), self.readiness)
             await self.readiness.check()
             try:
                 runner = await serve(app, door.port, host=door.host)
@@ -275,15 +271,14 @@ class PublicDoorProcess:
         if self.reload is None or self.readiness is None:
             raise RuntimeError("the public door did not start")
         loop = asyncio.get_running_loop()
-        self._tasks = (loop.create_task(self._reloading(self.reload)),
+        self._tasks = (loop.create_task(self._reloading()),
                        loop.create_task(self.readiness.run(self._readiness_seconds)))
         await asyncio.gather(*self._tasks)
 
-    async def _reloading(self, reload: ReloadFiles) -> None:
+    async def _reloading(self) -> None:
         while True:
             await asyncio.sleep(self._reload_seconds)
-            await reload.apoll()
-            self._say_new_guilds()
+            await self.reload_once()
 
     async def reload_once(self) -> None:
         """Take a changed policy or identity file in, saying so when it names a new server."""

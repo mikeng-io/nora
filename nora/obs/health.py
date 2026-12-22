@@ -353,11 +353,15 @@ async def serve(
 ) -> web.AppRunner:
     # Disable access logs to avoid a line per health check and scrape.
     runner = web.AppRunner(app, access_log=None)
-    await runner.setup()
-    site = web.TCPSite(runner, host, port)
     try:
-        await site.start()
-    except OSError:
+        await runner.setup()
+        await web.TCPSite(runner, host, port).start()
+    except BaseException:
+        # A start that fails or is cancelled midway leaves nothing open: when startup ran only in
+        # part, the runner skips the shutdown hooks that undo it, so they run here.
+        if runner.server is None:
+            app.on_shutdown.freeze()
+            await app.shutdown()
         await runner.cleanup()
         raise
     return runner

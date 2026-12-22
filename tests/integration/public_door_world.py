@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -40,7 +40,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.people import KratosSessionOpener
 from tests.builders import override_config
 from tests.infra.test_direct_transcript import say
-from tests.integration.managed_ory import ory_stack
+from tests.integration.managed_ory import _docker, ory_stack
 
 PORTAL_ORIGIN = "https://portal.example"
 ROOM = ("signal", "door-room")
@@ -60,6 +60,16 @@ unit = "{UNIT}"
 label = "Family"
 persons = []
 """
+
+
+@contextmanager
+def paused(container: str) -> Iterator[None]:
+    """`container` stops answering, keeping its ports, until the block ends."""
+    _docker("pause", container)
+    try:
+        yield
+    finally:
+        _docker("unpause", container)
 
 
 @pytest.fixture(scope="module")

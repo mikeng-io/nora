@@ -39,7 +39,7 @@ Identify = Callable[[str | None], Caller | Awaitable[Caller | None] | None]
 CloseHook = Callable[[], Awaitable[None]]
 
 
-def _validate_portal_origin(origin: str) -> str:
+def validate_portal_origin(origin: str) -> str:
     """Validate an exact HTTP(S) origin with no wildcard, userinfo, path, query or fragment."""
     if not isinstance(origin, str) or not origin or any(ch.isspace() for ch in origin):
         raise ValueError("portal_origin must be a non-empty http(s) origin")
@@ -226,7 +226,7 @@ def build_door(
         raise ValueError("session_cookie and identify_cookie must be set together")
     validated_origin: str | None = None
     if portal_origin is not None:
-        validated_origin = _validate_portal_origin(portal_origin)
+        validated_origin = validate_portal_origin(portal_origin)
     if declared_steps:
         if validated_origin is None:
             raise ValueError("sign-in steps require a configured portal_origin")
