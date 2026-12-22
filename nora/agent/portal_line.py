@@ -29,5 +29,5 @@ class PortalLine:
         raw = {**self._row.raw, "message_id": self.handle}
         self.row_id = await self._store.append(
             message=dataclasses.replace(self._row, message_id=self.handle, raw=raw),
-            is_nora=True, delivery_status=DeliveryStatus.SENT)
+            is_nora=True, delivery_status=DeliveryStatus.SENT, owner_required=True)
         return SendResult(ok=True, platform_message_id=self.handle)

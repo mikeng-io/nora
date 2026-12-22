@@ -213,6 +213,26 @@ async def test_a_turn_whose_process_died_after_her_line_ends_with_one_line_and_i
     assert row["state"] == "done" and row["result"]["disposition"] == "answered"
 
 
+async def test_a_reply_whose_room_has_no_readable_holder_is_not_written(world):
+    """Nobody could read it, so it is not recorded as answered."""
+    turn_id = await owe(world, "Fixture question", at_ms=MS)
+    nora = process(world, Echo())
+
+    async def unread(_platform: str, _address: str) -> str | None:
+        raise ConnectionError("holder unreachable")
+
+    nora.store._direct_owner = unread
+    try:
+        assert (await nora.run_next()).id == turn_id
+    finally:
+        await nora.close()
+    assert nora.model.invocations == 1
+    assert [line["is_nora"] for line in await portal_lines(world)] == [0]
+    row = await turn_row(world, turn_id)
+    assert row["result"]["disposition"] == "vetoed"
+    assert "done" not in await reply_acts(world, row["payload"]["tag_id"])
+
+
 async def test_a_turn_ends_without_a_model_call_or_a_line_when_direct_was_taken_away(world):
     turn_id = await owe(world, "Fixture question", at_ms=MS)
     world.policy = policy(direct=frozenset({OTHER}))

@@ -17,14 +17,13 @@ from nora.access import IdentityAccess
 from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.mcp import McpToolGroup
 from nora.agent.registry import ToolRegistry
-from nora.app.bridge_payloads import _decision_dict
+from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.bridge_queue import DbSpeakingLocks, WorkRunner
 from nora.app.portal_turns import PortalTurns
 from nora.config import Config
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.lineage import PORTAL
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
-from nora.domain.ports import EngageDecision
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -41,7 +40,6 @@ from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.app.acts import ActEnvelope
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
-from nora.platform.bridge.rehydrate import message_to_dict
 from nora.platform.portal import PortalSurface
 from nora.policy import Conversation, Policy
 from nora.testing import FakeAgentRunner
@@ -209,16 +207,9 @@ async def owe_on(record: SqlRecordStore, bridge: SqlBridgeStore, text: str, *, p
     line = NormalizedMessage(
         PORTAL, person, "dm", person, None, at_ms, text, {}, message_id=operation,
         admitted_unit=unit)
-    tag_id = uuid.uuid4().hex[:12]
 
     async def turn(conn: Any, row_id: int) -> None:
-        await bridge.enqueue_work(
-            conn, event_id=None, kind="turn", ordinal=1, platform=PORTAL, account_key=PORTAL,
-            conversation_id=person, payload={
-                "tag_id": tag_id, "message": message_to_dict(line), "message_row_id": row_id,
-                "decision": _decision_dict(EngageDecision(engage=True, reason="portal")),
-                "occasion": "tag", "admission": None,
-            })
+        await enqueue_portal_turn(conn, line, row_id, store=bridge)
 
     await record.append(
         message=line, person_id=person, delivery_status=DeliveryStatus.SENT, tx_hook=turn)
