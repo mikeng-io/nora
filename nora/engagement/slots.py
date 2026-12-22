@@ -36,7 +36,7 @@ class RoomHold:
         self._holds = holds
         self._valid_until = 0.0
         self._task: asyncio.Task[Any] | None = None
-        self.ended = self.lost = False
+        self.ended = self.lost = self.spoke = False
 
     async def take(self, replaces: str | None) -> bool:
         if self._holds is None:
@@ -89,7 +89,8 @@ class RoomHold:
                 return
 
     async def run(self, work: Awaitable[T]) -> T:
-        """Run `work` in its own task under this hold; `HoldLost` when the hold ended under it."""
+        """Run `work` in its own task under this hold. Work that finishes returns its own result,
+        even past a lost hold; `HoldLost` when losing the hold cancelled it."""
         async def bound() -> T:
             CURRENT_HOLD.set(self)
             return await work
@@ -107,8 +108,6 @@ class RoomHold:
         finally:
             keeper.cancel()
             await asyncio.gather(keeper, return_exceptions=True)
-        if self.lost:
-            raise HoldLost(self.room)
         return result
 
 

@@ -781,12 +781,26 @@ python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/n
 | outcome | what happened | what to do |
 |---|---|---|
 | `sent` | she delivered it | nothing |
-| `deferred` | a tag held the conversation on that tick | nothing — the row is still `PENDING` and the next tick retries. Climbing without ever reaching `sent` means the slot is never freeing; look at the tag path, not at compute |
+| `deferred` | a turn held the room on that tick, or the room's hold was lost before she said anything | nothing — the row is (again) `PENDING` and the next tick retries. Climbing without ever reaching `sent` means the room's slot is never freeing; read `room_hold` below, not compute |
 | `failed_error` | the turn raised, **or** recovery resolved the row. `error` on the row says which: `process crashed mid-delivery` (`FIRING`) or `lost track of this job across a restart` (`PENDING`) | a row is recovered once the process that owns it is gone: at the next start after a clean stop, or within one lease (`compute_job_lease.leased_until`, 60 s) after a crash, because a backend's job registry is in-memory. A video row is adopted by another process instead. Nothing retries; the request has to be made again |
 | `failed_policy` / `failed_timeout` | the fire turn itself was refused or cut off | policy refusal or turn deadline reached |
 
-**Nothing here is retried.** One job, one delivery, ever — the same
-at-most-once rule reminders hold.
+**Nothing here is retried** once she may have spoken. One job, one delivery,
+ever — the same at-most-once rule reminders hold.
+
+**The room's slot (`room_hold`).** Every path that speaks in a room — a tag, a
+room command, a proactive turn, a job delivery, a lost-job notice, a relay —
+first holds the room through one row in `room_hold`: the room (the policy
+room's `platform:primary_id`), the holder and `held_until`, on Postgres's
+clock. The holder renews it every 15 s and deletes it when done, a clean stop
+included. After a crash nobody deletes it: the room stays held, and its turns
+wait or defer, for up to 60 s until `held_until` passes. A row whose
+`held_until` is in the past is free.
+
+```bash
+python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T db psql -U nora -d nora -c \
+  'select room, holder, held_until, held_until < now() as expired from room_hold;'
+```
 
 The poller needs `[compute] enabled = true`, an enabled backend and a live fire
 path. `[subagent]` needs its Dreamer model and budgets; `[video_gen]` needs the

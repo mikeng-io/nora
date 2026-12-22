@@ -244,11 +244,11 @@ class Deliverer:
         return False
 
     def _hold_lapsed(self) -> bool:
-        """A stall past the hold since its confirmation; lost, not cancelled, so records settle."""
-        if self._hold is None or self._hold.alive():
-            return False
-        self._hold.lost = True
-        return True
+        """Whether a stall voided the hold (lost, not cancelled); otherwise this send speaks."""
+        if self._hold is not None:
+            self._hold.lost = self._hold.lost or not self._hold.alive()
+            self._hold.spoke = self._hold.spoke or not self._hold.lost
+        return self._hold is not None and self._hold.lost
 
     async def react(self, *, emoji: str, row: TranscriptRow, quote: OutboundQuote) -> bool:
         """An authored reaction is a reply, recorded beside its target, never as text."""

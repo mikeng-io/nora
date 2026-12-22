@@ -29,6 +29,8 @@ class RoomHolds(Protocol):
 class HeldRoom(Protocol):
     room: str
     lost: bool
+    #: A message reached the wire under this hold, so it may have been heard.
+    spoke: bool
 
     def lose(self) -> None:
         """End the work under this hold: it may no longer speak or renew."""

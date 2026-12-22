@@ -31,6 +31,7 @@ from nora.domain.ports import (
     JobStatus,
     MediaObjectStore,
 )
+from nora.domain.room_hold import HoldLost
 from nora.domain.subagent import job_title
 from nora.engagement.slots import ConversationSlots, Key
 from nora.language.checkpoint_render import render_checkpoint
@@ -292,67 +293,93 @@ class ComputeJobPoller:
             for _ in finished:
                 self._metrics.inc("nora_compute_jobs_delivered_total", outcome=DEFERRED)
             return
+        claimed: list[tuple[ComputeJob, JobResult, Event]] = []
+        outcome: str | None = None
         try:
-            verdict = await self._access_or_files().permitted(
-                platform=first.platform, conversation_id=first.conversation_id,
-                person_id=first.requester_person_id,
-            )
-            if not verdict.allowed:
-                # Close revoked jobs before fetching, claiming or speaking.
-                log.warning(
-                    "compute jobs not delivered: %s is no longer allowed in %s",
-                    first.requester_person_id, first.conversation_id,
-                )
-                for job, _ in finished:
-                    try:
-                        claimed_here = await self._store.claim(job.id)
-                    except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
-                        self._row_error(job, "claiming")
-                        continue
-                    if claimed_here:
-                        await self._mark(
-                            job, ComputeJobState.FAILED, FAILED_POLICY,
-                            error="the room or requester is no longer allowed",
-                            failure_reason=FAILED_POLICY,
-                        )
-                    else:
-                        self._metrics.inc(
-                            "nora_compute_jobs_delivered_total", outcome=FAILED_POLICY,
-                        )
-                return
-            claimed = await self._claimed(finished)
-            # Speak only for jobs still ours: a peer may have recovered one while this process
-            # stalled past its lease.
-            held = await self._store.renew([job.id for job, _, _ in claimed]) if claimed else set()
-            claimed = [c for c in claimed if c[0].id in held]
-            if not claimed:
-                return
-            try:
-                outcome = await hold.run(
-                    self._speak(_one_occasion([event for _, _, event in claimed])))
-            except Exception:
-                # A raised turn is a delivery error, never a retry: at-most-once holds, and
-                # each row still ends on its own.
-                log.exception(
-                    "compute jobs %s: the delivery turn raised", [str(j.id) for j, _, _ in claimed],
-                )
-                self._metrics.inc("nora_errors_total", stage="compute_poller")
-                outcome = FAILED_ERROR
-            # Use the shared success constant because this comparison determines the durable
-            # delivery state.
-            state = ComputeJobState.DONE if outcome == SENT else ComputeJobState.FAILED
-            for job, result, _ in claimed:
-                await self._mark(
-                    job, state, outcome,
-                    result_url=result.url, result_summary=result.summary,
-                    error=result.error, failure_reason=result.failure_reason,
-                    result_report=result.report,
-                    result_document_ids=result.document_ids or None,
-                    trace_id=result.trace_id,
-                    checkpoint=result.checkpoint, checkpoint_at=result.checkpoint_at,
-                )
+            outcome = await hold.run(self._speak_held(first, finished, claimed))
+        except HoldLost:
+            log.warning("compute jobs %s: the room's hold was lost mid-delivery",
+                        [str(job.id) for job, _, _ in claimed])
+            outcome = FAILED_ERROR
         finally:
             await self._slots.release_and_dispatch(slot)
+        if outcome != SENT and hold.lost and not hold.spoke:
+            # Nothing reached the room before the hold was lost: the jobs wait for the next tick.
+            for job, _, _ in claimed:
+                await self._requeue(job)
+            return
+        # Use the shared success constant because this comparison determines the durable
+        # delivery state.
+        state = ComputeJobState.DONE if outcome == SENT else ComputeJobState.FAILED
+        for job, result, _ in claimed:
+            await self._mark(
+                job, state, outcome or FAILED_ERROR,
+                result_url=result.url, result_summary=result.summary,
+                error=result.error, failure_reason=result.failure_reason,
+                result_report=result.report,
+                result_document_ids=result.document_ids or None,
+                trace_id=result.trace_id,
+                checkpoint=result.checkpoint, checkpoint_at=result.checkpoint_at,
+            )
+
+    async def _speak_held(
+        self, first: ComputeJob, finished: list[tuple[ComputeJob, JobResult]],
+        claimed: list[tuple[ComputeJob, JobResult, Event]],
+    ) -> str | None:
+        """Under the room's hold: check access, claim, and speak; None when nothing is to say."""
+        verdict = await self._access_or_files().permitted(
+            platform=first.platform, conversation_id=first.conversation_id,
+            person_id=first.requester_person_id,
+        )
+        if not verdict.allowed:
+            # Close revoked jobs before fetching, claiming or speaking.
+            log.warning(
+                "compute jobs not delivered: %s is no longer allowed in %s",
+                first.requester_person_id, first.conversation_id,
+            )
+            for job, _ in finished:
+                try:
+                    claimed_here = await self._store.claim(job.id)
+                except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
+                    self._row_error(job, "claiming")
+                    continue
+                if claimed_here:
+                    await self._mark(
+                        job, ComputeJobState.FAILED, FAILED_POLICY,
+                        error="the room or requester is no longer allowed",
+                        failure_reason=FAILED_POLICY,
+                    )
+                else:
+                    self._metrics.inc(
+                        "nora_compute_jobs_delivered_total", outcome=FAILED_POLICY,
+                    )
+            return None
+        ready = await self._claimed(finished)
+        # Speak only for jobs still ours: a peer may have recovered one while this process
+        # stalled past its lease.
+        held = await self._store.renew([job.id for job, _, _ in ready]) if ready else set()
+        claimed.extend(c for c in ready if c[0].id in held)
+        if not claimed:
+            return None
+        try:
+            return await self._speak(_one_occasion([event for _, _, event in claimed]))
+        except Exception:
+            # A raised turn is a delivery error, never a retry: at-most-once holds, and
+            # each row still ends on its own.
+            log.exception(
+                "compute jobs %s: the delivery turn raised", [str(j.id) for j, _, _ in claimed],
+            )
+            self._metrics.inc("nora_errors_total", stage="compute_poller")
+            return FAILED_ERROR
+
+    async def _requeue(self, job: ComputeJob) -> None:
+        """Return a claimed job to pending, unsaid, for the next tick to deliver."""
+        try:
+            await self._store.mark(job.id, ComputeJobState.PENDING)
+        except Exception:  # noqa: BLE001 — one row's failure must not strand its siblings
+            self._row_error(job, "requeueing")
+            return
+        self._metrics.inc("nora_compute_jobs_delivered_total", outcome=DEFERRED)
 
     async def _claimed(
         self, finished: list[tuple[ComputeJob, JobResult]],

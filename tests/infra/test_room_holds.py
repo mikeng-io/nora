@@ -25,7 +25,7 @@ from nora.app.composition_fire import _tell_about_lost_jobs
 from nora.app.compute_poller import ComputeJobPoller
 from nora.app.proactive_poller import ProactivePoller
 from nora.domain.models import ConversationTarget
-from nora.domain.room_hold import HoldLost
+from nora.domain.room_hold import CURRENT_HOLD, HoldLost
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.room_holds import SqlRoomHolds
@@ -406,8 +406,8 @@ async def test_a_holder_that_stalls_after_confirming_past_its_hold_sends_nothing
         deliverer = _deliverer(_Stalls(store, a._holds, 0.4), doctrine, sink)
         outcomes.append((await deliverer.deliver("too late"), deliverer.last_outcome))
 
-    with pytest.raises(HoldLost):
-        await hold.run(speak())
+    await hold.run(speak())  # the turn ends by itself: its own outcome says it was refused
+    assert hold.lost and not hold.spoke
     assert sink.texts == []
     assert outcomes == [(False, "hold_unconfirmed")]
     [row] = await store.recent(conversation_id="g1", limit=5)
@@ -530,3 +530,105 @@ async def test_one_process_alone_speaks_as_before_and_waits_out_its_own_crash(
     assert crashed is not None and await restarted.try_acquire(ROOM) is None
     await _age(clean_pg_url)
     assert await restarted.try_acquire(ROOM) is not None
+
+
+class _SlowClaims:
+    """B's job store, whose claim takes `seconds`: a slow preparation before she speaks."""
+
+    def __init__(self, store, seconds: float) -> None:
+        self._store, self._seconds = store, seconds
+
+    async def claim(self, job_id):
+        await asyncio.sleep(self._seconds)
+        return await self._store.claim(job_id)
+
+    def __getattr__(self, name):
+        return getattr(self._store, name)
+
+
+def _delivery(store, slots, speak, job) -> ComputeJobPoller:
+    return ComputeJobPoller(
+        policy=permissive_policy(), store=store, speak=speak,
+        backends={"subagent": _succeeded(job)}, slots=slots, metrics=Metrics(),
+        tick_seconds=1.0, clock=lambda: NOW)
+
+
+async def _confirmed_speech(spoken: list) -> str:
+    """The fire path's send, reduced to its guard: confirm the room's hold, then speak."""
+    if not await CURRENT_HOLD.get().confirm():
+        return "failed_error"
+    CURRENT_HOLD.get().spoke = True
+    spoken.append("delivered")
+    return "sent"
+
+
+async def test_a_job_delivery_holds_its_room_through_a_slow_preparation(clean_pg_url, processes):
+    a = processes(seconds=0.3)
+    job, spoken = _job(), []
+    jobs = _store(clean_pg_url, "a")
+    try:
+        await jobs.create(job)
+
+        async def speak(occasion):
+            return await _confirmed_speech(spoken)
+
+        poller = _delivery(_SlowClaims(jobs, 0.6), a, speak, job)  # twice the hold's lease
+        await poller.tick()
+        assert spoken == ["delivered"]
+        assert (await jobs.get(job.id)).state.value == "done"
+    finally:
+        await jobs.aclose()
+
+
+async def test_a_job_whose_hold_is_lost_before_she_speaks_waits_for_the_next_tick(
+    clean_pg_url, processes,
+):
+    a, b = processes(), processes()
+    job, spoken = _job(), []
+    jobs = _store(clean_pg_url, "a")
+    try:
+        await jobs.create(job)
+        peers: list = []
+
+        async def taken_then_speak(occasion):
+            await _age(clean_pg_url, f"{job.platform}:{job.conversation_id}")
+            peers.append(await b.try_acquire((job.platform, job.conversation_id)))
+            return await _confirmed_speech(spoken)
+
+        poller = _delivery(jobs, a, taken_then_speak, job)
+        await poller.tick()
+        assert spoken == [] and peers[0] is not None
+        assert (await jobs.get(job.id)).state.value == "pending"  # never failed unsaid
+        assert poller._metrics.get("nora_compute_jobs_delivered_total", outcome="deferred") == 1
+
+        await b.release_and_dispatch((job.platform, job.conversation_id))
+        poller._speak = lambda occasion: _confirmed_speech(spoken)
+        await poller.tick()
+        assert spoken == ["delivered"]  # delivered once, on the next tick
+        assert (await jobs.get(job.id)).state.value == "done"
+    finally:
+        await jobs.aclose()
+
+
+async def _sent_then_lost(occasion) -> str:
+    """A turn that sent, then found its hold lapsed on a later message, and ended by itself."""
+    CURRENT_HOLD.get().spoke = True
+    CURRENT_HOLD.get().lost = True
+    return "sent"
+
+
+async def test_a_relay_that_sent_before_its_hold_was_lost_says_it_went(processes):
+    fire = SimpleNamespace(speak=_sent_then_lost)
+    relay, _, _ = _relay(_policy(), fire=fire, slots=processes())
+    assert (await _send(relay))["status"] == "ok"
+
+
+async def test_a_job_delivered_before_its_hold_was_lost_is_done(clean_pg_url, processes):
+    job = _job()
+    jobs = _store(clean_pg_url, "a")
+    try:
+        await jobs.create(job)
+        await _delivery(jobs, processes(), _sent_then_lost, job).tick()
+        assert (await jobs.get(job.id)).state.value == "done"
+    finally:
+        await jobs.aclose()
