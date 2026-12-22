@@ -76,7 +76,7 @@ test.each(shared.cases.map((c) => [c.name, c] as const))("shared: %s", (_, c) =>
   for (const [at, what, subject, more] of c.steps as [number, string, string, { song: string; at: number }?][]) {
     const now = T + at * 1000;
     if (what === "pick") { s = pick(s, found(subject), subject, now); continue; }
-    const d = what === "add" ? add(subject) : what === "heard" ? { do: "heard", device: subject, ...more! } : what.endsWith("_here") ? { do: what, device: subject } : { do: what, song: subject };
+    const d = what === "add" ? add(subject) : what === "heard" ? { do: "heard", device: subject, ...more! } : what.endsWith("_here") ? { do: what, device: subject } : what === "pause" || what === "resume" ? { do: what, ...(subject ? { device: subject } : {}) } : { do: what, song: subject };
     s = step(s, d as Do, mei, now);
   }
   const seen = view(s, T + c.at * 1000);

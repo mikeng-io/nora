@@ -115,14 +115,20 @@ class GroupMusic:
         before = (self.now.song, *self.before)[:KEPT]
         return replace(self._next_turn(), now=first, next=self.next[1:], before=before)
 
-    def pause(self, now: datetime) -> GroupMusic:
-        if self.now is None or self.now.paused:
+    def _told_late(self, device: str | None) -> bool:
+        """Done on a device that no longer plays: nothing to the one that plays by then."""
+        return device is not None and (self.player is None or self.player.device != device)
+
+    def pause(self, now: datetime, device: str | None = None) -> GroupMusic:
+        """Pauses what sounds; `device` when it was done on the device that plays."""
+        if self.now is None or self.now.paused or self._told_late(device):
             return self
         held = replace(self.now, at=self.reached(now), as_of=now, paused=True)
         return replace(self._next_turn(), now=held)
 
-    def resume(self, now: datetime) -> GroupMusic:
-        if self.now is None or not self.now.paused:
+    def resume(self, now: datetime, device: str | None = None) -> GroupMusic:
+        """Resumes what sounds; `device` when it was done on the device that plays."""
+        if self.now is None or not self.now.paused or self._told_late(device):
             return self
         return replace(self._next_turn(), now=replace(self.now, as_of=now, paused=False))
 

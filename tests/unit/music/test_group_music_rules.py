@@ -31,9 +31,9 @@ def _step(
         case "past":
             return s.go_past(subject, now)
         case "pause":
-            return s.pause(now)
+            return s.pause(now, subject)
         case "resume":
-            return s.resume(now)
+            return s.resume(now, subject)
         case "sooner":
             return s.put_next(subject)
         case "remove":
