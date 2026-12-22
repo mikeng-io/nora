@@ -1268,6 +1268,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 /* The list would hide it: it stands beside that, or on it where there is nothing else. */
 .graph[data-listed][data-state=whole] .gnote { left: calc(var(--west) + 376px); }
 .graph[data-gone][data-state=whole] .gnote { z-index: 6; left: calc(var(--west) + 26px); top: auto; bottom: 24px; }
+/* What the list ends with can be scrolled clear of it. */
+.graph:is([data-listed], [data-gone])[data-state=whole]:has(.gnote > p) .glist { padding-bottom: 190px; }
 
 .ghover { position: absolute; z-index: 2; width: max-content; max-width: 280px; padding: 0 0 0 22px; translate: 0 -50%; pointer-events: none; text-shadow: 0 0 4px var(--canvas), 0 0 8px var(--canvas), 0 0 14px var(--canvas), 0 0 14px var(--canvas); animation: near .16s var(--in); }
 .ghover[data-flip] { translate: -100% -50%; padding: 0 22px 0 0; text-align: right; }
