@@ -35,3 +35,9 @@ test("someone who has moved away, or is not on the map, is not drawn into it", (
   expect(bunchesAt(day(0, 60), stand(30, { a: HERE, b: HERE, c: [0.01, 0] }))).toEqual([["a", "b"]]);
   expect(bunchesAt(day(0, 60), stand(30, { a: HERE, c: [0.01, 0] }))).toEqual([]);
 });
+
+test("someone whose signal is lost rests alone, and the others stay together", () => {
+  const where = stand(30, { a: HERE, b: HERE, c: HERE });
+  expect(bunchesAt(day(0, 60), where, (id) => id === "a")).toEqual([["b", "c"]]);
+  expect(bunchesAt(day(0, 60), where, () => true)).toEqual([]);
+});

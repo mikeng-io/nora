@@ -45,6 +45,24 @@ seen. In the sample, the sign-in code is 246810.
 `src/shell/looks.ts` draws a face for each person with DiceBear's «Moods» (public domain), on the
 device and in the page's colours. A person's id decides it until they choose another under You.
 
+## Thread
+
+`src/thread/` is everything that moves by itself or answers a hand, by the rules in
+[motion](../docs/design/appearance/motion.md). `Weave.tsx` draws the one ribbon behind every page and
+`poses.ts` says how it lies on each; `Rosette.tsx` winds Nora's thread about her clasp and `mood.ts`
+says what she is doing; `Pull.tsx` is the line beside a row and `Length.tsx` a length of time between
+two knots. `../conversation/Working.tsx` is her thread at work, one way for each step, while an answer
+is on its way. `pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
+one still picture when it says so.
+
+## Glass
+
+The menu, the conversation, what lies on the map and the phone's bar are Glisse's glass
+([ADR 0048](../docs/adr/0048-the-portals-glass-and-the-controls-on-it-come-from-glisse.md)), coloured by the
+`--lg-` tokens at the top of `styles.css`. A large pane is `src/shell/Glaze.tsx`, which is frosted and does
+not bend; an element with a `view-transition-name` hides what is behind it from glass inside it, so
+the pane itself is the glass. `pace.ts` turns all of it solid on a device that falls behind.
+
 ## Documents, cards and the conversation
 
 A document and the card on a message are specifications Nora writes, drawn by json-render. What a

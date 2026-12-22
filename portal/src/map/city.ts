@@ -10,6 +10,7 @@ import { cityStyle, paperOf } from "./paper";
 import { Routes, type Route } from "./routes";
 import { Shade } from "./shade";
 import { daylight, sunAt } from "./sun";
+import { watch } from "../thread/pace";
 
 const mix = (a: number, b: number, u: number) => a + (b - a) * u;
 
@@ -67,6 +68,14 @@ export class City {
       this.paint();
       this.ready = true;
       for (const job of this.queue.splice(0)) job();
+    });
+    // A map in the hand asks the most of a device, so a slow one shows here first.
+    const felt = watch();
+    let last = 0;
+    this.map.on("move", () => {
+      const now = performance.now();
+      if (!this.aim) felt(now - last);
+      last = now;
     });
     this.map.on("sourcedata", (e) => {
       if (e.sourceId === "hills" && e.isSourceLoaded) this.routes.reground();

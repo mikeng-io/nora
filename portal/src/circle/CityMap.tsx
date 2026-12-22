@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Bookmark, Maximize, PartyPopper, Plus, TrainFront } from "lucide-react";
+import { Button, Glass, SegmentedControl } from "glisse";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { q } from "../api/queries";
 import { t } from "../i18n";
@@ -11,7 +12,7 @@ import { hourMinute, weekdayOf } from "../time";
 import { bunches } from "./bunch";
 import { beginsAt, useWeek, type Coming, type Week } from "./data";
 import { drawing } from "./drawing";
-import { ground, GROUNDS, setGround } from "./ground";
+import { ground, GROUNDS, setGround, type Ground } from "./ground";
 import { pickEvent, pickPerson, pickPlace, showDay, showEveryone, startAdding, startOf, useInstant, view } from "./moment";
 import { EventIcon, PlaceIcon } from "./parts";
 import { signal } from "./signal";
@@ -80,22 +81,17 @@ export function CityMap() {
       {unread && <p className="nomap">{t("read.cantRead", { what: t("read.map") })}</p>}
       {failed && <p className="nomap">{t(offline ? "circle.mapOffline" : "circle.mapFailed")}</p>}
       {!failed && week && <Marks week={week} together={together} />}
-      {!failed && <p className="outside glass" role="status">{t("circle.noStreets")}</p>}
+      {!failed && <Glass className="outside" role="status">{t("circle.noStreets")}</Glass>}
       <div className="mtop">
         <When down={down} />
         <span className="sp" />
-        {!v.live && <button className="b glass" onClick={() => showDay(0)}>{t("circle.backToNow")}</button>}
+        {!v.live && <Button onClick={() => showDay(0)}>{t("circle.backToNow")}</Button>}
+        <Grounds />
         {!v.adding && (
-          <button className="b glass add" onClick={() => startAdding("event")}>
-            <Plus className="i" aria-hidden="true" />
-            <span>{t("add.open")}</span>
-          </button>
+          <Button icon={<Plus aria-hidden="true" />} onClick={() => startAdding("event")}><span className="word">{t("add.open")}</span></Button>
         )}
-        <button className="ib glass" aria-label={t("circle.everyone")} onClick={() => (showEveryone(), drawn.current?.compose(false))}>
-          <Maximize className="i" aria-hidden="true" />
-        </button>
+        <Button icon={<Maximize aria-hidden="true" />} aria-label={t("circle.everyone")} onClick={() => (showEveryone(), drawn.current?.compose(false))} />
       </div>
-      <Grounds />
     </div>
   );
 }
@@ -103,13 +99,7 @@ export function CityMap() {
 function Grounds() {
   const on = ground.use();
   return (
-    <div className="grounds glass" role="group" aria-label={t("ground.label")}>
-      {GROUNDS.map((g) => (
-        <button key={g} aria-pressed={on === g} aria-label={t(`ground.${g}`)} title={t(`ground.${g}`)} onClick={() => setGround(g)}>
-          {t(`ground.${g}Short`)}
-        </button>
-      ))}
-    </div>
+    <SegmentedControl aria-label={t("ground.label")} value={on} onValueChange={(g) => setGround(g as Ground)} items={GROUNDS.map((g) => ({ value: g, label: <span title={t(`ground.${g}`)}>{t(`ground.${g}Short`)}</span> }))} />
   );
 }
 
@@ -169,10 +159,10 @@ function When({ down }: { down: boolean }) {
   const state = v.day > 0 ? "ahead" : v.live ? (down ? "bad" : "") : "past";
   const day = v.day === 0 ? t("circle.today") : weekdayOf(startOf(v.day), true);
   return (
-    <div className={`when glass ${state}`} role="status" aria-live={v.playing ? "off" : "polite"}>
+    <Glass className={`when ${state}`} role="status" aria-live={v.playing ? "off" : "polite"}>
       <span>{v.day > 0 ? day : v.live ? t(down ? "circle.cantCheckNow" : "circle.now") : `${day} `}</span>
       {v.day <= 0 && !down && <span className="mono">{hourMinute(ms)}</span>}
-    </div>
+    </Glass>
   );
 }
 
@@ -182,6 +172,8 @@ function roomIn(map: HTMLElement) {
   const deck = map.parentElement!;
   const p = deck.querySelector(".panel")!.getBoundingClientRect();
   const b = deck.querySelector(".time")!.getBoundingClientRect();
+  // On a wide page the menu and the conversation are glass too, and the map goes on behind them.
+  const over = (side: ".rail" | ".convo") => { const r = document.querySelector(side)!; return getComputedStyle(r).position === "sticky" && getComputedStyle(r).visibility !== "hidden" ? r.getBoundingClientRect() : null; };
   const beside = p.left < m.right && p.right - m.left < m.width / 2 && p.top < m.bottom - 40;
-  return { top: 56, right: 0, left: beside ? p.right - m.left : 0, bottom: beside && b.top < m.bottom ? m.bottom - b.top : 0 };
+  return { top: 56, right: Math.max(0, m.right - (over(".convo")?.left ?? m.right)), left: beside ? p.right - m.left : Math.max(0, (over(".rail")?.right ?? m.left) - m.left), bottom: beside && b.top < m.bottom ? m.bottom - b.top : 0 };
 }

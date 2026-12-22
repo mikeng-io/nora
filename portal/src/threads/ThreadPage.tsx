@@ -54,7 +54,7 @@ export function ThreadPage({ id }: { id: string }) {
             <div className="meta" style={{ margin: "12px 0 28px" }}>
               <Avatars people={head.people} />
               <span>{names(head.people)}</span>
-              {extra?.room && <span className="tag">{extra.room}</span>}
+              {head.room && <span className="tag">{head.room}</span>}
               {head.state === "settled" && <span className="tag">{t("tag.settled")}</span>}
               {head.ending && <span>{[ended(head.ending), head.ended_at && clock(head.ended_at)].filter(Boolean).join(", ")}</span>}
               {head.reasoning === "abduced" && <span className="tag">{t("tag.guess")}</span>}
@@ -120,7 +120,7 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
         <section className="blk">
           <h2>{t("thread.restsOn")}</h2>
           <ol className="line">
-            {thread.rests_on.map((r, i) => <Rests key={i} row={r} />)}
+            {thread.rests_on.map((r) => <Rests key={r.id} row={r} />)}
           </ol>
         </section>
       )}
@@ -134,7 +134,7 @@ function Sections({ thread, offerId }: { thread: ThreadDetail; offerId: string |
             </li>
           )}
           {thread.next.map((n) => (
-            <li key={n.text ?? n.next_delivery_at} className={`swap${n.next_delivery_at ? " will" : ""}`} style={step}>
+            <li key={n.id} className={`swap${n.next_delivery_at ? " will" : ""}`} style={step}>
               <div className="ev">
                 <div>
                   {n.next_delivery_at && <span className="will-t">{clock(n.next_delivery_at)}</span>}

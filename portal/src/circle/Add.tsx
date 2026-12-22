@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { SegmentedControl } from "glisse";
 import { useState } from "react";
 import { proposed, type MapPlace } from "../api/proposed";
 import { q } from "../api/queries";
@@ -7,8 +8,9 @@ import { useAct } from "../shell/act";
 import { Select } from "../shell/Select";
 import { Avatar, useNames } from "../shell/people";
 import { useMe } from "../shell/session";
+import { hours, Length, type Minutes } from "../thread/Length";
 import { weekdayOf } from "../time";
-import type { Week } from "./data";
+import { beginsAt, type Week } from "./data";
 import { change, pickPlace, showEveryone, spot as pin, startOf } from "./moment";
 import { metres } from "./movement";
 
@@ -27,7 +29,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [day, setDay] = useState(1);
-  const [time, setTime] = useState("19:00");
+  const [time, setTime] = useState<Minutes>([19 * 60, 21 * 60]);
   const [left, setLeft] = useState<string[]>([]);
   const [told, setTold] = useState(false);
   const { act, busy, failure } = useAct();
@@ -43,13 +45,12 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
         return saved;
       });
     } else {
-      const [h, m] = time.split(":").map(Number) as [number, number];
-      const from = new Date(startOf(day) + (h * 60 + m) * 60_000).toISOString();
+      const [from, to] = time.map((m) => new Date(startOf(day) + m * 60_000).toISOString()) as [string, string];
       const asked = people.filter((p) => !left.includes(p.id));
       const where = known ? t("add.whereAt", { place: known.name }) : near ? t("add.whereNear", { place: near.place.name }) : t("add.whereSpot");
       const spot = near ? t("add.nearPlace", { place: near.place.name }) : name.trim();
-      const text = t(asked.length ? "add.message" : "add.messageAlone", { title: name.trim(), day: weekdayOf(startOf(day), true), time, where, room: room.name ?? t("room.unnamed"), names: names(asked, true) });
-      setTold(await act(() => proposed.addEvent({ text, title: name.trim(), from, at, spot, room: room.id, place: known?.id ?? null, invited: asked.map((p) => p.id) })));
+      const text = t(asked.length ? "add.message" : "add.messageAlone", { title: name.trim(), day: weekdayOf(startOf(day), true), from: hours(time[0]), to: hours(time[1]), where, room: room.name ?? t("room.unnamed"), names: names(asked, true) });
+      setTold(await act(() => proposed.addEvent({ text, title: name.trim(), from, to, at, spot, room: room.id, place: known?.id ?? null, invited: asked.map((p) => p.id) })));
     }
   };
 
@@ -65,9 +66,7 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
   return (
     <form className="addf" onSubmit={(e) => (e.preventDefault(), void save())}>
       <h2>{t("add.title")}</h2>
-      <div className="seg" role="group" aria-label={t("add.title")}>
-        {(["event", "place"] as const).map((k) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => change({ adding: k })}>{t(`add.${k}`)}</button>)}
-      </div>
+      <SegmentedControl aria-label={t("add.title")} value={kind} onValueChange={(k) => change({ adding: k as typeof kind })} items={(["event", "place"] as const).map((k) => ({ value: k, label: t(`add.${k}`) }))} />
       <p className="small soft">{t("add.how")}</p>
       <p className="small swap" key={known?.id ?? near?.place.id ?? "none"}>
         {known ? t(kind === "event" ? "add.at" : "add.already", { place: known.name }) : near ? t("add.near", { place: near.place.name, distance: distance(near.away) }) : ""}
@@ -91,13 +90,16 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
         </div>
       ) : (
         <>
-          <div className="field two">
+          <div className="field">
             <label htmlFor="add-day">{t("add.day")}</label>
-            <label htmlFor="add-time">{t("add.time")}</label>
             <Select id="add-day" value={day} onChange={(e) => setDay(Number(e.target.value))}>
               {[0, 1, 2, 3].map((d) => <option key={d} value={d}>{d ? weekdayOf(startOf(d), true) : t("circle.today")}</option>)}
             </Select>
-            <input id="add-time" className="input" type="time" value={time} onChange={(e) => setTime(e.target.value)} required />
+          </div>
+          <div className="field">
+            <span className="lab">{t("add.time")}</span>
+            <Length label={t("add.time")} value={time} onChange={setTime} first={6 * 60} busy={busyOn(week, day)} />
+            {met(week, day, time) && <p className="small soft swap">{t("add.met", { what: met(week, day, time)! })}</p>}
           </div>
           <div className="field" role="group" aria-labelledby="add-who">
             <span id="add-who" className="lab">{t("add.invite")}</span>
@@ -124,6 +126,14 @@ export function Add({ week, kind }: { week: Week; kind: "event" | "place" }) {
     </form>
   );
 }
+
+const minuteOf = (ms: number, day: number) => Math.round((ms - startOf(day)) / 60_000);
+/** What the map already has on a day. One known only as in the morning has no time to stand at. */
+const busyOn = (week: Week, day: number) => week.events.filter((c) => c.day === day && c.event.from).map((c) => ({
+  from: minuteOf(beginsAt(c), day), to: c.event.to ? minuteOf(Date.parse(c.event.to), day) : null, name: c.event.title,
+}));
+/** What else falls in the time chosen. */
+const met = (week: Week, day: number, [from, to]: Minutes) => busyOn(week, day).find((b) => b.from < to && (b.to ?? b.from + 1) > from)?.name ?? null;
 
 function nearest(week: Week, at: [number, number]): { place: MapPlace; away: number } | null {
   const all = week.read.places.map((place) => ({ place, away: metres(place.at, at) }));

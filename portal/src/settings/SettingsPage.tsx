@@ -1,4 +1,5 @@
 import { Bell, Languages, Map as MapIcon, MapPinOff, RadioTower, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
+import { Switch } from "glisse";
 import { useState, type ReactNode } from "react";
 import { demo, sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
@@ -6,10 +7,12 @@ import { t } from "../i18n";
 import { ThemeSwitch } from "../shell/Frame";
 import { Pane, Row } from "../shell/panes";
 import { Select } from "../shell/Select";
+import { moving, setMoving } from "../thread/pace";
 
 /** What this device does: its look, its language and whether it is told when Nora writes. */
 export function SettingsPage() {
   const [notify, setNotify] = useState(false);
+  const drifts = moving.use();
   return (
     <div className="in wide">
       <div className="top">
@@ -25,9 +28,11 @@ export function SettingsPage() {
             <Select aria-labelledby="lang" defaultValue="en"><option value="en">English</option></Select>
           </Row>
           <Row mark={<Bell className="i" aria-hidden="true" />} id="notify" name={t("settings.notify")} line={t("settings.notifyNote")}>
-            <button className="sw" role="switch" aria-checked={notify} aria-labelledby="notify" onClick={() => setNotify(!notify)} />
+            <Switch aria-labelledby="notify" checked={notify} onCheckedChange={setNotify} />
           </Row>
-          <Row mark={<Wind className="i" aria-hidden="true" />} name={t("settings.motion")} line={t("settings.motionNote")} />
+          <Row mark={<Wind className="i" aria-hidden="true" />} id="moving" name={t("settings.motion")} line={t("settings.motionNote")}>
+            <Switch aria-labelledby="moving" checked={drifts} onCheckedChange={setMoving} />
+          </Row>
           <Row
             mark={<MapIcon className="i" aria-hidden="true" />} name={t("settings.map")}
             line={<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">{t("settings.mapNote")}</a>}
@@ -47,7 +52,7 @@ function SampleControls() {
   const [theo, setTheo] = useState(false);
   const flip = (mark: ReactNode, name: string, line: string, on: boolean, turn: () => void, id: string) => (
     <Row mark={mark} id={id} name={name} line={line}>
-      <button className="sw" role="switch" aria-checked={on} aria-labelledby={id} onClick={turn} />
+      <Switch aria-labelledby={id} checked={on} onCheckedChange={turn} />
     </Row>
   );
   return (

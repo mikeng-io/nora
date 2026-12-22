@@ -1,6 +1,7 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { CatchBoundary, Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import { FileText, MessageCircle, Search, Settings, SlidersHorizontal, UserRound, UsersRound, WifiOff } from "lucide-react";
+import { Button, SegmentedControl, TabBar } from "glisse";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { newCache } from "../api/cache";
@@ -10,6 +11,7 @@ import { NowMap } from "../circle/Now";
 import { useSignalRead } from "../circle/signal";
 import { talk } from "../conversation/state";
 import { t, type MessageKey } from "../i18n";
+import { Glaze } from "./Glaze";
 import { clock } from "../time";
 import { unitsOf } from "../threads/data";
 import { Spool } from "./icons";
@@ -20,6 +22,7 @@ import { useLiveChanges } from "./live";
 import { useOffline } from "./online";
 import { Avatar, useLooks } from "./people";
 import { setTheme, theme, type Theme } from "./theme";
+import { Rosette } from "../thread/Rosette";
 
 type Place = { to: "/" | "/circle" | "/documents" | "/you" | "/manage"; label: MessageKey; icon: ReactNode; under: string[] };
 
@@ -33,6 +36,7 @@ const PLACES: Place[] = [
 ];
 
 const WIDE = "(min-width: 1100px)";
+const PHONE = "(max-width: 639px)";
 
 function useMedia(query: string): boolean {
   const [matches, setMatches] = useState(() => matchMedia(query).matches);
@@ -122,7 +126,7 @@ function Inside({ away }: { away: boolean }) {
 
   // Over the page the conversation takes the focus, and gives it back when it closes.
   const sheet = open && !wide;
-  const convo = useRef<HTMLElement>(null);
+  const convo = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!sheet) return;
     const was = document.activeElement as HTMLElement | null;
@@ -142,19 +146,16 @@ function Inside({ away }: { away: boolean }) {
           </span>
         </div>
         {wide && !open && (
-          <button className="b talk" onClick={() => talk.open.set(true)}>
-            <MessageCircle className="i" aria-hidden="true" />
-            Nora
-          </button>
+          <Button className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={() => talk.open.set(true)}>Nora</Button>
         )}
         {me ? <Suspense><Outlet /></Suspense> : <Away />}
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />
-      <aside className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : undefined} aria-modal={sheet || undefined} aria-label={t("talk.label")}>
+      <Glaze className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : "complementary"} aria-modal={sheet || undefined} aria-label={t("talk.label")}>
         <CatchBoundary getResetKey={() => "talk"} errorComponent={Broken}>
           <Suspense><Conversation onClose={() => talk.open.set(false)} /></Suspense>
         </CatchBoundary>
-      </aside>
+      </Glaze>
       <Jump />
     </div>
   );
@@ -167,8 +168,9 @@ function Rail({ inert }: { inert: boolean }) {
   const units = useMemo(() => unitsOf(rooms.data?.payload?.items ?? []), [rooms.data]);
   const wide = useMedia(WIDE);
   const mayManage = me?.may_manage ?? false;
+  if (useMedia(PHONE)) return <div className="rail" inert={inert}><Tabs path={path} /></div>;
   return (
-    <nav className="rail" inert={inert} aria-label={t("nav.label")}>
+    <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>
       <div className="mark">
         <img src={emblem} alt="" />
         <span>NORA</span>
@@ -207,7 +209,23 @@ function Rail({ inert }: { inert: boolean }) {
           <span>{me.person.name}</span>
         </Link>
       )}
-    </nav>
+    </Glaze>
+  );
+}
+
+const Go = ({ href, ...rest }: { href: string } & Record<string, unknown>) => <Link to={href} viewTransition {...rest} />;
+
+/** On a phone the places are a bar of glass over the page. Nora is among them, and opens over whatever is there. */
+function Tabs({ path }: { path: string }) {
+  const open = talk.open.use();
+  const places = PLACES.filter((p) => p.to !== "/manage");
+  const here = places.find((p) => path === p.to || p.under.some((u) => path.startsWith(u)));
+  return (
+    <TabBar
+      aria-label={t("nav.label")} link={Go} value={open ? "nora" : here?.to ?? null}
+      onValueChange={(to) => { if (to === "nora") talk.open.set(true); }}
+      items={[...places.map((p) => ({ value: p.to, label: t(p.label), icon: p.icon, href: p.to })), { value: "nora", label: "Nora", icon: <img src={emblem} alt="" /> }]}
+    />
   );
 }
 
@@ -216,7 +234,7 @@ function NoraStatus() {
   const s = nora.data?.payload;
   return (
     <Link to="/nora" className="nstat">
-      <img src={emblem} alt="" />
+      <Rosette size={40} />
       <div>
         <b>{s ? t(`nora.state.${s.state}`) : t("nora.state.unknown")}</b>
         <span className="soft">{s && (s.next_step_at ? t("nora.nextAt", { time: clock(s.next_step_at) }) : t("nora.nothingNext"))}</span>
@@ -229,11 +247,7 @@ function ThemeSwitch() {
   const current = theme.use();
   const options: Theme[] = ["auto", "light", "dark"];
   return (
-    <div className="seg" role="group" aria-label={t("settings.theme")}>
-      {options.map((o) => (
-        <button key={o} aria-pressed={current === o} onClick={() => setTheme(o)}>{t(`settings.theme.${o}`)}</button>
-      ))}
-    </div>
+    <SegmentedControl aria-label={t("settings.theme")} value={current} onValueChange={(o) => setTheme(o as Theme)} items={options.map((o) => ({ value: o, label: t(`settings.theme.${o}`) }))} />
   );
 }
 

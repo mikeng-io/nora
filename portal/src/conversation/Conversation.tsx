@@ -1,15 +1,16 @@
 import { ActionBarPrimitive, AssistantRuntimeProvider, AuiIf, MessagePrimitive, SelectionToolbarPrimitive, ThreadPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, Copy, Reply, X } from "lucide-react";
-import emblem from "../../../assets/nora-emblem.svg";
 import { q } from "../api/queries";
 import { CardView } from "../cards/CardView";
 import { t } from "../i18n";
 import { useOffline } from "../shell/online";
 import { session } from "../shell/session";
 import { About, Composer } from "./Composer";
+import { Rosette } from "../thread/Rosette";
 import { useConversation, type Beside } from "./runtime";
 import { drop, say, unsent } from "./unsent";
+import { Working } from "./Working";
 
 export default function Conversation({ onClose }: { onClose: () => void }) {
   const { sure } = session.use();
@@ -18,7 +19,7 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <div className="chead">
-        <img className="nv on" src={emblem} alt="" />
+        <Rosette size={48} />
         <div>
           <b>Nora</b>
           <div className="small soft">{t("talk.where")}</div>
@@ -35,10 +36,7 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
           </AuiIf>
           <ThreadPrimitive.Messages>{() => <Line />}</ThreadPrimitive.Messages>
           {progress && (
-            <div className="prog" role="status">
-              <i />
-              <span className="swap" key={progress.step}>{t(`talk.step.${progress.step}`)}</span>
-            </div>
+            <Working step={progress.step} />
           )}
         </ThreadPrimitive.Viewport>
         <SelectionToolbarPrimitive.Root className="onsel">
@@ -55,11 +53,11 @@ export default function Conversation({ onClose }: { onClose: () => void }) {
 
 function Line() {
   const hers = useAuiState((s) => s.message.role === "assistant");
-  const { day, when, about, refused } = useAuiState((s) => s.message.metadata.custom) as Beside;
+  const { day, when, about, refused, fresh } = useAuiState((s) => s.message.metadata.custom) as Beside;
   return (
     <>
       {day && <h3 className="dayline">{day}</h3>}
-      <MessagePrimitive.Root className={`m ${hers ? "hers" : "mine"} swap`}>
+      <MessagePrimitive.Root className={`m ${hers ? "hers" : "mine"} ${fresh ? "fresh" : "swap"}`}>
         {about && <About about={about} />}
         <MessagePrimitive.Quote>{({ text }) => <span className="about"><Reply className="i" aria-hidden="true" /><q>{text}</q></span>}</MessagePrimitive.Quote>
         <MessagePrimitive.Parts components={{ Text: hers ? Hers : Mine, data: { by_name: { card: Attached } } }} />
