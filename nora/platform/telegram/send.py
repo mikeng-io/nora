@@ -96,16 +96,16 @@ class TelegramExecutor:
             try:
                 sent = await self._api.call("sendMessage", params)
             except BotApiUncertainError:
-                return ActionReply("uncertain", kind="transport", message="answer lost")
+                return _landed(refs, first_ms, kind="transport", message="answer lost")
             except (BotApiRefusedError, BotApiUnreachableError) as exc:
                 if refs:
                     # Part of the act landed: a resend would repeat it.
-                    return ActionReply("uncertain", kind="partial",
-                                       message=f"{len(refs)} of {len(chunks)} posts sent")
+                    return _landed(refs, first_ms, kind="partial",
+                                   message=f"{len(refs)} of {len(chunks)} posts sent")
                 return _refusal(exc)
             message_id = sent.get("message_id") if isinstance(sent, dict) else None
             if not isinstance(message_id, int) or message_id <= 0:
-                return ActionReply("uncertain", kind="transport", message="no message id")
+                return _landed(refs, first_ms, kind="transport", message="no message id")
             refs.append(str(message_id))
             if first_ms is None and isinstance(sent.get("date"), int):
                 first_ms = sent["date"] * 1000
@@ -113,10 +113,17 @@ class TelegramExecutor:
                            platform_ms=first_ms)
 
 
+def _landed(refs: list[str], first_ms: int | None, *, kind: str, message: str) -> ActionReply:
+    """An uncertain act, with the handles of the posts that did land."""
+    return ActionReply("uncertain", kind=kind, message=message,
+                       platform_ref=refs[0] if refs else None, platform_refs=tuple(refs),
+                       platform_ms=first_ms)
+
+
 def _refusal(exc: BotApiRefusedError | BotApiUnreachableError) -> ActionReply:
     if isinstance(exc, BotApiUnreachableError):
         return ActionReply("rejected", kind="unavailable", message="telegram unreachable")
     if exc.code == 429:
-        wait = exc.retry_after if exc.retry_after is not None else 0.0
-        return ActionReply("rejected", kind=RATE_LIMITED, message=f"retry_after={wait:g}")
+        named = "" if exc.retry_after is None else f"retry_after={exc.retry_after:g}"
+        return ActionReply("rejected", kind=RATE_LIMITED, message=named)
     return ActionReply("rejected", kind="refused", message=f"telegram {exc.code}")

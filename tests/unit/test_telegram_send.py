@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 
-from nora.platform.bridge.client import rate_limit_wait
+from nora.platform.bridge.client import rate_limit
 from nora.platform.bridge.service import action_response
 from nora.platform.telegram.bot_api import (
     BotApi,
@@ -104,7 +104,17 @@ async def test_429_is_rejected_and_retryable_after_the_time_telegram_names(fake,
     reply = await executor(_send())
     wire = action_response("a-1", reply)
     assert (wire["state"], wire["outcome"]) == ("rejected", "rejected")
-    assert rate_limit_wait(wire["error"]) == 17.0
+    assert rate_limit(wire["error"]) == (True, 17.0)
+
+
+@pytest.mark.parametrize(("error", "expected"), [
+    ({"kind": "rate_limited", "message": "send refused"}, (True, None)),  # Discord's bridge
+    ({"kind": "rate_limited", "message": "retry_after=0"}, (True, 0.0)),
+    ({"kind": "send_failed", "message": "send refused"}, (False, None)),
+    (None, (False, None)),
+])
+def test_a_rate_limit_states_a_wait_only_when_the_platform_named_one(error, expected):
+    assert rate_limit(error) == expected
 
 
 async def test_an_answer_lost_after_the_post_is_uncertain_and_never_resent(fake, executor):
@@ -129,7 +139,8 @@ async def test_a_later_post_refused_after_one_landed_is_uncertain(fake, executor
     fake._m_sendMessage = second_refused
     reply = await executor(_send(text))
     assert (reply.state, reply.kind) == ("uncertain", "partial")
-    assert len(fake.sent) == 1
+    (landed,) = fake.sent
+    assert reply.platform_refs == (str(landed["message_id"]),), "the landed post keeps its handle"
 
 
 @pytest.mark.parametrize("action", [

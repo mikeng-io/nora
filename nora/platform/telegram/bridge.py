@@ -180,11 +180,15 @@ class TelegramBridge:
 
     # ---- reading -----------------------------------------------------------
 
-    async def capture(self) -> None:
-        """Read until stopped. Returns when reading must stop for good in this process."""
+    async def _own_journal(self) -> None:
+        """Hold the lock until `close`: even recovery may truncate what another copy appends."""
         while not self.lock.try_acquire():
             self.state = "standby"
             await self._sleep(_LOCK_RETRY_SECONDS)
+
+    async def capture(self) -> None:
+        """Read until stopped. Returns when reading must stop for good in this process."""
+        await self._own_journal()
         try:
             if not await self._identify():
                 return
@@ -194,8 +198,6 @@ class TelegramBridge:
             self.state = "journal_failed"
             log.error("telegram journal cannot append; reading stopped: %s",
                       type(exc).__name__)
-        finally:
-            self.lock.release()
 
     async def _identify(self) -> bool:
         backoff = 1.0
@@ -253,12 +255,16 @@ class TelegramBridge:
                 continue
             self.state = "reading"
             backoff = 1.0
+            if not updates:
+                # Everything before the offset is confirmed. Drop it: after a quiet week
+                # Telegram picks the next id at random, and a lower one would be skipped.
+                self.offset = None
             for update in sorted(updates, key=_update_id):
                 await self.handle(update)
                 uid = _update_id(update)
                 if uid >= 0:
                     # Confirmed by the NEXT getUpdates: only after the line above returned.
-                    self.offset = max(self.offset or 0, uid + 1)
+                    self.offset = uid + 1
 
     async def handle(self, update: Any) -> None:
         """Journal one admitted message; leave nothing at all for anything else."""
@@ -293,6 +299,7 @@ class TelegramBridge:
         self._count("captured")
 
     async def publish(self) -> None:
+        await self._own_journal()
         await self._publisher.run()
 
     def stop_publishing(self) -> None:

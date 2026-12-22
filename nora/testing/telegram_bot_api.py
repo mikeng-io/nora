@@ -138,7 +138,8 @@ class FakeBotApi:
         self._open_poll = None
         poll.cancel()
         updates = [u for u in self._pending
-                   if not allowed or any(k in allowed for k in u if k != "update_id")]
+                   if (not isinstance(offset, int) or u["update_id"] >= offset)
+                   and (not allowed or any(k in allowed for k in u if k != "update_id"))]
         return self._ok(updates[:100])
 
     async def _m_sendMessage(self, params: dict[str, Any]) -> web.Response:  # noqa: N802

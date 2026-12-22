@@ -57,19 +57,19 @@ def bridge_not_ready(exc: BaseException) -> bool:
 
 
 #: The rejection kind a bridge answers for a platform rate limit; its message is
-#: `retry_after=<seconds>`, the wait the platform named.
+#: `retry_after=<seconds>` when the platform named a wait.
 RATE_LIMITED = "rate_limited"
 
 
-def rate_limit_wait(error: Any) -> float | None:
-    """The seconds a `rate_limited` rejection says to wait, or None for any other rejection."""
+def rate_limit(error: Any) -> tuple[bool, float | None]:
+    """Whether a rejection is a rate limit, and the seconds to wait when the platform named them."""
     if not isinstance(error, dict) or error.get("kind") != RATE_LIMITED:
-        return None
+        return False, None
     _, _, value = str(error.get("message") or "").partition("retry_after=")
     try:
-        return max(float(value), 0.0)
+        return True, max(float(value), 0.0)
     except ValueError:
-        return 0.0
+        return True, None
 
 
 @dataclass(frozen=True)
@@ -285,8 +285,8 @@ class BridgeAdapter(DegradeLatch):
                     str(data["platform_ref"]),)
                     if data.get("platform_ref") else ()))
         if state == "rejected":
-            wait = rate_limit_wait(data.get("error"))
-            return SendResult(ok=False, retryable=wait is not None, retry_after=wait)
+            retryable, wait = rate_limit(data.get("error"))
+            return SendResult(ok=False, retryable=retryable, retry_after=wait)
         if state == "uncertain":
             # The send may have landed. The flag keeps the ambiguity REACHABLE
             # — `Deliverer` records it as such and nothing retries blindly.

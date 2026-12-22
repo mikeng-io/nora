@@ -350,6 +350,7 @@ async def test_a_journal_that_cannot_append_stops_reading_and_confirms_nothing(w
                                      headers={"Authorization": f"Bearer {BEARER}"})).json()
     assert (health["ok"], health["journal"]) == (False, "failed")
     # Positive control: a writable journal takes the same update and confirms it.
+    await bridge.close()  # the operator recreates the bridge
     world.cfg().journal_path.chmod(0o644)
     again = world.bridge()
     world.run(again.capture())
@@ -396,6 +397,21 @@ async def test_an_unreadable_admission_file_holds_the_update_and_never_refuses_i
         "sent before admission was known"]
 
 
+async def test_an_update_numbered_lower_after_a_quiet_week_is_still_captured(world, monkeypatch):
+    """Telegram picks the next update id at random after a week without updates."""
+    monkeypatch.setattr("nora.platform.telegram.bridge.LONG_POLL_SECONDS", 0.05)
+    before = world.fake.push(message=_message(GROUP, "before the quiet week"))
+    bridge = world.bridge()
+    world.run(bridge.capture())
+    await _confirmed_past(world, before)
+    await _until(lambda: world.fake.offsets[-1] is None)  # an empty answer: all confirmed
+    world.fake._next_update = 5
+    after = world.fake.push(message=_message(GROUP, "after the quiet week"))
+    await _until(lambda: after + 1 in world.fake.offsets)
+    assert [e["message"]["body"] for e in world.envelopes_in_journal()] == [
+        "before the quiet week", "after the quiet week"]
+
+
 # ---- 4 · restarts -------------------------------------------------------------------------
 
 
@@ -405,6 +421,9 @@ async def test_admitted_messages_survive_a_bridge_restart_and_an_app_restart(wor
     task = world.run(first.capture())  # no publisher: the bridge stops before it enqueues
     await _confirmed_past(world, uid)
     task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    await first.close()
     assert await world.stream() == []
     second = world.bridge()  # bridge restart: the journal is replayed into the queue
     world.run(second.publish())
@@ -499,16 +518,19 @@ async def test_two_copies_never_read_together_even_while_one_replaces_the_other(
     await _until(lambda: old.state == "reading")
     new = world.bridge()
     new_task = world.run(new.capture())
+    world.run(new.publish())
     await _until(lambda: new.state == "standby")
     polls = world.fake.calls.count("getUpdates")
     await _until(lambda: world.fake.calls.count("getUpdates") >= polls)  # time passes
     for _ in range(20):
         await asyncio.sleep(0.01)
         assert new.state == "standby" and old.state == "reading"
+        assert new._publisher.offset == 0, "a waiting copy never replays the shared journal"
     old_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await old_task
-    await _until(lambda: new.state == "reading")
+    await old.close()
+    await _until(lambda: new.state == "reading" and new._publisher.offset > 0)
     uid = world.fake.push(message=_message(GROUP, "after the handover"))
     await _confirmed_past(world, uid)
     assert old.state == "reading" and old_task.done(), "the old copy stopped, never conflicted"
