@@ -166,10 +166,11 @@ its reload and Discord listings, her doctrine, media store and metrics. Its read
 have a pool of their own beside hers, which also records code requests, the change
 stream one listening connection, and Kratos connections of their own. A portal message is
 written with its turn through her own record store, one at a time, and her work
-runner answers it. Whatever its callers do, the door holds at most four of her
-database connections and four of her Ory connections at once; a request that cannot
-have them within `statement_timeout_seconds` is unavailable. Opening the door delays
-her start by five seconds at most. A setting that is missing, a
+runner answers it. Whatever its callers do, the door holds at most five of her
+database connections, a third of her pool, and three of her Ory connections at once,
+each only while one call into her runs; a request whose call cannot have one within
+`statement_timeout_seconds` is unavailable. Opening the door delays her start by
+three seconds at most. A setting that is missing, a
 part that cannot be built or a port that is taken leaves the door closed and Nora
 running, and she says why in one log line. Her health listener speaks for her:
 the door serves no `/live` or `/ready`. Stopping her ends the door's streams

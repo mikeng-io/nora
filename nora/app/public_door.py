@@ -36,11 +36,10 @@ from nora.app.audience import RecordingCircles
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_stores import build_doctrine, circle_observations
 from nora.app.documents_service import room_label
-from nora.app.door_share import BoundedLines, Share
+from nora.app.door_share import BoundedLines, Share, answer_unavailable
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
 from nora.conversation import PortalLines, SqlOwedTurns, SqlPortalLines
-from nora.domain.api import SignInStepName
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.managed import ObservationFreshness
 from nora.infra.blobs.cipher import BlobCipher
@@ -67,7 +66,6 @@ from nora.people import (
     SqlStatementReads,
     managed_services,
 )
-from nora.web.v1.changes_route import CHANGES_PATH
 from nora.web.v1.door import validate_portal_origin
 
 if TYPE_CHECKING:
@@ -172,6 +170,9 @@ class DoorParts:
     """Everything the public door's routes need, and the closing of what was built for them."""
 
     shared: SharedParts
+    #: Her managed services as every route sees them: with a `share`, each call into them
+    #: holds a permit while it runs.
+    managed: ManagedServices
     policy: Policy
     sessions: KratosSessionAuthority
     kratos_public: KratosPublicClient
@@ -196,11 +197,6 @@ class DoorParts:
     portal_origin: str
     fresh_proof_seconds: float
     owned: tuple[Close, ...] = ()
-
-    def primary_unit(self) -> str | None:
-        """The policy's primary unit as the routes name it, read at each call."""
-        address = self.policy.registry.primary_unit()
-        return None if address is None else unquote(address.key)
 
     async def aclose(self) -> None:
         """Close what `open_door_parts` built, newest first; never the engine or a shared part."""
@@ -269,7 +265,7 @@ async def _own_shared(
 
 
 def _codes(
-    cfg: Config, engine: AsyncEngine, shared: SharedParts, gate: Callable[[Any], Any],
+    cfg: Config, engine: AsyncEngine, shared: SharedParts, managed: ManagedServices,
 ) -> OtpService | None:
     """Requests recorded on the door's engine under Nora's key and caps, for her to send."""
     otp = cfg.otp
@@ -287,7 +283,7 @@ def _codes(
         secret=secret.encode(), ttl=timedelta(seconds=otp.ttl_seconds),
         max_attempts=otp.max_attempts, max_per_hour=otp.max_per_hour,
         max_per_day=otp.max_per_day, clock=lambda: datetime.now(UTC),
-        bindings=gate(shared.managed.bindings), registry=gate(shared.managed.registry),
+        bindings=managed.bindings, registry=managed.registry,
     )
 
 
@@ -333,7 +329,9 @@ def _parts(
 ) -> DoorParts:
     wires = {name: importlib.import_module(f"nora.{name}").wire
              for name in ("documents", "location", "memory", "people")}
-    managed, share = shared.managed, shared.share
+    share = shared.share
+    # Every part below reaches her through this view alone, so a new one is gated untold.
+    managed = shared.managed if share is None else share.gated(shared.managed)
     access = managed.access
     ory = cfg.identity.managed
     kratos_public = KratosPublicClient(session, ory.kratos_public_url,
@@ -341,11 +339,10 @@ def _parts(
     kratos_admin = KratosClient(session, ory.kratos_admin_url,
                                 timeout_seconds=ory.timeout_seconds,
                                 api_key=_key(cfg, ory.kratos_admin_key_env))
-    gate: Callable[[Any], Any] = _as_is if share is None else share.gated
-    codes = _codes(cfg, engine, shared, gate)
+    codes = _codes(cfg, engine, shared, managed)
     sign_in = None if codes is None else CodeSignIn(
         codes=codes, opener=KratosSessionOpener(public=kratos_public, admin=kratos_admin),
-        account_sessions=AccountSessions(gate(managed.bindings), gate(managed.registry)),
+        account_sessions=AccountSessions(managed.bindings, managed.registry),
         max_in_flight=SIGN_IN_RECORDINGS)
     if sign_in is not None:
         owned.append(sign_in.close)
@@ -362,7 +359,7 @@ def _parts(
     memory = wires["memory"]
     doctrine = shared.doctrine
     return DoorParts(
-        shared=shared, policy=policy,
+        shared=shared, managed=managed, policy=policy,
         sessions=KratosSessionAuthority(public=kratos_public, admin=kratos_admin),
         kratos_public=kratos_public, kratos_admin=kratos_admin, sign_in=sign_in,
         documents=SqlDocumentStore(engine),
@@ -385,7 +382,8 @@ def _parts(
         # Without her record store a message is never recorded here: the read-back's two reads
         # use the engine alone, so the store gets nothing the audit store's writes need. With it,
         # a message waits on her room's lock, so few are written at once.
-        portal_lines=lines if share is None else BoundedLines(lines, wait_seconds=wait),
+        portal_lines=lines if share is None else BoundedLines(lines, share=share,
+                                                              wait_seconds=wait),
         database_url=database_url,
         portal_origin=cfg.api.public.portal_origin,
         fresh_proof_seconds=ory.fresh_proof_seconds,
@@ -393,8 +391,10 @@ def _parts(
     )
 
 
-def _as_is(part: Any) -> Any:
-    return part
+def primary_unit(policy: Policy) -> str | None:
+    """The policy's primary unit as the routes name it, read at each call."""
+    address = policy.registry.primary_unit()
+    return None if address is None else unquote(address.key)
 
 
 def _key(cfg: Config, name: str) -> str | None:
@@ -408,11 +408,12 @@ def _key(cfg: Config, name: str) -> str | None:
 
 def public_door(parts: DoorParts, *, portal_answered: bool = False) -> web.Application:
     """The public door over `parts`: every person route, the sign-in steps, a portal message
-    (unavailable unless `portal_answered`) and the change stream; with a `share`, every call
-    into what she holds waits for a permit of it."""
-    managed, access, share = parts.shared.managed, parts.shared.managed.access, parts.shared.share
-    topology, authority, unit = managed.topology, managed.authority, parts.primary_unit
-    gate: Callable[[Any], Any] = _as_is if share is None else share.gated
+    (unavailable unless `portal_answered`) and the change stream, each reaching her through
+    `parts.managed` alone."""
+    managed, access = parts.managed, parts.managed.access
+    topology, authority = managed.topology, managed.authority
+    # Over the policy alone: a method of the parts would hand every route all of them.
+    unit = functools.partial(primary_unit, parts.policy)
     routes = public_routes(
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
         topology=topology, authority=authority,
@@ -435,19 +436,14 @@ def public_door(parts: DoorParts, *, portal_answered: bool = False) -> web.Appli
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports)
-    # A stream's checks run outside any request, so each of its calls takes a permit itself.
     changes = live_changes(database_url=parts.database_url, topology=topology,
-                           authority=gate(authority), direct_access=gate(access),
-                           primary_unit=unit)
+                           authority=authority, direct_access=access, primary_unit=unit)
     app = build_public_door(
-        # Identifying a caller reads her bindings once Kratos has answered for them.
-        routes=routes, metrics=parts.shared.metrics, bindings=gate(managed.bindings),
+        routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,
         sign_in_unavailable=parts.sign_in is None, portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes,
     )
-    if share is not None:
-        # Innermost: a handler waits for its permit once its caller is known.
-        app.middlewares.append(share.middleware(frozenset(
-            {CHANGES_PATH, *(f"/v1/sign-in/{step.value}" for step in SignInStepName)})))
+    # A call that got no permit in time ends its request as unavailable, holding nothing of hers.
+    app.middlewares.append(answer_unavailable)
     return app

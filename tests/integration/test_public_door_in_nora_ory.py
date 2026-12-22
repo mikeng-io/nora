@@ -4,12 +4,14 @@ Postgres and the pinned Ory stack. Generated placeholders throughout."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import functools
 import json
 import logging
 import socket
 import time
+import types
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -22,10 +24,13 @@ import aiohttp
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.__main__ import App
+from nora.app import door_share
 from nora.app.door_share import PERMITS
 from nora.app.public_door_nora import FINISH_SECONDS, OPEN_SECONDS, NoraDoor, open_public_door
+from nora.config_reload import LivePolicy
 from nora.domain.access_contract import Action, Effect
 from nora.domain.api import SESSION_COOKIE_NAME
 from nora.domain.lineage import PORTAL
@@ -37,6 +42,7 @@ from nora.infra.sql.changes import LISTENER_NAME
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_otp import OTP_CHALLENGE
+from nora.policy import Policy
 from tests.integration.nora_door_world import (
     CHANNEL,
     GROUP,
@@ -118,11 +124,14 @@ async def _nora(
         yield Nora(app, transports, person, http)
 
 
-async def sign_in(world: Nora) -> str:
-    """Ask for a code, let Nora send it through her Signal, and redeem it: the session's token."""
+async def sign_in(world: Nora, person: Person | None = None) -> str:
+    """Ask for a code for `person`, else the world's, let Nora send it through her Signal, and
+    redeem it: the session's token."""
     origin = {"Origin": PORTAL_ORIGIN}
+    account = (person or world.person).signal_uuid
+    world.transports.sends.clear()
     asked = await world.post("/v1/sign-in/code",
-                             {"platform": "signal", "account": world.person.signal_uuid}, **origin)
+                             {"platform": "signal", "account": account}, **origin)
     assert asked.status == 202
     challenge = json.loads(await asked.text())["challenge_id"]
     otp = world.app.deps.otp
@@ -477,8 +486,15 @@ async def test_callers_kratos_cannot_answer_take_nothing_of_hers(
             held = len(world.app.deps.managed_session.connector._acquired)
             await _she_answers_promptly(world)
             answered = await bogus
-    assert held <= PERMITS * 2
+    assert held <= PERMITS
     assert {status for status, _ in answered} <= {401, 503}
+
+
+async def _lock_portal_room(writer: Any, person: str) -> None:
+    """Take her portal room's lock for `person`, as a turn writing there holds it."""
+    await writer.execute(sa.select(sa.func.pg_advisory_xact_lock(
+        sa.func.hashtextextended(sa.func.jsonb_build_array(
+            UNIT, PORTAL, person).cast(sa.Text), 100213))))
 
 
 async def test_portal_messages_beyond_the_doors_writes_wait_then_record_nothing(
@@ -491,10 +507,7 @@ async def test_portal_messages_beyond_the_doors_writes_wait_then_record_nothing(
         try:
             async with engine.connect() as writer:
                 await writer.begin()
-                # Her room's lock, as a turn writing there holds it.
-                await writer.execute(sa.select(sa.func.pg_advisory_xact_lock(
-                    sa.func.hashtextextended(sa.func.jsonb_build_array(
-                        UNIT, PORTAL, person).cast(sa.Text), 100213))))
+                await _lock_portal_room(writer, person)
                 sends = asyncio.gather(*(world.post(
                     "/v1/intake/operations",
                     {"id": str(uuid.uuid4()), "kind": "message", "text": f"Fixture {n}?"},
@@ -627,7 +640,7 @@ async def test_signed_in_callers_held_by_a_writer_on_her_bindings_take_few_of_he
                 await writer.begin()
                 await writer.execute(sa.text("LOCK TABLE managed_person IN ACCESS EXCLUSIVE MODE"))
                 reads = asyncio.gather(*(world.get("/v1/files/documents", token)
-                                         for _ in range(30)))
+                                         for _ in range(50)))
 
                 async def _held() -> bool:
                     seen.append(await _her_waiting(watch))
@@ -645,3 +658,119 @@ async def test_signed_in_callers_held_by_a_writer_on_her_bindings_take_few_of_he
             await engine.dispose()
     assert max(seen) <= PERMITS
     assert {status for status, _ in answered} <= {200, 503}
+
+
+#: A portal page's reads, as it sends them at once.
+PAGE = ("/v1/management/identities", "/v1/management/rooms", f"/v1/graph/threads?unit={UNIT}",
+        "/v1/graph/messages?room=portal", "/v1/files/documents")
+
+
+async def test_reads_held_on_the_doors_engine_and_a_waiting_message_hold_up_no_one_else(
+    nora: Opened, ory: Any, clean_pg_url: str,
+) -> None:
+    async with nora(statement_timeout_seconds=4.0, pool_size=4) as world:
+        held_by = await sign_in(world)
+        other = await seed_person(world.app, ory)
+        theirs = await sign_in(world, other)
+        engine = create_sql_engine(clean_pg_url)
+        try:
+            async with engine.connect() as watch, engine.connect() as writer:
+                await writer.begin()
+                await writer.execute(sa.text("LOCK TABLE documents IN ACCESS EXCLUSIVE MODE"))
+                await _lock_portal_room(writer, world.person.person_id)
+                held = asyncio.gather(
+                    world.get("/v1/files/documents", held_by),
+                    world.get("/v1/files/documents", held_by),
+                    world.post("/v1/intake/operations", {"id": str(uuid.uuid4()),
+                               "kind": "message", "text": "Fixture?"},
+                               Authorization=f"Bearer {held_by}"))
+
+                async def _all_waiting() -> bool:
+                    door_waits = (await _door_connections(watch))[1]
+                    return door_waits >= 2 and await _her_waiting(watch) >= 1
+
+                await until(_all_waiting)
+                started = time.monotonic()
+                # The other person's page, documents aside: that table is the one held.
+                answers = await asyncio.gather(*(world.get(PAGE[n % 4], theirs)
+                                                 for n in range(10)))
+                took = time.monotonic() - started
+                await writer.rollback()
+            await held
+        finally:
+            await engine.dispose()
+    assert [status for status, _ in answers] == [200] * 10
+    assert took < 1.5
+
+
+#: What a walk of the door's own objects never enters: values, what owns no pool or session, and
+#: her policy, which the door reads with calls none of which is a coroutine (nor any of its
+#: registry's), so none can wait on a connection: her own loops reload it and list Discord.
+_OPAQUE = (str, bytes, int, float, bool, type(None), type, types.ModuleType,
+           asyncio.AbstractEventLoop, logging.Logger, Policy, LivePolicy)
+
+
+def _ungated(root: object, own: set[int]) -> list[str]:
+    """Each path from `root` to a database engine or HTTP session that is not the door's own,
+    through no gate of the share: one is a way into her pool or her Ory session unbounded."""
+    found: list[str] = []
+    seen: set[int] = set()
+    stack: list[tuple[object, str]] = [(root, "door")]
+    while stack:
+        held, path = stack.pop()
+        if id(held) in seen or id(held) in own or isinstance(held, _OPAQUE):
+            continue
+        seen.add(id(held))
+        if isinstance(held, (AsyncEngine, sa.Engine, aiohttp.ClientSession)):
+            found.append(path)
+        elif not _a_gate(held):
+            stack.extend(_parts_of(held, path))
+    return found
+
+
+def _a_gate(held: object) -> bool:
+    """One of the share's gates, which ends a path: a part it wraps, or a call it holds."""
+    code = getattr(held, "__code__", None)
+    return (type(held).__module__ == door_share.__name__
+            or (code is not None and code.co_filename == door_share.__file__))
+
+
+def _parts_of(held: object, path: str) -> list[tuple[object, str]]:
+    if isinstance(held, dict):
+        return [(value, f"{path}[{key!r}]") for key, value in held.items()]
+    if isinstance(held, (list, tuple, set, frozenset)):
+        return [(value, f"{path}[{n}]") for n, value in enumerate(held)]
+    if isinstance(held, functools.partial):
+        return [(held.func, path), *((arg, f"{path}()") for arg in held.args),
+                *((value, f"{path}({key}=)") for key, value in held.keywords.items())]
+    if isinstance(held, types.MethodType):
+        return [(held.__self__, path), (held.__func__, path)]
+    if isinstance(held, types.FunctionType):
+        cells = []
+        for name, cell in zip(held.__code__.co_freevars, held.__closure__ or (), strict=True):
+            with contextlib.suppress(ValueError):  # a cell not yet filled
+                cells.append((cell.cell_contents, f"{path}<{name}>"))
+        return [*cells, *((value, f"{path}<default>") for value in held.__defaults__ or ()),
+                *((value, f"{path}<{key}>") for key, value in (held.__kwdefaults__ or {}).items()),
+                (getattr(held, "__wrapped__", None), path)]
+    attributes = dict(vars(held)) if hasattr(held, "__dict__") else {}
+    for kind in type(held).__mro__:
+        for name in getattr(kind, "__slots__", ()):
+            if hasattr(held, name):
+                attributes[name] = getattr(held, name)
+    return [(value, f"{path}.{name}") for name, value in attributes.items()]
+
+
+async def test_every_route_operation_and_blob_reaches_her_through_the_share(
+    nora: Opened,
+) -> None:
+    async with nora() as world:
+        door = world.app._public_door
+        assert door is not None
+        own = {id(door.engine), id(door.engine.sync_engine), id(door.parts.kratos_public.session)}
+        ungated = _ungated(door.runner.app, own)
+        # The walk found her, which a gate ends: the census is not empty by construction.
+        reached = _ungated(door.parts.shared.managed, own)
+    assert ungated == [], "\n".join(ungated)
+    assert reached
+
