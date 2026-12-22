@@ -55,6 +55,8 @@ from nora.memory.domain.admission_proposals import (
     SourceReference,
 )
 from nora.memory.domain.conditions import (
+    ItemMatch,
+    decode_condition_trigger,
     location_trigger,
     trigger_entity,
     trigger_identity,
@@ -479,12 +481,10 @@ class AdmissionService:
         return await self._unmatched(choice.row, about) or choice
 
     async def _unmatched(self, row: RowFacts, about: str | None) -> Refusal | None:
-        """Items carry the graph IDs of current rows: a trigger naming anything else never fires."""
+        """A trigger on anything but a current row's graph ID or a recorded source never fires."""
         places, entity = trigger_places(row.trigger), trigger_entity(row.trigger)
         ids = frozenset((*places, *((entity,) if entity is not None else ())))
-        if not ids:
-            return None
-        found = await self._store.read(row.unit, ids)
+        found = await self._store.read(row.unit, ids) if ids else {}
         for place in places:
             held = found.get(place)
             if (held is None or held.table != "presence_derived_places" or held.state != "live"
@@ -495,6 +495,12 @@ class AdmissionService:
             or held.state != "admitted"
         ):
             return Refusal("unresolved_match", "trigger.value.about")
+        condition = decode_condition_trigger(row.trigger)
+        if isinstance(condition, ItemMatch) and (
+            (condition.family == "social" and await self._identity.social_off(condition.about))
+            or not await self._store.recorded(row.unit, row.id, condition)
+        ):
+            return Refusal("unrecorded_match", "trigger.value.family")
         return None
 
     async def _close(

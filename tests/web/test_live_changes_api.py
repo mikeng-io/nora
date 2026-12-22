@@ -107,7 +107,7 @@ async def _world(timings: ChangeTimings = TIMINGS) -> dict[str, Any]:
         with trace.get_tracer("test.access").start_as_current_span("access.check"):
             return await named(person_id)
 
-    hub = ChangeHub({ContractName.DOCUMENTS: DocumentChangeAudience(traced)}, timings, clock)
+    hub = ChangeHub({ContractName.FILES: DocumentChangeAudience(traced)}, timings, clock)
     hub.listening(True)
     metrics = Metrics()
     app = build_public_door(

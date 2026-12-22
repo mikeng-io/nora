@@ -1,0 +1,59 @@
+# telegram-bridge — Nora's Telegram bot, the bot's only reader (docs/design/platform/telegram.md).
+#
+# Off by default, and not part of docker-compose.yml: an installation that does
+# not run Telegram keeps exactly the services, variables and release cohort it
+# had. To run it, layer this file on the stack (paths resolve from the repo root,
+# the first file's directory):
+#
+#   docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml \
+#     up -d --build telegram-bridge bridge-projection
+#
+# Not on a Komodo-managed host yet: its next release would undo the bridge-projection
+# part below. Setup is in docs/operations/runbook.md (Telegram). The bridge publishes no
+# port: it asks Telegram for updates over outbound HTTPS.
+services:
+  telegram-bridge:
+    build:
+      context: .
+      dockerfile: deploy/telegram-bridge/Dockerfile
+      network: host  # operational constraint 1, as for every build in docker-compose.yml
+    image: telegram-bridge:1
+    container_name: telegram-bridge
+    restart: unless-stopped
+    networks: [nora]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      # The journal and the reader lock beside it: one directory, one reader.
+      - ./state/bridge/telegram:/data/bridge
+      - bridge-projection:/bridge-projection:ro
+    environment:
+      # The bot's whole credential. It never reaches a log, span, metric or answer.
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env}
+      - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
+      - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_API_TOKEN in .env}}
+      - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
+      - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
+      # Opaque stream leg: must equal [platforms.telegram] account_key in config.toml.
+      - NORA_BRIDGE_ACCOUNT_KEY=${TELEGRAM_BRIDGE_ACCOUNT_KEY:?set TELEGRAM_BRIDGE_ACCOUNT_KEY in .env}
+      - NORA_BRIDGE_JOURNAL=/data/bridge/journal/telegram.jsonl
+      - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
+      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
+      - NORA_BRIDGE_PORT=18094
+    healthcheck:
+      # Serving only; /v1/health's body tells the token, the reading, the journal and the queue apart.
+      test: ["CMD-SHELL", "printf 'Authorization: Bearer %s\\n' \"$$NORA_BRIDGE_API_TOKEN\" | curl -fsS -m 5 -H @- http://127.0.0.1:18094/v1/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    depends_on:
+      redis: {condition: service_started}
+      db: {condition: service_healthy}
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  # The projection publisher grants Telegram only under the leg the bridge streams on.
+  bridge-projection:
+    environment:
+      - TELEGRAM_BRIDGE_ACCOUNT_KEY=${TELEGRAM_BRIDGE_ACCOUNT_KEY:?set TELEGRAM_BRIDGE_ACCOUNT_KEY in .env}

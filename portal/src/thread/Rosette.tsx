@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { q } from "../api/queries";
+import { useProgress } from "../conversation/progress";
 import { useDark } from "../shell/dark";
 import { energy, moodOf, stirred, type Mood } from "./mood";
 import { DRIFT, onStill, reduced, still } from "./pace";
@@ -20,7 +21,7 @@ const LIE: Record<Mood, { fan: number; deep: number; round: number; run: number 
 export function Rosette({ size, className }: { size: number; className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useQuery(q.nora).data?.payload?.state;
-  const working = !!useQuery(q.progress).data?.payload;
+  const working = !!useProgress();
   const mood = moodOf(state, working, stirred.use());
   const now = useRef(mood);
   const wake = useRef(() => {});

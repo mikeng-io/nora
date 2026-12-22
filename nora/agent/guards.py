@@ -49,6 +49,7 @@ from .egress import LeakGuard, internal_span, scan_reply
 from .links import LinkCarry
 from .markdown import render_markdown
 from .outbound import Outbound, OutboundComposer
+from .poll_acts import PollActs
 from .portal_line import PortalLine
 
 log = logging.getLogger("nora.guards")
@@ -95,7 +96,7 @@ class _NoDeliveredObserver:
         return None
 
 
-class Deliverer:
+class Deliverer(PollActs):
     """Audit before sending. Count failed attempts to bound retries. Share the guard's message cap
     because its check runs first and mismatched caps silently enforce the smaller limit."""
 
@@ -151,6 +152,9 @@ class Deliverer:
         self._send_calls = 0
         self._delivered_count = 0
         self._reaction_delivered = False
+        self._votes = 0
+        self._polled = False
+        self._unsure_votes: set[str] = set()
         self.send_unresolved = 0  # wire-admitted sends with no recorded outcome
         # Every message actually SENT this turn, recorded with a fire turn's determination.
         # Populated only on a successful send, so a refused/failed message is never recorded.
@@ -233,54 +237,40 @@ class Deliverer:
             log.exception("compose raised (tag=%s); sending plain text", self._tag_id)
             return Outbound(styled)
 
-    async def _hold_confirmed(self) -> bool:
-        """Renew the room's hold before a message leaves; a lost or unreadable one sends nothing."""
-        if self._hold is None or await self._hold.confirm():
-            return True
-        log.warning("delivery refused: the room's hold is not confirmed (tag=%s)", self._tag_id)
-        self._metrics.inc("nora_silent_failures_total", reason="hold_unconfirmed",
-                          platform=self._target.platform, audience=self._audience)
-        self._last_outcome = "hold_unconfirmed"
-        return False
-
-    def _hold_lapsed(self) -> bool:
-        """Whether a stall voided the hold (lost, not cancelled); otherwise this send speaks."""
-        if self._hold is not None:
-            self._hold.lost = self._hold.lost or not self._hold.alive()
-            self._hold.spoke = self._hold.spoke or not self._hold.lost
-        return self._hold is not None and self._hold.lost
-
-    async def react(self, *, emoji: str, row: TranscriptRow, quote: OutboundQuote) -> bool:
-        """An authored reaction is a reply, recorded beside its target, never as text."""
-        self._send_calls += 1
+    async def _admit(self, texts: tuple[str, ...]) -> bool:
+        """The cap, content guards and hold a reply passes, for each text and all of them joined."""
         if self.exhausted:
             self._metrics.inc("nora_guard_vetoes_total", rule="R-2")
             self._last_outcome = "cap_spent"
             return False
-        if not emoji.strip():
-            self._metrics.inc("nora_silent_failures_total", reason="empty_reply",
-                              platform=self._target.platform, audience=self._audience)
-            self._last_outcome = "empty_reply"
-            return False
-        if self._leak.check(emoji):
+        failure = ""
+        scanned = (*texts, "\n".join(texts)) if len(texts) > 1 else texts
+        kinds = (internal_span(t) or scan_reply(t, content_checks=self._content_checks)
+                 for t in scanned)
+        if not all(t.strip() for t in texts):
+            failure = "empty_reply"
+        elif any(self._leak.check(t) for t in scanned):
             self._metrics.inc("nora_leak_blocks_total")
-            self._metrics.inc("nora_silent_failures_total", reason="doctrine_leak",
-                              platform=self._target.platform, audience=self._audience)
-            self._last_outcome = "doctrine_leak"
-            return False
-        kind = internal_span(emoji) or scan_reply(emoji, content_checks=self._content_checks)
-        if kind:
+            failure = "doctrine_leak"
+        elif kind := next((k for k in kinds if k), ""):
             self._metrics.inc("nora_egress_blocks_total", kind=kind)
-            self._metrics.inc("nora_silent_failures_total", reason="egress_block",
+            failure = "egress_block"
+        if failure:
+            self._metrics.inc("nora_silent_failures_total", reason=failure,
                               platform=self._target.platform, audience=self._audience)
-            self._last_outcome = "egress_block"
+            self._last_outcome = failure
             return False
         if not (await self._send_permitted() if callable(self._send_permitted)
                 else self._send_permitted):
-            self._held_texts.append(emoji)
+            self._held_texts.append("\n".join(texts))
             self._last_outcome = "held"
             return False
-        if not await self._hold_confirmed():
+        return await self._hold_confirmed()
+
+    async def react(self, *, emoji: str, row: TranscriptRow, quote: OutboundQuote) -> bool:
+        """An authored reaction is a reply, recorded beside its target, never as text."""
+        self._send_calls += 1
+        if not await self._admit((emoji,)):
             return False
         self._attempts += 1
         ok = False
@@ -951,6 +941,10 @@ class ReplyGuard(HookProvider):
                 if (key == name and not _flag(tool_input, "more")
                         and not _flag(tool_input, "heads_up")):
                     self._turn_is_over |= self.counts[name] >= self._budgets[name]
+            elif name == "poll_create":
+                # A poll is the answer once it lands; a failed one leaves her free to say so.
+                if self._landed(getattr(event, "result", None)):
+                    self._spoke = self._turn_is_over = True
             else:
                 self._spoke = True
                 self._turn_is_over |= self.counts.get(name, 0) >= self._budgets.get(name, 0)

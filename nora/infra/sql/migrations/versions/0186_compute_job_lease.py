@@ -10,8 +10,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql as pg
 
-revision = "0184_compute_job_lease"
-down_revision = "0183_portal_operation"
+revision = "0186_compute_job_lease"
+down_revision = "0185_holdings_range"
 branch_labels = None
 depends_on = None
 

@@ -1,0 +1,202 @@
+"""Route declaration for `graph` `holdings` on Nora's v1 API: what Nora holds, over time."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import datetime
+from typing import Any, Literal, cast
+
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
+
+from nora.domain.api import (
+    CallerKind,
+    ContractName,
+    InvalidQueryError,
+    Page,
+    Read,
+    ReadRequest,
+)
+from nora.domain.managed_ports import BindingStore
+from nora.memory.adapters.api import ClaimListParams, _map_page_read, _viewer_id
+from nora.memory.app.api_reads import (
+    DEFAULT_READ_TIMEOUT_SECONDS,
+    RoomLabel,
+    TextScreen,
+    now_utc,
+)
+from nora.memory.app.holdings import HoldingReads, ShownHolding
+from nora.memory.app.member_reads import MemberAccess, MemberGraph
+from nora.memory.domain.holdings import MAX_HOLDING_IDS, MAX_HOLDINGS_PAGE, MAX_WINDOW, HoldingState
+from nora.web.v1 import CollectionRoute
+
+HOLDINGS_DESCRIPTION = (
+    "What Nora holds, her claims and intentions, as the signed-in person may see them: a window "
+    "of time newest first (90 days before `until` by default, a year at most), or every open "
+    "row with `open=true`, or the words of `ids`. A page that is not complete and has no "
+    "`next_cursor` stopped after many rows not shown to this person; older rows may follow, "
+    "and in a window an earlier `until` reads past them. A row carries at most 64 lines and a "
+    "page 8,000; past either the page is not complete, and past the page's its later rows may "
+    "carry fewer or none."
+)
+
+
+class HoldingListParams(ClaimListParams):
+    """Typed query parameters for `GET /v1/graph/holdings`: a window of the unit's time, by
+    default the 90 days before now; or `open=true` for every open row, however old; or `ids`,
+    at most 50 of them separated by commas, for their words."""
+
+    since: AwareDatetime | None = None
+    until: AwareDatetime | None = None
+    open: bool | None = None
+    ids: str | None = None
+
+    @model_validator(mode="after")
+    def _one_kind_of_read(self) -> HoldingListParams:
+        if self.ids is not None and (self.since, self.until, self.open) != (None, None, None):
+            raise ValueError("ids take no window")
+        if self.open and (self.since is not None or self.until is not None):
+            raise ValueError("open takes no window")
+        if self.since is not None and self.until is not None and not (
+            self.since < self.until and self.until - self.since <= MAX_WINDOW
+        ):
+            raise ValueError("a window ends after it starts and spans at most a year")
+        if self.ids is not None:
+            asked = self.ids.split(",")
+            if len(asked) > MAX_HOLDING_IDS or any(not key or key != key.strip() for key in asked):
+                raise ValueError(f"at most {MAX_HOLDING_IDS} ids, none blank")
+        return self
+
+
+class HoldingPerson(BaseModel):
+    """An active person a row concerns."""
+
+    id: str
+    name: str
+
+
+class HoldingRoom(BaseModel):
+    """The shared room a row came from, under the id the rooms list gives it."""
+
+    id: str
+    name: str | None = None
+
+
+class HoldingLine(BaseModel):
+    """An edge leaving the row, to a row the viewer may see; the other end may lie outside
+    the page, or be of a kind this read does not send, and keeps its id."""
+
+    type: Literal["cites", "draws_on", "rests_on", "serves", "closed_by"]
+    to: str
+
+
+class Holding(BaseModel):
+    """One of Nora's claims or intentions, as the signed-in person may see it."""
+
+    id: str
+    kind: Literal["claim", "intention"]
+    form: str | None = Field(None, description="A claim's part, or an intention's form.")
+    at: datetime | None = Field(None, description="When it happened: what the list orders by.")
+    people: list[HoldingPerson]
+    room: HoldingRoom | None = None
+    state: HoldingState
+    reasoning: str | None = None
+    confidence: Literal["low", "medium", "high"] | None = Field(
+        None, description="A claim's confidence; never sent for an intention.")
+    due_at: datetime | None = None
+    ended_at: datetime | None = None
+    ending: str | None = None
+    lines: list[HoldingLine]
+    text: str | None = Field(
+        None, description="Nora's own sentence. Not sent here in a window or with open=true: "
+                          "read it with ids or by id.")
+
+
+class HoldingDetail(Holding):
+    """A row with its words and the address of the thread it anchors or anchored."""
+
+    thread: str | None = None
+
+
+def _person(person: Any) -> HoldingPerson:
+    return HoldingPerson(id=person.id, name=person.name)
+
+
+def _fields(shown: ShownHolding) -> dict[str, Any]:
+    return {
+        "id": shown.id, "kind": shown.kind, "form": shown.form, "at": shown.at,
+        "people": [_person(p) for p in shown.people],
+        "room": HoldingRoom(id=shown.room.id, name=shown.room.name) if shown.room else None,
+        "state": shown.state, "reasoning": shown.reasoning, "confidence": shown.confidence,
+        "due_at": shown.due_at, "ended_at": shown.ended_at, "ending": shown.ending,
+        "lines": [HoldingLine(type=line.type, to=line.to) for line in shown.lines],  # type: ignore[arg-type]
+        "text": shown.text,
+    }
+
+
+def _to_item(shown: ShownHolding) -> Holding:
+    return Holding(**_fields(shown))
+
+
+def _to_detail(shown: ShownHolding) -> HoldingDetail:
+    return HoldingDetail(**_fields(shown), thread=shown.thread)
+
+
+def holdings_route(
+    *,
+    graph: MemberGraph,
+    bindings: BindingStore,
+    viewer_access: MemberAccess,
+    screen: TextScreen,
+    room_label: RoomLabel | None = None,
+    clock: Callable[[], datetime] = now_utc,
+    read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
+) -> CollectionRoute[Holding]:
+    """Declare the `graph` `holdings` collection route for a signed-in person."""
+    reads = HoldingReads(
+        graph=graph, bindings=bindings, viewer_access=viewer_access, screen=screen,
+        room_label=room_label, clock=clock, read_timeout=read_timeout,
+    )
+
+    async def _list(request: ReadRequest) -> Read[Page[Holding]]:
+        params = request.params
+        if not isinstance(params, HoldingListParams):
+            raise TypeError("list_holdings requires HoldingListParams")
+        viewer, limit = _viewer_id(request), request.limit
+        if limit is None:
+            raise TypeError("list_holdings requires a page limit")
+        if params.ids is not None:
+            if request.cursor is not None:
+                raise InvalidQueryError("ids take no cursor")
+            ids = tuple(dict.fromkeys(params.ids.split(",")))
+            result = await reads.list_words(viewer, unit=params.unit, ids=ids)
+        elif params.open:
+            result = await reads.list_open(
+                viewer, unit=params.unit, cursor=request.cursor, limit=limit)
+        else:
+            result = await reads.list_window(
+                viewer, unit=params.unit, since=params.since, until=params.until,
+                cursor=request.cursor, limit=limit)
+        return _map_page_read(result, _to_item)
+
+    async def _item(request: ReadRequest) -> Read[HoldingDetail]:
+        if request.item_id is None:
+            raise TypeError("get_holding requires an item id")
+        result = await reads.get_holding(_viewer_id(request), holding_id=request.item_id)
+        payload = None if result.payload is None else _to_detail(result.payload)
+        return cast("Read[HoldingDetail]", replace(cast("Any", result), payload=payload))
+
+    return CollectionRoute(
+        contract=ContractName.GRAPH,
+        collection="holdings",
+        stable_name="holdings",
+        item_type=Holding,
+        callers=frozenset({CallerKind.PERSON}),
+        list_handler=_list,
+        item_handler=_item,
+        detail_type=HoldingDetail,
+        query_type=HoldingListParams,
+        paged=True,
+        max_limit=MAX_HOLDINGS_PAGE,
+        description=HOLDINGS_DESCRIPTION,
+    )

@@ -103,6 +103,10 @@ ENGINE_SQL_OWNERS = (
             "exact_matches", "ranked_matches", "claim_seeds", "exchange_rows",
         )
     }
+    # The member's holdings range: candidates newest first per room, open rows by id, and the
+    # edges leaving a page, each admitted under the member rule on the same snapshot.
+    | {("nora.memory.adapters.query_engine_holdings", name)
+       for name in ("holding_candidates", "open_holding_ids", "outbound_edge_ids")}
     | {("nora.memory.adapters.query_engine_places", name)
        for name in ("member_place_ids", "home_work_place_ids")}
     | {
@@ -281,4 +285,7 @@ UNCHANGED_SIBLING_SITES = frozenset({
     # The history scope no longer compares an image's excluded persons; its entity read is intact.
     ("nora.subject.effects", "_history_scope", "8728000815f056217d70"),
     ("nora.subject.effects", "_history_scope", "f32e1d8754900139bebc"),
+    # Reading the tag-everyone flag beside the text leaves the edit timestamp reads intact.
+    ("nora.infra.sql.audit", "SqlRecordStore.find_edited", "0aa71d1bac86493d63bc"),
+    ("nora.infra.sql.audit", "SqlRecordStore.find_edited", "6c5fcc5ed556ad64cd79"),
 })

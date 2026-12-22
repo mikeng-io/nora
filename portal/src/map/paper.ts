@@ -1,4 +1,5 @@
 import type { StyleSpecification } from "maplibre-gl";
+import { inLanguage } from "../i18n";
 import type { Extent } from "./library";
 
 /** The city in Nora's own paper and night colours (docs/design/appearance/colour.md). */
@@ -17,9 +18,13 @@ export const paperOf = (dark: boolean) => (dark ? NIGHT : DAY);
 
 const HILLS = 'Hills: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a>';
 const CREDIT = '<a href="https://protomaps.com">Protomaps</a> © <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>';
-const EN = ["coalesce", ["get", "name:en"], ["get", "name"]] as never;
-/** A place in English with its Chinese name beneath, as the city's own signs have it. */
-const BOTH = ["format", EN, {}, "\n", {}, ["coalesce", ["get", "name:zh-Hant"], ["get", "name:zh"], ""], { "font-scale": 0.9 }] as never;
+/** A name in the reader's language, and with the other one beneath it, as the city's own signs have both. */
+const names = inLanguage((l) => {
+  const hers = ["get", `name:${l === "zh-Hans" ? "zh-Hans" : "zh-Hant"}`], english = ["get", "name:en"], local = ["get", "name"];
+  const [first, second] = l === "en" ? [english, hers] : [hers, english];
+  const one = ["coalesce", first, local];
+  return { one: one as never, both: ["format", one, {}, "\n", {}, ["coalesce", second, ""], { "font-scale": 0.9 }] as never };
+});
 const SURFACE_RAIL = ["all", ["==", ["get", "kind"], "rail"], ["!", ["to-boolean", ["get", "is_tunnel"]]]] as never;
 const width = (a: number, b: number, c: number) => ["interpolate", ["exponential", 1.7], ["zoom"], 11, a, 14, b, 17, c] as never;
 
@@ -100,10 +105,10 @@ export function cityStyle({ dark, words, reach }: StyleOptions): StyleSpecificat
         },
       },
       ...(words ? [
-        { id: "street-names", type: "symbol" as const, source: "city", "source-layer": "roads", minzoom: 15, filter: ["==", ["get", "kind"], "major_road"] as never, layout: { "symbol-placement": "line" as const, "text-field": EN, ...label(11) }, paint: ink },
-        { id: "water-names", type: "symbol" as const, source: "city", "source-layer": "water", minzoom: 11, filter: ["in", ["get", "kind"], ["literal", ["ocean", "sea", "bay", "strait", "fjord", "reservoir"]]] as never, layout: { "text-field": BOTH, ...label(12), "text-font": ["Noto Sans Italic"] }, paint: { ...ink, "text-color": c.sea2, "text-halo-width": 0 } },
-        { id: "places", type: "symbol" as const, source: "city", "source-layer": "places", minzoom: 12, filter: ["in", ["get", "kind"], ["literal", ["neighbourhood", "macrohood"]]] as never, layout: { "text-field": BOTH, ...label(12) }, paint: ink },
-        { id: "towns", type: "symbol" as const, source: "city", "source-layer": "places", maxzoom: 12.5, filter: ["any", ["in", ["get", "kind"], ["literal", ["country", "region"]]], ["in", ["get", "kind_detail"], ["literal", ["city", "town"]]]] as never, layout: { "text-field": EN, ...label(12), "symbol-sort-key": ["-", 0, ["coalesce", ["get", "population_rank"], 0]] as never }, paint: ink },
+        { id: "street-names", type: "symbol" as const, source: "city", "source-layer": "roads", minzoom: 15, filter: ["==", ["get", "kind"], "major_road"] as never, layout: { "symbol-placement": "line" as const, "text-field": names().one, ...label(11) }, paint: ink },
+        { id: "water-names", type: "symbol" as const, source: "city", "source-layer": "water", minzoom: 11, filter: ["in", ["get", "kind"], ["literal", ["ocean", "sea", "bay", "strait", "fjord", "reservoir"]]] as never, layout: { "text-field": names().both, ...label(12), "text-font": ["Noto Sans Italic"] }, paint: { ...ink, "text-color": c.sea2, "text-halo-width": 0 } },
+        { id: "places", type: "symbol" as const, source: "city", "source-layer": "places", minzoom: 12, filter: ["in", ["get", "kind"], ["literal", ["neighbourhood", "macrohood"]]] as never, layout: { "text-field": names().both, ...label(12) }, paint: ink },
+        { id: "towns", type: "symbol" as const, source: "city", "source-layer": "places", maxzoom: 12.5, filter: ["any", ["in", ["get", "kind"], ["literal", ["country", "region"]]], ["in", ["get", "kind_detail"], ["literal", ["city", "town"]]]] as never, layout: { "text-field": names().one, ...label(12), "symbol-sort-key": ["-", 0, ["coalesce", ["get", "population_rank"], 0]] as never }, paint: ink },
         { id: "stations", type: "circle" as const, source: "stations", paint: { "circle-radius": 6, "circle-color": c.tunnel, "circle-stroke-color": c.word, "circle-stroke-width": 2, "circle-opacity": 0, "circle-stroke-opacity": 0 } },
         { id: "station-names", type: "symbol" as const, source: "stations", layout: { "text-field": ["get", "name"] as never, ...label(13), "text-offset": [0, 1.2] as [number, number], "text-anchor": "top" as const }, paint: { ...ink, "text-opacity": 0 } },
       ] : []),

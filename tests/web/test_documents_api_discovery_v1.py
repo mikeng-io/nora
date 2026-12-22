@@ -71,12 +71,12 @@ async def test_documents_list_is_unavailable_while_a_declared_space_cannot_be_li
     )
     client = await aiohttp_client(app)
 
-    listed = await client.get("/v1/documents/documents", headers=HEADERS_A)
+    listed = await client.get("/v1/files/documents", headers=HEADERS_A)
     assert listed.status == 200
     items = (await listed.json())["payload"]["items"]
     assert {item["id"] for item in items} == {str(declared), str(discovered)}
 
     listing_down = True
-    down = await client.get("/v1/documents/documents", headers=HEADERS_A)
+    down = await client.get("/v1/files/documents", headers=HEADERS_A)
     assert down.status == 503
     assert (await down.json())["outcome"] == "unavailable"

@@ -454,7 +454,7 @@ async def test_unattributed_carries_the_full_envelope(store):
     await store.append(message=_msg(raw=envelope))
     row = (await store.unattributed(limit=10))[0]
     assert row.raw_json is not None
-    assert json.loads(row.raw_json) == envelope
+    assert json.loads(row.raw_json) == {**envelope, "tags_everyone": False}
 
 
 async def test_unattributed_spans_conversations(store):
@@ -606,8 +606,8 @@ async def test_an_edit_folds_the_latest_text_onto_the_original_position(store):
         "the edit must fold AT the original's position, not append at the end"
     edited = rows[1]
     assert edited.id == original and edited.ts == 1
-    assert json.loads(edited.raw_json) == {"orig": 1}
-    assert edited.edit == RowEdit(ts=9, was="dinner at 7", raw_json=json.dumps({"edit": 9}))
+    assert json.loads(edited.raw_json) == {"orig": 1, "tags_everyone": False}
+    assert edited.edit == RowEdit(9, "dinner at 7", '{"edit": 9, "tags_everyone": false}')
     assert rows[0].edit is None and rows[2].edit is None
 
 

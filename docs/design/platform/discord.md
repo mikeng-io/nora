@@ -59,17 +59,20 @@ it.
 
 ## Outbound effects and receipts
 
-Sends, replies, reactions and edits follow the platform contract. A message id
-is the quote and reaction reference. Member, channel, voice-state and presence
-reads answer from the gateway's cache and are unavailable when the cache is not
-ready; they never report a member as offline because the cache is cold.
+Sends, replies, reactions, edits and polls follow the platform contract. A
+poll posts into the thread the turn is in and closes after a day. Discord lets
+no app vote, so a vote is unsupported. A message id is the quote and reaction
+reference. Member, channel, voice-state and presence reads answer from the
+gateway's cache and are unavailable when the cache is not ready; they never
+report a member as offline because the cache is cold.
 
 ## Media and native observations
 
 Attachments are held in custody as on every platform. Polls, pins, threads,
 membership and role changes, and reactions enter as typed events
 ([observations](observations.md)); a thread is a part of its parent room, not a
-room of its own.
+room of its own, and a private one is never admitted
+([resources](../identity/resources.md#declared-and-discovered)).
 
 ## Liveness and recovery
 

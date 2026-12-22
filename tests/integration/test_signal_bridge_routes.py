@@ -1107,10 +1107,10 @@ async def test_live_invocation_bound_by_deliverer_record_first(bridge_app):
     await adapter.close()
 
 
-async def test_same_action_different_code_conflicts(bridge_app):
-    """`request_hash` is over the FULL request: two sends sharing an
-    action_id but differing ONLY in the code stay fenced — replay protection
-    outlives the redaction."""
+async def test_a_second_code_on_one_otp_action_is_never_sent(bridge_app):
+    """`request_hash` is over the REDACTED request, or it would give the code
+    back: a second text on one challenge's action replays, and never leaves.
+    One challenge has one code, so nothing needs the code to fence."""
     bridge, client, daemon = bridge_app
     owner, cid = await _otp_owner(bridge)
     first = await client.post(
@@ -1120,7 +1120,7 @@ async def test_same_action_different_code_conflicts(bridge_app):
     second = await client.post(
         "/v1/actions", json=_send(f"{cid}:send:0", owner,
                                   text="code is 222222"), headers=AUTH)
-    assert second.status == 409
+    assert (await second.json())["state"] == "confirmed"
     assert len(daemon.sent) == 1  # the second code never left
     again = await client.post(
         "/v1/actions", json=_send(f"{cid}:send:0", owner,

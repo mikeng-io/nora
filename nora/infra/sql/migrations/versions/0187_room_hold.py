@@ -8,8 +8,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0185_room_hold"
-down_revision = "0184_compute_job_lease"
+revision = "0187_room_hold"
+down_revision = "0186_compute_job_lease"
 branch_labels = None
 depends_on = None
 

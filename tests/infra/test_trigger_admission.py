@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
@@ -10,7 +11,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from nora.config_reload import LivePolicy
 from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
-from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, ROLLUP_BUILD
+from nora.infra.sql.schema import (
+    PRESENCE_DERIVED_PLACES,
+    PRESENCE_FIXES,
+    ROLLUP_BUILD,
+    SOCIAL_POLL,
+)
 from nora.memory.app.admission import Stored
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import Condition, CreateIntention, Scope
@@ -21,9 +27,29 @@ from tests.infra.test_cognitive_graph_admission import PASS, PERSON, _authority
 from tests.infra.test_cognitive_graph_admission import engine as engine
 
 
+async def _record(engine, at: datetime) -> None:
+    """The person's position and Instagram posts are recorded; nothing else of theirs is."""
+    ms = int(at.timestamp() * 1000)
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(PRESENCE_FIXES).values(
+            circle_id="generated", person_id=PERSON.person_id, unit=PASS.unit, ts=ms, lat=0.0,
+            lng=0.0, wire_state="live", recorded_at=ms))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id="generated-poll", unit=PASS.unit, kind="item", table_name="social_poll"))
+        await conn.execute(sa.insert(SOCIAL_POLL).values(
+            network="instagram", person=PERSON.person_id, stage="probe", outcome="unchanged",
+            unit=PASS.unit, graph_id="generated-poll", asserted_at=at))
+
+
 async def _admit_trigger(engine, *, location: bool = True, about: str = PERSON.person_id,
+                         recorded: timedelta | None = timedelta(), social: bool = True,
                          **value: object):
+    if recorded is not None:
+        await _record(engine, datetime.now(UTC) - recorded)
     persons, policy, guard = _authority()
+    if not social:
+        persons = replace(persons, _social_off=frozenset({PERSON.person_id}))
+
     def held(location: bool) -> Policy:
         return Policy(tuple(
             replace(room, persons=frozenset({PERSON.person_id}), location=location)
@@ -93,10 +119,10 @@ async def test_a_trigger_names_a_place_its_items_can_carry(engine, value, admitt
         else (Refusal("unresolved_match", "trigger.value.where"),))
 
 
-@pytest.mark.parametrize(("about", "admitted"), [
+@pytest.mark.parametrize(("about", "named"), [
     ("admitted-page", True), ("retired-page", False), ("The event page", False),
 ])
-async def test_a_watch_trigger_names_an_entity(engine, about, admitted) -> None:
+async def test_a_watch_trigger_needs_an_entity_and_a_watch_on_it(engine, about, named) -> None:
     async with engine.begin() as conn:
         for id_, state in (("admitted-page", "admitted"), ("retired-page", "retired")):
             await conn.execute(sa.insert(REGISTRY).values(
@@ -106,5 +132,52 @@ async def test_a_watch_trigger_names_an_entity(engine, about, admitted) -> None:
                 state=state, exposure="external", identities=[], lineage={}, writer="fixture",
                 source_ref_kind="page", source_ref_value="https://public.example/x"))
     assert await _admit_trigger(engine, family="watch", kind="changed", about=about) == (
-        (Stored("arrival"),) if admitted
+        (Refusal("unrecorded_match", "trigger.value.family"),) if named
         else (Refusal("unresolved_match", "trigger.value.about"),))
+
+
+_NOW, _STOPPED = timedelta(), timedelta(days=8)
+_POST = {"family": "social", "kind": "post"}
+
+
+def _on(network: str) -> dict:
+    return {**_POST, "where": [{"field": "network", "op": "equals", "value": network}]}
+
+
+@pytest.mark.parametrize(("recorded", "value", "admitted"), [
+    (_NOW, {"kind": "stay_ended"}, True),
+    (None, {"kind": "stay_ended"}, False),
+    (_STOPPED, {"kind": "stay_ended"}, False),
+    (_NOW, _POST, True),
+    (_NOW, _on("instagram"), True),
+    (_NOW, _on("x"), False),
+    (None, _POST, False),
+    (_STOPPED, _POST, False),
+], ids=["position", "no-position", "position-stopped", "posts", "its-network",
+        "another-network", "no-posts", "posts-stopped"])
+async def test_a_trigger_waits_only_for_what_something_records(
+    engine, recorded, value, admitted,
+) -> None:
+    """An alert on posts nobody records was accepted, promised and never came due."""
+    assert await _admit_trigger(engine, recorded=recorded, **value) == (
+        (Stored("arrival"),) if admitted
+        else (Refusal("unrecorded_match", "trigger.value.family"),))
+
+
+@pytest.mark.parametrize(("value", "admitted"), [(_POST, False), ({"kind": "stay_ended"}, True)],
+                         ids=["posts", "position"])
+async def test_an_alert_on_posts_is_refused_once_their_author_switched_social_off(
+    engine, value, admitted,
+) -> None:
+    """Their last poll is still recent, but no later post will be recorded."""
+    assert await _admit_trigger(engine, social=False, **value) == (
+        (Stored("arrival"),) if admitted
+        else (Refusal("unrecorded_match", "trigger.value.family"),))
+
+
+@pytest.mark.parametrize("value", [{"kind": "stay_ended"}, _POST], ids=["position", "posts"])
+async def test_a_replay_sees_only_what_was_recorded_by_then(engine, value) -> None:
+    then = datetime.now(UTC) - timedelta(days=1)
+    replay = engine.execution_options(semantic_clock=lambda: then)
+    assert await _admit_trigger(replay, **value) == (
+        Refusal("unrecorded_match", "trigger.value.family"),)

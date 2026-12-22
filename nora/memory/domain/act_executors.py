@@ -20,6 +20,8 @@ EXECUTORS = MappingProxyType({
     "discord.command_reply": Executor("delivery", "unknown"),
     "platform.reply": Executor("delivery", "unknown"),
     "platform.reaction": Executor("delivery", "unknown"),
+    "platform.poll": Executor("delivery", "unknown"),
+    "platform.vote": Executor("effect", "unknown"),
     "platform.progress": Executor("delivery", "unknown"),
     "platform.otp": Executor("delivery", "unknown"),
     "signal.private_link": Executor("delivery", "unknown"),

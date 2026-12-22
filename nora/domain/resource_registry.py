@@ -78,8 +78,11 @@ class DiscoveredRooms:
         self._pending: dict[tuple[str, str], ChannelObservation] = {}
         self._listings: dict[str, frozenset[str]] = {}
         self._pending_listings: dict[str, frozenset[str]] = {}
+        #: Raised by every change of a sighting, so a reader knows that its reading still stands.
+        self.revision = 0
 
     def restore(self, rows: Iterable[ChannelObservation]) -> None:
+        self.revision += 1
         for row in rows:
             self._guilds.setdefault(row.guild_id, {}).setdefault(row.channel_id, row)
 
@@ -114,6 +117,7 @@ class DiscoveredRooms:
         known = self._guilds[row.guild_id]
         if known.get(row.channel_id) != row:
             known[row.channel_id] = row
+            self.revision += 1
             self._pending[row.guild_id, row.channel_id] = row
 
     def pending(self) -> tuple[tuple[ChannelObservation, ...], dict[str, frozenset[str]]]:
@@ -129,6 +133,16 @@ class DiscoveredRooms:
         for guild_id, channel_ids in listings.items():
             if self._pending_listings.get(guild_id) == channel_ids:
                 del self._pending_listings[guild_id]
+
+
+@dataclass(frozen=True)
+class _Reading:
+    """The rooms one reading of the channel directory gave, and what they were read from."""
+
+    listings: tuple[Mapping[str, str] | None, ...]
+    revision: int
+    rooms: tuple[tuple[RegisteredResource, Conversation], ...]
+    by_id: Mapping[tuple[str, str], tuple[RegisteredResource, Conversation]]
 
 
 def unit_address(unit: str) -> ResourceAddress:
@@ -210,6 +224,8 @@ class PolicyRegistry:
         self._refused: set[tuple[str, str]] = set()
         self._discovery_complete = not self._spaces
         self._discovery_failures = 0
+        self._unlisted: frozenset[ResourceAddress] = frozenset()
+        self._reading: _Reading | None = None
 
     def _room_parent(self, room: Conversation) -> ResourceAddress:
         for cid in room.ids:
@@ -296,10 +312,7 @@ class PolicyRegistry:
         guild_id, separator, channel_id = cid.partition("/")
         if not separator or not channel_id or (platform, guild_id) not in self._spaces:
             return None, None
-        for held, room in self._read_rooms():
-            if room.platform == platform and room.primary_id == cid:
-                return held, room
-        return None, None
+        return self._read_directory().by_id.get((platform, cid), (None, None))
 
     @property
     def discovery_complete(self) -> bool:
@@ -307,33 +320,76 @@ class PolicyRegistry:
         return self._discovery_complete
 
     @property
+    def unlisted_spaces(self) -> frozenset[ResourceAddress]:
+        """The spaces whose channels the last read could not list."""
+        return self._unlisted
+
+    def described(self) -> tuple[tuple[RegisteredResource, Conversation | None], ...]:
+        """Every registered resource with its entry, from one read of the channel directory:
+        a space's declared entry, a group room's settings, retired or not; `None` otherwise."""
+        rooms = {
+            (room.platform, room.primary_id or min(room.ids, default="")): room
+            for room in self._declared
+        }
+        declared: list[tuple[RegisteredResource, Conversation | None]] = []
+        for held in self._resources.values():
+            platform, _, rest = (unquote(part) for part in held.address.key.partition("/"))
+            entry: Conversation | None = None
+            if held.address.kind is ResourceKind.SPACE:
+                entry = self._spaces.get((platform, rest))
+            elif held.address.kind is ResourceKind.GROUP_ROOM:
+                entry = rooms.get((platform, rest))
+            declared.append((held, entry))
+        return (*declared, *self._read_rooms())
+
+    @property
     def discovery_failures(self) -> int:
         """Count of discovery reads that could not list every declared space."""
         return self._discovery_failures
 
-    def _read_rooms(self) -> list[tuple[RegisteredResource, Conversation]]:
+    def _read_rooms(self) -> tuple[tuple[RegisteredResource, Conversation], ...]:
+        return self._read_directory().rooms
+
+    def _read_directory(self) -> _Reading:
+        """Ask for every space's channels, and build the rooms anew only when something changed."""
+        listings = tuple(self._listing(guild_id) for _, guild_id in self._spaces)
+        self._unlisted = frozenset(
+            space_address(*space) for space, listing in zip(self._spaces, listings, strict=True)
+            if listing is None
+        )
+        self._discovery_complete = not self._unlisted
+        if not self._discovery_complete:
+            self._discovery_failures += 1
+        last = self._reading
+        if last is None or (last.listings, last.revision) != (listings, self._discovery.revision):
+            rooms = self._rooms_from(listings)
+            by_id = {(room.platform, room.primary_id): (held, room) for held, room in rooms}
+            # Copied: a directory may change the mapping it gave.
+            kept = tuple(None if listing is None else dict(listing) for listing in listings)
+            last = self._reading = _Reading(kept, self._discovery.revision, rooms, by_id)
+        return last
+
+    def _listing(self, guild_id: str) -> Mapping[str, str] | None:
         if self._channels is None:
-            self._discovery_complete = not self._spaces
-            if self._spaces:
-                self._discovery_failures += 1
-            return []
+            return None
+        try:
+            return self._channels.guild_channels(guild_id=guild_id)
+        except Exception as exc:  # noqa: BLE001 - an adapter failure is an unavailable read.
+            log.warning("channel directory read unavailable (%s)", type(exc).__name__)
+            return None
+
+    def _rooms_from(
+        self, listings: tuple[Mapping[str, str] | None, ...],
+    ) -> tuple[tuple[RegisteredResource, Conversation], ...]:
+        if self._channels is None:
+            return ()
         observations: list[tuple[Conversation, ChannelObservation]] = []
         listed_guilds: set[str] = set()
-        listed_spaces: set[tuple[str, str]] = set()
-        for (platform, guild_id), entry in self._spaces.items():
-            try:
-                listing = self._channels.guild_channels(guild_id=guild_id)
-            except Exception as exc:  # noqa: BLE001 - an adapter failure is an unavailable read.
-                log.warning("channel directory read unavailable (%s)", type(exc).__name__)
-                listing = None
+        for ((_, guild_id), entry), listing in zip(self._spaces.items(), listings, strict=True):
             self._discovery.apply_listing(guild_id, listing)
             if listing is not None:
                 listed_guilds.add(guild_id)
-                listed_spaces.add((platform, guild_id))
             observations.extend((entry, row) for row in self._discovery.observed(guild_id))
-        self._discovery_complete = len(listed_spaces) == len(self._spaces)
-        if not self._discovery_complete:
-            self._discovery_failures += 1
         counts = Counter(
             (entry.unit, fold_room_name(row.name))
             for entry, row in observations if not row.retired
@@ -355,7 +411,7 @@ class PolicyRegistry:
                 retired=row.retired,
             )
             rooms.append((resource, room))
-        return rooms
+        return tuple(rooms)
 
     def _accepts(
         self, entry: Conversation, row: ChannelObservation, counts: Counter[tuple[str, str]],
