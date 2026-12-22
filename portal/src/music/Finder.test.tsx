@@ -83,6 +83,22 @@ test("the arrows and Escape are left to the characters being composed", async ()
   // Safari ends composing before it sends the key, and marks it by its number alone.
   for (const as of [{ isComposing: true }, { keyCode: 229 }]) for (const key of ["ArrowDown", "Escape"]) await press(key, as);
   expect([rows().length, document.activeElement]).toEqual([2, field()]);
+  // The field would empty itself, so that is prevented.
+  const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: true });
+  await act(async () => { field().dispatchEvent(escape); });
+  expect(escape.defaultPrevented).toBe(true);
+});
+
+test("an answer that comes after somebody pressed elsewhere does not take the focus", async () => {
+  await type("tide");
+  await wait();
+  await type("weather");
+  await press("ArrowDown");
+  const elsewhere = document.body.appendChild(document.createElement("button"));
+  await act(async () => { elsewhere.dispatchEvent(new Event("pointerdown", { bubbles: true })); elsewhere.focus(); });
+  await wait();
+  expect(document.activeElement).toBe(elsewhere);
+  elsewhere.remove();
 });
 
 test("whoever is on a song when other songs replace it goes on from the field", async () => {

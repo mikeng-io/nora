@@ -55,8 +55,10 @@ export function Finder({ unit, add, busy }: { unit: string; add: AddSong; busy: 
   useEffect(() => {
     if (!shown) return;
     const close = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || composing(e)) return;
+      if (e.key !== "Escape") return;
+      // Left to itself, a search field is emptied by it, also of what was already there before the composing.
       e.preventDefault();
+      if (composing(e)) return;
       field.current?.focus();
       setOpen(false);
     };
