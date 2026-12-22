@@ -1,4 +1,4 @@
-"""Client sign-ins: the pure rules (fresh proof, which client is approvable) and what the
+"""Client sign-ins: the pure rule (which client is approvable) and what the
 command line does when the issuer or the kept file misbehaves. What needs a working issuer
 is proved against the real Hydra."""
 
@@ -12,32 +12,19 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 from nora.clients.login import _file_for, _save, run_logout, signed_in_token
-from nora.domain.authentication import ConsentRequest, PersonSession
-from nora.people.app.client_sign_in import DEVICE_GRANT, approvable, has_fresh_proof
+from nora.domain.authentication import ConsentRequest
+from nora.people.app.client_sign_in import DEVICE_GRANT, approvable
 
-NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 COMMAND_LINE = ConsentRequest(
     subject="person_alpha", client_id="cli-1", client_name="nora command line",
     scopes=("offline_access",), audience=("https://nora.example",),
     grant_types=(DEVICE_GRANT, "refresh_token"), public=True, own_lifespans=False)
-
-
-@pytest.mark.parametrize(("proven", "fresh"), [
-    (NOW - timedelta(minutes=1), True),
-    (NOW - timedelta(minutes=30), False),
-    (NOW + timedelta(minutes=1), False),  # a proof from the future is no proof
-])
-def test_fresh_proof_is_a_proof_made_within_the_window(proven: datetime, fresh: bool) -> None:
-    session = PersonSession(session_id="s", external_id="p", authenticated_at=proven,
-                            expires_at=NOW + timedelta(days=1), methods=("code",))
-    assert has_fresh_proof(session, now=NOW, window=timedelta(minutes=5)) is fresh
 
 
 @pytest.mark.parametrize("change", [
