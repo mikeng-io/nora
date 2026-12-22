@@ -6,17 +6,17 @@ import { ago } from "./common";
 
 const DAY = 24, SINCE = 71 * DAY;
 type Gap = [state: Interruption["state"], from: number, hours: number, reason?: Interruption["reason"]];
-/** Hours ago and how long. She was moved to another machine 40 days ago, so for a while nothing was recorded. */
-const MOVED: Gap = ["unknown", 40 * DAY, 9];
+/** Hours ago and how long. While she herself is off, nothing is recorded of any part. */
+const OFF: Gap = ["unknown", 40 * DAY, 9];
 const GAPS: Record<string, Gap[]> = {
-  "platform.whatsapp": [["unavailable", 12 * DAY, 7.4, "signed_out"], ["degraded", 33 * DAY, 0.4, "reconnecting"], MOVED, ["unavailable", 58 * DAY, 26, "signed_out"]],
-  "platform.signal": [["degraded", 25 * DAY, 1.2, "behind"], MOVED],
-  "platform.discord": [["unavailable", 5 * DAY, 0.7], MOVED, ["degraded", 63 * DAY, 3, "reconnecting"]],
-  "platform.telegram": [MOVED],
-  "platform.instagram": [["unavailable", 3 * DAY, 15, "refused"], ["degraded", 18 * DAY, 5], ["degraded", 19 * DAY, 8], MOVED, ["unavailable", 51 * DAY, 40, "signed_out"]],
-  positions: [["unavailable", 29 * DAY, 2.1, "not_answering"], MOVED],
-  activity: [MOVED],
-  social: [["degraded", 3, 3, "behind"], ["degraded", 9 * DAY, 11, "behind"], MOVED],
+  "platform.whatsapp": [["unavailable", 12 * DAY, 7.4, "signed_out"], ["degraded", 33 * DAY, 0.4, "reconnecting"], OFF, ["unavailable", 58 * DAY, 26, "signed_out"]],
+  "platform.signal": [["degraded", 25 * DAY, 1.2, "behind"], OFF],
+  "platform.discord": [["unavailable", 5 * DAY, 0.7], OFF, ["degraded", 63 * DAY, 3, "reconnecting"]],
+  "platform.telegram": [OFF],
+  "platform.instagram": [["unavailable", 3 * DAY, 15, "refused"], ["degraded", 18 * DAY, 5], ["degraded", 19 * DAY, 8], OFF, ["unavailable", 51 * DAY, 40, "signed_out"]],
+  positions: [["unavailable", 29 * DAY, 2.1, "not_answering"], OFF],
+  activity: [OFF],
+  social: [["degraded", 3, 3, "behind"], ["degraded", 9 * DAY, 11, "behind"], OFF],
 };
 /** Hours since each last carried something, and since when it is recorded; these are recorded only since lately. */
 const LATELY = 16 * DAY;
