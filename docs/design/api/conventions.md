@@ -25,7 +25,7 @@ cannot is a fault in the route, never an exception to the rule.
 | `POST /v1/{contract}/queries` | a read whose filter is a name, free text or a platform identifier |
 | `POST /v1/{contract}/operations` | every change |
 | `GET /v1/{contract}/operations/{id}` | what became of a change |
-| `PUT`, `GET /v1/{contract}/blobs/{key}` | the bytes of a file, under an opaque key and their hash |
+| `PUT`, `GET /v1/{contract}/blobs/{key}` | the bytes of a file, whole or one part of it, under an opaque key and their hash; access is asked for every part |
 | an operation, then its stream | live sound; its frames are not answers |
 | `GET /v1/changes` | [live changes](#live-changes) |
 | `POST /v1/sign-in/{step}` | a [sign-in step](../web/sign-in.md#what-people-can-reach-of-it): it opens a session or a client sign-in for whoever is signing in, so it has no actor and is no operation |
