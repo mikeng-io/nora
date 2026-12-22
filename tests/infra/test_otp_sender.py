@@ -359,25 +359,31 @@ async def test_only_the_latest_of_two_waiting_requests_is_sent(world):
 
 async def test_the_bridge_takes_a_code_send_only_for_a_request_whose_code_was_claimed(world):
     world.clock.now = datetime.now(UTC)
-    door = world.process()
-    challenge = await _record(door)
-    owner = ActionOwner(kind="otp_challenge", id=challenge)
-    engine = world.engines[0]
-    async with engine.begin() as conn:
-        await conn.execute(sa.insert(MESSAGES).values(
-            platform="signal", conversation_id=ACI.value, conversation_type="dm",
-            sender_id="generated-nora", ts=1, body="pending body", is_nora=1,
-            delivery_status="pending", raw_json=json.dumps({"tag_id": f"otp-{challenge}"})))
+    door, engine = world.process(), world.engines[0]
+    store = SqlOtpStore(engine)
 
-    async def verdict() -> bool:
+    async def pending(challenge: str) -> str:
         async with engine.begin() as conn:
-            return (await validate_owner(conn, platform="signal", account_key="generated",
-                                         owner=owner, target_id=ACI.value)).ok
+            await conn.execute(sa.insert(MESSAGES).values(
+                platform="signal", conversation_id=ACI.value, conversation_type="dm",
+                sender_id="generated-nora", ts=1, body="pending body", is_nora=1,
+                delivery_status="pending", raw_json=json.dumps({"tag_id": f"otp-{challenge}"})))
+        return challenge
 
-    assert await verdict() is False
-    assert await SqlOtpStore(engine).claim(challenge_id=uuid.UUID(challenge),
-                                           code_hash="a" * 64, now=world.clock.now)
-    assert await verdict() is True
+    async def verdict(challenge: str) -> bool:
+        async with engine.begin() as conn:
+            return (await validate_owner(
+                conn, platform="signal", account_key="generated",
+                owner=ActionOwner(kind="otp_challenge", id=challenge), target_id=ACI.value)).ok
+
+    closed = await pending(await _record(door))
+    assert await store.claim(challenge_id=uuid.UUID(closed), code_hash=None, now=world.clock.now)
+    assert await verdict(closed) is False
+    challenge = await pending(await _record(door))
+    assert await verdict(challenge) is False
+    assert await store.claim(challenge_id=uuid.UUID(challenge), code_hash="a" * 64,
+                             now=world.clock.now)
+    assert await verdict(challenge) is True
 
 
 async def test_a_full_round_leaves_no_code_or_name_in_logs_spans_metrics_or_rows(
@@ -521,3 +527,37 @@ async def test_more_requests_than_one_batch_are_all_sent_over_two_ticks(world):
     assert len(adapter.sent) == 16
     await sender.send_waiting()
     assert len({target.conversation_id for target, _ in adapter.sent}) == 17
+
+
+async def test_a_request_with_less_than_the_floor_left_is_not_offered_to_a_sender(world):
+    await _record(world.process())
+    store = SqlOtpStore(world.engines[0])
+    late = T0 + timedelta(minutes=4, seconds=40)
+    offered = [await store.unclaimed(now=late, floor=floor, platforms=["signal"], limit=16)
+               for floor in (timedelta(seconds=30), timedelta(0))]
+    assert [len(requests) for requests in offered] == [0, 1]
+
+
+class _Slow(FakeAdapter):
+    """A platform whose every send takes the clock forward by `takes`."""
+
+    def __init__(self, clock: _Clock, takes: timedelta) -> None:
+        super().__init__()
+        self.clock, self.takes = clock, takes
+
+    async def send(self, target: Any, text: str, *args: Any, **kwargs: Any) -> Any:
+        sent = await super().send(target, text, *args, **kwargs)
+        self.clock.now += self.takes
+        return sent
+
+
+async def test_a_request_whose_time_runs_low_during_a_batch_is_not_sent(world):
+    await world.admit("generated-other", "generated-other-account", OTHER)
+    door = world.process()
+    await _record(door)
+    late = await _record(door, OTHER.value)
+    adapter = _Slow(world.clock, timedelta(minutes=4, seconds=40))
+    await world.process({"signal": adapter}).send_waiting()
+    assert len(adapter.sent) == 1
+    assert await door.verify_account(challenge_id=late, code="123456", purpose="sign_in") is None
+    assert len(await _claims(world)) == 1

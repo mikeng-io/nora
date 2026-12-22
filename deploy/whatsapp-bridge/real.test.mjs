@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 const generatedChallenge0 = randomUUID();
 const generatedChallenge1 = randomUUID();
+const generatedChallenge2 = randomUUID();
 /**
  * real.test.mjs — the focused proofs that need REAL services, not fakes.
  *
@@ -574,6 +575,18 @@ test('real pg: non-work owner parity — otp/live/receipt/lease against real row
     const claimed = await h.store.reserve({ actionId: 'otp-r4',
       owner: { kind: 'otp_challenge', id: UNCODED, generation: null }, op: 'send', request: REQ });
     assert.equal(claimed.verdict, 'execute');
+    // A request closed without a code, its account having changed, is no owner either.
+    const CLOSED = generatedChallenge2;
+    await h.pool.query(
+      `INSERT INTO otp_challenge (challenge_id, person_id, purpose, platform, issued_at, expires_at)
+       VALUES ($1, 'person-1', 'sign_in', 'whatsapp', now(), now() + interval '10 minutes')`, [CLOSED]);
+    await h.pool.query(
+      `INSERT INTO messages (platform, conversation_id, is_nora, delivery_status, raw_json)
+       VALUES ('whatsapp', 'conv-1', 1, 'pending', $1)`, [JSON.stringify({ tag_id: `otp-${CLOSED}` })]);
+    await h.pool.query(`INSERT INTO otp_claim (challenge_id, code_hash) VALUES ($1, NULL)`, [CLOSED]);
+    const shut = await h.store.reserve({ actionId: 'otp-r5',
+      owner: { kind: 'otp_challenge', id: CLOSED, generation: null }, op: 'send', request: REQ });
+    assert.equal(shut.row.state, 'rejected');
     // Expired challenge → fenced.
     await h.pool.query(`UPDATE otp_challenge SET expires_at = now() - interval '1 minute' WHERE challenge_id = $1`, [CID]);
     const dead = await h.store.reserve({ actionId: 'otp-r2',
