@@ -902,7 +902,7 @@ async def _compose_dependencies(
         persons=persons,
         registry=registry,
         slots=slots,
-        owner=owner,
+        owner=owner, audit=audit,
         room_command=room_commands.is_command,
     )
     bridge_runtime = _bridge_runtime.bridge_runtime
