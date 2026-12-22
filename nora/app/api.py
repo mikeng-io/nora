@@ -373,15 +373,29 @@ def public_routes(
         routes.append(threads_route(graph=thread_graph(access), bindings=bindings,
                                     viewer_access=access, screen=screen,
                                     room_label=room_label))
+    routes += _management_routes(
+        bindings=bindings, topology=topology, authority=authority, room_label=room_label,
+        statement_reads=statement_reads, statements=statements, roster_services=roster_services,
+    )
+    return tuple(routes)
+
+
+def _management_routes(
+    *,
+    bindings: BindingStore,
+    topology: TopologySource | None,
+    authority: AuthorityService | None,
+    room_label: Callable[[str, str], str] | None,
+    statement_reads: StatementReads | None,
+    statements: StatementRecord | None,
+    roster_services: Mapping[str, frozenset[str]] | None,
+) -> list[CollectionRoute[Any]]:
+    """The rooms a person may view, what they manage, and the statements standing there."""
+    routes: list[CollectionRoute[Any]] = []
     if topology is not None and authority is not None and room_label is not None:
-        routes.append(
-            rooms_route(
-                bindings=bindings,
-                topology=topology,
-                authority=authority,
-                room_label=room_label,
-            )
-        )
+        routes.append(rooms_route(
+            bindings=bindings, topology=topology, authority=authority, room_label=room_label,
+        ))
     if topology is not None and authority is not None:
         routes.append(resources_route(topology=topology, authority=authority))
     if statement_reads is not None or statements is not None:
@@ -391,7 +405,7 @@ def public_routes(
             topology=topology, authority=authority, reads=statement_reads, record=statements,
             bindings=bindings, services=roster_services,
         ))
-    return tuple(routes)
+    return routes
 
 
 def public_operations(
