@@ -180,7 +180,8 @@ p { text-wrap: pretty; }
 @media (max-width: 639px) { .dance { width: min(100%, 40svh); } }
 @media (max-width: 639px) and (max-height: 600px) { .dance { width: 26svh; } }
 @container (min-width: 760px) {
-  .mus { grid-template: "top add" auto "now list" 1fr / minmax(0, 1fr) minmax(0, 1fr); column-gap: 56px; }
+  /* What a search finds runs down beside the player; the title's row has a height of its own, so it takes none of it. */
+  .mus { grid-template: "top add" minmax(48px, max-content) "now add" auto "now list" 1fr / minmax(0, 1fr) minmax(0, 1fr); column-gap: 56px; }
   .mus-top { grid-area: top; } .mus-add { grid-area: add; margin: 0; } .mus-list { grid-area: list; }
   .mus-now { grid-area: now; position: sticky; top: 32px; align-self: start; }
 }
@@ -654,6 +655,8 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
 .words code { font: 450 .92em/1.4 var(--mono); background: var(--p4); border-radius: 6px; padding: 1px 5px; }
 .doc pre { font: 450 13px/1.6 var(--mono); background: var(--p4); border-radius: 16px; padding: 12px 14px; overflow-x: auto; }
 .wide { overflow-x: auto; min-width: 0; }
+/* A page is wide too, and must not scroll by itself: nothing in it could then stay in view. */
+.in.wide { overflow-x: clip; }
 .wide table, .fig table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .wide th, .wide td, .fig th, .fig td { text-align: left; vertical-align: top; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--p6); }
 .wide th { font-weight: 500; color: var(--soft); }
