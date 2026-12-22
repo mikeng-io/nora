@@ -146,6 +146,27 @@ async def test_a_story_names_every_frame_by_a_turn_code_and_never_by_its_link(wo
     assert len(kept.saved) == 1
 
 
+async def test_a_story_frame_is_never_answered_from_a_cached_reading_of_the_same_bytes(world):
+    """The same media read outside a story fills both caches. The frames are still looked at
+    afresh, by the automatic read and by a follow-up on the frame's code."""
+    tools = world.tools()
+    for item in world.bridge.story["body"]["items"]:
+        await tools["media_fetch"](url=item["url"])
+    assert world.descriptions.remembered and world.videos.puts
+    seeded = len(world.vision.prompts)
+    for item in world.bridge.story["body"]["items"]:
+        await tools["media_fetch"](url=item["url"])
+    assert len(world.vision.prompts) == seeded   # the caches do serve these bytes
+
+    story = await tools["social_fetch"](platform="instagram", person="Quinn", what="story")
+    assert story["status"] == "ok"
+    assert len(world.vision.prompts) == seeded + len(story["items"])
+
+    for item in story["items"]:
+        assert (await tools["media_fetch"](code=item["code"]))["status"] == "ok"
+    assert len(world.vision.prompts) == seeded + 2 * len(story["items"])
+
+
 async def test_shorter_windows_do_not_shrink_the_automatic_read_limit(world):
     world.reconfigure(video_chunk_seconds=10)
     out = await world.make()(link=_POST_LINK)

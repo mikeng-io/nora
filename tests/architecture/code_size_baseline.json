@@ -95,7 +95,7 @@
  },
  "nora/agent/guards.py": {
   "functions": {
-   "Deliverer.deliver": 223
+   "Deliverer.deliver": 220
   }
  },
  "nora/agent/registry.py": {
@@ -106,7 +106,7 @@
  },
  "nora/agent/relay.py": {
   "functions": {
-   "Relay.send": 145
+   "Relay.send": 142
   }
  },
  "nora/agent/shared_state.py": {
@@ -121,7 +121,7 @@
  },
  "nora/agent/whereis.py": {
   "functions": {
-   "Whereis.locate": 183
+   "Whereis.locate": 182
   }
  },
  "nora/analytics/rollup.py": {
@@ -131,7 +131,7 @@
   }
  },
  "nora/app/bridge_queue.py": {
-  "file_lines": 1022,
+  "file_lines": 1019,
   "functions": {
    "WorkRunner._run_ingest": 155
   }
@@ -210,7 +210,7 @@
  },
  "nora/engagement/pipeline.py": {
   "functions": {
-   "EngagementPipeline._run_turn": 361
+   "EngagementPipeline._run_turn": 359
   }
  },
  "nora/infra/image_gen/xai_adapter.py": {
@@ -219,7 +219,7 @@
   }
  },
  "nora/infra/sql/audit.py": {
-  "file_lines": 930,
+  "file_lines": 940,
   "functions": {
    "reaction_states": 154
   }
@@ -251,7 +251,7 @@
   }
  },
  "nora/infra/sql/schema.py": {
-  "file_lines": 4529
+  "file_lines": 4554
  },
  "nora/infra/sql/stimuli.py": {
   "functions": {
@@ -264,7 +264,7 @@
   }
  },
  "nora/obs/metric_specs.py": {
-  "file_lines": 1497
+  "file_lines": 1504
  },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1765,

@@ -429,7 +429,7 @@ def test_the_schema_requires_platform_and_query():
 
     spec = next(s for s in _specs(None) if s.name == "social_search")
     schema = adapt(spec).tool_spec["inputSchema"]["json"]
-    assert set(schema["properties"]) == {"platform", "query", "kind", "limit"}
+    assert set(schema["properties"]) == {"platform", "query", "limit"}
     assert set(schema["required"]) == {"platform", "query"}
 
 
