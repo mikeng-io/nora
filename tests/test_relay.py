@@ -619,9 +619,9 @@ async def test_room_identity_includes_the_network_even_when_ids_match():
     assert fire.spoken == [("signal", DISCORD_ROOM, "Miles: we're starting")]
 
 
-async def test_a_relay_neither_leaves_nor_reaches_a_portal_room():
+async def test_a_relay_neither_leaves_nor_reaches_a_portal_room(caplog):
     """Relaying from the portal comes later, and a portal room is never a destination: it is
-    its person's own, and no room list names it."""
+    its person's own, and no room list names it. The log names no person either."""
     rooms = _policy().conversations
     policy = Policy(conversations=rooms, _primary="friends",
                     _by_id={(c.platform, cid): c for c in rooms for cid in c.ids})
@@ -634,4 +634,5 @@ async def test_a_relay_neither_leaves_nor_reaches_a_portal_room():
 
     assert out_of["status"] == "refused" and out_of["note"].strip()
     assert [out["status"] for out in into] == ["refused"] * 3
+    assert "no such room" in caplog.text and MILES.person_id not in caplog.text
     assert fire.spoken == []

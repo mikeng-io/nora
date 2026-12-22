@@ -86,13 +86,17 @@ async def test_a_private_message_is_never_recorded_even_in_a_listed_room(
     assert room not in caplog.text and "+85200000001" not in caplog.text
 
 
-@pytest.mark.parametrize(("kind", "named"), [("dm", False), ("group", True)])
-async def test_a_private_messages_trace_does_not_name_its_chat(exported_spans, kind, named):
+@pytest.mark.parametrize(("platform", "kind", "named"), [
+    ("signal", "dm", False), (PORTAL, "group", False), ("signal", "group", True)])
+async def test_a_private_messages_trace_does_not_name_its_chat(
+    exported_spans, platform, kind, named,
+):
     pipeline = pipelines._pipeline(
         persons=pipelines._known_persons(), policy=TriggerTextPolicy("nora.000"),
         spawn=lambda c: c.close(), allowlist=pipelines._policy_of())
     message = dataclasses.replace(
-        pipelines._msg(), conversation_id="+85200000001", conversation_type=kind)
+        pipelines._msg(), platform=platform, conversation_id="+85200000001",
+        conversation_type=kind)
     with span("kept", **{TRACE_KIND: "generation"}):  # an ingest alone is exported only on error
         await pipeline.run(message=message)
     spans = exported_spans.get_finished_spans()

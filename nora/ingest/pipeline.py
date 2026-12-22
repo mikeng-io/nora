@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 from nora.access import IdentityAccess
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import AUTHORITY_BLOCKED, CheckResult, Verdict
 from nora.domain.models import EditedMessage, NormalizedMessage, PersonRef, Touch
 from nora.domain.ports import (
@@ -159,8 +160,8 @@ class IngestPipeline:
             "ingest",
             **{TRACE_KIND: "plumbing",
                "nora.platform": message.platform,
-               # A private chat's id is somebody's number.
-               **({} if message.conversation_type == "dm"
+               # A private chat's id is somebody's number, a portal room's a person's id.
+               **({} if message.conversation_type == "dm" or message.platform == PORTAL
                   else {"nora.conversation_id": message.conversation_id}),
                "nora.conversation_type": message.conversation_type,
                "nora.attachments": len(message.media)},

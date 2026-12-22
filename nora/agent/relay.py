@@ -158,9 +158,8 @@ class Relay:
             room, unit=source.unit,
         )
         if not matches:
-            log.warning(
-                "relay refused: no %r room in unit %r", room, source.unit,
-            )
+            # Not what was asked for: it can be a person's id or name.
+            log.warning("relay refused: no such room in unit %r", source.unit)
             return self._refuse(
                 "unknown_room",
                 "There's no such place I can reach from here. Say so rather than "
