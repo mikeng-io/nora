@@ -163,7 +163,7 @@ as Nora does. It keeps metrics but does not serve them.
 What it does not do:
 
 - It cannot send a sign-in code, so both sign-in steps answer unavailable.
-- A portal message is always unavailable here.
+- A new portal message is never recorded here: sending one answers unavailable.
 - Files' bytes come only from `[media.rustfs]`. Without it, its keys or the media
   key they are unavailable; the door never reads or makes a media folder.
 - A Discord server in the policy has its channels listed only by a running Nora.
