@@ -17,7 +17,13 @@ from nora.computer import (
     computer_exports_route,
     is_export_blob_key,
 )
-from nora.conversation import DirectAccess, TranscriptRows, messages_route
+from nora.conversation import (
+    DirectAccess,
+    PortalLines,
+    TranscriptRows,
+    message_operations_route,
+    messages_route,
+)
 from nora.documents import (
     DocumentChangeAudience,
     documents_blob_route,
@@ -377,10 +383,15 @@ def public_operations(
     bindings: BindingStore | None = None,
     sessions: SessionAuthority | None = None,
     fresh_proof_seconds: float | None = None,
+    portal_lines: PortalLines | None = None,
+    direct_access: DirectAccess | None = None,
+    primary_unit: Callable[[], str | None] | None = None,
+    portal_answered: bool = False,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves, gathered from its owners. People's
     routes and memory's forget take `fresh_proof_seconds` from `[identity.managed]`, never a
-    silent default."""
+    silent default. `portal_answered` says a runner answers portal turns: until one is
+    composed, a portal message is unavailable."""
     routes: list[OperationRoute] = []
     if bindings is not None or sessions is not None:
         if bindings is None or sessions is None or fresh_proof_seconds is None:
@@ -416,6 +427,13 @@ def public_operations(
                     fresh_proof=fresh_proof.missing_step,
                 )
             )
+    if any(dep is not None for dep in (portal_lines, direct_access, primary_unit)):
+        if portal_lines is None or direct_access is None or primary_unit is None:
+            raise ValueError("portal_lines, direct_access and primary_unit go together")
+        routes.append(message_operations_route(
+            lines=portal_lines, access=direct_access, primary_unit=primary_unit,
+            answered=portal_answered,
+        ))
     if documents is not None and topology is not None and authority is not None:
         routes.append(
             documents_operations_route(

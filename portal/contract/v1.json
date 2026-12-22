@@ -1034,6 +1034,37 @@
     "title": "MessageItem",
     "type": "object"
    },
+   "MessageOperationItem": {
+    "description": "One recorded message: its operation, and the line `GET /v1/graph/messages` shows.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "message",
+      "title": "Kind",
+      "type": "string"
+     },
+     "message_id": {
+      "title": "Message Id",
+      "type": "string"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "message_id",
+     "recorded_at"
+    ],
+    "title": "MessageOperationItem",
+    "type": "object"
+   },
    "OperationOutcome": {
     "description": "Closed set of outcomes for every API operation.",
     "enum": [
@@ -3372,10 +3403,14 @@
         "$ref": "#/components/schemas/IntakeOperationItem"
        },
        {
+        "$ref": "#/components/schemas/MessageOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "title": "Payload"
      },
      "scope": {
       "anyOf": [
@@ -3411,7 +3446,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[IntakeOperationItem]",
+    "title": "ReadEnvelope[Union[IntakeOperationItem, MessageOperationItem]]",
     "type": "object"
    },
    "intake_operations.result": {
@@ -3428,10 +3463,14 @@
         "$ref": "#/components/schemas/IntakeOperationItem"
        },
        {
+        "$ref": "#/components/schemas/MessageOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
-      "default": null
+      "default": null,
+      "title": "Payload"
      },
      "scope": {
       "anyOf": [
@@ -3467,7 +3506,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[IntakeOperationItem]",
+    "title": "OperationEnvelope[Union[IntakeOperationItem, MessageOperationItem]]",
     "type": "object"
    },
    "management_operations.end_session": {
@@ -3608,6 +3647,33 @@
      "from"
     ],
     "title": "OperationEnvelope[ManagementOperationItem]",
+    "type": "object"
+   },
+   "message_operations.message": {
+    "additionalProperties": false,
+    "description": "Typed request body for `message`: what the signed-in person says to Nora. The room, the\nsender and the time are Nora's to stamp, never the request's.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "message",
+      "title": "Kind",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "text"
+    ],
+    "title": "SendMessageOperation",
     "type": "object"
    },
    "messages.list": {
@@ -6002,6 +6068,7 @@
   },
   "/v1/intake/operations": {
    "post": {
+    "description": "An identity another owner of this contract already holds is `rejected` with no payload and changes nothing; its record reads back by id.",
     "operationId": "submit_intake_operations",
     "parameters": [
      {
@@ -6021,7 +6088,8 @@
         "discriminator": {
          "mapping": {
           "dispute": "#/components/schemas/intake_operations.dispute",
-          "forget": "#/components/schemas/intake_operations.forget"
+          "forget": "#/components/schemas/intake_operations.forget",
+          "message": "#/components/schemas/message_operations.message"
          },
          "propertyName": "kind"
         },
@@ -6031,6 +6099,9 @@
          },
          {
           "$ref": "#/components/schemas/intake_operations.forget"
+         },
+         {
+          "$ref": "#/components/schemas/message_operations.message"
          }
         ]
        }
@@ -6170,7 +6241,8 @@
     "x-nora-name": "intake_operations",
     "x-nora-operation-kinds": [
      "dispute",
-     "forget"
+     "forget",
+     "message"
     ],
     "x-nora-outcomes": [
      "complete",

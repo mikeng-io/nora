@@ -291,6 +291,12 @@ IDX_MESSAGES_UNOWNED_DIRECT = sa.Index(
     "idx_messages_unowned_direct", MESSAGES.c.person_id,
     postgresql_where=sa.text("conversation_type = 'dm' AND direct_owner IS NULL"),
 )
+#: A portal line's handle is its operation's identity: one line per operation and room.
+UQ_MESSAGES_PORTAL_OPERATION = sa.Index(
+    "uq_messages_portal_operation",
+    MESSAGES.c.platform, MESSAGES.c.conversation_id, MESSAGES.c.platform_message_id,
+    unique=True, postgresql_where=sa.text("platform = 'portal'"),
+)
 
 # Trigrams support substring search without relying on word boundaries.
 IDX_MESSAGES_BODY_TRGM = sa.Index(

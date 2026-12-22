@@ -21,6 +21,8 @@ import pytest
 
 from nora.access import IdentityAccess
 from nora.agent.relay import Relay
+from nora.domain.identity import room_handle
+from nora.domain.lineage import PORTAL, room_key
 from nora.domain.models import PersonRef
 from nora.domain.ports import AdapterHealth
 from nora.engagement.self_presence import PresenceReader
@@ -615,3 +617,21 @@ async def test_room_identity_includes_the_network_even_when_ids_match():
     out = await _send(relay, room="Friends")
     assert out["status"] == "ok"
     assert fire.spoken == [("signal", DISCORD_ROOM, "Miles: we're starting")]
+
+
+async def test_a_relay_neither_leaves_nor_reaches_a_portal_room():
+    """Relaying from the portal comes later, and a portal room is never a destination: it is
+    its person's own, and no room list names it."""
+    rooms = _policy().conversations
+    policy = Policy(conversations=rooms, _primary="friends",
+                    _by_id={(c.platform, cid): c for c in rooms for cid in c.ids})
+    assert policy.conversation(PORTAL, MILES.person_id) is not None
+    relay, fire, _ = _relay(policy)
+
+    out_of = await _send(relay, from_platform=PORTAL, from_conversation_id=MILES.person_id)
+    into = [await _send(relay, room=room) for room in (
+        PORTAL, room_handle(room_key(PORTAL, MILES.person_id)), MILES.person_id)]
+
+    assert out_of["status"] == "refused" and out_of["note"].strip()
+    assert [out["status"] for out in into] == ["refused"] * 3
+    assert fire.spoken == []

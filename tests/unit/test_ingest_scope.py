@@ -11,12 +11,13 @@ from pathlib import Path
 
 import pytest
 
+from nora.domain.lineage import PORTAL
 from nora.domain.models import NormalizedMessage
 from nora.ingest.policy import TriggerTextPolicy
 from nora.ingest.stages import scope
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import TRACE_KIND, span
-from nora.policy import load_policy
+from nora.policy import Conversation, Policy, load_policy
 from tests.unit import test_ingest_pipeline as pipelines
 
 ALLOWED = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
@@ -97,3 +98,19 @@ async def test_a_private_messages_trace_does_not_name_its_chat(exported_spans, k
     spans = exported_spans.get_finished_spans()
     assert "ingest" in {s.name for s in spans}
     assert ("+85200000001" in str([dict(s.attributes or {}) for s in spans])) is named
+
+
+async def test_a_group_line_on_the_portal_is_refused_and_its_person_not_logged(caplog):
+    """A portal line comes through Nora's API alone: ingest admits none, even where a portal
+    room exists for the person it would name."""
+    room = Conversation("signal", frozenset({ALLOWED}), frozenset({"miles"}),
+                        primary_id=ALLOWED, unit="fixture-unit")
+    policy = Policy((room,), _primary="fixture-unit", _by_id={("signal", ALLOWED): room})
+    assert policy.conversation(PORTAL, "fixture-person") is not None
+    metrics = Metrics()
+
+    line = _msg("fixture-person", platform=PORTAL, sender="fixture-person")
+
+    assert await scope.run(message=line, policy=policy, metrics=metrics) is False
+    assert metrics.get("nora_denied_conversations_total", platform=PORTAL) == 1
+    assert "fixture-person" not in caplog.text

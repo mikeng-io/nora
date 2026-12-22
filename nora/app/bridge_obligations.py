@@ -1,4 +1,4 @@
-"""Enqueue the turn for an admitted tag or verified room command."""
+"""Enqueue the turn for an admitted tag, a verified room command or a portal message."""
 
 from __future__ import annotations
 
@@ -6,7 +6,30 @@ import uuid
 from typing import Any
 
 from nora.app.bridge_payloads import _decision_dict
+from nora.domain.lineage import PORTAL
+from nora.domain.models import NormalizedMessage
+from nora.domain.ports import EngageDecision
 from nora.platform.bridge.rehydrate import message_to_dict
+
+#: A portal message is said to Nora alone: it is always answered.
+PORTAL_DECISION = EngageDecision(engage=True, reason="portal_message")
+
+
+def turn_payload(
+    *, tag_id: str, message: NormalizedMessage, row_id: int, decision: Any, occasion: str,
+    stream: Any = None, stream_id: Any = None,
+) -> dict[str, Any]:
+    """What a `turn` row carries for the message it answers."""
+    return {
+        "tag_id": tag_id,
+        "stream": stream,
+        "stream_id": stream_id,
+        "message": message_to_dict(message),
+        "message_row_id": row_id,
+        "decision": _decision_dict(decision),
+        "occasion": occasion,
+        "admission": None,
+    }
 
 
 async def enqueue_downstream(
@@ -29,15 +52,26 @@ async def enqueue_downstream(
             account_key=work.account_key,
             conversation_id=work.conversation_id,
             payload={
-                "tag_id": tag_id,
-                "stream": work.payload.get("stream"),
-                "stream_id": work.payload.get("stream_id"),
-                "message": message_to_dict(message),
-                "message_row_id": row_id,
-                "decision": _decision_dict(decision),
-                # The explicit-command occasion survives durable rehydration.
-                "occasion": "room_command" if command else "tag",
-                "admission": None,
+                **turn_payload(
+                    tag_id=tag_id, message=message, row_id=row_id, decision=decision,
+                    # The explicit-command occasion survives durable rehydration.
+                    occasion="room_command" if command else "tag",
+                    stream=work.payload.get("stream"),
+                    stream_id=work.payload.get("stream_id"),
+                ),
                 **downstream,
             })
     return command
+
+
+async def enqueue_portal_turn(
+    conn: Any, message: NormalizedMessage, row_id: int, *, store: Any,
+) -> None:
+    """The turn a portal message is owed, in the line's transaction: no bridge event, no stream,
+    the room its sender's."""
+    await store.enqueue_work(
+        conn, event_id=None, kind="turn", ordinal=1, platform=PORTAL, account_key=PORTAL,
+        conversation_id=message.conversation_id,
+        payload=turn_payload(tag_id=uuid.uuid4().hex[:12], message=message, row_id=row_id,
+                             decision=PORTAL_DECISION, occasion="tag"),
+    )
