@@ -29,7 +29,7 @@ nothing of its own.
 | **people now** | the current position of each person sharing with the viewer | their picture, with the age of the position |
 | **stays** | computed stays | a place, from when to when, and who of those visible was there too |
 | **trips** | computed trips | one line in the person's colour; a [train ride](#trains) is dotted along the rail line |
-| **together** | computed co-locations and outings | who, where and when |
+| **together** | computed co-locations and outings | who, where and when; at that moment one outline holds their pictures and one pulse is theirs. Being near each other is not being together, so others only stand side by side |
 | **events** | open threads with a place and a time | a flag at the place, which opens who made it, when, and what each person answered; a place not settled yet has a flag at each candidate |
 | **places** | homes and other [saved places](../location/README.md#place-resolution), and public places that a visible event or stay names | a mark for what it is, which opens who saved it, who may see it and what happens there |
 | **a guess** | a forecast from the viewer's own routine | words marked as a guess on their own day, never a pin or a line; another person's is never shown |
@@ -42,6 +42,12 @@ follows the same moment.
 **One person's route at a time.** Choosing a person follows them while they move and
 opens their day, newest first. Only then is their route drawn, up to the moment shown.
 Everyone's routes are never drawn together.
+
+**The ground is drawn in one of three ways**, chosen on the device: from straight above,
+standing up with its buildings and hills, or as photographs from the air. What lies on it is
+the same in all three. Around the city an installation chose there are streets, buildings and
+hills; beyond it only the outline of the world, and the map says so where streets would be
+expected.
 
 **Each kind can be hidden.** People, events and places are shown or hidden by the viewer,
 for that viewer. A kind hidden from the map is hidden from its list too, and the switch
@@ -70,6 +76,10 @@ opened by a link, so an answer of Nora's can open the map at what it says.
   still name places and never carry one.
 - The basemap is served from the portal's own origin, so no map provider learns where
   anyone is or who is looking.
+- Photographs from the air belong to somebody else, and are too many to keep. The
+  installation's own server fetches them, so their owner learns that an area was looked at,
+  never by whom or that anyone is there. An installation that does not want even that leaves
+  them out, and the map does not offer them.
 
 - A saved place is shown to the people of its circle and to nobody else, a home
   included. What an event says of a place outside the viewer's reach is its name, as

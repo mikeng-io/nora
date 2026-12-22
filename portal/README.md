@@ -40,6 +40,20 @@ Settings has switches for the sample: another person answering an offer, a phone
 signal, location stopping, and going offline, so each state a screen must show can be
 seen. In the sample, the sign-in code is 246810.
 
+## Satellite
+
+The photographs from the air are the Lands Department's, and stay on its servers: the portal asks
+for `/basemap/aerial/{z}/{x}/{y}.png` on its own origin, and whatever serves the portal fetches the
+tile without passing on who asked. The dev server does this (`vite.config.ts`). A build offers
+Satellite only with `VITE_NORA_AERIAL=on`, once its host has such a route; it must answer 404 where
+the owner answers 204. Their mark, fetched with the map, and their
+credit are in the map's credit, as their terms ask.
+
+## Faces
+
+`src/shell/looks.ts` draws a face for each person with DiceBear's «Moods» (public domain), on the
+device and in the page's colours. A person's id decides it until they choose another under You.
+
 ## Documents, cards and the conversation
 
 A document and the card on a message are specifications Nora writes, drawn by json-render. What a
@@ -84,5 +98,6 @@ scripts/basemap.sh
 ```
 
 (it needs the go-pmtiles command or Docker; give it a `west,south,east,north` box for another
-city). Without them the page says the map could not be drawn, and the list beside it still
+city). Inside the box, all of Hong Kong unless told otherwise, is everything down to each building;
+outside it is the outline of the world. Without them the page says the map could not be drawn, and the list beside it still
 says where everyone is.
