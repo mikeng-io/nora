@@ -293,19 +293,20 @@ class ComputeJobPoller:
             for _ in finished:
                 self._metrics.inc("nora_compute_jobs_delivered_total", outcome=DEFERRED)
             return
+        taken: list[ComputeJob] = []
         claimed: list[tuple[ComputeJob, JobResult, Event]] = []
         outcome: str | None = None
         try:
-            outcome = await hold.run(self._speak_held(first, finished, claimed))
+            outcome = await hold.run(self._speak_held(first, finished, taken, claimed))
         except HoldLost:
             log.warning("compute jobs %s: the room's hold was lost mid-delivery",
-                        [str(job.id) for job, _, _ in claimed])
+                        [str(job.id) for job in taken])
             outcome = FAILED_ERROR
         finally:
             await self._slots.release_and_dispatch(slot)
         if outcome != SENT and hold.lost and not hold.spoke:
             # Nothing reached the room before the hold was lost: the jobs wait for the next tick.
-            for job, _, _ in claimed:
+            for job in taken:
                 await self._requeue(job)
             return
         # Use the shared success constant because this comparison determines the durable
@@ -324,9 +325,10 @@ class ComputeJobPoller:
 
     async def _speak_held(
         self, first: ComputeJob, finished: list[tuple[ComputeJob, JobResult]],
-        claimed: list[tuple[ComputeJob, JobResult, Event]],
+        taken: list[ComputeJob], claimed: list[tuple[ComputeJob, JobResult, Event]],
     ) -> str | None:
-        """Under the room's hold: check access, claim, and speak; None when nothing is to say."""
+        """Under the room's hold: check access, claim, and speak; None when nothing is to say.
+        `taken` gains each job as it is claimed, `claimed` those ready to be spoken of."""
         verdict = await self._access_or_files().permitted(
             platform=first.platform, conversation_id=first.conversation_id,
             person_id=first.requester_person_id,
@@ -354,7 +356,7 @@ class ComputeJobPoller:
                         "nora_compute_jobs_delivered_total", outcome=FAILED_POLICY,
                     )
             return None
-        ready = await self._claimed(finished)
+        ready = await self._claimed(finished, taken)
         # Speak only for jobs still ours: a peer may have recovered one while this process
         # stalled past its lease.
         held = await self._store.renew([job.id for job, _, _ in ready]) if ready else set()
@@ -382,7 +384,7 @@ class ComputeJobPoller:
         self._metrics.inc("nora_compute_jobs_delivered_total", outcome=DEFERRED)
 
     async def _claimed(
-        self, finished: list[tuple[ComputeJob, JobResult]],
+        self, finished: list[tuple[ComputeJob, JobResult]], taken: list[ComputeJob],
     ) -> list[tuple[ComputeJob, JobResult, Event]]:
         """The finished jobs this pass claimed, each with its occasion."""
         out: list[tuple[ComputeJob, JobResult, Event]] = []
@@ -397,6 +399,7 @@ class ComputeJobPoller:
                 if not await self._store.claim(job.id):
                     # Already claimed by an earlier tick's overlapping poll.
                     continue
+                taken.append(job)
                 readback = await self._read_back(job, result.document_ids)
                 # ponytail: the media index's metric is video's, the one kind that carries bytes
                 # today; a second such kind names its own.

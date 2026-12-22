@@ -610,6 +610,32 @@ async def test_a_job_whose_hold_is_lost_before_she_speaks_waits_for_the_next_tic
         await jobs.aclose()
 
 
+async def test_a_job_whose_hold_is_lost_while_it_is_prepared_waits_for_the_next_tick(
+    clean_pg_url, processes,
+):
+    job, spoken = _job(), []
+    jobs = _store(clean_pg_url, "a")
+    try:
+        await jobs.create(job)
+        poller = _delivery(jobs, processes(), lambda occasion: _confirmed_speech(spoken), job)
+        read_back = poller._read_back
+
+        async def lost_after_the_claim(*args):
+            CURRENT_HOLD.get().lose()
+            await asyncio.sleep(0)
+
+        poller._read_back = lost_after_the_claim
+        await poller.tick()
+        assert (await jobs.get(job.id)).state.value == "pending"  # not left in delivery
+
+        poller._read_back = read_back
+        await poller.tick()
+        assert spoken == ["delivered"]
+        assert (await jobs.get(job.id)).state.value == "done"
+    finally:
+        await jobs.aclose()
+
+
 async def _sent_then_lost(occasion) -> str:
     """A turn that sent, then found its hold lapsed on a later message, and ended by itself."""
     CURRENT_HOLD.get().spoke = True
