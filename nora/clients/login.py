@@ -2,7 +2,7 @@
 
 Login registers the device at the issuer the server names and waits for the person's
 approval in the browser; the sign-in is kept where only this user can read it. Logout
-removes the registration, reads back that Nora refuses it, and forgets it.
+removes the registration at the issuer, which ends the sign-in, and forgets it.
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from .api import (
-    CONTRACT_PATH,
     DEFAULT_TIMEOUT_SECONDS,
     EXIT_NOT_SIGNED_IN,
     EXIT_OK,
@@ -255,11 +254,11 @@ def _unregister(record: dict[str, Any], timeout: float) -> int | None:
 
 
 def _live_token(
-    origin: str, record: dict[str, Any], timeout: float, *, renew: bool = False,
+    origin: str, record: dict[str, Any], timeout: float,
 ) -> tuple[str | None, int]:
-    """A live access token, renewed and saved when needed or asked, under the caller's lock."""
+    """A live access token, renewed and saved when needed, under the caller's lock."""
     kept, expires_at = record.get("access_token"), record.get("expires_at")
-    if (not renew and isinstance(kept, str) and kept and isinstance(expires_at, int | float)
+    if (isinstance(kept, str) and kept and isinstance(expires_at, int | float)
             and expires_at - _REFRESH_MARGIN_SECONDS > time.time()):
         return kept, 200
     status, body, _ = _call("POST", str(record.get("token_endpoint")), form={
@@ -300,8 +299,8 @@ def run_logout(
     *, server: str, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     stderr: TextIO | None = None,
 ) -> int:
-    """End this device's sign-in at `server`, read back with a token just issued that Nora
-    refuses it, then forget it. Otherwise the file is still removed and it may be live."""
+    """End this device's sign-in at `server` by removing its registration at the issuer, then
+    forget it. When the issuer could not be asked, the sign-in is kept so logout can run again."""
     err = sys.stderr if stderr is None else stderr
     origin = _origin(server)
     if origin is None:
@@ -312,31 +311,34 @@ def run_logout(
         err.write(f"not signed in to {origin}\n")
         return EXIT_OK
     with _locked(origin):
-        try:
-            info = path.stat()
-            # Another user could have written where the tokens go: forget it and call nothing.
-            foreign = info.st_uid != os.getuid() or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-            record = None if foreign else json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            record = None
-        ended = False
-        if isinstance(record, dict):
-            token, status = _live_token(origin, record, timeout_seconds, renew=True)
-            removed = _unregister(record, timeout_seconds) in (204, 404)
-            if token is None:  # a refused refresh means the grant is already gone
-                ended = status in (400, 401) and removed
-            else:
-                read_back = _call("GET", origin + CONTRACT_PATH, token=token,
-                                  timeout_seconds=timeout_seconds)[0]
-                # Nora also refuses a suspended person's token: only a removed registration ends it.
-                ended = removed and read_back == 401
-        path.unlink(missing_ok=True)
-    if ended:
+        record = _record_to_end(path)
+        status = _unregister(record, timeout_seconds) if record is not None else 401
+        if status in (204, 404, 401):
+            path.unlink(missing_ok=True)
+    if status in (204, 404):
         err.write(f"signed out of {origin}\n")
         return EXIT_OK
-    err.write(f"unavailable: could not end the sign-in at {origin}; it may still be live, "
-              "so end it from your devices in Nora\n")
+    # A refused or unusable registration can never end it from here: kept, it would only stop
+    # the next login.
+    err.write(f"unavailable: could not end the sign-in at {origin}; " + (
+        "it is forgotten here and may still be live, so end it from your devices in Nora\n"
+        if status == 401 else f"it is kept, so run 'nora logout {origin}' again\n"))
     return EXIT_UNAVAILABLE
+
+
+def _record_to_end(path: Path) -> dict[str, Any] | None:
+    """The kept sign-in when it names its registration and no other user could have written it."""
+    try:
+        info = path.stat()
+        if info.st_uid != os.getuid() or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return None  # another user could have written where the token goes: call nothing
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    named = isinstance(record, dict) and all(
+        isinstance(record.get(key), str)
+        for key in ("registration_client_uri", "registration_access_token"))
+    return record if named else None
 
 
 def add_sign_in_subcommands(

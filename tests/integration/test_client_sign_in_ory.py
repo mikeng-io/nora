@@ -26,7 +26,7 @@ import pytest
 
 from nora.app.api import build_public_door, public_routes
 from nora.clients import run_get, run_login, run_logout, signed_in_token
-from nora.clients.login import _file_for
+from nora.clients.login import _file_for, _unregister
 from nora.domain.api import SESSION_COOKIE_NAME
 from nora.domain.managed import PersonLifecycle
 from nora.infra.ory import HydraClient, KratosClient, KratosPublicClient
@@ -287,20 +287,27 @@ async def test_a_person_signs_the_command_line_in_from_the_browser_and_out_again
         assert not kept.exists()
         assert await world.status_with(latest) == 401
 
-        # A logout whose registration is not removed never claims success, even when the
-        # token it last held is already dead.
-        await _nora_login(world)
-        record = json.loads(kept.read_text())
-        kept.write_text(json.dumps({**record, "registration_access_token": "invented",
-                                    "access_token": "ory_at_dead"}))
-        out = io.StringIO()
-        assert await asyncio.to_thread(run_logout, server=world.server, stderr=out) == 3
-        assert "may still be live" in out.getvalue() and not kept.exists()
+        # A registration already removed, or a refused registration token, is answered alike:
+        # success is not claimed, and nothing is kept that would stop the next login.
+        for already_removed in (True, False):
+            await _nora_login(world)
+            record = json.loads(kept.read_text())
+            if already_removed:
+                assert _unregister(record, 10) == 204
+            else:
+                kept.write_text(json.dumps({**record, "registration_access_token": "invented"}))
+            out = io.StringIO()
+            assert await asyncio.to_thread(run_logout, server=world.server, stderr=out) == 3
+            assert "may still be live" in out.getvalue() and not kept.exists()
 
+        await _nora_login(world)
         # An issuer that cannot answer is unavailable, never «not signed in».
         assert await world.status_with("ory_at_invented") == 401
         _docker("stop", world.hydra.container)
         assert await world.status_with("ory_at_invented") == 503
+        out = io.StringIO()
+        assert await asyncio.to_thread(run_logout, server=world.server, stderr=out) == 3
+        assert "again" in out.getvalue() and kept.exists()
 
 
 async def test_only_a_command_line_a_person_approved_speaks_for_them(tmp_path: Path) -> None:

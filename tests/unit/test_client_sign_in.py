@@ -54,22 +54,6 @@ def test_only_a_public_device_client_of_default_lifetimes_is_approvable(
     assert not approvable(replace(COMMAND_LINE, **change))  # type: ignore[arg-type]
 
 
-def test_logout_that_cannot_reach_nora_forgets_and_says_it_may_be_live(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        server = f"http://127.0.0.1:{probe.getsockname()[1]}"  # nothing listens here
-    _save(server, {"access_token": "ory_at_x", "registration_client_uri":
-                   f"{server}/oauth2/register/c", "registration_access_token": "t",
-                   "token_endpoint": f"{server}/oauth2/token"})
-    out = io.StringIO()
-    assert run_logout(server=server, stderr=out) == 3
-    assert not _file_for(server).exists()
-    assert "may still be live" in out.getvalue()
-
-
 @contextmanager
 def _answering(answers: dict[str, tuple[int, object]]) -> Iterator[tuple[str, list[str]]]:
     """One server standing for Nora and her issuer, with the requests it was sent."""
@@ -109,19 +93,38 @@ def _keep(server: str, **fields: object) -> Path:
     return _file_for(server)
 
 
-@pytest.mark.parametrize(("removal", "code"), [(204, 0), (500, 3)])
-def test_logout_claims_success_only_when_the_registration_is_removed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, removal: int, code: int,
+@pytest.mark.parametrize(("removal", "code", "kept", "said"), [
+    (204, 0, False, "signed out"),
+    (404, 0, False, "signed out"),
+    (401, 3, False, "may still be live"),  # it can never end it: kept, it would block a login
+    (500, 3, True, "again"),
+])
+def test_logout_asks_only_the_issuer_and_keeps_a_sign_in_it_could_not_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, removal: int, code: int, kept: bool,
+    said: str,
 ) -> None:
-    """Nora refuses a suspended person's token whether or not the issuer ended the sign-in."""
     monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
-    with _answering({"POST /token": (200, {"access_token": "new", "expires_in": 60}),
-                     "DELETE /register/c": (removal, {}),
-                     "GET /v1/contract": (401, {})}) as (server, _):
+    with _answering({"DELETE /register/c": (removal, {})}) as (server, asked):
         path, out = _keep(server), io.StringIO()
+        before = path.read_bytes()
         assert run_logout(server=server, stderr=out) == code
-    assert not path.exists()
-    assert ("may still be live" in out.getvalue()) is (code == 3)
+        assert asked == ["DELETE /register/c"]  # no token is renewed on the way out
+    assert path.exists() is kept and (not kept or path.read_bytes() == before)
+    assert said in out.getvalue()
+
+
+def test_logout_run_again_after_an_issuer_was_unreachable_ends_the_sign_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        gone = f"http://127.0.0.1:{probe.getsockname()[1]}"  # nothing listens here
+    with _answering({"DELETE /register/c": (204, None)}) as (server, _):
+        path = _keep(server, registration_client_uri=f"{gone}/register/c")
+        assert run_logout(server=server, stderr=io.StringIO()) == 3 and path.exists()
+        _keep(server)
+        assert run_logout(server=server, stderr=io.StringIO()) == 0 and not path.exists()
 
 
 def test_logout_calls_nothing_named_by_a_file_others_can_write(
@@ -135,6 +138,18 @@ def test_logout_calls_nothing_named_by_a_file_others_can_write(
     assert asked == []
     assert not path.exists()
     assert "may still be live" in out.getvalue()
+
+
+@pytest.mark.parametrize("content", ["not json", "[]", "{}"])
+def test_logout_forgets_a_sign_in_that_names_no_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str,
+) -> None:
+    monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
+    server, out = "https://nora.example", io.StringIO()
+    path = _keep(server)
+    path.write_text(content)
+    assert run_logout(server=server, stderr=out) == 3
+    assert not path.exists() and "may still be live" in out.getvalue()
 
 
 @pytest.mark.parametrize("kept", [
