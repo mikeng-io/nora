@@ -40,6 +40,7 @@ class ChangeTimings:
     per_person: int
     total: int
     slow_bound: int
+    pending_bound: int
 
     def __post_init__(self) -> None:
         if min(self.keepalive, self.decide, self.check, self.check_timeout, self.life) <= 0:
@@ -48,8 +49,8 @@ class ChangeTimings:
             raise ValueError("decisions come at least as often as a check may take")
         if self.check_timeout >= self.check:
             raise ValueError("a check must time out before the next one is due")
-        if not 0 < self.per_person < self.total or self.slow_bound < 1:
-            raise ValueError("a person may hold fewer streams than the door, and the bound is >= 1")
+        if not 0 < self.per_person < self.total or min(self.slow_bound, self.pending_bound) < 1:
+            raise ValueError("a person may hold fewer streams than the door, and bounds are >= 1")
 
 
 class Clock(Protocol):
@@ -88,18 +89,20 @@ def _detached(coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
 
 @dataclass(eq=False)
 class ChangeStream:
-    """One open stream. Pending changes are a set, so hidden ones collapse instead of piling up.
+    """One open stream. Each `decide` interval, what is pending is asked about on its own, one
+    question per contract and never after an earlier one, so a change is decided by the check of
+    its own grid point and nothing hidden before it can move it."""
 
-    Each `decide` interval, what is pending is asked about on its own, one question per contract,
-    never after an earlier question: a change is decided by the check of its own grid point."""
-
+    # Pending and held changes are the distinct ones since the last grid point or fixed check;
+    # past `pending_bound`, every stream's notices count as missed, which names nobody's change.
     hub: ChangeHub
     person_id: str
     session_id: str | None
     reidentify: Reidentify = field(repr=False)
     _pending: set[Change] = field(default_factory=set, repr=False)
     _held: set[Change] = field(default_factory=set, repr=False)
-    _deciding: set[asyncio.Task[None]] = field(default_factory=set, repr=False)
+    _spawned: set[asyncio.Future[Any]] = field(default_factory=set, repr=False)
+    started: bool = False
     _out: set[tuple[ContractName, str]] = field(default_factory=set, repr=False)
     _undelivered: int = 0
     _ready: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
@@ -107,31 +110,48 @@ class ChangeStream:
     ended: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
-    def offer(self, change: Change) -> None:
-        """Take a published change for filtering; never waits."""
-        if not self._done.is_set():
-            self._pending.add(change)
+    def offer(self, change: Change) -> bool:
+        """Take a published change for filtering; never waits. False when past the bound."""
+        if self._done.is_set() or change in self._pending:
+            return True
+        if len(self._pending) + len(self._held) >= self.hub.timings.pending_bound:
+            return False
+        self._pending.add(change)
+        return True
 
     def close(self) -> None:
         """End the stream; its handler returns and the client reconnects and reads again."""
         self._done.set()
 
     async def run(self, write: Write) -> None:
-        """Serve until closed, then stop every task the stream started."""
-        clock, timings = self.hub.clock, self.hub.timings
-        start = clock.time()
-        tasks = [_detached(self._guard(body)) for body in (
-            self._keepalive(write, start), self._checks(start), self._decide(start),
-            self._sender(write), self._expire(start + timings.life),
-        )]
+        """Serve until closed, then stop every task the stream started; a closed one returns."""
         try:
+            if self._done.is_set():
+                return
+            self.started = True
+            clock, timings = self.hub.clock, self.hub.timings
+            start = clock.time()
+            for body in (
+                self._keepalive(write, start), self._checks(start), self._decide(start),
+                self._sender(write), self._expire(start + timings.life),
+            ):
+                self._keep(_detached(self._guard(body)))
             await self._done.wait()
         finally:
             self.close()
-            for task in (*tasks, *self._deciding):
-                task.cancel()
-            await asyncio.gather(*tasks, *self._deciding, return_exceptions=True)
+            while self._spawned:  # what is awaited leaves here, never by a callback still queued
+                spawned = tuple(self._spawned)
+                self._spawned.difference_update(spawned)
+                for future in spawned:
+                    future.cancel()
+                await asyncio.gather(*spawned, return_exceptions=True)
             self.hub.release(self)
+
+    def _keep(self, future: asyncio.Future[T]) -> asyncio.Future[T]:
+        """Track work the stream started, so ending the stream awaits all of it."""
+        self._spawned.add(future)
+        future.add_done_callback(self._spawned.discard)
+        return future
 
     async def _guard(self, body: Coroutine[Any, Any, None]) -> None:
         try:
@@ -181,9 +201,7 @@ class ChangeStream:
             batch, self._pending = self._pending, set()
             for contract in {change.contract for change in batch}:
                 part = {change for change in batch if change.contract is contract}
-                task = _detached(self._decide_part(contract, part, at + timings.check_timeout))
-                self._deciding.add(task)
-                task.add_done_callback(self._deciding.discard)
+                self._keep(_detached(self._decide_part(contract, part, at + timings.check_timeout)))
 
     async def _decide_part(self, contract: ContractName, part: set[Change], by: float) -> None:
         """Release what `part` may show, or hold it for the next fixed check if unanswered."""
@@ -220,10 +238,12 @@ class ChangeStream:
 
     async def _within(self, deadline: float, work: Awaitable[T]) -> T | None:
         """`work`'s answer, or None when it fails or is not answered by `deadline`."""
-        job = asyncio.ensure_future(work)
-        timer = asyncio.ensure_future(self.hub.clock.sleep_until(deadline))
+        # What is cancelled here is awaited when the stream ends, so it cannot move a deadline.
+        job = self._keep(asyncio.ensure_future(work))
+        timer = self._keep(asyncio.ensure_future(self.hub.clock.sleep_until(deadline)))
+        racing: set[asyncio.Future[Any]] = {job, timer}
         try:
-            await asyncio.wait({job, timer}, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(racing, return_when=asyncio.FIRST_COMPLETED)
             if not job.done() or job.cancelled() or job.exception() is not None:
                 return None
             return job.result()
@@ -269,12 +289,17 @@ class ChangeHub:
         self.timings = timings
         self.clock: Clock = clock if clock is not None else LoopClock()
         self._streams: set[ChangeStream] = set()
+        self._per_person: dict[str, int] = {}
+        self._total = 0
         self._listening = False
         self._closing = False
 
     def received(self, change: Change) -> None:
+        overflow = False
         for stream in tuple(self._streams):
-            stream.offer(change)
+            overflow |= not stream.offer(change)
+        if overflow:
+            self.missed()
 
     def missed(self) -> None:
         self._close_all()
@@ -285,29 +310,45 @@ class ChangeHub:
             self._close_all()
 
     def open(self, caller: Caller, reidentify: Reidentify) -> ChangeStream | None:
-        """A new stream, or None while not listening or at a limit; every refusal looks alike."""
-        if not self._listening or self._closing or caller.person_id is None:
+        """A new stream, or None while not listening or at a limit. Every refusal looks alike and
+        does the same constant work: both counts are kept, and every condition is evaluated."""
+        person = caller.person_id or ""
+        mine = self._per_person.get(person, 0)
+        refused = (
+            (not self._listening) | self._closing | (not person)
+            | (mine >= self.timings.per_person) | (self._total >= self.timings.total)
+        )
+        if refused:
             return None
-        mine = sum(1 for s in self._streams if s.person_id == caller.person_id)
-        if mine >= self.timings.per_person or len(self._streams) >= self.timings.total:
-            return None
-        stream = ChangeStream(self, caller.person_id, caller.session_id, reidentify)
+        stream = ChangeStream(self, person, caller.session_id, reidentify)
         self._streams.add(stream)
+        self._per_person[person] = mine + 1
+        self._total += 1
         return stream
 
     def release(self, stream: ChangeStream) -> None:
-        """Forget a stream that ended; idempotent."""
+        """Forget a stream that ended or never ran, and free its slot; idempotent."""
         stream.close()
         stream.ended.set()
-        self._streams.discard(stream)
+        if stream in self._streams:
+            self._streams.remove(stream)
+            self._total -= 1
+            left = self._per_person[stream.person_id] - 1
+            if left:
+                self._per_person[stream.person_id] = left
+            else:
+                del self._per_person[stream.person_id]
 
     async def shutdown(self) -> None:
-        """Close every stream and wait until each has stopped its tasks."""
+        """Close every stream and wait until each running one has stopped its tasks."""
         self._closing = True
-        streams = tuple(self._streams)
+        running = [stream for stream in self._streams if stream.started]
         self._close_all()
-        await asyncio.gather(*(stream.ended.wait() for stream in streams))
+        await asyncio.gather(*(stream.ended.wait() for stream in running))
 
     def _close_all(self) -> None:
+        """Close every stream; one that never ran frees its slot now, and returns if it runs."""
         for stream in tuple(self._streams):
             stream.close()
+            if not stream.started:
+                self.release(stream)

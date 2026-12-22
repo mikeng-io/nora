@@ -53,7 +53,7 @@ ROOM_B = ("signal", "room-live-b")  # names bob
 ROOM_OPEN = ("signal", "room-live-open")  # open to anyone
 ROOM_LEFT = ("signal", "room-live-left")  # alice was named, then left
 TIMINGS = ChangeTimings(keepalive=1.0, decide=0.25, check=2.0, check_timeout=1.5, life=120.0,
-                        per_person=2, total=8, slow_bound=16)
+                        per_person=2, total=8, slow_bound=16, pending_bound=64)
 
 
 def _addr(room: tuple[str, str]) -> ResourceAddress:

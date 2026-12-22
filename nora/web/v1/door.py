@@ -17,7 +17,7 @@ from .body import CALLER_KEY as _CALLER_KEY
 from .body import COOKIE_AUTH_KEY as _COOKIE_AUTH_KEY
 from .body import REIDENTIFY_KEY as _REIDENTIFY_KEY
 from .body import SIGN_IN_MAX_BODY_BYTES as SIGN_IN_MAX_BODY_BYTES
-from .changes_route import ChangesRoute, changes_callers_for_path, register_changes_route
+from .changes_route import ChangesRoute, register_changes_route
 from .contract import build_contract_document
 from .operations import (
     OperationRoute,
@@ -115,8 +115,11 @@ def _callers_for_path(
     path: str,
     routes: Sequence[CollectionRoute[Any]],
     operations: Sequence[OperationRoute] = (),
+    changes: ChangesRoute | None = None,
 ) -> frozenset[CallerKind] | None:
     """Return the allowed caller kinds for a concrete request path, or None if unmatched."""
+    if changes is not None and path == changes.path:
+        return changes.callers
     query_callers: dict[str, set[CallerKind]] = {}
     for route in routes:
         if route.query_path is not None:
@@ -146,8 +149,7 @@ def _make_auth_middleware(
     identify: Identify,
     session_cookie: str | None,
     identify_cookie: Identify | None,
-    declared_blobs: tuple[BlobRoute, ...] = (),
-    changes: ChangesRoute | None = None,
+    declared_blobs: tuple[BlobRoute, ...] = (), changes: ChangesRoute | None = None,
 ) -> Any:
     @web.middleware
     async def _authenticate(
@@ -191,8 +193,7 @@ def _make_auth_middleware(
         except web.HTTPNotFound:
             return _not_found()
         except web.HTTPMethodNotAllowed:
-            allowed = changes_callers_for_path(request.path, changes) or _callers_for_path(
-                request.path, declared_routes, declared_operations)
+            allowed = _callers_for_path(request.path, declared_routes, declared_operations, changes)
             allowed = frozenset() if is_blob_path(request.path, declared_blobs) else allowed
             if allowed is not None and caller.kind not in allowed:
                 return _not_found()
@@ -214,8 +215,7 @@ def build_door(
     on_close: Sequence[CloseHook] = (),
     operations: Sequence[OperationRoute] = (),
     record_operation: RecordOperation | None = None,
-    blobs: Sequence[BlobRoute] = (),
-    changes: ChangesRoute | None = None,
+    blobs: Sequence[BlobRoute] = (), changes: ChangesRoute | None = None,
 ) -> web.Application:
     """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract."""
     declared_routes = tuple(routes)
@@ -264,7 +264,7 @@ def build_door(
         trace_id=trace_id,
     )
     register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id)
-    register_changes_route(app, changes, caller_key=_CALLER_KEY, reidentify_key=_REIDENTIFY_KEY)
+    register_changes_route(app, changes, portal_origin=validated_origin)
     if declared_steps:
         if validated_origin is None or session_cookie is None:
             raise ValueError("sign-in steps require portal_origin and session_cookie")

@@ -7,9 +7,11 @@ listens learns only that something changed there; the contract's audience decide
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Protocol
+from types import MappingProxyType
+from typing import Any, Literal, Protocol, get_args
 
 from nora.domain.api import ContractName
 
@@ -42,6 +44,28 @@ class Change:
             raise ValueError("a change's collections and scope are non-empty strings")
 
 
+DocumentsCollection = Literal["documents", "revisions"]
+
+
+@dataclass(frozen=True)
+class ChangeShape:
+    """What one contract's changes may name: its closed collections and its scope's part count."""
+
+    collections: frozenset[str]
+    scope_parts: int
+
+    def admits(self, change: Change) -> bool:
+        """Whether `change` names only this contract's collections and a scope of its shape."""
+        return set(change.collections) <= self.collections and len(change.scope) == self.scope_parts
+
+
+# Every contract that publishes changes. Any role that can log in may NOTIFY, so a payload naming
+# anything outside these shapes is unreadable; a documents scope is (platform, conversation id).
+CHANGE_SHAPES: Mapping[ContractName, ChangeShape] = MappingProxyType({
+    ContractName.DOCUMENTS: ChangeShape(frozenset(get_args(DocumentsCollection)), 2),
+})
+
+
 def encode_change(change: Change) -> str:
     """The NOTIFY payload; one too long to send becomes the marker that notices were missed."""
     payload = json.dumps(
@@ -55,7 +79,8 @@ def encode_change(change: Change) -> str:
 
 
 def decode_change(payload: str) -> Change | None:
-    """The change a payload names; None when it cannot be read, so notices count as missed."""
+    """The change a payload names, in its contract's shape; None when it cannot be read, so
+    notices count as missed."""
     try:
         raw: Any = json.loads(payload)
         if not isinstance(raw, dict) or set(raw) != {"contract", "collections", "scope"}:
@@ -63,9 +88,11 @@ def decode_change(payload: str) -> Change | None:
         collections, scope = raw["collections"], raw["scope"]
         if not isinstance(collections, list) or not isinstance(scope, list):
             return None
-        return Change(ContractName(raw["contract"]), tuple(collections), tuple(scope))
+        change = Change(ContractName(raw["contract"]), tuple(collections), tuple(scope))
     except (ValueError, TypeError):
         return None
+    shape = CHANGE_SHAPES.get(change.contract)
+    return change if shape is not None and shape.admits(change) else None
 
 
 class ChangeView(Protocol):

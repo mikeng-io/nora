@@ -10,9 +10,16 @@ from aiohttp import web
 from pydantic import BaseModel, ConfigDict
 
 from nora.domain.api import Caller, CallerKind, ContractName
+from nora.domain.changes import DocumentsCollection
 
+from .body import CALLER_KEY, COOKIE_AUTH_KEY, REIDENTIFY_KEY, proves_same_origin
 from .changes import ChangeHub, Reidentify
-from .envelope import SCHEMA_REF_TEMPLATE, UNAUTHORIZED_RESPONSE, UNIDENTIFIED_SCHEMA
+from .envelope import (
+    SCHEMA_REF_TEMPLATE,
+    UNAUTHORIZED_RESPONSE,
+    UNIDENTIFIED_SCHEMA,
+    register_schema_defs,
+)
 from .responses import bad_request, not_found, unavailable_auth
 
 CHANGES_PATH = "/v1/changes"
@@ -32,7 +39,7 @@ class ChangeNotice(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     contract: ContractName
-    collection: str
+    collection: DocumentsCollection
     kind: Literal["content_changed"]
 
 
@@ -48,25 +55,24 @@ class ChangesRoute:
     path: str = CHANGES_PATH
 
 
-def changes_callers_for_path(path: str, route: ChangesRoute | None) -> frozenset[CallerKind] | None:
-    """The callers of `path` when it is the change stream, else None."""
-    return route.callers if route is not None and path == route.path else None
-
-
 def register_changes_route(
-    app: web.Application, route: ChangesRoute | None, *, caller_key: str, reidentify_key: str,
+    app: web.Application, route: ChangesRoute | None, *, portal_origin: str | None,
 ) -> None:
-    """Serve the stream on `app`, if declared; its listener opens with the door and closes first."""
+    """Serve the stream on `app`, if declared; its listener opens with the door and closes first.
+    A stream opened by a browser session needs proof it comes from `portal_origin`, because the
+    cookie also rides a cross-site navigation and would take that person's stream slots."""
     if route is None:
         return
 
     async def _handle(request: web.Request) -> web.StreamResponse:
-        caller: Caller = request[caller_key]
+        caller: Caller = request[CALLER_KEY]
         if caller.kind not in route.callers:
             return not_found()
-        if request.query:
+        if request.query or request.body_exists:
             return bad_request()
-        reidentify: Reidentify = request[reidentify_key]
+        if request[COOKIE_AUTH_KEY] and not proves_same_origin(request, portal_origin):
+            return web.json_response({"error": "forbidden"}, status=403)
+        reidentify: Reidentify = request[REIDENTIFY_KEY]
         stream = route.hub.open(caller, reidentify)
         if stream is None:
             return unavailable_auth()
@@ -93,6 +99,7 @@ def register_changes_route(
 def add_changes_path(paths: dict[str, Any], schemas: dict[str, Any], route: ChangesRoute) -> None:
     """Describe the stream in the contract document."""
     raw = ChangeNotice.model_json_schema(ref_template=SCHEMA_REF_TEMPLATE)
+    register_schema_defs(schemas, raw)
     schemas["changes.notice"] = raw
     error = {"application/json": {"schema": UNIDENTIFIED_SCHEMA}}
     paths[route.path] = {
@@ -109,8 +116,10 @@ def add_changes_path(paths: dict[str, Any], schemas: dict[str, Any], route: Chan
                         "schema": {"$ref": "#/components/schemas/changes.notice"},
                     }},
                 },
-                "400": {"description": "Unexpected query parameters.", "content": error},
+                "400": {"description": "Unexpected query parameters or a body.", "content": error},
                 "401": UNAUTHORIZED_RESPONSE,
+                "403": {"description": "A browser session whose request does not prove it comes "
+                                       "from the portal's own origin.", "content": error},
                 "503": {"description": "Not listening, at a limit, or the caller check failed.",
                         "content": error},
             },

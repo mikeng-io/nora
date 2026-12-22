@@ -54,7 +54,7 @@ from tests.fakes import ManualClock
 
 TIMINGS = ChangeTimings(
     keepalive=10.0, decide=1.0, check=30.0, check_timeout=5.0, life=100.0,
-    per_person=2, total=3, slow_bound=3,
+    per_person=2, total=3, slow_bound=3, pending_bound=64,
 )
 PERSON = "person-planted-5c1e"
 ROOM = ("signal", "conv-planted-77a9")

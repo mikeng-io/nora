@@ -65,13 +65,13 @@ pytestmark = pytest.mark.integration
 
 # The streams keep the loop's own time here; a 50 ms grid keeps each test short.
 TIMINGS = ChangeTimings(keepalive=10.0, decide=0.05, check=30.0, check_timeout=5.0, life=100.0,
-                        per_person=3, total=5, slow_bound=2)
+                        per_person=3, total=5, slow_bound=2, pending_bound=64)
 ROOM_A = ("signal", "room-a")  # names alice
 ROOM_B = ("signal", "room-b")  # names bob only
 ROOM_OPEN = ("signal", "room-open")  # open to anyone, so it names nobody
 TOKEN = "synthetic-live-change-pg-token"  # noqa: S105 — synthetic test fixture
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
-MARKER = Change(ContractName.SYSTEM, ("marker",), ("end",))
+MARKER = document_change(("marker", "end"), ("documents",))  # a room that names nobody
 DOCS = ("documents",)
 
 

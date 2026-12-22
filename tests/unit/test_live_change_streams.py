@@ -52,7 +52,7 @@ from tests.fakes import ManualClock, settle
 
 TIMINGS = ChangeTimings(
     keepalive=10.0, decide=1.0, check=30.0, check_timeout=5.0, life=100.0,
-    per_person=2, total=3, slow_bound=3,
+    per_person=2, total=3, slow_bound=3, pending_bound=64,
 )
 ROOM_A = ("signal", "room-a")  # names alice
 ROOM_B = ("signal", "room-b")  # names bob only
@@ -271,6 +271,11 @@ async def _hold(world: World) -> None:
     world.bindings.identity_holds.add(("alice", "op-hold"))
 
 
+async def _merged(world: World) -> None:
+    out = await world.bindings.consolidate(survivor="bob", former="alice")
+    assert out.status is OutcomeStatus.COMPLETE
+
+
 async def _kratos_down(world: World) -> None:
     world.sessions.down = True
 
@@ -279,7 +284,7 @@ async def _keto_down(world: World) -> None:
     world.grants.down = True
 
 
-@pytest.mark.parametrize("end", [_end_session, _suspend, _hold, _kratos_down, _keto_down])
+@pytest.mark.parametrize("end", [_end_session, _suspend, _hold, _merged, _kratos_down, _keto_down])
 async def test_an_ended_session_or_lost_access_closes_the_stream_at_the_next_fixed_check(
     end: Any,
 ) -> None:
