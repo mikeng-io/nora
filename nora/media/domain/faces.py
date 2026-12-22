@@ -12,7 +12,9 @@ from datetime import datetime
 from typing import Literal
 
 Verdict = Literal["sure", "possible", "unknown"]
-NotLearned = Literal["too_few_occasions", "no_clear_lead", "withheld", "no_clear_picture"]
+NotLearned = Literal[
+    "too_few_posts", "too_few_occasions", "no_clear_lead", "withheld", "no_clear_picture"
+]
 FaceKey = tuple[str, int]
 
 _UNIT_TOLERANCE = 1e-3
@@ -30,7 +32,7 @@ class Face:
     at: datetime
     poster: str
     alone: bool
-    profile_picture: bool
+    profile_picture: bool  # one own post like any other; alone only when it shows one face
     size_px: int
     detector_score: float
     sharpness: float
@@ -110,15 +112,21 @@ class MatcherSettings:
     """Every threshold recognition uses for one matcher; the defaults are SFace's."""
 
     matcher: str
-    # From the SFace trial over 410 real faces: average linkage at cosine distance 0.55 and 0.62
-    # both learned everyone correctly, scored as own occasions + own occasions alone
-    # - 0.5 x occasions in others' posts, with at least 3 own occasions.
-    group_distance: float = 0.62
+    # From the SFace trial over 410 real faces: own occasions + own occasions alone
+    # - 0.5 x occasions in others' posts, with at least 3 own occasions of the face.
     min_occasions: int = 3
     alone_weight: float = 1.0
     against_weight: float = 0.5
-    # Not set by the trial: a lead of one more occasion seen alone, to be set on labelled pictures.
+
+    # These four were set on real labelled faces, 250 to 400 random subsets per setting. 8-15
+    # posts each: 477 right, 5 wrong; 15-30: 989 right, 0 wrong; half the members never posting,
+    # 15-30: 500 right, 1 wrong; all posts: 0 wrong.
+    group_distance: float = 0.62
     min_lead: float = 2.0
+    min_face_occasions: int = 12
+    max_runner_up_share: float = 0.7
+    # Every wrong name came from one couple, so these say little about other couples.
+
     max_references: int = 12
     # Not set by the trial: floors for a reference picture; sharpness is in the finder's own unit.
     reference_min_size_px: int = 40
@@ -135,8 +143,10 @@ class MatcherSettings:
             raise ValueError("settings belong to one matcher")
         if not 0.0 < self.group_distance < 2.0:
             raise ValueError("group distance is a cosine distance between 0 and 2")
-        if self.min_occasions < 1 or self.max_references < 1:
+        if min(self.min_occasions, self.min_face_occasions, self.max_references) < 1:
             raise ValueError("at least one occasion and one reference")
+        if not 0.0 <= self.max_runner_up_share <= 1.0:
+            raise ValueError("the runner-up's share of the winner's score is between 0 and 1")
         if min(self.alone_weight, self.against_weight, self.min_lead, self.sure_lead) < 0.0:
             raise ValueError("weights and leads are not negative")
         if not -1.0 <= self.possible_similarity <= self.sure_similarity <= 1.0:

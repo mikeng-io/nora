@@ -1,8 +1,8 @@
 """Learning whose face is whose from the posts Nora holds, everyone together.
 
-Groups are found in each person's own evidence, groups that are one face are joined, and every
-held face is matched to its nearest group. Each person is then scored against each group and
-groups are given out one to one. A face not given to a member leaves nothing in the result.
+Groups from each person's own posts are joined, every face goes to its nearest group, and groups
+are given one to one; a face not given to a member leaves nothing. Still possible: a partner who
+never posts and is alone more often than the poster, over 12 or more occasions, is learned as them.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ def learn(
     references: dict[str, tuple[Reference, ...]] = {}
     not_learned: Counter[NotLearned] = Counter()
     for p, person in enumerate(people):
-        reason = _reason(person, scores[p], given.get(p), blocked, settings)
+        reason = _reason(person, run.posts(person), scores[p], given.get(p), blocked, settings)
         if reason is None:
             g = given[p]
             refs = run.references(person, matched[g], groups[g])
@@ -74,6 +74,7 @@ def canonical(faces: Iterable[Face], matcher: str) -> list[Face]:
 
 def _reason(
     person: str,
+    posts: int,
     scores: list[tuple[float, bool]],
     given: int | None,
     blocked: set[str],
@@ -82,12 +83,15 @@ def _reason(
     """Why a person is not learned, or None when they are."""
     if person in blocked:
         return "withheld"
+    if posts < settings.min_face_occasions:
+        return "too_few_posts"
     if not any(eligible for _, eligible in scores):
         return "too_few_occasions"
     if given is None:
         return "no_clear_lead"
-    rest = max((s for g, (s, _) in enumerate(scores) if g != given), default=0.0)
-    if scores[given][0] - max(rest, 0.0) < settings.min_lead:
+    top = scores[given][0]
+    rest = max(max((s for g, (s, _) in enumerate(scores) if g != given), default=0.0), 0.0)
+    if top - rest < settings.min_lead or rest > settings.max_runner_up_share * top:
         return "no_clear_lead"
     return None
 
@@ -118,6 +122,10 @@ class _Run:
         if (person, face.picture) in self.refused:
             return False
         return face.poster == person or person in self.confirmers.get(face.key, ())
+
+    def posts(self, person: str) -> int:
+        """How many separate occasions of the person's own show any face."""
+        return len({self.occasion[f.occasion] for f in self.held if self.is_evidence_of(f, person)})
 
     def groups(self) -> list[tuple[list[float], int]]:
         """One summed vector and size per face group, found in each person's own evidence."""
@@ -164,7 +172,7 @@ class _Run:
             occasion = self.occasion[face.occasion]
             if self.is_evidence_of(face, person):
                 own.add(occasion)
-                if face.alone or face.profile_picture:
+                if face.alone:
                     alone.add(occasion)
             elif face.poster != person:
                 others.add(occasion)
