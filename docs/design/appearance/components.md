@@ -31,7 +31,7 @@ radius, 16 to 24px padding, no eyebrow labels.
 ## Glass
 
 - **What floats over something that moves or scrolls is glass**: the menu, the
-  conversation, the panels and controls on the map, the phone's bar, the lists that
+  conversation, the panels and controls on the map, the phone's button and its list, the lists that
   open over a page. What a page says is never on glass of its own.
 - **Glass never lies over words inside glass.** A list that opens within a pane, such as
   what @ finds in the conversation, is solid: the inner one could not blur them.

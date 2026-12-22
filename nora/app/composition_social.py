@@ -11,6 +11,7 @@ from nora.app.composition_readers import (
     social_person_units,
     social_unit_rooms,
 )
+from nora.app.composition_recognition import RecognitionWiring, recognition
 from nora.app.social_expiry import StoryMediaExpiry
 from nora.app.social_perception import SocialPerception
 from nora.app.social_poller import SocialPoller
@@ -110,12 +111,13 @@ def summons(
 class PollerWiring:
     social_perception: Any
     social_poller: Any
+    recognition_loop: Any = None
 
 
 def poller(
     allowlist: Any, blobs: Any, cfg: Any, comprehension: Any,
     engine: Any, media_objects: Any, media_sources: Any, metrics: Any,
-    persons: Any, social_subjects: Any,
+    persons: Any, social_subjects: Any, access: Any = None, admission: Any = None,
 ) -> PollerWiring:
 
     # The social stream's poller (docs/design/cognition/loop.md): built here,
@@ -123,6 +125,7 @@ def poller(
     # must not read members' accounts through the deployment's login. `[social.poll]…
     social_poller: SocialPoller | None = None
     social_perception: SocialPerception | None = None
+    recognised = RecognitionWiring()
     if cfg.social.poll.enabled and social_subjects is not None:
         from nora.infra.social.instagram_source import InstagramSocialSource
         from nora.infra.social.subjects import instagram_roster
@@ -152,6 +155,7 @@ def poller(
             blobs=blobs,
             media_objects=media_objects,
         )
+        recognised = recognition(cfg, engine, access, persons, blobs, metrics, admission)
         # Perception needs `[media] comprehension` (`comprehension` is None
         # without it, and then items stay unperceived).
         social_perception = SocialPerception(
@@ -165,9 +169,11 @@ def poller(
             chunk_max=cfg.media.describe.video.chunk_max,
             tick_seconds=cfg.social.poll.tick_seconds,
             metrics=metrics,
+            naming=recognised.naming,
         )
         log.info("social poller wired (instagram)")
-    return PollerWiring(social_perception=social_perception, social_poller=social_poller)
+    return PollerWiring(social_perception=social_perception, social_poller=social_poller,
+                        recognition_loop=recognised.loop)
 
 
 @dataclass(frozen=True)

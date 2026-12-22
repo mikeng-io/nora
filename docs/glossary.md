@@ -194,6 +194,7 @@
 | location reads |  |  | [design/location/README.md](design/location/README.md) |
 | loop suite | the cases that measure one production loop's own decisions: the reflection suite or the engagement suite |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | management operation |  |  | [design/identity/access.md](design/identity/access.md) |
+| management subjects | the holders of access statements within one resource of a person's management reach, each with every statement there that person may read |  | [design/api/contracts.md](design/api/contracts.md) |
 | many accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | map time | the one moment the whole map shows: now, a minute of a past day, or a day ahead |  | [design/web/map.md](design/web/map.md) |
 | MCP grant | an MCP client's client sign-in: a person's permission for that client to call Nora's API for them, naming the operation kinds allowed |  | [design/api/callers.md](design/api/callers.md) |

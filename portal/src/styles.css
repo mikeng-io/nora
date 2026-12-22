@@ -1216,6 +1216,7 @@ ul.plate { gap: 0; } ul.plate > li { min-height: 52px; padding: 4px 0; }
   .rail .lg-menu-surface.lg-glass { --lg-glass: color-mix(in oklab, var(--raised) 94%, transparent); }
   .rail .lg-menu-item { min-height: 34px; }
   .rail .lg-menu-item:has([aria-current]) { color: var(--copper); }
+  @media (max-height: 520px) { .rail .lg-menu { zoom: 1; } .rail .lg-menu-item { min-height: 28px; padding-block: 3px; } }
   .rail .lg-menu-icon :is(svg, img) { width: 18px; height: 18px; }
   .more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
   .more img { width: 18px; height: 18px; }

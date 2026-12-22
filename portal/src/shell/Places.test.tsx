@@ -28,8 +28,8 @@ afterEach(async () => { await act(async () => root.unmount()); at.remove(); vi.u
 test("the button lists every place the person may go to, says which one is open, and Nora comes last", async () => {
   await show("/people/mei");
   await act(async () => button().click());
-  expect(rows().map((r) => r.textContent)).toEqual(["Threads", "Circle", "Graph", "Music", "Documents", "You", "Settings", "Nora"]);
-  expect([...at.querySelectorAll("[role=menuitem] [aria-current=page]")].map((e) => e.textContent)).toEqual(["Circle"]);
+  expect(rows().map((r) => r.textContent)).toEqual(["Threads", "Circle (open now)", "Graph", "Music", "Documents", "You", "Settings", "Nora"]);
+  expect(rows().filter((r) => r.textContent!.includes("open now")).map((r) => r.textContent)).toEqual(["Circle (open now)"]);
   await show("/people/mei", true);
   expect(row("Manage")).toBeTruthy();
 });
@@ -38,10 +38,12 @@ test("a place is gone to, and Nora opens over the page that is there", async () 
   await show("/");
   await act(async () => button().click());
   await act(async () => row("Music").click());
-  expect(went.mock.calls[0]![0]).toMatchObject({ to: "/music" });
+  await act(async () => button().click());
+  await act(async () => row("Settings").click());
+  expect(went.mock.calls.map(([to]) => (to as { to: string }).to)).toEqual(["/music", "/settings"]);
   await act(async () => button().click());
   await act(async () => row("Nora").click());
-  expect([talk.open.get(), went.mock.calls.length]).toEqual([true, 1]);
+  expect([talk.open.get(), went.mock.calls.length]).toEqual([true, 2]);
 });
 
 test("a finger lifted from a row presses nothing that lay under it, and the button itself still opens", async () => {

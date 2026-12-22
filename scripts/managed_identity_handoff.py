@@ -58,6 +58,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import NoReturn
 
+from nora.app.composition_recognition import recognition_erasers
 from nora.config_identity import ManagedOryConfig
 from nora.domain.managed import Outcome, OutcomeStatus
 from nora.people.app.managed_admission import (
@@ -204,6 +205,7 @@ async def _target_services(
             services = managed_services(
                 managed=managed, session=session, policy=prepared.policy,
                 engine=engine, credentials=os.environ,
+                recognition_erasers=recognition_erasers(),
             )
             try:
                 yield FileAdmission(

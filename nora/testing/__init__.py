@@ -15,6 +15,7 @@ from nora.testing.eval_backends import (
     CannedRouteSource,
     CannedSearchProvider,
 )
+from nora.testing.faces import FakeFaceFinder
 from nora.testing.fakes import (
     FakeAdapter,
     FakeBlobStore,
@@ -97,6 +98,7 @@ __all__ = [
     "FakeComputerTaskStore",
     "FakeDiscordPresenceSource",
     "FakeDocumentStore",
+    "FakeFaceFinder",
     "FakeGeocodeCacheStore",
     "FakeGraphQueryEngine",
     "FakeGraphVersion",

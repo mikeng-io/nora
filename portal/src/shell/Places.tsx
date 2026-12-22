@@ -30,7 +30,8 @@ const onlyOnce = (e: TouchEvent) => { if ((e.target as Element).closest(".lg-men
 export function Places({ path, manages }: { path: string; manages: boolean }) {
   const navigate = useNavigate();
   const places = PLACES.filter((p) => p.to !== "/manage" || manages);
-  const named = (label: MessageKey, here: boolean) => <span aria-current={here ? "page" : undefined}>{t(label)}</span>;
+  // The library's rows take no state of their own, so which one is open is also said in words.
+  const named = (label: MessageKey, here: boolean) => <span aria-current={here ? "page" : undefined}>{t(label)}{here && <span className="sr"> {t("nav.here")}</span>}</span>;
   return (
     <div onTouchEnd={onlyOnce}>
       <Menu
