@@ -654,7 +654,8 @@ async def test_platform_head_inherits_scope_folds_partial_and_survives_replay(
     assert before["graph_id"] == reg["id"] and before["unit"] == reg["unit"] == _UNITS[0]
     assert before["occurred_at"] == datetime.fromtimestamp(_END / 1000, tz=UTC)
     assert before["asserted_at"] == before["updated_at"]
-    assert before["origin_room"] == room and before["valid_from"] is before["valid_to"] is None
+    assert before["origin_room"] == f"signal:{room}"
+    assert before["valid_from"] is before["valid_to"] is None
     assert before["exposure"] == ("internal" if restricted else "external")
     assert len(before["source_state"]["pins"]) == 2
     graph = SqlCognitiveGraph(engine)
