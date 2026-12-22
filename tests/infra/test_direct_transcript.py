@@ -164,7 +164,7 @@ async def said(store):
 async def walk(reads: DirectTranscriptReads, viewer: str, limit: int) -> list[list[str]]:
     pages, cursor = [], None
     for _ in range(20):
-        read = await reads.list_messages(viewer, cursor=cursor, limit=limit)
+        read = await reads.list_messages(viewer, room="accounts", cursor=cursor, limit=limit)
         assert read.outcome is ReadOutcome.OK, read
         pages.append([m.text for m in read.payload.items])
         cursor = read.payload.next_cursor
@@ -179,8 +179,8 @@ async def test_each_person_reads_only_their_own_direct_lines_across_both_account
 ):
     reads = _reads(engine, world[1], _Clock())
 
-    ada = await reads.list_messages("p1")
-    ben = await reads.list_messages("p2")
+    ada = await reads.list_messages("p1", room="accounts")
+    ben = await reads.list_messages("p2", room="accounts")
 
     assert [(m.text, m.platform, m.said_by, m.person_id) for m in ada.payload.items] == [
         ("nora to ada again", "whatsapp", "nora", None),
@@ -190,6 +190,32 @@ async def test_each_person_reads_only_their_own_direct_lines_across_both_account
     ]
     assert [m.text for m in ben.payload.items] == ["ben two", "ben one"]
     assert ada.complete and ben.complete and ada.payload.complete
+
+
+async def test_the_portal_room_and_the_accounts_are_never_read_as_one(engine, world, said):
+    async def owner(platform: str, address: str) -> str | None:
+        return address if platform == "portal" else await world[1].direct_owner(platform, address)
+
+    store = record_store(engine, world, resolver=owner)
+    await say(store, ("portal", "p1"), person="p1", ts=T0 + 2_500, body="ada in the portal")
+    await say(store, ("portal", "p1"), person=None, ts=T0 + 2_600, body="nora there", nora=True)
+    await say(store, ("portal", "p2"), person="p2", ts=T0 + 2_700, body="ben in the portal")
+    unowned = record_store(engine, world, owned=False)
+    await say(unowned, ("portal", "p2"), person="p2", ts=T0 + 2_800, body="nobody owns this")
+    reads = _reads(engine, world[1], _Clock())
+
+    portal = await reads.list_messages("p1", room="portal")
+    accounts = await reads.list_messages("p1", room="accounts")
+
+    assert [m.text for m in portal.payload.items] == ["nora there", "ada in the portal"]
+    assert [m.text for m in accounts.payload.items] == [
+        "nora to ada again", "ada two", "nora to ada", "ada one"]
+    # An unowned line makes only its own room incomplete.
+    assert not (await reads.list_messages("p2", room="portal")).complete
+    assert (await reads.list_messages("p2", room="accounts")).complete
+    await say(unowned, ADA_SIGNAL, person="p1", ts=T0 + 2_900, body="nor this")
+    assert (await reads.list_messages("p1", room="portal")).complete
+    assert not (await reads.list_messages("p1", room="accounts")).complete
 
 
 async def test_a_hidden_or_unsent_message_never_appears(engine, world, store, said):
@@ -210,7 +236,7 @@ async def test_an_undelivered_nora_line_never_appears(engine, world, store, said
     await say(store, ADA_SIGNAL, person=None, ts=T0 + 6_000, body="not yet said", nora=True,
               status=status)
 
-    read = await _reads(engine, world[1], _Clock()).list_messages("p1")
+    read = await _reads(engine, world[1], _Clock()).list_messages("p1", room="accounts")
 
     assert "not yet said" not in [m.text for m in read.payload.items]
 
@@ -223,7 +249,7 @@ async def test_an_edited_line_reads_as_its_current_text(engine, world, store, sa
 
     # The edit is recorded at the wall clock, so the read is taken after it.
     later = _Clock(datetime.now(UTC) + timedelta(minutes=1))
-    read = await _reads(engine, world[1], later).list_messages("p1")
+    read = await _reads(engine, world[1], later).list_messages("p1", room="accounts")
 
     assert read.payload.items[-1].text == "ada one, edited"
 
@@ -236,7 +262,7 @@ async def test_the_text_screen_withholds_a_line_and_coordinates_are_masked(
 
     read = await _reads(engine, world[1], _Clock(),
                         screen=lambda text: "canary" if "CANARY" in text else None,
-                        ).list_messages("p1")
+                        ).list_messages("p1", room="accounts")
 
     texts = [m.text for m in read.payload.items]
     assert texts[0] == f"at {LOCATION_WITHHELD}" and "CANARY-LINE" not in texts
@@ -245,13 +271,14 @@ async def test_the_text_screen_withholds_a_line_and_coordinates_are_masked(
 async def test_paging_is_stable_while_a_new_message_arrives(engine, world, store, said):
     clock = _Clock()
     reads = _reads(engine, world[1], clock)
-    first = await reads.list_messages("p1", limit=2)
+    first = await reads.list_messages("p1", room="accounts", limit=2)
     clock.now = NOW + timedelta(minutes=1)
     await say(store, ADA_SIGNAL, person="p1", ts=int(clock.now.timestamp() * 1000),
               body="ada arrives mid-walk", known=clock.now)
 
-    second = await reads.list_messages("p1", cursor=first.payload.next_cursor, limit=2)
-    fresh = await reads.list_messages("p1", limit=1)
+    second = await reads.list_messages(
+        "p1", room="accounts", cursor=first.payload.next_cursor, limit=2)
+    fresh = await reads.list_messages("p1", room="accounts", limit=1)
 
     assert [m.text for m in first.payload.items] == ["nora to ada again", "ada two"]
     assert [m.text for m in second.payload.items] == ["nora to ada", "ada one"]
@@ -271,13 +298,14 @@ async def test_rows_sharing_a_millisecond_are_neither_repeated_nor_skipped(engin
 
 async def test_a_line_unsent_mid_walk_is_gone_from_the_next_page(engine, world, said):
     reads = _reads(engine, world[1], _Clock())
-    first = await reads.list_messages("p1", limit=2)
+    first = await reads.list_messages("p1", room="accounts", limit=2)
     async with engine.begin() as conn:
         await conn.execute(sa.text(
             "INSERT INTO message_delete (message_id, sender_id, ts) VALUES (:id, 's', :ts)"
         ), {"id": said["ada_sig"], "ts": T0 + 9_000})
 
-    second = await reads.list_messages("p1", cursor=first.payload.next_cursor, limit=2)
+    second = await reads.list_messages(
+        "p1", room="accounts", cursor=first.payload.next_cursor, limit=2)
 
     assert [m.text for m in second.payload.items] == ["nora to ada"]
 
@@ -286,7 +314,7 @@ async def test_a_person_no_longer_allowed_direct_finds_nothing(engine, said, tmp
     _, access = file_world(tmp_path, POLICY.replace(
         'persons = ["p1", "p2"]\n\n[units', 'persons = ["p2"]\n\n[units'))
 
-    read = await _reads(engine, access, _Clock()).list_messages("p1")
+    read = await _reads(engine, access, _Clock()).list_messages("p1", room="accounts")
 
     assert read.outcome is ReadOutcome.NOTHING_FOUND and read.payload is None
 
@@ -300,7 +328,7 @@ async def test_the_viewers_own_unowned_line_is_not_shown_and_the_answer_is_incom
     await say(record_store(engine, world, owned=False), ADA_SIGNAL, person="p1", ts=T0 + 2_000,
               body="ada before owners")
 
-    read = await _reads(engine, world[1], _Clock()).list_messages("p1")
+    read = await _reads(engine, world[1], _Clock()).list_messages("p1", room="accounts")
 
     assert read.outcome is ReadOutcome.OK and read.complete is False
     assert [m.text for m in read.payload.items] == ([] if only else ["ada owned"])
@@ -312,11 +340,11 @@ async def test_an_unowned_line_nobody_can_place_on_the_viewer_changes_nothing(
     engine, world, said, person, nora,
 ):
     reads = _reads(engine, world[1], _Clock())
-    before = await reads.list_messages("p1")
+    before = await reads.list_messages("p1", room="accounts")
     await say(record_store(engine, world, owned=False), ADA_SIGNAL, person=person,
               ts=T0 + 2_500, body="an earlier holder's line", nora=nora, sender="+85299999999")
 
-    after = await reads.list_messages("p1")
+    after = await reads.list_messages("p1", room="accounts")
 
     assert after == before
 
@@ -334,7 +362,8 @@ async def test_an_address_moved_to_another_person_leaves_its_earlier_lines_with_
               body="ben on the moved number")
 
     reads = _reads(engine, after[1], _Clock())
-    ada, ben = await reads.list_messages("p1"), await reads.list_messages("p2")
+    ada, ben = await reads.list_messages(
+        "p1", room="accounts"), await reads.list_messages("p2", room="accounts")
 
     assert [m.text for m in ada.payload.items] == [
         "nora to ada again", "ada two", "nora to ada", "ada one"]

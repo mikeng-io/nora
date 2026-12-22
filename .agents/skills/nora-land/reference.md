@@ -58,8 +58,12 @@ green merges while behind master, with no new push, when:
 
 - GitHub reports no conflict; and
 - master's new commits touch none of the PR's files, no migration and no shared wiring:
-  `nora/app/api.py`, `.github/workflows/`, `scripts/ci_plan.py` or an allowlist under
-  `tests/architecture/`.
+  `nora/app/api.py`, `.github/workflows/`, `.github/actions/`, `scripts/ci_plan.py` or an
+  allowlist under `tests/architecture/`.
+
+A PR with no product code (tests, scripts, CI, docs and agent files: every path matches
+`NOT_PRODUCT_PATH` in `scripts/check_contribution_content.py`) ignores master's migrations
+and `nora/app/api.py`. Its own files and the other shared wiring still count.
 
 ```bash
 comm -12 <(git diff --name-only "$FINAL_SHA...origin/master" | sort) \

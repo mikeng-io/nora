@@ -1,0 +1,122 @@
+// Who the page is shown to. No private page opens before that is known, and nothing is read or sent
+// while it is in doubt. When it changes, nothing the last person saw, chose or wrote stays.
+import { focusManager, onlineManager } from "@tanstack/react-query";
+import type { Me } from "../api/proposed";
+import { startView, view } from "../circle/moment";
+import { talk } from "../conversation/state";
+import { writtenBy } from "../conversation/unsent";
+import { attempt, store } from "./store";
+
+type Session = {
+  /** Null while it is being asked. */
+  person: string | null;
+  /** What Nora said of them. Null when she could not be asked, and they are only who was here last. */
+  me: Me | null;
+  /** Whether she has said so since the last time anything could have changed it. */
+  sure: boolean;
+  /** How often it had to be asked anew. An answer to an earlier asking is about somebody who may have left. */
+  asking: number;
+};
+export const session = store<Session>({ person: null, me: null, sure: false, asking: 0 });
+export const useMe = (): Me | null => session.use().me;
+
+/** Who was signed in here last. Signing out forgets it, and so does the page where one signs in. */
+const LAST = "nora/last";
+/** Another value each time someone signs out or in, so that it shows even when nobody was here before. */
+const TURN = "nora/turn";
+const last = () => attempt(() => localStorage.getItem(LAST), null);
+/** What the device says of both now; undefined where it refuses to. Every open page of the device shares it. */
+const said = () => attempt(() => JSON.stringify([LAST, TURN].map((key) => localStorage.getItem(key))), undefined);
+/** What it said when this page last looked. Once that has changed, whatever was asked before was asked for somebody else. */
+let seen = said();
+const moved = () => said() !== seen;
+
+function become(next: Partial<Session> & Pick<Session, "person">) {
+  const was = session.get();
+  if (next.person !== was.person) {
+    talk.about.set(null);
+    view.set(startView);
+    writtenBy(next.person);
+  }
+  session.set({ ...was, ...next });
+}
+
+/** Nora said who is signed in. */
+export function present(me: Me) {
+  if (moved()) return askAgain();
+  attempt(() => localStorage.setItem(LAST, me.person.id), undefined);
+  seen = said();
+  become({ person: me.person.id, me, sure: true });
+}
+
+/** She has to say it again before anything more is sent. */
+export function doubt() {
+  if (session.get().sure) session.set({ ...session.get(), sure: false });
+}
+
+/** She cannot be asked: it is whoever was here last, since no one has signed in since. Only their own words are shown. */
+export function recall() {
+  if (session.get().person !== null) return;
+  seen = said();
+  const person = last();
+  if (person) become({ person, me: null, sure: false });
+}
+
+/** It may be somebody else by now, so the page is nobody's until she says. */
+export function askAgain() {
+  seen = said();
+  become({ person: null, me: null, sure: false, asking: session.get().asking + 1 });
+}
+
+/** Someone leaves, or is about to come. */
+export function signedOut() {
+  attempt(() => localStorage.removeItem(LAST), undefined);
+  attempt(() => localStorage.setItem(TURN, crypto.randomUUID()), undefined);
+  askAgain();
+}
+
+/** Someone signed out or in on another page of this device. */
+export function onOthers(): () => void {
+  const on = () => { if (moved()) askAgain(); };
+  addEventListener("storage", on);
+  return () => removeEventListener("storage", on);
+}
+
+/** Resolves once it is sure who is here: false when it stays in doubt, or when they turn out to be somebody else. */
+export function certain(patience = 5_000): Promise<boolean> {
+  const { person, sure } = session.get();
+  if (sure) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const end = (answer: boolean) => { clearTimeout(timer); off(); resolve(answer); };
+    const timer = setTimeout(() => end(false), patience);
+    const off = session.subscribe(() => {
+      const now = session.get();
+      if (now.person !== person) end(false);
+      else if (now.sure) end(true);
+    });
+  });
+}
+
+/** The page was left and is looked at again. Somebody else may have used the device meanwhile. */
+function back() {
+  if (moved()) askAgain();
+  else doubt();
+}
+
+focusManager.setEventListener((look) => {
+  const on = () => { if (document.visibilityState === "visible") back(); look(); };
+  const restored = (e: PageTransitionEvent) => { if (e.persisted) on(); };
+  addEventListener("visibilitychange", on);
+  addEventListener("pageshow", restored);
+  return () => (removeEventListener("visibilitychange", on), removeEventListener("pageshow", restored));
+});
+
+// Every read waits while it is in doubt who asks; the read of that itself does not.
+onlineManager.setEventListener((set) => {
+  const tell = () => set(navigator.onLine && session.get().sure);
+  tell();
+  addEventListener("online", tell);
+  addEventListener("offline", tell);
+  const off = session.subscribe(tell);
+  return () => (off(), removeEventListener("online", tell), removeEventListener("offline", tell));
+});

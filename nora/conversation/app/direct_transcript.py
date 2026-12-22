@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from nora.agent.egress import mask_coordinates
-from nora.conversation.domain.direct_transcript import DirectAccess, TranscriptRows
+from nora.conversation.domain.direct_transcript import DirectAccess, DirectRoomName, TranscriptRows
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -104,7 +104,8 @@ def _now_utc() -> datetime:
 
 
 class DirectTranscriptReads:
-    """Page one person's direct line, every account of theirs as one transcript, newest first.
+    """Page one of a person's two direct rooms, newest first: their portal room, or every account
+    of theirs as one transcript.
     A line is theirs when they held its address as it was written; nothing else is asked."""
 
     def __init__(
@@ -164,7 +165,8 @@ class DirectTranscriptReads:
         )
 
     async def list_messages(
-        self, viewer: str, *, cursor: str | None = None, limit: int = DEFAULT_PAGE_LIMIT,
+        self, viewer: str, *, room: DirectRoomName, cursor: str | None = None,
+        limit: int = DEFAULT_PAGE_LIMIT,
     ) -> Read[Page[ShownMessage]]:
         """Return the next `limit` lines older than `cursor`. Every page reads the line as it
         is now, so an edit or an unsend is current; the cursor's place keeps the walk stable.
@@ -180,7 +182,8 @@ class DirectTranscriptReads:
             # Same-millisecond rows the last page already released come back first; the slack
             # leaves room for them before this page's own rows.
             hits, more, unowned = await self._rows.direct_rows(
-                owners, end_ms=end, as_of_ms=as_of, limit=limit + MAX_PAGE_LIMIT,
+                owners, portal=room == "portal",
+                end_ms=end, as_of_ms=as_of, limit=limit + MAX_PAGE_LIMIT,
             )
             older = sorted(
                 (h for h in hits
