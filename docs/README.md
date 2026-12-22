@@ -62,6 +62,7 @@
 | design | [design/media/generation.md](design/media/generation.md) | media generation, making an image or a video and the references it may use |
 | design | [design/media/presentation.md](design/media/presentation.md) | how media and its readings are put to the model and to people |
 | design | [design/media/reading.md](design/media/reading.md) | the media read lane, windows, coverage, timeouts and cancellation |
+| design | [design/media/recognition.md](design/media/recognition.md) | recognition, naming the people and things a held picture shows from examples their owners confirmed |
 | design | [design/obs/README.md](design/obs/README.md) | observability, the evidence a claim about a turn is re-derived from |
 | design | [design/platform/README.md](design/platform/README.md) | the platform layer: bridges, the queue between them and Nora, admission, durable capture and one outbound contract |
 | design | [design/platform/discord.md](design/platform/discord.md) | how Discord joins Nora through a gateway bot owned by the discord bridge |
@@ -87,7 +88,8 @@
 | design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her |
 | design | [design/web/cards.md](design/web/cards.md) | cards: the interactive part of Nora's message, the offers she makes on them and the drafts a person approves |
 | design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, asking about what is on screen, progress and notifications |
-| design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, and where what is coming will be |
+| design | [design/web/gallery.md](design/web/gallery.md) | the gallery, the pictures a person may see and who and what Nora recognised in them |
+| design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, where what is coming will be, and the places you keep |
 | design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
 | design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |
 | design | [design/web/venue.md](design/web/venue.md) | the venue, singing together in the world, aligned by song position |
@@ -139,6 +141,7 @@
 | adr | [adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md](adr/0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md) | The portal is rebuilt as a static app that calls Nora's own API; every installation signs in through Ory |
 | adr | [adr/0045-nora-has-one-api-and-every-client-derives-from-it.md](adr/0045-nora-has-one-api-and-every-client-derives-from-it.md) | Nora has one API; the portal, the command line and MCP are callers of it, derived from one contract document |
 | adr | [adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md](adr/0046-nora-runs-in-two-deployment-lanes-local-and-serverless-aws.md) | Nora runs in two deployment lanes, local self-hosted and serverless AWS, to scale elastically on demand over one cloud-agnostic cognitive core |
+| adr | [adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md](adr/0047-the-portals-controls-are-its-own-and-its-conversation-runs-on-assistant-ui.md) | The portal's controls are plain elements in Nora's own look, and its conversation runs on assistant-ui's unstyled parts |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/computer-backup.md](operations/computer-backup.md) | backup and restore of the computer's scoped workspaces |
